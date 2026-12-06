@@ -41,7 +41,7 @@ build-f64 = "bash scripts/build_f64.sh"
 gpu-compile = { cmd = "bash scripts/gpu_compile_check.sh", depends-on = ["build"] }
 # Build the Python wheel build/dist/ludens-*.whl (python/build_wheel.py; ROADMAP 17.21).
 wheel = { cmd = "python3 python/build_wheel.py", depends-on = ["build"] }
-# Dead file references in README / CLAUDE / ROADMAP / ARCHITECTURE (scripts/doclint.py; ROADMAP 17.82).
+# Dead file references in README / AGENT / ROADMAP / ARCHITECTURE (scripts/doclint.py; ROADMAP 17.82).
 doclint = "python3 scripts/doclint.py"
 # Fast static checks in one command: code rules, stale references, ruff, shellcheck (scripts/lint.py).
 lint = "python3 scripts/lint.py"
@@ -53,7 +53,7 @@ bench-cache = "python3 scripts/bench_cache_from_report.py"
 roadmap-status = "python3 scripts/roadmap_status.py"
 # docs/STRUCTURE.md from the architecture index; `-- --check` fails when stale (scripts/gen_structure.py; ROADMAP 17.87).
 structure = { cmd = "python3 scripts/gen_structure.py" }
-# CLAUDE.md / docs/ARCHITECTURE.md package-layer tables against scripts/arch_layers.toml (scripts/layers_sync.py; ROADMAP 17.87).
+# AGENT.md / docs/ARCHITECTURE.md package-layer tables and the README Layout block against scripts/arch_layers.toml (scripts/layers_sync.py; ROADMAP 17.87).
 layers-sync = "python3 scripts/layers_sync.py"
 # Point git at the versioned hooks in .githooks/ (rules: scripts/hooks.py; ROADMAP 17.87).
 install-hooks = "git config core.hooksPath .githooks"

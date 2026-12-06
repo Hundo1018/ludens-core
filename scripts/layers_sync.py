@@ -4,10 +4,14 @@
     python3 scripts/layers_sync.py --selftest
 
 `arch_layers.toml` is the source. docs/ARCHITECTURE.md §1 has one row per
-package (`| layer | `pkg` | owns | must not own |`); CLAUDE.md groups the
+package (`| layer | `pkg` | owns | must not own |`); AGENT.md groups the
 packages of a layer in one row (`| layer | `a` `b` | 負責 |`). The prose
 columns are hand-written, so this tool checks the (layer, package) pairs and
 leaves the prose alone.
+
+README.md is checked for presence only: every package must have a line
+(`pkg/  ...`) in the code block under `## Layout`, and must be named in
+backticks in the paragraph that starts "Packages are layered".
 """
 
 import argparse
@@ -36,6 +40,20 @@ def doc_pairs(text):
     return pairs
 
 
+def readme_problems(want, text):
+    pkgs = {p for p, _ in want}
+    problems = []
+    m = re.search(r"^## Layout\s*\n+```\n(.*?)\n```", text, re.S | re.M)
+    listed = set(re.findall(r"^([a-z_0-9]+)/", m.group(1), re.M)) if m else set()
+    for pkg in sorted(pkgs - listed):
+        problems.append(f"README.md: `{pkg}/` has no line in the `## Layout` code block")
+    para = re.search(r"^Packages are layered.*?(?:\n\n|\Z)", text, re.S | re.M)
+    named = set(NAME.findall(para.group(0))) if para else set()
+    for pkg in sorted(pkgs - named):
+        problems.append(f"README.md: `{pkg}` is not named in the \"Packages are layered\" paragraph")
+    return problems
+
+
 def compare(want, got, label):
     problems = []
     for pkg, layer in sorted(want - got):
@@ -50,6 +68,9 @@ def selftest():
     assert doc_pairs(text) == {("a", 2), ("b", 2), ("c", 3)}, doc_pairs(text)
     assert compare({("a", 2)}, {("a", 2)}, "d") == []
     assert len(compare({("a", 2)}, {("a", 3)}, "d")) == 2
+    readme = "## Layout\n\n```\na/   x\nb/   y\n```\n\nPackages are layered: `a` -> `b`.\n"
+    assert readme_problems({("a", 0), ("b", 1)}, readme) == []
+    assert len(readme_problems({("a", 0), ("b", 1), ("c", 2)}, readme)) == 2
     print("selftest ok")
 
 
@@ -62,13 +83,14 @@ def main():
         return 0
     want = toml_pairs(ROOT / "scripts" / "arch_layers.toml")
     problems = []
-    for rel in ("CLAUDE.md", "docs/ARCHITECTURE.md"):
+    for rel in ("AGENT.md", "docs/ARCHITECTURE.md"):
         got = doc_pairs((ROOT / rel).read_text(encoding="utf-8"))
         problems += compare(want, got, rel)
+    problems += readme_problems(want, (ROOT / "README.md").read_text(encoding="utf-8"))
     for p in problems:
         print(p, file=sys.stderr)
     if not problems:
-        print(f"layers-sync: {len(want)} packages match in CLAUDE.md and docs/ARCHITECTURE.md")
+        print(f"layers-sync: {len(want)} packages match in AGENT.md and docs/ARCHITECTURE.md; README.md lists them all")
     return 1 if problems else 0
 
 

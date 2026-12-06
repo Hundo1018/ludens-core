@@ -1,6 +1,7 @@
 # 開放清單 (issue #159): one entry per engine module outside embed/ and oop/.
 # exposed = embed/ imports it directly (checked); pending = not reachable from the host yet (issue);
 # internal = not meant for the host (reason). `pixi run exposure` checks this file against the imports.
+# "Host" means the C-ABI / Python / JS side (embed/). A Mojo game imports any public module directly, whatever its status here.
 
 [modules]
 "ai.blackboard" = { status = "pending", issue = 159 }
