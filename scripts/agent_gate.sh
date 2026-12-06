@@ -27,7 +27,7 @@ if [ "${1:-}" = "--selftest" ]; then
   bash scripts/golden.sh selftest && bash scripts/arch.sh selftest && pixi run doclint -- --selftest \
     && pixi run orphans -- --selftest && pixi run perf -- selftest && pixi run symcov -- --selftest \
     && python3 scripts/gen_bindings.py --selftest && python3 scripts/flag_policy.py --selftest \
-    && python3 scripts/shard_plan.py --selftest
+    && python3 scripts/shard_plan.py --selftest && python3 scripts/test_cache.py --selftest
   exit $?
 fi
 
@@ -57,6 +57,7 @@ if [ "${1:-}" = "--shard" ]; then
   cat build/test_out/*.ms > "build/agent_gate.shard-$i.times" 2>/dev/null || true
   [ $rc -eq 124 ] && echo "SHARD  TIMEOUT after $GATE_TIMEOUT s"
   echo "SHARD  $2 exit $rc, $(grep -c '^--- tests/' "$SHARD_LOG") files (log: $SHARD_LOG)"
+  [ -f build/test_out/cache.txt ] && echo "SHARD  $(cat build/test_out/cache.txt)"
   [ $rc -ne 0 ] && tail -120 "$SHARD_LOG"
   exit $rc
 fi
@@ -70,6 +71,19 @@ if [ "${1:-}" = "--merge" ]; then
     echo "MERGE  the shard logs do not hold every suite file exactly once:"
     diff <(echo "$want") <(echo "$got") | head -40
     echo "GATE   FAIL  (log: $LOG)"; exit 1
+  fi
+  # CI: the next run's reusable outputs (ROADMAP 17.81): for every current key,
+  # the output a shard stored now, else the one restored from the cache.
+  if [ -n "${LUDENS_TEST_CACHE:-}" ]; then
+    next="$LUDENS_TEST_CACHE.next"; mkdir -p "$next" "$LUDENS_TEST_CACHE"
+    # shellcheck disable=SC2086
+    LUDENS_TEST_KEYS=1 bash scripts/run_tests.sh $SUITE_TIERS | while read -r _ k; do
+      [ "$k" = "-" ] && continue
+      if [ -f "$2/test_cache_new/$k.out" ]; then cp "$2/test_cache_new/$k.out" "$next/"
+      elif [ -f "$LUDENS_TEST_CACHE/$k.out" ]; then cp "$LUDENS_TEST_CACHE/$k.out" "$next/"; fi
+    done
+    rm -rf "$LUDENS_TEST_CACHE" && mv "$next" "$LUDENS_TEST_CACHE"
+    echo "MERGE  $(find "$LUDENS_TEST_CACHE" -name '*.out' | wc -l) reusable outputs kept for the next run"
   fi
   echo "MERGE  $(echo "$got" | wc -l) files from $(find "$2" -maxdepth 1 -name "*.log" | wc -l) shard logs"
   bash scripts/golden.sh summary "$LOG"; srow=$?
