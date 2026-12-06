@@ -42,7 +42,14 @@ if [ "${1:-}" = "--shard" ]; then
   SHARD_LOG="build/agent_gate.shard-$i.log"
   GATE_TIMEOUT="${GATE_TIMEOUT:-3600}"
   # shellcheck disable=SC2086  # SUITE_TIERS is a word list on purpose
-  timeout "$GATE_TIMEOUT" bash -c "bash scripts/build_engine.sh && LUDENS_TEST_SHARD='$2' bash scripts/run_tests.sh $SUITE_TIERS" > "$SHARD_LOG" 2>&1
+  # The build's output goes to its own file: the shard logs are joined end to
+  # end, so a line before the first `--- tests/... ---` header would land in
+  # the previous shard's last section.
+  BUILD_LOG="build/agent_gate.shard-$i.build.log"
+  if ! bash scripts/build_engine.sh > "$BUILD_LOG" 2>&1; then
+    tail -60 "$BUILD_LOG"; echo "SHARD  $2 build failed (log: $BUILD_LOG)"; exit 1
+  fi
+  timeout "$GATE_TIMEOUT" bash -c "LUDENS_TEST_SHARD='$2' bash scripts/run_tests.sh $SUITE_TIERS" > "$SHARD_LOG" 2>&1
   rc=$?
   [ $rc -eq 124 ] && echo "SHARD  TIMEOUT after $GATE_TIMEOUT s"
   echo "SHARD  $2 exit $rc, $(grep -c '^--- tests/' "$SHARD_LOG") files (log: $SHARD_LOG)"
