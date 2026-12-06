@@ -108,8 +108,8 @@ else
     done
 fi
 
-# LUDENS_TEST_SHARD=i/N keeps files i, i+N, i+2N, ... (1-based) of the list
-# above, so N CI runners split one suite (.github/workflows/ci.yml); the
+# LUDENS_TEST_SHARD=i/N keeps shard i (1-based) of N of the list above, so N CI
+# runners split one suite (.github/workflows/ci.yml); the
 # outputs are joined and compared by `scripts/agent_gate.sh --merge`.
 # LUDENS_TEST_LIST=1 prints the selected files and runs nothing.
 if [ -n "${LUDENS_TEST_SHARD:-}" ]; then
@@ -119,12 +119,12 @@ if [ -n "${LUDENS_TEST_SHARD:-}" ]; then
         echo "LUDENS_TEST_SHARD must be i/N with 1 <= i <= N (got '$LUDENS_TEST_SHARD')" >&2
         exit 1
     fi
+    # LUDENS_TEST_TIMES=<file> (`<test> <ms>` lines from an earlier run) balances
+    # the shards by time (scripts/shard_plan.py); without it, every N-th file.
     SEL=()
-    for k in "${!FILES[@]}"; do
-        if [ $((k % SHARD_N)) -eq $((SHARD_I - 1)) ]; then
-            SEL+=("${FILES[$k]}")
-        fi
-    done
+    while IFS= read -r t; do
+        SEL+=("$t")
+    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/shard_plan.py --shard "$LUDENS_TEST_SHARD" --times "${LUDENS_TEST_TIMES:-}")
     FILES=("${SEL[@]+"${SEL[@]}"}")
 fi
 if [ -n "${LUDENS_TEST_LIST:-}" ]; then
@@ -164,8 +164,11 @@ else
     ONE='f="$1"; o="$2/$(basename "$f").out"
         set +e
         echo "--- $f ---" > "$o"
+        t0="${EPOCHREALTIME/[.,]/}"
         mojo run $TARGET_FLAGS_STR -D ASSERT=all -I build "$f" >> "$o" 2>&1
         echo $? > "$o.rc"
+        t1="${EPOCHREALTIME/[.,]/}"
+        [ -n "$t0" ] && echo "$f $(( (t1 - t0) / 1000 ))" > "$o.ms"
         exit 0'
     if [ "${#PAR[@]}" -gt 0 ]; then
         printf '%s\n' "${PAR[@]}" | xargs -P "$JOBS" -I{} bash -c "$ONE" _ {} "$OUT"
