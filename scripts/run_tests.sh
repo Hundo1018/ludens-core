@@ -108,6 +108,30 @@ else
     done
 fi
 
+# LUDENS_TEST_SHARD=i/N keeps files i, i+N, i+2N, ... (1-based) of the list
+# above, so N CI runners split one suite (.github/workflows/ci.yml); the
+# outputs are joined and compared by `scripts/agent_gate.sh --merge`.
+# LUDENS_TEST_LIST=1 prints the selected files and runs nothing.
+if [ -n "${LUDENS_TEST_SHARD:-}" ]; then
+    SHARD_I="${LUDENS_TEST_SHARD%/*}"
+    SHARD_N="${LUDENS_TEST_SHARD#*/}"
+    if ! [[ "$SHARD_I" =~ ^[0-9]+$ && "$SHARD_N" =~ ^[0-9]+$ ]] || [ "$SHARD_I" -lt 1 ] || [ "$SHARD_I" -gt "$SHARD_N" ]; then
+        echo "LUDENS_TEST_SHARD must be i/N with 1 <= i <= N (got '$LUDENS_TEST_SHARD')" >&2
+        exit 1
+    fi
+    SEL=()
+    for k in "${!FILES[@]}"; do
+        if [ $((k % SHARD_N)) -eq $((SHARD_I - 1)) ]; then
+            SEL+=("${FILES[$k]}")
+        fi
+    done
+    FILES=("${SEL[@]+"${SEL[@]}"}")
+fi
+if [ -n "${LUDENS_TEST_LIST:-}" ]; then
+    printf '%s\n' "${FILES[@]+"${FILES[@]}"}"
+    exit 0
+fi
+
 # LUDENS_TEST_JOBS=N (default 1) runs N files at once. Each file's output
 # goes to its own buffer and the buffers are printed in the order above, so
 # stdout is byte-identical to the sequential run; the first failing file in

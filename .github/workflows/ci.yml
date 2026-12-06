@@ -15,10 +15,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  # The quick checks, the architecture check and the two probes that need the
+  # build. They ran inside the gate job before it was split (17.81).
+  checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,20 +59,62 @@ jobs:
         run: pixi run perf -- governance
       - name: benchmark report not older than any bench (17.83)
         run: pixi run bench-fresh
-      - name: gate (build, arch-check, unit..system, golden compare)
-        # 4 files at a time (scripts/run_tests.sh): the sequential suite
-        # passed the 3600 s gate budget on this runner at ~270 files; with 4
-        # at a time the suite passed it again at ~370 files (PR #39, exit 124).
-        env:
-          LUDENS_TEST_JOBS: 4
-          GATE_TIMEOUT: 6600
-        run: pixi run gate
+      - name: architecture check (layers, cycles, test tiers; the shards skip it)
+        run: pixi run arch-check
       - name: wasm leaf-kernel probe (tools/wasm)
         run: pixi run wasm-probe
       # ROADMAP 17.96: the x86-64 test target has no FMA, so a mass-property function that rounds differently in the
       # C-ABI library and in a native program only shows on FMA CPUs (it did on linux-aarch64, #135). Compiled for skylake.
       - name: FMA parity (C-ABI library vs native Mojo, compiled for an FMA CPU)
         run: pixi run fma-parity
+
+  # The suite on 6 runners (17.81): one runner took ~62 min for 460 files at
+  # 4 at a time, 85 % of it compiling (`mojo run` per file). Each shard builds
+  # and runs every 6th file; the gate job joins the logs, checks that every
+  # file ran once and compares the golden. `pixi run gate` locally is unchanged.
+  gate-shard:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pixi-install
+      - name: build, then every 6th test file from ${{ matrix.shard }}
+        env:
+          LUDENS_TEST_JOBS: 4
+          GATE_TIMEOUT: 3000
+        run: pixi run gate -- --shard ${{ matrix.shard }}/6
+      - name: upload shard log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-shard-${{ matrix.shard }}
+          path: build/agent_gate.shard-${{ matrix.shard }}.log
+
+  gate:
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    needs: gate-shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pixi-install
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gate-shard-*
+          path: build/shards
+          merge-multiple: true
+      - name: gate (every file once, summary, golden compare)
+        run: pixi run gate -- --merge build/shards
+      - name: every shard finished
+        if: needs.gate-shard.result != 'success'
+        run: |
+          echo "a shard ended with '${{ needs.gate-shard.result }}'" >&2
+          exit 1
       - name: upload gate log
         if: always()
         uses: actions/upload-artifact@v4
@@ -103,8 +147,42 @@ jobs:
   # ROADMAP 17.76: the same gate on linux-aarch64 and osx-arm64. A probe
   # until each platform has its own golden (tests/golden/test_stdout.<os>-<arch>.txt):
   # failures are reported, not blocking.
+  # Whether a PR touches what the per-platform goldens depend on (17.81):
+  # the goldens, the toolchain pin, the runner scripts or this file, or carries
+  # the `portability` label. Pushes to main and the nightly always run them.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      portability: ${{ steps.c.outputs.portability }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: c
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "portability=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if echo "$LABELS" | grep -q '"portability"'; then
+            echo "portability=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(tests/golden/|pixi\.toml$|pixi\.lock$|scripts/(run_tests|agent_gate|build_engine)\.sh$|\.github/workflows/ci\.yml$|\.github/actions/)'; then
+            echo "portability=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "portability=false" >> "$GITHUB_OUTPUT"
+          fi
+
   portability:
-    if: github.event_name != 'schedule'
+    needs: [changes, fresh]
+    if: >-
+      !cancelled() && needs.changes.outputs.portability == 'true' &&
+      (github.event_name != 'schedule' || needs.fresh.outputs.run == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -156,8 +234,38 @@ jobs:
           name: gate-log-${{ matrix.os }}
           path: build/agent_gate.log
 
+  # The nightly runs only on a commit no successful nightly has run on yet
+  # (17.81: 8 of 12 nightlies before 2026-12-06 re-ran the same commit).
+  # workflow_dispatch always runs.
+  fresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.f.outputs.run }}
+    steps:
+      - id: f
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          echo "last successful nightly: ${last:-none}, now: ${{ github.sha }}"
+          if [ "$last" = "${{ github.sha }}" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   nightly:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: fresh
+    if: >-
+      (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true') ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

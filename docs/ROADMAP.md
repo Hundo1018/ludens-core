@@ -4535,6 +4535,12 @@
 >   N 個檔案同時跑,各自的輸出先寫入緩衝,再依原順序印出,所以 stdout 與循序執行逐位元相同;依該順序第一個失敗的檔案以其結束碼停止。
 >   本機 4 核:unit tier 374 s → 106 s,輸出 `cmp` 相同;整個閘門 278 檔 14 m 14 s,既有 golden 段全部相同;以假 `mojo` 讓一個檔回傳 3 時,平行與循序都印到該檔並回傳 3。
 >   `ci.yml` 的 gate job 設 4、portability 設 3。
+> - **CI 分片(2026-12-06)**:gate job 在 33 次成功 run 的中位數 66 分(8 次 84–104 分,慢 runner 上每步約慢 1.4 倍);其中套件 62 分,
+>   抽樣 30 檔量得 85 % 是每檔 `mojo run` 的編譯。`run_tests.sh` 加 `LUDENS_TEST_SHARD=i/N`(取第 i, i+N, … 個檔)與 `LUDENS_TEST_LIST=1`;
+>   `agent_gate.sh --shard i/N` 建置後只跑該片,`--merge DIR` 接起各片 log,先比對「套件每個檔恰好跑一次」,再做原本的摘要與 golden 比對。
+>   `ci.yml`:`checks`(快速檢查、`arch-check`、`wasm-probe`、`fma-parity`)、`gate-shard` × 6、`gate`(合併);portability 在 PR 上只在 golden /
+>   `pixi.toml` / `pixi.lock` / runner 腳本 / CI 設定有改動或有 `portability` label 時跑;夜間在沒有新 commit 時跳過(12 次中 8 次跑在同一 commit)。
+>   本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
 > - 選配未做:工具鏈升版金絲雀。
 
 #### 17.82 品質工具 — Wave A(工程)
