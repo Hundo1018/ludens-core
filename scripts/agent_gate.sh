@@ -26,7 +26,8 @@ mkdir -p build
 if [ "${1:-}" = "--selftest" ]; then
   bash scripts/golden.sh selftest && bash scripts/arch.sh selftest && pixi run doclint -- --selftest \
     && pixi run orphans -- --selftest && pixi run perf -- selftest && pixi run symcov -- --selftest \
-    && python3 scripts/gen_bindings.py --selftest && python3 scripts/flag_policy.py --selftest
+    && python3 scripts/gen_bindings.py --selftest && python3 scripts/flag_policy.py --selftest \
+    && python3 scripts/shard_plan.py --selftest
   exit $?
 fi
 
@@ -51,6 +52,9 @@ if [ "${1:-}" = "--shard" ]; then
   fi
   timeout "$GATE_TIMEOUT" bash -c "LUDENS_TEST_SHARD='$2' bash scripts/run_tests.sh $SUITE_TIERS" > "$SHARD_LOG" 2>&1
   rc=$?
+  # each file's wall time (run_tests.sh writes build/test_out/*.ms): CI keeps them
+  # and balances the next run's shards by them (scripts/shard_plan.py)
+  cat build/test_out/*.ms > "build/agent_gate.shard-$i.times" 2>/dev/null || true
   [ $rc -eq 124 ] && echo "SHARD  TIMEOUT after $GATE_TIMEOUT s"
   echo "SHARD  $2 exit $rc, $(grep -c '^--- tests/' "$SHARD_LOG") files (log: $SHARD_LOG)"
   [ $rc -ne 0 ] && tail -120 "$SHARD_LOG"
