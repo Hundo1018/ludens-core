@@ -97,13 +97,24 @@ jobs:
           path: build/test_times.txt
           key: gate-times-${{ github.run_id }}
           restore-keys: gate-times-
+      # outputs of files whose inputs have not changed (scripts/test_cache.py);
+      # the nightly reuses none and runs every file
+      - name: reusable test outputs from an earlier run
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: build/test_cache
+          key: test-outputs-${{ github.run_id }}
+          restore-keys: test-outputs-
       - name: build, then shard ${{ matrix.shard }} of 6 (balanced by file time)
         env:
           LUDENS_TEST_JOBS: 4
           LUDENS_TEST_TIMES: build/test_times.txt
+          LUDENS_TEST_CACHE: ${{ github.event_name != 'schedule' && 'build/test_cache' || '' }}
+          LUDENS_TEST_CACHE_NEW: build/test_cache_new
           GATE_TIMEOUT: 3000
         run: pixi run gate -- --shard ${{ matrix.shard }}/6
-      - name: upload shard log and file times
+      - name: upload shard log, file times and new outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -111,6 +122,7 @@ jobs:
           path: |
             build/agent_gate.shard-${{ matrix.shard }}.log
             build/agent_gate.shard-${{ matrix.shard }}.times
+            build/test_cache_new/
 
   gate:
     needs: [gate-shard, fresh]
@@ -126,16 +138,38 @@ jobs:
           pattern: gate-shard-*
           path: build/shards
           merge-multiple: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/test_times.txt
+          key: gate-times-${{ github.run_id }}
+          restore-keys: gate-times-
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/test_cache
+          key: test-outputs-${{ github.run_id }}
+          restore-keys: test-outputs-
       - name: gate (every file once, summary, golden compare)
+        env:
+          LUDENS_TEST_CACHE: build/test_cache
         run: pixi run gate -- --merge build/shards
+      # a reused file did not run, so it keeps its earlier time
       - name: file times for the next run's shards
         if: always()
-        run: cat build/shards/*.times 2>/dev/null | sort > build/test_times.txt; wc -l build/test_times.txt
+        run: |
+          touch build/test_times.txt
+          cat build/test_times.txt build/shards/*.times 2>/dev/null \
+            | awk '{t[$1]=$2} END {for (f in t) print f, t[f]}' | sort > build/test_times.next
+          mv build/test_times.next build/test_times.txt; wc -l build/test_times.txt
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: build/test_times.txt
           key: gate-times-${{ github.run_id }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: build/test_cache
+          key: test-outputs-${{ github.run_id }}
       - name: every shard finished
         if: needs.gate-shard.result != 'success'
         run: |

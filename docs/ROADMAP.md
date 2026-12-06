@@ -4540,7 +4540,7 @@
 >   `agent_gate.sh --shard i/N` 建置後只跑該片,`--merge DIR` 接起各片 log,先比對「套件每個檔恰好跑一次」,再做原本的摘要與 golden 比對。
 >   `ci.yml`:`checks`(快速檢查、`arch-check`、`wasm-probe`、`fma-parity`)、`gate-shard` × 6、`gate`(合併);portability 在 PR 上只在 golden /
 >   `pixi.toml` / `pixi.lock` / runner 腳本 / CI 設定有改動或有 `portability` label 時跑,不在 push 時跑;夜間在沒有新 commit 時跳過(12 次中 8 次跑在同一 commit)。
->   push 到 main 只跑 `structure`(PR 已在合併結果上跑過 gate),main 改由夜間在新 commit 上跑同一組 job。分片起初是每 6 個取 1 個,實測各片 12.8–19.2 分(gate 共 20.3 分);改為依上次每檔耗時分配(`scripts/shard_plan.py`,最長的先放進目前最輕的片;`run_tests.sh` 記下每檔毫秒數,gate job 存入 CI 快取)。本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
+>   push 到 main 只跑 `structure`(PR 已在合併結果上跑過 gate),main 改由夜間在新 commit 上跑同一組 job。分片起初是每 6 個取 1 個,實測各片 12.8–19.2 分(gate 共 20.3 分);改為依上次每檔耗時分配(`scripts/shard_plan.py`,最長的先放進目前最輕的片;`run_tests.sh` 記下每檔毫秒數,gate job 存入 CI 快取)。PR 上再沿用輸入未變的測試檔輸出(`scripts/test_cache.py`:鍵為 `pixi.lock`、runner、編譯旗標、測試檔與它可達的每個套件的全部檔案;開檔、開子行程、讀環境變數或寫出套件外路徑的 12 個檔一律重跑);沿用的輸出照樣進合併 log 與 golden 比對,夜間不沿用、全部重跑。依 main 最近 59 個 commit 推估平均只需重跑 57 % 的檔。本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
 > - 選配未做:工具鏈升版金絲雀。
 
 #### 17.82 品質工具 — Wave A(工程)

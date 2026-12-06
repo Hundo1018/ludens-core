@@ -108,6 +108,35 @@ else
     done
 fi
 
+# CI reuses outputs (ROADMAP 17.81; parallel mode only): with
+# LUDENS_TEST_CACHE=<dir>, a file whose key (scripts/test_cache.py: toolchain,
+# runner, flags, the test and every package it reaches) has <dir>/<key>.out is
+# not run; that output is printed instead. With LUDENS_TEST_CACHE_NEW=<dir>,
+# each file that ran and passed is stored there under its key.
+declare -A KEY HIT
+CACHED=()
+if [ -n "${LUDENS_TEST_CACHE:-}${LUDENS_TEST_CACHE_NEW:-}${LUDENS_TEST_KEYS:-}" ]; then
+    while read -r t k; do
+        KEY["$t"]="$k"
+    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/test_cache.py keys --flags "${TARGET_FLAGS[*]:-}")
+    # LUDENS_TEST_KEYS=1 prints `<file> <key>` for the whole list and runs nothing
+    if [ -n "${LUDENS_TEST_KEYS:-}" ]; then
+        for t in "${FILES[@]}"; do
+            echo "$t ${KEY[$t]}"
+        done
+        exit 0
+    fi
+    if [ -n "${LUDENS_TEST_CACHE:-}" ]; then
+        for t in "${FILES[@]}"; do
+            k="${KEY[$t]}"
+            if [ "$k" != "-" ] && [ -f "$LUDENS_TEST_CACHE/$k.out" ]; then
+                HIT["$t"]=1
+                CACHED+=("$t")
+            fi
+        done
+    fi
+fi
+
 # LUDENS_TEST_SHARD=i/N keeps shard i (1-based) of N of the list above, so N CI
 # runners split one suite (.github/workflows/ci.yml); the
 # outputs are joined and compared by `scripts/agent_gate.sh --merge`.
@@ -124,7 +153,8 @@ if [ -n "${LUDENS_TEST_SHARD:-}" ]; then
     SEL=()
     while IFS= read -r t; do
         SEL+=("$t")
-    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/shard_plan.py --shard "$LUDENS_TEST_SHARD" --times "${LUDENS_TEST_TIMES:-}")
+    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/shard_plan.py --shard "$LUDENS_TEST_SHARD" --times "${LUDENS_TEST_TIMES:-}" \
+        --cached <(printf '%s\n' "${CACHED[@]+"${CACHED[@]}"}"))
     FILES=("${SEL[@]+"${SEL[@]}"}")
 fi
 if [ -n "${LUDENS_TEST_LIST:-}" ]; then
@@ -153,8 +183,13 @@ else
     export TARGET_FLAGS_STR="${TARGET_FLAGS[*]:-}"
     PAR=()
     ALONE=()
+    reused=0
     for t in "${FILES[@]}"; do
-        if [ "$(sed -n 2p "$t")" = "# run: alone" ]; then
+        if [ -n "${HIT[$t]:-}" ]; then
+            cp "$LUDENS_TEST_CACHE/${KEY[$t]}.out" "$OUT/$(basename "$t").out"
+            echo 0 > "$OUT/$(basename "$t").out.rc"
+            reused=$((reused + 1))
+        elif [ "$(sed -n 2p "$t")" = "# run: alone" ]; then
             ALONE+=("$t")
         else
             PAR+=("$t")
@@ -176,6 +211,19 @@ else
     for t in "${ALONE[@]}"; do
         bash -c "$ONE" _ "$t" "$OUT"
     done
+    stored=0
+    if [ -n "${LUDENS_TEST_CACHE_NEW:-}" ]; then
+        mkdir -p "$LUDENS_TEST_CACHE_NEW"
+        for t in "${PAR[@]}" "${ALONE[@]}"; do
+            o="$OUT/$(basename "$t").out"
+            if [ "${KEY[$t]:--}" != "-" ] && [ "$(cat "$o.rc")" = 0 ]; then
+                cp "$o" "$LUDENS_TEST_CACHE_NEW/${KEY[$t]}.out"
+                stored=$((stored + 1))
+            fi
+        done
+    fi
+    # not on stdout: the log is compared section by section
+    echo "test cache: ${#FILES[@]} files, $reused reused, $stored stored" > "$OUT/cache.txt"
     for t in "${FILES[@]}"; do
         o="$OUT/$(basename "$t").out"
         cat "$o"
