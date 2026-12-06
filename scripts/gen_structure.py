@@ -8,11 +8,13 @@
 The declarations come from `build/archindex.json`, which `tools/archindex.mojo`
 builds from `mojo doc` (every struct, trait, function and alias with its
 signature and trait conformances). This script only formats them: package
-(layer order from scripts/arch_layers.toml) -> module -> declarations.
+(layer order from scripts/arch_layers.toml) -> module -> declarations. Under
+each module heading goes the first sentence of the module's docstring, read
+from the source file, so a search by what a module does finds it.
 
 The output is deterministic and carries no line numbers, line counts or
 timestamps, so an unrelated edit does not change it. Underscore-prefixed names
-are package-private (CLAUDE.md) and are left out.
+are package-private (AGENT.md) and are left out.
 """
 
 import argparse
@@ -42,7 +44,8 @@ hook run `pixi run structure -- --check`.
 Packages are in layer order (`scripts/arch_layers.toml`). For one name use
 `pixi run arch -- def NAME`; for the import graph use `pixi run arch -- deps PKG`.
 Underscore-prefixed names are package-private and are not listed. Methods are
-counted, not listed.
+counted, not listed. The line under each module heading is the first sentence
+of its docstring.
 """
 
 
@@ -58,6 +61,27 @@ def load_layers():
     return [(p, str(layer)) for p, layer in order] + [(p, "infra") for p in infra]
 
 
+DOCSTRING = re.compile(r'\A(?:\s*#[^\n]*\n)*\s*"""(.*?)"""', re.S)
+
+
+def first_sentence(doc):
+    """The docstring's first sentence (up to the first '. ' of its first paragraph), whitespace collapsed."""
+    text = " ".join(doc.strip().split("\n\n", 1)[0].split())
+    m = re.search(r"(?<=\.)\s", text)
+    s = text[: m.start()] if m else text
+    return s if len(s) <= 220 else s[:217].rstrip() + "..."
+
+
+def summaries(packages):
+    out = {}
+    for pkg, _ in packages:
+        for f in sorted((ROOT / pkg).glob("*.mojo")):
+            m = DOCSTRING.match(f.read_text(encoding="utf-8", errors="replace"))
+            if m:
+                out[(pkg, f.stem)] = first_sentence(m.group(1))
+    return out
+
+
 def public(name):
     return not name.startswith("_")
 
@@ -66,7 +90,8 @@ def traits_of(decl):
     return [t for t in decl["traits_csv"].split(",") if t and t not in BASE_TRAITS]
 
 
-def render(decls, packages):
+def render(decls, packages, summary=None):
+    summary = summary or {}
     by_pkg = defaultdict(lambda: defaultdict(list))
     for d in decls:
         by_pkg[d["package"]][d["module"]].append(d)
@@ -91,6 +116,8 @@ def render(decls, packages):
             if not (structs or tr or funcs or aliases):
                 continue
             out.append(f"\n### `{pkg}/{mod}.mojo`")
+            if summary.get((pkg, mod)):
+                out.append(summary[(pkg, mod)])
             for d in tr:
                 out.append(f"- trait `{d['name']}` — {methods.get(d['name'], 0)} methods")
             for d in structs:
@@ -107,7 +134,8 @@ def render(decls, packages):
 def build():
     refresh_index()
     decls = json.loads(INDEX.read_text(encoding="utf-8"))["decls"]
-    return render(decls, load_layers())
+    packages = load_layers()
+    return render(decls, packages, summaries(packages))
 
 
 def selftest():
@@ -132,6 +160,10 @@ def selftest():
     assert "_Private" not in first and "_helper" not in first and "_hidden" not in first, first
     assert "- trait `Shape` — 0 methods" in first and "`def make() -> B`" in first and "`Scalar`" in first, first
     assert re.search(r"## p \(layer 1\) — 1 modules, 4 public declarations", first), first
+    with_doc = render(decls, [("p", "1")], {("p", "m"): "Does a thing."})
+    assert "### `p/m.mojo`\nDoes a thing.\n- trait" in with_doc, with_doc
+    assert first_sentence("Pathfinding over a `NavMesh` (17.14).\n\nMore. Text.") == "Pathfinding over a `NavMesh` (17.14)."
+    assert first_sentence("Line one\ncontinues. Second.") == "Line one continues."
     print("selftest ok")
 
 

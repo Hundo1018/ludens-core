@@ -77,12 +77,16 @@ physics/     6-DOF bodies (quat & screw) · soft-step solver · joints/islands/s
 ecs/         storage backends · relations · command buffers · observers · transforms · schemas
 scheduler/   sequential / job-graph / work-stealing / actor schedulers · dispatch policies ·
              fixed loop · events · timers · seeded RNGs
+nav/         navmesh baking · pathfinding (A*, HPA*, flow fields) · crowd
+ai/          blackboard · behaviour trees · utility · GOAP / HTN · perception · EQS ·
+             steering / flocking · smart objects · influence maps
 gameplay/    runtime · character controller · interpolation · active ragdoll · replay · save
 spatial/     loose quad/octree · hash grid · BVH/LBVH
 fluid/       lattice-Boltzmann (D3Q19, CPU + GPU)
 numerics/    CG · sparse · vec ops
 procedural/  noise · animation graph · IK · tween · FSM
 oop/         the OOP control engine (benchmark baseline only)
+embed/       the host boundary: EmbedWorld / EmbedNav, scene files, the C-ABI (build/libludens.so)
 harness/     test & bench harness (tests/benchmarks/examples only)
 tests/       one self-checking program per seam       benchmarks/ one cross matrix per seam
 tests/_spikes/  language probes (`pixi run spikes`)   experiments/ GA research probes
@@ -94,8 +98,16 @@ docs/        ARCHITECTURE (layers, error policy, test tiers) · CATEGORY (laws) 
 
 Packages are layered (`scripts/arch_layers.toml`): a package imports only
 strictly lower layers — `diag` → `geometry` → {`numerics`, `spatial`,
-`procedural`, `fluid`, `ecs`} → {`scheduler`, `collision`} → `physics` →
-`gameplay` → `oop`. `pixi run test` fails when that is violated.
+`procedural`, `fluid`, `ecs`} → {`scheduler`, `collision`, `nav`} →
+{`physics`, `ai`} → `gameplay` → {`oop`, `embed`}. `pixi run test` fails when
+that is violated; `pixi run layers-sync` fails when this paragraph or the
+Layout block misses a package.
+
+Looking for a feature: `docs/STRUCTURE.md` lists every module with the first
+sentence of its docstring and its public names; ludens-engine's feature
+index (docs/FEATURES.md in that repository) covers this repo and the engine
+together. Agents start at
+`AGENT.md`.
 
 ## Honest status
 

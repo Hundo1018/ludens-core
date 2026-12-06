@@ -6,7 +6,7 @@
 
 Each check prints its own findings under its line. The checks:
 
-  code-rules   CLAUDE.md coding rules a script can check (scripts/code_rules.py)
+  code-rules   AGENT.md coding rules a script can check (scripts/code_rules.py)
   stale-refs   comments and docs that name code which does not exist (scripts/stale_refs.py)
   ruff         scripts/ and python/: the bug-finding rules in ruff.toml
   shellcheck   scripts/*.sh and .githooks/*

@@ -14,6 +14,9 @@ Every engine module outside `embed/` has one entry in `scripts/exposure.toml`:
 
 - `exposed`: an `embed/` module imports it directly (EmbedWorld, the C-ABI, scene_io, ...). Checked.
 - `pending`: not reachable from the host yet; `issue` names where the work is tracked.
+
+"Host" is the C-ABI / Python / JS side that goes through `embed/`. A Mojo game (ludens-engine, ludens-playground) imports
+any public module directly, so `pending` does not mean a game cannot use it.
 - `internal`: not meant for the host; `reason` says why (for example "used only through physics.solver6").
 
 The check fails when a module has no entry, an entry names a module that does not exist, an `exposed` module
@@ -158,6 +161,7 @@ def init(root: Path, issue: int) -> str:
         "# 開放清單 (issue #159): one entry per engine module outside embed/ and oop/.",
         "# exposed = embed/ imports it directly (checked); pending = not reachable from the host yet (issue);",
         "# internal = not meant for the host (reason). `pixi run exposure` checks this file against the imports.",
+        "# \"Host\" means the C-ABI / Python / JS side (embed/). A Mojo game imports any public module directly, whatever its status here.",
         "",
         "[modules]",
     ]
