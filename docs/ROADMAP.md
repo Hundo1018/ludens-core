@@ -4539,8 +4539,8 @@
 >   抽樣 30 檔量得 85 % 是每檔 `mojo run` 的編譯。`run_tests.sh` 加 `LUDENS_TEST_SHARD=i/N`(取第 i, i+N, … 個檔)與 `LUDENS_TEST_LIST=1`;
 >   `agent_gate.sh --shard i/N` 建置後只跑該片,`--merge DIR` 接起各片 log,先比對「套件每個檔恰好跑一次」,再做原本的摘要與 golden 比對。
 >   `ci.yml`:`checks`(快速檢查、`arch-check`、`wasm-probe`、`fma-parity`)、`gate-shard` × 6、`gate`(合併);portability 在 PR 上只在 golden /
->   `pixi.toml` / `pixi.lock` / runner 腳本 / CI 設定有改動或有 `portability` label 時跑;夜間在沒有新 commit 時跳過(12 次中 8 次跑在同一 commit)。
->   本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
+>   `pixi.toml` / `pixi.lock` / runner 腳本 / CI 設定有改動或有 `portability` label 時跑,不在 push 時跑;夜間在沒有新 commit 時跳過(12 次中 8 次跑在同一 commit)。
+>   push 到 main 只跑 `structure`(PR 已在合併結果上跑過 gate),main 改由夜間在新 commit 上跑同一組 job。本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
 > - 選配未做:工具鏈升版金絲雀。
 
 #### 17.82 品質工具 — Wave A(工程)

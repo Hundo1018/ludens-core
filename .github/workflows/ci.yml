@@ -1,5 +1,7 @@
-# ROADMAP 17.81: the local gate (`pixi run gate`) on every PR and push to main,
-# plus a nightly run of everything `pixi run test` leaves out.
+# ROADMAP 17.81: the local gate (`pixi run gate`) on every PR, plus a nightly run
+# of the same jobs and of everything `pixi run test` leaves out. A push to main runs
+# only the STRUCTURE.md job: the PR already ran the gate on its merge result, and the
+# nightly checks main once a day on a commit it has not run yet (2026-12-06).
 name: ci
 
 on:
@@ -18,7 +20,9 @@ jobs:
   # The quick checks, the architecture check and the two probes that need the
   # build. They ran inside the gate job before it was split (17.81).
   checks:
-    if: github.event_name != 'schedule'
+    needs: fresh
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -73,7 +77,9 @@ jobs:
   # and runs every 6th file; the gate job joins the logs, checks that every
   # file ran once and compares the golden. `pixi run gate` locally is unchanged.
   gate-shard:
-    if: github.event_name != 'schedule'
+    needs: fresh
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -96,8 +102,9 @@ jobs:
           path: build/agent_gate.shard-${{ matrix.shard }}.log
 
   gate:
-    if: ${{ !cancelled() && github.event_name != 'schedule' }}
-    needs: gate-shard
+    needs: [gate-shard, fresh]
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -125,7 +132,9 @@ jobs:
   # ROADMAP 17.89 W2 (#74): the C-ABI as wasm64 hashes like the native reference build
   # (node 24 + wasmtime from ludens-wasm-rt's pixi environment).
   wasm:
-    if: github.event_name != 'schedule'
+    needs: fresh
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -149,7 +158,7 @@ jobs:
   # failures are reported, not blocking.
   # Whether a PR touches what the per-platform goldens depend on (17.81):
   # the goldens, the toolchain pin, the runner scripts or this file, or carries
-  # the `portability` label. Pushes to main and the nightly always run them.
+  # the `portability` label. The nightly always runs them (on a new commit).
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -181,7 +190,7 @@ jobs:
   portability:
     needs: [changes, fresh]
     if: >-
-      !cancelled() && needs.changes.outputs.portability == 'true' &&
+      !cancelled() && needs.changes.outputs.portability == 'true' && github.event_name != 'push' &&
       (github.event_name != 'schedule' || needs.fresh.outputs.run == 'true')
     strategy:
       fail-fast: false
