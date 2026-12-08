@@ -2735,7 +2735,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         dt: Real,
         gravity: Vec3,
         substeps: Int = 4,
-        iters: Int = 4,
+        iters: Int = 2,  # `SolverConfig`'s default (17.100 item 4)
         hertz: Real = 30,
         zeta: Real = 10,
         mu: Real = 0.5,

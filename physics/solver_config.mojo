@@ -128,7 +128,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.restitution_threshold = 1.0
         self.max_push_speed = 4
         self.substeps = 4
-        self.iters = 4
+        # ROADMAP 17.100 item 4: 4 x 2 (was 4 x 4); `bench_iter_default`
+        self.iters = 2
         self.hertz = 30
         self.zeta = 10
         self.default_friction = 0.5
