@@ -279,6 +279,10 @@
 "physics.thermal_smoke" = { status = "pending", issue = 159 }
 "physics.vbd_cloth" = { status = "pending", issue = 159 }
 "physics.water" = { status = "pending", issue = 159 }
+"physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
+"physics2d.shape2d" = { status = "pending", issue = 173 }
+"physics2d.tile2d" = { status = "pending", issue = 173 }
+"physics2d.world2d" = { status = "pending", issue = 173 }
 "procedural.anim" = { status = "pending", issue = 159 }
 "procedural.anim_compress" = { status = "pending", issue = 159 }
 "procedural.anim_events" = { status = "pending", issue = 159 }

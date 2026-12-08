@@ -2246,6 +2246,15 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] workstealing - 4 / 4 checks
 --- tests/test_world.mojo ---
 [PASS] world - 15 / 15 checks
+--- tests/test_world2d.mojo ---
+  box y 0.4999122 circle y 0.4999298
+  stack top 0.004224967 9.468384 awake 0
+  slide max |vy| 5.2283052e-05 min vx 5.0
+  fast circle x 9.799999
+  impact 9.333331 rebound 4.6666656
+  platform x 4.0 box - platform -0.3291087
+  scene hash 0x886e33b2b8f80277
+[PASS] world2d - 38 / 38 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 82168 nm
 [PASS] world_f64 - 5 / 5 checks

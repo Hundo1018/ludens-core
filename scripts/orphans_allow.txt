@@ -132,3 +132,4 @@ physics.rope_twist  # [api] torsion state along a rope, no host wiring yet (17.8
 physics.fem_visco  # [api] Maxwell-branch viscoelastic FEM stress, no host wiring yet (17.58, #93, tests/test_fem_visco)
 physics.combustion  # [api] fuel + heat grid fire, no host wiring yet (17.61, #95, tests/test_combustion)
 geometry.sparse_sdf  # [api] narrow-band SDF grid for hosts that bake large static shapes (17.52 follow-up, tests/test_sparse_sdf); the solver shape still takes the dense SdfGrid
+physics2d.world2d  # [api] the 2D world a 2D game builds on directly; the 2D character controller (17.106, #173) will import it, tests/test_world2d
