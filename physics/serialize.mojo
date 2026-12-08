@@ -34,7 +34,7 @@ from geometry.vec import Real, Vec3, WorldType
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6, write_state, read_state
 from collision.broadphase import BroadPhase
-from collision.bp_bvh import BVHBroadPhase
+from collision.bp_dbvh import DbvhBroadPhase
 from physics.state_io import StateWriter, StateReader
 
 comptime _VERSION = 6
@@ -145,7 +145,7 @@ def scene_to_string[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) raises -> 
     return w.s.copy()
 
 
-def scene_from_string[BP: BroadPhase = BVHBroadPhase[3]](data: String) raises -> ContactScene6[QuatBody6, BP]:
+def scene_from_string[BP: BroadPhase = DbvhBroadPhase[3]](data: String) raises -> ContactScene6[QuatBody6, BP]:
     var r = _TextReader(data)
     if r.ri() != _VERSION:
         raise Error("scene format version mismatch")
@@ -223,7 +223,7 @@ def scene_to_bytes[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[UIn
     return w.b.copy()
 
 
-def scene_from_bytes[BP: BroadPhase = BVHBroadPhase[3]](var data: List[UInt8]) raises -> ContactScene6[QuatBody6, BP]:
+def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[3]](var data: List[UInt8]) raises -> ContactScene6[QuatBody6, BP]:
     var r = BinReader(data^)
     if r.ri() != _VERSION:
         raise Error("scene format version mismatch")

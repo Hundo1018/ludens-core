@@ -1720,6 +1720,17 @@ each a plausible place for the O(n) claim to quietly stop holding.
 
 @bench benchmarks/bench_solver_scale.mojo
 
+### Default broadphase: rebuilt BVH vs persistent DBVH in the production step (17.100 item 5)
+
+`ContactScene6`'s default broadphase was `BVHBroadPhase` (the tree rebuilt from every body's box each tick); since
+17.100 item 5 it is `DbvhBroadPhase` (a fat-box tree that re-inserts only bodies that left their fat box, and repairs
+its pair cache locally). The scene is a falling, toppling pile of N awake boxes through `step(cfg)` with the
+broadphase on, 4 x 4 (the default) and 4 x 1; best of 3 runs of 120 ticks. Both backends give the solver the same
+sorted pair list, so the printed scene hashes must be equal. With `-D LUDENS_TRACE` the bench also prints the
+"broadphase" span's share of the traced step.
+
+@bench benchmarks/bench_bp_incremental.mojo
+
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities
 
 The per-feature benches above stop at a few thousand bodies. These scenes are the hard cases: a 30-box tower (one

@@ -94,4 +94,32 @@ def main() raises:
     brute.pairs(pb2)
     s.check(_same_pairs(pd2, pb2), "teleport out: parity holds")
 
+    # ROADMAP 17.100 item 5: a proxy left out of a call (a removed body)
+    # leaves the tree even when another proxy joins in the same call, so the
+    # proxy count is unchanged; then the set shrinks by one more
+    var items3 = List[BoxProxy[3]]()
+    for i in range(N):
+        if i != 1:
+            items3.append(items2[i])
+    var near1 = items2[1].box
+    items3.append(BoxProxy[3](N, near1))  # takes proxy 1's place
+    var swap_ok = True
+    for step in range(2):
+        if step == 1:
+            _ = items3.pop()  # proxy N removed: the set shrinks
+        dbvh.rebuild(items3)
+        brute.rebuild(items3)
+        var pd3 = List[Pair]()
+        var pb3 = List[Pair]()
+        dbvh.pairs(pd3)
+        brute.pairs(pb3)
+        var qd3 = List[Int]()
+        var qb3 = List[Int]()
+        dbvh.query_region(near1, qd3)
+        brute.query_region(near1, qb3)
+        swap_ok = swap_ok and _same_pairs(pd3, pb3) and len(qd3) == len(qb3)
+        for k in range(len(qd3)):
+            swap_ok = swap_ok and qd3[k] != 1
+    s.check(swap_ok, "proxy dropped while another joins, then a shrink: pairs and query_region match BruteForce")
+
     s.finish()

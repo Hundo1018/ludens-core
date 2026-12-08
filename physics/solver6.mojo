@@ -4,7 +4,8 @@ The engine's 3-D contact solver (the earlier 2-D linear-only path was
 removed on 2026-09-29). `ContactScene6[B, BP]` is generic over the `Body6`
 representation (quat+tensor or motor+screw) AND over the `BroadPhase`
 backend that enumerates candidate pairs (`collision.broadphase`; defaults to
-the rebuild-per-step BVH), so the same scene is both a parity gate between
+the persistent fat-box tree `DbvhBroadPhase` since ROADMAP 17.100 item 5,
+which re-inserts only bodies that left their fat box), so the same scene is both a parity gate between
 the classical and the GA path, and a parity gate across every broadphase
 backend (`tests/test_solver_bp_seam.mojo`).
 
@@ -89,7 +90,7 @@ from .mass_props import compound_mass
 from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
 from collision.contact_events import ContactEvent, pack_key, diff_events, EV_STAY, EV_ENDED
 from collision.broadphase import BroadPhase, Pair
-from collision.bp_bvh import BVHBroadPhase
+from collision.bp_dbvh import DbvhBroadPhase
 from collision.toi import swept_box_toi
 from collision.hull import HullShape
 from collision.trimesh import TriMesh, HeightField
@@ -217,7 +218,7 @@ def _excess_jn(pr: ContactConstraint, jn: Real) -> Real:
     return jn + along if pr.excess_up == pr.a else jn - along
 
 
-struct ContactScene6[B: Body6, BP: BroadPhase = BVHBroadPhase[3]](Movable, Deinitable):
+struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Deinitable):
     """Boxes (dynamic or static) under gravity with contact impulses."""
 
     var bset: BodySet[Self.B]  # body identity + per-body SoA (F5): bodies,

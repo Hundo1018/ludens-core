@@ -11,7 +11,7 @@ Gauss-Seidel solve -- which IS order-dependent -- sees an identical schedule
 no matter which backend produced the candidates.
 
 `test_solver_broadphase.mojo` already gates the single default backend
-(`BVHBroadPhase[3]`, `ContactScene6`'s default `BP`) against a mixed scene,
+(`DbvhBroadPhase[3]`, `ContactScene6`'s default `BP` since 17.100 item 5) against a mixed scene,
 joints, restitution and a fast/speculative mover; this file is the seam
 MATRIX -- brute, BVH, DBVH, SAP, spatial hash grid, octree -- each against
 the ordinary/mixed scenes plus the extreme cases the spec calls out."""
