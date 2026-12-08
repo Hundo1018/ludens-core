@@ -5,7 +5,8 @@
 
   1. Ordinary: 200 boxes in piles; a budget of 1 ns (unreachable) walks the
      solver down to its minimum (1 iteration, 1 substep) and the runtime's
-     config follows; a budget of 10 s keeps the maximum (4 x 4).
+     config follows; a budget of 10 s keeps the maximum, `SolverConfig()`'s
+     4 substeps x 2 iterations (17.100 item 4).
   2. Integration: with the huge budget `advance_budgeted` moves the bodies
      exactly as `advance` does (same config every tick); with the tiny one
      the mean step time over the last 30 ticks is below the first 5 ticks'
@@ -68,7 +69,7 @@ def main() raises:
         var q = plain.scene.bset.bodies[b].pos
         if p[0] != q[0] or p[1] != q[1] or p[2] != q[2]:
             same = False
-    s.check(lb.iters == 4 and lb.substeps == 4 and same, "a generous budget keeps 4 x 4 and matches advance bit for bit")
+    s.check(lb.iters == 2 and lb.substeps == 4 and same, "a generous budget keeps the 4 x 2 default and matches advance bit for bit")
 
     var h = plain.begin_advance(Float64(DT))
     var raised = False

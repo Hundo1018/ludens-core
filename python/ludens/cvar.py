@@ -155,11 +155,11 @@ def _fmt(v):
     return repr(v) if isinstance(v, float) else str(v)
 
 
-def bind_world(world, registry=None, iterations=4, substeps=4, gravity=(0.0, -9.8, 0.0)):
+def bind_world(world, registry=None, iterations=2, substeps=4, gravity=(0.0, -9.8, 0.0)):
     """Define `physics.iterations`, `physics.substeps`, `physics.gravity_{x,y,z}`
     on `registry` (new one if None) and apply changes to `world` at the next
     tick boundary. The cvar defaults (the engine's `SolverConfig` defaults,
-    4 / 4) are written to the world immediately so world and registry agree
+    2 iterations / 4 substeps since ROADMAP 17.100 item 4) are written to the world immediately so world and registry agree
     from the start. Bind before registering other PRE systems so the change
     is in effect for every system of that tick."""
     if len(gravity) != 3:
