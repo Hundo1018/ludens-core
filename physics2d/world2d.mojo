@@ -43,7 +43,7 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from .tile2d import TileGrid2, TILE_EMPTY, collide_tile
+from .tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
 
 comptime MOTION_STATIC = 0
 comptime MOTION_KINEMATIC = 1
@@ -158,6 +158,7 @@ struct World2(Movable):
     var sleep_time: List[Real]
     var island: List[Int]
     var drop_ticks: List[Int]
+    var one_way: List[Bool]  # a platform that stops bodies only from above
     var c0: List[Vec2]
     var q0: List[Rot2]
     var lo: List[Vec2]
@@ -216,6 +217,7 @@ struct World2(Movable):
         self.sleep_time = List[Real]()
         self.island = List[Int]()
         self.drop_ticks = List[Int]()
+        self.one_way = List[Bool]()
         self.c0 = List[Vec2]()
         self.q0 = List[Rot2]()
         self.lo = List[Vec2]()
@@ -303,6 +305,7 @@ struct World2(Movable):
             self.sleep_time.append(0)
             self.island.append(-1)
             self.drop_ticks.append(0)
+            self.one_way.append(False)
             self.c0.append(Vec2(0, 0))
             self.q0.append(Rot2.identity())
             self.lo.append(Vec2(0, 0))
@@ -336,6 +339,7 @@ struct World2(Movable):
         self.sleep_time[slot] = 0
         self.island[slot] = -1
         self.drop_ticks[slot] = 0
+        self.one_way[slot] = False
         self._update_mass(slot)
         self._refresh_shape(slot)
         return BodyId2(slot, self.gen[slot])
@@ -503,6 +507,14 @@ struct World2(Movable):
         self.drop_ticks[i] = ticks
         self._wake(i)
 
+    def set_one_way(mut self, id: BodyId2, on: Bool) raises:
+        """A static or kinematic platform that other bodies pass from below
+        and stand on from above (the body-shaped form of a one-way tile)."""
+        var i = self._check(id, "set_one_way")
+        if on and self.motion[i] == MOTION_DYNAMIC:
+            raise Error("World2.set_one_way: only static or kinematic bodies can be one-way")
+        self.one_way[i] = on
+
     def add_force(mut self, id: BodyId2, f: Vec2) raises:
         """Applied at the centre of mass during the next step, then cleared."""
         var i = self._check(id, "add_force")
@@ -626,6 +638,18 @@ struct World2(Movable):
         var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
         return SPECULATIVE + len2(dv) * dt
 
+    def _one_way_ok(self, a: Int, b: Int, m: Manifold2) -> Bool:
+        """A contact with a one-way platform holds only when it pushes the
+        other body up and that body was above the platform at the step start."""
+        var up = m.normal if self.one_way[a] else -m.normal  # platform -> other
+        var other = b if self.one_way[a] else a
+        if up[1] < Real(0.7) or self.drop_ticks[other] > 0:
+            return False
+        for k in range(m.count):
+            if m.point(k).separation < -ONE_WAY_TOLERANCE:
+                return False
+        return True
+
     def _add_contact(mut self, a: Int, b: Int, cell: Int, key: Int, m: Manifold2):
         var fr_a = self.friction[a] if a >= 0 else self.tiles.friction
         var fr_b = self.friction[b] if b >= 0 else self.tiles.friction
@@ -696,6 +720,8 @@ struct World2(Movable):
                 var b = max(i, j)
                 var m = collide(self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
                 if m.count == 0:
+                    continue
+                if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
                     continue
                 var sleep_a = self.motion[a] == MOTION_DYNAMIC and not self.awake[a]
                 var sleep_b = self.motion[b] == MOTION_DYNAMIC and not self.awake[b]

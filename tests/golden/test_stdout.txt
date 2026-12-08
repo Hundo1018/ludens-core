@@ -2253,8 +2253,21 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.3291087
-  scene hash 0x886e33b2b8f80277
+  scene hash 0x4337b44f4a728cad
 [PASS] world2d - 38 / 38 checks
+--- tests/test_character2d.mojo ---
+  walked 5.749998
+  apex held 3.2666688 tapped 0.9333333
+  wall x 1.3105 head top under ceiling 3.9895
+  ramp: airborne up 0 down 0 max feet error 0.0034358501
+  platform drift 5.1498413e-05
+  crate moved 6.655398
+  final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
+[PASS] character2d - 27 / 27 checks
+--- tests/test_query2d.mojo ---
+  ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
+  box over the step: max x 9.355608 max y 2.7642245
+[PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 82168 nm
 [PASS] world_f64 - 5 / 5 checks
