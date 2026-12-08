@@ -2024,7 +2024,69 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## gameplay (layer 5) — 50 modules, 332 public declarations
+## physics2d (layer 4) — 6 modules, 58 public declarations
+
+### `physics2d/collide2d.mojo`
+2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
+- struct `CPoint2` — 0 methods
+- struct `Manifold2` — 3 methods
+- `def collide(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
+- `def collide_circles(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
+- `def collide_face(a: SIMD[.float32, 2], b: SIMD[.float32, 2], body: Poly2, speculative: Float32) -> Manifold2`
+- `def collide_poly_circle(p: Poly2, c: Poly2, speculative: Float32) -> Manifold2`
+- `def collide_polygons(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
+- aliases: `LINEAR_SLOP`, `SPECULATIVE`
+
+### `physics2d/distance2d.mojo`
+2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
+- struct `Cast2` — 1 methods
+- struct `Distance2` — 0 methods
+- `def cast(a: Poly2, delta: SIMD[.float32, 2], b: Poly2) -> Cast2`
+- `def distance(a: Poly2, b: Poly2) -> Distance2`
+- aliases: `CAST_TOLERANCE`
+
+### `physics2d/query2d.mojo`
+World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap tests against the bodies and the tile grid of a `World2`.
+- struct `Hit2` — 1 methods
+- `def cast_shape(w: World2, shape: Poly2, delta: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
+- `def overlap_aabb(w: World2, lo: SIMD[.float32, 2], hi: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295)) -> List[BodyId2]`
+- `def overlap_shape(w: World2, shape: Poly2, mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1)) -> List[BodyId2]`
+- `def overlap_tiles(w: World2, shape: Poly2) -> List[Int]`
+- `def raycast(w: World2, origin: SIMD[.float32, 2], delta: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
+
+### `physics2d/shape2d.mojo`
+2D shapes for `physics2d` (ROADMAP 17.106): rotation, transform, and the three shape kinds every 2D body uses.
+- struct `MassData2` — 0 methods
+- struct `Poly2` — 8 methods
+- struct `Rot2` — 7 methods
+- struct `Xf2` — 2 methods
+- `def cross2(a: SIMD[.float32, 2], b: SIMD[.float32, 2]) -> Real`
+- `def cross_sv(s: Float32, v: SIMD[.float32, 2]) -> Vec2`
+- `def dot2(a: SIMD[.float32, 2], b: SIMD[.float32, 2]) -> Real`
+- `def left_perp(v: SIMD[.float32, 2]) -> Vec2`
+- `def len2(v: SIMD[.float32, 2]) -> Real`
+- `def mass_of(p: Poly2, density: Float32) -> MassData2`
+- `def norm2(v: SIMD[.float32, 2]) -> Vec2`
+- `def right_perp(v: SIMD[.float32, 2]) -> Vec2`
+- aliases: `MAX_POLY`, `PI`, `SHAPE_CAPSULE`, `SHAPE_CIRCLE`, `SHAPE_POLYGON`
+
+### `physics2d/tile2d.mojo`
+Tile grid collision for `physics2d` (ROADMAP 17.106).
+- struct `TileGrid2` — 6 methods
+- `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool) -> Manifold2`
+- `def floor_real(x: Float32) -> Real`
+- `def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Float32, dy: Float32) -> Bool`
+- aliases: `DIR_DOWN`, `DIR_LEFT`, `DIR_RIGHT`, `DIR_UP`, `ONE_WAY_TOLERANCE`, `TILE_EMPTY`, `TILE_ONE_WAY`, `TILE_SLOPE_UP_LEFT`, `TILE_SLOPE_UP_RIGHT`, `TILE_SOLID`
+
+### `physics2d/world2d.mojo`
+A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, static / kinematic / dynamic bodies, a tile grid, sleeping islands, one-way tiles and drop-through.
+- struct `BodyId2` : Equatable, Writable — 1 methods
+- struct `Contact2` — 0 methods
+- struct `SolverPoint2` — 0 methods
+- struct `World2` — 42 methods
+- aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
+
+## gameplay (layer 5) — 52 modules, 337 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
@@ -2081,6 +2143,11 @@ Camera rigs that need the scene (ROADMAP 17.68).
 Kinematic capsule character controller (ROADMAP 17.1).
 - struct `CharacterConfig` — 1 methods
 - struct `CharacterController` — 7 methods
+
+### `gameplay/character2d.mojo`
+A 2D platformer character on `physics2d.World2` (ROADMAP 17.106).
+- struct `CharConfig2` — 1 methods
+- struct `Character2` — 3 methods
 
 ### `gameplay/checkpoint.mojo`
 Checkpoints and respawn (ROADMAP 17.72).
@@ -2164,6 +2231,12 @@ Inventory slots and loot tables (ROADMAP 17.72).
 - struct `Inventory` — 3 methods
 - struct `LootEntry` — 0 methods
 - struct `LootTable` — 2 methods
+
+### `gameplay/jump_feel.mojo`
+Jump feel, counted in ticks (ROADMAP 17.106): coyote time, jump buffer, variable height and multi-jumps, as one value type a controller calls once per tick.
+- struct `JumpConfig` — 1 methods
+- struct `JumpFeel` — 2 methods
+- struct `JumpResult` — 0 methods
 
 ### `gameplay/large_world.mojo`
 Large worlds: origin rebasing and world partition (ROADMAP 17.8).

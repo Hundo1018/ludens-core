@@ -3,6 +3,8 @@
   * `gate_callback`: host callbacks through the C-ABI -- a system and a contact subscriber are
     function pointers into this module, and they change the world while it steps.
   * `gate_soft`: a soft cube dropped on a rigid ground (the C-ABI has no soft entry).
+  * `gate_world2d`: 60 boxes, circles and capsules dropped on a tile floor with one-way tiles
+    (`physics2d.World2`, ROADMAP 17.106; the C-ABI has no 2D entry yet).
 
 Each returns one hash. Native, `main` prints both; wasm64, `gate_*` are exports:
 
@@ -16,6 +18,9 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
 from embed.world import fnv1a
+from geometry.vec import Vec2
+from physics2d.world2d import World2, MOTION_DYNAMIC
+from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY
 from embed.capi import (
     Handle,
     HandlePtr,
@@ -78,6 +83,35 @@ def soft_hash() raises -> UInt64:
     return fnv1a(bytes)
 
 
+def world2d_hash() raises -> UInt64:
+    var w = World2()
+    var g = TileGrid2(Vec2(0, 0), 1, 30, 8)
+    for x in range(30):
+        g.set(x, 0, TILE_SOLID)
+    for x in range(8, 14):
+        g.set(x, 4, TILE_ONE_WAY)
+    w.set_tiles(g^)
+    for i in range(60):
+        var p = Vec2(2 + Real(i % 12) * 2.1, 6 + Real(i // 12) * 1.3)
+        if i % 3 == 0:
+            _ = w.add_box(p, 0.4, 0.3, MOTION_DYNAMIC)
+        elif i % 3 == 1:
+            _ = w.add_circle(p, 0.35, MOTION_DYNAMIC)
+        else:
+            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, MOTION_DYNAMIC)
+    for _ in range(240):
+        w.step(Real(1.0 / 60.0))
+    return w.hash()
+
+
+@export
+def gate_world2d() abi("C") -> UInt64:
+    try:
+        return world2d_hash()
+    except:
+        return 0
+
+
 @export
 def gate_callback() abi("C") -> UInt64:
     return callback_hash()
@@ -94,3 +128,4 @@ def gate_soft() abi("C") -> UInt64:
 def main() raises:
     print("callback", hex(callback_hash()))
     print("soft    ", hex(soft_hash()))
+    print("world2d ", hex(world2d_hash()))

@@ -259,6 +259,14 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
                 kept.append(Pair(min(p, q), max(p, q)))
         self.cache = kept^
 
+    def leaf_count(self) -> Int:
+        """Proxies in the tree now (a removed body's proxy leaves it)."""
+        var n = 0
+        for p in range(len(self.leaf_of)):
+            if self.leaf_of[p] != -1:
+                n += 1
+        return n
+
     def pairs(self, mut out: List[Pair]) raises:
         # cache holds fat-overlap pairs; emit with the exact tight filter
         for c in range(len(self.cache)):

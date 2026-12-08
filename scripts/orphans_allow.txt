@@ -30,6 +30,7 @@ physics.chain_scene  # [seam] reduced-coordinate chain <-> ContactScene6 bodies,
 physics.chain_shapes  # [api] capsule link contact + self-collision for Chain, 17.51 (test_chain_shapes)
 oop.engine  # [seam] OOP baseline engine, exists only for the ECS-vs-OOP benchmarks (layer 6 by design)
 oop.rules_oop  # [seam] OOP baseline for the rules subset (17.70 (b)), exercised by tests/test_rules_oop.mojo
+gameplay.character2d  # [api] 2D platformer character on physics2d.World2 that a 2D game steps itself (17.106, #173), tests/test_character2d
 gameplay.rules_ecs  # [seam] componentised rules subset (17.70 (a)), exercised by tests/test_rules_ecs.mojo and benchmarks/bench_rules_oop.mojo
 
 # --- GPU backends

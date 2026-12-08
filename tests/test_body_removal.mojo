@@ -152,7 +152,8 @@ def main() raises:
     _test_integration(s)
     _test_extreme(s)
     # ROADMAP 17.79: removed slots stay out of the broadphase. 400 boxes in
-    # touching stacks, all removed: the BVH broadphase holds only the floor
+    # touching stacks, all removed: the broadphase tree (`DbvhBroadPhase`, the
+    # default since 17.100 item 5) holds only the floor
     # (it held all 401, and their stale overlaps cost 12.5 ms a step at
     # 10000), and a box added afterwards reuses slot 1 and lands on the floor.
     var big = ContactScene6[QuatBody6]()
@@ -163,11 +164,11 @@ def main() raises:
     var bcfg = SolverConfig()
     bcfg.broadphase = True
     big.step(1.0 / 60.0, Vec3(0, -9.8, 0, 0), bcfg)
-    var before = len(big.bp.items)
+    var before = big.bp.leaf_count()
     for id in many:
         big.remove_body(id)
     big.step(1.0 / 60.0, Vec3(0, -9.8, 0, 0), bcfg)
-    var after = len(big.bp.items)
+    var after = big.bp.leaf_count()
     var again = big.add(QuatBody6.at_rest(Vec3(3, 1, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
     for _ in range(90):
         big.step(1.0 / 60.0, Vec3(0, -9.8, 0, 0), bcfg)

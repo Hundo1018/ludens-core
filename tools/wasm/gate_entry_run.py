@@ -8,5 +8,5 @@ sys.path.insert(0, str(rt_root))
 from ludens_wasm_rt.wasmtime_host import Rt  # noqa: E402
 
 rt = Rt(Path(sys.argv[1]))
-for name in ("callback", "soft"):
+for name in ("callback", "soft", "world2d"):
     print(name, format(rt.call("gate_" + name) & 0xFFFFFFFFFFFFFFFF, "016x"))
