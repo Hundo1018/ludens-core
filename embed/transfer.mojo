@@ -108,6 +108,7 @@ def settings_hash(world: EmbedWorld) -> UInt64:
     h = _fold(h, UInt64(c.contact_solver))
     h = _fold(h, _rbits(c.max_mass_ratio))
     h = _fold(h, UInt64(1) if c.reduce_mesh_contacts else UInt64(0))
+    h = _fold(h, UInt64(c.soft_min_iters))  # 17.100 item 4
     return h
 
 
