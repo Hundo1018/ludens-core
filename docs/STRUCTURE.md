@@ -921,7 +921,7 @@ BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes
 
 ### `collision/bp_dbvh.mojo`
 Persistent (incremental) BVH broadphase: the frame-coherent path.
-- struct `DbvhBroadPhase` : BroadPhase, Defaultable — 3 methods
+- struct `DbvhBroadPhase` : BroadPhase, Defaultable — 4 methods
 - aliases: `dim`
 
 ### `collision/bp_gpu.mojo`
@@ -1893,8 +1893,8 @@ Sensors: quantities derived from simulation state, evaluated per step.
 Scene serialization: exact save/load of a `ContactScene6[QuatBody6]`.
 - struct `BinReader` : StateReader — 3 methods
 - struct `BinWriter` : StateWriter — 3 methods
-- `def scene_from_bytes[BP: BroadPhase = BVHBroadPhase[Int(3)]](var data: List[UInt8]) -> ContactScene6[QuatBody6, BP]`
-- `def scene_from_string[BP: BroadPhase = BVHBroadPhase[Int(3)]](data: String) -> ContactScene6[QuatBody6, BP]`
+- `def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[Int(3)]](var data: List[UInt8]) -> ContactScene6[QuatBody6, BP]`
+- `def scene_from_string[BP: BroadPhase = DbvhBroadPhase[Int(3)]](data: String) -> ContactScene6[QuatBody6, BP]`
 - `def scene_to_bytes[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[UInt8]`
 - `def scene_to_string[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> String`
 
