@@ -462,7 +462,7 @@ channel: on True  re-cast while channelling 3  cancel True False  uncancelled en
   crowd: spawn/force time 7.7000003 min sep -0.5642853 late 0.088178396
 [PASS] crowd - 52 / 52 checks
 --- tests/test_dbvh.mojo ---
-[PASS] dbvh - 3 / 3 checks
+[PASS] dbvh - 4 / 4 checks
 --- tests/test_deferred_set.mojo ---
 [PASS] deferred_set - 13 / 13 checks
 --- tests/test_diffrigid.mojo ---

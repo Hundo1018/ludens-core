@@ -473,7 +473,7 @@ state_io snapshot of the pair: 16744 bytes
   lying on the floor: y 0.29950675
 [PASS] cylinder - 7 / 7 checks
 --- tests/test_dbvh.mojo ---
-[PASS] dbvh - 3 / 3 checks
+[PASS] dbvh - 4 / 4 checks
 --- tests/test_dcga.mojo ---
   worst |incidence| on the torus surface: 1.5258789e-05
   worst sphere discrepancy: 7.6293945e-06

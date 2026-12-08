@@ -14,8 +14,8 @@
 "ai.smart_objects" = { status = "pending", issue = 159 }
 "ai.steering" = { status = "pending", issue = 159 }
 "ai.utility" = { status = "pending", issue = 159 }
-"collision.bp_bvh" = { status = "exposed" }
-"collision.bp_dbvh" = { status = "pending", issue = 159 }
+"collision.bp_bvh" = { status = "pending", issue = 159 }
+"collision.bp_dbvh" = { status = "exposed" }
 "collision.bp_gpu" = { status = "pending", issue = 159 }
 "collision.bp_hashgrid" = { status = "pending", issue = 159 }
 "collision.bp_sap" = { status = "pending", issue = 159 }

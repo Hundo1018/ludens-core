@@ -11,7 +11,7 @@ embed.capi  # [entry] compiled alone by `pixi run capi` into build/libludens.so 
 ecs.query  # [doc] intentionally empty: documents where queries live (World.query1/2/3)
 
 # --- seam variants
-collision.bp_dbvh  # [seam] BroadPhase backend (test_dbvh, test_solver_bp)
+collision.bp_bvh  # [seam] BroadPhase backend, rebuilt every tick; the default until 17.100 item 5 (test_solver_bp_seam, bench_solver_scale)
 collision.bp_sap  # [seam] BroadPhase backend (test_sap)
 collision.pipeline  # [seam] 2D CollisionPipeline kept for its own tests after the 2D path was removed (ROADMAP boundaries)
 ecs.bitset_backend  # [seam] StorageBackend variant (test_backend_parity)

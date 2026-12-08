@@ -47,11 +47,11 @@ comptime G = Vec3(0, -9.8, 0, 0)
 comptime STEPS = 80
 
 
-def _grid(side: Int) raises -> ContactScene6[QuatBody6]:
+def _grid(side: Int) raises -> ContactScene6[QuatBody6, BVHBroadPhase[3]]:
     """side×side separated 2-box stacks on one ground plane. Total dynamic
     bodies = 2·side². Stacks are 3 m apart so only within-stack pairs touch —
     the O(n²) loop still visits all ~2n² of them; the BVH prunes to O(n)."""
-    var sc = ContactScene6[QuatBody6]()
+    var sc = ContactScene6[QuatBody6, BVHBroadPhase[3]]()  # the rebuilt BVH, explicitly (the default is DBVH since 17.100 item 5)
     var g = Real(side) * 3
     _ = sc.add(
         QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, g, 1, g)),
@@ -74,7 +74,7 @@ def _grid(side: Int) raises -> ContactScene6[QuatBody6]:
     return sc^
 
 
-def _run(mut sc: ContactScene6[QuatBody6], bp: Bool) raises -> Int:
+def _run(mut sc: ContactScene6[QuatBody6, BVHBroadPhase[3]], bp: Bool) raises -> Int:
     var t0 = Int(perf_counter_ns())
     for _ in range(STEPS):
         sc.step_soft(DT, G, broadphase=bp)

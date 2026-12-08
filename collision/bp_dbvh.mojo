@@ -14,8 +14,10 @@ dynamic-tree style:
     (`test_dbvh` parity), while frames where nothing escapes its margin cost
     near zero tree work (`bench_dbvh` vs the rebuild path).
 
-No balancing rotations (coherent scenes keep the tree adequate); a shrinking
-proxy set resets the tree.
+No balancing rotations (coherent scenes keep the tree adequate). A proxy
+missing from a `rebuild` call (a removed body) leaves the tree and the cache
+that call; there is no full reset (ROADMAP 17.100 item 5: `ContactScene6`'s
+default broadphase).
 """
 
 from geometry.aabb import AABB
@@ -67,6 +69,8 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
     var tight: List[BoxProxy[Self.D]]  # proxy -> current tight box
     var cache: List[Pair]  # all FAT-overlap pairs
     var count: Int
+    var stamp: List[Int]  # proxy -> last `rebuild` call that listed it
+    var epoch: Int
 
     def __init__(out self):
         self.nodes = List[_Node[Self.D]]()
@@ -76,6 +80,8 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
         self.tight = List[BoxProxy[Self.D]]()
         self.cache = List[Pair]()
         self.count = 0
+        self.stamp = List[Int]()
+        self.epoch = 0
 
     def _alloc(mut self, node: _Node[Self.D]) -> Int:
         if len(self.free) > 0:
@@ -178,19 +184,9 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
                 stack.append(self.nodes[i].left)
                 stack.append(self.nodes[i].right)
 
-    def _reset(mut self):
-        self.nodes = List[_Node[Self.D]]()
-        self.free = List[Int]()
-        self.root = -1
-        self.leaf_of = List[Int]()
-        self.tight = List[BoxProxy[Self.D]]()
-        self.cache = List[Pair]()
-        self.count = 0
-
     def rebuild(mut self, items: List[BoxProxy[Self.D]]) raises:
-        if len(items) < self.count:
-            self._reset()  # shrinking proxy set: start over
         self.count = len(items)
+        self.epoch += 1
         # ensure proxy-indexed slots
         var maxp = 0
         for i in range(len(items)):
@@ -201,9 +197,11 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
             self.tight.append(
                 BoxProxy[Self.D](-1, AABB[Self.D](0, 0))
             )
+            self.stamp.append(0)
         var moved = List[Int]()
         for i in range(len(items)):
             var p = items[i].proxy
+            self.stamp[p] = self.epoch
             self.tight[p] = items[i]
             var leaf = self.leaf_of[p]
             if leaf == -1:
@@ -221,7 +219,17 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
                 self.nodes[leaf] = n
                 self._insert_leaf(leaf)
                 moved.append(p)
-        if len(moved) == 0:
+        # proxies this call did not list leave the tree; their pairs are
+        # dropped below with the movers' (they are not re-queried)
+        var gone = List[Int]()
+        for p in range(len(self.leaf_of)):
+            var leaf = self.leaf_of[p]
+            if leaf != -1 and self.stamp[p] != self.epoch:
+                self._remove_leaf(leaf)
+                self.free.append(leaf)
+                self.leaf_of[p] = -1
+                gone.append(p)
+        if len(moved) == 0 and len(gone) == 0:
             return
         # repair the pair cache locally: drop movers' pairs, re-query movers
         var is_moved = List[Bool]()
@@ -229,6 +237,8 @@ struct DbvhBroadPhase[D: Int](BroadPhase):
             is_moved.append(False)
         for i in range(len(moved)):
             is_moved[moved[i]] = True
+        for i in range(len(gone)):
+            is_moved[gone[i]] = True
         var kept = List[Pair]()
         for c in range(len(self.cache)):
             if not is_moved[self.cache[c].a] and not is_moved[self.cache[c].b]:

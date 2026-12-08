@@ -30,7 +30,7 @@ from physics.rigid6 import Inertia3, Pose6, QuatBody6
 from physics.joints6 import JOINT_BROKEN, Joint6
 from physics.solver6 import ContactScene6
 from collision.broadphase import BroadPhase
-from collision.bp_bvh import BVHBroadPhase
+from collision.bp_dbvh import DbvhBroadPhase
 from physics.solver_config import SolverConfig, UnitScale
 from physics.serialize import scene_to_bytes, scene_from_bytes
 from physics.capture import Capture
@@ -224,7 +224,7 @@ struct BubbleRec(Copyable, ImplicitlyCopyable, Movable):
     var v: Float32
 
 
-struct EmbedWorldOf[BP: BroadPhase = BVHBroadPhase[3]](Movable):
+struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     """The host-facing world (12.1) over a broad phase `BP` (`collision.bp_*`; `test_solver_bp_seam` checks that every
     backend yields the same pair sequence). `EmbedWorld` below is the default instance, the one the C ABI, Python, wasm
     and the `embed` helpers (`scene_io`, `undo`, `transfer`, `ragdoll`) take. The body type stays `QuatBody6`:
@@ -1077,7 +1077,7 @@ struct EmbedWorldOf[BP: BroadPhase = BVHBroadPhase[3]](Movable):
 
 
 comptime EmbedWorld = EmbedWorldOf[]
-"""The world with the default broad phase (`BVHBroadPhase[3]`)."""
+"""The world with the default broad phase (`DbvhBroadPhase[3]`, ROADMAP 17.100 item 5)."""
 
 
 def save_excludes() -> List[String]:
