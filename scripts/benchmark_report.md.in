@@ -1840,6 +1840,18 @@ directly when the body is awake (islands sleep together) and only scans for
 a sleeping body; the same row measured 2308 vs 2371 ms after the change.
 
 @bench benchmarks/bench_rigid_params.mojo
+## Physics — 2D: the 3D solver with axis locks vs the 2D world (ROADMAP 17.106)
+
+One side-view level (256 x 256 tiles of 1 m: an 8-row floor, side walls to
+row 40, a staircase of 6-tile platforms) and N dynamic bodies (half 0.8 m
+boxes, half 0.4 m circles) dropped into it. The first table is the 3D
+solver with the 2.5D locks of 17.48 (tiles merged per row into static
+boxes, broadphase on); the second is `physics2d.World2` with the tile grid
+as is. Mean step time over ticks 0..299 (fall and pile) and 300..599.
+Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
+
+@bench benchmarks/bench_2d_axislock.mojo
+@bench benchmarks/bench_world2d.mojo
 ## Physics — step-impulse report (ROADMAP 17.49)
 
 The contact events' impulse payload, `contacts_of`, `net_contact_force` and

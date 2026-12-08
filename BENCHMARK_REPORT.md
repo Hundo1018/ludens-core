@@ -3920,6 +3920,40 @@ a sleeping body; the same row measured 2308 vs 2371 ms after the change.
 | all + add_force every body every step | 10000 | step | 17648747.70 | 0.00 | 352.97 |
 
 
+## Physics — 2D: the 3D solver with axis locks vs the 2D world (ROADMAP 17.106)
+
+One side-view level (256 x 256 tiles of 1 m: an 8-row floor, side walls to
+row 40, a staircase of 6-tile platforms) and N dynamic bodies (half 0.8 m
+boxes, half 0.4 m circles) dropped into it. The first table is the 3D
+solver with the 2.5D locks of 17.48 (tiles merged per row into static
+boxes, broadphase on); the second is `physics2d.World2` with the tile grid
+as is. Mean step time over ticks 0..299 (fall and pile) and 300..599.
+Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
+
+### 2D scene on the 3D solver with 2.5D axis locks (17.106)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 450917.17 | 0.00 | 135.28 |
+| locked, settled (ticks 300-599) | 100 | step | 283788.99 | 0.00 | 85.14 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 4877136.50 | 0.00 | 1463.14 |
+| locked, settled (ticks 300-599) | 500 | step | 6697637.15 | 0.00 | 2009.29 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 28419768.90 | 0.00 | 8525.93 |
+| locked, settled (ticks 300-599) | 2000 | step | 31945651.59 | 0.00 | 9583.70 |
+
+
+### 2D world on the same scene (17.106)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 68358.72 | 0.01 | 20.51 |
+| World2, settled (ticks 300-599), 1 awake | 100 | step | 9953.76 | 0.10 | 2.99 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 675257.14 | 0.00 | 202.58 |
+| World2, settled (ticks 300-599), 488 awake | 500 | step | 807569.67 | 0.00 | 242.27 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 3390552.97 | 0.00 | 1017.17 |
+| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 4412883.17 | 0.00 | 1323.86 |
+
+
 ## Physics — step-impulse report (ROADMAP 17.49)
 
 The contact events' impulse payload, `contacts_of`, `net_contact_force` and

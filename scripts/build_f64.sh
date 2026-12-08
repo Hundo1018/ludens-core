@@ -16,7 +16,7 @@ OUT="$ROOT/build64"
 mkdir -p "$OUT/.stage"
 SRC=$(mktemp -d)
 trap 'rm -rf -- "$SRC"' EXIT
-PKGS=$(grep -E '^pc [a-z_]+$' scripts/build_engine.sh | awk '{print $2}')
+PKGS=$(grep -E '^pc [a-z_0-9]+$' scripts/build_engine.sh | awk '{print $2}')
 for p in $PKGS; do
     cp -r "$p" "$SRC/$p"
 done

@@ -74,6 +74,7 @@ collision/   broadphase seams · narrowphase seams · manifolds · dynamic BVH �
 physics/     6-DOF bodies (quat & screw) · soft-step solver · joints/islands/sleeping ·
              spin integrators · GPU cloth (XPBD, VBD) · differentiable rollouts ·
              articulated chains · FEM/MPM/SPH/PBF softbodies · actuators · sensors
+physics2d/   2D world: circles / capsules / convex polygons · tile grid · one-way tiles · sleeping
 ecs/         storage backends · relations · command buffers · observers · transforms · schemas
 scheduler/   sequential / job-graph / work-stealing / actor schedulers · dispatch policies ·
              fixed loop · events · timers · seeded RNGs
@@ -99,7 +100,7 @@ docs/        ARCHITECTURE (layers, error policy, test tiers) · CATEGORY (laws) 
 Packages are layered (`scripts/arch_layers.toml`): a package imports only
 strictly lower layers — `diag` → `geometry` → {`numerics`, `spatial`,
 `procedural`, `fluid`, `ecs`} → {`scheduler`, `collision`, `nav`} →
-{`physics`, `ai`} → `gameplay` → {`oop`, `embed`}. `pixi run test` fails when
+{`physics`, `physics2d`, `ai`} → `gameplay` → {`oop`, `embed`}. `pixi run test` fails when
 that is violated; `pixi run layers-sync` fails when this paragraph or the
 Layout block misses a package.
 
