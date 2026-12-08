@@ -30,6 +30,7 @@ physics.chain_scene  # [seam] reduced-coordinate chain <-> ContactScene6 bodies,
 physics.chain_shapes  # [api] capsule link contact + self-collision for Chain, 17.51 (test_chain_shapes)
 oop.engine  # [seam] OOP baseline engine, exists only for the ECS-vs-OOP benchmarks (layer 6 by design)
 oop.rules_oop  # [seam] OOP baseline for the rules subset (17.70 (b)), exercised by tests/test_rules_oop.mojo
+gameplay.character2d  # [api] 2D platformer character on physics2d.World2 that a 2D game steps itself (17.106, #173), tests/test_character2d
 gameplay.rules_ecs  # [seam] componentised rules subset (17.70 (a)), exercised by tests/test_rules_ecs.mojo and benchmarks/bench_rules_oop.mojo
 
 # --- GPU backends
@@ -132,4 +133,3 @@ physics.rope_twist  # [api] torsion state along a rope, no host wiring yet (17.8
 physics.fem_visco  # [api] Maxwell-branch viscoelastic FEM stress, no host wiring yet (17.58, #93, tests/test_fem_visco)
 physics.combustion  # [api] fuel + heat grid fire, no host wiring yet (17.61, #95, tests/test_combustion)
 geometry.sparse_sdf  # [api] narrow-band SDF grid for hosts that bake large static shapes (17.52 follow-up, tests/test_sparse_sdf); the solver shape still takes the dense SdfGrid
-physics2d.world2d  # [api] the 2D world a 2D game builds on directly; the 2D character controller (17.106, #173) will import it, tests/test_world2d
