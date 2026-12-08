@@ -4767,7 +4767,7 @@
 > **相依**:17.89、ludens-engine 的平台接口(`platform/`);Windows 外殼的建置主機(本環境沒有)。
 > **重測(2026-11-25,bench 稽核第 1 項)**:原數字量測時另有建置在跑(負載 1.2–1.6)。同一探針 `scripts/wasm_probe_platform.py --quick --skip-b --aot --simd-opt --reps 9`,Xeon 2.1 GHz 4 核,taskset 單核,無其他工作(開始負載 0.99,即探針本身),9 次中位數,ludens-wasm-rt `6547e7d`。原生參考建置在各列前後各量一次 3.747 / 3.789 ms(平均 3.768)。1012 體 × 120 tick,所有列雜湊與原生相同:wasm2c 拿掉範圍檢查 baseline 4.186 ms(1.11 倍)、simd128 opt 4.066 ms(1.08 倍);保留檢查的 wasm2c 預設 1.48 / 1.44 倍、segue 1.47 / 1.45 倍;node 1.24 / 1.29 倍;wasmtime-py 關 Spectre 堆積緩解 1.25 / 1.30 倍(原量 1.45)。結論:拿掉範圍檢查的 simd128 模組在 10 % 內(1.08 倍),原決定 (2) 的依據成立;範圍檢查本身佔 1.44 → 1.08 倍的差。
 > **進度(2026-12-08,外殼在 ludens-engine)**:引擎側已做出兩個外殼,都用本條的做法(wasm2c、拿掉 memory64 範圍檢查、`clang -O3 -march=x86-64 -ffp-contract=off`)。
-> - Linux 探針(ludens-engine PR #208,`docs/native-shell.md`):同一個 `build/app.wasm`(4,083,258 bytes)經 wasm2c 執行,meshHash、遊戲雜湊、跳躍後音訊 RMS 與 node 相同(各 3 次,600 / 6000 幀);wgpu-native 版在 lavapipe 上兩個雜湊也相同。B3(1e3 / 1e4 盒,單核)wasm2c 為原生 Mojo 序列建置的 0.82–1.05 倍,node 1.14–1.15 倍。
+> - Linux 探針(ludens-engine PR #208,[native-shell.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/native-shell.md)):同一個 `build/app.wasm`(4,083,258 bytes)經 wasm2c 執行,meshHash、遊戲雜湊、跳躍後音訊 RMS 與 node 相同(各 3 次,600 / 6000 幀);wgpu-native 版在 lavapipe 上兩個雜湊也相同。B3(1e3 / 1e4 盒,單核)wasm2c 為原生 Mojo 序列建置的 0.82–1.05 倍,node 1.14–1.15 倍。
 > - Android 外殼(ludens-engine PR #222–#231):NDK r30 編同一份 wasm2c 輸出,`libludens.so` 在 API 35 模擬器上與 node 比對雜湊(CI)。
 > - 未完成:`wasm_scenes` 全部場景在外殼上的雜湊比對(目前比的是遊戲場景);越界存取的負面測試;mod / 腳本用的有檢查實例;Windows 外殼。
 
