@@ -17,6 +17,9 @@
      the push; a character on a platform turning at 1 rad/s gains 1 rad of
      heading per second; a copy of the mover plus a scene snapshot continue
      bit for bit.
+     Jumping next to a 2 m wall while pushing into it peaks within 1 cm of
+     not pushing (all three models, wall 0.1 m and 0.4 m away), and the
+     wall takes the model velocity into it (#185).
   3. Extreme: `dt = 0` changes nothing; a NaN wish is treated as no wish.
 """
 
@@ -68,6 +71,22 @@ def _coyote(late: Int) raises -> Bool:
         if press:
             return m.cc.velocity[1] > 0
     return False
+
+
+def _wall_peak(model: Int, push: Real, wall_x: Real) raises -> Tuple[Real, Real]:
+    """Jump at 5 m/s next to a 2 m wall whose face is at `wall_x`, holding
+    `push` toward it; returns (highest centre, model speed into the wall at the end)."""
+    var none = List[WaterVolume]()
+    var sc = ContactScene6[QuatBody6]()
+    _floor(sc)
+    _ = sc.add(QuatBody6.at_rest(Vec3(wall_x + 0.5, 1.0, 0, 0), Inertia3.box(1, 0.5, 1.0, 5)), Vec3(0.5, 1.0, 5, 0), True)
+    var m = _mover(model)
+    _settle(m, sc, 30)
+    var best = m.cc.position[1]
+    for t in range(60):
+        m.update(sc, Vec3(push * 3, 0, 0, 0), t == 0, True, DT, G, none)
+        best = max(best, m.cc.position[1])
+    return (best, m.vel[0])
 
 
 def main() raises:
@@ -232,6 +251,21 @@ def main() raises:
         if m1.cc.position != m2.cc.position or m1.vel != m2.vel:
             same = False
     s.check(same, "mover copy + scene snapshot continue bit for bit")
+
+    # ---- jumping up a wall while pushing into it (#185) ----------------------------
+    var wall_ok = True
+    var wall_vel_ok = True
+    for model in [MODEL_DIRECT, MODEL_ACCEL, MODEL_QUAKE]:
+        for wx in [Real(0.4), Real(0.7)]:
+            var free = _wall_peak(model, 0, wx)
+            var pushed = _wall_peak(model, 1, wx)
+            print("  wall at", wx, "model", model, ": peak", free[0], "pushing", pushed[0], " model speed into the wall", pushed[1])
+            if abs(free[0] - pushed[0]) > 0.01:
+                wall_ok = False
+            if model != MODEL_DIRECT and pushed[1] > 0.5:
+                wall_vel_ok = False
+    s.check(wall_ok, "pushing into a wall while jumping peaks within 1 cm of not pushing")
+    s.check(wall_vel_ok, "a static wall takes the model velocity into it")
 
     # ---- extremes -------------------------------------------------------------------------
     var se = ContactScene6[QuatBody6]()
