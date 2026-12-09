@@ -803,9 +803,10 @@ checksum DLB 7256753223484264903  LBS 4841591836071292028
   speed 8  n 80  vx without flags 0.2720601  with 8.0  max|vy| with 0.0005561309
   speed 8  n 400  vx without flags 0.109933086  with 8.0  max|vy| with 0.00027261674
   wall at x = 10: final x 9.749897  vx -0.000118064345
+  default flags, 400 quads, 8 m/s: vx 8.0  max|vy| 0.00027261674
   heightfield 0.5 m cells, 8 m/s: vx without flags -0.27571333  max|vy| 2.563974   with 8.0  max|vy| 0.00026310468
   heightfield with a 0.1 slope along z (crossing x at 4 m/s): final x -1.9999487  vx 4.0
-[PASS] active_edges - 15 / 15 checks
+[PASS] active_edges - 22 / 22 checks
 --- tests/test_actor.mojo ---
   actor 0 after one tick — sum 136  count 16  first 1  rounds 1
   digests — serial -12878234859523303  parallel -12878234859523303
@@ -866,7 +867,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   brain: halfway x 5.0  fov 0.75   end x 10.0
 [PASS] camera_seq - 14 / 14 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (86 functions);  rust host hash 28f82637cd6a7039  c host hash 28f82637cd6a7039
+  gen_bindings: up to date (86 functions);  rust host hash cc56e32a9e6ef198  c host hash cc56e32a9e6ef198
 [PASS] capi - 110 / 110 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 64952 bytes ( 532 per frame incl. keyframes )
@@ -1000,7 +1001,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906033  beside 0.414
 [PASS] cloth_models - 11 / 11 checks
 --- tests/test_collide_par.mojo ---
   1024-box pile: contacts 1024
-  heightfield scene: contacts 677
+  heightfield scene: contacts 678
   200 bullets at 40 m/s onto a 2 cm plate: lowest body y 0.094522215 (plate top 0)
   brute: 1500 boxes, candidate pairs serial 1889  parallel 1889
   BVH: 1500 boxes, candidate pairs serial 1889  parallel 1889
@@ -1536,7 +1537,7 @@ trimesh 0.25 m grid slide: no guard 0.099069595  guard 0.40408897
   capsule on 400-quad floor: y 0.2999935  axis y-component -3.3378601e-06
   ball rolling across 400 quads: vx 2.9999695  max|vy| 0.00040013716
   control, no flags: vx 1.948961
-  instanced tiles: ball heights 0.5 1.4997282
+  instanced tiles: ball heights 0.5 1.499864
 [PASS] mesh_round - 12 / 12 checks
 --- tests/test_motor_transform.mojo ---
 [PASS] motor_transform - 33 / 33 checks
@@ -1597,7 +1598,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 156 of 10000
 --- tests/test_np_reuse.mojo ---
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
   sleeping stacks + filter change at step 150: copied after the change 2848
-  heightfield raised under resting boxes at step 120: box at x 0, y 0.29879197
+  heightfield raised under resting boxes at step 120: box at x 0, y 0.29970434
 [PASS] np_reuse - 8 / 8 checks
 --- tests/test_numerics.mojo ---
   poisson n 8  iters 4  residual 6.3596014e-17  worst error 0.0
@@ -1641,7 +1642,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 156 of 10000
   Delaunay of 400 Poisson points: 784 triangles, hull 14  2n - 2 - h = 784
   12-gon + centre: 12 triangles; 6 x 6 lattice: 50 triangles (2n - 2 - h = 50)
   thermal erosion (talus 0.8): max slope 2.9228673 -> 0.80000097   total height 288.16943557187915 -> 288.16948809241876
-  box on the generated heightfield: y 0.49693227  terrain under it 0.15118288  speed 0.0
+  box on the generated heightfield: y 0.49692547  terrain under it 0.15117781  speed 0.0
 [PASS] pcg - 13 / 13 checks
 --- tests/test_phys_character.mojo ---
   settled centre y 1.0 (ride 1.0)  vy -0.06124757  on ground True
@@ -2117,6 +2118,7 @@ observer at x = 100: proxies 13
   s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.25330644845962524
 [PASS] unit_scale - 12 / 12 checks
 --- tests/test_vehicle.mojo ---
+  terrain: max tilt 0.009677529  ticks with no wheel down 52 of 420  grounded at the end 0  speed 12.945355
   snapshot mid-turn: chassis 9.454932 1.925639  restored 9.454932 1.925639  gear 1 1
 [PASS] vehicle - 90 / 90 checks
 --- tests/test_vehicle_aero.mojo ---
