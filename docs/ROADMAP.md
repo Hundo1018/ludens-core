@@ -816,6 +816,13 @@
 >    循序與 island 平行 / 著色逐位相同。`phys-profile`(`5a6dfe2` → 本項)原生 / wasm64:1000 箱 4 × 4 10.735 → 7.854 / 11.566 → 8.726 ms;200 箱 4 × 4 2.595 → 1.726 / 2.733 → 2.025。
 >    golden 重錄(x86-64 50 段、aarch64 50 段,皆取自 CI 的 gate 記錄 459 / 459;`wasm_scenes`):`test_tiers_aggregate` 分層與不分層差 3.1e-5 → 6.3e-4 m;`test_fracture` 碎片最低點 0.035 → 0.054(混沌);`test_system_stack` 不變。
 > 3. SIMD:以既有的著色把 4 或 8 個接觸點並成一個 `SIMD[DType.float32, w]` 運算,原生與 wasm64(simd128)同一份程式。
+>    **進度(2026-12-09,原型，不合併)** ❌:分支 `feature/154-simd-contacts`(`a566d84`):physics/contact_simd.mojo(只在該分支) 把一個顏色內的 4 個接觸對放進 SIMD 的 4 個 lane(Vec3 轉置成 x / y / z / w 四個 lane 向量，
+>    `dot` 依 `reduce_add` 的順序 (x + z) + (y + w)),旗標 `SolverConfig.simd_contacts`。在 x86-64 目標下與著色純量版逐位相同(`test_contact_simd` 15/15:200 箱 4 × 2 與 4 × 4、20 層金字塔、每物體摩擦、運動學平台、睡眠與喚醒、退回路徑);
+>    用本機 CPU(有 FMA)編譯時兩者差在最後幾位，與其他程式碼相同。但比較慢(experiments/exp_contact_simd.mojo,4 × 2,3 次取最佳，兩次執行，每 tick ms):
+>    落下箱堆 200 箱 循序 1.48 / 著色 1.64 / 著色 SIMD 1.90;1000 箱 7.4–7.7 / 9.8 / 11.2;20 層金字塔 6.3–6.8 / 8.4–8.6 / 10.2;8 次迭代時 1000 箱著色 6.6、SIMD 7.1。
+>    原因：每個 lane 群每次迭代要把 4 對的速度與累積衝量讀出、轉置、再寫回，每次掃描前還要把 `SweepCache` 轉置一次;原本的 Vec3 運算已經是 4 寬(x, y, z, w),跨接觸對的 lane 省下的運算抵不過搬移。
+>    要有收益，物體速度與 `SweepCache` 本身要改成依 lane 排列的存法，這是另一項較大的改動；另外 SIMD 只能用在著色路徑，而著色純量版在這些場景已比預設的循序 Gauss-Seidel 慢 10–35 %。本項不做，預設維持循序。
+>    時間分布(`-D LUDENS_TRACE`,1000 箱 4 × 2 循序):每 tick 7.3 ms,求解約 3.1 ms、收集配對 0.8、broadphase 0.44、narrowphase 0.2、接觸準備 0.16。
 > 4. 預設迭代數改 4 子步 × 1 次 + 放鬆(Box2D v3 的預設),先做穩定性測試(10 層堆疊、20 層金字塔、布娃娃、playground 的場景)。
 >    **進度(2026-12-08)** ✅:使用者在 4 × 4 / 4 × 2 / 4 × 1 中選 4 × 2。`SolverConfig.iters`、`step_soft` 的 `iters`、`SimBudget` 的預設上限、Python `bind_world` 都由 4 改 2。
 >    `bench_iter_default`(關睡眠,只改 `iters`):10 層堆疊頂端偏移 4.0 / 8.4 / 7.0 mm、下沉 0.05 / 0.29 / 1.34 mm;20 層金字塔最大偏移 4.0 / 10.4 / 17.8 mm、下沉 0.04 / 0.25 / 1.12 mm、
