@@ -489,7 +489,7 @@
 > warm-start feature-ID 穩定性(量測,`experiments/exp_warm_match.mojo`,300 步):同一體對有快取卻沒接上 warm start 的 manifold 比例——6 箱靜止堆 0 / 1800、翻滾箱 2 / 288(點數變化)、
 > 3 箱平地滑行 0 / 900、3 箱在平坦高度場滑行 108 / 9951(1.1 %;點數 73、三角形換 feat 35)、靜置於高度場 21 / 12900(0.16 %)。比例低,不改匹配規則;
 > 高度場上每箱每步約 14 個 manifold 是 contact reduction 的對象。
-> **進度 contact reduction(2026-10-17)**:`SolverConfig.reduce_mesh_contacts`(預設關,逐位不變):凸體對網格 / 高度場的各三角形 manifold 依法向(dot > 0.9995)
+> **進度 contact reduction(2026-10-17)**:`SolverConfig.reduce_mesh_contacts`(當時預設關,逐位不變;17.100 第 7 項起預設開):凸體對網格 / 高度場的各三角形 manifold 依法向(dot > 0.9995)
 > 與三角形材質分組,每組合成一個至多 4 點的 manifold(最深點、離它最遠者、與兩者張成最大三角形者、另一側最大面積者),feat 取組內最小三角形索引(靜止時穩定,保留 warm start)
 > (`collision.contact_gen._reduce_coplanar`,旗標經 `ColliderSet.reduce_mesh` 每步由 cfg 設定)。量測(`tests/test_mesh_reduce.mojo` 4/4):100 箱(0.8 × 0.6 × 0.8 m)
 > 在 0.25 m 格平坦高度場以 2 m/s 滑行:每箱 manifold 38 → 1;靜止高度 0.29999 / 0.29925 m;滑行 0.4040 / 0.4050 m(解析 v² / (2 μ g) = 0.408);
@@ -836,6 +836,14 @@
 >    後續(因果分離區域的非同步步進)的設計筆記:`docs/design/17.85-async-regions.md`。
 > **光錐(2026-11-23 分支 `lightcone-main`,2026-11-25 併入 main 後量測)**:不在上列七項內,依同一個 golden 破例處理。(a) 一步光錐:speculative margin 與 broadphase fat AABB 讀的速度長度由 `|v|` 改為 `|v| + |ω| r`(`ContactScene6._reach_vel`,r 為碰撞體半邊長向量的長度),中心靜止、以 20 rad/s 自轉的木板原本在 10 步內穿進旁邊 0.1 m 的箱子 0.276 m,改後第一步即有配對,最深接觸 0.011 m。(b) 多步光錐:`CausalReach` 可帶 `horizons`(遞增秒數),物體另依到達觀察者種子半徑的時間分級,取圖分級與到達分級較細者;不帶 `horizons` 與原計畫逐格相同。`tests/test_light_cone.mojo` 7/7、`test_islands_par` 10/10、`test_tiers` 26/26。`phys-profile`(ludens-engine,7 次取最小,原生,main `579e615` 與本項交錯各量兩次):1000 箱 4 × 4 6.706 / 6.484 → 6.691 / 6.423 ms,1 × 4 5.193 / 5.071 → 4.992 / 5.036;200 箱 4 × 4 1.429 / 1.385 → 1.479 / 1.389;差距在兩次量測的散佈(約 3 %)內。wasm64 一次:1000 箱 4 × 4 7.537 → 7.417。靜置箱子的雜湊改變(殘餘角速度放大 margin),所以 golden 會變,依 CI 的 gate 記錄重錄。併入 17.19 的快速盒對接觸點後(2026-11-25)兩處只用線速度那一份:`try_pair` 另收 `spin_i` / `spin_j`(`ContactScene6._reach_spin`,即 `|ω| r`),盒對是否改用實體上的接觸點只看扣掉旋轉後的位移,否則 `test_ccd_shapes` 以 36 rad/s 自轉的木板撞柱後 CCD 版最大 |ω| 36 → 85、`test_ccd6` 自轉子彈不入睡;SDF 對的取樣邊距也扣掉旋轉部分,否則翻滾方塊陷進 SDF 板多 0.017 m(只靠 speculative 最遠 x −0.199 → −0.181,與 CCD 版差 0.012,超出該項 0.01 的容差),扣掉後兩值與 main 逐位相同(−0.19874 / −0.19646);配對仍由光錐的 fat AABB 產生。`test_light_cone` 7/7、`test_ccd_shapes` 15/15、`test_ccd6` 23/23、`test_sdf` 15/15。
 > 7. 兩個改變既有場景結果的預設(由 17.19 移來,使用者 2026-11-22 決定在本項一起決定):`max_mass_ratio` 是否預設開啟、網格接觸 reduction 是否預設開啟;各附開 / 關的穩定性與成本對照。
+>    **進度(2026-12-09)** ✅:`max_mass_ratio` 早已預設 10(`382c1c2`,`MASS_RATIO_DEFAULT`),不再改。網格接觸 reduction 由使用者選預設開啟:`SolverConfig.reduce_mesh_contacts = True`。
+>    開啟後 `test_active_edges` 8 / 15 項失敗:active-edge 地板上滑行的箱子每過一個接縫就俯仰,|vy| 最高 0.61 m/s。原因有二,都在 `collision.contact_gen._reduce_coplanar`:
+>    (a) ghost 防護(`_fix_inactive_edge_normal`)改過法向的三角形,其點是對箱子側面裁切出來的,可能在箱底外、深度縮到約 0,合併挑 4 點時取代了真正的角;現在一組有其他 manifold 時不取這種點(`ghost` 旗標)。
+>    (b) 合併後的法向取組內第一個 manifold 的,它來自箱面、隨箱子傾斜,高度場上 8 m/s 滑行 90 步多出 2.2e-3 m/s;現在組內法向與三角形面法向相差在分組容許內時取三角形面法向(點數加權平均),否則取成員法向的平均。
+>    修後 `test_active_edges` 15 / 15:80 / 400 格地板 2 與 8 m/s 末速都是 2.0 / 8.0、|vy| ≤ 5.6e-4(關閉時 1.1e-4–2.2e-4);高度場 8 m/s 末速 8.0、|vy| 2.6e-4(關閉時 7.99996、3.7e-4)。
+>    `test_mesh_reduce` 合併前後靜止高度差 1.11 → 0.35 mm;`test_trimesh` 平網格靜止 y 0.24969(箱對地板參考 0.24971,關閉時 0.24982)。
+>    `test_filter_events` 與 `test_impact_report` 的網格案例測的是「每個三角形一個接觸 / 事件」,改為明確關閉 reduction。42 個用到網格 / 高度場的測試全過,15 段輸出改變。
+>    `bench_trimesh` 新表(100 箱、0.25 m 格高度場、4 × 2,原生,4 次):關 31.6–34.1 ms、開 17.5–22.7 ms(一次 33.1,容器散佈)。golden 取自 CI 的 gate 記錄。
 > **驗收**(每個 PR):`phys-profile` 的成本表(原生循序、原生平行、wasm64;50 / 200 / 1000 醒著的箱子;4 × 4 與新預設)前後對照;穩定性:
 > 堆疊與金字塔漂移、布娃娃與關節鏈、playground 的 camp 與 quarry 場景,前後比較並在 PR 寫出界限;golden 只在改變它的 PR 重新產生,附理由。
 > **壓力與規模基準(2026-11-23,#160)**:`benchmarks/bench_stress.mojo`(報告「Stress and scale」一節)量每 tick 的 p50 / p99 / max,4 × 4、broadphase 開,
