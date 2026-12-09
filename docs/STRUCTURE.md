@@ -912,7 +912,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 22 modules, 166 public declarations
+## collision (layer 3) — 22 modules, 167 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -966,7 +966,7 @@ Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
 - `def support_manifold[A: Support3, B: Support3](a: A, b: B, margin: Float32) -> ContactManifold[Int(3)]`
-- aliases: `COMPOUND_MAX_CHILDREN`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_ELLIPSOID`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_SDF`, `SHAPE_SPHERE`, `SHAPE_TRIMESH`, `SPEC_BASE`
+- aliases: `ACTIVE_ANGLE_DEFAULT`, `COMPOUND_MAX_CHILDREN`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_ELLIPSOID`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_SDF`, `SHAPE_SPHERE`, `SHAPE_TRIMESH`, `SPEC_BASE`
 
 ### `collision/contact_events.mojo`
 Contact events: began/stay/ended diff over two frames' contact sets (audit cluster 2).
