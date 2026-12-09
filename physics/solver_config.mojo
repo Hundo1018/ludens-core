@@ -121,8 +121,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     var max_mass_ratio: Real
     # ROADMAP 17.19 contact reduction: a convex body's coplanar triangle
     # manifolds against a mesh / heightfield merge into one of <= 4 points
-    # (`collision.contact_gen._reduce_coplanar`). Off = one manifold per
-    # triangle, as before.
+    # (`collision.contact_gen._reduce_coplanar`). On by default (17.100
+    # item 7); off = one manifold per triangle, the pre-17.100 behaviour.
     var reduce_mesh_contacts: Bool
 
     def __init__(out self):
@@ -152,7 +152,9 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.max_contacts = 0
         self.contact_solver = CONTACT_GS
         self.max_mass_ratio = MASS_RATIO_DEFAULT
-        self.reduce_mesh_contacts = False
+        # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
+        # 31.7 -> 21.1 ms per step, 38 -> 1 manifold per box)
+        self.reduce_mesh_contacts = True
 
     def validated(self) raises -> Self:
         """Raise if any tuning knob is outside the range the solver assumes

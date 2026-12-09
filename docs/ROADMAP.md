@@ -368,6 +368,18 @@
 #### 17.19 生產級 solver 硬化
 
 > **進度註(2026-11-25,快速盒對盒的 speculative 接觸點留在實體上,改變結果)**:`try_pair` 把盒子半邊長加大 margin / 2 再求接觸,點也跟著往側面移 margin / 2;`test_ccd6` 的 0.1 m 子彈以 50 m/s 撞牆(margin 0.853 m),四個點落在 y、z = ±0.527,正面撞擊後以 |ω| ≈ 28 rad/s 自轉。`box_box_manifold` 新增 `spec`:分離軸測試與深度用加大後的盒子,入射面用實際的盒子,參考面側邊外移 `spec`;`spec = 0` 逐位相同。只用在快速的盒對:`ColliderSet.shape_pair` 在 margin / 2 超過 base margin 且超過 base / 4 + 最薄半邊長 / 4(每步相對位移大於兩盒最薄半邊長的一半,與 CCD「可能跳過最薄處」同一條件)時才走 `spec`,其餘照舊加大盒子,所以靜置與慢速場景與 main 逐位相同(`narrow_batch` 未改)。CCD 一併修一處:`_mover_frac` 的盒掃掠只看線位移;截斷後完全不能動(TOI ≤ 退讓量 0.01)且這一子步的旋轉量大於線位移時,交給離散接觸,否則旋轉中的子彈會每步被凍結、懸在地面或箱子旁(本項改動後 `test_solver_stress` `_mixed` 出現,`test_ccd6` 新增旋轉子彈落地測試,沒有此改動時失敗,有則第 57 步入睡)。結果(main `bbfb540` → 本項):`test_ccd6` 只靠 speculative 的子彈最遠 x −0.065 → −0.150(不再越過牆面 −0.15)、末速 −4.26 → −0.010 m/s,TOI 版末速 −2.39 → −0.010;`test_solver_stress` CCD 子彈後再入睡 31 → 31 步,ratio 關 32 → 46 步,質量比漂移、地板力、塔的數字不變;`test_ccd_shapes` 複合子彈無 CCD 最遠 x −0.113 → −0.129;`test_softccd` 無 CCD 的板子最低 −0.096 → −0.0009;`test_ragdoll` 20 Hz 驅動誤差 0.7252 → 0.7220°;`test_stress_solver`、`test_system_stack` 除計時外不變。`test_manifold` 108/108(新增 17 項)、`test_ccd6` 23/23,碰撞 / CCD / 軟體相關 21 個測試全過。球 / 膠囊對盒子仍用加大後的盒子,未改。
+>  **進度註(2026-12-09,active-edge 防護預設開啟，改變結果)**:使用者決定網格與高度場的 active-edge 防護預設開啟。`collision.collider_set.ACTIVE_ANGLE_DEFAULT` 是 5°,`ColliderSet.add_trimesh` 沒收到旗標時用它算旗標,`add_heightfield` 也預設用它；要恢復「每條邊都 active」,呼叫 `set_mesh_active_angle(id, -1)`。
+> 快照格式 6 → 7(排版不變):網格旗標與高度場角度只在跟預設不同時才寫入，沒寫的那筆在載入時取預設值(`TriMesh.default_active`)。
+> 另外修了一個舊問題：世界原點平移(`shift_static`)會用建構子重建網格與高度場，導致 active 旗標、材質、高度場角度遺失；現在會一併帶過去。
+> 量測：
+> - `test_active_edges` 22/22,包含以下新增項目：
+>   - 沒給旗標等於烘焙的 5° 旗標，逐位相同。
+>   - 網格與高度場各用三種角度(−1、5°、0.3 rad)存讀，之後 60 步軌跡相同。
+> - `test_vehicle` 的地形項：
+>   - 舊預設下，車開到最後一 tick 的速度只剩 0.47 m/s,是被格線接縫擋住。
+>   - 新預設下最後速度是 12.9 m/s,有 52 / 420 tick 四輪離地，都是短暫跳起。
+>   - 「穩在輪子上」原本只看最後一 tick 是否著地，改成計算離地 tick 數，門檻為不到四分之一。
+> - `test_mesh_round`、`test_mesh_reduce`、`test_active_edges` 裡的對照組，原本拿「沒給旗標」代表每條邊都 active,現在改成明確傳 −1。
 > **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘:島嶼簿記略超線性(增量 broadphase 已列入 17.100,一起做)、依負載的接觸勁度、未入睡凸殼的振盪。`max_mass_ratio` 與網格接觸 reduction 是否預設開啟,在 17.100 中一起決定(使用者,2026-11-22),因為兩者都會改變既有場景的結果。
 > **進度註(2026-10-28,第二輪分流:未核對列的終態與實跑證據)**:
 > - **會計熱點(coloring / 逐幀 BVH / CCD)**:`experiments/exp_solver_hotspot.mojo`(N = 4050,20 步)。BVH 建樹改用 SAH(`collision/bp_bvh.mojo:25`,`build_boxes(sah=True)`)做了一次交錯量測,5 組各一次,每步毫秒:基線 38.68 / 38.76 / 39.82 / 40.56 / 41.71(中位數 39.82);SAH 38.38 / 39.28 / 40.71 / 41.33 / 42.76(中位數 40.71)。無改善(+2.2 %,在雜訊內),**已還原**。負面結果。**cachegrind 前後(2026-10-28,`pixi run icount`,各 3 次)**:SAH 446 980 896 / 446 995 538 / 446 997 394(均值 446 991 276);還原後的基線 446 970 570 / 446 992 110 / 446 973 280(均值 446 978 653)。差 12 623 條,2.8e-5 相對,落在單次散佈(4.8e-5 相對)內。讀法:`icount_probe` 不經寬相,預期無變化,量測與之相符;這不是 SAH 的效能證據,只說明本 probe 看不見此改動。同一原始碼在本次建置為 446.97 M,與 17.83 注記的 446.57 M 相差 0.09 %,表示跨建置的指令數有此量級的漂移,差異小於 0.1 % 時不作為訊號。
@@ -467,7 +479,7 @@
 > 1 s 內推出 0.499;兩箱同點:分開 0.4997。
 > **待辦**:
 > - 簿記仍略超線性(N ×4 → ×9),剩餘熱點待量:著色重排 O(色數 × 對數)、每幀重建 BVH、CCD 全對。
-> - `max_mass_ratio` 開啟時力回報不失真的版本;高度場的 active-edge 防護預設關閉(見下「contact reduction」:細網格上箱子滑 0.099 m 就停,應為 0.408 m)——
+> - `max_mass_ratio` 開啟時力回報不失真的版本;高度場的 active-edge 防護預設關閉(2026-12-09 起預設開啟，見上方進度註;見下「contact reduction」:細網格上箱子滑 0.099 m 就停,應為 0.408 m)——
 >   是否改為預設開啟(會改變既有高度場場景)待決;網格 narrowphase 每三角形一次 SAT 的成本(reduction 只減求解端)。
 >
 > **進度 重壓輕 / 受載長鏈(2026-10-17)**:`SolverConfig.max_mass_ratio`(0 = 關,預設;否則 ≥ 1,`validated` 拒絕 < 1):每步以 union-find 把以接觸或核心關節
@@ -489,7 +501,7 @@
 > warm-start feature-ID 穩定性(量測,`experiments/exp_warm_match.mojo`,300 步):同一體對有快取卻沒接上 warm start 的 manifold 比例——6 箱靜止堆 0 / 1800、翻滾箱 2 / 288(點數變化)、
 > 3 箱平地滑行 0 / 900、3 箱在平坦高度場滑行 108 / 9951(1.1 %;點數 73、三角形換 feat 35)、靜置於高度場 21 / 12900(0.16 %)。比例低,不改匹配規則;
 > 高度場上每箱每步約 14 個 manifold 是 contact reduction 的對象。
-> **進度 contact reduction(2026-10-17)**:`SolverConfig.reduce_mesh_contacts`(預設關,逐位不變):凸體對網格 / 高度場的各三角形 manifold 依法向(dot > 0.9995)
+> **進度 contact reduction(2026-10-17)**:`SolverConfig.reduce_mesh_contacts`(當時預設關,逐位不變;17.100 第 7 項起預設開):凸體對網格 / 高度場的各三角形 manifold 依法向(dot > 0.9995)
 > 與三角形材質分組,每組合成一個至多 4 點的 manifold(最深點、離它最遠者、與兩者張成最大三角形者、另一側最大面積者),feat 取組內最小三角形索引(靜止時穩定,保留 warm start)
 > (`collision.contact_gen._reduce_coplanar`,旗標經 `ColliderSet.reduce_mesh` 每步由 cfg 設定)。量測(`tests/test_mesh_reduce.mojo` 4/4):100 箱(0.8 × 0.6 × 0.8 m)
 > 在 0.25 m 格平坦高度場以 2 m/s 滑行:每箱 manifold 38 → 1;靜止高度 0.29999 / 0.29925 m;滑行 0.4040 / 0.4050 m(解析 v² / (2 μ g) = 0.408);
@@ -843,6 +855,14 @@
 >    後續(因果分離區域的非同步步進)的設計筆記:`docs/design/17.85-async-regions.md`。
 > **光錐(2026-11-23 分支 `lightcone-main`,2026-11-25 併入 main 後量測)**:不在上列七項內,依同一個 golden 破例處理。(a) 一步光錐:speculative margin 與 broadphase fat AABB 讀的速度長度由 `|v|` 改為 `|v| + |ω| r`(`ContactScene6._reach_vel`,r 為碰撞體半邊長向量的長度),中心靜止、以 20 rad/s 自轉的木板原本在 10 步內穿進旁邊 0.1 m 的箱子 0.276 m,改後第一步即有配對,最深接觸 0.011 m。(b) 多步光錐:`CausalReach` 可帶 `horizons`(遞增秒數),物體另依到達觀察者種子半徑的時間分級,取圖分級與到達分級較細者;不帶 `horizons` 與原計畫逐格相同。`tests/test_light_cone.mojo` 7/7、`test_islands_par` 10/10、`test_tiers` 26/26。`phys-profile`(ludens-engine,7 次取最小,原生,main `579e615` 與本項交錯各量兩次):1000 箱 4 × 4 6.706 / 6.484 → 6.691 / 6.423 ms,1 × 4 5.193 / 5.071 → 4.992 / 5.036;200 箱 4 × 4 1.429 / 1.385 → 1.479 / 1.389;差距在兩次量測的散佈(約 3 %)內。wasm64 一次:1000 箱 4 × 4 7.537 → 7.417。靜置箱子的雜湊改變(殘餘角速度放大 margin),所以 golden 會變,依 CI 的 gate 記錄重錄。併入 17.19 的快速盒對接觸點後(2026-11-25)兩處只用線速度那一份:`try_pair` 另收 `spin_i` / `spin_j`(`ContactScene6._reach_spin`,即 `|ω| r`),盒對是否改用實體上的接觸點只看扣掉旋轉後的位移,否則 `test_ccd_shapes` 以 36 rad/s 自轉的木板撞柱後 CCD 版最大 |ω| 36 → 85、`test_ccd6` 自轉子彈不入睡;SDF 對的取樣邊距也扣掉旋轉部分,否則翻滾方塊陷進 SDF 板多 0.017 m(只靠 speculative 最遠 x −0.199 → −0.181,與 CCD 版差 0.012,超出該項 0.01 的容差),扣掉後兩值與 main 逐位相同(−0.19874 / −0.19646);配對仍由光錐的 fat AABB 產生。`test_light_cone` 7/7、`test_ccd_shapes` 15/15、`test_ccd6` 23/23、`test_sdf` 15/15。
 > 7. 兩個改變既有場景結果的預設(由 17.19 移來,使用者 2026-11-22 決定在本項一起決定):`max_mass_ratio` 是否預設開啟、網格接觸 reduction 是否預設開啟;各附開 / 關的穩定性與成本對照。
+>    **進度(2026-12-09)** ✅:`max_mass_ratio` 早已預設 10(`382c1c2`,`MASS_RATIO_DEFAULT`),不再改。網格接觸 reduction 由使用者選預設開啟:`SolverConfig.reduce_mesh_contacts = True`。
+>    開啟後 `test_active_edges` 8 / 15 項失敗:active-edge 地板上滑行的箱子每過一個接縫就俯仰,|vy| 最高 0.61 m/s。原因有二,都在 `collision.contact_gen._reduce_coplanar`:
+>    (a) ghost 防護(`_fix_inactive_edge_normal`)改過法向的三角形,其點是對箱子側面裁切出來的,可能在箱底外、深度縮到約 0,合併挑 4 點時取代了真正的角;現在一組有其他 manifold 時不取這種點(`ghost` 旗標)。
+>    (b) 合併後的法向取組內第一個 manifold 的,它來自箱面、隨箱子傾斜,高度場上 8 m/s 滑行 90 步多出 2.2e-3 m/s;現在組內法向與三角形面法向相差在分組容許內時取三角形面法向(點數加權平均),否則取成員法向的平均。
+>    修後 `test_active_edges` 15 / 15:80 / 400 格地板 2 與 8 m/s 末速都是 2.0 / 8.0、|vy| ≤ 5.6e-4(關閉時 1.1e-4–2.2e-4);高度場 8 m/s 末速 8.0、|vy| 2.6e-4(關閉時 7.99996、3.7e-4)。
+>    `test_mesh_reduce` 合併前後靜止高度差 1.11 → 0.35 mm;`test_trimesh` 平網格靜止 y 0.24969(箱對地板參考 0.24971,關閉時 0.24982)。
+>    `test_filter_events` 與 `test_impact_report` 的網格案例測的是「每個三角形一個接觸 / 事件」,改為明確關閉 reduction。42 個用到網格 / 高度場的測試全過,15 段輸出改變。
+>    `bench_trimesh` 新表(100 箱、0.25 m 格高度場、4 × 2,原生,4 次):關 31.6–34.1 ms、開 17.5–22.7 ms(一次 33.1,容器散佈)。golden 取自 CI 的 gate 記錄。
 > **驗收**(每個 PR):`phys-profile` 的成本表(原生循序、原生平行、wasm64;50 / 200 / 1000 醒著的箱子;4 × 4 與新預設)前後對照;穩定性:
 > 堆疊與金字塔漂移、布娃娃與關節鏈、playground 的 camp 與 quarry 場景,前後比較並在 PR 寫出界限;golden 只在改變它的 PR 重新產生,附理由。
 > **壓力與規模基準(2026-11-23,#160)**:`benchmarks/bench_stress.mojo`(報告「Stress and scale」一節)量每 tick 的 p50 / p99 / max,4 × 4、broadphase 開,
@@ -3033,6 +3053,7 @@
 > **交付**:`gameplay/movement.mojo`(模式機 + 整合模型)、`character.mojo` 去除 `_UP` 寫死。測試:普通(走→跳→落;入水游泳、出水)/ 整合(旋轉平台載運且朝向跟隨;17.71 knockback 疊加不被覆寫;含模式切換的錄製在 17.39 `first_divergence` 無分歧;上下車切 Driving)/ 極端(水面抖動遲滯、梯頂 / 梯底、up 軸翻轉(極點)、零重力、傳送中途換模式、平台被移除時乘載中、低天花板蹲伏(既有)、`dt = 0`、NaN 輸入)。
 > **相依**:17.1、17.13 / 17.53、17.26、17.27 / 17.28、17.35、17.39、17.64(root motion)、17.66、17.71(外力)、17.74(上下車)。
 > **邊界**:輸入映射 / 手把死區屬宿主;依模式選動畫由宿主(或 17.64 參數)處理;攝影機行為屬 17.68;音效屬宿主。
+> **進度(2026-12-09,#185)**:跳起貼牆時推向牆會停止上升(推牆最高點 1.53–2.03 m,不推 2.23 m)。原因：方盒側面的掃掠法線帶約 +3.5e-4 的 y 分量，`_slide` 的「陡坡不抬高角色」規則把整段上升清掉。改為只截掉超過原本上升量的部分;另加 `CharacterController.wall_normal`(本次被靜態陡面擋住的法線),`Mover` 據此去掉模型速度朝牆的分量(動態物體不去，推箱子仍要用)。`test_movement` 三種模型、牆距 0.1 / 0.4 m:推與不推最高點都是 2.2275 m。
 
 #### 17.68 攝影機 / 序列 — Wave B(headless 資料 / 邏輯)
 > **狀態**:✅ 完成(2026-10-13:鏡頭資料、參考投影、視錐測試、臨界阻尼彈簧、trauma 震動、吊臂鏡頭、鏡頭混合與優先序、序列(純量 / Vec3 / 四元數 / 事件軌,seek 與游標兩種求值);

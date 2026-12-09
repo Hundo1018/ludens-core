@@ -85,7 +85,7 @@ from collision.collider_set import (
     SHAPE_ELLIPSOID,
 )
 from geometry.sdf_grid import SdfGrid
-from collision.collider_set import CompoundSpec, ShapeDesc, SHAPE_COMPOUND, COMPOUND_MAX_CHILDREN
+from collision.collider_set import CompoundSpec, ShapeDesc, SHAPE_COMPOUND, COMPOUND_MAX_CHILDREN, ACTIVE_ANGLE_DEFAULT
 from .mass_props import compound_mass
 from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
 from collision.contact_events import ContactEvent, pack_key, diff_events, EV_STAY, EV_ENDED
@@ -1002,9 +1002,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """Ghost-contact guard of a mesh or heightfield body (ROADMAP 17.45 /
         17.19): edges between triangles whose normals differ by at most
         `angle` radians become inactive, so a box sliding over a flat seam
-        keeps the face normal instead of hitting the edge. Off by default
-        (every edge active): on a flat 0.25 m heightfield a 0.8 m box then
-        slides 0.099 m where it should slide 0.408 m (`test_mesh_reduce`)."""
+        keeps the face normal instead of hitting the edge. On by default at
+        `ACTIVE_ANGLE_DEFAULT` (5 degrees, since 17.19); a negative angle
+        makes every edge active, and on a flat 0.25 m heightfield a 0.8 m
+        box then slides 0.099 m where it should slide 0.408 m
+        (`test_mesh_reduce`)."""
         var i = self._check_id(id, "set_mesh_active_angle")
         self.colliders.set_active_angle(i, angle)
 
@@ -3900,14 +3902,13 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
             out.wv(sc.bset.torque[i])
             out.wf(sc.bset.sleep_lin[i])
             out.wf(sc.bset.sleep_ang[i])
-    var flagged = List[Int]()  # mesh bodies whose flags are not all-active
+    var flagged = List[Int]()  # mesh bodies whose flags are not the default ones
     for i in range(len(sc.bset.bodies)):
         if sc.colliders.shape[i] == SHAPE_TRIMESH:
             ref ms = sc.colliders.meshes[sc.colliders.mesh_id[i]]
-            for t in range(len(ms.active)):
-                if ms.active[t] != 7:
-                    flagged.append(i)
-                    break
+            # 17.19: flags that add_trimesh computes on load are omitted
+            if not ms.default_active:
+                flagged.append(i)
     out.wi(len(flagged))
     for k in range(len(flagged)):
         ref ms = sc.colliders.meshes[sc.colliders.mesh_id[flagged[k]]]
@@ -4008,7 +4009,8 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         var kk = sc.colliders.shape[i]
         if kk == SHAPE_HEIGHTFIELD:
             ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
-            if hf.active_cos != 2 or len(hf.material) > 0:
+            # 17.19: the default angle's cosine is what add_heightfield sets on load
+            if hf.active_cos != cos(ACTIVE_ANGLE_DEFAULT) or len(hf.material) > 0:
                 surf.append(i)
         elif kk == SHAPE_TRIMESH:
             if len(sc.colliders.meshes[sc.colliders.mesh_id[i]].material) > 0:
@@ -4158,6 +4160,10 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                     mi.append(r.ri())
                 sc.colliders.mesh_id[bi] = len(sc.colliders.meshes)
                 var tm = TriMesh(mv, mi)
+                # 17.19: the flags `ColliderSet.add_trimesh` computes; a mesh
+                # whose flags differ is listed below with its own
+                tm.set_active_angle(ACTIVE_ANGLE_DEFAULT)
+                tm.default_active = True
                 sc.colliders.world_aabb[bi] = tm.bounds()
                 sc.colliders.meshes.append(tm^)
             case == SHAPE_HEIGHTFIELD:
@@ -4174,6 +4180,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                     hh.append(r.rf())
                 sc.colliders.mesh_id[bi] = len(sc.colliders.fields)
                 var hfld = HeightField(hh, nx, nz, cell, ox, oz)
+                hfld.set_active_angle(ACTIVE_ANGLE_DEFAULT)  # 17.19, as `ColliderSet.add_heightfield`
                 sc.colliders.world_aabb[bi] = hfld.bounds()
                 sc.colliders.fields.append(hfld^)
             case == SHAPE_SDF:
@@ -4391,6 +4398,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         if bi < 0 or bi >= len(sc.bset.bodies) or sc.colliders.shape[bi] != SHAPE_TRIMESH:
             raise Error("physics.serialize: corrupt snapshot (active-edge flags on a non-mesh body)")
         ref ms = sc.colliders.meshes[sc.colliders.mesh_id[bi]]
+        ms.default_active = False
         for t in range(len(ms.active)):
             ms.active[t] = UInt8(r.ri() & 7)
     sc.any_break = r.ri() == 1
