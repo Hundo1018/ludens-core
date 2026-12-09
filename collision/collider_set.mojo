@@ -39,6 +39,13 @@ from .manifold import (
 # Shape kinds, named (previously bare 0-5 literals on `solver6.ContactScene6`).
 # Kinds 4/5 are static-only: a mesh/heightfield has no useful inertia tensor
 # and no closed volume (see `add_trimesh`/`add_heightfield`).
+# ROADMAP 17.19: the active-edge angle every mesh and heightfield collider
+# gets unless the caller passes flags or calls `set_active_angle`: seams
+# whose triangles differ by at most 5 degrees produce no edge normal. A box
+# sliding at 2 m/s over a 0.25 m heightfield went 0.099 m with every edge
+# active (the seams stopped it) and 0.404 m with this (analytic 0.408).
+comptime ACTIVE_ANGLE_DEFAULT: Real = 0.0872664626
+
 comptime SHAPE_BOX = 0
 comptime SHAPE_SPHERE = 1
 comptime SHAPE_CAPSULE = 2
@@ -545,6 +552,9 @@ struct ColliderSet(Movable, Deinitable):
         var m = TriMesh(verts, indices)
         if len(active) > 0:
             m.set_active_edges(active)
+        else:
+            m.set_active_angle(ACTIVE_ANGLE_DEFAULT)
+            m.default_active = True
         var bb = m.bounds()
         var i = self.add(bb.half_extents(), at)
         self.shape[i] = SHAPE_TRIMESH
@@ -562,6 +572,7 @@ struct ColliderSet(Movable, Deinitable):
         var act = self.meshes[mi].active.copy()
         var m = TriMesh(world_verts, self.meshes[mi].idx)
         m.set_active_edges(act)
+        m.default_active = self.meshes[mi].default_active
         m.material = self.meshes[mi].material.copy()
         self.world_aabb[i] = m.bounds()
         self.meshes[mi] = m^
@@ -574,6 +585,7 @@ struct ColliderSet(Movable, Deinitable):
         `world_aabb` treatment (body pose ignored) applies here too."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         var f = HeightField(heights, nx, nz, cell, ox, oz)
+        f.set_active_angle(ACTIVE_ANGLE_DEFAULT)
         var bb = f.bounds()
         var i = self.add(bb.half_extents(), at)
         self.shape[i] = SHAPE_HEIGHTFIELD
@@ -615,7 +627,13 @@ struct ColliderSet(Movable, Deinitable):
                         v[3 * j] -= d[0]
                         v[3 * j + 1] -= d[1]
                         v[3 * j + 2] -= d[2]
-                    self.meshes[mi] = TriMesh(v, self.meshes[mi].idx)
+                    var m = TriMesh(v, self.meshes[mi].idx)
+                    # carry the surface data the constructor resets (17.19:
+                    # active flags, now on by default, were lost here)
+                    m.set_active_edges(self.meshes[mi].active)
+                    m.default_active = self.meshes[mi].default_active
+                    m.material = self.meshes[mi].material.copy()
+                    self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
                 case == SHAPE_HEIGHTFIELD:
                     var fi = self.mesh_id[i]
@@ -623,7 +641,10 @@ struct ColliderSet(Movable, Deinitable):
                     var h = f.h.copy()
                     for j in range(len(h)):
                         h[j] -= d[1]
-                    self.fields[fi] = HeightField(h, f.nx, f.nz, f.cell, f.ox - d[0], f.oz - d[2])
+                    var nf = HeightField(h, f.nx, f.nz, f.cell, f.ox - d[0], f.oz - d[2])
+                    nf.active_cos = f.active_cos
+                    nf.material = f.material.copy()
+                    self.fields[fi] = nf^
                     self.world_aabb[i] = self.fields[fi].bounds()
                 case == SHAPE_SDF:
                     var si = self.mesh_id[i]
@@ -710,8 +731,8 @@ struct ColliderSet(Movable, Deinitable):
 
     def mesh_active(self, i: Int, t: Int) -> UInt8:
         """Active-edge flags of triangle `t` (ROADMAP 17.45); a heightfield
-        computes them from its grid once `set_active_angle` is called
-        (every edge active by default, the old behaviour)."""
+        computes them from its grid with its active angle
+        (`ACTIVE_ANGLE_DEFAULT` unless `set_active_angle` changed it)."""
         if self.shape[i] == SHAPE_TRIMESH:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
@@ -719,7 +740,8 @@ struct ColliderSet(Movable, Deinitable):
     def set_active_angle(mut self, i: Int, angle: Real) raises:
         """Active-edge guard of mesh / heightfield collider `i` (ROADMAP
         17.45 / 17.19): seams flatter than `angle` radians stop producing
-        edge normals; negative = every edge active (the default)."""
+        edge normals; negative = every edge active (the behaviour before
+        17.19 made `ACTIVE_ANGLE_DEFAULT` the default)."""
         match self.shape[i]:
             case == SHAPE_TRIMESH:
                 self.meshes[self.mesh_id[i]].set_active_angle(angle)

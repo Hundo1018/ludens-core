@@ -79,6 +79,7 @@ struct CharacterController(Copyable, Movable):
     var ground_normal: Vec3
     var ground_body: Int
     var hit_ceiling: Bool
+    var wall_normal: Vec3  # last steep static surface the slide stopped against this update; zero = none (#185)
     var pushed: Int  # dynamic bodies pushed during the last update
     var box_rounding: Real  # < 0: capsule; >= 0: rounded box (17.53)
     var crushed: Bool  # squeezed between surfaces below and above this update (17.67)
@@ -97,6 +98,7 @@ struct CharacterController(Copyable, Movable):
         self.ground_normal = _UP
         self.ground_body = -1
         self.hit_ceiling = False
+        self.wall_normal = Vec3(0, 0, 0, 0)
         self.pushed = 0
         self.up = _UP
         self._orient = Quat.identity()
@@ -266,13 +268,22 @@ struct CharacterController(Copyable, Movable):
                 if self._try_step(sc, remaining):
                     return
             self._push(sc, h, remaining, dt)
+            if not self._walkable(n) and self._v(n) > -0.5 and (h.body < 0 or not sc.bset.is_dynamic(h.body)):
+                self.wall_normal = n
+            var rise = self._v(remaining)
             var into = dot(remaining, n)
             if into < 0:
                 remaining -= n * into
             # never let a steep slope lift the character: it slides, it does
-            # not climb (walkable slopes keep their vertical component)
+            # not climb (walkable slopes keep their vertical component). The
+            # rise it already had (a jump) is kept: a wall normal a few 1e-4
+            # off horizontal must not stop the jump (#185).
             if not self._walkable(n) and self._v(remaining) > 0 and self._v(n) > 0:
-                remaining = self._h(remaining)
+                if rise > 0:
+                    if self._v(remaining) > rise:
+                        remaining = self._h(remaining) + self.up * rise
+                else:
+                    remaining = self._h(remaining)
 
     def _try_step[B: Body6](mut self, sc: ContactScene6[B], remaining: Vec3) -> Bool:
         var up = self._cast(sc, self.position, self.up, self.cfg.step_height)
@@ -383,6 +394,7 @@ struct CharacterController(Copyable, Movable):
         """Advance the character by one step. `walk` is the desired horizontal
         velocity; `jump_speed > 0` jumps if grounded."""
         self.hit_ceiling = False
+        self.wall_normal = Vec3(0, 0, 0, 0)
         self.pushed = 0
         self.crushed = False
         var was_grounded = self.on_ground

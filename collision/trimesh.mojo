@@ -135,15 +135,20 @@ struct TriMesh(Movable, Deinitable):
     var idx: List[Int]  # 3 vertex indices per triangle
     var nrm: List[Real]  # one outward normal per triangle, stride 3
     # ROADMAP 17.45: per triangle, bit k set = edge (v_k, v_{k+1}) is ACTIVE
-    # (a crease or a boundary). Every edge is active by default, which keeps
-    # contact generation exactly as before; `geometry.mesh_bake.active_edges`
-    # computes real flags, and `contact_gen.try_mesh_pair` then stops flat
-    # seams between coplanar triangles from producing edge normals.
+    # (a crease or a boundary). A bare `TriMesh` has every edge active;
+    # `ColliderSet.add_trimesh` computes flags with `ACTIVE_ANGLE_DEFAULT`
+    # (17.19), `geometry.mesh_bake.active_edges` computes them from a baked
+    # mesh, and `contact_gen.try_mesh_pair` then stops flat seams between
+    # coplanar triangles from producing edge normals.
     var active: List[UInt8]
     # ROADMAP 17.53: per-triangle surface material id (empty = none set;
     # `ColliderSet.material` then reports -1)
     var material: List[UInt16]
     var bvh: BVH[3]
+    # ROADMAP 17.19: True while `active` holds the flags `ColliderSet.add_trimesh`
+    # computed with `ACTIVE_ANGLE_DEFAULT`; a snapshot then omits them (they
+    # are recomputed on load). Cleared by `set_active_edges` / `set_active_angle`.
+    var default_active: Bool
 
     def __init__(out self, verts: List[Real], indices: List[Int]) raises:
         """Audit E13: `indices` not a multiple of 3 leaves a partial trailing
@@ -170,6 +175,7 @@ struct TriMesh(Movable, Deinitable):
         for _ in range(nt):
             self.active.append(7)
         self.material = List[UInt16]()
+        self.default_active = False
         self.bvh = BVH[3]()  # before any self method call: all fields must be live
         var boxes = List[AABB[3]](capacity=nt)
         var proxies = List[Int](capacity=nt)
@@ -202,6 +208,7 @@ struct TriMesh(Movable, Deinitable):
         `HeightField.set_active_angle`, for meshes whose seams share
         vertices."""
         var nt = self.ntri()
+        self.default_active = False
         if angle < 0:
             for t in range(nt):
                 self.active[t] = 7
@@ -243,6 +250,7 @@ struct TriMesh(Movable, Deinitable):
         """Install per-triangle active-edge flags (see the field)."""
         if len(flags) != self.ntri():
             raise Error("TriMesh.set_active_edges: one flag byte per triangle expected")
+        self.default_active = False
         for t in range(len(flags)):
             self.active[t] = flags[t] & 7
 

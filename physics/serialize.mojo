@@ -37,8 +37,13 @@ from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
 from physics.state_io import StateWriter, StateReader
 
-comptime _VERSION = 6
-"""6 since ROADMAP 17.19 (5): each cached contact pair carries its held report
+comptime _VERSION = 7
+"""7 since ROADMAP 17.19 (active edges on by default): a mesh's flags and a
+heightfield's active angle are written when they differ from what
+`ColliderSet.add_trimesh` / `add_heightfield` set on load
+(`ACTIVE_ANGLE_DEFAULT`), instead of when they differ from every edge
+active; the layout is unchanged but an omitted entry now means the default.
+6 since ROADMAP 17.19 (5): each cached contact pair carries its held report
 load (`hold_jn` per point, `hold_jf`, `hold_span`, `hold_excess`,
 `hold_excess_up`), so a loaded sleeping pair keeps reporting its resting load.
 5 since ROADMAP 17.45 / 17.53: after the 17.50 contact-model block, the

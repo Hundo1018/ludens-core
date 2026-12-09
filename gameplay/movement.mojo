@@ -507,6 +507,16 @@ struct Mover(Copyable, Movable):
                 self.cc.velocity = self._with_vy(self.cc.velocity, self._vy(self.cc.velocity) + ev * dt * self.cfg.ext_decay)
         var gb = self.cc.ground_body
         self.cc.update(sc, walk, jump, dt, g)
+        # a static wall stopped the slide: the model velocity loses its part
+        # into the wall, so the next tick does not push into it at full speed
+        # (#185); a dynamic body keeps it, the push needs it
+        var wn = self.cc._h(self.cc.wall_normal)
+        var wl = length(wn)
+        if wl > 1e-6:
+            wn = wn / wl
+            var into = dot(self.vel, wn)
+            if into < 0:
+                self.vel = self.vel - wn * into
         if grounded and gb >= 0 and gb < len(sc.bset.bodies) and sc.bset.moves(gb):
             self.heading += self._vy(sc.bset.bodies[gb].omega_world()) * dt
         if self._vy(self.cc.velocity) <= 0:

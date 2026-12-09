@@ -381,6 +381,7 @@ def _mesh_pair_kid(
     var reduce = colliders.reduce_mesh
     var rts = List[Int]()
     var rms = List[ContactManifold[3]]()
+    var rghost = List[Bool]()
     var zero = Vec3(0, 0, 0, 0)
     var spec = margin if a_is_hull else Real(0)
     var poly_a = colliders.as_hull_d(da, pa, zero if a_is_hull else wide, Real(0) if a_is_hull else mr)
@@ -395,8 +396,11 @@ def _mesh_pair_kid(
         if not m.hit:
             continue
         var act = colliders.mesh_active(b, t)
+        var ghost = False
         if act != 7:
+            var n0 = m.normal
             _fix_inactive_edge_normal(m, tri, Vec3(tf[0], tf[1], tf[2], 0), act)
+            ghost = dot(n0, m.normal) < Real(0.9999)
         if spec > 0:
             for k in range(m.count):
                 m.depths[k] += spec
@@ -405,16 +409,18 @@ def _mesh_pair_kid(
                 m.depths[k] -= margin
         if reduce:
             rts.append(t)
+            rghost.append(ghost)
             rms.append(m^)
         else:
             out.append(RawContact(a, b, feat_hi + t, m))
     if reduce and len(rms) > 0:
-        _reduce_coplanar(colliders, a, b, feat_hi, rts, rms, out)
+        _reduce_coplanar(colliders, a, b, feat_hi, rts, rms, rghost, out)
 
 
 def _reduce_coplanar(
     colliders: ColliderSet, a: Int, b: Int, feat_hi: Int,
-    ts: List[Int], ms: List[ContactManifold[3]], mut out: List[RawContact],
+    ts: List[Int], ms: List[ContactManifold[3]], ghost: List[Bool],
+    mut out: List[RawContact],
 ):
     """ROADMAP 17.19 contact reduction: the triangle manifolds of one convex
     shape against a mesh fall into groups of equal normal (dot > 0.9995) and
@@ -424,7 +430,15 @@ def _reduce_coplanar(
     on the other side -- keyed by the group's lowest triangle index (stable
     while the body rests, so it keeps its warm start). A box on a flat
     0.25 m heightfield went from 32 manifolds to 1 (`test_mesh_reduce`).
-    A crate in a valley still gets one manifold per slope."""
+    A crate in a valley still gets one manifold per slope.
+
+    `ghost[k]` marks a manifold whose edge normal the ghost guard replaced
+    (`_fix_inactive_edge_normal`): its points come from clipping against a
+    side face of the body and can lie outside the body's footprint, with
+    depths scaled toward 0. A group takes its points only from the other
+    manifolds when it has any; otherwise a box sliding over an active-edge
+    floor lost a corner to such a point at every quad seam and pitched
+    (17.100 item 7, `test_active_edges`)."""
     var gn = List[Vec3]()
     var gmat = List[Int]()
     var gof = List[Int](length=len(ms), fill=-1)
@@ -444,17 +458,42 @@ def _reduce_coplanar(
         var dep = List[Real]()
         var tmin = -1
         var first = -1
+        var real = False
+        var nsum = Vec3(0, 0, 0, 0)
+        var fsum = Vec3(0, 0, 0, 0)
+        for k in range(len(ms)):
+            if gof[k] == g and not ghost[k]:
+                real = True
         for k in range(len(ms)):
             if gof[k] != g:
                 continue
-            if first < 0:
-                first = k
             if tmin < 0 or ts[k] < tmin:
                 tmin = ts[k]
+            if real and ghost[k]:
+                continue
+            if first < 0:
+                first = k
+            nsum = nsum + ms[k].normal * Real(ms[k].count)
+            var tf = colliders.mesh_tri_faces(b, ts[k])
+            fsum = fsum - Vec3(tf[0], tf[1], tf[2], 0) * Real(ms[k].count)
             for q in range(ms[k].count):
                 pts.append(ms[k].points[q])
                 dep.append(ms[k].depths[q])
         var m = ms[first].copy()
+        # The group's normal. A face contact takes the triangles' own normal
+        # (point-weighted mean of the members' faces) when it agrees with the
+        # members' within the grouping tolerance: the members' come from the
+        # body's face, which tilts with the body, and a box sliding over a
+        # flat heightfield on a 0.01-degree tilt gained 2.6e-3 m/s in 90
+        # steps. Otherwise (an edge or vertex contact) the point-weighted
+        # mean of the members' normals.
+        var nl = length(nsum)
+        var fl = length(fsum)
+        if nl > 0:
+            var nn = nsum / nl
+            if fl > 0 and dot(nn, fsum / fl) > 0.9995:
+                nn = fsum / fl
+            m.normal = nn
         if len(pts) > 4:
             var n = gn[g]
             var sel = List[Int]()
@@ -491,10 +530,24 @@ def _reduce_coplanar(
                         i3 = q
                 if i3 >= 0:
                     sel.append(i3)
+            # Two triangles can hand in the same point (a corner over a
+            # seam) with different depths: a triangle whose edge normal the
+            # ghost guard replaced carries its depth scaled toward 0
+            # (`_fix_inactive_edge_normal`). Each chosen point takes the
+            # deepest candidate within 0.1 % of the patch size, so a corner
+            # never loses its support to such a copy (17.100 item 7: without
+            # this a box sliding over an active-edge floor pitched at every
+            # quad seam, |vy| up to 0.6 m/s in `test_active_edges`).
+            var tol2 = best * Real(1e-6)
             m.count = len(sel)
             for q in range(len(sel)):
-                m.points[q] = pts[sel[q]]
-                m.depths[q] = dep[sel[q]]
+                var pick = sel[q]
+                for r in range(len(pts)):
+                    var dv = pts[r] - pts[sel[q]]
+                    if dep[r] > dep[pick] and dot(dv, dv) <= tol2:
+                        pick = r
+                m.points[q] = pts[pick]
+                m.depths[q] = dep[pick]
         else:
             m.count = len(pts)
             for q in range(len(pts)):

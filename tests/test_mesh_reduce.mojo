@@ -130,8 +130,8 @@ def trimesh_slide(guard: Bool) raises -> Real:
         ii.append(m.idx[i])
     var sc = ContactScene6[QuatBody6]()
     var mid = sc.add_trimesh(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), vv, ii)
-    if guard:
-        sc.set_mesh_active_angle(mid, 0.1)
+    # every edge active as the control (the default computes the guard since 17.19)
+    sc.set_mesh_active_angle(mid, 0.1 if guard else Real(-1))
     var b = QuatBody6.at_rest(Vec3(-3, 0.3, 0.13, 0), Inertia3.box(1, 0.4, 0.3, 0.4))
     b.set_velocity(Vec3(2, 0, 0, 0), Vec3(0, 0, 0, 0))
     var id = sc.add(b^, Vec3(0.4, 0.3, 0.4, 0), False)
