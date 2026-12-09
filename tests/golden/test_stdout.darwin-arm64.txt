@@ -1551,7 +1551,13 @@ trimesh 0.25 m grid slide: no guard 0.09919667  guard 0.4039986
   bobbing at 50 % +- 6 % submerged: mode changes with hysteresis 0  without 23
   knockback 5 m/s along z while walking 2 m/s along x: z moved 1.6236097  walk speed 2.0
   on a platform turning 1 rad/s for 1 s: heading 0.98333305
-[PASS] movement - 13 / 13 checks
+  wall at 0.4 model 0 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
+  wall at 0.7 model 0 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
+  wall at 0.4 model 1 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
+  wall at 0.7 model 1 : peak 2.2274995 pushing 2.2274993  model speed into the wall 0.0
+  wall at 0.4 model 2 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
+  wall at 0.7 model 2 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
+[PASS] movement - 15 / 15 checks
 --- tests/test_movement_modes.mojo ---
   1.0 m wall: climbs 1  foot 1.0072777  z 5.8999963
   0.9 m x 0.2 m wall: vaults 1  foot 0.0072777867  z 6.3999963
