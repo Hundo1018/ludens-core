@@ -24,6 +24,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
+from physics.solver_config import SolverConfig
 from collision.contact_events import ContactEvent
 from physics.serialize import scene_to_string, scene_from_string
 
@@ -208,9 +209,13 @@ def case_mesh_events() raises -> List[Real]:
     )
     # straddling the diagonal seam, so it touches both triangles
     _ = sc.add(_crate(0.0, 0.6), Vec3(0.25, 0.25, 0.25, 0), False)
+    # per-triangle contacts: mesh contact reduction off (on by default since
+    # 17.100 item 7, which merges the two coplanar triangles into one)
+    var cfg = SolverConfig()
+    cfg.reduce_mesh_contacts = False
     var began = 0
     for _ in range(180):
-        sc.step_soft(DT, G)
+        sc.step(DT, G, cfg)
         began += _count(sc, 0)
     var out = List[Real](capacity=2)
     out.append(Real(len(sc.events)))

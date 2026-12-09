@@ -276,8 +276,12 @@ def main() raises:
     sm.events_on = True
     var mb = sm.add(QuatBody6.at_rest(Vec3(0, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
     sm.set_can_sleep(mb, False)
+    # per-triangle events: mesh contact reduction off (on by default since
+    # 17.100 item 7, which merges the four coplanar triangles into one)
+    var mcfg = SolverConfig()
+    mcfg.reduce_mesh_contacts = False
     for _ in range(90):
-        sm.step_soft(DT, G)
+        sm.step(DT, G, mcfg)
     var tris = 0
     var tot = Real(0)
     var finite = True

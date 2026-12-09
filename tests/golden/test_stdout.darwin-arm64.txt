@@ -807,13 +807,13 @@ checksum DLB 7256753223484264903  LBS 4841591836071292028
 --- tests/test_world.mojo ---
 [PASS] world - 15 / 15 checks
 --- tests/test_active_edges.mojo ---
-  speed 2  n 80  vx without flags -0.17899224  with 1.9996182  max|vy| with 0.0001113034
-  speed 2  n 400  vx without flags -0.027751265  with 2.0  max|vy| with 0.00013025859
-  speed 8  n 80  vx without flags 0.10934941  with 7.9999924  max|vy| with 0.00025368165
-  speed 8  n 400  vx without flags 0.38042897  with 8.0  max|vy| with 7.080991e-05
-  wall at x = 10: final x 9.748487  vx -0.0021858048
-  heightfield 0.5 m cells, 8 m/s: vx without flags 0.4482139  max|vy| 2.702304   with 7.9999538  max|vy| 0.0003733522
-  heightfield with a 0.1 slope along z (crossing x at 4 m/s): final x -2.0022903  vx 3.9981382
+  speed 2  n 80  vx without flags 0.18458074  with 2.0  max|vy| with 2.3255125e-05
+  speed 2  n 400  vx without flags -6.406801e-05  with 2.0  max|vy| with 1.3789162e-05
+  speed 8  n 80  vx without flags 0.2720601  with 8.0  max|vy| with 0.0005561309
+  speed 8  n 400  vx without flags 0.109933086  with 8.0  max|vy| with 0.00027261674
+  wall at x = 10: final x 9.749897  vx -0.000118064345
+  heightfield 0.5 m cells, 8 m/s: vx without flags -0.27571333  max|vy| 2.563974   with 8.0  max|vy| 0.00026310468
+  heightfield with a 0.1 slope along z (crossing x at 4 m/s): final x -1.9999487  vx 4.0
 [PASS] active_edges - 15 / 15 checks
 --- tests/test_actor.mojo ---
   actor 0 after one tick — sum 136  count 16  first 1  rounds 1
@@ -898,7 +898,7 @@ spinning CCD bullet dropped on the floor: asleep at step 66  y 0.04994234
    hull bullet at 60 m/s: max x with CCD -0.12511504  without 13.297718
    ellipsoid bullet at 60 m/s: max x with CCD -0.12500001  without -0.12500001
    compound bullet at 60 m/s: max x with CCD -0.13011022  without -0.13011022
-  box bullet at a one-quad trimesh wall: max x -0.10887302
+  box bullet at a one-quad trimesh wall: max x -0.08225667
   spinning plank (36 rad/s) at a post: max |w| without CCD 36.0  with CCD 36.0
   hull sliding at 8 m/s (mu 0) with CCD: vx after 1 s 8.0  x -1.9999795
   hull bullet at 1e4 m/s: max x -0.52399534
@@ -1009,7 +1009,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906033  beside 0.414
 [PASS] cloth_models - 11 / 11 checks
 --- tests/test_collide_par.mojo ---
   1024-box pile: contacts 1024
-  heightfield scene: contacts 853
+  heightfield scene: contacts 675
   200 bullets at 40 m/s onto a 2 cm plate: lowest body y 0.09452044 (plate top 0)
   brute: 1500 boxes, candidate pairs serial 1889  parallel 1889
   BVH: 1500 boxes, candidate pairs serial 1889  parallel 1889
@@ -1396,7 +1396,7 @@ sphere collision: gradient -0.021412147 1.1984232 RevReal -0.021412147 1.1984232
 [PASS] islands_par - 10 / 10 checks
 --- tests/test_iso_collision.mojo ---
 box SDF: triangles 7872  open edges 0  volume 3.9744866
-box dropped on the mesh: rests at 0.100396804 0.5999949 -0.19986363  (bottom 0.4999949 )
+box dropped on the mesh: rests at 0.0988368 0.5996511 -0.19932543  (bottom 0.4996511 )
 sphere SDF: open edges 0  volume 2.138085  ( 2.1446605 )
 [PASS] iso_collision - 3 / 3 checks
 --- tests/test_jobgraph.mojo ---
@@ -1449,10 +1449,10 @@ sphere SDF: open edges 0  volume 2.138085  ( 2.1446605 )
 --- tests/test_kinematic.mojo ---
 [PASS] kinematic - 18 / 18 checks
 --- tests/test_kinematic_mesh.mojo ---
-  rising platform after 2 s: body y 2.999998  mesh vertex y 2.999998  box y 3.2499728  gap -2.527237e-05
-  platform sliding at 1 m/s: box vx after 1.5 s 1.0000001  box x 1.4000726
+  rising platform after 2 s: body y 2.999998  mesh vertex y 2.999998  box y 3.2496269  gap -0.00037121773
+  platform sliding at 1 m/s: box vx after 1.5 s 1.0000001  box x 1.4001324
   teleported platform: first mesh vertex x 8.0 (body at x = 10, vertex local x = -2)
-  box resting across two cells at 9 offsets, 2 s: worst drift 3.683567e-05
+  box resting across two cells at 9 offsets, 2 s: worst drift 0.00031161308
 [PASS] kinematic_mesh - 6 / 6 checks
 --- tests/test_large_world.mojo ---
   stack 1e6 m out: absolute f32 rest speed 0.0 settle 0.022443626075983047 | rebased 0.0 0.02251555025577545 | at origin 0.0 0.02251555025577545
@@ -1526,10 +1526,10 @@ iterations over 100 steps: Jacobi PCG 10622  MGPCG 400
   slide distances -- multiply: 3.8032147884368896  min: 3.7539868354797363  average: 1.9125291109085083  max: 1.0121084451675415
 [PASS] materials - 16 / 16 checks
 --- tests/test_mesh_reduce.mojo ---
-sliding on 0.25 m heightfield: manifolds per box off 38.0  on 1.0   up-facing off 38.0  on 1.0   rest y 0.29999334 0.2988717   travel 0.4039984 0.40476936
-V valley: manifolds off 22  on 3   rest x -0.10976204 -0.10973866
+sliding on 0.25 m heightfield: manifolds per box off 38.0  on 1.0   up-facing off 38.0  on 1.0   rest y 0.29999334 0.2996447   travel 0.4039984 0.4040868
+V valley: manifolds off 22  on 3   rest x -0.10976204 -0.10972768
 material boundary: up-facing manifolds 2
-trimesh 0.25 m grid slide: no guard 0.09919667  guard 0.4039986
+trimesh 0.25 m grid slide: no guard 0.099069595  guard 0.40408897
 [PASS] mesh_reduce - 5 / 5 checks
 --- tests/test_mesh_round.mojo ---
   slope: speed after 1 s 2.3941374  analytic 2.3941412  normal offset -3.0964613e-05
@@ -1595,7 +1595,7 @@ driven 2-link arm, 1 s: q -3.098329 0.7116926  force 4.657855
 --- tests/test_np_reuse.mojo ---
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
   sleeping stacks + filter change at step 150: copied after the change 2848
-  heightfield raised under resting boxes at step 120: box at x 0, y 0.29994166
+  heightfield raised under resting boxes at step 120: box at x 0, y 0.29879197
 [PASS] np_reuse - 8 / 8 checks
 --- tests/test_numerics.mojo ---
   poisson n 8  iters 4  residual 6.3596014e-17  worst error 0.0
@@ -1639,7 +1639,7 @@ driven 2-link arm, 1 s: q -3.098329 0.7116926  force 4.657855
   Delaunay of 400 Poisson points: 784 triangles, hull 14  2n - 2 - h = 784
   12-gon + centre: 12 triangles; 6 x 6 lattice: 50 triangles (2n - 2 - h = 50)
   thermal erosion (talus 0.8): max slope 2.9228673 -> 0.80000097   total height 288.16943557187915 -> 288.16948809241876
-  box on the generated heightfield: y 0.48420826  terrain under it 0.14018205  speed 0.0
+  box on the generated heightfield: y 0.49425983  terrain under it 0.14801416  speed 0.0
 [PASS] pcg - 13 / 13 checks
 --- tests/test_phys_character.mojo ---
   settled centre y 1.0 (ride 1.0)  vy -0.06124757  on ground True
@@ -1815,17 +1815,17 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791671  two-way 0.0034571476
   lake at rest, 50 steps: max deviation 0.0  surface 0.0  velocity [0.0, 0.0, 0.0, 0.0]
 [PASS] shallow_fv - 5 / 5 checks
 --- tests/test_shape_dispatch.mojo ---
-  F3 heightfield off-centre: brute y 0.24998571  bp y 0.24998571
-  F3 trimesh off-centre: brute y 0.24984671  bp y 0.24984671
-  F4a sensor overlapping mesh: began 2.0  stay 18.0  ended 0.0
+  F3 heightfield off-centre: brute y 0.24969529  bp y 0.24969529
+  F3 trimesh off-centre: brute y 0.24969564  bp y 0.24969564
+  F4a sensor overlapping mesh: began 1.0  stay 9.0  ended 0.0
   F4a sensor clear of mesh: began 0.0  stay 0.0  ended 0.0
   F4b hull platform: bottom y 0.25  max speed 1.637218e-05
   F4b off-centre trimesh: bottom y 0.049999997  max speed 0.00074945047
   F4c sensor passthrough: final x 5.8333344
   F4c filtered wall: final x 5.8333344
   F4c mesh bbox: final y 0.099261
-  extreme degenerate triangle: brute y 0.24984671  bp y 0.24984671
-  extreme edge-seam rest: y 0.24984671  speed 0.0
+  extreme degenerate triangle: brute y 0.24969426  bp y 0.24969426
+  extreme edge-seam rest: y 0.24969553  speed 0.0
 [PASS] shape_dispatch - 22 / 22 checks
 --- tests/test_shapes6.mojo ---
   sphere rest y: 0.29972830414772034 (radius 0.3)
@@ -2000,7 +2000,7 @@ first mode T1 0.9441842 ;  rope 0.9637286 ;  strand ftl_damping 0.5 0.7913122  0
   heightfield: ray at cell (1, 1) -> triangle 6  material 8
   braking from 15 m/s: mesh asphalt 13.6419325 m (wheel material 0 ) vs box road mu 0.5 13.6419325 m
                        mesh ice     150.08862 m (wheel material 1 ) vs box road mu 0.05 150.08842 m
-  restored mid-run: mesh vertex 0 x -1.9209576  (uninterrupted -1.9209576 )  box y 1.5499199  same bits True
+  restored mid-run: mesh vertex 0 x -1.9209576  (uninterrupted -1.9209576 )  box y 1.5498971  same bits True
 [PASS] surface_material - 8 / 8 checks
 --- tests/test_system_tiers.mojo ---
   system_tiers: tier changes 3430 max dp 0.006805539 max dv 0.32666668 pen gap 0.0044197924 bodies solved per step full 1800 tiered 627
@@ -2010,11 +2010,11 @@ first mode T1 0.9441842 ;  rope 0.9637286 ;  strand ftl_damping 0.5 0.7913122  0
   LBM 32 x 32 x 1: amplitude 0.010000019 -> 0.0021258106  decay rate 0.0038710844  analytic 0.0038553143 ;  ratios MAC 1.0048348  LBM 1.0040904
 [PASS] taylor_green - 5 / 5 checks
 --- tests/test_terrain_deform.mojo ---
-  crate after the crater: -0.7463808  edited corners 45
+  crate after the crater: -0.74639034  edited corners 45
 [PASS] terrain_deform - 11 / 11 checks
 --- tests/test_terrain_stream.mojo ---
 loaded cells 12  colliders 12
-box rests at y 1.6586958  bottom 1.4086958  terrain there 1.4313314
+box rests at y 1.651579  bottom 1.401579  terrain there 1.430949
 after moving 1 km: removed 12 of 12  now 11 colliders, 11 loaded
 [PASS] terrain_stream - 5 / 5 checks
 --- tests/test_tetmesh.mojo ---
@@ -2061,11 +2061,11 @@ observer at x = 100: proxies 13
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trimesh.mojo ---
-  flat mesh rest y 0.2498192  box-floor reference 0.24970952  speed 0.0
-  ramp: y 0.17362082  above surface 0.26552  speed 0.0
-  bowl rest y — heightfield 0.2834618  triangle soup 0.28340212
+  flat mesh rest y 0.24969529  box-floor reference 0.24970952  speed 0.0
+  ramp: y 0.17349365  above surface 0.26539624  speed 0.0
+  bowl rest y — heightfield 0.28341657  triangle soup 0.2834119
   on mesh — box 0.24969399  sphere 0.24986424  hull 0.24969399
-  round trip — original 0.2498192  loaded 0.2498192
+  round trip — original 0.24969529  loaded 0.24969529
   empty mesh, crate after 1s: -4.3204203
   zero-area mesh, crate after 1s: -4.3204203
   heightfield candidates — outside 0.0  straddling 2.0
