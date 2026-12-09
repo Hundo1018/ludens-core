@@ -24,6 +24,7 @@ from geometry.vec import Real, Vec3
 from geometry.mesh_bake import active_edges
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
+from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -64,7 +65,9 @@ def _floor(n: Int, wall: Bool) -> Tuple[List[Real], List[Int]]:
 
 
 def _run(n: Int, speed: Real, flags: Int, wall: Bool = False, steps: Int = 90) raises -> Tuple[Real, Real, Real]:
-    """flags: 0 = none, 1 = baked active edges, 2 = every edge active.
+    """flags: 0 = every edge active (`set_mesh_active_angle(-1)`), 1 = baked
+    active edges, 2 = every edge active (flag bytes), 3 = nothing passed (the
+    17.19 default, `ACTIVE_ANGLE_DEFAULT`).
     Returns (final vx, max |vy|, final x)."""
     var sc = ContactScene6[QuatBody6]()
     var f = _floor(n, wall)
@@ -74,7 +77,9 @@ def _run(n: Int, speed: Real, flags: Int, wall: Bool = False, steps: Int = 90) r
     elif flags == 2:
         for _ in range(len(f[1]) // 3):
             act.append(7)
-    _ = sc.add_trimesh(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), f[0], f[1], act)
+    var mid = sc.add_trimesh(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), f[0], f[1], act)
+    if flags == 0:
+        sc.set_mesh_active_angle(mid, -1)  # every edge active (the default computes flags since 17.19)
     var b = QuatBody6.at_rest(Vec3(0, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
     b.vel = Vec3(speed, 0, 0, 0)
     var id = sc.add(b^, Vec3(0.25, 0.25, 0.25, 0), False)
@@ -95,8 +100,7 @@ def _run_field(speed: Real, angle: Real, slope: Bool = False) raises -> Tuple[Re
         for _ in range(41):
             h.append(Real(iz) * 0.05 if slope else Real(0))
     _ = sc.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), h, 41, 41, 0.5, -10, -10)
-    if angle >= 0:
-        sc.colliders.fields[0].set_active_angle(angle)
+    sc.colliders.fields[0].set_active_angle(angle)  # < 0: every edge active
     var y0 = Real(0.25) + (Real(20.6 * 0.05) if slope else Real(0))  # z = 0.3 is grid row 20.6
     var b = QuatBody6.at_rest(Vec3(-8, y0, 0.3, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
     b.vel = Vec3(speed, 0, 0, 0)
@@ -126,6 +130,40 @@ def main() raises:
     print("  wall at x = 10: final x", w[2], " vx", w[0])
     s.check(w[2] < 10 and w[2] > 9 and w[0] < 0.5, "a real 90-degree crease still stops the box at the wall (x in (9, 10))")
 
+    # 17.19: with no flags passed the mesh computes them (5 degrees), the
+    # same as the baked flags at that angle
+    var d3 = _run(400, 8, 3)
+    var d1 = _run(400, 8, 1)
+    print("  default flags, 400 quads, 8 m/s: vx", d3[0], " max|vy|", d3[1])
+    s.check(d3[0] == d1[0] and d3[1] == d1[1] and d3[2] == d1[2], "no flags passed == baked flags at 5 degrees, bit for bit")
+    # snapshots (format 7): an omitted entry means the default flags, so a
+    # mesh / heightfield switched to every-edge-active must come back that way
+    for kind in [0, 1]:
+        for ang in [Real(-1), Real(0.0872664626), Real(0.3)]:
+            var sa = ContactScene6[QuatBody6]()
+            if kind == 0:
+                var f = _floor(80, False)
+                var mid = sa.add_trimesh(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), f[0], f[1])
+                sa.set_mesh_active_angle(mid, ang)
+            else:
+                var hz = List[Real]()
+                for _ in range(41 * 41):
+                    hz.append(0)
+                var hid = sa.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hz, 41, 41, 0.5, -10, -10)
+                sa.set_mesh_active_angle(hid, ang)
+            var bb = QuatBody6.at_rest(Vec3(-4, 0.25, 0.3, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
+            bb.vel = Vec3(4, 0, 0, 0)
+            var bid = sa.add(bb^, Vec3(0.25, 0.25, 0.25, 0), False)
+            sa.set_can_sleep(bid, False)
+            var sb = scene_from_bytes(scene_to_bytes(sa))
+            for _ in range(60):
+                sa.step_soft(DT, Vec3(0, -9.8, 0, 0), mu=0.0)
+                sb.step_soft(DT, Vec3(0, -9.8, 0, 0), mu=0.0)
+            var kname = "mesh" if kind == 0 else "heightfield"
+            s.check(
+                sa.bset.bodies[1].pos[0] == sb.bset.bodies[1].pos[0] and sa.bset.bodies[1].vel[0] == sb.bset.bodies[1].vel[0],
+                kname + " active angle " + String(ang) + " survives save / load (same trajectory after 60 steps)",
+            )
     var c0 = _run(1, 2, 0)
     var c1 = _run(1, 2, 1)
     s.check(c0[0] == c1[0] and c0[2] == c1[2], "2-triangle floor: identical with or without flags")

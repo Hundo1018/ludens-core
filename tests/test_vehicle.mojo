@@ -348,12 +348,20 @@ def main() raises:
     _run(vt, sct, VehicleInput.idle(), 120)
     var x_start = _pos(vt, sct)[0]
     var tilt_t = Real(0)
+    var airborne = 0  # ticks with no wheel on the ground
     for _ in range(420):
         vt.update(sct, VehicleInput(0.6, 0, 0, 0), DT)
         sct.step_soft(DT, G)
         tilt_t = max(tilt_t, 1 - vt.up_dot(sct))
+        if vt.grounded_count() == 0:
+            airborne += 1
     s.check(_pos(vt, sct)[0] - x_start > 25.0, "terrain: drives across the bumpy field (" + String(_pos(vt, sct)[0] - x_start) + " m)")
-    s.check(tilt_t < 0.15 and vt.grounded_count() >= 1, "terrain: stays on its wheels")
+    print("  terrain: max tilt", tilt_t, " ticks with no wheel down", airborne, "of 420  grounded at the end", vt.grounded_count(), " speed", vt.forward_speed(sct))
+    # 17.19: with the heightfield's active edges on by default the car no
+    # longer brakes on grid seams (end speed 0.47 -> 12.9 m/s) and the bumps
+    # lift it for short hops, so "stays on its wheels" counts the ticks with
+    # no wheel down instead of reading only the last one
+    s.check(tilt_t < 0.15 and airborne < 105, "terrain: stays on its wheels (level, no wheel down in under a quarter of the ticks)")
 
     # ---- split-mu road: limited slip beats open ----
     var dist_open = Real(0)
