@@ -218,6 +218,12 @@ trait Body6(Copyable, Movable, Deinitable):
     # ROADMAP 17.100 item 2: add a world-frame linear / angular velocity
     # change the caller computed (the contact sweep's precomputed response).
     def add_velocity(mut self, dv: Vec3, dw: Vec3): ...
+    # ROADMAP 17.100 item 3: True when `linear_velocity` / `omega_world`
+    # return stored fields that `add_velocity` adds to and `set_velocity`
+    # writes, so a solver may read them, add in registers and write back
+    # (`physics.contact_simd`) with the same bits as repeated `add_velocity`.
+    @staticmethod
+    def velocity_is_state() -> Bool: ...
 
 
 @fieldwise_init
@@ -345,6 +351,10 @@ struct QuatBody6(
     def add_velocity(mut self, dv: Vec3, dw: Vec3):
         self.vel = self.vel + dv
         self.omega = self.omega + dw
+
+    @staticmethod
+    def velocity_is_state() -> Bool:
+        return True
 
 
 @fieldwise_init
@@ -475,6 +485,10 @@ struct ScrewBody6(
 
     def add_velocity(mut self, dv: Vec3, dw: Vec3):
         self.set_velocity(self.linear_velocity() + dv, self.omega_world() + dw)
+
+    @staticmethod
+    def velocity_is_state() -> Bool:
+        return False  # derived from the motor's velocity bivector
 
     def rotation(self) -> Quat:
         return self._rotation()

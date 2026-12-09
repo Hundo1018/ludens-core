@@ -108,6 +108,7 @@ from .material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MA
 from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
+from .contact_simd import sweep_colored_simd
 from .contact6 import (
     island_color,
     ContactConstraint,
@@ -3108,6 +3109,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var chi = List[Int]()
         if colored:
             colored = self._color_pairs(pairs, clo, chi)
+        # ROADMAP 17.100 item 3: the colored sweep LANES pairs at a time
+        # (serial only; bit-identical to `sweep_colored`)
+        var simd = colored and cfg.simd_contacts and not parallel
         var tiered = len(self.tier_period) > 0
         if tiered and (colored or len(self.softs) > 0 or ccd or len(self.drives) > 0 or self.any_break or self.track_loads):
             self.counters.incr(TIER_FALLBACK)
@@ -3203,7 +3207,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, mass_scale, impulse_scale, True, iters, -2)
             if len(self.drives) > 0:
                 drive_sweep(self.bset, self.drives, h, iters)
-            if colored:
+            if colored and simd:
+                sweep_colored_simd(
+                    self.bset, pairs, clo, chi, h, bias_rate, mass_scale,
+                    impulse_scale, True, iters, mu, cfg.max_push_speed,
+                )
+            elif colored:
                 sweep_colored(
                     self.bset, pairs, clo, chi, h, bias_rate, mass_scale,
                     impulse_scale, True, iters, mu, parallel, workers, cfg.dispatch, cfg.max_push_speed,
@@ -3230,7 +3239,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, -2)
             if self.any_ext:
                 ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, -2)
-            if colored:
+            if colored and simd:
+                sweep_colored_simd(self.bset, pairs, clo, chi, h, bias_rate, 1, 0, False, 2, mu)
+            elif colored:
                 sweep_colored(
                     self.bset, pairs, clo, chi, h, bias_rate, 1, 0, False, 2, mu,
                     parallel, workers, cfg.dispatch,

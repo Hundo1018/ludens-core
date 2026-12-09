@@ -124,6 +124,10 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # (`collision.contact_gen._reduce_coplanar`). Off = one manifold per
     # triangle, as before.
     var reduce_mesh_contacts: Bool
+    # ROADMAP 17.100 item 3: with `colored` (and not `parallel`), solve the
+    # pairs of a color 4 at a time in SIMD lanes (`physics.contact_simd`);
+    # bit-identical to the scalar colored sweep. Off = scalar.
+    var simd_contacts: Bool
 
     def __init__(out self):
         self.margin_base = SPEC_BASE
@@ -153,6 +157,7 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.contact_solver = CONTACT_GS
         self.max_mass_ratio = MASS_RATIO_DEFAULT
         self.reduce_mesh_contacts = False
+        self.simd_contacts = False
 
     def validated(self) raises -> Self:
         """Raise if any tuning knob is outside the range the solver assumes

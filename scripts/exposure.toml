@@ -207,6 +207,7 @@
 "physics.combustion" = { status = "pending", issue = 159 }
 "physics.constraints" = { status = "pending", issue = 159 }
 "physics.contact6" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"physics.contact_simd" = { status = "internal", reason = "求解器內部的 SIMD 掃描(SolverConfig.simd_contacts),宿主經由 step 使用" }
 "physics.continuum" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.cosserat_rod" = { status = "pending", issue = 159 }
 "physics.coupler" = { status = "pending", issue = 159 }
