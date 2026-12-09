@@ -16,6 +16,8 @@ Two knobs, both on machinery the solver already has:
 
 At full quality -- nothing frozen, the budget at its ceiling -- stepping is
 the plain `ContactScene6.step` with the caller's config (the seam parity).
+`SimBudget`'s default ceiling is `SolverConfig()`'s 4 substeps x 2 iterations
+(ROADMAP 17.100 item 4).
 """
 
 from geometry.vec import Real, Vec3, dot
@@ -65,7 +67,7 @@ struct SimBudget(Copyable, Movable):
     var substeps: Int
 
     def __init__(
-        out self, target_ns: Int, min_iters: Int = 1, max_iters: Int = 4,
+        out self, target_ns: Int, min_iters: Int = 1, max_iters: Int = 2,
         min_substeps: Int = 1, max_substeps: Int = 4,
     ):
         self.target_ns = target_ns

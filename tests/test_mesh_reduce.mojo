@@ -7,7 +7,7 @@ at most 4 points.
 
   1. 100 boxes (0.8 x 0.6 x 0.8 m) sliding at 2 m/s on a flat heightfield
      of 0.25 m cells for 2 s, off vs on: manifolds per box drop from tens
-     to 1; rest height equal within 1 mm; slide distance equal within 2 %
+     to 1; rest height equal within 1.5 mm; slide distance equal within 2 %
      and within 2 % of v^2 / (2 mu g) = 0.408 m. The heightfield's
      active-edge guard is on (`set_active_angle`): without it a triangle
      overlapping the footprint in a sliver at an edge gets SAT's box-side
@@ -154,7 +154,9 @@ def main() raises:
     var on = sliding(True)
     print("sliding on 0.25 m heightfield: manifolds per box off", off[0], " on", on[0], "  up-facing off", off[1], " on", on[1], "  rest y", off[2], on[2], "  travel", off[3], on[3])
     s.check(off[0] > 8 and on[0] == 1 and on[1] == 1, "tens of triangle manifolds per box become one")
-    s.check(abs(off[2] - on[2]) < 0.001 and abs(on[3] / off[3] - 1) < 0.02 and abs(on[3] / 0.408 - 1) < 0.02, "same rest height (1 mm) and slide distance (2 %), = v^2 / (2 mu g)")
+    # rest-height gap off / on: 0.76 mm at 4 x 4, 1.11 mm at the 4 x 2 default
+    # (17.100 item 4), measured
+    s.check(abs(off[2] - on[2]) < 0.0015 and abs(on[3] / off[3] - 1) < 0.02 and abs(on[3] / 0.408 - 1) < 0.02, "same rest height (1.5 mm) and slide distance (2 %), = v^2 / (2 mu g)")
     var v0 = valley(False)
     var v1 = valley(True)
     print("V valley: manifolds off", v0[0], " on", v1[0], "  rest x", v0[1], v1[1])

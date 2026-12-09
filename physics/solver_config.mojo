@@ -75,6 +75,11 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # `step_soft`'s old keyword arguments; defaults unchanged.
     var substeps: Int
     var iters: Int
+    # ROADMAP 17.100 item 4: the soft-body pass runs max(iters, soft_min_iters)
+    # XPBD iterations per substep, so it keeps the old 4 when the rigid default
+    # went to 2 (at 2 a 2 kg soft cube under debris sank 0.13-0.22 m instead
+    # of 0.05 m, test_fracture); configs with iters >= 4 are unchanged
+    var soft_min_iters: Int
     var hertz: Real
     var zeta: Real
     var default_friction: Real  # old `mu` keyword
@@ -128,7 +133,9 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.restitution_threshold = 1.0
         self.max_push_speed = 4
         self.substeps = 4
-        self.iters = 4
+        # ROADMAP 17.100 item 4: 4 x 2 (was 4 x 4); `bench_iter_default`
+        self.iters = 2
+        self.soft_min_iters = 4
         self.hertz = 30
         self.zeta = 10
         self.default_friction = 0.5
@@ -173,6 +180,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
             raise Error("SolverConfig.validated: substeps must be >= 1")
         if self.iters < 1:
             raise Error("SolverConfig.validated: iters must be >= 1")
+        if self.soft_min_iters < 1:
+            raise Error("SolverConfig.validated: soft_min_iters must be >= 1")
         if self.hertz <= 0:
             raise Error("SolverConfig.validated: hertz must be > 0")
         if self.zeta < 0:

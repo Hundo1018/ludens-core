@@ -805,6 +805,13 @@
 >    golden 重錄(x86-64 50 段、aarch64 50 段,皆取自 CI 的 gate 記錄 459 / 459;`wasm_scenes`):`test_tiers_aggregate` 分層與不分層差 3.1e-5 → 6.3e-4 m;`test_fracture` 碎片最低點 0.035 → 0.054(混沌);`test_system_stack` 不變。
 > 3. SIMD:以既有的著色把 4 或 8 個接觸點並成一個 `SIMD[DType.float32, w]` 運算,原生與 wasm64(simd128)同一份程式。
 > 4. 預設迭代數改 4 子步 × 1 次 + 放鬆(Box2D v3 的預設),先做穩定性測試(10 層堆疊、20 層金字塔、布娃娃、playground 的場景)。
+>    **進度(2026-12-08)** ✅:使用者在 4 × 4 / 4 × 2 / 4 × 1 中選 4 × 2。`SolverConfig.iters`、`step_soft` 的 `iters`、`SimBudget` 的預設上限、Python `bind_world` 都由 4 改 2。
+>    `bench_iter_default`(關睡眠,只改 `iters`):10 層堆疊頂端偏移 4.0 / 8.4 / 7.0 mm、下沉 0.05 / 0.29 / 1.34 mm;20 層金字塔最大偏移 4.0 / 10.4 / 17.8 mm、下沉 0.04 / 0.25 / 1.12 mm、
+>    6.92 / 5.59 / 5.26 ms;鏈吊 100 kg 與 100 kg 壓 1 kg 三者幾乎相同;落下箱堆 200 箱 1.557 / 1.237 / 1.112 ms、1000 箱 7.97 / 6.52 / 5.95 ms(4 × 4 / 4 × 2 / 4 × 1)。
+>    軟體的 XPBD 迭代原本也跟著 `iters`,改 2 後 `test_fracture` 的 2 kg 軟方塊被碎片壓下 0.12–0.22 m(原約 0.05 m),macOS 上碎片 10 s 後仍 1.8 m/s;
+>    新增 `SolverConfig.soft_min_iters`(4),軟體跑 max(iters, 4),8 組起始位置中 6 組回到約 0.05 m、2 組 0.11 m,最高速都 < 0.07 m/s。
+>    門檻調整:`test_mesh_reduce` 網格接觸合併前後靜止高度差 0.76 → 1.11 mm,門檻 1 → 1.5 mm。golden 重錄(x86-64 66 段、aarch64、darwin、`wasm_scenes` 8 個場景),取自 CI 的 gate 記錄。
+>    playground 的 camp / quarry 場景與布娃娃未另外比較(core 內的 `test_ragdoll`、`test_ragdoll_ctl` 通過)。
 > 5. 增量 broadphase:BVH 目前每 tick 重建(1 × 4、200 箱時佔 14 %),改 refit / 增量更新,候選配對順序保持決定性。
 >    **進度(2026-12-08)** ✅:`ContactScene6`、`scene_from_bytes` / `scene_from_string`、`EmbedWorldOf` 的預設 broadphase 由每 tick 重建的 `BVHBroadPhase` 改為既有的 `DbvhBroadPhase`
 >    (2.3 的胖盒動態樹,只重插離開胖盒的物體、局部修補配對快取)。`collect_bp_pairs` 把候選排序成 (a, b) 遞增,所以兩者給求解器相同的配對序列,結果逐位相同:

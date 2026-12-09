@@ -3706,21 +3706,41 @@ sorted pair list, so the printed scene hashes must be equal. With `-D LUDENS_TRA
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| bvh  4x4 N=50 | 50 | tick | 273281.82 | 0.00 | 32.79 |
-| dbvh 4x4 N=50 | 50 | tick | 320334.95 | 0.00 | 38.44 |
-| bvh  4x1 N=50 | 50 | tick | 241402.73 | 0.00 | 28.97 |
-| dbvh 4x1 N=50 | 50 | tick | 236609.93 | 0.00 | 28.39 |
-| bvh  4x4 N=200 | 200 | tick | 1785878.53 | 0.00 | 214.31 |
-| dbvh 4x4 N=200 | 200 | tick | 1780595.72 | 0.00 | 213.67 |
-| bvh  4x1 N=200 | 200 | tick | 1226638.70 | 0.00 | 147.20 |
-| dbvh 4x1 N=200 | 200 | tick | 1166656.55 | 0.00 | 140.00 |
-| bvh  4x4 N=1000 | 1000 | tick | 9199673.25 | 0.00 | 1103.96 |
-| dbvh 4x4 N=1000 | 1000 | tick | 8562487.01 | 0.00 | 1027.50 |
-| bvh  4x1 N=1000 | 1000 | tick | 6664509.13 | 0.00 | 799.74 |
-| dbvh 4x1 N=1000 | 1000 | tick | 6192487.89 | 0.00 | 743.10 |
+| bvh  4x4 N=50 | 50 | tick | 282285.85 | 0.00 | 33.87 |
+| dbvh 4x4 N=50 | 50 | tick | 255675.80 | 0.00 | 30.68 |
+| bvh  4x1 N=50 | 50 | tick | 243527.89 | 0.00 | 29.22 |
+| dbvh 4x1 N=50 | 50 | tick | 223042.63 | 0.00 | 26.77 |
+| bvh  4x4 N=200 | 200 | tick | 1657821.99 | 0.00 | 198.94 |
+| dbvh 4x4 N=200 | 200 | tick | 1575598.13 | 0.00 | 189.07 |
+| bvh  4x1 N=200 | 200 | tick | 1265083.27 | 0.00 | 151.81 |
+| dbvh 4x1 N=200 | 200 | tick | 1093821.57 | 0.00 | 131.26 |
+| bvh  4x4 N=1000 | 1000 | tick | 9393084.57 | 0.00 | 1127.17 |
+| dbvh 4x4 N=1000 | 1000 | tick | 7893932.75 | 0.00 | 947.27 |
+| bvh  4x1 N=1000 | 1000 | tick | 6978083.06 | 0.00 | 837.37 |
+| dbvh 4x1 N=1000 | 1000 | tick | 5638708.20 | 0.00 | 676.64 |
 
 
 hashes equal across backends: True
+
+### Iteration default: 4 x 4, 4 x 2 and 4 x 1 on the stability scenes (17.100 item 4)
+
+The solver's default iterations per substep. Stack, pyramid, chain under load and a heavy box on a light one,
+sleeping off, `SolverConfig()` with only `iters` changed; then the falling pile's cost per tick. The relax pass
+after each substep is the same in every column.
+
+### 17.100 item 4: 4 x 4, 4 x 2 and 4 x 1 on the stability scenes
+
+| scene | metric | 4 x 4 | 4 x 2 | 4 x 1 |
+|---|---|---:|---:|---:|
+| stack 10 | top drift m | 0.003989002 | 0.008412749 | 0.006975412 |
+| stack 10 | top height lost m | 5.2452087e-05 | 0.00028944016 | 0.0013422966 |
+| pyramid 20 rows | worst drift m | 0.003979592 | 0.0104313055 | 0.017793998 |
+| pyramid 20 rows | worst height lost m | 4.386902e-05 | 0.00024986267 | 0.0011205673 |
+| pyramid 20 rows | ms / tick | 6.9211917 | 5.590678 | 5.264275 |
+| chain 20 + 100 kg | length change % | -1.2117574 | -1.2121335 | -1.2117037 |
+| 100 kg on 1 kg | worst overlap m | 0.0032192469 | 0.0032189488 | 0.0032183677 |
+| pile 200 | ms / tick | 1.5569137 | 1.2370089 | 1.1124337 |
+| pile 1000 | ms / tick | 7.967128 | 6.516128 | 5.946734 |
 
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities
 

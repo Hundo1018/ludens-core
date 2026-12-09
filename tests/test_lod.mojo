@@ -82,8 +82,9 @@ def main() raises:
         _ = _crate(pa, Vec3(Real(k) * 0.3, 0.3 + Real(k) * 0.45, 0, 0), Vec3(0.2, 0, 0, 0))
         _ = _crate(pb, Vec3(Real(k) * 0.3, 0.3 + Real(k) * 0.45, 0, 0), Vec3(0.2, 0, 0, 0))
     var lod = DistanceLOD(1000)
-    var bud = SimBudget(1000000000, 1, 4, 1, 4)
     var cfg = SolverConfig()
+    # full quality = the plain config's own substeps and iterations
+    var bud = SimBudget(1000000000, 1, cfg.iters, 1, cfg.substeps)
     for _ in range(120):
         _ = lod.update(pa, Vec3(0, 0, 0, 0))
         var c2 = cfg

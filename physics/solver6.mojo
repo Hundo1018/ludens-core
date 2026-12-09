@@ -2735,7 +2735,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         dt: Real,
         gravity: Vec3,
         substeps: Int = 4,
-        iters: Int = 4,
+        iters: Int = 2,  # `SolverConfig`'s default (17.100 item 4)
         hertz: Real = 30,
         zeta: Real = 10,
         mu: Real = 0.5,
@@ -3223,7 +3223,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         self.bset.bodies[i].integrate_pose(h)
             # soft bodies: XPBD lattice + particle-vs-body coupling, at the
             # substep's POST-integration poses (rigid impulses land next substep)
-            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, iters, ccd, self.step_index)
+            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index)
             if not colored:
                 prepare_into(self.sweep, self.bset, pairs, 0, len(pairs))  # the poses just moved
             # relax: remove the bias energy (velocity-only, no bias)
