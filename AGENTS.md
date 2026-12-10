@@ -1,16 +1,16 @@
-# AGENT.md
+# AGENTS.md
 
 ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟體、流體、可微模擬),
 以 `Multivector[p,q,r]` 幾何代數為數學基底。無渲染層,無腳本層。
 
-`CLAUDE.md` 只有一行 `@AGENT.md`,讓 Claude Code 載入本檔;內容一律改在這裡。
+`CLAUDE.md` 只有一行 `@AGENTS.md`,讓 Claude Code 載入本檔;內容一律改在這裡。
 
 ## 找功能
 
 - 依功能找模組:`docs/STRUCTURE.md` 每個模組標題下有 docstring 第一句與公開名稱(`grep -i navmesh docs/STRUCTURE.md`);第一句沒有的字(例:coyote、double jump)直接 grep 原始碼 docstring,或查 ludens-engine 的 `docs/features.json`(engine 與其釘住的 core 版本合在一起的索引)。
 - 用法看測試:`tests/test_<模組>.mojo` 與 `examples/`;`pixi run arch -- uses MOD` 列出誰 import 它。
 - `scripts/exposure.toml` 的 pending 只表示 C-ABI / Python / JS 宿主碰不到;Mojo 遊戲(ludens-engine、ludens-playground)可以直接 import 任何公開模組。
-- 用 core 做遊戲(輸入、音效、畫面、存檔容器、尚不存在的功能清單)看 ludens-engine 的 `AGENT.md`;本檔是開發 core 的規則。
+- 用 core 做遊戲(輸入、音效、畫面、存檔容器、尚不存在的功能清單)看 ludens-engine 的 `AGENTS.md`;本檔是開發 core 的規則。
 
 ## 工具鏈
 
@@ -31,7 +31,7 @@ pixi run test              # arch-check + unit → component → integration →
 pixi run test-all          # 再加 stress
 pixi run test-unit         # 單一 tier:test-unit / -component / -integration / -system / -stress
 pixi run arch-check        # 分層/循環/私有名稱穿透檢查 + 測試 tier 標頭檢查
-pixi run lint              # 約 5 秒的靜態檢查:AGENT.md 程式規則、過時的程式名稱引用、ruff、shellcheck(scripts/lint.py)
+pixi run lint              # 約 5 秒的靜態檢查:AGENTS.md 程式規則、過時的程式名稱引用、ruff、shellcheck(scripts/lint.py)
 pixi run arch -- <cmd>     # 架構索引查詢:def NAME / impl TRAIT / uses MOD / deps MOD / raises PKG / check / tiers
 pixi run gate              # 變更的總閘門:整套測試 + 摘要 + 與 tests/golden/test_stdout.txt 比對
 pixi run gate -- --update-golden   # 接受本次輸出為新 golden
@@ -49,7 +49,7 @@ pixi run build-f64         # 以 f64 世界純量建全部套件到 build64/(scr
 pixi run wheel             # 建 Python wheel build/dist/ludens-*.whl(python/;ctypes 包 C-ABI,內含 Mojo runtime)
 pixi run bindings          # 由 embed/ludens.h 產生 bindings/rust/ludens_sys.rs(--check 檢查是否過時;test_capi 以 rustc 編譯並比對雜湊)
 pixi run structure         # 由架構索引產生 docs/STRUCTURE.md(--check 檢查是否過時;17.87)
-pixi run layers-sync       # AGENT.md / ARCHITECTURE.md 的套件分層表與 README Layout對 scripts/arch_layers.toml
+pixi run layers-sync       # AGENTS.md / ARCHITECTURE.md 的套件分層表與 README Layout對 scripts/arch_layers.toml
 pixi run roadmap-status -- --check   # ROADMAP 子系統表的計數對編號索引
 pixi run install-hooks     # git config core.hooksPath .githooks(啟用 pre-commit / commit-msg / pre-push)
 pixi run hooks-selftest    # hook 規則與文件產生器的 selftest

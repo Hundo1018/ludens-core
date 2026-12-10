@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW = "scripts/stale_refs_allow.txt"
-DOCS = ["README.md", "AGENT.md", "CONTRIBUTING.md", "docs/ARCHITECTURE.md", "docs/CATEGORY.md",
+DOCS = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/ARCHITECTURE.md", "docs/CATEGORY.md",
         "scripts/benchmark_report.md.in"]
 SKIP_DIRS = {".git", ".claude", ".pixi", "build", "build64", ".campaign", "node_modules"}
 CODE_EXT = (".mojo", ".py", ".sh", ".toml", ".h", ".rs", ".c", ".mjs", ".js", ".ts", ".yml")

@@ -108,7 +108,7 @@ Looking for a feature: `docs/STRUCTURE.md` lists every module with the first
 sentence of its docstring and its public names; ludens-engine's feature
 index (docs/FEATURES.md in that repository) covers this repo and the engine
 together. Agents start at
-`AGENT.md`.
+`AGENTS.md`.
 
 ## Honest status
 

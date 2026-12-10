@@ -4767,7 +4767,7 @@
 > commit 永遠不在其中),改為落後警告。
 > **遺留**:多行簽名只改續行時不觸發 `pre-commit` 重新產生(`pre-push` 的 `--check` 會抓到);Bash 護欄可被 `bash -c "..."` 繞過,定位為護欄而非安全邊界;
 > `hooks.py` 的 Claude hook 用系統 `python3`(只用標準庫),git hook 用 `pixi run python3`。
-> **進度註(2026-12-06,agent 可發現性)**:`CLAUDE.md` 內容移到 `AGENT.md`,`CLAUDE.md` 只剩 `@AGENT.md`(7 支腳本改讀 AGENT.md);`gen_structure.py` 在每個模組標題下加 docstring 第一句(329 個模組有 docstring;21 個功能關鍵字在 STRUCTURE 的命中由 3 增為 6,以現有 STRUCTURE 套上摘要模擬,實際檔案由 main 的 CI 重產);`layers_sync.py` 加查 README 的 Layout 區塊與分層段落(原缺 `ai`、`nav`、`embed`);`exposure.toml` 註明 pending 只指 C-ABI 宿主。跨庫功能索引在 ludens-engine 的 docs/FEATURES.md(ludens-engine #207)。
+> **進度註(2026-12-06,agent 可發現性)**:`CLAUDE.md` 內容移到 `AGENTS.md`(2026-12-10 由 AGENT.md 改名),`CLAUDE.md` 只剩 `@AGENTS.md`(7 支腳本改讀 AGENTS.md);`gen_structure.py` 在每個模組標題下加 docstring 第一句(329 個模組有 docstring;21 個功能關鍵字在 STRUCTURE 的命中由 3 增為 6,以現有 STRUCTURE 套上摘要模擬,實際檔案由 main 的 CI 重產);`layers_sync.py` 加查 README 的 Layout 區塊與分層段落(原缺 `ai`、`nav`、`embed`);`exposure.toml` 註明 pending 只指 C-ABI 宿主。跨庫功能索引在 ludens-engine 的 docs/FEATURES.md(ludens-engine #207)。
 
 #### 17.88 工具鏈升級:Mojo 1.2.0 / modular 26.7.0 與新語言特性 — Wave A(工程)
 > **狀態**:✅ 完成(2026-10-28,issue #67)。設計筆記 `docs/design/17.88-mojo-1.2.md`。

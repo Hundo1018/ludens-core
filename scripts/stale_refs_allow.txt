@@ -36,4 +36,4 @@ scheduler/events.mojo:OnPlayerDied  # example event name in prose
 scheduler/events.mojo:EventReader  # Bevy API named for comparison
 scheduler/timers.mojo:HashedWheelTimer  # Netty class named for comparison
 scripts/benchmark_report.md.in:InlineArray  # history: the name Mojo gave `Array` when that change was made
-AGENT.md:CLAUDE.md  # the file Claude Code reads; it only imports AGENT.md
+AGENTS.md:CLAUDE.md  # the file Claude Code reads; it only imports AGENTS.md
