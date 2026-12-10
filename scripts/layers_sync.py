@@ -4,7 +4,7 @@
     python3 scripts/layers_sync.py --selftest
 
 `arch_layers.toml` is the source. docs/ARCHITECTURE.md §1 has one row per
-package (`| layer | `pkg` | owns | must not own |`); AGENT.md groups the
+package (`| layer | `pkg` | owns | must not own |`); AGENTS.md groups the
 packages of a layer in one row (`| layer | `a` `b` | 負責 |`). The prose
 columns are hand-written, so this tool checks the (layer, package) pairs and
 leaves the prose alone.
@@ -83,14 +83,14 @@ def main():
         return 0
     want = toml_pairs(ROOT / "scripts" / "arch_layers.toml")
     problems = []
-    for rel in ("AGENT.md", "docs/ARCHITECTURE.md"):
+    for rel in ("AGENTS.md", "docs/ARCHITECTURE.md"):
         got = doc_pairs((ROOT / rel).read_text(encoding="utf-8"))
         problems += compare(want, got, rel)
     problems += readme_problems(want, (ROOT / "README.md").read_text(encoding="utf-8"))
     for p in problems:
         print(p, file=sys.stderr)
     if not problems:
-        print(f"layers-sync: {len(want)} packages match in AGENT.md and docs/ARCHITECTURE.md; README.md lists them all")
+        print(f"layers-sync: {len(want)} packages match in AGENTS.md and docs/ARCHITECTURE.md; README.md lists them all")
     return 1 if problems else 0
 
 

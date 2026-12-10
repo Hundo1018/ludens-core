@@ -1,9 +1,9 @@
-"""AGENT.md coding rules that a script can check, so nobody has to remember them on every change.
+"""AGENTS.md coding rules that a script can check, so nobody has to remember them on every change.
 
     pixi run code-rules                 # exit 1 on a violation
     pixi run code-rules -- --selftest
 
-Rules (each one is a AGENT.md sentence; the check reads the code with comments and docstrings removed, except
+Rules (each one is a AGENTS.md sentence; the check reads the code with comments and docstrings removed, except
 the TODO rule, which reads only comments and docstrings):
 
   bare-case     `case NAME:` binds a new variable called NAME and matches every value; a named constant is
@@ -60,7 +60,7 @@ def check(root: Path) -> list[str]:
             if m:
                 out.append(f"{rel}:{i}: bare-case `case {m.group(1)}:` binds a new name; write `case == {m.group(1)}:`")
             if in_engine and PRINT.search(line):
-                out.append(f"{rel}:{i}: engine-print engine packages do not print (AGENT.md); return the value or use diag.log")
+                out.append(f"{rel}:{i}: engine-print engine packages do not print (AGENTS.md); return the value or use diag.log")
         for i, text in prose:
             if TODO.search(text) and not TRACKED.search(text):
                 out.append(f"{rel}:{i}: todo-id a TODO names its issue (#123) or ROADMAP entry (17.5)")

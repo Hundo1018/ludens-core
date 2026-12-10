@@ -42,7 +42,7 @@ GENERATED = {
 GENERATED_PREFIX = {"tests/golden/": "pixi run gate -- --update-golden (after confirming the new output)"}
 
 TIER_HEADER = re.compile(r"^# tier: (unit|component|integration|system|stress)\b")
-DOC_FILES = ("README.md", "AGENT.md", "CONTRIBUTING.md")
+DOC_FILES = ("README.md", "AGENTS.md", "CONTRIBUTING.md")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -146,7 +146,7 @@ def precommit_plan(staged, added, dirs, decl_changed=False):
     if touches_mojo or docs or "scripts/stale_refs_allow.txt" in staged:
         checks.append(("text names code that exists (stale_refs)", script("stale_refs.py")))
     if any(f.endswith(".mojo") for f in staged):
-        checks.append(("AGENT.md code rules", script("code_rules.py")))
+        checks.append(("AGENTS.md code rules", script("code_rules.py")))
     if any(f.endswith(".py") for f in staged) or "ruff.toml" in staged:
         checks.append(("ruff", script("lint.py", "--only", "ruff")))
     if any(f.endswith(".sh") or f.startswith(".githooks/") for f in staged):
@@ -303,7 +303,7 @@ def pre_bash_problem(cmd):
     if re.search(boundary + r"git\b[^;&|\n]*\badd\b[^;&|\n]*(?:\s-f\b|--force)", text, re.M) and re.search(
         r"(^|[\s/])(build|build64|\.pixi|\.campaign)(/|\s|$)", text
     ):
-        return "build/, build64/, .pixi/ and .campaign/ are never committed (AGENT.md)."
+        return "build/, build64/, .pixi/ and .campaign/ are never committed (AGENTS.md)."
     return None
 
 
@@ -383,7 +383,7 @@ def selftest():
     checks, regen = precommit_plan(["physics/solver6.mojo"], [], dirs)
     assert [c[0] for c in checks] == [
         "arch check (layers, cycles, reach-through)", "test tier headers", "text names code that exists (stale_refs)",
-        "AGENT.md code rules", "exposure list (scripts/exposure.toml)",
+        "AGENTS.md code rules", "exposure list (scripts/exposure.toml)",
     ] and not regen
     assert not precommit_plan(["physics/solver6.mojo"], [], dirs, decl_changed=True)[1], "commits never regenerate the doc"
     assert not precommit_plan(["scripts/arch_layers.toml"], [], dirs)[1]

@@ -14,7 +14,7 @@ from the source file, so a search by what a module does finds it.
 
 The output is deterministic and carries no line numbers, line counts or
 timestamps, so an unrelated edit does not change it. Underscore-prefixed names
-are package-private (AGENT.md) and are left out.
+are package-private (AGENTS.md) and are left out.
 """
 
 import argparse

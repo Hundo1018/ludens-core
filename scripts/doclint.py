@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["README.md", "AGENT.md", "CONTRIBUTING.md", "docs/ROADMAP.md", "docs/ARCHITECTURE.md", "docs/CATEGORY.md"]
+DOCS = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/ROADMAP.md", "docs/ARCHITECTURE.md", "docs/CATEGORY.md"]
 ALLOW = "scripts/doclint_allow.txt"
 # `dir/sub/file.ext` with an optional `:line` or `:a-b` suffix, inside backticks.
 REF = re.compile(r"`([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+\.(?:mojo|md|toml|sh|py|h|txt|in|yml))(?::[0-9,\- ]+)?`")
