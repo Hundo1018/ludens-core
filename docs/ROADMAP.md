@@ -56,7 +56,7 @@
 | 子系統 | 範圍 | ✅ | 🔶 | ⬜ | ⏸ / 不排 |
 |---|---|--:|--:|--:|--:|
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
-| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 23 | 2 | 3 | 0 |
+| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 24 | 1 | 3 | 0 |
 | [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 15 | 0 | 0 | 0 |
 | [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 11 | 0 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
@@ -172,7 +172,7 @@
 2. 17.100 接觸求解器的遊戲規模效能(golden 破例已同意;含 17.19 移來的兩個預設)。
 3. 17.97 宿主入口切片 1–5(實體、`ChildOf`、事件冒泡、群組、換關卡),17.12 core 端剩下的切片併入;
    這是 ludens-engine 場景格式實作(#125)與編輯器命令層的前置。
-4. 17.19 求解器硬化剩餘(增量 broadphase 與 17.100 第 5 項一起做;依負載的接觸勁度;未入睡凸殼的振盪)。
+4. ~~17.19 求解器硬化剩餘~~:2026-12-12 收尾(issue #92 關閉;依負載的接觸勁度與支撐圖近似(c)等需要的場景出現再做)。
 5. 17.70 規則框架(屬性、tag、效果、技能、傷害)。ludens-engine #143 手感與 #145 難度會用到;
    資料形態跟 ludens-engine #119 資料表一起定。
 6. 17.60 水面 / 網格流體:`WaterSurface` 是 ludens-engine #138 水面的物理端,也是 17.74 水上載具的前提。
@@ -317,7 +317,7 @@
 | 6.11 | [島內著色平行(單大島的約束圖著色)](ROADMAP_HISTORY.md#611-島內著色平行單大島的約束圖著色) | ✅ |  | step_soft 的 colored 模式以貪婪著色(靜態體不入鄰接)把 pairs 排成色段,色內 parallelize、色間順序,排程決定且串行==平行逐位相同,120 盒單島平行 1.66×、iters=8 品質對齊行 1.21×。 |
 | 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | ✅ |  | 最大座標的限制、馬達、彈簧、滑軌、cone-twist、universal、gear、pulley、rope 由 17.47 交付(`physics/joints6.mojo`、`physics/joint_ext.mojo`);縮座標多自由度與 D6 由 17.51 交付;2026-10-24 重新核對,相關測試 test_joints_ext 18/18、test_joint_d6 8/8、test_joint_kinds 10/10、test_joints_lib 11/11、test_joint_parity 5/5 全數通過。 |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | ✅ |  | `events_on` 開啟時每步以排序合併差分本步與上步接觸集(鍵為 (a,b,feat) 打包的 Int)產生 began/stay/ended 事件,含 sensor 重疊,事件流在 brute 與寬相 seam 上逐位相同,開啟成本 <3%。 |
-| 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 🔶 | B | F22 第一批已把 island 喚醒 / 入睡與 warm-start 快取比對改成線性(N=4096 簿記 82 → 20.6 ms/幀),壓力測試(重壓輕、大 island 等,`test_solver_stress` 7/7)已於 2026-10-13 交付,簿記仍略超線性(N ×4 → ×9);滾動球的錨點缺陷已修(2026-10-13:球 / 膠囊維持解析滾動速度、不再下沉,`test_rolling_sphere`)。 |
+| 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | ✅ | B | F22 第一批已把 island 喚醒 / 入睡與 warm-start 快取比對改成線性(N=4096 簿記 82 → 20.6 ms/幀),壓力測試(重壓輕、大 island 等,`test_solver_stress` 7/7)已於 2026-10-13 交付,簿記仍略超線性(N ×4 → ×9);滾動球的錨點缺陷已修(2026-10-13:球 / 膠囊維持解析滾動速度、不再下沉,`test_rolling_sphere`)。 |
 | 17.23 | [物理材質與逐對組合模式](ROADMAP_HISTORY.md#1723-物理材質與逐對組合模式--wave-a) | ✅ | A | physics/material.mojo 提供四種組合模式(average/min/multiply/max,較高優先模式勝),BodySet 存逐 body 的 friction 與兩種組合模式,solver6 每對接觸算一次 pair_mu 與組合後的 restitution,並有 parity 測試與 bench(四模式成本在雜訊範圍內)。 |
 | 17.24 | [Kinematic 剛體型別(通用可移動體)](ROADMAP_HISTORY.md#1724-kinematic-剛體型別通用可移動體--wave-a) | ✅ | A | solver6 支援 static/dynamic/kinematic 三種運動型別:kinematic 由腳本設定速度或用 move_to 指定目標位姿、會推動動態體,也會喚醒已入睡的動態體;零速度時與 static 逐位 parity,序列化格式升到 v2。 |
 | 17.25 | [睡眠/喚醒生命週期公開 API](ROADMAP_HISTORY.md#1725-睡眠喚醒生命週期公開-api--wave-a) | ✅ | A | ContactScene6 提供公開的 is_sleeping、wake(整島喚醒)、set_can_sleep 與 teleport(瞬移、喚醒並清掉 warm-start 快取),無效 id 會 raise;本項不是新 seam,所以 CATEGORY 沒有對應列。 |
@@ -392,6 +392,10 @@
 >   - 新預設下最後速度是 12.9 m/s,有 52 / 420 tick 四輪離地，都是短暫跳起。
 >   - 「穩在輪子上」原本只看最後一 tick 是否著地，改成計算離地 tick 數，門檻為不到四分之一。
 > - `test_mesh_round`、`test_mesh_reduce`、`test_active_edges` 裡的對照組，原本拿「沒給旗標」代表每條邊都 active,現在改成明確傳 −1。
+> **整理(2026-12-12,#92 收尾)**:issue #92 的七個延後子句都有結論，關閉 #92:`max_mass_ratio` 預設 10(早已開)、heightfield / 網格 active-edge 預設開(#188)、增量 broadphase(17.100 第 5 項)、凸殼振盪(已不重現，見下)、逐三角 SAT 成本(已隔離，見下)、關節力矩(`joint_load` / `joint_reaction` 已能查，見下)。依負載的接觸勁度(opt-in,負面結果)與支撐圖分割近似(c)維持原觸發條件：出現需要的場景再做，不另開 issue。
+> - **凸殼振盪(2026-12-12)**:2026-10-26 的最小重現(24 片 Voronoi 碎片落在軟體立方旁,`debris_config()`,600 步)在現行 main 重跑:體 14 速度 5.3e-7 m/s、角速 4.0e-6 rad/s(當時 0.06–0.16 m/s、0.3–0.7 rad/s);不在立方上的碎片最大 1.2e-4 m/s。仍醒著的 9 片是壓在軟體立方上(7 片)或碰到它們的碎片，跟著不會入睡的軟體節點動(最大 0.041 m/s),不是搖擺。立方換成靜態箱時 24 片在第 400 步全睡。是哪次改動消除的沒有二分(期間有 17.100 的 4×2 迭代、DBVH、網格接觸合併等)。回歸測試 `tests/test_hull_rest.mojo` 3/3。
+> - **逐三角 SAT 成本(2026-12-12)**:`experiments/exp_mesh_sat_cost.mojo`(平面網格 0.5 / 0.25 / 0.1 m 格，物體靜置其上，各 5 × 4000 次取最佳):盒與 9 頂點凸殼每個候選三角形 2.3–3.7 µs(兩次執行有一格 5.2 µs),球的解析路徑 0.19–0.35 µs;midphase 0.4–2.1 µs,只占整個配對(24–400 µs)的 1–3 %。網格配對的時間幾乎全在逐三角的凸殼 SAT;要再快得換盒對三角形專用路徑或先篩候選，這是新工作，有需要的場景再排。
+> - **關節力矩**:不放進事件串流;宿主用 `ContactScene6.joint_load` / `joint_reaction` 與 `EmbedWorld` 的 load tracking 查(`tests/test_joint_loads.mojo`,斷裂時列在 `released_joints`),原子句的需求已滿足。
 > **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘:島嶼簿記略超線性(增量 broadphase 已列入 17.100,一起做)、依負載的接觸勁度、未入睡凸殼的振盪。`max_mass_ratio` 與網格接觸 reduction 是否預設開啟,在 17.100 中一起決定(使用者,2026-11-22),因為兩者都會改變既有場景的結果。
 > **進度註(2026-10-28,第二輪分流:未核對列的終態與實跑證據)**:
 > - **會計熱點(coloring / 逐幀 BVH / CCD)**:`experiments/exp_solver_hotspot.mojo`(N = 4050,20 步)。BVH 建樹改用 SAH(`collision/bp_bvh.mojo:25`,`build_boxes(sah=True)`)做了一次交錯量測,5 組各一次,每步毫秒:基線 38.68 / 38.76 / 39.82 / 40.56 / 41.71(中位數 39.82);SAH 38.38 / 39.28 / 40.71 / 41.33 / 42.76(中位數 40.71)。無改善(+2.2 %,在雜訊內),**已還原**。負面結果。**cachegrind 前後(2026-10-28,`pixi run icount`,各 3 次)**:SAH 446 980 896 / 446 995 538 / 446 997 394(均值 446 991 276);還原後的基線 446 970 570 / 446 992 110 / 446 973 280(均值 446 978 653)。差 12 623 條,2.8e-5 相對,落在單次散佈(4.8e-5 相對)內。讀法:`icount_probe` 不經寬相,預期無變化,量測與之相符;這不是 SAH 的效能證據,只說明本 probe 看不見此改動。同一原始碼在本次建置為 446.97 M,與 17.83 注記的 446.57 M 相差 0.09 %,表示跨建置的指令數有此量級的漂移,差異小於 0.1 % 時不作為訊號。
@@ -5051,7 +5055,7 @@
 | 17.16 | [網路 / rollback](#1716-網路--rollback) | gameplay 服務、AI、導航與網路 | ✅ |
 | 17.17 | [GPU 剛體 / articulation solver](#1717-gpu-剛體--articulation-solver) | GPU 計算 | 不排 |
 | 17.18 | [批次多世界步進(13.9 落地)](ROADMAP_HISTORY.md#1718-批次多世界步進139-落地--wave-b) | 可微模擬、批次世界與數值深化 | ✅ |
-| 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 剛體動力學、接觸與關節 | 🔶 |
+| 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 剛體動力學、接觸與關節 | ✅ |
 | 17.20 | [剛體 solver 可微化收尾(13.7)](ROADMAP_HISTORY.md#1720-剛體-solver-可微化收尾137--wave-b) | 可微模擬、批次世界與數值深化 | ✅ |
 | 17.21 | [腳本層(Phase 12 落地)](#1721-腳本層phase-12-落地) | 嵌入、腳本與平台 | ✅ |
 | 17.22 | [範例覆蓋補完](ROADMAP_HISTORY.md#1722-範例覆蓋補完--wave-a文件) | 工程、測試、效能與工具鏈 | ✅ |
