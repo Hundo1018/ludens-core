@@ -134,3 +134,4 @@ physics.fem_visco  # [api] Maxwell-branch viscoelastic FEM stress, no host wirin
 physics.combustion  # [api] fuel + heat grid fire, no host wiring yet (17.61, #95, tests/test_combustion)
 geometry.sparse_sdf  # [api] narrow-band SDF grid for hosts that bake large static shapes (17.52 follow-up, tests/test_sparse_sdf); the solver shape still takes the dense SdfGrid
 procedural.spring  # [api] damped springs and inertial blends a game drives each frame, no host wiring yet (17.108, #171, tests/test_spring)
+nav.grid  # [api] grid A*, flow field, line of sight, field of view and occupancy a game drives, no host wiring yet (17.109, #174, tests/test_grid_nav)
