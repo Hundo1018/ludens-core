@@ -66,12 +66,14 @@ from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize
 from geometry.quat import Quat
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
 from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
+from .distance2d import distance
 from .dim_world import (
     World,
     Shape3,
     BodyId,
     SHAPE3_SPHERE,
     MOTION_DYNAMIC,
+    MOTION_STATIC,
     shape_place,
     rot_delta,
     _Soft,
@@ -407,6 +409,53 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var tangent_mass: Real
 
 
+comptime FACE_DEPTH: Real = Real(4) * LINEAR_SLOP
+"""A 3D body that reaches less than this far past a plane is at the plane's
+face: 2D entities under its lowest points stop it along the normal
+(`_Face`). Farther than this it is crossing the plane and its cross-section
+meets the 2D entities in the plane (`_Cross`)."""
+
+
+@fieldwise_init
+struct _Face(Copyable, ImplicitlyCopyable, Movable):
+    """3D body `a` held along the normal of `plane` by 2D body `b` under one
+    of its lowest points. The 2D body takes no impulse: it has no motion
+    along the normal."""
+
+    var plane: Int
+    var a: Int
+    var b: Int
+    var r: Vec3  # from the 3D body's centre to the point, world axes
+    var normal: Vec3  # the plane's normal on the body's side
+    var sep: Real  # height of the point above the plane at collide
+    var normal_impulse: Real
+    var normal_mass: Real
+
+
+def _face_points(s: Shape3, toward: Vec3) -> List[Vec3]:
+    """Offsets from the centre of a placed shape to the points that can meet
+    a plane whose normal on the shape's side is `toward`: the sphere's one
+    point, or the box's eight vertices."""
+    var out = List[Vec3]()
+    if s.kind == SHAPE3_SPHERE:
+        out.append(toward * -s.r)
+        return out^
+    for k in range(8):
+        out.append(
+            s.a0 * (s.h[0] if k & 1 == 0 else -s.h[0])
+            + s.a1 * (s.h[1] if k & 2 == 0 else -s.h[1])
+            + s.a2 * (s.h[2] if k & 4 == 0 else -s.h[2])
+        )
+    return out^
+
+
+def _extent(s: Shape3, n: Vec3) -> Real:
+    """Half the placed shape's width along the unit vector n."""
+    if s.kind == SHAPE3_SPHERE:
+        return s.r
+    return abs(dot(s.a0, n)) * s.h[0] + abs(dot(s.a1, n)) * s.h[1] + abs(dot(s.a2, n)) * s.h[2]
+
+
 @fieldwise_init
 struct _Cross(Copyable, ImplicitlyCopyable, Movable):
     """A contact between the cross-section of 3D body `a` and 2D body `b`
@@ -434,6 +483,7 @@ struct MixedWorld(Movable):
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
+    var faces: List[_Face]  # this tick's contacts along a plane's normal
 
     def __init__(out self, gravity: Vec3):
         self.w3 = World[3](gravity)
@@ -448,6 +498,7 @@ struct MixedWorld(Movable):
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
         self.default = 0
+        self.faces = List[_Face]()
         _ = self.add_plane(Plane3.xy(0))
 
     def add_plane(mut self, plane: Plane3) -> Int:
@@ -681,6 +732,11 @@ struct MixedWorld(Movable):
                 self.entities[r.index].last = code
         self.pending.clear()
 
+    def face_contact_count(self) -> Int:
+        """Points where a 3D body is held by a 2D entity along a plane's
+        normal this tick."""
+        return len(self.faces)
+
     def cross_contact_count(self) -> Int:
         """3D-2D contacts found by the last `step`, all planes."""
         return len(self.cross)
@@ -696,6 +752,8 @@ struct MixedWorld(Movable):
                 var pc = pl.to_plane(self.w3.c[i])
                 if abs(pc[2]) >= _reach(self.w3.shape[i]):
                     continue  # does not cross the plane
+                if _extent(self.w3.world_shape[i], pl.n) - abs(pc[2]) < FACE_DEPTH:
+                    continue  # at the plane's face: `_face_collide`
                 var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
                 var section: Poly2
                 try:
@@ -749,6 +807,94 @@ struct MixedWorld(Movable):
                             not (a_dyn and b_dyn),
                         )
                     )
+
+    def _face_collide(mut self, dt: Real):
+        """Finds the 2D entities under the lowest points of every dynamic
+        3D body that is at a plane's face (within `FACE_DEPTH` past it, or
+        reaching it this tick)."""
+        var n3 = len(self.w3.alive)
+        var held = List[Bool](length=n3, fill=False)
+        var old = List[Int]()
+        for k in range(len(self.faces)):
+            old.append(self.faces[k].a)
+        self.faces.clear()
+        for pk in range(len(self.planes)):
+            var pl = self.planes[pk]
+            for i in range(n3):
+                if not self.w3.alive[i] or self.w3.motion[i] != MOTION_DYNAMIC:
+                    continue
+                var pc = pl.to_plane(self.w3.c[i])
+                if pc[2] == 0:
+                    continue
+                var side: Real = 1 if pc[2] > 0 else -1
+                var toward = pl.n * side
+                var ext = _extent(self.w3.world_shape[i], pl.n)
+                var height = side * pc[2] - ext  # of the lowest point
+                if height <= -FACE_DEPTH:
+                    continue  # crossing the plane: `_cross_collide`
+                var pts = _face_points(self.w3.world_shape[i], toward)
+                for pi in range(len(pts)):
+                    var r = pts[pi]
+                    # this point's own height and closing speed: a box that
+                    # pivots on one vertex brings the others down in a tick
+                    var hp = side * pc[2] + dot(r, toward)
+                    var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
+                    if hp + min(vp, Real(0)) * dt > SPECULATIVE:
+                        continue
+                    var q3 = pl.to_plane(self.w3.c[i] + r)
+                    var probe = Poly2.circle(Vec2(q3[0], q3[1]), Real(0.5) * LINEAR_SLOP)
+                    for j in range(len(self.w2s[pk].alive)):
+                        if not self.w2s[pk].alive[j]:
+                            continue
+                        var ob = self.w2s[pk].world_shape[j].bounds()
+                        if q3[0] < ob[0][0] or q3[0] > ob[1][0] or q3[1] < ob[0][1] or q3[1] > ob[1][1]:
+                            continue
+                        if not distance(probe, self.w2s[pk].world_shape[j]).overlap:
+                            continue
+                        # a moving support keeps what it carries awake
+                        if self.w2s[pk].motion[j] != MOTION_STATIC and self.w2s[pk].awake[j]:
+                            self.w3._wake(i)
+                        self.faces.append(_Face(pk, i, j, r, toward, side * q3[2], 0, 0))
+                        held[i] = True
+                        break
+        # a body that was held and is not any more wakes up
+        for k in range(len(old)):
+            if old[k] < n3 and self.w3.alive[old[k]] and not held[old[k]]:
+                self.w3._wake(old[k])
+
+    def _face_prepare(mut self):
+        for k in range(len(self.faces)):
+            var f = self.faces[k]
+            var rn = cross(f.r, f.normal)
+            var kn = self.w3.inv_m[f.a] + dot(rn, self.w3.inv_i[f.a].matvec(rn))
+            f.normal_mass = Real(1) / kn if kn > 0 else Real(0)
+            self.faces[k] = f
+
+    def _face_solve(mut self, inv_h: Real, s: _Soft, use_bias: Bool):
+        for k in range(len(self.faces)):
+            var f = self.faces[k]
+            var a = f.a
+            if not self.w3.awake[a]:
+                continue
+            var turned = rot_delta[3](self.w3.q[a], self.w3.q0[a]).rotate(f.r)
+            var sep = f.sep + dot((self.w3.c[a] - self.w3.c0[a]) + (turned - f.r), f.normal)
+            var bias: Real = 0
+            var mass_scale: Real = 1
+            var impulse_scale: Real = 0
+            if sep > 0:
+                bias = sep * inv_h
+            elif use_bias:
+                bias = max(s.bias_rate * sep, -self.w3.max_push)
+                mass_scale = s.mass_scale
+                impulse_scale = s.impulse_scale
+            var vn = dot(self.w3.v[a] + cross(self.w3.w[a], f.r), f.normal)
+            var imp = -f.normal_mass * mass_scale * (vn + bias) - impulse_scale * f.normal_impulse
+            var new_imp = max(f.normal_impulse + imp, Real(0))
+            imp = new_imp - f.normal_impulse
+            f.normal_impulse = new_imp
+            self.w3.v[a] = self.w3.v[a] + f.normal * (imp * self.w3.inv_m[a])
+            self.w3.w[a] = self.w3.w[a] + self.w3.inv_i[a].matvec(cross(f.r, f.normal * imp))
+            self.faces[k] = f
 
     def _cross_prepare(mut self):
         for k in range(len(self.cross)):
@@ -854,6 +1000,7 @@ struct MixedWorld(Movable):
         for pk in range(np):
             self.w2s[pk]._collide(dt)
         self._cross_collide(dt)
+        self._face_collide(dt)
         var h = dt / Real(substeps)
         var inv_h = Real(1) / h
         var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(substeps) / dt)
@@ -868,6 +1015,7 @@ struct MixedWorld(Movable):
         for pk in range(np):
             self.w2s[pk]._prepare()
         self._cross_prepare()
+        self._face_prepare()
         for _ in range(substeps):
             self.w3._integrate_velocities(h)
             self.w3._warm_start()
@@ -877,6 +1025,7 @@ struct MixedWorld(Movable):
             # 3D-2D contacts first, each world's own contacts after them: what
             # is solved last is kept best, and those include the floors
             self._cross_solve(inv_h, True)
+            self._face_solve(inv_h, static3, True)
             self.w3._solve(inv_h, soft3, static3, True)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], True)
@@ -884,6 +1033,7 @@ struct MixedWorld(Movable):
             for pk in range(np):
                 self.w2s[pk]._integrate_positions(h)
             self._cross_solve(inv_h, False)
+            self._face_solve(inv_h, static3, False)
             self.w3._solve(inv_h, soft3, static3, False)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], False)
