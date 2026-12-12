@@ -1,5 +1,5 @@
 """ROADMAP 17.107 probe: one rigid-body world over the dimension `D`
-(`benchmarks/probes/dim_world.mojo`) against `World2` and `solver6`.
+(`physics2d/dim_world.mojo`) against `World2` and `solver6`.
 
     pixi run python3 scripts/dim_probe.py              # wall clock + instruction counts
     pixi run python3 scripts/dim_probe.py --no-time    # instruction counts only

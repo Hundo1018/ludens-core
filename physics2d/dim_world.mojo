@@ -1,4 +1,4 @@
-"""ROADMAP 17.107 probe: one rigid-body world written over the dimension `D`.
+"""One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 
 `World[D]` is `physics2d.world2d.World2`'s step (Box2D v3 soft step,
 sort-and-sweep, speculative contacts, warm start, union-find sleeping, NaN
@@ -16,8 +16,9 @@ Everything else (`World[D]` below) has no `2` or `3` in it except the tile
 grid, which exists only in 2D so far.
 
 `D = 2` does the same floating-point operations in the same order as
-`World2`, so the two must give the same `hash()`; `dim_world_bench.mojo`
-checks that and compares the step time. The 3D instance is a probe, not a
+`World2`, so the two must give the same `hash()`;
+`benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
+time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
 replacement for `solver6`: no gyroscopic term, no feature ids for warm
 starting (the manifold point index is used), spheres and boxes only.
 """
@@ -35,7 +36,7 @@ from collision.manifold import (
     sphere_sphere_manifold,
     sphere_box_manifold,
 )
-from physics2d.shape2d import (
+from .shape2d import (
     Poly2,
     Rot2,
     Xf2,
@@ -47,8 +48,8 @@ from physics2d.shape2d import (
     len2,
     PI,
 )
-from physics2d.collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from physics2d.tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
+from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
+from .tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
 
 comptime MOTION_STATIC = 0
 comptime MOTION_KINEMATIC = 1
@@ -184,7 +185,7 @@ def vfinite[D: Int](a: VT[D]) -> Bool:
 
 @always_inline
 def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]:
-    """r ^ j: the torque of the force j at the arm r."""
+    """The wedge r ^ j: the torque of the force j at the arm r."""
     comptime if D == 2:
         return rebind[BT[D]](cross2(rebind[Vec2](r), rebind[Vec2](j)))
     else:
@@ -218,7 +219,7 @@ def inv_i_apply[D: Int](ii: InvIT[D], b: BT[D]) -> BT[D]:
 
 @always_inline
 def inv_i_quad[D: Int](ii: InvIT[D], b: BT[D]) -> Real:
-    """b . I^-1 b: the angular part of an effective mass."""
+    """The value b . I^-1 b: the angular part of an effective mass."""
     comptime if D == 2:
         return rebind[Real](ii) * rebind[Real](b) * rebind[Real](b)
     else:
@@ -302,7 +303,7 @@ def rot_rotate[D: Int](q: RotT[D], v: VT[D]) -> VT[D]:
 
 @always_inline
 def rot_delta[D: Int](q: RotT[D], q0: RotT[D]) -> RotT[D]:
-    """q q0^-1: the rotation since q0."""
+    """The product q q0^-1: the rotation since q0."""
     comptime if D == 2:
         var a = rebind[Rot2](q)
         var b = rebind[Rot2](q0)
@@ -764,6 +765,67 @@ struct World[D: Int](Movable):
     def set_velocity(mut self, id: BodyId, v: Self.V, w: Self.B):
         self.v[id.slot] = v
         self.w[id.slot] = w
+
+    def add_body_mass(
+        mut self, shape: Self.S, pos: Self.V, rot: Self.R, motion: Int, mass: Real, inertia: Self.B
+    ) raises -> BodyId:
+        """A body with a given mass and inertia (about its origin, which is
+        its centre of mass) instead of the ones its shape and a density give:
+        the shadow of a higher-dimensional body keeps that body's mass."""
+        if not (mass > 0) or not isfinite(mass):
+            raise Error("World.add_body_mass: mass must be finite and > 0")
+        var id = self.add_body(shape, pos, rot, motion)
+        var i = id.slot
+        self.local_center[i] = Self.V(0)
+        self.c[i] = pos
+        self.mass[i] = mass
+        self.inertia[i] = inertia
+        self._update_mass(i)
+        self._refresh_shape(i)
+        return id
+
+    def is_valid(self, id: BodyId) -> Bool:
+        return id.slot >= 0 and id.slot < len(self.alive) and self.alive[id.slot] and self.gen[id.slot] == id.gen
+
+    def remove_body(mut self, id: BodyId) raises:
+        """Remove a body: the bodies touching it wake, and its cached
+        contacts are dropped so a body reusing the slot does not warm start
+        from them."""
+        if not self.is_valid(id):
+            raise Error("World.remove_body: invalid or removed body")
+        var i = id.slot
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            if ct.a == i and ct.b >= 0:
+                self._wake(ct.b)
+            elif ct.b == i and ct.a >= 0:
+                self._wake(ct.a)
+            if ct.a == i or ct.b == i:
+                self.contacts[k].key = -1
+                self.contacts[k].count = 0
+        self.alive[i] = False
+        self.awake[i] = False
+        self.free.append(i)
+
+    def overlaps(self, placed: Self.S, ignore: Int = -1) -> Bool:
+        """Does a shape given in world coordinates penetrate a live body
+        (slot `ignore` excepted)? Touching within the linear slop is not an
+        overlap."""
+        var b = shape_bounds[Self.D](placed)
+        for i in range(len(self.alive)):
+            if not self.alive[i] or i == ignore:
+                continue
+            var o = shape_bounds[Self.D](self.world_shape[i])
+            var apart = False
+            comptime for ax in range(Self.D):
+                apart = apart or o[0][ax] > b[1][ax] or o[1][ax] < b[0][ax]
+            if apart:
+                continue
+            var m = shape_collide[Self.D](placed, self.world_shape[i], Real(0))
+            for k in range(man_count[Self.D](m)):
+                if man_sep[Self.D](m, k) < -LINEAR_SLOP:
+                    return True
+        return False
 
     def set_tiles(mut self, var grid: TileGrid2):
         comptime assert Self.D == 2, "the tile grid is 2D only so far"

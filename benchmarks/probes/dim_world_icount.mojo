@@ -14,7 +14,7 @@ from physics2d.world2d import World2
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from dim_world import World
+from physics2d.dim_world import World
 from dim_world_bench import scene_world2, scene_d2, scene_d3, scene_solver6, hex, DT
 
 

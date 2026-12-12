@@ -26,7 +26,7 @@ from physics2d.tile2d import TileGrid2, TILE_SOLID
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
 
 comptime DT: Real = 1.0 / 60.0
 comptime W = 256
