@@ -294,6 +294,15 @@ struct Tween[L: Interpolator, ease_kind: Int](Movable, Deinitable):
     def reset(mut self):
         self.elapsed = 0
 
+    def retarget(mut self, var new_end: Self.L.Value):
+        """Change the end mid-way (17.108, #171): the tween restarts from the value it shows now toward `new_end`
+        over the same `duration`, so the value does not jump. Its velocity does (the easing starts again); to keep
+        the velocity too, start a `procedural.spring.InertialBlend` with the old and new velocities and add its
+        offset, or drive the value with a `procedural.spring.Spring` instead."""
+        self.start = self.value()
+        self.end = new_end^
+        self.elapsed = 0
+
     def advance(mut self, dt: Real) -> Bool:
         """Step elapsed time forward by `dt`; returns `done()` after the step."""
         self.elapsed += dt

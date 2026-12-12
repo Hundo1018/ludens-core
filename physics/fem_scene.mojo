@@ -129,6 +129,7 @@ struct FemContactPort(CouplingPort):
                     scene.bset.bodies[b].apply_impulse(dx * (-m / dt), nw)
                     if scene.bset.sleeping[b]:
                         scene.bset.sleeping[b] = False
+                        scene.bset.sleep_mixed = True  # #180: one body's sleep state set
                         scene.bset.sleep_timer[b] = 0
             fb.x[i] = x[0]
             fb.y[i] = x[1]
@@ -208,6 +209,7 @@ struct FemContactPort(CouplingPort):
                     scene.bset.bodies[b].apply_impulse(dv * (-m) if swept else dx * (-m / dt), nw)
                     if scene.bset.sleeping[b]:
                         scene.bset.sleeping[b] = False
+                        scene.bset.sleep_mixed = True  # #180: one body's sleep state set
                         scene.bset.sleep_timer[b] = 0
             fb.x[i] = x[0]
             fb.y[i] = x[1]

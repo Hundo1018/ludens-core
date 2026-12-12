@@ -171,6 +171,7 @@
 "geometry.vdb_file" = { status = "pending", issue = 159 }
 "geometry.vec" = { status = "exposed" }
 "nav.crowd" = { status = "pending", issue = 159 }
+"nav.grid" = { status = "pending", issue = 159 }
 "nav.heightfield" = { status = "exposed" }
 "nav.hpa" = { status = "pending", issue = 159 }
 "nav.nav_input" = { status = "pending", issue = 159 }
@@ -300,6 +301,7 @@
 "procedural.ik" = { status = "pending", issue = 159 }
 "procedural.ik_pose" = { status = "pending", issue = 159 }
 "procedural.inertialize" = { status = "pending", issue = 159 }
+"procedural.spring" = { status = "pending", issue = 159 }
 "procedural.levelgen" = { status = "pending", issue = 159 }
 "procedural.motion_match" = { status = "pending", issue = 159 }
 "procedural.noise" = { status = "pending", issue = 159 }

@@ -145,6 +145,7 @@ def softbody_pass[B: Body6](
                             bset.bodies[b].apply_impulse(j3, nw3)
                             if bset.sleeping[b]:
                                 bset.sleeping[b] = False
+                                bset.sleep_mixed = True  # #180: one body's sleep state set
                                 bset.sleep_timer[b] = 0
                     continue
                 if kind != SHAPE_BOX:
@@ -234,6 +235,7 @@ def softbody_pass[B: Body6](
                             bset.bodies[b].apply_impulse(j2, nw2)
                             if bset.sleeping[b]:
                                 bset.sleeping[b] = False
+                                bset.sleep_mixed = True  # #180: one body's sleep state set
                                 bset.sleep_timer[b] = 0
                     continue
                 var lp = bset.bodies[b].to_local(p.x)
@@ -336,6 +338,7 @@ def softbody_pass[B: Body6](
                     bset.bodies[b].apply_impulse(j, nw)
                     if bset.sleeping[b]:
                         bset.sleeping[b] = False
+                        bset.sleep_mixed = True  # #180: one body's sleep state set
                         bset.sleep_timer[b] = 0
             softs[s].pts[i] = p
         softs[s].finish(prev, h)
