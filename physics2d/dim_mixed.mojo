@@ -32,15 +32,43 @@ state does not change, and `refused` counts it (design note
     made in 2D (those cannot become 3D yet).
 
 Call `lower` / `raise_up` between steps. Gravity and forces act on a
-lowered entity with their in-plane components only (row 13). 3D and 2D
-entities do not touch each other yet (rows 7 and 8 are the next step).
+lowered entity with their in-plane components only (row 13).
+
+A 3D body and a 2D body touch only where the 3D shape crosses the plane
+(its extent along the normal contains z = 0; row 7). Then the contact is
+found in 2D between the 3D body's shadow and the 2D body, and solved inside
+the same substeps as the two worlds' own contacts (`step` runs both worlds'
+phases side by side). The impulse lies in the plane. The 3D body answers as
+its shadow would: its in-plane velocity changes, and the torque about the
+normal acts through its 3D inverse inertia. Its motion along the normal is
+not touched, so a 2D body never stops a 3D body moving along the normal;
+if their shadows already overlap when it arrives, they separate in the plane
+at no more than `max_push` (row 8).
+
+Not done yet for these cross-dimension contacts: warm starting (each tick
+starts from zero impulse), the change of the 3D body's anchor by its own
+turn within a tick, a broadphase (every crossing 3D body is tested against
+every 2D body), restitution, and sleep (bodies touching across dimensions
+are kept awake).
 """
 
 from std.math import sqrt
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
-from .shape2d import Poly2, Rot2, cross2
-from .dim_world import World, Shape3, BodyId, SHAPE3_SPHERE, MOTION_DYNAMIC, shape_place, _mix
+from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
+from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
+from .dim_world import (
+    World,
+    Shape3,
+    BodyId,
+    SHAPE3_SPHERE,
+    MOTION_DYNAMIC,
+    shape_place,
+    shape_bounds,
+    rot_delta,
+    _Soft,
+    _mix,
+)
 
 comptime DIM_OK = 0
 comptime DIM_ALREADY = 1  # already in the requested dimension; nothing done
@@ -146,17 +174,46 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
         self.inertia = Vec3(0, 0, 0, 0)
 
 
+@fieldwise_init
+struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
+    var ra: Vec2  # from the 3D body's projected centre
+    var rb: Vec2  # from the 2D body's centre
+    var adjusted_sep: Real
+    var normal_impulse: Real
+    var tangent_impulse: Real
+    var normal_mass: Real
+    var tangent_mass: Real
+
+
+@fieldwise_init
+struct _Cross(Copyable, ImplicitlyCopyable, Movable):
+    """A contact between the shadow of 3D body `a` and 2D body `b`; the
+    normal (in the plane) points from a to b."""
+
+    var a: Int  # slot in w3
+    var b: Int  # slot in w2
+    var normal: Vec2
+    var first: Int
+    var count: Int
+    var friction: Real
+    var static_pair: Bool
+
+
 struct MixedWorld(Movable):
     var w3: World[3]
     var w2: World[2]  # the plane z = 0
     var entities: List[_Entity]
     var refused: Int  # requests refused so far
+    var cross: List[_Cross]  # this tick's 3D-2D contacts
+    var cross_points: List[_CrossPoint]
 
     def __init__(out self, gravity: Vec3):
         self.w3 = World[3](gravity)
         self.w2 = World[2](Vec2(gravity[0], gravity[1]))
         self.entities = List[_Entity]()
         self.refused = 0
+        self.cross = List[_Cross]()
+        self.cross_points = List[_CrossPoint]()
 
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Int, density: Real = 1) raises -> EntityId:
         var b = self.w3.add_body(shape, pos, rot, motion, density)
@@ -258,9 +315,183 @@ struct MixedWorld(Movable):
         self.entities[id.index] = e
         return DIM_OK
 
+    def cross_contact_count(self) -> Int:
+        """3D-2D contacts found by the last `step`."""
+        return len(self.cross)
+
+    def _cross_collide(mut self, dt: Real):
+        self.cross.clear()
+        self.cross_points.clear()
+        for i in range(len(self.w3.alive)):
+            if not self.w3.alive[i]:
+                continue
+            var b3 = shape_bounds[3](self.w3.world_shape[i])
+            if b3[0][2] > 0 or b3[1][2] < 0:
+                continue  # does not cross the plane
+            var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
+            var c = self.w3.c[i]
+            var shadow: Poly2
+            try:
+                shadow = shadow_of(self.w3.shape[i], self.w3.q[i])
+            except:
+                continue
+            var placed = shape_place[2](shadow, Vec2(c[0], c[1]), Rot2.identity())
+            var sb = placed.bounds()
+            var va = Vec2(self.w3.v[i][0], self.w3.v[i][1])
+            for j in range(len(self.w2.alive)):
+                if not self.w2.alive[j]:
+                    continue
+                var b_dyn = self.w2.motion[j] == MOTION_DYNAMIC
+                if not a_dyn and not b_dyn:
+                    continue
+                var spec = SPECULATIVE + len2(self.w2.v[j] - va) * dt
+                var ob = self.w2.world_shape[j].bounds()
+                if ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec:
+                    continue
+                var m = collide(placed, self.w2.world_shape[j], spec)
+                if m.count == 0:
+                    continue
+                var touching = False
+                for k in range(m.count):
+                    if m.point(k).separation < LINEAR_SLOP:
+                        touching = True
+                if touching:
+                    self.w3._wake(i)
+                    self.w2._wake(j)
+                elif (a_dyn and not self.w3.awake[i]) or (b_dyn and not self.w2.awake[j]):
+                    continue
+                var first = len(self.cross_points)
+                for k in range(m.count):
+                    var cp = m.point(k)
+                    var ra = cp.point - Vec2(c[0], c[1])
+                    var rb = cp.point - self.w2.c[j]
+                    self.cross_points.append(_CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0))
+                self.cross.append(
+                    _Cross(i, j, m.normal, first, m.count, sqrt(self.w3.friction[i] * self.w2.friction[j]), not (a_dyn and b_dyn))
+                )
+
+    def _cross_prepare(mut self):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var ma = self.w3.inv_m[ct.a]
+            var ia = self.w3.inv_i[ct.a].get(2, 2)
+            var mb = self.w2.inv_m[ct.b]
+            var ib = self.w2.inv_i[ct.b]
+            var n = ct.normal
+            var t = right_perp(n)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var rna = cross2(sp.ra, n)
+                var rnb = cross2(sp.rb, n)
+                var kn = ma + mb + ia * rna * rna + ib * rnb * rnb
+                sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
+                var rta = cross2(sp.ra, t)
+                var rtb = cross2(sp.rb, t)
+                var kt = ma + mb + ia * rta * rta + ib * rtb * rtb
+                sp.tangent_mass = Real(1) / kt if kt > 0 else Real(0)
+                self.cross_points[p] = sp
+
+    @always_inline
+    def _cross_dv(self, a: Int, b: Int, ra: Vec2, rb: Vec2) -> Vec2:
+        var va = Vec2(self.w3.v[a][0], self.w3.v[a][1]) + cross_sv(self.w3.w[a][2], ra)
+        var vb = self.w2.v[b] + cross_sv(self.w2.w[b], rb)
+        return vb - va
+
+    @always_inline
+    def _cross_apply(mut self, a: Int, b: Int, ra: Vec2, rb: Vec2, j: Vec2):
+        """Impulse -j on the 3D body, +j on the 2D body, both in the plane."""
+        var ma = self.w3.inv_m[a]
+        self.w3.v[a] = self.w3.v[a] - Vec3(j[0] * ma, j[1] * ma, 0, 0)
+        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(Vec3(0, 0, cross2(ra, j), 0))
+        self.w2.v[b] = self.w2.v[b] + j * self.w2.inv_m[b]
+        self.w2.w[b] = self.w2.w[b] + self.w2.inv_i[b] * cross2(rb, j)
+
+    def _cross_solve(mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var a = ct.a
+            var b = ct.b
+            var n = ct.normal
+            var s = static_soft if ct.static_pair else soft
+            var d3 = self.w3.c[a] - self.w3.c0[a]
+            var dca = Vec2(d3[0], d3[1])
+            var dcb = self.w2.c[b] - self.w2.c0[b]
+            var dqb = rot_delta[2](self.w2.q[b], self.w2.q0[b])
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var prb = dqb.rotate(sp.rb)
+                var d = (dcb - dca) + (prb - sp.rb)
+                var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
+                var bias: Real = 0
+                var mass_scale: Real = 1
+                var impulse_scale: Real = 0
+                if sep > 0:
+                    bias = sep * inv_h
+                elif use_bias:
+                    bias = max(s.bias_rate * sep, -self.w2.max_push)
+                    mass_scale = s.mass_scale
+                    impulse_scale = s.impulse_scale
+                var vn = dot2(self._cross_dv(a, b, sp.ra, sp.rb), n)
+                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
+                var new_imp = max(sp.normal_impulse + imp, Real(0))
+                imp = new_imp - sp.normal_impulse
+                sp.normal_impulse = new_imp
+                self._cross_apply(a, b, sp.ra, sp.rb, n * imp)
+                self.cross_points[p] = sp
+            var t = right_perp(n)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var vt = dot2(self._cross_dv(a, b, sp.ra, sp.rb), t)
+                var imp = -sp.tangent_mass * vt
+                var max_f = ct.friction * sp.normal_impulse
+                var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
+                imp = new_imp - sp.tangent_impulse
+                sp.tangent_impulse = new_imp
+                self._cross_apply(a, b, sp.ra, sp.rb, t * imp)
+                self.cross_points[p] = sp
+
     def step(mut self, dt: Real):
-        self.w3.step(dt)
-        self.w2.step(dt)
+        """One tick of both worlds, their phases side by side so the 3D-2D
+        contacts are solved in the same substeps. Each world does exactly
+        what its own `step` does, so without 3D-2D contacts the result is
+        that of stepping the two worlds separately."""
+        if not (dt > 0):
+            return
+        self.w3._collide(dt)
+        self.w2._collide(dt)
+        self._cross_collide(dt)
+        # one substep count for both worlds: the 2D world's
+        self.w3.substeps = self.w2.substeps
+        var h = dt / Real(self.w2.substeps)
+        var inv_h = Real(1) / h
+        var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(self.w3.substeps) / dt)
+        var soft3 = _Soft.make(hz3, self.w3.contact_zeta, h)
+        var static3 = _Soft.make(Real(2) * hz3, self.w3.contact_zeta, h)
+        var hz = min(self.w2.contact_hertz, Real(0.25) * Real(self.w2.substeps) / dt)
+        var soft = _Soft.make(hz, self.w2.contact_zeta, h)
+        var static_soft = _Soft.make(Real(2) * hz, self.w2.contact_zeta, h)
+        self.w3._prepare()
+        self.w2._prepare()
+        self._cross_prepare()
+        for _ in range(self.w2.substeps):
+            self.w3._integrate_velocities(h)
+            self.w3._warm_start()
+            self.w3._solve(inv_h, soft3, static3, True)
+            self.w2._integrate_velocities(h)
+            self.w2._warm_start()
+            self.w2._solve(inv_h, soft, static_soft, True)
+            self._cross_solve(inv_h, soft, static_soft, True)
+            self.w3._integrate_positions(h)
+            self.w2._integrate_positions(h)
+            self.w3._solve(inv_h, soft3, static3, False)
+            self.w2._solve(inv_h, soft, static_soft, False)
+            self._cross_solve(inv_h, soft, static_soft, False)
+        self.w3._restitution()
+        self.w2._restitution()
+        self.w3._finalize(dt)
+        self.w2._finalize(dt)
+        self.w3.step_count += 1
+        self.w2.step_count += 1
 
     def hash(self) -> UInt64:
         """Both worlds and what is stored for the lowered entities."""
