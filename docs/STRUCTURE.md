@@ -704,7 +704,7 @@ Flat-vector primitives shared by the solvers.
 - `def zeros(n: Int) -> List[Float32]`
 - `def zeros64(n: Int) -> List[Float64]`
 
-## procedural (layer 2) — 18 modules, 162 public declarations
+## procedural (layer 2) — 19 modules, 169 public declarations
 
 ### `procedural/anim.mojo`
 Animation runtime: clips and blend trees.
@@ -851,6 +851,13 @@ Sequences / timelines (ROADMAP 17.68).
 - struct `Sequence` — 15 methods
 - struct `Vec3Track` — 0 methods
 
+### `procedural/spring.mojo`
+Damped springs with an exact step, and inertial blends that carry a velocity (ROADMAP 17.108, issue #171).
+- struct `InertialBlend` — 6 methods
+- struct `Spring` — 4 methods
+- struct `SpringStep` — 0 methods
+- aliases: `LN2`, `TWO_PI`, `V`
+
 ### `procedural/terrain_gen.mojo`
 Height-field generation (ROADMAP 17.69).
 - struct `TerrainParams` — 1 methods
@@ -869,7 +876,7 @@ Easing curves and a generic value tween, screw-interpolated for motors.
 - struct `GeodesicMotor3` : Interpolator — 1 methods
 - struct `LerpReal` : Interpolator — 1 methods
 - struct `LerpVec3` : Interpolator — 1 methods
-- struct `Tween` — 6 methods
+- struct `Tween` — 7 methods
 - `def ease[kind: Int](t: Float32) -> Real`
 - `def ease_dyn(kind: Int, t: Float32) -> Real`
 - `def lerp_real(a: Float32, b: Float32, t: Float32) -> Real`
@@ -1099,7 +1106,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 
-## nav (layer 3) — 7 modules, 47 public declarations
+## nav (layer 3) — 8 modules, 57 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1111,6 +1118,19 @@ Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
 - struct `SampledRvo` : Avoidance — 1 methods
 - struct `SocialForce` : Avoidance — 1 methods
 - aliases: `WEIGHT_RVO`
+
+### `nav/grid.mojo`
+Grid tools over a dimension parameter `D` (2 or 3): A*, Dijkstra flow fields, line-of-sight field of view, occupancy and placement (ROADMAP 17.109, issue #174).
+- struct `GridAStar` — 1 methods
+- struct `GridFlow` — 2 methods
+- struct `GridMap` — 12 methods
+- struct `GridPath` — 0 methods
+- struct `Moves` — 3 methods
+- `def field_of_view[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
+- `def heuristic[D: Int](a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool) -> Real`
+- `def line_clear[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4]) -> Bool`
+- `def reachable[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool = False) -> Bool`
+- aliases: `Cell`
 
 ### `nav/heightfield.mojo`
 Voxel heightfield and compact walkable field for navmesh baking (ROADMAP 17.14).
@@ -2024,7 +2044,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 8 modules, 124 public declarations
+## physics2d (layer 4) — 8 modules, 125 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2045,7 +2065,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `MIXED_MASS_RATIO`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
