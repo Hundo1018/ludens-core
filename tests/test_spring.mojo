@@ -211,11 +211,10 @@ def tween_retarget(mut s: Suite) raises:
     var dt = Real(1.0 / 60.0)
     for _ in range(20):
         _ = t.advance(dt)
-    var shown = t.value()
     var before = t.value()
     _ = t.advance(dt)
     var shown_v = (t.value() - before) / dt
-    shown = t.value()
+    var shown = t.value()
     t.retarget(Vec3(10, 6, 0, 0))
     s.check(t.value() == shown, "Tween.retarget keeps the shown value")
     # the eased restart has another velocity; a blend carries the old one
