@@ -2160,6 +2160,8 @@ wall on the left: exit ok True  at x 1.6
 [PASS] vehicle_wheel - 133 / 133 checks
 --- tests/test_wake_islands.mojo ---
 [PASS] wake_islands - 13 / 13 checks
+--- tests/test_wake_island_fast.mojo ---
+[PASS] wake_island_fast - 20 / 20 checks
 --- tests/test_water.mojo ---
   single wave Q=0: max |height - A cos(kx - wt)| 0.0   omega 1.7546399 (sqrt(g k) = 1.7546399 )
   steepness 0.8: inverse-map error 8.940697e-07   crest height 0.5

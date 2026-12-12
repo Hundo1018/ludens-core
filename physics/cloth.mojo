@@ -599,6 +599,7 @@ struct MeshCloth(ContinuumSolver):
                 if sc.bset.is_dynamic(c.body):
                     sc.bset.bodies[c.body].apply_impulse(c.dx * (-c.mass / h), c.at)
                     sc.bset.sleeping[c.body] = False
+                    sc.bset.sleep_mixed = True  # #180: one body's sleep state set
                     sc.bset.sleep_timer[c.body] = 0
             self._finish(h)
 
