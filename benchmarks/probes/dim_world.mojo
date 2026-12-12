@@ -1,0 +1,1260 @@
+"""ROADMAP 17.107 probe: one rigid-body world written over the dimension `D`.
+
+`World[D]` is `physics2d.world2d.World2`'s step (Box2D v3 soft step,
+sort-and-sweep, speculative contacts, warm start, union-find sleeping, NaN
+guard) written once. What depends on the dimension is in the leaf functions
+at the top of this file, each a `comptime if D == 2 ... else ...`:
+
+  * the angular quantities: a bivector with D (D - 1) / 2 components (one
+    number in 2D, three in 3D), `wedge` (r ^ j), `ang_cross` (w x r), the
+    inverse inertia (a number / a 3 x 3 matrix);
+  * the rotation: `Rot2` / `Quat` (the rotors of the two dimensions);
+  * the shapes and their contact manifolds: `Poly2` + `collide2d.collide`
+    in 2D, `Shape3` (sphere, box) + `collision.manifold` in 3D.
+
+Everything else (`World[D]` below) has no `2` or `3` in it except the tile
+grid, which exists only in 2D so far.
+
+`D = 2` does the same floating-point operations in the same order as
+`World2`, so the two must give the same `hash()`; `dim_world_bench.mojo`
+checks that and compares the step time. The 3D instance is a probe, not a
+replacement for `solver6`: no gyroscopic term, no feature ids for warm
+starting (the manifold point index is used), spheres and boxes only.
+"""
+
+from std.math import sqrt, isfinite
+from std.memory import bitcast
+from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross, tangent_basis
+from geometry.quat import Quat
+from geometry.mat3 import Mat3x3
+from diag.counters import Counters, NAN_QUARANTINED
+from collision.manifold import (
+    ContactManifold,
+    Axes3,
+    box_box_manifold,
+    sphere_sphere_manifold,
+    sphere_box_manifold,
+)
+from physics2d.shape2d import (
+    Poly2,
+    Rot2,
+    Xf2,
+    mass_of,
+    dot2,
+    cross2,
+    cross_sv,
+    right_perp,
+    len2,
+    PI,
+)
+from physics2d.collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
+from physics2d.tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
+
+comptime MOTION_STATIC = 0
+comptime MOTION_KINEMATIC = 1
+comptime MOTION_DYNAMIC = 2
+
+comptime _TILE_BIT = 1 << 31
+
+# ----------------------------------------------------------------------
+# what depends on the dimension: types
+
+comptime BivW[d: Int] = 1 if d == 2 else 4  # lanes of an angular quantity
+comptime TanW[d: Int] = 1 if d == 2 else 2  # tangent directions of a contact
+comptime VT[d: Int] = SIMD[WorldType, PadW[d]]
+comptime BT[d: Int] = SIMD[WorldType, BivW[d]]
+comptime TT[d: Int] = SIMD[WorldType, TanW[d]]
+comptime RotT[d: Int] = Rot2 if d == 2 else Quat
+comptime InvIT[d: Int] = Real if d == 2 else Mat3x3
+comptime ShapeT[d: Int] = Poly2 if d == 2 else Shape3
+comptime ManT[d: Int] = Manifold2 if d == 2 else ContactManifold[3]
+
+comptime SHAPE3_SPHERE = 0
+comptime SHAPE3_BOX = 1
+
+
+struct Shape3(Copyable, ImplicitlyCopyable, Movable):
+    """A sphere or an oriented box. Body frame: centre at the origin, axes
+    the unit axes. World frame (`placed`): `c` and `ax`."""
+
+    var kind: Int
+    var h: Vec3  # half extents (box)
+    var r: Real  # radius (sphere)
+    var c: Vec3
+    var a0: Vec3
+    var a1: Vec3
+    var a2: Vec3
+
+    def __init__(out self, kind: Int, h: Vec3, r: Real):
+        self.kind = kind
+        self.h = h
+        self.r = r
+        self.c = Vec3(0, 0, 0, 0)
+        self.a0 = Vec3(1, 0, 0, 0)
+        self.a1 = Vec3(0, 1, 0, 0)
+        self.a2 = Vec3(0, 0, 1, 0)
+
+    def axes(self) -> Axes3:
+        var ax = Axes3(fill=self.a0)
+        ax[1] = self.a1
+        ax[2] = self.a2
+        return ax^
+
+    @staticmethod
+    def sphere(r: Real) -> Self:
+        return Self(SHAPE3_SPHERE, Vec3(r, r, r, 0), r)
+
+    @staticmethod
+    def box(hx: Real, hy: Real, hz: Real) -> Self:
+        return Self(SHAPE3_BOX, Vec3(hx, hy, hz, 0), 0)
+
+    def placed(self, origin: Vec3, q: Quat) -> Self:
+        var s = Self(self.kind, self.h, self.r)
+        s.c = origin
+        s.a0 = q.rotate(Vec3(1, 0, 0, 0))
+        s.a1 = q.rotate(Vec3(0, 1, 0, 0))
+        s.a2 = q.rotate(Vec3(0, 0, 1, 0))
+        return s
+
+    def bounds(self) -> Tuple[Vec3, Vec3]:
+        if self.kind == SHAPE3_SPHERE:
+            var e = Vec3(self.r, self.r, self.r, 0)
+            return (self.c - e, self.c + e)
+        var e = abs(self.a0) * self.h[0] + abs(self.a1) * self.h[1] + abs(self.a2) * self.h[2]
+        return (self.c - e, self.c + e)
+
+
+def _collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
+    """Normal from a to b; `depths[k]` is returned as the penetration of the
+    real shapes (negative = apart), from shapes inflated by spec / 2 each."""
+    var hs = spec * Real(0.5)
+    var m: ContactManifold[3]
+    if a.kind == SHAPE3_SPHERE and b.kind == SHAPE3_SPHERE:
+        m = sphere_sphere_manifold(a.c, a.r + hs, b.c, b.r + hs)
+    elif a.kind == SHAPE3_SPHERE:
+        m = sphere_box_manifold(a.c, a.r + spec, b.c, b.axes(), b.h)
+    elif b.kind == SHAPE3_SPHERE:
+        m = sphere_box_manifold(b.c, b.r + spec, a.c, a.axes(), a.h)
+        m.normal = -m.normal
+    else:
+        m = box_box_manifold(a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs)
+    if not m.hit:
+        m.count = 0
+    for k in range(m.count):
+        m.depths[k] = m.depths[k] - spec
+    return m
+
+
+# ----------------------------------------------------------------------
+# what depends on the dimension: leaf functions
+
+
+@always_inline
+def vdot[D: Int](a: VT[D], b: VT[D]) -> Real:
+    comptime if D == 2:
+        return dot2(rebind[Vec2](a), rebind[Vec2](b))
+    else:
+        return dot(rebind[Vec3](a), rebind[Vec3](b))
+
+
+@always_inline
+def vlen[D: Int](a: VT[D]) -> Real:
+    comptime if D == 2:
+        return len2(rebind[Vec2](a))
+    else:
+        return sqrt(dot(rebind[Vec3](a), rebind[Vec3](a)))
+
+
+@always_inline
+def vsplat[D: Int](s: Real) -> VT[D]:
+    """`s` in every real lane (the pad lane of a 3D vector stays 0)."""
+    comptime if D == 2:
+        return rebind[VT[D]](Vec2(s, s))
+    else:
+        return rebind[VT[D]](Vec3(s, s, s, 0))
+
+
+@always_inline
+def vfinite[D: Int](a: VT[D]) -> Bool:
+    var ok = True
+    comptime for k in range(D):
+        ok = ok and isfinite(a[k])
+    return ok
+
+
+@always_inline
+def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]:
+    """r ^ j: the torque of the force j at the arm r."""
+    comptime if D == 2:
+        return rebind[BT[D]](cross2(rebind[Vec2](r), rebind[Vec2](j)))
+    else:
+        return rebind[BT[D]](cross(rebind[Vec3](r), rebind[Vec3](j)))
+
+
+@always_inline
+def ang_cross[D: Int](w: BT[D], r: VT[D]) -> VT[D]:
+    """The velocity of the point at arm r of a body turning at w."""
+    comptime if D == 2:
+        return rebind[VT[D]](cross_sv(rebind[Real](w), rebind[Vec2](r)))
+    else:
+        return rebind[VT[D]](cross(rebind[Vec3](w), rebind[Vec3](r)))
+
+
+@always_inline
+def inv_i_zero[D: Int]() -> InvIT[D]:
+    comptime if D == 2:
+        return rebind[InvIT[D]](Real(0))
+    else:
+        return rebind[InvIT[D]](Mat3x3.zero())
+
+
+@always_inline
+def inv_i_apply[D: Int](ii: InvIT[D], b: BT[D]) -> BT[D]:
+    comptime if D == 2:
+        return rebind[BT[D]](rebind[Real](ii) * rebind[Real](b))
+    else:
+        return rebind[BT[D]](rebind[Mat3x3](ii).matvec(rebind[Vec3](b)))
+
+
+@always_inline
+def inv_i_quad[D: Int](ii: InvIT[D], b: BT[D]) -> Real:
+    """b . I^-1 b: the angular part of an effective mass."""
+    comptime if D == 2:
+        return rebind[Real](ii) * rebind[Real](b) * rebind[Real](b)
+    else:
+        return dot(rebind[Vec3](b), rebind[Mat3x3](ii).matvec(rebind[Vec3](b)))
+
+
+@always_inline
+def ang_accel[D: Int](ii: InvIT[D], torque: BT[D], h: Real) -> BT[D]:
+    comptime if D == 2:
+        return rebind[BT[D]](h * rebind[Real](ii) * rebind[Real](torque))
+    else:
+        return rebind[BT[D]](rebind[Mat3x3](ii).matvec(rebind[Vec3](torque)) * h)
+
+
+@always_inline
+def world_inv_i[D: Int](q: RotT[D], body: BT[D]) -> InvIT[D]:
+    """The inverse inertia in world axes from the body-frame diagonal."""
+    comptime if D == 2:
+        return rebind[InvIT[D]](rebind[Real](body))
+    else:
+        var qq = rebind[Quat](q)
+        var d = rebind[Vec3](body)
+        var e0 = qq.rotate(Vec3(1, 0, 0, 0))
+        var e1 = qq.rotate(Vec3(0, 1, 0, 0))
+        var e2 = qq.rotate(Vec3(0, 0, 1, 0))
+        var r0 = e0 * (d[0] * e0[0]) + e1 * (d[1] * e1[0]) + e2 * (d[2] * e2[0])
+        var r1 = e0 * (d[0] * e0[1]) + e1 * (d[1] * e1[1]) + e2 * (d[2] * e2[1])
+        var r2 = e0 * (d[0] * e0[2]) + e1 * (d[1] * e1[2]) + e2 * (d[2] * e2[2])
+        return rebind[InvIT[D]](Mat3x3.from_rows(r0, r1, r2))
+
+
+@always_inline
+def biv_recip[D: Int](inertia: BT[D]) -> BT[D]:
+    """Lane-wise 1 / inertia, 0 where the inertia is not positive."""
+    comptime if D == 2:
+        var i = rebind[Real](inertia)
+        return rebind[BT[D]](Real(0) if i <= 0 else Real(1) / i)
+    else:
+        var v = rebind[Vec3](inertia)
+        return rebind[BT[D]](
+            Vec3(
+                Real(0) if v[0] <= 0 else Real(1) / v[0],
+                Real(0) if v[1] <= 0 else Real(1) / v[1],
+                Real(0) if v[2] <= 0 else Real(1) / v[2],
+                0,
+            )
+        )
+
+
+@always_inline
+def ang_speed[D: Int](w: BT[D]) -> Real:
+    comptime if D == 2:
+        return abs(rebind[Real](w))
+    else:
+        return sqrt(dot(rebind[Vec3](w), rebind[Vec3](w)))
+
+
+@always_inline
+def ang_finite[D: Int](w: BT[D]) -> Bool:
+    comptime if D == 2:
+        return isfinite(rebind[Real](w))
+    else:
+        return isfinite(w[0]) and isfinite(w[1]) and isfinite(w[2])
+
+
+@always_inline
+def rot_identity[D: Int]() -> RotT[D]:
+    comptime if D == 2:
+        return rebind[RotT[D]](Rot2.identity())
+    else:
+        return rebind[RotT[D]](Quat.identity())
+
+
+@always_inline
+def rot_rotate[D: Int](q: RotT[D], v: VT[D]) -> VT[D]:
+    comptime if D == 2:
+        return rebind[VT[D]](rebind[Rot2](q).rotate(rebind[Vec2](v)))
+    else:
+        return rebind[VT[D]](rebind[Quat](q).rotate(rebind[Vec3](v)))
+
+
+@always_inline
+def rot_delta[D: Int](q: RotT[D], q0: RotT[D]) -> RotT[D]:
+    """q q0^-1: the rotation since q0."""
+    comptime if D == 2:
+        var a = rebind[Rot2](q)
+        var b = rebind[Rot2](q0)
+        return rebind[RotT[D]](a.mul(Rot2(b.c, -b.s)))
+    else:
+        return rebind[RotT[D]](rebind[Quat](q) * rebind[Quat](q0).conjugate())
+
+
+@always_inline
+def rot_integrate[D: Int](q: RotT[D], w: BT[D], h: Real) -> RotT[D]:
+    comptime if D == 2:
+        var ww = rebind[Real](w)
+        if ww != 0:
+            return rebind[RotT[D]](rebind[Rot2](q).integrate(h * ww))
+        return q
+    else:
+        var qq = rebind[Quat](q)
+        var hw = rebind[Vec3](w) * (h * Real(0.5))
+        var dq = Quat(hw[0], hw[1], hw[2], 0) * qq
+        return rebind[RotT[D]](Quat(qq.x + dq.x, qq.y + dq.y, qq.z + dq.z, qq.w + dq.w).normalized())
+
+
+@always_inline
+def rot_finite[D: Int](q: RotT[D]) -> Bool:
+    comptime if D == 2:
+        var a = rebind[Rot2](q)
+        return isfinite(a.c) and isfinite(a.s)
+    else:
+        var a = rebind[Quat](q)
+        return isfinite(a.x) and isfinite(a.y) and isfinite(a.z) and isfinite(a.w)
+
+
+@always_inline
+def tangent[D: Int](n: VT[D], k: Int) -> VT[D]:
+    """The k-th of the D - 1 unit tangents of a contact normal."""
+    comptime if D == 2:
+        return rebind[VT[D]](right_perp(rebind[Vec2](n)))
+    else:
+        var t = tangent_basis(rebind[Vec3](n))
+        return rebind[VT[D]](t[0] if k == 0 else t[1])
+
+
+@always_inline
+def shape_place[D: Int](s: ShapeT[D], origin: VT[D], q: RotT[D]) -> ShapeT[D]:
+    comptime if D == 2:
+        return rebind[ShapeT[D]](rebind[Poly2](s).transformed(Xf2(rebind[Vec2](origin), rebind[Rot2](q))))
+    else:
+        return rebind[ShapeT[D]](rebind[Shape3](s).placed(rebind[Vec3](origin), rebind[Quat](q)))
+
+
+@always_inline
+def shape_bounds[D: Int](s: ShapeT[D]) -> Tuple[VT[D], VT[D]]:
+    comptime if D == 2:
+        var b = rebind[Poly2](s).bounds()
+        return (rebind[VT[D]](b[0]), rebind[VT[D]](b[1]))
+    else:
+        var b = rebind[Shape3](s).bounds()
+        return (rebind[VT[D]](b[0]), rebind[VT[D]](b[1]))
+
+
+def shape_mass[D: Int](s: ShapeT[D], density: Real) -> Tuple[Real, VT[D], BT[D]]:
+    """Mass, centre of mass (body frame), inertia about it (body-frame
+    diagonal). `density` is kg / m^D."""
+    comptime if D == 2:
+        var md = mass_of(rebind[Poly2](s), density)
+        return (md.mass, rebind[VT[D]](md.center), rebind[BT[D]](md.inertia))
+    else:
+        var p = rebind[Shape3](s)
+        if p.kind == SHAPE3_SPHERE:
+            var m = density * (Real(4) / Real(3)) * PI * p.r * p.r * p.r
+            var i = Real(0.4) * m * p.r * p.r
+            return (m, rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](Vec3(i, i, i, 0)))
+        var m = density * Real(8) * p.h[0] * p.h[1] * p.h[2]
+        var k = m / Real(3)
+        var xx = p.h[0] * p.h[0]
+        var yy = p.h[1] * p.h[1]
+        var zz = p.h[2] * p.h[2]
+        return (m, rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](Vec3(k * (yy + zz), k * (xx + zz), k * (xx + yy), 0)))
+
+
+@always_inline
+def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
+    comptime if D == 2:
+        return rebind[ManT[D]](collide(rebind[Poly2](a), rebind[Poly2](b), spec))
+    else:
+        return rebind[ManT[D]](_collide3(rebind[Shape3](a), rebind[Shape3](b), spec))
+
+
+@always_inline
+def man_count[D: Int](m: ManT[D]) -> Int:
+    comptime if D == 2:
+        return rebind[Manifold2](m).count
+    else:
+        return rebind[ContactManifold[3]](m).count
+
+
+@always_inline
+def man_normal[D: Int](m: ManT[D]) -> VT[D]:
+    comptime if D == 2:
+        return rebind[VT[D]](rebind[Manifold2](m).normal)
+    else:
+        return rebind[VT[D]](rebind[ContactManifold[3]](m).normal)
+
+
+@always_inline
+def man_point[D: Int](m: ManT[D], k: Int) -> VT[D]:
+    comptime if D == 2:
+        return rebind[VT[D]](rebind[Manifold2](m).point(k).point)
+    else:
+        return rebind[VT[D]](rebind[ContactManifold[3]](m).points[k])
+
+
+@always_inline
+def man_sep[D: Int](m: ManT[D], k: Int) -> Real:
+    comptime if D == 2:
+        return rebind[Manifold2](m).point(k).separation
+    else:
+        return -rebind[ContactManifold[3]](m).depths[k]
+
+
+@always_inline
+def man_id[D: Int](m: ManT[D], k: Int) -> UInt32:
+    comptime if D == 2:
+        return rebind[Manifold2](m).point(k).id
+    else:
+        return UInt32(k)
+
+
+@always_inline
+def _mix(h: UInt64, x: Real) -> UInt64:
+    var r = h
+    var bits = UInt64(bitcast[DType.uint32, 1](Float32(x)))
+    for _ in range(4):
+        r = (r ^ (bits & 0xFF)) * 0x100000001B3
+        bits >>= 8
+    return r
+
+
+# ----------------------------------------------------------------------
+# the world, written once
+
+
+@fieldwise_init
+struct BodyId(Copyable, ImplicitlyCopyable, Movable):
+    var slot: Int
+    var gen: UInt32
+
+
+struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
+    var ra: VT[Self.D]  # anchor relative to A's centre (world orientation at prepare)
+    var rb: VT[Self.D]
+    var adjusted_sep: Real
+    var normal_impulse: Real
+    var tangent_impulse: TT[Self.D]
+    var max_normal_impulse: Real
+    var normal_mass: Real
+    var tangent_mass: TT[Self.D]
+    var rel_vel: Real
+    var id: UInt32
+
+    def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
+        self.ra = ra
+        self.rb = rb
+        self.adjusted_sep = adjusted_sep
+        self.normal_impulse = 0
+        self.tangent_impulse = TT[Self.D](0)
+        self.max_normal_impulse = 0
+        self.normal_mass = 0
+        self.tangent_mass = TT[Self.D](0)
+        self.rel_vel = 0
+        self.id = id
+
+
+struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
+    """A touching (or speculative) pair. `a` / `b` are body slots, -1 for
+    the tile grid. The normal points from A to B."""
+
+    var a: Int
+    var b: Int
+    var cell: Int
+    var key: Int
+    var normal: VT[Self.D]
+    var first: Int
+    var count: Int
+    var friction: Real
+    var restitution: Real
+    var static_pair: Bool
+
+    def __init__(
+        out self,
+        a: Int,
+        b: Int,
+        cell: Int,
+        key: Int,
+        normal: VT[Self.D],
+        first: Int,
+        count: Int,
+        friction: Real,
+        restitution: Real,
+        static_pair: Bool,
+    ):
+        self.a = a
+        self.b = b
+        self.cell = cell
+        self.key = key
+        self.normal = normal
+        self.first = first
+        self.count = count
+        self.friction = friction
+        self.restitution = restitution
+        self.static_pair = static_pair
+
+
+@fieldwise_init
+struct _Soft(Copyable, ImplicitlyCopyable, Movable):
+    var bias_rate: Real
+    var mass_scale: Real
+    var impulse_scale: Real
+
+    @staticmethod
+    def make(hertz: Real, zeta: Real, h: Real) -> Self:
+        if hertz == 0:
+            return Self(0, 1, 0)
+        var omega = Real(2) * PI * hertz
+        var a1 = Real(2) * zeta + h * omega
+        var a2 = h * omega * a1
+        var a3 = Real(1) / (Real(1) + a2)
+        return Self(omega / a1, a2 * a3, a3)
+
+
+struct World[D: Int](Movable):
+    comptime V = VT[Self.D]
+    comptime B = BT[Self.D]
+    comptime R = RotT[Self.D]
+    comptime II = InvIT[Self.D]
+    comptime S = ShapeT[Self.D]
+    comptime M = ManT[Self.D]
+
+    var gravity: Self.V
+    var substeps: Int
+    var contact_hertz: Real
+    var contact_zeta: Real
+    var max_push: Real
+    var restitution_threshold: Real
+    var lin_sleep_tol: Real
+    var ang_sleep_tol: Real
+    var time_to_sleep: Real
+    var counters: Counters
+    var tiles: TileGrid2  # 2D only so far
+
+    # per body (slot)
+    var alive: List[Bool]
+    var gen: List[UInt32]
+    var motion: List[Int]
+    var shape: List[Self.S]  # body frame
+    var local_center: List[Self.V]
+    var c: List[Self.V]  # world centre of mass
+    var q: List[Self.R]
+    var v: List[Self.V]
+    var w: List[Self.B]
+    var inv_m: List[Real]
+    var inv_i_body: List[Self.B]
+    var inv_i: List[Self.II]  # world axes
+    var mass: List[Real]
+    var inertia: List[Self.B]
+    var friction: List[Real]
+    var restitution: List[Real]
+    var gravity_scale: List[Real]
+    var lin_damp: List[Real]
+    var ang_damp: List[Real]
+    var fixed_rot: List[Bool]
+    var category: List[UInt32]
+    var mask: List[UInt32]
+    var force: List[Self.V]
+    var torque: List[Self.B]
+    var awake: List[Bool]
+    var can_sleep: List[Bool]
+    var sleep_time: List[Real]
+    var island: List[Int]
+    var drop_ticks: List[Int]
+    var one_way: List[Bool]
+    var c0: List[Self.V]
+    var q0: List[Self.R]
+    var lo: List[Self.V]
+    var hi: List[Self.V]
+    var free: List[Int]
+
+    # step state
+    var order: List[Int]
+    var contacts: List[Contact[Self.D]]
+    var points: List[SolverPoint[Self.D]]
+    var prev_contacts: List[Contact[Self.D]]
+    var prev_points: List[SolverPoint[Self.D]]
+    var prev_index: Dict[Int, Int]
+    var world_shape: List[Self.S]
+    var uf: List[Int]
+    var step_count: Int
+
+    def __init__(out self, gravity: Self.V):
+        comptime assert Self.D == 2 or Self.D == 3, "World: D is 2 or 3"
+        self.gravity = gravity
+        self.substeps = 4
+        self.contact_hertz = 30
+        self.contact_zeta = 10
+        self.max_push = 3
+        self.restitution_threshold = 1
+        self.lin_sleep_tol = 0.05
+        self.ang_sleep_tol = Real(2) * PI / Real(180)
+        self.time_to_sleep = 0.5
+        self.counters = Counters()
+        self.tiles = TileGrid2()
+        self.alive = List[Bool]()
+        self.gen = List[UInt32]()
+        self.motion = List[Int]()
+        self.shape = List[Self.S]()
+        self.local_center = List[Self.V]()
+        self.c = List[Self.V]()
+        self.q = List[Self.R]()
+        self.v = List[Self.V]()
+        self.w = List[Self.B]()
+        self.inv_m = List[Real]()
+        self.inv_i_body = List[Self.B]()
+        self.inv_i = List[Self.II]()
+        self.mass = List[Real]()
+        self.inertia = List[Self.B]()
+        self.friction = List[Real]()
+        self.restitution = List[Real]()
+        self.gravity_scale = List[Real]()
+        self.lin_damp = List[Real]()
+        self.ang_damp = List[Real]()
+        self.fixed_rot = List[Bool]()
+        self.category = List[UInt32]()
+        self.mask = List[UInt32]()
+        self.force = List[Self.V]()
+        self.torque = List[Self.B]()
+        self.awake = List[Bool]()
+        self.can_sleep = List[Bool]()
+        self.sleep_time = List[Real]()
+        self.island = List[Int]()
+        self.drop_ticks = List[Int]()
+        self.one_way = List[Bool]()
+        self.c0 = List[Self.V]()
+        self.q0 = List[Self.R]()
+        self.lo = List[Self.V]()
+        self.hi = List[Self.V]()
+        self.free = List[Int]()
+        self.order = List[Int]()
+        self.contacts = List[Contact[Self.D]]()
+        self.points = List[SolverPoint[Self.D]]()
+        self.prev_contacts = List[Contact[Self.D]]()
+        self.prev_points = List[SolverPoint[Self.D]]()
+        self.prev_index = Dict[Int, Int]()
+        self.world_shape = List[Self.S]()
+        self.uf = List[Int]()
+        self.step_count = 0
+
+    # ------------------------------------------------------------------
+    # bodies
+
+    def add_body(mut self, shape: Self.S, pos: Self.V, rot: Self.R, motion: Int, density: Real = 1) raises -> BodyId:
+        """A body whose `shape` is in its own frame, origin at `pos`. Mass
+        and inertia come from `density` (kg / m^D)."""
+        if motion < MOTION_STATIC or motion > MOTION_DYNAMIC:
+            raise Error("World.add_body: unknown motion " + String(motion))
+        if not (density > 0) or not isfinite(density):
+            raise Error("World.add_body: density must be finite and > 0")
+        if not vfinite[Self.D](pos):
+            raise Error("World.add_body: position is not finite")
+        var md = shape_mass[Self.D](shape, density)
+        var zero = Self.V(0)
+        var slot: Int
+        if len(self.free) > 0:
+            slot = self.free.pop()
+            self.gen[slot] += 1
+        else:
+            slot = len(self.alive)
+            self.alive.append(True)
+            self.gen.append(0)
+            self.motion.append(0)
+            self.shape.append(shape)
+            self.local_center.append(zero)
+            self.c.append(zero)
+            self.q.append(rot_identity[Self.D]())
+            self.v.append(zero)
+            self.w.append(Self.B(0))
+            self.inv_m.append(0)
+            self.inv_i_body.append(Self.B(0))
+            self.inv_i.append(inv_i_zero[Self.D]())
+            self.mass.append(0)
+            self.inertia.append(Self.B(0))
+            self.friction.append(0)
+            self.restitution.append(0)
+            self.gravity_scale.append(0)
+            self.lin_damp.append(0)
+            self.ang_damp.append(0)
+            self.fixed_rot.append(False)
+            self.category.append(0)
+            self.mask.append(0)
+            self.force.append(zero)
+            self.torque.append(Self.B(0))
+            self.awake.append(True)
+            self.can_sleep.append(True)
+            self.sleep_time.append(0)
+            self.island.append(-1)
+            self.drop_ticks.append(0)
+            self.one_way.append(False)
+            self.c0.append(zero)
+            self.q0.append(rot_identity[Self.D]())
+            self.lo.append(zero)
+            self.hi.append(zero)
+            self.world_shape.append(shape)
+            self.uf.append(slot)
+            self.order.append(slot)
+        self.alive[slot] = True
+        self.motion[slot] = motion
+        self.shape[slot] = shape
+        self.local_center[slot] = md[1]
+        self.q[slot] = rot
+        self.c[slot] = pos + rot_rotate[Self.D](rot, md[1])
+        self.v[slot] = zero
+        self.w[slot] = Self.B(0)
+        self.mass[slot] = md[0]
+        self.inertia[slot] = md[2]
+        self.friction[slot] = 0.6
+        self.restitution[slot] = 0
+        self.gravity_scale[slot] = 1
+        self.lin_damp[slot] = 0
+        self.ang_damp[slot] = 0
+        self.fixed_rot[slot] = False
+        self.category[slot] = 1
+        self.mask[slot] = 0xFFFFFFFF
+        self.force[slot] = zero
+        self.torque[slot] = Self.B(0)
+        self.awake[slot] = motion != MOTION_STATIC
+        self.can_sleep[slot] = True
+        self.sleep_time[slot] = 0
+        self.island[slot] = -1
+        self.drop_ticks[slot] = 0
+        self.one_way[slot] = False
+        self._update_mass(slot)
+        self._refresh_shape(slot)
+        return BodyId(slot, self.gen[slot])
+
+    def _update_mass(mut self, i: Int):
+        if self.motion[i] == MOTION_DYNAMIC:
+            self.inv_m[i] = Real(1) / self.mass[i]
+            self.inv_i_body[i] = Self.B(0) if self.fixed_rot[i] else biv_recip[Self.D](self.inertia[i])
+        else:
+            self.inv_m[i] = 0
+            self.inv_i_body[i] = Self.B(0)
+        self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
+
+    def _origin(self, i: Int) -> Self.V:
+        return self.c[i] - rot_rotate[Self.D](self.q[i], self.local_center[i])
+
+    def _refresh_shape(mut self, i: Int):
+        self.world_shape[i] = shape_place[Self.D](self.shape[i], self._origin(i), self.q[i])
+
+    def set_velocity(mut self, id: BodyId, v: Self.V, w: Self.B):
+        self.v[id.slot] = v
+        self.w[id.slot] = w
+
+    def set_tiles(mut self, var grid: TileGrid2):
+        comptime assert Self.D == 2, "the tile grid is 2D only so far"
+        self.tiles = grid^
+
+    # ------------------------------------------------------------------
+    # step
+
+    def step(mut self, dt: Real):
+        if not (dt > 0):
+            return
+        self._collide(dt)
+        var h = dt / Real(self.substeps)
+        var inv_h = Real(1) / h
+        var hz = min(self.contact_hertz, Real(0.25) * Real(self.substeps) / dt)
+        var soft = _Soft.make(hz, self.contact_zeta, h)
+        var static_soft = _Soft.make(Real(2) * hz, self.contact_zeta, h)
+        self._prepare()
+        for _ in range(self.substeps):
+            self._integrate_velocities(h)
+            self._warm_start()
+            self._solve(inv_h, soft, static_soft, True)
+            self._integrate_positions(h)
+            self._solve(inv_h, soft, static_soft, False)
+        self._restitution()
+        self._finalize(dt)
+        self.step_count += 1
+
+    def _aabbs(mut self, dt: Real):
+        for i in range(len(self.alive)):
+            if not self.alive[i]:
+                continue
+            self._refresh_shape(i)
+            var b = shape_bounds[Self.D](self.world_shape[i])
+            var lo = b[0]
+            var hi = b[1]
+            if self.awake[i]:
+                var d = self.v[i] * dt
+                lo = min(lo, lo + d)
+                hi = max(hi, hi + d)
+            var m = vsplat[Self.D](SPECULATIVE)
+            self.lo[i] = lo - m
+            self.hi[i] = hi + m
+
+    def _sort_order(mut self):
+        # insertion sort by (lo.x, slot): near O(n) frame to frame
+        var n = len(self.order)
+        for k in range(1, n):
+            var key = self.order[k]
+            var kx = self.lo[key][0]
+            var j = k - 1
+            while j >= 0:
+                var o = self.order[j]
+                var ox = self.lo[o][0]
+                if ox < kx or (ox == kx and o < key):
+                    break
+                self.order[j + 1] = o
+                j -= 1
+            self.order[j + 1] = key
+
+    def _pair_ok(self, i: Int, j: Int) -> Bool:
+        var mi = self.motion[i]
+        var mj = self.motion[j]
+        if mi != MOTION_DYNAMIC and mj != MOTION_DYNAMIC:
+            return False
+        var si = mi == MOTION_STATIC or (mi == MOTION_DYNAMIC and not self.awake[i])
+        var sj = mj == MOTION_STATIC or (mj == MOTION_DYNAMIC and not self.awake[j])
+        if si and sj:
+            return False
+        if (self.category[i] & self.mask[j]) == 0 or (self.category[j] & self.mask[i]) == 0:
+            return False
+        return True
+
+    def _speculative(self, i: Int, j: Int, dt: Real) -> Real:
+        var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
+        return SPECULATIVE + vlen[Self.D](dv) * dt
+
+    def _one_way_ok(self, a: Int, b: Int, m: Self.M) -> Bool:
+        var n = man_normal[Self.D](m)
+        var up = n if self.one_way[a] else -n
+        var other = b if self.one_way[a] else a
+        if up[1] < Real(0.7) or self.drop_ticks[other] > 0:
+            return False
+        for k in range(man_count[Self.D](m)):
+            if man_sep[Self.D](m, k) < -ONE_WAY_TOLERANCE:
+                return False
+        return True
+
+    def _add_contact(mut self, a: Int, b: Int, cell: Int, key: Int, m: Self.M):
+        var fr_a = self.friction[a] if a >= 0 else self.tiles.friction
+        var fr_b = self.friction[b] if b >= 0 else self.tiles.friction
+        var re_a = self.restitution[a] if a >= 0 else self.tiles.restitution
+        var re_b = self.restitution[b] if b >= 0 else self.tiles.restitution
+        var static_pair = a < 0 or b < 0 or self.motion[a] != MOTION_DYNAMIC or self.motion[b] != MOTION_DYNAMIC
+        var first = len(self.points)
+        var n = man_normal[Self.D](m)
+        var count = man_count[Self.D](m)
+        for k in range(count):
+            var pt = man_point[Self.D](m, k)
+            var ca = self.c[a] if a >= 0 else pt
+            var cb = self.c[b] if b >= 0 else pt
+            var ra = pt - ca
+            var rb = pt - cb
+            self.points.append(
+                SolverPoint[Self.D](ra, rb, man_sep[Self.D](m, k) - vdot[Self.D](rb - ra, n), man_id[Self.D](m, k))
+            )
+        self.contacts.append(
+            Contact[Self.D](a, b, cell, key, n, first, count, sqrt(fr_a * fr_b), max(re_a, re_b), static_pair)
+        )
+
+    def _collide(mut self, dt: Real):
+        swap(self.prev_contacts, self.contacts)
+        swap(self.prev_points, self.points)
+        self.contacts.clear()
+        self.points.clear()
+        self.prev_index.clear()
+        for k in range(len(self.prev_contacts)):
+            self.prev_index[self.prev_contacts[k].key] = k
+        self._aabbs(dt)
+        self._sort_order()
+        var n = len(self.order)
+        var woke = False
+        for oi in range(n):
+            var i = self.order[oi]
+            if not self.alive[i]:
+                continue
+            comptime if Self.D == 2:
+                # tiles (2D only so far)
+                var has_tiles = self.tiles.width > 0 and self.tiles.height > 0
+                if has_tiles and self.motion[i] == MOTION_DYNAMIC and self.awake[i]:
+                    var c0 = self.tiles.cell_of(rebind[Vec2](self.lo[i]))
+                    var c1 = self.tiles.cell_of(rebind[Vec2](self.hi[i]))
+                    var y0 = max(c0[1], 0)
+                    var y1 = min(c1[1], self.tiles.height - 1)
+                    var x0 = max(c0[0], 0)
+                    var x1 = min(c1[0], self.tiles.width - 1)
+                    var spec = self._speculative(i, -1, dt)
+                    var one_way = self.drop_ticks[i] == 0
+                    for y in range(y0, y1 + 1):
+                        for x in range(x0, x1 + 1):
+                            if self.tiles.kinds[y * self.tiles.width + x] == TILE_EMPTY:
+                                continue
+                            var tm = collide_tile(self.tiles, x, y, rebind[Poly2](self.world_shape[i]), spec, one_way)
+                            if tm.count > 0:
+                                var cell = y * self.tiles.width + x
+                                self._add_contact(-1, i, cell, (i << 32) | _TILE_BIT | cell, rebind[Self.M](tm))
+            # bodies after i in x order
+            var hx = self.hi[i][0]
+            for oj in range(oi + 1, n):
+                var j = self.order[oj]
+                if self.lo[j][0] > hx:
+                    break
+                if not self.alive[j]:
+                    continue
+                var apart = False
+                comptime for ax in range(1, Self.D):
+                    apart = apart or self.lo[j][ax] > self.hi[i][ax] or self.hi[j][ax] < self.lo[i][ax]
+                if apart:
+                    continue
+                if not self._pair_ok(i, j):
+                    continue
+                var a = min(i, j)
+                var b = max(i, j)
+                var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
+                var mc = man_count[Self.D](m)
+                if mc == 0:
+                    continue
+                if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
+                    continue
+                var sleep_a = self.motion[a] == MOTION_DYNAMIC and not self.awake[a]
+                var sleep_b = self.motion[b] == MOTION_DYNAMIC and not self.awake[b]
+                if sleep_a or sleep_b:
+                    var touching = False
+                    for k in range(mc):
+                        if man_sep[Self.D](m, k) < LINEAR_SLOP:
+                            touching = True
+                    if not touching:
+                        continue
+                    if self.motion[a] == MOTION_DYNAMIC and not self.awake[a]:
+                        self._wake(a)
+                        woke = True
+                    if self.motion[b] == MOTION_DYNAMIC and not self.awake[b]:
+                        self._wake(b)
+                        woke = True
+                self._add_contact(a, b, -1, (a << 32) | (b + 1), m)
+        if woke:
+            swap(self.prev_contacts, self.contacts)
+            swap(self.prev_points, self.points)
+            self._collide(dt)
+            return
+
+    def _wake(mut self, i: Int):
+        if self.motion[i] == MOTION_STATIC:
+            return
+        if not self.awake[i]:
+            var isl = self.island[i]
+            if isl >= 0:
+                for k in range(len(self.alive)):
+                    if self.alive[k] and not self.awake[k] and self.island[k] == isl:
+                        self.awake[k] = True
+                        self.sleep_time[k] = 0
+            self.awake[i] = True
+        self.sleep_time[i] = 0
+
+    @always_inline
+    def _vel(self, i: Int) -> Tuple[Self.V, Self.B]:
+        if i < 0:
+            return (Self.V(0), Self.B(0))
+        return (self.v[i], self.w[i])
+
+    @always_inline
+    def _im(self, i: Int) -> Real:
+        return self.inv_m[i] if i >= 0 else Real(0)
+
+    @always_inline
+    def _ii(self, i: Int) -> Self.II:
+        if i >= 0:
+            return self.inv_i[i]
+        return inv_i_zero[Self.D]()
+
+    def _prepare(mut self):
+        for i in range(len(self.alive)):
+            self.c0[i] = self.c[i]
+            self.q0[i] = self.q[i]
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var a = ct.a
+            var b = ct.b
+            var ma = self._im(a)
+            var ia = self._ii(a)
+            var mb = self._im(b)
+            var ib = self._ii(b)
+            var n = ct.normal
+            var old = self.prev_index.get(ct.key, -1)
+            var va = self._vel(a)
+            var vb = self._vel(b)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                var kn = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n))
+                sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
+                comptime for ti in range(Self.D - 1):
+                    var t = tangent[Self.D](n, ti)
+                    var kt = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, t)) + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, t))
+                    sp.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
+                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                sp.rel_vel = vdot[Self.D](n, dv)
+                if old >= 0:
+                    var oc = self.prev_contacts[old]
+                    for q in range(oc.first, oc.first + oc.count):
+                        if self.prev_points[q].id == sp.id:
+                            sp.normal_impulse = self.prev_points[q].normal_impulse
+                            sp.tangent_impulse = self.prev_points[q].tangent_impulse
+                self.points[p] = sp
+
+    def _integrate_velocities(mut self, h: Real):
+        for i in range(len(self.alive)):
+            if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC:
+                continue
+            var v = self.v[i] + (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            var w = self.w[i] + ang_accel[Self.D](self.inv_i[i], self.torque[i], h)
+            v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
+            w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
+            self.v[i] = v
+            self.w[i] = w
+
+    @always_inline
+    def _apply(mut self, a: Int, b: Int, ra: Self.V, rb: Self.V, j: Self.V):
+        if a >= 0:
+            self.v[a] = self.v[a] - j * self.inv_m[a]
+            self.w[a] = self.w[a] - inv_i_apply[Self.D](self.inv_i[a], wedge[Self.D](ra, j))
+        if b >= 0:
+            self.v[b] = self.v[b] + j * self.inv_m[b]
+            self.w[b] = self.w[b] + inv_i_apply[Self.D](self.inv_i[b], wedge[Self.D](rb, j))
+
+    def _warm_start(mut self):
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                var j = ct.normal * sp.normal_impulse
+                comptime for ti in range(Self.D - 1):
+                    j = j + tangent[Self.D](ct.normal, ti) * sp.tangent_impulse[ti]
+                self._apply(ct.a, ct.b, sp.ra, sp.rb, j)
+
+    def _solve(mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var a = ct.a
+            var b = ct.b
+            var n = ct.normal
+            var s = static_soft if ct.static_pair else soft
+            # current anchors: rotate by the rotation since prepare
+            var dca = Self.V(0)
+            var dcb = Self.V(0)
+            var dqa = rot_identity[Self.D]()
+            var dqb = rot_identity[Self.D]()
+            if a >= 0:
+                dca = self.c[a] - self.c0[a]
+                dqa = rot_delta[Self.D](self.q[a], self.q0[a])
+            if b >= 0:
+                dcb = self.c[b] - self.c0[b]
+                dqb = rot_delta[Self.D](self.q[b], self.q0[b])
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                var pra = rot_rotate[Self.D](dqa, sp.ra)
+                var prb = rot_rotate[Self.D](dqb, sp.rb)
+                var d = (dcb - dca) + (prb - sp.rb) - (pra - sp.ra)
+                var sep = vdot[Self.D](d, n) + sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, n)
+                var bias: Real = 0
+                var mass_scale: Real = 1
+                var impulse_scale: Real = 0
+                if sep > 0:
+                    bias = sep * inv_h
+                elif use_bias:
+                    bias = max(s.bias_rate * sep, -self.max_push)
+                    mass_scale = s.mass_scale
+                    impulse_scale = s.impulse_scale
+                var va = self._vel(a)
+                var vb = self._vel(b)
+                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                var vn = vdot[Self.D](dv, n)
+                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
+                var new_imp = max(sp.normal_impulse + imp, Real(0))
+                imp = new_imp - sp.normal_impulse
+                sp.normal_impulse = new_imp
+                sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
+                self._apply(a, b, sp.ra, sp.rb, n * imp)
+                self.points[p] = sp
+            comptime for ti in range(Self.D - 1):
+                var t = tangent[Self.D](n, ti)
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.points[p]
+                    var va = self._vel(a)
+                    var vb = self._vel(b)
+                    var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                    var vt = vdot[Self.D](dv, t)
+                    var imp = -sp.tangent_mass[ti] * vt
+                    var max_f = ct.friction * sp.normal_impulse
+                    var new_imp = min(max(sp.tangent_impulse[ti] + imp, -max_f), max_f)
+                    imp = new_imp - sp.tangent_impulse[ti]
+                    sp.tangent_impulse[ti] = new_imp
+                    self._apply(a, b, sp.ra, sp.rb, t * imp)
+                    self.points[p] = sp
+
+    def _integrate_positions(mut self, h: Real):
+        for i in range(len(self.alive)):
+            if not self.alive[i] or not self.awake[i] or self.motion[i] == MOTION_STATIC:
+                continue
+            self.c[i] = self.c[i] + self.v[i] * h
+            self.q[i] = rot_integrate[Self.D](self.q[i], self.w[i], h)
+            comptime if Self.D != 2:
+                self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
+
+    def _restitution(mut self):
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            if ct.restitution == 0:
+                continue
+            var n = ct.normal
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
+                    continue
+                var va = self._vel(ct.a)
+                var vb = self._vel(ct.b)
+                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                var vn = vdot[Self.D](dv, n)
+                var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
+                var new_imp = max(sp.normal_impulse + imp, Real(0))
+                imp = new_imp - sp.normal_impulse
+                sp.normal_impulse = new_imp
+                self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
+                self.points[p] = sp
+
+    def _find(mut self, i: Int) -> Int:
+        var r = i
+        while self.uf[r] != r:
+            r = self.uf[r]
+        var k = i
+        while self.uf[k] != r:
+            var nxt = self.uf[k]
+            self.uf[k] = r
+            k = nxt
+        return r
+
+    def _finalize(mut self, dt: Real):
+        var n = len(self.alive)
+        # NaN guard: put the body back where the step started, at rest
+        for i in range(n):
+            if not self.alive[i] or not self.awake[i]:
+                continue
+            var ok = vfinite[Self.D](self.c[i]) and vfinite[Self.D](self.v[i])
+            ok = ok and ang_finite[Self.D](self.w[i]) and rot_finite[Self.D](self.q[i])
+            if not ok:
+                self.c[i] = self.c0[i]
+                self.q[i] = self.q0[i]
+                self.v[i] = Self.V(0)
+                self.w[i] = Self.B(0)
+                self.counters.incr(NAN_QUARANTINED)
+        for i in range(n):
+            self.force[i] = Self.V(0)
+            self.torque[i] = Self.B(0)
+            if self.drop_ticks[i] > 0:
+                self.drop_ticks[i] -= 1
+            self.uf[i] = i
+        # sleep timers
+        for i in range(n):
+            if not self.alive[i] or not self.awake[i] or self.motion[i] == MOTION_STATIC:
+                continue
+            var fast = vdot[Self.D](self.v[i], self.v[i]) > self.lin_sleep_tol * self.lin_sleep_tol
+            fast = fast or ang_speed[Self.D](self.w[i]) > self.ang_sleep_tol
+            if fast or not self.can_sleep[i] or self.motion[i] == MOTION_KINEMATIC:
+                self.sleep_time[i] = 0
+            else:
+                self.sleep_time[i] += dt
+        # islands over touching dynamic pairs
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var touching = False
+            for p in range(ct.first, ct.first + ct.count):
+                if self.points[p].normal_impulse > 0:
+                    touching = True
+            if not touching or ct.a < 0 or ct.b < 0:
+                continue
+            var da = self.motion[ct.a] == MOTION_DYNAMIC
+            var db = self.motion[ct.b] == MOTION_DYNAMIC
+            if da and db:
+                var ra = self._find(ct.a)
+                var rb = self._find(ct.b)
+                if ra != rb:
+                    self.uf[max(ra, rb)] = min(ra, rb)
+            elif da and self.motion[ct.b] == MOTION_KINEMATIC and self.sleep_time[ct.b] == 0:
+                self.sleep_time[ct.a] = 0
+            elif db and self.motion[ct.a] == MOTION_KINEMATIC and self.sleep_time[ct.a] == 0:
+                self.sleep_time[ct.b] = 0
+        # an island sleeps when every body in it has been slow long enough
+        var min_sleep = List[Real](length=n, fill=Real.MAX)
+        for i in range(n):
+            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+                var r = self._find(i)
+                min_sleep[r] = min(min_sleep[r], self.sleep_time[i])
+        for i in range(n):
+            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+                var r = self._find(i)
+                if min_sleep[r] >= self.time_to_sleep:
+                    self.awake[i] = False
+                    self.island[i] = (self.step_count << 32) + r
+                    self.v[i] = Self.V(0)
+                    self.w[i] = Self.B(0)
+        for i in range(n):
+            if self.alive[i]:
+                self._refresh_shape(i)
+
+    # ------------------------------------------------------------------
+    # diagnostics
+
+    def awake_count(self) -> Int:
+        var k = 0
+        for i in range(len(self.alive)):
+            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+                k += 1
+        return k
+
+    def contact_count(self) -> Int:
+        return len(self.contacts)
+
+    def hash(self) -> UInt64:
+        """FNV-1a over every live body's centre, rotation and velocities
+        (float32 bits); for D = 2 the same bytes in the same order as
+        `World2.hash`."""
+        var h: UInt64 = 0xCBF29CE484222325
+        for i in range(len(self.alive)):
+            if not self.alive[i]:
+                continue
+            comptime for k in range(Self.D):
+                h = _mix(h, self.c[i][k])
+            comptime if Self.D == 2:
+                var r = rebind[Rot2](self.q[i])
+                h = _mix(h, r.c)
+                h = _mix(h, r.s)
+            else:
+                var r = rebind[Quat](self.q[i])
+                h = _mix(h, r.x)
+                h = _mix(h, r.y)
+                h = _mix(h, r.z)
+                h = _mix(h, r.w)
+            comptime for k in range(Self.D):
+                h = _mix(h, self.v[i][k])
+            comptime if Self.D == 2:
+                h = _mix(h, rebind[Real](self.w[i]))
+            else:
+                comptime for k in range(3):
+                    h = _mix(h, self.w[i][k])
+        return h
