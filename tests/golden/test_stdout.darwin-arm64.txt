@@ -319,6 +319,8 @@ mean pressure in the bottom two rows 2833.9343 Pa  (hydrostatic, both layers abo
 [PASS] spline_frames - 126 / 126 checks
 --- tests/test_spline_parity.mojo ---
 [PASS] spline_parity - 253 / 253 checks
+--- tests/test_spring.mojo ---
+[PASS] spring - 25 / 25 checks
 --- tests/test_strand_curl.mojo ---
 zero g, kicked: largest deviation from the rest shape after 3 s 6.167991e-05  worst segment turn error 0.000113755465
 under gravity after 4 s: curled tip x 0.08796695  straight tip x 0.0

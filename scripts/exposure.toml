@@ -298,6 +298,7 @@
 "procedural.ik" = { status = "pending", issue = 159 }
 "procedural.ik_pose" = { status = "pending", issue = 159 }
 "procedural.inertialize" = { status = "pending", issue = 159 }
+"procedural.spring" = { status = "pending", issue = 159 }
 "procedural.levelgen" = { status = "pending", issue = 159 }
 "procedural.motion_match" = { status = "pending", issue = 159 }
 "procedural.noise" = { status = "pending", issue = 159 }
