@@ -4256,12 +4256,20 @@
 >   SIMD 寬度不是旋鈕(`PadW` 依維度固定;探針顯示 x86-64 各寬度逐位相同)。
 > - **待辦**:轉為阻擋式檢查(golden 入庫與 `--compare` 已於 2026-10-28 完成);以 CI 印出的 aarch64 / macOS dump 執行 `--compare`(取代逐位元組 `write_state` 比對:兩架構 FMA 縮併不同,位元組必然不同,改以容差表比對)。
 > **進度註(2026-10-28,分平台 golden 入庫與 fp-probe 跨目標比對)**:CI `4b83fb7`(run 40572758002)的 `portability` 兩個工作首跑結果,golden 與 `fp_dump.json` 皆取自 job log,以 `scripts/ci_log_extract.py` 擷取:
-> - `tests/golden/test_stdout.linux-aarch64.txt`(2167 行)、`tests/golden/test_stdout.darwin-arm64.txt`(2167 行;名稱與 `scripts/agent_gate.sh` 的 `uname` 規則一致)。
+> - tests/golden/test_stdout.linux-aarch64.txt(2167 行)、tests/golden/test_stdout.darwin-arm64.txt(2167 行;兩檔 2026-12-12 刪除，見下方進度註;名稱與 `scripts/agent_gate.sh` 的 `uname` 規則一致)。
 > - 與 x86 golden(2170 行)比對:3 行是 x86 的 pixi 任務標頭(CI 擷取不含);另有 23 行數值不同,屬跨目標差異,由容差表管理。
 > - `pixi run fp-probe -- --compare`(本機 x86 dump 為參考):aarch64 與 darwin-arm64 的結果相同:pile 9.22e-4(容差 2e-2)、roll 1.80e-7(1e-5)、tower 1.24e-7(1e-5),三場景皆在容差內。
 > - 修正 `scripts/fp_probe.py` 的 `--compare`:區域變數 `drift` 遮蔽同名函式,執行時 UnboundLocalError,比對從未完成。
 > **未做**:把 `portability` 改為阻擋式(`.github/workflows/ci.yml` 仍為 `continue-on-error: true`)。理由:兩平台的首跑 golden 尚未經過第二次比對,測試 `test_fracture` 的睡眠比例在 ARM 與 x86 不同(5 / 48 對 47 / 48),改為阻擋式前需先確認連續兩次綠燈。
 > **env-blocked 標籤移除**:CI 矩陣已可執行 ARM 與 macOS,此項不再需要外部主機。
+> **進度註(2026-12-12,只留 x86-64 golden,arm64 改容差比對)**:使用者 2026-12-12 認為三平台逐位元 golden 成本太高，選「只留 x86 逐位元」。
+> 實測(`/mnt/project-files/golden-cost/` 的 `golden_cost.py`、`golden_tol.py`):12-06 起改 golden 的 8 個 PR 每個比不改的多約 260 runner 分鐘(約 220 是 arm + macOS),
+> macOS gate 單次 63–78 分，共重錄 18 輪;x86-64 與 aarch64 golden 本來就有 703 / 1823 行不同(FMA 縮併)。
+> 做法:刪 `test_stdout.linux-aarch64.txt`、`test_stdout.darwin-arm64.txt`;`scripts/golden_tol.py`(selftest 15/15)讓非 x86 主機以容差比對 x86 golden
+> (浮點 abs 1e-3 或 rel 1e-2;整數、十六進位雜湊、inf / nan、去數字後的文字須相同);超出容差的 71 行(混沌堆疊、發散 / 不收斂的求解器、狀態雜湊)
+> 列在 `tests/platform_lines.txt` 只比文字(1 行連文字都不比:`test_solvers` 的 BiCGStab 在 aarch64 不收斂)。以最後一版兩份平台 golden 驗證:0 行失敗。
+> CI:`portability` 在 PR 上只在改 `pixi.toml` / `pixi.lock` 或有 `portability` label 時跑(不擋);每晚跑且會擋(紅燈由 main-watch 開 issue)。
+> 原「待辦:轉為阻擋式檢查」改為夜間阻擋。
 
 #### 17.78 宿主整合 / 綁定 — Wave C
 

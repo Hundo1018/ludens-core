@@ -11,23 +11,30 @@
 #   scripts/agent_gate.sh --shard i/N | --merge DIR   (CI, below)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-# One golden per platform (ROADMAP 17.76): linux x86-64 keeps the original
-# file; any other OS / architecture reads test_stdout.<os>-<arch>.txt, which
-# `--update-golden` creates there on first record.
+# One golden, recorded on linux x86-64 (ROADMAP 17.76, 2026-12-12): x86-64
+# compares it bit for bit; any other OS / architecture (linux-aarch64,
+# darwin-arm64: FMA contraction changes the last bits) compares it by
+# tolerance with scripts/golden_tol.py, lines in tests/platform_lines.txt by
+# text only. `--update-golden` records only on linux x86-64.
 PLAT="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
-if [ "$PLAT" = "linux-x86_64" ]; then
-  GOLDEN=tests/golden/test_stdout.txt
-else
-  GOLDEN=tests/golden/test_stdout.$PLAT.txt
-fi
+GOLDEN=tests/golden/test_stdout.txt
 LOG=build/agent_gate.log
 mkdir -p build
+golden_compare() {
+  if [ "$PLAT" = "linux-x86_64" ]; then
+    bash scripts/golden.sh compare "$GOLDEN" "$LOG"
+  else
+    bash scripts/golden.sh normalize "$LOG" > build/agent_gate.norm.txt || return 1
+    python3 scripts/golden_tol.py compare "$GOLDEN" build/agent_gate.norm.txt
+  fi
+}
 
 if [ "${1:-}" = "--selftest" ]; then
   bash scripts/golden.sh selftest && bash scripts/arch.sh selftest && pixi run doclint -- --selftest \
     && pixi run orphans -- --selftest && pixi run perf -- selftest && pixi run symcov -- --selftest \
     && python3 scripts/gen_bindings.py --selftest && python3 scripts/flag_policy.py --selftest \
-    && python3 scripts/shard_plan.py --selftest && python3 scripts/test_cache.py --selftest
+    && python3 scripts/shard_plan.py --selftest && python3 scripts/test_cache.py --selftest \
+    && python3 scripts/golden_tol.py --selftest
   exit $?
 fi
 
@@ -87,7 +94,7 @@ if [ "${1:-}" = "--merge" ]; then
   fi
   echo "MERGE  $(echo "$got" | wc -l) files from $(find "$2" -maxdepth 1 -name "*.log" | wc -l) shard logs"
   bash scripts/golden.sh summary "$LOG"; srow=$?
-  bash scripts/golden.sh compare "$GOLDEN" "$LOG"; grow=$?
+  golden_compare; grow=$?
   if [ $srow -eq 0 ] && [ $grow -eq 0 ]; then
     echo "GATE   PASS  (log: $LOG)"; exit 0
   fi
@@ -100,13 +107,13 @@ timeout "$GATE_TIMEOUT" pixi run test > "$LOG" 2>&1
 rc=$?
 [ $rc -eq 124 ] && echo "SUITE  TIMEOUT after $GATE_TIMEOUT s (log: $LOG)"
 bash scripts/golden.sh summary "$LOG"; srow=$?
-if [ "${1:-}" = "--update-golden" ] && [ $rc -eq 0 ] && [ $srow -eq 0 ]; then
+if [ "${1:-}" = "--update-golden" ] && [ "$PLAT" != "linux-x86_64" ]; then
+  echo "GOLDEN is recorded on linux x86-64 only ($PLAT compares it by tolerance)"; grow=1
+elif [ "${1:-}" = "--update-golden" ] && [ $rc -eq 0 ] && [ $srow -eq 0 ]; then
   bash scripts/golden.sh normalize "$LOG" > "$GOLDEN"
   echo "GOLDEN updated ($(wc -l < "$GOLDEN") lines)"; grow=0
-elif [ ! -f "$GOLDEN" ]; then
-  echo "GOLDEN missing for $PLAT ($GOLDEN): record one with --update-golden"; grow=1
 else
-  bash scripts/golden.sh compare "$GOLDEN" "$LOG"; grow=$?
+  golden_compare; grow=$?
 fi
 if [ $rc -eq 0 ] && [ $srow -eq 0 ] && [ $grow -eq 0 ]; then
   echo "GATE   PASS  (log: $LOG)"; exit 0

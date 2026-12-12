@@ -40,7 +40,7 @@ pixi run arch-check        # 分層/循環/私有名稱穿透檢查 + 測試 tie
 pixi run lint              # 約 5 秒的靜態檢查:AGENTS.md 程式規則、過時的程式名稱引用、ruff、shellcheck(scripts/lint.py)
 pixi run arch -- <cmd>     # 架構索引查詢:def NAME / impl TRAIT / uses MOD / deps MOD / raises PKG / check / tiers
 pixi run gate              # 變更的總閘門:整套測試 + 摘要 + 與 tests/golden/test_stdout.txt 比對
-pixi run gate -- --update-golden   # 接受本次輸出為新 golden
+pixi run gate -- --update-golden   # 接受本次輸出為新 golden(只在 linux x86-64 錄;arm64 以容差比對同一份,scripts/golden_tol.py)
 LUDENS_TEST_JOBS=4 pixi run gate   # 同時跑 4 個測試檔(輸出依原順序印出,與循序執行逐位元相同)
 pixi run gate -- --selftest        # 測試閘門工具本身(golden、archindex)
 pixi run benchmark         # 重跑所有 bench,重新產生 BENCHMARK_REPORT.md
@@ -119,6 +119,9 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
   `# tier: unit  (override: ...)`。
 - 檔名 `test_stress_*` → stress tier(目前尚無此類檔案)。
 - 行為不變的重構必須讓 golden 各段完全不變;新增測試檔會新增段落,確認後用 `--update-golden` 記錄。
+- golden 只有一份(x86-64,`tests/golden/test_stdout.txt`),x86-64 逐位元比對。linux-aarch64 / darwin-arm64 每晚以容差比對同一份
+  (`scripts/golden_tol.py`;因 FMA 超出容差的行列在 `tests/platform_lines.txt`,只比文字);PR 上只在改 `pixi.toml` / `pixi.lock`
+  或加 `portability` label 時跑。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
 - 測試骨架:
 
 ```mojo

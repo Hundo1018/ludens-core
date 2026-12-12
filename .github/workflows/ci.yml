@@ -206,12 +206,13 @@ jobs:
       - name: wasm gate (scenes native vs wasmtime, worlds native vs node)
         run: pixi run wasm-gate
 
-  # ROADMAP 17.76: the same gate on linux-aarch64 and osx-arm64. A probe
-  # until each platform has its own golden (tests/golden/test_stdout.<os>-<arch>.txt):
-  # failures are reported, not blocking.
-  # Whether a PR touches what the per-platform goldens depend on (17.81):
-  # the goldens, the toolchain pin, the runner scripts or this file, or carries
-  # the `portability` label. The nightly always runs them (on a new commit).
+  # ROADMAP 17.76: the same gate on linux-aarch64 and osx-arm64. One golden,
+  # recorded on x86-64 (2026-12-12): these platforms compare it by tolerance
+  # (scripts/golden_tol.py, tests/platform_lines.txt), so a PR that changes
+  # output records one file. They run nightly (a new commit) and blocking
+  # there, so main-watch opens an issue when they go red; on a PR only when it
+  # changes the toolchain pin or carries the `portability` label, and not
+  # blocking.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -234,7 +235,7 @@ jobs:
           fi
           changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
           echo "$changed"
-          if echo "$changed" | grep -qE '^(tests/golden/|pixi\.toml$|pixi\.lock$|scripts/(run_tests|agent_gate|build_engine)\.sh$|\.github/workflows/ci\.yml$|\.github/actions/)'; then
+          if echo "$changed" | grep -qE '^(pixi\.toml$|pixi\.lock$)'; then
             echo "portability=true" >> "$GITHUB_OUTPUT"
           else
             echo "portability=false" >> "$GITHUB_OUTPUT"
@@ -250,35 +251,22 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/pixi-install
-      # First run on a platform: no golden to compare against yet, so record
-      # one (the suite must still pass) and print it between markers; it is
-      # read back from the job log and committed as
-      # tests/golden/test_stdout.<os>-<arch>.txt. Later runs compare.
-      - name: gate (records and prints the platform golden on first run)
+      # The x86-64 golden by tolerance (scripts/agent_gate.sh on a non-x86 host);
+      # a failing line prints the skip entry that would let a platform
+      # difference through.
+      - name: gate (x86-64 golden by tolerance)
         env:
           LUDENS_TEST_JOBS: 3
           GATE_TIMEOUT: 8400
         run: |
-          plat="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
-          golden="tests/golden/test_stdout.$plat.txt"
-          # on failure, show which test failed (the uploaded log is not
-          # readable from the job page)
-          show() { tail -120 build/agent_gate.log; exit 1; }
-          if [ -f "$golden" ]; then
-            pixi run gate || show
-          else
-            pixi run gate -- --update-golden || show
-            echo "----- BEGIN GOLDEN $golden -----"
-            cat "$golden"
-            echo "----- END GOLDEN $golden -----"
-          fi
+          pixi run gate || { tail -120 build/agent_gate.log; exit 1; }
       # ROADMAP 17.76: this platform's three probe scenes after 300 steps,
       # printed for the cross-target comparison against x86-64
       # (`pixi run fp-probe -- --compare <dump>` on the reference host).
