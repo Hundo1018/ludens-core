@@ -18,9 +18,12 @@ refused), for 240 ticks.
   2. Lowerings and raisings both happened; refusals happened and every one
      was counted; an entity made in 2D never became 3D.
   3. No position or velocity is NaN or infinite; at the end no shape's
-     bounds reach more than 0.1 into a floor or a wall (measured on x86-64:
-     0.038 and 0.00002; before lowering onto a cross-section was refused and
-     the 3D-2D contacts were solved first, shapes sat 0.3 into the floor).
+     bounds reach more than 0.05 into a floor or 0.1 into a wall, for three
+     request seeds (measured on x86-64 over eight seeds: at most 0.029;
+     before lowering onto a cross-section was refused and the 3D-2D contacts
+     were solved first, shapes sat 0.3 into the floor; before
+     `MIXED_MASS_RATIO`, a lowered 1 mm plate of 0.0004 kg under 0.5 kg
+     bodies sat 0.49 into it with seed 784).
   4. The same run twice gives the same hash.
 """
 
@@ -126,9 +129,9 @@ struct Outcome(Copyable, ImplicitlyCopyable, Movable):
     var crossings: Int
 
 
-def run() raises -> Outcome:
+def run(seed: UInt64) raises -> Outcome:
     var w = build()
-    var rng = Rng(777)
+    var rng = Rng(seed)
     var total = len(w.entities)
     var o = Outcome(0, True, True, 0, 0, 0, 0, True, True, 100, 0, 0)
     for _ in range(TICKS):
@@ -196,7 +199,7 @@ def run() raises -> Outcome:
 
 def main() raises:
     var s = Suite("dim_crowd")
-    var a = run()
+    var a = run(777)
     s.check(a.count_ok, "every tick: live bodies in the two worlds = entities")
     s.check(a.pending_ok, "every tick: no request left pending")
     s.check(a.lowered > 100, "more than 100 lowerings happened")
@@ -206,8 +209,14 @@ def main() raises:
     s.check(a.native_ok, "an entity made in 2D never became 3D")
     s.check(a.crossings > 1000, "3D-2D contacts were being solved")
     s.check(a.finite, "no NaN or infinity in any position or velocity")
-    s.check(a.lowest > -0.1, "no shape is more than 0.1 into the floors")
+    s.check(a.lowest > -0.05, "no shape is more than 0.05 into the floors")
+    # Two more request seeds: the scene is chaotic, and one seed alone passed
+    # while seed 784 left a lowered 1 mm plate 0.49 m in the floor.
+    var c = run(781)
+    var d = run(784)
+    s.check(c.count_ok and c.finite and d.count_ok and d.finite, "seeds 781 and 784: bodies conserved, nothing NaN")
+    s.check(c.lowest > -0.05 and d.lowest > -0.05, "seeds 781 and 784: no shape is more than 0.05 into the floors")
     s.check(a.widest < 44.6, "no shape is more than 0.1 into the walls")
-    var b = run()
+    var b = run(777)
     s.check(a.hash == b.hash, "the same run twice gives the same hash")
     s.finish()

@@ -534,6 +534,13 @@ struct _Soft(Copyable, ImplicitlyCopyable, Movable):
         return Self(omega / a1, a2 * a3, a3)
 
 
+def _root(parent: List[Int], i: Int) -> Int:
+    var r = i
+    while parent[r] != r:
+        r = parent[r]
+    return r
+
+
 struct World[D: Int](Movable):
     comptime V = VT[Self.D]
     comptime B = BT[Self.D]
@@ -548,6 +555,12 @@ struct World[D: Int](Movable):
     var contact_zeta: Real
     var max_push: Real
     var restitution_threshold: Real
+    # In contact rows every dynamic body acts with at least (heaviest body
+    # of its group of resting contacts) / max_mass_ratio, as `physics`'s
+    # `SolverConfig.max_mass_ratio` (17.19). 0 = off: bit-identical to a
+    # world without the option; else >= 1.
+    var max_mass_ratio: Real
+    var cscale: List[Real]
     var lin_sleep_tol: Real
     var ang_sleep_tol: Real
     var time_to_sleep: Real
@@ -610,6 +623,8 @@ struct World[D: Int](Movable):
         self.contact_zeta = 10
         self.max_push = 3
         self.restitution_threshold = 1
+        self.max_mass_ratio = 0
+        self.cscale = List[Real]()
         self.lin_sleep_tol = 0.05
         self.ang_sleep_tol = Real(2) * PI / Real(180)
         self.time_to_sleep = 0.5
@@ -998,9 +1013,13 @@ struct World[D: Int](Movable):
                 var sleep_a = self.motion[a] == MOTION_DYNAMIC and not self.awake[a]
                 var sleep_b = self.motion[b] == MOTION_DYNAMIC and not self.awake[b]
                 if sleep_a or sleep_b:
+                    # touching now, or reached within this tick: a body
+                    # at 40 m/s went through a sleeping box 0.5 m thick
+                    # when only the first counted (test_dim_extreme 9)
+                    var closing = min(vdot[Self.D](man_normal[Self.D](m), self.v[b] - self.v[a]), Real(0)) * dt
                     var touching = False
                     for k in range(mc):
-                        if man_sep[Self.D](m, k) < LINEAR_SLOP:
+                        if man_sep[Self.D](m, k) + closing < LINEAR_SLOP:
                             touching = True
                     if not touching:
                         continue
@@ -1037,8 +1056,75 @@ struct World[D: Int](Movable):
         return (self.v[i], self.w[i])
 
     @always_inline
+    def _cs(self, i: Int) -> Real:
+        """Contact mass scale of body i (`max_mass_ratio`): its inverse mass
+        and inertia in contact rows are multiplied by this (<= 1). 1 when the
+        option is off; x * 1 is exact, so the step is then bit-identical."""
+        return self.cscale[i] if self.max_mass_ratio > 0 else Real(1)
+
+    @always_inline
     def _im(self, i: Int) -> Real:
-        return self.inv_m[i] if i >= 0 else Real(0)
+        return self.inv_m[i] * self._cs(i) if i >= 0 else Real(0)
+
+    def _mass_scales(mut self) -> List[Real]:
+        """Sets `cscale` for this step and returns last step's. Bodies are
+        grouped through contacts between two dynamic bodies that touch; a body
+        acts with at least (heaviest of its group) / `max_mass_ratio`.
+
+        A contact closing faster than `restitution_threshold` (an impact)
+        groups its bodies only when the lighter one is itself slower than
+        that along the normal, or was scaled last step: a heavy box landing
+        on a thin plate at rest is carried load from the first tick
+        (unscaled, the plate went 0.1 m into the floor in the 5 ticks of the
+        landing), and a scaled body at rest brings no momentum. A light
+        bullet in flight that hits a heavy stack is not grouped: scaled, it
+        would hit as a heavy body (`physics` measured that case:
+        `ContactScene6._contact_mass_scale`)."""
+        var n = len(self.alive)
+        var prev = self.cscale.copy()
+        self.cscale = List[Real](length=n, fill=1)
+        if not (self.max_mass_ratio > 0):
+            return prev^
+        var parent = List[Int](capacity=n)
+        for i in range(n):
+            parent.append(i)
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var a = ct.a
+            var b = ct.b
+            if a < 0 or b < 0 or self.motion[a] != MOTION_DYNAMIC or self.motion[b] != MOTION_DYNAMIC:
+                continue
+            var light_is_a = self.mass[a] < self.mass[b]
+            var va = self._vel(a)
+            var vb = self._vel(b)
+            var thrown = False
+            var touching = False
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                var pa = va[0] + ang_cross[Self.D](va[1], sp.ra)
+                var pb = vb[0] + ang_cross[Self.D](vb[1], sp.rb)
+                if vdot[Self.D](ct.normal, pb - pa) < -self.restitution_threshold:
+                    var own = vdot[Self.D](ct.normal, pa) if light_is_a else vdot[Self.D](ct.normal, pb)
+                    var light = a if light_is_a else b
+                    var was_scaled = light < len(prev) and prev[light] < 1
+                    if abs(own) > self.restitution_threshold and not was_scaled:
+                        thrown = True
+                touching = True
+            if touching and not thrown:
+                var ra = _root(parent, a)
+                var rb = _root(parent, b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+        var gmax = List[Real](length=n, fill=0)
+        for i in range(n):
+            if self.alive[i] and self.motion[i] == MOTION_DYNAMIC:
+                var r = _root(parent, i)
+                gmax[r] = max(gmax[r], self.mass[i])
+        for i in range(n):
+            if self.alive[i] and self.motion[i] == MOTION_DYNAMIC and self.mass[i] > 0:
+                var mc = max(self.mass[i], gmax[_root(parent, i)] / self.max_mass_ratio)
+                self.cscale[i] = self.mass[i] / mc
+        return prev^
 
     @always_inline
     def _ii(self, i: Int) -> Self.II:
@@ -1050,6 +1136,7 @@ struct World[D: Int](Movable):
         for i in range(len(self.alive)):
             self.c0[i] = self.c[i]
             self.q0[i] = self.q[i]
+        var prev_scale = self._mass_scales()
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var a = ct.a
@@ -1059,16 +1146,27 @@ struct World[D: Int](Movable):
             var mb = self._im(b)
             var ib = self._ii(b)
             var n = ct.normal
+            var sa = self._cs(a) if a >= 0 else Real(1)
+            var sb = self._cs(b) if b >= 0 else Real(1)
+            # Cached impulses were sized for last step's scales: a body whose
+            # scale grew (it left a heavy group) would take them as a far
+            # lighter body, so they shrink by old / new of that body.
+            var keep: Real = 1
+            if self.max_mass_ratio > 0:
+                if a >= 0 and a < len(prev_scale) and sa > prev_scale[a]:
+                    keep = min(keep, prev_scale[a] / sa)
+                if b >= 0 and b < len(prev_scale) and sb > prev_scale[b]:
+                    keep = min(keep, prev_scale[b] / sb)
             var old = self.prev_index.get(ct.key, -1)
             var va = self._vel(a)
             var vb = self._vel(b)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
-                var kn = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n))
+                var kn = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
                 sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
                 comptime for ti in range(Self.D - 1):
                     var t = tangent[Self.D](n, ti)
-                    var kt = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, t)) + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, t))
+                    var kt = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, t)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, t)) * sb
                     sp.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
                 var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
                 sp.rel_vel = vdot[Self.D](n, dv)
@@ -1078,6 +1176,10 @@ struct World[D: Int](Movable):
                         if self.prev_points[q].id == sp.id:
                             sp.normal_impulse = self.prev_points[q].normal_impulse
                             sp.tangent_impulse = self.prev_points[q].tangent_impulse
+                            if keep < 1:
+                                sp.normal_impulse *= keep
+                                comptime for ti in range(Self.D - 1):
+                                    sp.tangent_impulse[ti] *= keep
                 self.points[p] = sp
 
     def _integrate_velocities(mut self, h: Real):
@@ -1094,11 +1196,13 @@ struct World[D: Int](Movable):
     @always_inline
     def _apply(mut self, a: Int, b: Int, ra: Self.V, rb: Self.V, j: Self.V):
         if a >= 0:
-            self.v[a] = self.v[a] - j * self.inv_m[a]
-            self.w[a] = self.w[a] - inv_i_apply[Self.D](self.inv_i[a], wedge[Self.D](ra, j))
+            var sa = self._cs(a)
+            self.v[a] = self.v[a] - j * (self.inv_m[a] * sa)
+            self.w[a] = self.w[a] - inv_i_apply[Self.D](self.inv_i[a], wedge[Self.D](ra, j)) * sa
         if b >= 0:
-            self.v[b] = self.v[b] + j * self.inv_m[b]
-            self.w[b] = self.w[b] + inv_i_apply[Self.D](self.inv_i[b], wedge[Self.D](rb, j))
+            var sb = self._cs(b)
+            self.v[b] = self.v[b] + j * (self.inv_m[b] * sb)
+            self.w[b] = self.w[b] + inv_i_apply[Self.D](self.inv_i[b], wedge[Self.D](rb, j)) * sb
 
     def _warm_start(mut self):
         for k in range(len(self.contacts)):
