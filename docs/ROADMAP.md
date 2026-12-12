@@ -104,6 +104,10 @@
 - **不在本 repo**(架構分離,不是「不做」):渲染主體、音訊、輸入裝置、圖形化編輯器本體(視窗、gizmo、
   inspector / outliner 面板、節點圖 UI、資產瀏覽器、undo 歷史 UI、play-in-editor 外殼)。若要做,以獨立層 /
   repo 建在本庫的 headless API 之上。2026-11-02 決定:編輯器放在 ludens-engine(`editor/` 與共用 `ui/`)。
+- **使用者明令排除(2026-12-12)**:本專案不以被內嵌進 Godot / Unity / Unreal 等外部引擎為目標。
+  不做這些引擎的適配層(GDExtension、Unity 原生外掛、Unreal 外掛)與實機驗證。C-ABI(12.1)、Python / Rust / C# 綁定
+  與嵌入契約(17.75)保留，供本專案自己的宿主(ludens-engine、wasm 外殼)與一般 C 宿主使用。這些引擎仍可在「對照組」
+  中作為比較對象。
 - **使用者明令排除**:場景描述格式 MJCF / URDF、MJX、MJWarp(Phase 13,格式綁定先於技術);
   RL 與機器人專屬能力(2026-10-09 盤點時排除:Gym 式介面、物理參數域隨機化、感測器雜訊 / 延遲、
   LiDAR / 深度感測器、引擎內 NN 推論、抓取、運動規劃、狀態估計、ROS 2、FMI)。
@@ -150,7 +154,8 @@
 17.98 編譯期參數化、17.43 Undo / redo(headless 核心 API)。
 
 **受環境限制(改不排,附解除條件)**:17.17(GPU 主機)、17.63(外部樣本檔)、17.83(固定主機的牆鐘閘門)、
-17.78(Godot / Unity 實機)、17.76(macOS runner 每次被取消)、17.91(aarch64 只能經 CI 驗證)。
+17.76(macOS runner 每次被取消)、17.91(aarch64 只能經 CI 驗證)。17.78 原列「Godot / Unity 實機」,2026-12-12 改為使用者明令排除
+(本專案不以被內嵌進 Godot / Unity / Unreal 為目標,見「邊界與排除」)。
 
 **原本依前提不排,2026-11-23 改排(使用者)**:13.9、17.58、17.60、17.61、17.62、17.70、17.74、17.86。
 2026-11-22 整理時的理由是「目前沒有消費者」([ludens-engine docs/capability-gaps.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/capability-gaps.md)
@@ -262,7 +267,7 @@
 > - **AMD / Apple GPU 路徑**:需要 AMD / Apple 加速器(triage 列 GPU)。
 > - **GPU 拒絕 `max_mass_ratio`、GPU anchor / substep**:`physics/gpu_contact.mojo:351-352` 明確拒絕,屬第 7 層。
 > - **UI-editor 項目**:圖形化編輯器本體不在本 repo(見「邊界與排除」);triage 中無此類未做子句。
-> - **env-blocked**(非 GPU,但同為本階段不計):wasm64、Godot / Unity 實機、固定主機基準線與牆鐘閘門、NanoVDB 參考檔。
+> - **env-blocked**(非 GPU,但同為本階段不計):wasm64、固定主機基準線與牆鐘閘門、NanoVDB 參考檔(原列的 Godot / Unity 實機已於 2026-12-12 改為使用者明令排除,見 17.78)。
 >
 > 結論:GPU / UI / env-blocked 不計入階段目標;階段目標只看 doable 列(見 `docs/design/stage-triage-2026-10-27.md`)。
 43. 17.17 收尾:在 GPU 主機實跑 `test_gpu_artic` 裝置半段與 bench 裝置列並記入進度註(`test_gpu_narrow` 已跑過,
@@ -4234,6 +4239,9 @@
 
 #### 17.78 宿主整合 / 綁定 — Wave C
 
+> **整理(2026-12-12)**:不做(使用者明令排除，不是受環境限制)。使用者決定本專案不以被內嵌進 Godot / Unity / Unreal 為目標,
+> 所以本條剩下的「Godot / Unity 實機適配層」與其發行檢查單取消;下文提到一個真實宿主(GDExtension、Unity 原生外掛)的計畫一併作廢。
+> 已完成的部分(批量交換、POD 事件緩衝、宿主定義元件、多實例與執行緒契約、單位轉換、Rust / C# 綁定產生)保留。
 > **整理(2026-11-22)**:不排(2026-11-22 整理,受環境限制):剩餘只有 Godot / Unity 實機適配,需要宿主引擎;依本條計畫列為發行檢查單,不進 CI。
 > **分流(2026-10-27)**:env-blocked:Godot / Unity 實機適配層;stale-done:批量 SoA 交換、POD 事件緩衝、宿主元件與查詢、綁定產生。詳 `docs/design/stage-triage-2026-10-27.md`。
 > **狀態**:🔶 部分完成(2026-10-13:批量姿態寫入、診斷計數器經 C 讀出、宿主定義元件、跨語言的逐物件 vs 批量量測 ✅;2026-10-17:宿主對映(layer、user 值)、
