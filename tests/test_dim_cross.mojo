@@ -13,7 +13,9 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
      same sphere 0.4 from the plane has a contact and comes to rest on the
      floor on its cross-section (centre 0.3 above it). Its z and its
      velocity along the normal do not change. A 2D box inside the sphere's
-     shadow but outside its cross-section is not touched.
+     shadow but outside its cross-section is not touched. Row 5: an entity
+     is not lowered onto the cross-section of a 3D body that is passing
+     through the plane (found by `tests/test_dim_crowd.mojo`).
   2. A 3D sphere crossing the plane hits a 2D box at rest (no gravity):
      the box moves, the in-plane momentum of the pair is kept, the sphere
      gets no velocity along the normal.
@@ -32,7 +34,7 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Shape3, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import MixedWorld, section_of, shadow_of
+from physics2d.dim_mixed import MixedWorld, section_of, shadow_of, DIM_OK, DIM_REFUSED_OVERLAP
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -113,6 +115,17 @@ def main() raises:
         gc += g.cross_contact_count()
     s.check(gc == 0, "a 2D box 0.4 from the centre line: inside the shadow (0.5), outside the section (0.3): no contact")
     s.check(g.w2.c[0][0] == Real(0.9) and g.w3.c[0][0] == 0, "neither body moved")
+
+    # row 5 with a cross-section: the place on the plane is taken by a 3D
+    # body passing through it
+    var u = MixedWorld(Vec3(0, 0, 0, 0))
+    _ = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
+    var above = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 3, 0), Quat.identity(), MOTION_DYNAMIC)
+    var beside = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(1.2, 0, 3, 0), Quat.identity(), MOTION_DYNAMIC)
+    var uh = u.hash()
+    s.check(u.lower(above) == DIM_REFUSED_OVERLAP, "lowering onto the cross-section of a 3D body in the plane is refused")
+    s.check(u.hash() == uh and u.refused == 1, "the refusal changes nothing and is counted")
+    s.check(u.lower(beside) == DIM_OK, "0.2 clear of that cross-section the lowering succeeds")
 
     # 1. row 7
     var far = floor_and_ball(0.6)

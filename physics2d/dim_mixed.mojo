@@ -27,7 +27,8 @@ A request that cannot be done is refused: the result code says why, the
 state does not change, and `refused` counts it (design note
 `docs/design/17.107-dimension-param.md`, case table rows 5 and 6):
 
-  * `lower`: the shadow would overlap a body already on the plane;
+  * `lower`: the shadow would overlap a body already on the plane, or the
+    cross-section of a 3D body that is passing through the plane;
   * `raise_up`: the place in 3D is taken by another body; or the entity was
     made in 2D (those cannot become 3D yet).
 
@@ -357,7 +358,7 @@ struct MixedWorld(Movable):
         var shadow = shadow_of(e.shape, q)
         var pos = Vec2(c[0], c[1])
         var placed = shape_place[2](shadow, pos, Rot2.identity())
-        if self.w2.overlaps(placed):
+        if self.w2.overlaps(placed) or self._overlaps_section(placed, i):
             return self._refuse(DIM_REFUSED_OVERLAP)
         var v = self.w3.v[i]
         var w = self.w3.w[i]
@@ -376,6 +377,29 @@ struct MixedWorld(Movable):
         e.dim = 2
         self.entities[id.index] = e
         return DIM_OK
+
+    def _overlaps_section(self, placed: Poly2, ignore: Int) raises -> Bool:
+        """Does a 2D shape in world coordinates penetrate the cross-section
+        of a 3D body passing through the plane (slot `ignore` excepted)?
+        Those cross-sections are on the plane too (row 5)."""
+        var pb = placed.bounds()
+        for i in range(len(self.w3.alive)):
+            if not self.w3.alive[i] or i == ignore:
+                continue
+            var b3 = shape_bounds[3](self.w3.world_shape[i])
+            if b3[0][2] > 0 or b3[1][2] < 0:
+                continue
+            if b3[0][0] > pb[1][0] or b3[1][0] < pb[0][0] or b3[0][1] > pb[1][1] or b3[1][1] < pb[0][1]:
+                continue
+            var c = self.w3.c[i]
+            var section = section_of(self.w3.shape[i], self.w3.q[i], c[2])
+            if section.count == 0:
+                continue
+            var m = collide(placed, shape_place[2](section, Vec2(c[0], c[1]), Rot2.identity()), Real(0))
+            for k in range(m.count):
+                if m.point(k).separation < -LINEAR_SLOP:
+                    return True
+        return False
 
     def raise_up(mut self, id: EntityId) raises -> Int:
         """2D -> 3D for an entity that was lowered: the original shape and
@@ -615,16 +639,18 @@ struct MixedWorld(Movable):
         for _ in range(self.w2.substeps):
             self.w3._integrate_velocities(h)
             self.w3._warm_start()
-            self.w3._solve(inv_h, soft3, static3, True)
             self.w2._integrate_velocities(h)
             self.w2._warm_start()
-            self.w2._solve(inv_h, soft, static_soft, True)
+            # 3D-2D contacts first, each world's own contacts after them: what
+            # is solved last is kept best, and those include the floors
             self._cross_solve(inv_h, soft, static_soft, True)
+            self.w3._solve(inv_h, soft3, static3, True)
+            self.w2._solve(inv_h, soft, static_soft, True)
             self.w3._integrate_positions(h)
             self.w2._integrate_positions(h)
+            self._cross_solve(inv_h, soft, static_soft, False)
             self.w3._solve(inv_h, soft3, static3, False)
             self.w2._solve(inv_h, soft, static_soft, False)
-            self._cross_solve(inv_h, soft, static_soft, False)
         self.w3._restitution()
         self.w2._restitution()
         self.w3._finalize(dt)
