@@ -95,6 +95,13 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var sleeping: List[Bool]
     var sleep_timer: List[Real]
     var island: List[Int]  # island label per body (last step; -1 = static)
+    # #180: False only while every island label >= 0 is wholly asleep or wholly
+    # awake and no body labelled -1 sleeps -- the state `islands.refresh_islands`
+    # leaves and `islands.update_sleep` keeps. Then waking an awake body's
+    # island wakes nobody else, and `islands.wake_island` skips its O(n) scan.
+    # Every write that sets ONE body's `sleeping` (or relabels `island`)
+    # outside those two functions must set this to True.
+    var sleep_mixed: Bool
     var restitution: List[Real]  # per-body coefficient (default combine: max)
     var can_sleep: List[Bool]  # ROADMAP 17.25: false = never auto-sleeps
     # ROADMAP 17.23 per-body materials. `friction < 0` is the "unset" sentinel
@@ -179,6 +186,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.sleeping = List[Bool]()
         self.sleep_timer = List[Real]()
         self.island = List[Int]()
+        self.sleep_mixed = True
         self.restitution = List[Real]()
         self.can_sleep = List[Bool]()
         self.friction = List[Real]()

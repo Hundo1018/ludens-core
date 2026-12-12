@@ -56,6 +56,7 @@ def refresh_islands[B: Body6](
     pose at all -- without a label of its own it would sit frozen there even
     though the serial path moves it fine."""
     var n = len(bset.bodies)
+    bset.sleep_mixed = True  # labels are rebuilt below; cleared at the end
     var parent = List[Int]()
     for i in range(n):
         parent.append(i)
@@ -94,6 +95,9 @@ def refresh_islands[B: Body6](
         if lj >= 0 and bset.sleeping[j] and awake[lj]:
             bset.sleeping[j] = False
             bset.sleep_timer[j] = 0
+    # #180: every label >= 0 is now wholly awake (it had an awake dynamic
+    # member) or wholly asleep.
+    bset.sleep_mixed = False
 
 
 def wake_if_kinematic_moving[B: Body6](mut bset: BodySet[B], ka: Int, kb: Int):
@@ -118,12 +122,27 @@ def wake_island[B: Body6](mut bset: BodySet[B], i: Int):
     its own method so the public `wake`/`teleport` API (17.25) can reach
     it without duplicating that inline version. A no-op for a static or
     kinematic `i` (`is_dynamic` gate) -- neither has meaningful sleep
-    state to wake."""
+    state to wake.
+
+    #180: O(1) for an awake `i` while `bset.sleep_mixed` is clear (its island
+    is then wholly awake, so the scan would wake nobody); O(n) otherwise. A
+    label of -1 is no island: only `i` wakes."""
     if not bset.is_dynamic(i):
+        return
+    if not bset.sleeping[i] and not bset.sleep_mixed:
+        # #180: an awake body's island is wholly awake (`BodySet.sleep_mixed`
+        # says so), so the scan below would wake nobody. O(1), not O(n).
+        bset.sleep_timer[i] = 0
         return
     bset.sleeping[i] = False
     bset.sleep_timer[i] = 0
     var lbl = bset.island[i]
+    if lbl < 0:
+        # #180: -1 is "no island" (a body added, made dynamic or unfrozen since
+        # the last step, and every static): there is no island to wake. Before,
+        # the scan below woke every sleeping body labelled -1, e.g. a frozen
+        # body that had been asleep.
+        return
     for j in range(len(bset.bodies)):
         if bset.island[j] == lbl and bset.sleeping[j]:
             bset.sleeping[j] = False
@@ -141,7 +160,8 @@ def wake_islands[B: Body6](mut bset: BodySet[B], idx: List[Int]):
             continue
         bset.sleeping[i] = False
         bset.sleep_timer[i] = 0
-        labels[Int(bset.island[i])] = True
+        if bset.island[i] >= 0:  # -1 is no island (`wake_island`)
+            labels[Int(bset.island[i])] = True
     if len(labels) == 0:
         return
     for j in range(len(bset.bodies)):
