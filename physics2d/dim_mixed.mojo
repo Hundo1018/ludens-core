@@ -31,7 +31,10 @@ state does not change, and `refused` counts it (design note
   * `raise_up`: the place in 3D is taken by another body; or the entity was
     made in 2D (those cannot become 3D yet).
 
-Call `lower` / `raise_up` between steps. Gravity and forces act on a
+`request_lower` / `request_raise` queue the change: it is applied, in the
+order asked, when the next `step` starts (row 9), and `last_result` gives its
+result code. `lower` / `raise_up` do it at once and are for calls between
+steps. Gravity and forces act on a
 lowered entity with their in-plane components only (row 13).
 
 A 3D body and a 2D body touch only where the 3D shape crosses the plane
@@ -83,7 +86,9 @@ comptime _HULL_EPS: Real = 1e-6
 def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
     """The shadow on z = 0 of a shape with orientation `q`, relative to the
     projection of its centre: a circle for a sphere, the convex hull of the
-    projected corners for a box (counter-clockwise, 4 or 6 vertices)."""
+    projected corners for a box (counter-clockwise, 4 or 6 vertices). A box
+    seen edge-on, whose shadow is thinner than `LINEAR_SLOP`, gives a capsule
+    of that radius about the line (row 10)."""
     if s.kind == SHAPE3_SPHERE:
         return Poly2.circle(Vec2(0, 0), s.r)
     var pts = List[Vec2]()
@@ -93,7 +98,37 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
         var sz = Real(1) if (k & 4) != 0 else Real(-1)
         var p = q.rotate(Vec3(sx * s.h[0], sy * s.h[1], sz * s.h[2], 0))
         pts.append(Vec2(p[0], p[1]))
-    return Poly2.polygon(_hull(pts))
+    var hull = _hull(pts)
+    var thin = len(hull) < 3
+    if not thin:
+        # width of the hull: the smallest, over its edges, of the farthest
+        # vertex's distance from the edge
+        var width: Real = 1e30
+        for i in range(len(hull)):
+            var e0 = hull[i]
+            var t = hull[(i + 1) % len(hull)] - e0
+            var far: Real = 0
+            for j in range(len(hull)):
+                far = max(far, cross2(t, hull[j] - e0))
+            width = min(width, far / len2(t))
+        thin = width < LINEAR_SLOP
+    if thin:
+        # row 10: a line. A capsule about the two projected corners farthest
+        # apart, radius LINEAR_SLOP
+        var a = pts[0]
+        var b = pts[0]
+        var best: Real = -1
+        for i in range(8):
+            for j in range(i + 1, 8):
+                var d = len2(pts[j] - pts[i])
+                if d > best:
+                    best = d
+                    a = pts[i]
+                    b = pts[j]
+        if best < LINEAR_SLOP:
+            return Poly2.circle(Vec2(0, 0), LINEAR_SLOP)
+        return Poly2.capsule(a, b, LINEAR_SLOP)
+    return Poly2.polygon(hull)
 
 
 def _hull(pts: List[Vec2]) -> List[Vec2]:
@@ -158,6 +193,7 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
     var wy: Real
     var mass: Real
     var inertia: Vec3
+    var last: Int  # result code of its last applied request, -1 = none
 
     def __init__(out self, dim: Int, body: BodyId):
         self.dim = dim
@@ -172,6 +208,13 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
         self.wy = 0
         self.mass = 0
         self.inertia = Vec3(0, 0, 0, 0)
+        self.last = -1
+
+
+@fieldwise_init
+struct _Request(Copyable, ImplicitlyCopyable, Movable):
+    var index: Int  # entity
+    var dim: Int  # the dimension asked for
 
 
 @fieldwise_init
@@ -206,6 +249,7 @@ struct MixedWorld(Movable):
     var refused: Int  # requests refused so far
     var cross: List[_Cross]  # this tick's 3D-2D contacts
     var cross_points: List[_CrossPoint]
+    var pending: List[_Request]  # applied when the next step starts
 
     def __init__(out self, gravity: Vec3):
         self.w3 = World[3](gravity)
@@ -214,6 +258,7 @@ struct MixedWorld(Movable):
         self.refused = 0
         self.cross = List[_Cross]()
         self.cross_points = List[_CrossPoint]()
+        self.pending = List[_Request]()
 
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Int, density: Real = 1) raises -> EntityId:
         var b = self.w3.add_body(shape, pos, rot, motion, density)
@@ -271,6 +316,7 @@ struct MixedWorld(Movable):
         e.inertia = self.w3.inertia[i]
         var b = self.w2.add_body_mass(shadow, pos, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, q))
         self.w2.set_velocity(b, Vec2(v[0], v[1]), w[2])
+        self.w3._wake(i)  # its island wakes (row 9)
         self.w3.remove_body(e.body)
         e.body = b
         e.dim = 2
@@ -309,11 +355,47 @@ struct MixedWorld(Movable):
             return self._refuse(DIM_REFUSED_OCCUPIED)
         var b = self.w3.add_body_mass(e.shape, pos, q, e.motion, e.mass, e.inertia)
         self.w3.set_velocity(b, Vec3(v2[0], v2[1], e.vz, 0), Vec3(wx, wy, self.w2.w[i], 0))
+        self.w2._wake(i)
         self.w2.remove_body(e.body)
         e.body = b
         e.dim = 3
         self.entities[id.index] = e
         return DIM_OK
+
+    def request_lower(mut self, id: EntityId):
+        """Ask for `lower(id)` when the next `step` starts (row 9)."""
+        self.pending.append(_Request(id.index, 2))
+
+    def request_raise(mut self, id: EntityId):
+        """Ask for `raise_up(id)` when the next `step` starts."""
+        self.pending.append(_Request(id.index, 3))
+
+    def pending_count(self) -> Int:
+        """Requests waiting for the next `step`."""
+        return len(self.pending)
+
+    def last_result(self, id: EntityId) -> Int:
+        """Result code of the entity's last applied request; -1 when it had
+        none (or the id is unknown)."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return -1
+        return self.entities[id.index].last
+
+    def _apply_pending(mut self):
+        # in the order asked; a refused request is not retried
+        for k in range(len(self.pending)):
+            var r = self.pending[k]
+            var code: Int
+            try:
+                if r.dim == 2:
+                    code = self.lower(EntityId(r.index))
+                else:
+                    code = self.raise_up(EntityId(r.index))
+            except:
+                code = self._refuse(DIM_REFUSED_INVALID)
+            if r.index >= 0 and r.index < len(self.entities):
+                self.entities[r.index].last = code
+        self.pending.clear()
 
     def cross_contact_count(self) -> Int:
         """3D-2D contacts found by the last `step`."""
@@ -457,6 +539,7 @@ struct MixedWorld(Movable):
         that of stepping the two worlds separately."""
         if not (dt > 0):
             return
+        self._apply_pending()
         self.w3._collide(dt)
         self.w2._collide(dt)
         self._cross_collide(dt)
@@ -502,4 +585,6 @@ struct MixedWorld(Movable):
             if e.dim == 2 and e.native == 3:
                 for x in [e.z, e.q.x, e.q.y, e.q.z, e.q.w, e.vz, e.wx, e.wy]:
                     h = _mix(h, x)
+        for k in range(len(self.pending)):
+            h = (h ^ UInt64(self.pending[k].index * 4 + self.pending[k].dim)) * 0x100000001B3
         return h
