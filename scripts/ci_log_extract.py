@@ -1,7 +1,9 @@
-"""Extract the platform golden and the fp-probe dump from a CI portability job log.
+"""Extract the fp-probe dump (and, from logs before 2026-12-12, the platform golden) from a CI portability job log.
 
-    pixi run python -I scripts/ci_log_extract.py LOG --golden-out tests/golden/test_stdout.linux-aarch64.txt \
-        --dump-out build/fp_dump_aarch64.json
+    pixi run python -I scripts/ci_log_extract.py LOG --dump-out build/fp_dump_aarch64.json
+
+Since 2026-12-12 only linux x86-64 keeps a golden; the portability job compares it by tolerance
+(scripts/golden_tol.py) and no longer prints a platform golden, so `--golden-out` only reads older logs.
 
 LOG is the saved output of `mcp__github__get_job_logs` (a JSON object with a
 `logs_content` string) or plain log text. The portability job prints the

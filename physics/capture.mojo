@@ -307,7 +307,7 @@ struct Capture(Movable):
 
 
 def _rd(d: List[UInt8], at: Int) raises -> Int:
-    if at + 8 > len(d):
+    if at < 0 or at > len(d) - 8:
         raise Error("CaptureReader: truncated capture")
     var u = UInt64(0)
     for k in range(8):
@@ -315,7 +315,41 @@ def _rd(d: List[UInt8], at: Int) raises -> Int:
     return Int(u)
 
 
+def _count(n: Int, left: Int, rec: Int, what: String) raises -> Int:
+    """A record count read from the file, checked against the bytes left:
+    `n` records of at least `rec` bytes each must fit in `left` (#206). A
+    corrupt count (negative, or 2^61) raises instead of looping or
+    allocating."""
+    if n < 0 or n > left // rec:
+        raise Error("CaptureReader: corrupt " + what + " count")
+    return n
+
+
+# smallest record sizes in a frame (bytes), used to bound counts
+comptime _CON_BYTES = 3 * 8 + 12 + 8  # a, b, feat, normal, point count
+comptime _V1_CON_BYTES = 2 * 8 + 12 + 8  # a, b, normal, point count
+comptime _PT_BYTES = 12 + 4 + 4  # point, depth, impulse
+
+
+def _skip_contact(mut r: BinReader, has_feat: Bool) raises -> Int:
+    """Read past one contact record; returns its point count."""
+    _ = r.ri()
+    _ = r.ri()
+    if has_feat:
+        _ = r.ri()
+    _ = r.rv()
+    var m = _count(r.ri(), len(r.d) - r.at, _PT_BYTES, "contact point")
+    r.at += m * _PT_BYTES
+    return m
+
+
 struct CaptureReader(Movable):
+    """Parses `Capture.to_bytes()`. Every count, length, slot and index read
+    from the file is checked against the file before it is used, so a
+    truncated or corrupt capture raises an `Error` rather than reading out of
+    bounds or allocating without limit (#206). Float fields are passed
+    through as recorded: a body that went NaN is a valid recording."""
+
     var version: Int
     var key_every: Int
     var frames: List[List[UInt8]]
@@ -329,44 +363,42 @@ struct CaptureReader(Movable):
         if self.version != 1 and self.version != CAPTURE_VERSION:
             raise Error("CaptureReader: unsupported capture version")
         self.key_every = _rd(data, 16)
-        var nf = _rd(data, 24)
+        if self.key_every < 1:
+            raise Error("CaptureReader: corrupt key_every")
         var at = 32
-        if nf < 0:
-            raise Error("CaptureReader: corrupt frame count")
+        var nf = _count(_rd(data, 24), len(data) - at, 8, "frame")
         self.frames = List[List[UInt8]](capacity=nf)
         for _ in range(nf):
             var ln = _rd(data, at)
             at += 8
-            if ln < 0 or at + ln > len(data):
+            if ln < 0 or ln > len(data) - at:
                 raise Error("CaptureReader: truncated frame")
-            var f = List[UInt8](capacity=ln)
-            for q in range(at, at + ln):
-                f.append(data[q])
-            self.frames.append(f^)
+            self.frames.append(List[UInt8](data[at : at + ln]))
             at += ln
-        var nk = _rd(data, at)
+        var nk = _count(_rd(data, at), len(data) - at - 8, 16, "keyframe")
         at += 8
-        if nk < 0:
-            raise Error("CaptureReader: corrupt keyframe count")
-        self.key_frame = List[Int]()
-        self.keys = List[List[UInt8]]()
+        self.key_frame = List[Int](capacity=nk)
+        self.keys = List[List[UInt8]](capacity=nk)
         for _ in range(nk):
-            self.key_frame.append(_rd(data, at))
+            var kf = _rd(data, at)
+            if kf < 0 or kf >= nf or (len(self.key_frame) > 0 and kf <= self.key_frame[len(self.key_frame) - 1]):
+                raise Error("CaptureReader: corrupt keyframe index")
+            self.key_frame.append(kf)
             var ln = _rd(data, at + 8)
             at += 16
-            if ln < 0 or at + ln > len(data):
+            if ln < 0 or ln > len(data) - at:
                 raise Error("CaptureReader: truncated keyframe")
-            var kb = List[UInt8](capacity=ln)
-            for q in range(at, at + ln):
-                kb.append(data[q])
-            self.keys.append(kb^)
+            self.keys.append(List[UInt8](data[at : at + ln]))
             at += ln
+        if at != len(data):
+            raise Error("CaptureReader: trailing bytes after the last keyframe")
 
     def frame_count(self) -> Int:
         return len(self.frames)
 
     def frame(self, k: Int) raises -> CaptureFrame:
-        """Frame `k`, decoded -- random access, no simulation."""
+        """Frame `k`, decoded -- random access, no simulation. Raises on a
+        corrupt frame."""
         if k < 0 or k >= len(self.frames):
             raise Error("CaptureReader.frame: index out of range")
         if self.version >= 2:
@@ -374,9 +406,12 @@ struct CaptureReader(Movable):
         var r = BinReader(self.frames[k].copy())
         var f = CaptureFrame()
         f.step_index = r.ri()
-        var n = r.ri()
+        var n = _count(r.ri(), len(r.d) - r.at, _BODY_BYTES, "body")
         for _ in range(n):
-            f.slot.append(r.ri())
+            var slot = r.ri()
+            if slot < 0:
+                raise Error("CaptureReader: corrupt body slot")
+            f.slot.append(slot)
             f.pos.append(r.rv())
             for _ in range(4):
                 f.rot.append(r.rf())
@@ -384,48 +419,49 @@ struct CaptureReader(Movable):
             f.omega.append(r.rv())
             f.sleeping.append(r.ri() == 1)
             f.island.append(r.ri())
-        var nc = r.ri()
+        var nc = _count(r.ri(), len(r.d) - r.at, _V1_CON_BYTES, "contact")
         for _ in range(nc):
             f.ca.append(r.ri())
             f.cb.append(r.ri())
             f.feat.append(0)
             f.normal.append(r.rv())
-            var m = r.ri()
+            var m = _count(r.ri(), len(r.d) - r.at, _PT_BYTES, "contact point")
             f.npts.append(m)
             for _ in range(m):
                 f.point.append(r.rv())
                 f.depth.append(r.rf())
                 f.impulse.append(r.rf())
+        if r.at != len(r.d):
+            raise Error("CaptureReader: trailing bytes in a frame")
         return f^
 
     def _frame_delta(self, k: Int) raises -> CaptureFrame:
-        """Apply frames from the last full one at or before k up to k."""
+        """Apply frames from the last full one at or before k up to k.
+        Body records are kept by slot in a `Dict`: a corrupt slot of 2^61
+        costs one entry, not a list that long."""
         var base = (k // self.key_every) * self.key_every
-        var bodies = List[List[UInt8]]()
+        var bodies = Dict[Int, List[UInt8]]()
         var cons = List[List[UInt8]]()
         var step = 0
         for q in range(base, k + 1):
             var r = BinReader(self.frames[q].copy())
             step = r.ri()
             if r.ri() == 1:
-                bodies = List[List[UInt8]]()
-            var nb = r.ri()
+                bodies = Dict[Int, List[UInt8]]()
+            var nb = _count(r.ri(), len(r.d) - r.at, _BODY_BYTES, "body")
             for _ in range(nb):
                 var at = r.at
                 var slot = r.ri()
                 r.at = at + _BODY_BYTES
                 if r.at > len(r.d) or slot < 0:
                     raise Error("CaptureReader: truncated body record")
-                while len(bodies) <= slot:
-                    bodies.append(List[UInt8]())
                 bodies[slot] = List[UInt8](r.d[at : r.at])
-            var ng = r.ri()
+            var ng = _count(r.ri(), len(r.d) - r.at, 8, "removed body")
             for _ in range(ng):
                 var slot = r.ri()
-                if slot >= 0 and slot < len(bodies):
-                    bodies[slot] = List[UInt8]()
+                _ = bodies.pop(slot, List[UInt8]())
             var whole = r.ri() == 1
-            var nc = r.ri()
+            var nc = _count(r.ri(), len(r.d) - r.at, _CON_BYTES if whole else _CON_BYTES + 8, "contact")
             if whole:
                 cons = List[List[UInt8]](capacity=nc)
             for _ in range(nc):
@@ -433,15 +469,9 @@ struct CaptureReader(Movable):
                 if not whole:
                     c = r.ri()
                 var at = r.at
-                _ = r.ri()
-                _ = r.ri()
-                _ = r.ri()
-                _ = r.rv()
-                var m = r.ri()
-                for _ in range(m):
-                    _ = r.rv()
-                    _ = r.rf()
-                    _ = r.rf()
+                _ = _skip_contact(r, True)
+                if r.at > len(r.d):
+                    raise Error("CaptureReader: truncated contact record")
                 var rec = List[UInt8](r.d[at : r.at])
                 if whole:
                     cons.append(rec^)
@@ -449,12 +479,16 @@ struct CaptureReader(Movable):
                     cons[c] = rec^
                 else:
                     raise Error("CaptureReader: contact index out of range")
+            if r.at != len(r.d):
+                raise Error("CaptureReader: trailing bytes in a frame")
+        var slots = List[Int](capacity=len(bodies))
+        for e in bodies.items():
+            slots.append(e.key)
+        sort(slots)
         var f = CaptureFrame()
         f.step_index = step
-        for ref rec in bodies:
-            if len(rec) == 0:
-                continue
-            var r = BinReader(rec.copy())
+        for s in slots:
+            var r = BinReader(bodies[s].copy())
             f.slot.append(r.ri())
             f.pos.append(r.rv())
             for _ in range(4):
@@ -506,7 +540,9 @@ def verify(rd: CaptureReader, start: Int, frames: Int, dt: Real, gravity: Vec3, 
     """Restore the keyframe at or before frame `start`, step forward with
     `dt` / `gravity` / `cfg` (the recording's own) through frame
     `start + frames - 1`, and return the first frame whose recorded bodies
-    differ bit for bit from the simulation, or -1 if all match."""
+    differ bit for bit from the simulation, or -1 if all match. The
+    keyframe is parsed by `scene_from_bytes`, which does not yet check a
+    corrupt snapshot (#207): verify only captures you trust."""
     var kq = rd.keyframe_at_or_before(start)
     if kq < 0:
         raise Error("capture.verify: no keyframe at or before the start frame")
