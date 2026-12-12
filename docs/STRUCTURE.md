@@ -2024,7 +2024,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 6 modules, 58 public declarations
+## physics2d (layer 4) — 8 modules, 124 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2036,6 +2036,54 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def collide_poly_circle(p: Poly2, c: Poly2, speculative: Float32) -> Manifold2`
 - `def collide_polygons(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
 - aliases: `LINEAR_SLOP`, `SPECULATIVE`
+
+### `physics2d/dim_mixed.mojo`
+Entities that each have their own dimension (ROADMAP 17.107, step 2).
+- struct `EntityId` — 0 methods
+- struct `MixedWorld` — 18 methods
+- struct `Plane3` — 10 methods
+- `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
+- `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
+- `def shadow_of(s: Shape3, q: Quat) -> Poly2`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`
+
+### `physics2d/dim_world.mojo`
+One rigid-body world written over the dimension `D` (ROADMAP 17.107).
+- struct `BodyId` — 0 methods
+- struct `Contact` — 0 methods
+- struct `Shape3` — 5 methods
+- struct `SolverPoint` — 0 methods
+- struct `World` — 11 methods
+- `def ang_accel[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, torque: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def ang_cross[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], r: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def ang_finite[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Bool`
+- `def ang_speed[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
+- `def biv_recip[D: Int](inertia: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def inv_i_apply[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def inv_i_quad[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
+- `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
+- `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
+- `def man_id[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> UInt32`
+- `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
+- `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
+- `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_integrate[D: Int](q: Rot2 if (D == Int(2)) else Quat, w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_rotate[D: Int](q: Rot2 if (D == Int(2)) else Quat, v: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
+- `def shape_collide[D: Int](a: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3, spec: Float32) -> Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]`
+- `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
+- `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: SIMD[.float32, Int(4) if (D == Int(3)) else D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- `def tangent[D: Int](n: SIMD[.float32, Int(4) if (D == Int(3)) else D], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def vdot[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D], b: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
+- `def vfinite[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Bool`
+- `def vlen[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
+- `def vsplat[D: Int](s: Float32) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def wedge[D: Int](r: SIMD[.float32, Int(4) if (D == Int(3)) else D], j: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float32 if (D == Int(2)) else Mat3x3`
+- aliases: `B`, `BT`, `BivW`, `II`, `InvIT`, `M`, `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`, `ManT`, `R`, `RotT`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `ShapeT`, `TT`, `TanW`, `V`, `VT`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
