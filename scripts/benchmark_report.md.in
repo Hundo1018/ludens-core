@@ -2238,6 +2238,14 @@ switch. `step` computes its coefficients each call (one `exp`, and `sin` / `cos`
 underdamped); `apply` takes one precomputed `SpringStep`, which springs with the same tuning and `dt` can share.
 
 @bench benchmarks/bench_spring.mojo
+## Navigation — grid tools over D = 2 and 3 (17.109)
+
+`nav.grid` is one program for tile maps (`D = 2`) and voxel volumes (`D = 3`): A* with an octile heuristic over D
+axes, a Dijkstra flow field, an exact symmetric line of sight and field of view, and placement checks. 25 % random
+walls, costs 1..3; the corner-to-corner searches cross most of the grid. Most of the time is the binary heap, the same
+order as the navmesh `FlowField` above (about 185 ns per span).
+
+@bench benchmarks/bench_grid_nav.mojo
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
 
 High-churn gameplay entities (projectiles, effect proxies, AI waves) pay full

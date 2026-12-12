@@ -64,7 +64,7 @@
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 2 | 0 | 0 | 1 |
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 12 | 0 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 11 | 0 | 1 | 1 |
-| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 0 | 1 | 0 |
+| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 1 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 21 | 1 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 7 | 4 | 0 | 4 |
 | [工程、測試、效能與工具鏈](#工程測試效能與工具鏈) | gate、benchmark、CI、Mojo 版本搬遷、範例 | 14 | 0 | 0 | 1 |
@@ -3290,8 +3290,17 @@
 | 17.72 | [流程服務](#1772-流程服務--wave-c) | ✅ | C | 流程狀態堆疊、全域旗標 / 黑板、任務 / 目標圖、對話 / 敘事狀態、關卡切換協定、檢查點 / 重生 |
 | 17.73 | [營運邊界](#1773-營運邊界--wave-c) | ✅ | C | 對外 outbox、遙測分流、成就 / 統計計數、本地化鍵、入站資料決定論、黑盒記錄器 |
 | 17.93 | [破壞的網路同步](#1793-破壞的網路同步) | ✅ | C | 可在 teleport → state 往返後不變的量化旋轉(`quantize_rotation`);含破碎物件的 `EmbedWorld.save` / `load` |
+| 17.109 | [格子工具](#17109-格子工具) | 🔶 | C | `nav/grid.mojo`:依維度 `D`(2 / 3)寫一份的格子:A*、Dijkstra 流場、精確對稱的視線與視野、佔用與放置(放下後路線是否仍通);剩 JPS、shadowcasting 加速、平行版、wasm64 bench(issue #174) |
 
 ### 待辦與部分完成條目
+
+#### 17.109 格子工具
+
+> **進度註(2026-12-12,issue #174)**:設計與參考見 [`docs/design/17.109-grid-tools.md`](design/17.109-grid-tools.md)。`nav/grid.mojo`:`GridMap[D]`(每格成本 0..255 與擁有者)、
+> 正交或不切角斜角移動(2D 4 / 8 鄰、3D 6 / 26 鄰)、`GridAStar[D]`(D 軸 octile 啟發式，平手依索引)、`GridFlow[D]`(多目標 Dijkstra)、`line_clear` / `field_of_view`
+> (格心線段不進入其他牆格內部，整數精確 DDA,對稱)、`can_place` / `place` / `release` / `place_keeps_route`。`tests/test_grid_nav.mojo` 34/34:正交 A* 對 BFS 0 差異
+> (2D 78 組、3D 75 組)、斜角加權 A* 對流場成本差 ≤ 1e-4、視野對暴力開盒測試 0 差異(2D 941 格、3D 1245 格)且對稱、兩個突變都被抓到、256×256 與 64³ 空地對角為 255√2 與 63√3。
+> `bench_grid_nav`:2D 256×256(25 % 牆)A* 與流場各約 16 ms,與既有 navmesh `FlowField` 每格成本同一量級。**剩**:JPS、shadowcasting 加速、平行版與 parity 測試、wasm64 bench 列、桶佇列。
 
 #### 17.93 破壞的網路同步
 
@@ -5217,6 +5226,7 @@
 | 17.106 | [2D 物理](#17106-2d-物理) | 剛體動力學、接觸與關節 | 🔶 |
 | 17.107 | [依維度參數化的執行期](#17107-依維度參數化的執行期) | 剛體動力學、接觸與關節 | 🔶 |
 | 17.108 | [彈簧與可換目標的補間](#17108-彈簧與可換目標的補間) | 動畫與程序化 | ✅ |
+| 17.109 | [格子工具](#17109-格子工具) | gameplay 服務、AI、導航與網路 | 🔶 |
 | 17.105 | [數值策略:逐位相同與快速兩種建置](#17105-數值策略逐位相同與快速兩種建置) | 嵌入、腳本與平台 | 🔶 |
 | 17.92 | [Motion matching 控制器](#1792-motion-matching-控制器) | 動畫與程序化 | ✅ |
 | 17.93 | [破壞的網路同步](#1793-破壞的網路同步) | gameplay 服務、AI、導航與網路 | ✅ |
