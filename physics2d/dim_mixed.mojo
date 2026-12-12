@@ -390,6 +390,12 @@ struct _Request(Copyable, ImplicitlyCopyable, Movable):
     var plane: Int  # for dim == 2
 
 
+comptime MIXED_MASS_RATIO: Real = 10
+"""`World.max_mass_ratio` of every world a `MixedWorld` makes. A lowered
+plate 1 mm thick weighs 0.0004 kg; with the option off, 0.5 kg bodies on it
+pressed it 0.33 to 0.49 m into the floor (`tests/test_dim_crowd.mojo`)."""
+
+
 @fieldwise_init
 struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var ra: Vec2  # from the 3D body's projected centre
@@ -431,6 +437,7 @@ struct MixedWorld(Movable):
 
     def __init__(out self, gravity: Vec3):
         self.w3 = World[3](gravity)
+        self.w3.max_mass_ratio = MIXED_MASS_RATIO
         self.planes = List[Plane3]()
         self.w2s = List[World[2]]()
         self.gravity = gravity
@@ -448,7 +455,9 @@ struct MixedWorld(Movable):
         in-plane components (row 13). 2D entities of different planes do not
         touch each other. Returns the plane's index."""
         self.planes.append(plane)
-        self.w2s.append(World[2](Vec2(dot(self.gravity, plane.u), dot(self.gravity, plane.v))))
+        var w2 = World[2](Vec2(dot(self.gravity, plane.u), dot(self.gravity, plane.v)))
+        w2.max_mass_ratio = MIXED_MASS_RATIO
+        self.w2s.append(w2^)
         return len(self.planes) - 1
 
     def plane_count(self) -> Int:

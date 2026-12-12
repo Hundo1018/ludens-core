@@ -2281,7 +2281,7 @@ water : hash differs after one more tick
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 36 / 36 checks
 --- tests/test_dim_crowd.mojo ---
-[PASS] dim_crowd - 12 / 12 checks
+[PASS] dim_crowd - 14 / 14 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
