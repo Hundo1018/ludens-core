@@ -938,10 +938,13 @@
 > 3. `solver6` 的功能搬到新程式(關節、CCD、睡眠、材質、接觸事件);3D golden 會改,照 17.100 的規則逐項附前後數字後重錄。
 > 4. `physics2d`、`character2d` 改為 `D = 2` 的別名後刪除;`character` / `Mover` 依 `D` 寫一份。
 > 5. `embed`(C-ABI、`EmbedWorld`)與 wasm 閘門場景。
-> **進度(2026-12-12,第 1 項探針)** ✅:`benchmarks/probes/dim_world.mojo` 的 `World[D]`(`World2` 的步進依 `D` 寫一份,維度差異收在 30 個
+> **進度(2026-12-12,第 1 項探針)** ✅:`physics2d/dim_world.mojo` 的 `World[D]`(`World2` 的步進依 `D` 寫一份,維度差異收在 30 個
 > `comptime if` 葉函式)。`D = 2` 跑 17.106 的場景:600 tick 後雜湊與 `World2` 相同(100 / 500 / 2000 體),指令數是 `World2` 的 0.9623(500 體)、
 > 0.9755(2000 體)倍,牆鐘 0.97–1.10 倍(門檻 1.2)。`D = 3`(球、方塊)在 3D 版關卡上牆鐘是 `solver6` 的 0.21–0.49 倍(演算法與功能不同,只記錄)。
 > 原生參考建置與 wasm64(node)六個雜湊相同。重跑:`pixi run python3 scripts/dim_probe.py`、`--wasm`。數字見設計筆記「探針結果」。
+> **進度(2026-12-12,第 2 項第一部分)** 🔶:`World[D]` 移進 `physics2d/dim_world.mojo`;`physics2d/dim_mixed.mojo` 的 `MixedWorld`(一個 `World[3]` 加平面 z = 0 的
+> `World[2]`)有 `lower` / `raise_up`:球與方塊的影子、慣量 n · I n、保存離開平面的量、影子重疊與位置被占時拒絕。`tests/test_dim_change.mojo` 43 / 43
+> (降維後立刻升維雜湊逐位元相同;案例表第 4、5、6、12、13 列)。未做:任意平面、3D 與 2D 實體互相接觸(第 7、8 列)、第 9、10、16 列。
 > **不在 core**:繪製與編輯器的同一目標在 ludens-engine(其 AGENTS.md)。
 
 ---

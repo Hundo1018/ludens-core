@@ -7,7 +7,7 @@ exports, and as `main` for the native reference build
 
 from geometry.vec import Real, Vec2, Vec3
 from physics2d.world2d import World2
-from dim_world import World
+from physics2d.dim_world import World
 from dim_world_bench import scene_world2, scene_d2, scene_d3, hex, DT
 
 
