@@ -3,10 +3,17 @@
 rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
 `physics2d.dim_mixed.MixedWorld.step`. The plane is z = 0, dt = 1/60.
 
+  0. `section_of`: where the 3D shape cuts the plane. A sphere of radius
+     0.5 at 0.4 from the plane gives a circle of radius 0.3, at 0.6 nothing;
+     a box gives the polygon cut by the plane (a rectangle for an
+     axis-aligned box, a triangle when only a corner is through, at most 6
+     vertices), nothing when it does not reach the plane.
   1. Row 7: a sphere of radius 0.5 whose centre is 0.6 from the plane has
      no contact with a 2D floor under its shadow and falls past it; the
      same sphere 0.4 from the plane has a contact and comes to rest on the
-     floor. Its z and its velocity along the normal do not change.
+     floor on its cross-section (centre 0.3 above it). Its z and its
+     velocity along the normal do not change. A 2D box inside the sphere's
+     shadow but outside its cross-section is not touched.
   2. A 3D sphere crossing the plane hits a 2D box at rest (no gravity):
      the box moves, the in-plane momentum of the pair is kept, the sphere
      gets no velocity along the normal.
@@ -25,16 +32,16 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Shape3, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import MixedWorld
+from physics2d.dim_mixed import MixedWorld, section_of, shadow_of
 
 comptime DT: Real = 1.0 / 60.0
 
 
 def floor_and_ball(z: Real) raises -> MixedWorld:
-    """A 2D floor whose top is y = 0 and a sphere of radius 0.5 whose shadow dips 0.05 into it."""
+    """A 2D floor whose top is y = 0 and a sphere of radius 0.5 whose cross-section at z = 0.4 (radius 0.3) dips 0.05 into it."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_3d(Shape3.sphere(0.5), Vec3(0, 0.45, z, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = w.add_3d(Shape3.sphere(0.5), Vec3(0, 0.25, z, 0), Quat.identity(), MOTION_DYNAMIC)
     return w^
 
 
@@ -64,6 +71,49 @@ def apart() raises -> MixedWorld:
 def main() raises:
     var s = Suite("dim_cross")
 
+    # 0. cross-sections
+    var cs = section_of(Shape3.sphere(0.5), Quat.identity(), 0.4)
+    s.check(cs.count == 1, "sphere 0.4 from the plane: a circle")
+    s.almost(Float64(cs.radius), Float64(0.3), "of radius sqrt(0.5^2 - 0.4^2) = 0.3", tol=1e-6)
+    s.check(section_of(Shape3.sphere(0.5), Quat.identity(), 0.6).count == 0, "sphere 0.6 from the plane: nothing")
+    s.check(section_of(Shape3.sphere(0.5), Quat.identity(), -0.5).count == 0, "a sphere that only touches the plane: nothing")
+    var cb = section_of(Shape3.box(0.5, 0.3, 0.2), Quat.identity(), 0.1)
+    var cbb = cb.bounds()
+    s.check(cb.count == 4, "axis-aligned box through the plane: 4 vertices, got " + String(cb.count))
+    s.almost(Float64(cbb[1][0] - cbb[0][0]), Float64(1.0), "section width", tol=1e-5)
+    s.almost(Float64(cbb[1][1] - cbb[0][1]), Float64(0.6), "section height", tol=1e-5)
+    s.check(section_of(Shape3.box(0.5, 0.3, 0.2), Quat.identity(), 0.25).count == 0, "box 0.25 from the plane, half depth 0.2: nothing")
+    # a tilted cube with only its lowest corner 0.05 through the plane
+    var tq = Quat.from_euler(0.6, 0.5, 0.2)
+    var low: Real = 10
+    for k in range(8):
+        var sx = Real(0.5) if (k & 1) != 0 else Real(-0.5)
+        var sy = Real(0.5) if (k & 2) != 0 else Real(-0.5)
+        var sz = Real(0.5) if (k & 4) != 0 else Real(-0.5)
+        low = min(low, tq.rotate(Vec3(sx, sy, sz, 0))[2])
+    var tri = section_of(Shape3.box(0.5, 0.5, 0.5), tq, -low - Real(0.05))
+    s.check(tri.count == 3, "a corner through the plane: a triangle, got " + String(tri.count))
+    var mid = section_of(Shape3.box(0.5, 0.5, 0.5), tq, 0)
+    s.check(mid.count >= 4 and mid.count <= 6, "the tilted cube cut through its centre: 4 to 6 vertices, got " + String(mid.count))
+    var mb = mid.bounds()
+    var sh = shadow_of(Shape3.box(0.5, 0.5, 0.5), tq).bounds()
+    s.check(
+        mb[0][0] >= sh[0][0] - 1e-5 and mb[1][0] <= sh[1][0] + 1e-5 and mb[0][1] >= sh[0][1] - 1e-5 and mb[1][1] <= sh[1][1] + 1e-5,
+        "the cross-section lies inside the shadow",
+    )
+    s.check(section_of(Shape3.box(0.5, 0.5, 0.5), tq, -low + Real(0.001)).count == 0, "the cube 1 mm short of the plane: nothing")
+
+    # inside the shadow, outside the cross-section: no contact
+    var g = MixedWorld(Vec3(0, 0, 0, 0))
+    _ = g.add_2d(Poly2.box(0.5, 0.5), Vec2(0.9, 0), Rot2.identity(), MOTION_DYNAMIC)
+    _ = g.add_3d(Shape3.sphere(0.5), Vec3(0, 0, 0.4, 0), Quat.identity(), MOTION_DYNAMIC)
+    var gc = 0
+    for _ in range(10):
+        g.step(DT)
+        gc += g.cross_contact_count()
+    s.check(gc == 0, "a 2D box 0.4 from the centre line: inside the shadow (0.5), outside the section (0.3): no contact")
+    s.check(g.w2.c[0][0] == Real(0.9) and g.w3.c[0][0] == 0, "neither body moved")
+
     # 1. row 7
     var far = floor_and_ball(0.6)
     far.step(DT)
@@ -78,7 +128,7 @@ def main() raises:
     for _ in range(119):
         near.step(DT)
     var y = near.w3.c[0][1]
-    s.check(y > 0.45 and y < 0.55, "the sphere rests on the 2D floor")
+    s.check(y > 0.29 and y < 0.31, "the sphere rests on the 2D floor on its cross-section (radius 0.3)")
     s.check(abs(near.w3.v[0][1]) < 0.05, "at rest")
     s.check(near.w3.c[0][2] == Real(0.4) and near.w3.v[0][2] == 0, "its z and normal velocity did not change")
 
