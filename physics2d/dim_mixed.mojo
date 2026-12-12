@@ -1,0 +1,911 @@
+"""Entities that each have their own dimension (ROADMAP 17.107, step 2).
+
+`MixedWorld` holds one 3D world and one 2D world per plane, all `World[D]`.
+Plane 0 is z = 0 (normal +z); `add_plane` adds others of any orientation
+(`Plane3.xy`, `Plane3.xz`, `Plane3.make`, `Plane3.from_view` for the plane a
+camera looks at). 2D entities of different planes do not touch each other.
+`lower` takes a plane; without one it uses the default plane
+(`set_default_plane`). A 3D entity can be lowered to the plane and raised
+back:
+
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    if w.lower(e) == DIM_OK:      # now a 2D body: the box's shadow on z = 0
+        w.step(1.0 / 60.0)
+    _ = w.raise_up(e)             # a 3D box again
+
+Lowering takes the shadow: the shape projected along the normal (a sphere
+gives a circle of the same radius, a box the convex hull of its 8 projected
+corners, a hexagon when it is tilted). The shadow keeps the body's mass; its
+inertia is the 3D inertia tensor's component about the normal. The in-plane
+position, velocity and the spin about the normal go on in 2D. What leaves
+the plane is stored: the original shape, the z position, the orientation,
+the z velocity and the two other spin components.
+
+Raising puts the stored values back, turned about the normal by the angle
+the body turned in 2D. When the body did not turn, nothing is computed and
+the stored bits are used as they are, so `lower` followed at once by
+`raise_up` restores the 3D world's `hash()`.
+
+A request that cannot be done is refused: the result code says why, the
+state does not change, and `refused` counts it (design note
+`docs/design/17.107-dimension-param.md`, case table rows 5 and 6):
+
+  * `lower`: the shadow would overlap a body already on the plane, or the
+    cross-section of a 3D body that is passing through the plane;
+  * `raise_up`: the place in 3D is taken by another body; or the entity was
+    made in 2D (those cannot become 3D yet).
+
+`request_lower` / `request_raise` queue the change: it is applied, in the
+order asked, when the next `step` starts (row 9), and `last_result` gives its
+result code. `lower` / `raise_up` do it at once and are for calls between
+steps. Gravity and forces act on a
+lowered entity with their in-plane components only (row 13).
+
+A 3D body and a 2D body touch only where the 3D shape crosses the plane
+(its extent along the normal contains z = 0; row 7). Then the contact is
+found in 2D between the 3D body's cross-section on the plane (`section_of`:
+what of the shape lies in the plane, not its shadow) and the 2D body, and solved inside
+the same substeps as the two worlds' own contacts (`step` runs both worlds'
+phases side by side). The impulse lies in the plane. The 3D body answers as
+a 2D body of that cross-section would: its in-plane velocity changes, and the torque about the
+normal acts through its 3D inverse inertia. Its motion along the normal is
+not touched, so a 2D body never stops a 3D body moving along the normal;
+if the cross-section already overlaps the 2D body when it arrives, they separate in the plane
+at no more than `max_push` (row 8).
+
+Not done yet for these cross-dimension contacts: warm starting (each tick
+starts from zero impulse), the change of the 3D body's anchor by its own
+turn within a tick, a broadphase (every crossing 3D body is tested against
+every 2D body), restitution, and sleep (bodies touching across dimensions
+are kept awake).
+"""
+
+from std.math import sqrt
+from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize
+from geometry.quat import Quat
+from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
+from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
+from .dim_world import (
+    World,
+    Shape3,
+    BodyId,
+    SHAPE3_SPHERE,
+    MOTION_DYNAMIC,
+    shape_place,
+    rot_delta,
+    _Soft,
+    _mix,
+)
+
+comptime DIM_OK = 0
+comptime DIM_ALREADY = 1  # already in the requested dimension; nothing done
+comptime DIM_REFUSED_OVERLAP = 2  # lower: the shadow overlaps a body on the plane
+comptime DIM_REFUSED_OCCUPIED = 3  # raise_up: the place in 3D is taken
+comptime DIM_REFUSED_NATIVE_2D = 4  # raise_up: the entity was made in 2D
+comptime DIM_REFUSED_INVALID = 5  # no such entity
+
+comptime _HULL_EPS: Real = 1e-6
+
+
+def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
+    """The shadow on z = 0 of a shape with orientation `q`, relative to the
+    projection of its centre: a circle for a sphere, the convex hull of the
+    projected corners for a box (counter-clockwise, 4 or 6 vertices). A box
+    seen edge-on, whose shadow is thinner than `LINEAR_SLOP`, gives a capsule
+    of that radius about the line (row 10)."""
+    if s.kind == SHAPE3_SPHERE:
+        return Poly2.circle(Vec2(0, 0), s.r)
+    var pts = List[Vec2]()
+    for k in range(8):
+        var sx = Real(1) if (k & 1) != 0 else Real(-1)
+        var sy = Real(1) if (k & 2) != 0 else Real(-1)
+        var sz = Real(1) if (k & 4) != 0 else Real(-1)
+        var p = q.rotate(Vec3(sx * s.h[0], sy * s.h[1], sz * s.h[2], 0))
+        pts.append(Vec2(p[0], p[1]))
+    return _convex_or_capsule(pts, True)
+
+
+def _convex_or_capsule(pts: List[Vec2], point_ok: Bool) raises -> Poly2:
+    """The convex hull of `pts` as a polygon. When the hull is thinner than
+    `LINEAR_SLOP` (a line): a capsule of that radius about the two points
+    farthest apart (row 10). When even those are closer than `LINEAR_SLOP`:
+    a circle of that radius if `point_ok`, else nothing (count 0)."""
+    var hull = _hull(pts)
+    var thin = len(hull) < 3
+    if not thin:
+        # width of the hull: the smallest, over its edges, of the farthest
+        # vertex's distance from the edge
+        var width: Real = 1e30
+        for i in range(len(hull)):
+            var e0 = hull[i]
+            var t = hull[(i + 1) % len(hull)] - e0
+            var far: Real = 0
+            for j in range(len(hull)):
+                far = max(far, cross2(t, hull[j] - e0))
+            width = min(width, far / len2(t))
+        thin = width < LINEAR_SLOP
+    if thin:
+        var a = pts[0]
+        var b = pts[0]
+        var best: Real = -1
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                var d = len2(pts[j] - pts[i])
+                if d > best:
+                    best = d
+                    a = pts[i]
+                    b = pts[j]
+        if best < LINEAR_SLOP:
+            return Poly2.circle(Vec2(0, 0), LINEAR_SLOP) if point_ok else Poly2()
+        return Poly2.capsule(a, b, LINEAR_SLOP)
+    return Poly2.polygon(hull)
+
+
+def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
+    """The cross-section on z = 0 of a shape with orientation `q` whose
+    centre is at height `z`, relative to the projection of its centre: what
+    of the shape lies in the plane. A sphere gives a circle of radius
+    sqrt(r^2 - z^2); a box the convex polygon the plane cuts from it (3 to 6
+    vertices). `count == 0` when the shape does not pass through the plane
+    (touching it does not count)."""
+    if s.kind == SHAPE3_SPHERE:
+        var r2 = s.r * s.r - z * z
+        if not (r2 > 0):
+            return Poly2()
+        return Poly2.circle(Vec2(0, 0), sqrt(r2))
+    var corner = List[Vec3]()
+    var below = 0
+    var above = 0
+    for k in range(8):
+        var sx = Real(1) if (k & 1) != 0 else Real(-1)
+        var sy = Real(1) if (k & 2) != 0 else Real(-1)
+        var sz = Real(1) if (k & 4) != 0 else Real(-1)
+        var p = q.rotate(Vec3(sx * s.h[0], sy * s.h[1], sz * s.h[2], 0))
+        p = Vec3(p[0], p[1], p[2] + z, 0)
+        corner.append(p)
+        if p[2] < 0:
+            below += 1
+        elif p[2] > 0:
+            above += 1
+    if below == 0 or above == 0:
+        return Poly2()
+    var pts = List[Vec2]()
+    # the 12 edges: corners that differ in one bit
+    for k in range(8):
+        var a = corner[k]
+        if a[2] == 0:
+            pts.append(Vec2(a[0], a[1]))
+        for bit in range(3):
+            var m = k | (1 << bit)
+            if m == k:
+                continue
+            var b = corner[m]
+            if (a[2] < 0 and b[2] > 0) or (a[2] > 0 and b[2] < 0):
+                var t = a[2] / (a[2] - b[2])
+                pts.append(Vec2(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    if len(pts) < 2:
+        return Poly2()
+    return _convex_or_capsule(pts, False)
+
+
+def _hull(pts: List[Vec2]) -> List[Vec2]:
+    """Convex hull (monotone chain), counter-clockwise, collinear and
+    repeated points dropped."""
+    var n = len(pts)
+    var idx = List[Int]()
+    for i in range(n):
+        idx.append(i)
+    # insertion sort by (x, y)
+    for k in range(1, n):
+        var key = idx[k]
+        var j = k - 1
+        while j >= 0:
+            var o = idx[j]
+            if pts[o][0] < pts[key][0] or (pts[o][0] == pts[key][0] and pts[o][1] <= pts[key][1]):
+                break
+            idx[j + 1] = o
+            j -= 1
+        idx[j + 1] = key
+    var h = List[Vec2]()
+    for i in range(n):
+        var p = pts[idx[i]]
+        while len(h) >= 2 and cross2(h[len(h) - 1] - h[len(h) - 2], p - h[len(h) - 1]) <= _HULL_EPS:
+            _ = h.pop()
+        h.append(p)
+    var lower = len(h) + 1
+    for i in range(n - 2, -1, -1):
+        var p = pts[idx[i]]
+        while len(h) >= lower and cross2(h[len(h) - 1] - h[len(h) - 2], p - h[len(h) - 1]) <= _HULL_EPS:
+            _ = h.pop()
+        h.append(p)
+    _ = h.pop()  # the first point again
+    return h^
+
+
+def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real:
+    """The value n . I n for n = +z: the component about the plane normal of the
+    inertia tensor whose body-frame diagonal is `inertia_body`."""
+    var e0 = q.rotate(Vec3(1, 0, 0, 0))
+    var e1 = q.rotate(Vec3(0, 1, 0, 0))
+    var e2 = q.rotate(Vec3(0, 0, 1, 0))
+    return inertia_body[0] * e0[2] * e0[2] + inertia_body[1] * e1[2] * e1[2] + inertia_body[2] * e2[2] * e2[2]
+
+
+@fieldwise_init
+struct EntityId(Copyable, ImplicitlyCopyable, Movable):
+    var index: Int
+
+
+struct Plane3(Copyable, ImplicitlyCopyable, Movable):
+    """A plane that 2D entities live on: an origin and a right-handed frame
+    (u, v in the plane, n = u x v the normal). Plane coordinates of a point
+    are (x along u, y along v, height along n)."""
+
+    var origin: Vec3
+    var u: Vec3
+    var v: Vec3
+    var n: Vec3
+    var q: Quat  # turns the frame (x, y, z) into (u, v, n)
+    var flat: Bool  # (u, v, n) is (x, y, z): orientations need no change
+
+    def __init__(out self, origin: Vec3, u: Vec3, v: Vec3, n: Vec3, q: Quat, flat: Bool):
+        self.origin = origin
+        self.u = u
+        self.v = v
+        self.n = n
+        self.q = q
+        self.flat = flat
+
+    @staticmethod
+    def xy(z: Real = 0) -> Self:
+        """The plane z = `z` seen from +z (side view when gravity is -y)."""
+        return Self(Vec3(0, 0, z, 0), Vec3(1, 0, 0, 0), Vec3(0, 1, 0, 0), Vec3(0, 0, 1, 0), Quat.identity(), True)
+
+    @staticmethod
+    def xz(y: Real = 0) -> Self:
+        """The plane y = `y` seen from +y (top view when gravity is -y):
+        u = +x, v = -z, n = +y, with exact axes."""
+        var q = Quat.from_axis_angle(Vec3(1, 0, 0, 0), Real(-0.5) * Real(3.14159265358979323846))
+        return Self(Vec3(0, y, 0, 0), Vec3(1, 0, 0, 0), Vec3(0, 0, -1, 0), Vec3(0, 1, 0, 0), q, False)
+
+    @staticmethod
+    def make(origin: Vec3, q: Quat) -> Self:
+        """The xy plane turned by `q` and moved to `origin`."""
+        var qn = q.normalized()
+        return Self(
+            origin, qn.rotate(Vec3(1, 0, 0, 0)), qn.rotate(Vec3(0, 1, 0, 0)), qn.rotate(Vec3(0, 0, 1, 0)), qn, False
+        )
+
+    @staticmethod
+    def from_view(target: Vec3, right: Vec3, up: Vec3) -> Self:
+        """The plane a camera looks at: through `target`, u = the camera's
+        right, v = its up (made perpendicular to right), normal = right x up,
+        which points from the target toward the camera."""
+        var u = normalize(right)
+        var v = normalize(up - u * dot(up, u))
+        var n = cross(u, v)
+        return Self(target, u, v, n, _quat_from_axes(u, v, n), False)
+
+    @always_inline
+    def dir_to_plane(self, d: Vec3) -> Vec3:
+        return Vec3(dot(d, self.u), dot(d, self.v), dot(d, self.n), 0)
+
+    @always_inline
+    def to_plane(self, p: Vec3) -> Vec3:
+        """(x, y, height) of a world point."""
+        return self.dir_to_plane(p - self.origin)
+
+    @always_inline
+    def dir_from_plane(self, x: Real, y: Real, h: Real) -> Vec3:
+        return self.u * x + self.v * y + self.n * h
+
+    @always_inline
+    def from_plane(self, x: Real, y: Real, h: Real) -> Vec3:
+        return self.origin + self.dir_from_plane(x, y, h)
+
+    def rel(self, q: Quat) -> Quat:
+        """A world orientation seen in the plane's frame."""
+        if self.flat:
+            return q
+        return self.q.conjugate() * q
+
+    def world(self, q_rel: Quat) -> Quat:
+        if self.flat:
+            return q_rel
+        return self.q * q_rel
+
+
+def _quat_from_axes(u: Vec3, v: Vec3, n: Vec3) -> Quat:
+    """The rotation that turns (x, y, z) into the right-handed frame
+    (u, v, n): the rotation matrix with those columns, as a quaternion."""
+    var tr = u[0] + v[1] + n[2]
+    if tr > 0:
+        var k = sqrt(tr + Real(1)) * Real(2)
+        return Quat((v[2] - n[1]) / k, (n[0] - u[2]) / k, (u[1] - v[0]) / k, Real(0.25) * k).normalized()
+    if u[0] > v[1] and u[0] > n[2]:
+        var k = sqrt(Real(1) + u[0] - v[1] - n[2]) * Real(2)
+        return Quat(Real(0.25) * k, (v[0] + u[1]) / k, (n[0] + u[2]) / k, (v[2] - n[1]) / k).normalized()
+    if v[1] > n[2]:
+        var k = sqrt(Real(1) + v[1] - u[0] - n[2]) * Real(2)
+        return Quat((v[0] + u[1]) / k, Real(0.25) * k, (n[1] + v[2]) / k, (n[0] - u[2]) / k).normalized()
+    var k = sqrt(Real(1) + n[2] - u[0] - v[1]) * Real(2)
+    return Quat((n[0] + u[2]) / k, (n[1] + v[2]) / k, Real(0.25) * k, (u[1] - v[0]) / k).normalized()
+
+
+struct _Entity(Copyable, ImplicitlyCopyable, Movable):
+    var dim: Int  # the dimension it is in now
+    var native: Int  # the dimension it was made in
+    var body: BodyId  # in `w3` when dim == 3, in `w2s[plane]` when dim == 2
+    var plane: Int  # the plane it is on when dim == 2
+    # what left the plane when a 3D entity was lowered (plane frame)
+    var shape: Shape3
+    var motion: Int
+    var z: Real  # height along the normal
+    var q_rel: Quat  # orientation in the plane's frame
+    var vz: Real  # velocity along the normal
+    var wx: Real  # spin about u
+    var wy: Real  # spin about v
+    var mass: Real
+    var inertia: Vec3
+    # the 3D state as it was, and what the 2D body started with: a quantity
+    # the 2D step did not change comes back with these bits (rule 6)
+    var c3: Vec3
+    var q: Quat
+    var v3: Vec3
+    var w3: Vec3
+    var c2: Vec2
+    var v2: Vec2
+    var w2: Real
+    var last: Int  # result code of its last applied request, -1 = none
+
+    def __init__(out self, dim: Int, body: BodyId):
+        self.dim = dim
+        self.native = dim
+        self.body = body
+        self.plane = 0
+        self.shape = Shape3.sphere(1)
+        self.motion = MOTION_DYNAMIC
+        self.z = 0
+        self.q_rel = Quat.identity()
+        self.vz = 0
+        self.wx = 0
+        self.wy = 0
+        self.mass = 0
+        self.inertia = Vec3(0, 0, 0, 0)
+        self.c3 = Vec3(0, 0, 0, 0)
+        self.q = Quat.identity()
+        self.v3 = Vec3(0, 0, 0, 0)
+        self.w3 = Vec3(0, 0, 0, 0)
+        self.c2 = Vec2(0, 0)
+        self.v2 = Vec2(0, 0)
+        self.w2 = 0
+        self.last = -1
+
+
+@fieldwise_init
+struct _Request(Copyable, ImplicitlyCopyable, Movable):
+    var index: Int  # entity
+    var dim: Int  # the dimension asked for
+    var plane: Int  # for dim == 2
+
+
+@fieldwise_init
+struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
+    var ra: Vec2  # from the 3D body's projected centre
+    var rb: Vec2  # from the 2D body's centre
+    var adjusted_sep: Real
+    var normal_impulse: Real
+    var tangent_impulse: Real
+    var normal_mass: Real
+    var tangent_mass: Real
+
+
+@fieldwise_init
+struct _Cross(Copyable, ImplicitlyCopyable, Movable):
+    """A contact between the cross-section of 3D body `a` and 2D body `b`
+    of plane `plane`; the normal (in the plane) points from a to b."""
+
+    var plane: Int
+    var a: Int  # slot in w3
+    var b: Int  # slot in w2s[plane]
+    var normal: Vec2
+    var first: Int
+    var count: Int
+    var friction: Real
+    var static_pair: Bool
+
+
+struct MixedWorld(Movable):
+    var w3: World[3]
+    var planes: List[Plane3]  # planes[0] is z = 0
+    var w2s: List[World[2]]  # one 2D world per plane
+    var gravity: Vec3
+    var entities: List[_Entity]
+    var refused: Int  # requests refused so far
+    var cross: List[_Cross]  # this tick's 3D-2D contacts
+    var cross_points: List[_CrossPoint]
+    var pending: List[_Request]  # applied when the next step starts
+    var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
+    var default: Int  # the plane `lower` uses when none is given
+
+    def __init__(out self, gravity: Vec3):
+        self.w3 = World[3](gravity)
+        self.planes = List[Plane3]()
+        self.w2s = List[World[2]]()
+        self.gravity = gravity
+        self.entities = List[_Entity]()
+        self.refused = 0
+        self.cross = List[_Cross]()
+        self.cross_points = List[_CrossPoint]()
+        self.pending = List[_Request]()
+        self.softs = List[_Soft]()
+        self.default = 0
+        _ = self.add_plane(Plane3.xy(0))
+
+    def add_plane(mut self, plane: Plane3) -> Int:
+        """Another plane with its own 2D world; gravity acts on it with its
+        in-plane components (row 13). 2D entities of different planes do not
+        touch each other. Returns the plane's index."""
+        self.planes.append(plane)
+        self.w2s.append(World[2](Vec2(dot(self.gravity, plane.u), dot(self.gravity, plane.v))))
+        return len(self.planes) - 1
+
+    def plane_count(self) -> Int:
+        return len(self.planes)
+
+    def default_plane(self) -> Int:
+        """The plane `lower` and `request_lower` use when none is given:
+        plane 0 (z = 0) until `set_default_plane`."""
+        return self.default
+
+    def set_default_plane(mut self, plane: Int) -> Bool:
+        """Make `plane` the default, e.g. the plane the camera looks at
+        (`Plane3.from_view`). Entities already 2D stay on their plane.
+        False, and nothing changes, when the plane does not exist."""
+        if plane < 0 or plane >= len(self.planes):
+            return False
+        self.default = plane
+        return True
+
+    def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Int, density: Real = 1) raises -> EntityId:
+        var b = self.w3.add_body(shape, pos, rot, motion, density)
+        var e = _Entity(3, b)
+        e.shape = shape
+        e.motion = motion
+        self.entities.append(e)
+        return EntityId(len(self.entities) - 1)
+
+    def add_2d(
+        mut self, shape: Poly2, pos: Vec2, rot: Rot2, motion: Int, density: Real = 1, plane: Int = 0
+    ) raises -> EntityId:
+        """An entity made on a plane (plane coordinates). It cannot be
+        raised to 3D."""
+        if plane < 0 or plane >= len(self.planes):
+            raise Error("MixedWorld.add_2d: no such plane")
+        var b = self.w2s[plane].add_body(shape, pos, rot, motion, density)
+        var e = _Entity(2, b)
+        e.motion = motion
+        e.plane = plane
+        self.entities.append(e)
+        return EntityId(len(self.entities) - 1)
+
+    def dimension(self, id: EntityId) -> Int:
+        """2 or 3; 0 for an id that names no entity."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return 0
+        return self.entities[id.index].dim
+
+    def plane_of(self, id: EntityId) -> Int:
+        """The plane a 2D entity is on; -1 for a 3D entity or an unknown id."""
+        if id.index < 0 or id.index >= len(self.entities) or self.entities[id.index].dim != 2:
+            return -1
+        return self.entities[id.index].plane
+
+    def body(self, id: EntityId) -> BodyId:
+        """The entity's body in `w3` (dimension 3) or `w2s[plane_of(id)]`
+        (dimension 2)."""
+        return self.entities[id.index].body
+
+    def _refuse(mut self, code: Int) -> Int:
+        self.refused += 1
+        return code
+
+    def lower(mut self, id: EntityId, on: Int = -1) raises -> Int:
+        """3D -> 2D: replace the body by its shadow on plane `on` (the
+        default plane when negative)."""
+        var plane = on if on >= 0 else self.default
+        if id.index < 0 or id.index >= len(self.entities) or plane < 0 or plane >= len(self.planes):
+            return self._refuse(DIM_REFUSED_INVALID)
+        var e = self.entities[id.index]
+        if e.dim == 2:
+            return DIM_ALREADY
+        var pl = self.planes[plane]
+        var i = e.body.slot
+        var c = self.w3.c[i]
+        var q = self.w3.q[i]
+        var pc = pl.to_plane(c)
+        var q_rel = pl.rel(q)
+        var shadow = shadow_of(e.shape, q_rel)
+        var pos = Vec2(pc[0], pc[1])
+        var placed = shape_place[2](shadow, pos, Rot2.identity())
+        if self.w2s[plane].overlaps(placed) or self._overlaps_section(plane, placed, i):
+            return self._refuse(DIM_REFUSED_OVERLAP)
+        var v = self.w3.v[i]
+        var w = self.w3.w[i]
+        var pv = pl.dir_to_plane(v)
+        var pw = pl.dir_to_plane(w)
+        e.z = pc[2]
+        e.q_rel = q_rel
+        e.vz = pv[2]
+        e.wx = pw[0]
+        e.wy = pw[1]
+        e.mass = self.w3.mass[i]
+        e.inertia = self.w3.inertia[i]
+        e.c3 = c
+        e.q = q
+        e.v3 = v
+        e.w3 = w
+        e.c2 = pos
+        e.v2 = Vec2(pv[0], pv[1])
+        e.w2 = pw[2]
+        var b = self.w2s[plane].add_body_mass(
+            shadow, pos, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, q_rel)
+        )
+        self.w2s[plane].set_velocity(b, e.v2, e.w2)
+        self.w3._wake(i)  # its island wakes (row 9)
+        self.w3.remove_body(e.body)
+        e.body = b
+        e.dim = 2
+        e.plane = plane
+        self.entities[id.index] = e
+        return DIM_OK
+
+    def _overlaps_section(self, plane: Int, placed: Poly2, ignore: Int) raises -> Bool:
+        """Does a 2D shape in plane coordinates penetrate the cross-section
+        of a 3D body passing through that plane (slot `ignore` excepted)?
+        Those cross-sections are on the plane too (row 5)."""
+        var pl = self.planes[plane]
+        var pb = placed.bounds()
+        for i in range(len(self.w3.alive)):
+            if not self.w3.alive[i] or i == ignore:
+                continue
+            var pc = pl.to_plane(self.w3.c[i])
+            var reach = _reach(self.w3.shape[i])
+            if abs(pc[2]) >= reach:
+                continue
+            if pc[0] - reach > pb[1][0] or pc[0] + reach < pb[0][0] or pc[1] - reach > pb[1][1] or pc[1] + reach < pb[0][1]:
+                continue
+            var section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
+            if section.count == 0:
+                continue
+            var m = collide(placed, shape_place[2](section, Vec2(pc[0], pc[1]), Rot2.identity()), Real(0))
+            for k in range(m.count):
+                if m.point(k).separation < -LINEAR_SLOP:
+                    return True
+        return False
+
+    def raise_up(mut self, id: EntityId) raises -> Int:
+        """2D -> 3D for an entity that was lowered: the original shape and
+        what was stored, turned by the angle it turned on the plane."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return self._refuse(DIM_REFUSED_INVALID)
+        var e = self.entities[id.index]
+        if e.dim == 3:
+            return DIM_ALREADY
+        if e.native == 2:
+            return self._refuse(DIM_REFUSED_NATIVE_2D)
+        var pl = self.planes[e.plane]
+        var i = e.body.slot
+        var c2 = self.w2s[e.plane].c[i]
+        var r = self.w2s[e.plane].q[i]
+        var v2 = self.w2s[e.plane].v[i]
+        var wn = self.w2s[e.plane].w[i]
+        var turned = r.c != 1 or r.s != 0
+        var q = e.q
+        var wx = e.wx
+        var wy = e.wy
+        if turned:
+            # turned by the angle of r about the normal: half-angle from (cos, sin)
+            var ch = sqrt(max((Real(1) + r.c) * Real(0.5), Real(0)))
+            var sh = sqrt(max((Real(1) - r.c) * Real(0.5), Real(0)))
+            if r.s < 0:
+                sh = -sh
+            q = pl.world(Quat(0, 0, sh, ch) * e.q_rel).normalized()
+            wx = r.c * e.wx - r.s * e.wy
+            wy = r.s * e.wx + r.c * e.wy
+        # a quantity the 2D step did not change comes back with its old bits
+        var pos = e.c3
+        if c2[0] != e.c2[0] or c2[1] != e.c2[1]:
+            pos = pl.from_plane(c2[0], c2[1], e.z)
+        var vel = e.v3
+        if v2[0] != e.v2[0] or v2[1] != e.v2[1]:
+            vel = pl.dir_from_plane(v2[0], v2[1], e.vz)
+        var ang = e.w3
+        if turned or wn != e.w2:
+            ang = pl.dir_from_plane(wx, wy, wn)
+        var placed = shape_place[3](e.shape, pos, q)
+        if self.w3.overlaps(placed):
+            return self._refuse(DIM_REFUSED_OCCUPIED)
+        var b = self.w3.add_body_mass(e.shape, pos, q, e.motion, e.mass, e.inertia)
+        self.w3.set_velocity(b, vel, ang)
+        self.w2s[e.plane]._wake(i)
+        self.w2s[e.plane].remove_body(e.body)
+        e.body = b
+        e.dim = 3
+        self.entities[id.index] = e
+        return DIM_OK
+
+    def request_lower(mut self, id: EntityId, on: Int = -1):
+        """Ask for `lower(id, on)` when the next `step` starts (row 9). The
+        default plane is the one at the time of the request."""
+        self.pending.append(_Request(id.index, 2, on if on >= 0 else self.default))
+
+    def request_raise(mut self, id: EntityId):
+        """Ask for `raise_up(id)` when the next `step` starts."""
+        self.pending.append(_Request(id.index, 3, 0))
+
+    def pending_count(self) -> Int:
+        """Requests waiting for the next `step`."""
+        return len(self.pending)
+
+    def last_result(self, id: EntityId) -> Int:
+        """Result code of the entity's last applied request; -1 when it had
+        none (or the id is unknown)."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return -1
+        return self.entities[id.index].last
+
+    def _apply_pending(mut self):
+        # in the order asked; a refused request is not retried
+        for k in range(len(self.pending)):
+            var r = self.pending[k]
+            var code: Int
+            try:
+                if r.dim == 2:
+                    code = self.lower(EntityId(r.index), r.plane)
+                else:
+                    code = self.raise_up(EntityId(r.index))
+            except:
+                code = self._refuse(DIM_REFUSED_INVALID)
+            if r.index >= 0 and r.index < len(self.entities):
+                self.entities[r.index].last = code
+        self.pending.clear()
+
+    def cross_contact_count(self) -> Int:
+        """3D-2D contacts found by the last `step`, all planes."""
+        return len(self.cross)
+
+    def _cross_collide(mut self, dt: Real):
+        self.cross.clear()
+        self.cross_points.clear()
+        for pk in range(len(self.planes)):
+            var pl = self.planes[pk]
+            for i in range(len(self.w3.alive)):
+                if not self.w3.alive[i]:
+                    continue
+                var pc = pl.to_plane(self.w3.c[i])
+                if abs(pc[2]) >= _reach(self.w3.shape[i]):
+                    continue  # does not cross the plane
+                var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
+                var section: Poly2
+                try:
+                    section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
+                except:
+                    continue
+                if section.count == 0:
+                    continue
+                var centre = Vec2(pc[0], pc[1])
+                var placed = shape_place[2](section, centre, Rot2.identity())
+                var sb = placed.bounds()
+                var pv = pl.dir_to_plane(self.w3.v[i])
+                var va = Vec2(pv[0], pv[1])
+                for j in range(len(self.w2s[pk].alive)):
+                    if not self.w2s[pk].alive[j]:
+                        continue
+                    var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
+                    if not a_dyn and not b_dyn:
+                        continue
+                    var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - va) * dt
+                    var ob = self.w2s[pk].world_shape[j].bounds()
+                    if ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec:
+                        continue
+                    var m = collide(placed, self.w2s[pk].world_shape[j], spec)
+                    if m.count == 0:
+                        continue
+                    var touching = False
+                    for k in range(m.count):
+                        if m.point(k).separation < LINEAR_SLOP:
+                            touching = True
+                    if touching:
+                        self.w3._wake(i)
+                        self.w2s[pk]._wake(j)
+                    elif (a_dyn and not self.w3.awake[i]) or (b_dyn and not self.w2s[pk].awake[j]):
+                        continue
+                    var first = len(self.cross_points)
+                    for k in range(m.count):
+                        var cp = m.point(k)
+                        var ra = cp.point - centre
+                        var rb = cp.point - self.w2s[pk].c[j]
+                        self.cross_points.append(_CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0))
+                    self.cross.append(
+                        _Cross(
+                            pk,
+                            i,
+                            j,
+                            m.normal,
+                            first,
+                            m.count,
+                            sqrt(self.w3.friction[i] * self.w2s[pk].friction[j]),
+                            not (a_dyn and b_dyn),
+                        )
+                    )
+
+    def _cross_prepare(mut self):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var pn = self.planes[ct.plane].n
+            var ma = self.w3.inv_m[ct.a]
+            var ia = dot(pn, self.w3.inv_i[ct.a].matvec(pn))
+            var mb = self.w2s[ct.plane].inv_m[ct.b]
+            var ib = self.w2s[ct.plane].inv_i[ct.b]
+            var n = ct.normal
+            var t = right_perp(n)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var rna = cross2(sp.ra, n)
+                var rnb = cross2(sp.rb, n)
+                var kn = ma + mb + ia * rna * rna + ib * rnb * rnb
+                sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
+                var rta = cross2(sp.ra, t)
+                var rtb = cross2(sp.rb, t)
+                var kt = ma + mb + ia * rta * rta + ib * rtb * rtb
+                sp.tangent_mass = Real(1) / kt if kt > 0 else Real(0)
+                self.cross_points[p] = sp
+
+    @always_inline
+    def _cross_dv(self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2) -> Vec2:
+        var pl = self.planes[pk]
+        var v3 = self.w3.v[a]
+        var va = Vec2(dot(v3, pl.u), dot(v3, pl.v)) + cross_sv(dot(self.w3.w[a], pl.n), ra)
+        var vb = self.w2s[pk].v[b] + cross_sv(self.w2s[pk].w[b], rb)
+        return vb - va
+
+    @always_inline
+    def _cross_apply(mut self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, j: Vec2):
+        """Impulse -j on the 3D body, +j on the 2D body, both in the plane."""
+        var pl = self.planes[pk]
+        var ma = self.w3.inv_m[a]
+        self.w3.v[a] = self.w3.v[a] - (pl.u * j[0] + pl.v * j[1]) * ma
+        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(pl.n * cross2(ra, j))
+        self.w2s[pk].v[b] = self.w2s[pk].v[b] + j * self.w2s[pk].inv_m[b]
+        self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * cross2(rb, j)
+
+    def _cross_solve(mut self, inv_h: Real, use_bias: Bool):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var pk = ct.plane
+            var a = ct.a
+            var b = ct.b
+            var n = ct.normal
+            var s = self.softs[pk * 2 + 1] if ct.static_pair else self.softs[pk * 2]
+            var d3 = self.planes[pk].dir_to_plane(self.w3.c[a] - self.w3.c0[a])
+            var dca = Vec2(d3[0], d3[1])
+            var dcb = self.w2s[pk].c[b] - self.w2s[pk].c0[b]
+            var dqb = rot_delta[2](self.w2s[pk].q[b], self.w2s[pk].q0[b])
+            var max_push = self.w2s[pk].max_push
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var prb = dqb.rotate(sp.rb)
+                var d = (dcb - dca) + (prb - sp.rb)
+                var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
+                var bias: Real = 0
+                var mass_scale: Real = 1
+                var impulse_scale: Real = 0
+                if sep > 0:
+                    bias = sep * inv_h
+                elif use_bias:
+                    bias = max(s.bias_rate * sep, -max_push)
+                    mass_scale = s.mass_scale
+                    impulse_scale = s.impulse_scale
+                var vn = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), n)
+                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
+                var new_imp = max(sp.normal_impulse + imp, Real(0))
+                imp = new_imp - sp.normal_impulse
+                sp.normal_impulse = new_imp
+                self._cross_apply(pk, a, b, sp.ra, sp.rb, n * imp)
+                self.cross_points[p] = sp
+            var t = right_perp(n)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var vt = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), t)
+                var imp = -sp.tangent_mass * vt
+                var max_f = ct.friction * sp.normal_impulse
+                var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
+                imp = new_imp - sp.tangent_impulse
+                sp.tangent_impulse = new_imp
+                self._cross_apply(pk, a, b, sp.ra, sp.rb, t * imp)
+                self.cross_points[p] = sp
+
+    def step(mut self, dt: Real):
+        """One tick of the 3D world and every plane's 2D world, their phases
+        side by side so the 3D-2D contacts are solved in the same substeps.
+        Each world does exactly what its own `step` does, so without 3D-2D
+        contacts the result is that of stepping the worlds separately."""
+        if not (dt > 0):
+            return
+        self._apply_pending()
+        var np = len(self.planes)
+        # one substep count for every world: plane 0's
+        var substeps = self.w2s[0].substeps
+        self.w3.substeps = substeps
+        for pk in range(np):
+            self.w2s[pk].substeps = substeps
+        self.w3._collide(dt)
+        for pk in range(np):
+            self.w2s[pk]._collide(dt)
+        self._cross_collide(dt)
+        var h = dt / Real(substeps)
+        var inv_h = Real(1) / h
+        var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(substeps) / dt)
+        var soft3 = _Soft.make(hz3, self.w3.contact_zeta, h)
+        var static3 = _Soft.make(Real(2) * hz3, self.w3.contact_zeta, h)
+        self.softs.clear()
+        for pk in range(np):
+            var hz = min(self.w2s[pk].contact_hertz, Real(0.25) * Real(substeps) / dt)
+            self.softs.append(_Soft.make(hz, self.w2s[pk].contact_zeta, h))
+            self.softs.append(_Soft.make(Real(2) * hz, self.w2s[pk].contact_zeta, h))
+        self.w3._prepare()
+        for pk in range(np):
+            self.w2s[pk]._prepare()
+        self._cross_prepare()
+        for _ in range(substeps):
+            self.w3._integrate_velocities(h)
+            self.w3._warm_start()
+            for pk in range(np):
+                self.w2s[pk]._integrate_velocities(h)
+                self.w2s[pk]._warm_start()
+            # 3D-2D contacts first, each world's own contacts after them: what
+            # is solved last is kept best, and those include the floors
+            self._cross_solve(inv_h, True)
+            self.w3._solve(inv_h, soft3, static3, True)
+            for pk in range(np):
+                self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], True)
+            self.w3._integrate_positions(h)
+            for pk in range(np):
+                self.w2s[pk]._integrate_positions(h)
+            self._cross_solve(inv_h, False)
+            self.w3._solve(inv_h, soft3, static3, False)
+            for pk in range(np):
+                self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], False)
+        self.w3._restitution()
+        self.w3._finalize(dt)
+        self.w3.step_count += 1
+        for pk in range(np):
+            self.w2s[pk]._restitution()
+            self.w2s[pk]._finalize(dt)
+            self.w2s[pk].step_count += 1
+
+    def hash(self) -> UInt64:
+        """Every world and what is stored for the lowered entities."""
+        var h = self.w3.hash()
+        for pk in range(len(self.planes)):
+            h = (h ^ self.w2s[pk].hash()) * 0x100000001B3
+        for k in range(len(self.entities)):
+            var e = self.entities[k]
+            if e.dim == 2:
+                h = (h ^ UInt64(e.plane)) * 0x100000001B3
+            if e.dim == 2 and e.native == 3:
+                for x in [e.z, e.q.x, e.q.y, e.q.z, e.q.w, e.vz, e.wx, e.wy]:
+                    h = _mix(h, x)
+        for k in range(len(self.pending)):
+            var r = self.pending[k]
+            h = (h ^ UInt64(r.index * 4 + r.dim + r.plane * 1048576)) * 0x100000001B3
+        return h
+
+
+def _reach(s: Shape3) -> Real:
+    """Radius of a sphere about the centre that contains the shape."""
+    if s.kind == SHAPE3_SPHERE:
+        return s.r
+    return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2])

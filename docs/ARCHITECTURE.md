@@ -187,6 +187,17 @@ with `tests/golden/test_stdout.txt` file section by file section
 section unchanged; new test files add sections. `--update-golden` records an
 accepted run.
 
+Only linux x86-64 records and compares the golden bit for bit (2026-12-12). The
+arm64 platforms (linux-aarch64, darwin-arm64) compare the same file by
+tolerance (`scripts/golden_tol.py`: floats within abs 1e-3 or rel 1e-2;
+integers, hex hashes, inf and nan exact; text with numbers masked exact). The
+lines that differ beyond that because aarch64 contracts a*b+c into FMA
+(chaotic stacks, diverging solvers, state hashes) are listed in
+`tests/platform_lines.txt` and compared by text only. Measured on the last
+per-platform goldens: x86-64 and aarch64 differed in 703 of 1823 lines; with
+the tolerance and 71 listed lines, 0 fail. These platforms run nightly, not on
+every PR, so a PR that changes output re-records one file.
+
 One golden serves hosts with and without an accelerator. Checks and output
 that only exist under `has_accelerator()` go after `Suite.begin_device()`:
 they count separately and print with a `[device]` tag, which the normalizer
@@ -314,7 +325,7 @@ change simulation bits, and how that is enforced (`pixi run flag-policy`,
 - The toolchain is pinned exactly in `pixi.toml` (R1).
 - The pinned x86-64 target: `x86-64`. `scripts/run_tests.sh` passes it to every test (R2).
   linux-aarch64 pins `neoverse-n1`, because the arm CI runners differ in CPU model and a host build changed
-  golden digits between them. osx-arm64 compiles for the host. Each platform keeps its own golden file.
+  golden digits between them. osx-arm64 compiles for the host. They compare the x86-64 golden by tolerance (above).
 
 **Which flags change bits** (`pixi run fp-probe`, 17.76). These do not: `-O1`, `-O2`, haswell, skylake-avx512, the host CPU, and SIMD width.
 Two things do:

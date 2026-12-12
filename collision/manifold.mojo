@@ -335,6 +335,8 @@ def spread4_core(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3) -> Tup
             if f2 > far:
                 far = f2
                 i0 = i
+    if i0 < 0:
+        i0 = 0  # NaN depths or points match no comparison (#207): keep an index in range
     var i1 = -1
     var best = Real(-1)
     for i in range(c):
@@ -343,6 +345,8 @@ def spread4_core(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3) -> Tup
         if l2 > best:
             best = l2
             i1 = i
+    if i1 < 0:
+        i1 = i0
     var e = pts[i1] - pts[i0]
     var i2 = -1
     var s2 = Real(0)
@@ -353,6 +357,8 @@ def spread4_core(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3) -> Tup
             best = abs(a)
             i2 = i
             s2 = a
+    if i2 < 0:
+        i2 = i0
     var i3 = -1
     best = Real(-1)
     for i in range(c):
