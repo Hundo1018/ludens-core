@@ -1,0 +1,326 @@
+# tier: integration
+"""Extreme values, the same cases for `World[2]` and `World[3]` (ROADMAP
+17.107, case table row 16 in `docs/design/17.107-dimension-param.md`).
+dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
+`Poly2`) and once with D = 3 (`Shape3`), labelled "2D" / "3D".
+
+  1. Mass ratio 100 : 1: a box of density 100 on a box of density 1 on the
+     floor, 300 ticks: the light box is not crushed (its centre stays within
+     0.05 of its half height above the floor) and the heavy one stays on it.
+  2. A box at 60 m/s against a static wall 0.2 m thick, no gravity: it never
+     gets past the wall in 60 ticks.
+  3. Two boxes that start 0.5 m inside each other, no gravity: the relative
+     displacement of one tick never exceeds `max_push` x dt, and they end
+     apart.
+  4. A tower of 10 boxes for 5 s: the top box drifts less than 0.05
+     sideways and stays within 0.1 of its height. For D = 2 the drift is not
+     larger than `World2`'s on the same tower.
+  5. A NaN put into one body's velocity: the step goes on, the body is put
+     back finite and at rest, `NAN_QUARANTINED` counts 1, another body keeps
+     falling.
+  6. A plate 1 mm thick dropped on its edge: 300 ticks later no point of it
+     is more than 0.01 below the floor and nothing is NaN.
+  7. Mass ratio 2000 : 1 on a thin body: a box of 0.864 kg and a sphere land
+     on a 1 mm plate of 0.00044 kg that stands on its edge (3D), a box of
+     1.44 kg lands on a 1 mm bar of 0.0012 kg (2D). With
+     `max_mass_ratio = 10` the plate is never more than 0.02 below the floor
+     and never moves faster than 12 m/s along y (the fall alone gives 7). With
+     the option off the 3D plate goes 0.3 m into the floor: that is the
+     measured reason the option exists.
+  8. A bullet of 0.1 kg at 40 m/s straight down onto a box of density 400
+     that rests on a box of density 1 (`max_mass_ratio = 10`): the bullet in
+     flight is not grouped with the heavy box, so the light box under them is
+     never more than 0.02 into the floor.
+  9. A small box at 40 m/s straight down onto a box 0.5 m thick that has
+     gone to sleep on the floor (a tick moves it 0.67 m, more than the box):
+     it never gets below the sleeping box's top by more than 0.1. Also run
+     on `World2`.
+ 10. Case 7's 3D scene with 100 random plate poses and box offsets
+     (`max_mass_ratio = 10`): no plate is ever more than 0.08 below the
+     floor and every plate ends within 0.01 of it. Measured over 200 poses:
+     worst 0.051 with the option; without it 40 went deeper than 0.08 and 5
+     fell through the floor.
+"""
+
+from std.math import isfinite, nan
+from harness.runner import Suite
+from geometry.vec import Real, Vec2, Vec3
+from geometry.quat import Quat
+from diag.counters import NAN_QUARANTINED
+from physics2d.shape2d import Poly2, Rot2
+from physics2d.world2d import World2
+from physics2d.dim_world import World, Shape3, shape_bounds, MOTION_DYNAMIC, MOTION_STATIC
+
+comptime DT: Real = 1.0 / 60.0
+
+
+def w2(g: Real) -> World[2]:
+    return World[2](Vec2(0, -g))
+
+
+def w3(g: Real) -> World[3]:
+    return World[3](Vec3(0, -g, 0, 0))
+
+
+def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
+    return w.add_body(Poly2.box(hx, hy), Vec2(x, y), Rot2.identity(), motion, density).slot
+
+
+def box3(mut w: World[3], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
+    """The 2D box with a depth of `hx` on each side of z = 0."""
+    return w.add_body(Shape3.box(hx, hy, hx), Vec3(x, y, 0, 0), Quat.identity(), motion, density).slot
+
+
+def main() raises:
+    var s = Suite("dim_extreme")
+
+    # 1. mass ratio 100 : 1
+    var a2 = w2(10)
+    _ = box2(a2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var l2 = box2(a2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
+    var h2 = box2(a2, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 100)
+    var a3 = w3(10)
+    _ = box3(a3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var l3 = box3(a3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
+    var h3 = box3(a3, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 100)
+    for _ in range(300):
+        a2.step(DT)
+        a3.step(DT)
+    s.check(abs(a2.c[l2][1] - 0.25) < 0.05, "2D 100:1: the light box is not crushed, y = " + String(a2.c[l2][1]))
+    s.check(a2.c[h2][1] - a2.c[l2][1] > 0.45, "2D 100:1: the heavy box stays on it")
+    s.check(abs(a3.c[l3][1] - 0.25) < 0.05, "3D 100:1: the light box is not crushed, y = " + String(a3.c[l3][1]))
+    s.check(a3.c[h3][1] - a3.c[l3][1] > 0.45, "3D 100:1: the heavy box stays on it")
+
+    # 2. 60 m/s against a 0.2 m wall
+    var b2 = w2(0)
+    _ = box2(b2, 0, 0, 0.1, 3, MOTION_STATIC)
+    var f2 = box2(b2, -3, 0, 0.1, 0.1, MOTION_DYNAMIC)
+    b2.v[f2] = Vec2(60, 0)
+    var b3 = w3(0)
+    _ = b3.add_body(Shape3.box(0.1, 3, 3), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_STATIC)
+    var f3 = box3(b3, -3, 0, 0.1, 0.1, MOTION_DYNAMIC)
+    b3.v[f3] = Vec3(60, 0, 0, 0)
+    var far2: Real = -10
+    var far3: Real = -10
+    for _ in range(60):
+        b2.step(DT)
+        b3.step(DT)
+        far2 = max(far2, b2.c[f2][0])
+        far3 = max(far3, b3.c[f3][0])
+    s.check(far2 < -0.15, "2D 60 m/s: never past the wall, farthest x = " + String(far2))
+    s.check(far3 < -0.15, "3D 60 m/s: never past the wall, farthest x = " + String(far3))
+
+    # 3. initial penetration 0.5
+    var c2 = w2(0)
+    var p2 = box2(c2, 0, 0, 0.5, 0.5, MOTION_DYNAMIC)
+    var q2 = box2(c2, 0.5, 0.1, 0.5, 0.5, MOTION_DYNAMIC)
+    var c3 = w3(0)
+    var p3 = box3(c3, 0, 0, 0.5, 0.5, MOTION_DYNAMIC)
+    var q3 = box3(c3, 0.5, 0.1, 0.5, 0.5, MOTION_DYNAMIC)
+    var push2: Real = 0
+    var push3: Real = 0
+    var gap2 = c2.c[q2][0] - c2.c[p2][0]
+    var gap3 = c3.c[q3][0] - c3.c[p3][0]
+    for _ in range(90):
+        c2.step(DT)
+        c3.step(DT)
+        var n2 = c2.c[q2][0] - c2.c[p2][0]
+        var n3 = c3.c[q3][0] - c3.c[p3][0]
+        push2 = max(push2, abs(n2 - gap2) / DT)
+        push3 = max(push3, abs(n3 - gap3) / DT)
+        gap2 = n2
+        gap3 = n3
+    s.check(push2 <= c2.max_push + 0.01, "2D overlap 0.5: pushed apart at no more than max_push, got " + String(push2))
+    s.check(push3 <= c3.max_push + 0.01, "3D overlap 0.5: pushed apart at no more than max_push, got " + String(push3))
+    s.check(gap2 > 0.98, "2D overlap 0.5: they end apart, gap " + String(gap2))
+    s.check(gap3 > 0.98, "3D overlap 0.5: they end apart, gap " + String(gap3))
+
+    # 4. a tower of 10 for 5 s
+    var t2 = w2(10)
+    var t3 = w3(10)
+    var old = World2(Vec2(0, -10))
+    _ = box2(t2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    _ = box3(t3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    _ = old.add_box(Vec2(0, -0.5), 10, 0.5, MOTION_STATIC)
+    var top2 = 0
+    var top3 = 0
+    var top_old = old.add_box(Vec2(0, 0.5), 0.5, 0.5, MOTION_DYNAMIC)
+    for k in range(10):
+        top2 = box2(t2, 0, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+        top3 = box3(t3, 0, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+        if k > 0:
+            top_old = old.add_box(Vec2(0, Real(0.5) + Real(k)), 0.5, 0.5, MOTION_DYNAMIC)
+    for _ in range(300):
+        t2.step(DT)
+        t3.step(DT)
+        old.step(DT)
+    var drift_old = abs(old.position(top_old)[0])
+    s.check(abs(t2.c[top2][0]) < 0.05 and abs(t2.c[top2][1] - 9.5) < 0.1, "2D tower of 10: the top box stays in place")
+    s.check(abs(t2.c[top2][0]) <= drift_old + 1e-6, "2D tower of 10: drift not larger than World2's")
+    s.check(
+        abs(t3.c[top3][0]) < 0.05 and abs(t3.c[top3][2]) < 0.05 and abs(t3.c[top3][1] - 9.5) < 0.1,
+        "3D tower of 10: the top box stays in place, x = " + String(t3.c[top3][0]) + " y = " + String(t3.c[top3][1]),
+    )
+
+    # 5. NaN in a velocity
+    var n2 = w2(10)
+    var bad2 = box2(n2, 0, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    var good2 = box2(n2, 4, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    var n3 = w3(10)
+    var bad3 = box3(n3, 0, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    var good3 = box3(n3, 4, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    n2.step(DT)
+    n3.step(DT)
+    n2.v[bad2] = Vec2(nan[DType.float32](), 0)
+    n3.v[bad3] = Vec3(nan[DType.float32](), 0, 0, 0)
+    for _ in range(10):
+        n2.step(DT)
+        n3.step(DT)
+    s.check(n2.counters.get(NAN_QUARANTINED) == 1, "2D NaN: counted once")
+    s.check(isfinite(n2.c[bad2][0]) and isfinite(n2.c[bad2][1]) and isfinite(n2.v[bad2][0]), "2D NaN: the body is finite again")
+    s.check(n2.c[good2][1] < 4.9, "2D NaN: another body keeps falling")
+    s.check(n3.counters.get(NAN_QUARANTINED) == 1, "3D NaN: counted once")
+    s.check(isfinite(n3.c[bad3][0]) and isfinite(n3.c[bad3][1]) and isfinite(n3.v[bad3][0]), "3D NaN: the body is finite again")
+    s.check(n3.c[good3][1] < 4.9, "3D NaN: another body keeps falling")
+
+    # 6. a 1 mm plate on its edge
+    var e2 = w2(10)
+    _ = box2(e2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var pl2 = e2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.5), Rot2.from_angle(0.05), MOTION_DYNAMIC).slot
+    var e3 = w3(10)
+    _ = box3(e3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var pl3 = e3.add_body(Shape3.box(0.0005, 0.3, 0.3), Vec3(0, 0.5, 0, 0), Quat.from_euler(0.2, 0.1, 0.05), MOTION_DYNAMIC).slot
+    var low2: Real = 10
+    var low3: Real = 10
+    for _ in range(300):
+        e2.step(DT)
+        e3.step(DT)
+        low2 = min(low2, e2.world_shape[pl2].bounds()[0][1])
+        low3 = min(low3, shape_bounds[3](e3.world_shape[pl3])[0][1])
+    s.check(low2 > -0.01, "2D plate: never more than 0.01 into the floor, lowest " + String(low2))
+    s.check(low3 > -0.01, "3D plate: never more than 0.01 into the floor, lowest " + String(low3))
+    s.check(isfinite(e2.c[pl2][1]) and isfinite(e3.c[pl3][1]), "plates: nothing is NaN")
+
+    # 7. 2000 : 1 on a thin body, max_mass_ratio on and off
+    for mode in range(2):
+        var ratio: Real = 10 if mode == 0 else 0
+        var r1: Real = 0.5810001
+        var r2: Real = -1.402
+        var r3: Real = 2.493
+        var h3 = w3(10)
+        h3.max_mass_ratio = ratio
+        _ = box3(h3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+        var hp3 = h3.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(r1, r2, r3), MOTION_DYNAMIC).slot
+        _ = h3.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(r2 * 0.2, 1.6, r1 * 0.1, 0), Quat.from_euler(r3, r2, r1), MOTION_DYNAMIC, 4)
+        _ = h3.add_body(Shape3.sphere(0.3), Vec3(r1 * 0.1, 2.6, r2 * 0.2, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+        var h2 = w2(10)
+        h2.max_mass_ratio = ratio
+        _ = box2(h2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+        var hp2 = h2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.4), Rot2.from_angle(0.4), MOTION_DYNAMIC).slot
+        _ = h2.add_body(Poly2.box(0.3, 0.3), Vec2(0.05, 1.6), Rot2.from_angle(0.3), MOTION_DYNAMIC, 4)
+        var hl3: Real = 10
+        var hl2: Real = 10
+        var hv3: Real = 0
+        var hv2: Real = 0
+        for _ in range(120):
+            h3.step(DT)
+            h2.step(DT)
+            hl3 = min(hl3, shape_bounds[3](h3.world_shape[hp3])[0][1])
+            hl2 = min(hl2, h2.world_shape[hp2].bounds()[0][1])
+            hv3 = max(hv3, abs(h3.v[hp3][1]))
+            hv2 = max(hv2, abs(h2.v[hp2][1]))
+        if mode == 0:
+            s.check(hl3 > -0.02, "3D 2000:1, ratio 10: the plate is never more than 0.02 into the floor, lowest " + String(hl3))
+            s.check(hv3 < 12, "3D 2000:1, ratio 10: the plate is not thrown, fastest " + String(hv3))
+            s.check(hl2 > -0.02, "2D 2000:1, ratio 10: the bar is never more than 0.02 into the floor, lowest " + String(hl2))
+            s.check(hv2 < 12, "2D 2000:1, ratio 10: the bar is not thrown, fastest " + String(hv2))
+        else:
+            s.check(hl3 < -0.1, "3D 2000:1, option off: the plate is pressed into the floor (the measured weakness), lowest " + String(hl3))
+
+    # 8. a bullet onto a heavy box on a light box
+    var k2 = w2(10)
+    k2.max_mass_ratio = 10
+    _ = box2(k2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var bl2 = box2(k2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
+    _ = box2(k2, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 400)
+    var k3 = w3(10)
+    k3.max_mass_ratio = 10
+    _ = box3(k3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var bl3 = box3(k3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
+    _ = box3(k3, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 400)
+    for _ in range(60):
+        k2.step(DT)
+        k3.step(DT)
+    var bu2 = box2(k2, 0, 2.0, 0.05, 0.05, MOTION_DYNAMIC, 10)
+    var bu3 = box3(k3, 0, 2.0, 0.05, 0.05, MOTION_DYNAMIC, 100)
+    k2.v[bu2] = Vec2(0, -40)
+    k3.v[bu3] = Vec3(0, -40, 0, 0)
+    var bd2: Real = 10
+    var bd3: Real = 10
+    for _ in range(60):
+        k2.step(DT)
+        k3.step(DT)
+        bd2 = min(bd2, k2.world_shape[bl2].bounds()[0][1])
+        bd3 = min(bd3, shape_bounds[3](k3.world_shape[bl3])[0][1])
+    s.check(bd2 > -0.02, "2D bullet: the light box under the heavy one is never more than 0.02 into the floor, lowest " + String(bd2))
+    s.check(bd3 > -0.02, "3D bullet: the light box under the heavy one is never more than 0.02 into the floor, lowest " + String(bd3))
+    s.check(k2.c[bu2][1] > 0.9 and k3.c[bu3][1] > 0.9, "bullets: stopped by the heavy box")
+
+    # 9. a fast body onto a sleeping one
+    var z2 = w2(10)
+    _ = box2(z2, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var zs2 = box2(z2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC)
+    var z3 = w3(10)
+    _ = box3(z3, 0, -0.5, 10, 0.5, MOTION_STATIC)
+    var zs3 = box3(z3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC)
+    var zo = World2(Vec2(0, -10))
+    _ = zo.add_box(Vec2(0, -0.5), 10, 0.5, MOTION_STATIC)
+    var zso = zo.add_box(Vec2(0, 0.25), 0.25, 0.25, MOTION_DYNAMIC)
+    for _ in range(120):
+        z2.step(DT)
+        z3.step(DT)
+        zo.step(DT)
+    s.check(not z2.awake[zs2] and not z3.awake[zs3] and not zo.is_awake(zso), "sleeper: the boxes are asleep before the hit")
+    var zb2 = box2(z2, 0, 1.5, 0.05, 0.05, MOTION_DYNAMIC)
+    var zb3 = box3(z3, 0, 1.5, 0.05, 0.05, MOTION_DYNAMIC)
+    var zbo = zo.add_box(Vec2(0, 1.5), 0.05, 0.05, MOTION_DYNAMIC)
+    z2.v[zb2] = Vec2(0, -40)
+    z3.v[zb3] = Vec3(0, -40, 0, 0)
+    zo.set_velocity(zbo, Vec2(0, -40), 0)
+    var zl2: Real = 10
+    var zl3: Real = 10
+    var zlo: Real = 10
+    for _ in range(30):
+        z2.step(DT)
+        z3.step(DT)
+        zo.step(DT)
+        zl2 = min(zl2, z2.c[zb2][1])
+        zl3 = min(zl3, z3.c[zb3][1])
+        zlo = min(zlo, zo.position(zbo)[1])
+    s.check(zl2 > 0.45, "2D sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zl2))
+    s.check(zl3 > 0.45, "3D sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zl3))
+    s.check(zlo > 0.45, "World2 sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zlo))
+    # 10. case 7 with random poses
+    var seed: UInt64 = 20261212
+    var deepest: Real = 10
+    var worst_end: Real = 10
+    for _ in range(100):
+        var x = w3(10)
+        x.max_mass_ratio = 10
+        _ = box3(x, 0, -0.5, 10, 0.5, MOTION_STATIC)
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        var q1 = Real(Int((seed >> 33) % 6000)) / Real(1000) - 3
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        var q2 = Real(Int((seed >> 33) % 3000)) / Real(1000) - 1.5
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        var q3 = Real(Int((seed >> 33) % 6000)) / Real(1000) - 3
+        var pp = x.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(q1, q2, q3), MOTION_DYNAMIC).slot
+        _ = x.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(q2 * 0.2, 1.6, q1 * 0.1, 0), Quat.from_euler(q3, q2, q1), MOTION_DYNAMIC, 4)
+        _ = x.add_body(Shape3.sphere(0.3), Vec3(q1 * 0.1, 2.6, q2 * 0.2, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+        for _ in range(240):
+            x.step(DT)
+            deepest = min(deepest, shape_bounds[3](x.world_shape[pp])[0][1])
+        worst_end = min(worst_end, shape_bounds[3](x.world_shape[pp])[0][1])
+    s.check(deepest > -0.08, "3D 2000:1, 100 random poses: no plate is ever more than 0.08 into the floor, deepest " + String(deepest))
+    s.check(worst_end > -0.01, "3D 2000:1, 100 random poses: every plate ends on the floor, lowest " + String(worst_end))
+    s.finish()

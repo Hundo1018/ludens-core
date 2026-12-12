@@ -726,9 +726,13 @@ struct World2(Movable):
                 var sleep_a = self.motion[a] == MOTION_DYNAMIC and not self.awake[a]
                 var sleep_b = self.motion[b] == MOTION_DYNAMIC and not self.awake[b]
                 if sleep_a or sleep_b:
+                    # touching now, or reached within this tick (as
+                    # `dim_world.World`; test_dim_extreme 9)
+                    var dvn = self.v[b] - self.v[a]
+                    var closing = min(dvn[0] * m.normal[0] + dvn[1] * m.normal[1], Real(0)) * dt
                     var touching = False
                     for k in range(m.count):
-                        if m.point(k).separation < LINEAR_SLOP:
+                        if m.point(k).separation + closing < LINEAR_SLOP:
                             touching = True
                     if not touching:
                         continue
