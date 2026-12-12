@@ -103,13 +103,13 @@ def main() raises:
     var m3 = w.w3.mass[w.body(ball).slot]
     s.check(w.lower(ball) == DIM_OK, "lower a sphere")
     var i2 = w.body(ball).slot
-    s.check(w.w2.mass[i2] == m3, "the shadow keeps the 3D mass")
-    s.almost(Float64(w.w2.inertia[i2]), Float64(0.4 * m3 * 0.25), "sphere shadow inertia 2/5 m r^2", tol=1e-5)
+    s.check(w.w2s[0].mass[i2] == m3, "the shadow keeps the 3D mass")
+    s.almost(Float64(w.w2s[0].inertia[i2]), Float64(0.4 * m3 * 0.25), "sphere shadow inertia 2/5 m r^2", tol=1e-5)
     var bx = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(5, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC, 2)
     var mb = w.w3.mass[w.body(bx).slot]
     s.almost(Float64(mb), Float64(2.0 * 8.0 * 0.5 * 0.3 * 0.2), "box mass", tol=1e-6)
     s.check(w.lower(bx) == DIM_OK, "lower a box")
-    s.almost(Float64(w.w2.inertia[w.body(bx).slot]), Float64(mb * (0.25 + 0.09) / 3.0), "box shadow inertia m (hx^2 + hy^2) / 3", tol=1e-5)
+    s.almost(Float64(w.w2s[0].inertia[w.body(bx).slot]), Float64(mb * (0.25 + 0.09) / 3.0), "box shadow inertia m (hx^2 + hy^2) / 3", tol=1e-5)
     # turned 30 deg about x: Izz' = Iyy sin^2 + Izz cos^2
     var iyy = mb * (0.25 + 0.04) / 3.0
     var izz = mb * (0.25 + 0.09) / 3.0
@@ -134,11 +134,11 @@ def main() raises:
     for _ in range(180):
         f.step(DT)
     var fb = f.body(EntityId(1)).slot
-    var y = f.w2.c[fb][1]
+    var y = f.w2s[0].c[fb][1]
     s.check(y > 0.15 and y < 0.75, "the shadow rests on the floor, y = " + String(y))
-    s.check(abs(f.w2.v[fb][1]) < 0.05, "at rest")
+    s.check(abs(f.w2s[0].v[fb][1]) < 0.05, "at rest")
     s.check(f.entities[1].z == z0, "the stored z did not change")
-    var x = f.w2.c[fb][0]
+    var x = f.w2s[0].c[fb][0]
     s.check(f.raise_up(EntityId(1)) == DIM_OK, "raise it from the floor")
     var c3 = f.w3.c[f.body(EntityId(1)).slot]
     s.check(c3[0] == x and c3[1] == y and c3[2] == z0, "back in 3D at the stored z and the reached x, y")
@@ -149,7 +149,7 @@ def main() raises:
     var te = t.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 0, 0.5, 0), q0, MOTION_DYNAMIC)
     t.w3.set_velocity(t.body(te), Vec3(0, 0, 0, 0), Vec3(1, 0, 0, 0))
     s.check(t.lower(te) == DIM_OK, "lower the spinning box")
-    t.w2.q[t.body(te).slot] = Rot2.from_angle(PI / 2)
+    t.w2s[0].q[t.body(te).slot] = Rot2.from_angle(PI / 2)
     s.check(t.raise_up(te) == DIM_OK, "raise it after the turn")
     var tw = t.w3.w[t.body(te).slot]
     s.almost(Float64(tw[0]), Float64(0), "stored spin x after a 90 deg turn", tol=1e-5)
@@ -166,9 +166,9 @@ def main() raises:
     var back = o.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.3, 0.2, -1, 0), Quat.identity(), MOTION_DYNAMIC)
     s.check(o.lower(front) == DIM_OK, "the first box lowers")
     var h3 = o.w3.hash()
-    var h2 = o.w2.hash()
+    var h2 = o.w2s[0].hash()
     s.check(o.lower(back) == DIM_REFUSED_OVERLAP, "the second, behind it, is refused")
-    s.check(o.w3.hash() == h3 and o.w2.hash() == h2, "a refused lowering changes nothing")
+    s.check(o.w3.hash() == h3 and o.w2s[0].hash() == h2, "a refused lowering changes nothing")
     s.check(o.dimension(back) == 3 and o.refused == 1, "it stays 3D and the refusal is counted")
 
     # 7. row 6: an occupied place refuses the raising
@@ -177,9 +177,9 @@ def main() raises:
     s.check(p.lower(pe) == DIM_OK, "lower")
     var blocker = p.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0.1, 0.3, 0), Quat.identity(), MOTION_DYNAMIC)
     var ph3 = p.w3.hash()
-    var ph2 = p.w2.hash()
+    var ph2 = p.w2s[0].hash()
     s.check(p.raise_up(pe) == DIM_REFUSED_OCCUPIED, "raising into the blocker is refused")
-    s.check(p.w3.hash() == ph3 and p.w2.hash() == ph2 and p.dimension(pe) == 2, "a refused raising changes nothing")
+    s.check(p.w3.hash() == ph3 and p.w2s[0].hash() == ph2 and p.dimension(pe) == 2, "a refused raising changes nothing")
     p.w3.c[p.body(blocker).slot] = Vec3(5, 0, 0, 0)
     p.w3.step(DT)
     s.check(p.raise_up(pe) == DIM_OK and p.dimension(pe) == 3, "with the blocker moved away the raising succeeds")

@@ -95,7 +95,7 @@ def build() raises -> MixedWorld:
             if rng.next() % 2 == 0:
                 shape = Poly2.box(size, rng.span(0.1, 0.4))
             var e = w.add_2d(shape, pos, Rot2.from_angle(rng.span(-3, 3)), MOTION_DYNAMIC, rng.span(0.5, 4))
-            w.w2.set_velocity(w.body(e), Vec2(rng.span(-3, 3), rng.span(-3, 3)), rng.span(-3, 3))
+            w.w2s[0].set_velocity(w.body(e), Vec2(rng.span(-3, 3), rng.span(-3, 3)), rng.span(-3, 3))
     return w^
 
 
@@ -104,8 +104,8 @@ def live(w: MixedWorld) -> Int:
     for i in range(len(w.w3.alive)):
         if w.w3.alive[i]:
             n += 1
-    for i in range(len(w.w2.alive)):
-        if w.w2.alive[i]:
+    for i in range(len(w.w2s[0].alive)):
+        if w.w2s[0].alive[i]:
             n += 1
     return n
 
@@ -182,12 +182,12 @@ def run() raises -> Outcome:
                 o.lowest = min(o.lowest, bb[0][1])
                 o.widest = max(o.widest, max(abs(bb[0][0]), abs(bb[1][0])))
         else:
-            var c = w.w2.c[i]
-            var v = w.w2.v[i]
-            if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(v[0]) and isfinite(v[1]) and isfinite(w.w2.w[i])):
+            var c = w.w2s[0].c[i]
+            var v = w.w2s[0].v[i]
+            if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(v[0]) and isfinite(v[1]) and isfinite(w.w2s[0].w[i])):
                 o.finite = False
-            if w.w2.motion[i] == MOTION_DYNAMIC:
-                var bb = w.w2.world_shape[i].bounds()
+            if w.w2s[0].motion[i] == MOTION_DYNAMIC:
+                var bb = w.w2s[0].world_shape[i].bounds()
                 o.lowest = min(o.lowest, bb[0][1])
                 o.widest = max(o.widest, max(abs(bb[0][0]), abs(bb[1][0])))
     o.hash = w.hash()

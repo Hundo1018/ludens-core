@@ -114,7 +114,7 @@ def main() raises:
         g.step(DT)
         gc += g.cross_contact_count()
     s.check(gc == 0, "a 2D box 0.4 from the centre line: inside the shadow (0.5), outside the section (0.3): no contact")
-    s.check(g.w2.c[0][0] == Real(0.9) and g.w3.c[0][0] == 0, "neither body moved")
+    s.check(g.w2s[0].c[0][0] == Real(0.9) and g.w3.c[0][0] == 0, "neither body moved")
 
     # row 5 with a cross-section: the place on the plane is taken by a 3D
     # body passing through it
@@ -148,18 +148,18 @@ def main() raises:
     # 2. in-plane momentum
     var h = hit()
     var m3 = h.w3.mass[0]
-    var m2 = h.w2.mass[0]
-    var px0 = m3 * h.w3.v[0][0] + m2 * h.w2.v[0][0]
+    var m2 = h.w2s[0].mass[0]
+    var px0 = m3 * h.w3.v[0][0] + m2 * h.w2s[0].v[0][0]
     var touched = False
     for _ in range(120):
         h.step(DT)
         if h.cross_contact_count() > 0:
             touched = True
     s.check(touched, "the sphere touched the 2D box")
-    s.check(h.w2.v[0][0] > 0.5, "the 2D box moves")
+    s.check(h.w2s[0].v[0][0] > 0.5, "the 2D box moves")
     s.check(h.w3.v[0][0] < 2.5, "the sphere slowed down")
-    var px = m3 * h.w3.v[0][0] + m2 * h.w2.v[0][0]
-    var py = m3 * h.w3.v[0][1] + m2 * h.w2.v[0][1]
+    var px = m3 * h.w3.v[0][0] + m2 * h.w2s[0].v[0][0]
+    var py = m3 * h.w3.v[0][1] + m2 * h.w2s[0].v[0][1]
     s.check(abs(px - px0) < 1e-3 * abs(px0), "in-plane momentum along x is kept")
     s.check(abs(py) < 1e-3 * abs(px0), "in-plane momentum along y is kept")
     s.check(h.w3.v[0][2] == 0 and h.w3.c[0][2] == Real(0.2), "no velocity along the normal from a 2D entity")
@@ -173,19 +173,19 @@ def main() raises:
     var vz_kept = True
     var worst: Real = 0  # in-plane relative speed after a tick
     var moved: Real = 0  # largest in-plane relative displacement of one tick / dt
-    var px_prev = r.w3.c[0][0] - r.w2.c[0][0]
-    var py_prev = r.w3.c[0][1] - r.w2.c[0][1]
+    var px_prev = r.w3.c[0][0] - r.w2s[0].c[0][0]
+    var py_prev = r.w3.c[0][1] - r.w2s[0].c[0][1]
     for _ in range(30):
         r.step(DT)
         if r.cross_contact_count() > 0:
             crossed = True
         if r.w3.v[0][2] != 20:
             vz_kept = False
-        var dx = r.w3.v[0][0] - r.w2.v[0][0]
-        var dy = r.w3.v[0][1] - r.w2.v[0][1]
+        var dx = r.w3.v[0][0] - r.w2s[0].v[0][0]
+        var dy = r.w3.v[0][1] - r.w2s[0].v[0][1]
         worst = max(worst, sqrt(dx * dx + dy * dy))
-        var rx = r.w3.c[0][0] - r.w2.c[0][0]
-        var ry = r.w3.c[0][1] - r.w2.c[0][1]
+        var rx = r.w3.c[0][0] - r.w2s[0].c[0][0]
+        var ry = r.w3.c[0][1] - r.w2s[0].c[0][1]
         var ex = rx - px_prev
         var ey = ry - py_prev
         moved = max(moved, sqrt(ex * ex + ey * ey) / DT)
@@ -194,8 +194,8 @@ def main() raises:
     s.check(crossed, "the shadows overlapped while the sphere crossed the plane")
     s.check(vz_kept, "the normal velocity stayed exactly 20 m/s")
     s.check(moved > 0.5, "the pair was pushed apart in the plane")
-    s.check(moved <= r.w2.max_push + 0.01, "in-plane displacement of one tick within max_push * dt")
-    s.check(worst <= r.w2.max_push + 0.01, "in-plane separation speed within max_push")
+    s.check(moved <= r.w2s[0].max_push + 0.01, "in-plane displacement of one tick within max_push * dt")
+    s.check(worst <= r.w2s[0].max_push + 0.01, "in-plane separation speed within max_push")
     s.check(r.w3.c[0][2] > 6.9, "the sphere went through")
 
     # 4. no crossing: the same as the two worlds on their own
@@ -207,10 +207,10 @@ def main() raises:
         if a.cross_contact_count() != 0:
             none = False
         b.w3.step(DT)
-        b.w2.step(DT)
+        b.w2s[0].step(DT)
     s.check(none, "nothing crossed the plane")
     s.check(a.w3.hash() == b.w3.hash(), "3D world: same hash as its own step")
-    s.check(a.w2.hash() == b.w2.hash(), "2D world: same hash as its own step")
+    s.check(a.w2s[0].hash() == b.w2s[0].hash(), "2D world: same hash as its own step")
 
     # 5. determinism
     var d1 = hit()

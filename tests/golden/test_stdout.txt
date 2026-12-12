@@ -2276,6 +2276,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_cross - 40 / 40 checks
 --- tests/test_dim_crowd.mojo ---
 [PASS] dim_crowd - 12 / 12 checks
+--- tests/test_dim_planes.mojo ---
+[PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 25 / 25 checks
 --- tests/test_query2d.mojo ---

@@ -107,7 +107,7 @@ def main() raises:
         if t.w3.awake[t.body(EntityId(k)).slot]:
             woke += 1
     s.check(woke == 9, "the 9 other boxes woke in that tick, got " + String(woke))
-    s.check(t.w2.awake[t.body(EntityId(1)).slot], "the lowered box is awake")
+    s.check(t.w2s[0].awake[t.body(EntityId(1)).slot], "the lowered box is awake")
 
     # 5. row 9: 60 m/s against a 0.2 m wall
     var f = MixedWorld(Vec3(0, 0, 0, 0))
@@ -118,7 +118,7 @@ def main() raises:
     var passed = False
     for _ in range(30):
         f.step(DT)
-        if f.dimension(ball) != 2 or f.w2.c[f.body(ball).slot][0] > -0.3:
+        if f.dimension(ball) != 2 or f.w2s[0].c[f.body(ball).slot][0] > -0.3:
             passed = True
     s.check(not passed, "the lowered sphere at 60 m/s stays in front of the wall")
 
@@ -134,17 +134,17 @@ def main() raises:
     var pe = p.add_3d(plate, Vec3(0, 1.5, 0.8, 0), Quat.from_euler(0, 0, 0.3), MOTION_DYNAMIC)
     s.check(p.lower(pe) == DIM_OK, "lower the plate")
     var ps = p.body(pe).slot
-    s.check(isfinite(p.w2.inv_m[ps]) and p.w2.inv_m[ps] > 0, "inverse mass finite and positive")
-    s.check(isfinite(p.w2.inv_i[ps]) and p.w2.inv_i[ps] > 0, "inverse inertia finite and positive")
+    s.check(isfinite(p.w2s[0].inv_m[ps]) and p.w2s[0].inv_m[ps] > 0, "inverse mass finite and positive")
+    s.check(isfinite(p.w2s[0].inv_i[ps]) and p.w2s[0].inv_i[ps] > 0, "inverse inertia finite and positive")
     var ok = True
     var lowest: Real = 10
     for _ in range(300):
         p.step(DT)
-        var c = p.w2.c[ps]
-        if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(p.w2.v[ps][0]) and isfinite(p.w2.v[ps][1]) and isfinite(p.w2.w[ps])):
+        var c = p.w2s[0].c[ps]
+        if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(p.w2s[0].v[ps][0]) and isfinite(p.w2s[0].v[ps][1]) and isfinite(p.w2s[0].w[ps])):
             ok = False
         lowest = min(lowest, c[1])
     s.check(ok, "no NaN in 300 ticks")
     s.check(lowest > -0.01, "the plate did not pass the floor")
-    s.check(abs(p.w2.v[ps][1]) < 0.05 and p.w2.c[ps][1] < 0.1, "it lies at rest on the floor")
+    s.check(abs(p.w2s[0].v[ps][1]) < 0.05 and p.w2s[0].c[ps][1] < 0.1, "it lies at rest on the floor")
     s.finish()

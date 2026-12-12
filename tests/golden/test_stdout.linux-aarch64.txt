@@ -2280,6 +2280,8 @@ replay: scripted run equals live True  posts one frame later differ True
 [PASS] dim_cross - 40 / 40 checks
 --- tests/test_dim_crowd.mojo ---
 [PASS] dim_crowd - 12 / 12 checks
+--- tests/test_dim_planes.mojo ---
+[PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 25 / 25 checks
 --- tests/test_query2d.mojo ---
