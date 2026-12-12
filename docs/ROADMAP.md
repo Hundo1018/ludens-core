@@ -62,9 +62,9 @@
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 7 | 0 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 2 | 0 | 0 | 1 |
-| [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 0 | 0 | 0 |
+| [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 12 | 0 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 11 | 0 | 1 | 1 |
-| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 0 | 1 | 0 |
+| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 1 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 21 | 1 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 7 | 4 | 0 | 4 |
 | [工程、測試、效能與工具鏈](#工程測試效能與工具鏈) | gate、benchmark、CI、Mojo 版本搬遷、範例 | 14 | 0 | 0 | 1 |
@@ -2845,6 +2845,7 @@
 | 17.65 | [形變資料](#1765-形變資料--wave-cheadless-資料--邏輯) | ✅ | C | N 影響蒙皮、綁定資料、Morph targets / blend shapes、修正形狀(pose-space deformation)、縮放 / 擠壓伸展通道、蒙皮 → 模擬耦合 |
 | 17.69 | [PCG](#1769-pcg--wave-c) | ✅ | C | 點分佈、地形生成、結構 / 關卡、2D Voronoi / Delaunay、等值面抽取、決定論契約 |
 | 17.92 | [Motion matching 控制器](#1792-motion-matching-控制器) | ✅ | B | `procedural/motion_match.mojo`:由角色的 clip 建軌跡特徵(腳、髖、未來軌跡,於面向座標系)、逐欄縮放、`MotionMatchDB` 與逐代理人 `MotionMatcher`(查詢間隔、交錯、保留比例、切換事件) |
+| 17.108 | [彈簧與可換目標的補間](#17108-彈簧與可換目標的補間) | ✅ | B | `procedural/spring.mojo`:任意阻尼比的精確解彈簧 `Spring[w]`(純量 / 2D / 3D 同一份)、共用係數的 `SpringStep`、帶速度的純量 / 向量慣性混合 `InertialBlend[w]`;`Tween.retarget`(issue #171) |
 
 #### 17.92 Motion matching 控制器
 
@@ -2870,6 +2871,16 @@
 - **17.6**([紀錄](ROADMAP_HISTORY.md#176-動畫圖深度--wave-b)):motion matching 加速結構(目前暴力最近幀)
 - **17.6**([紀錄](ROADMAP_HISTORY.md#176-動畫圖深度--wave-b)):動畫圖節點圖存檔：目前只有程式碼定義，須經 17.12 資產格式(編輯器需求表)
 
+
+#### 17.108 彈簧與可換目標的補間
+
+> **進度註(2026-12-12,issue #171)**:設計與參考見 [`docs/design/17.108-springs.md`](design/17.108-springs.md)。`procedural/spring.mojo`:`Spring[w]`(值為 `SIMD[WorldType, w]`,
+> 以頻率與阻尼比設定;一步是對 (x − 目標, v) 的 2 × 2 映射,欠阻尼 / 臨界 / 過阻尼只差在 cos、sin 或 cosh、sinh;qt < 0.1 用級數,過阻尼用兩個衰減指數)、
+> `from_half_life`(與 `camera_math.spring_damp` 同 ω)、`retarget`(x、v 不動)、`SpringStep`(同參數同 dt 共用);`InertialBlend[w]`(Bollo 五次多項式,a0 = 0,
+> v0 = 0 時等於 `Inertializer` 的衰減);`Tween.retarget`(從目前的值重新開始)。`tests/test_spring.mojo` 25/25:ζ = 1 對 `spring_damp` 相對誤差 4.8e-7、
+> 兩次 `step(dt)` 對 `step(2dt)` 1.9e-6(ζ 0 到 50)、ζ 0.2 超越量 1.5266368 對理論 1.5266206、ζ 1 ± 1e-6 差 1.7e-8、`Spring[2]` / `Spring[4]` 分量與 `Spring[1]` 逐位元相同、
+> dt 1e6 / 1e-9 / 1e4 Hz / ζ 1e3 有限;`InertialBlend` 在切換點值與速度逐位元接上、`duration` 後恰為 0;`Tween.retarget` 加混合後速度跳 0.32 m/s(不混合 18.4)。
+> `bench_spring`(1 萬個 3D 彈簧,報告那次):`spring_damp` 5.6 ns、`Spring.step` 12.8–16.8 ns、`Spring.apply` 共用係數 1.6 ns、`InertialBlend.offset` 3.5 ns。
 ### 待辦與部分完成條目
 
 #### 17.64 動畫執行期 — Wave B
@@ -3279,8 +3290,17 @@
 | 17.72 | [流程服務](#1772-流程服務--wave-c) | ✅ | C | 流程狀態堆疊、全域旗標 / 黑板、任務 / 目標圖、對話 / 敘事狀態、關卡切換協定、檢查點 / 重生 |
 | 17.73 | [營運邊界](#1773-營運邊界--wave-c) | ✅ | C | 對外 outbox、遙測分流、成就 / 統計計數、本地化鍵、入站資料決定論、黑盒記錄器 |
 | 17.93 | [破壞的網路同步](#1793-破壞的網路同步) | ✅ | C | 可在 teleport → state 往返後不變的量化旋轉(`quantize_rotation`);含破碎物件的 `EmbedWorld.save` / `load` |
+| 17.109 | [格子工具](#17109-格子工具) | 🔶 | C | `nav/grid.mojo`:依維度 `D`(2 / 3)寫一份的格子:A*、Dijkstra 流場、精確對稱的視線與視野、佔用與放置(放下後路線是否仍通);剩 JPS、shadowcasting 加速、平行版、wasm64 bench(issue #174) |
 
 ### 待辦與部分完成條目
+
+#### 17.109 格子工具
+
+> **進度註(2026-12-12,issue #174)**:設計與參考見 [`docs/design/17.109-grid-tools.md`](design/17.109-grid-tools.md)。`nav/grid.mojo`:`GridMap[D]`(每格成本 0..255 與擁有者)、
+> 正交或不切角斜角移動(2D 4 / 8 鄰、3D 6 / 26 鄰)、`GridAStar[D]`(D 軸 octile 啟發式，平手依索引)、`GridFlow[D]`(多目標 Dijkstra)、`line_clear` / `field_of_view`
+> (格心線段不進入其他牆格內部，整數精確 DDA,對稱)、`can_place` / `place` / `release` / `place_keeps_route`。`tests/test_grid_nav.mojo` 34/34:正交 A* 對 BFS 0 差異
+> (2D 78 組、3D 75 組)、斜角加權 A* 對流場成本差 ≤ 1e-4、視野對暴力開盒測試 0 差異(2D 941 格、3D 1245 格)且對稱、兩個突變都被抓到、256×256 與 64³ 空地對角為 255√2 與 63√3。
+> `bench_grid_nav`:2D 256×256(25 % 牆)A* 與流場各約 16 ms,與既有 navmesh `FlowField` 每格成本同一量級。**剩**:JPS、shadowcasting 加速、平行版與 parity 測試、wasm64 bench 列、桶佇列。
 
 #### 17.93 破壞的網路同步
 
@@ -4550,6 +4570,27 @@
 > engine 的 scripts/parity_tol.py(相對 1e-5、絕對 1e-6)。實測:engine 的原生端改為 haswell(開 FMA)對 wasm64,表現層最大偏差為尺度的 6.1e-8
 > (音訊 reverb zones),模擬類 5 項(game / loop / sheet / xfer / world hash)全部不同。core 本身的 golden 同日改為只在 x86-64 逐位元
 > (17.76 進度註)。下一步:表現層程式實際開 `Fast`(FMA / rsqrt)要逐子系統量收益,收益超過 10 % 才開(本條做法第 4 點)。
+> **進度註(2026-12-12,第 2 步:玩家實際執行的路線)**:Mojo 原生建置只當測試參考,不出貨(原生平台走 wasm64 → wasm2c),所以 `Fast`
+> 的收益要在 wasm64 上量。`scripts/fast_wasm_probe.py` 把 bench 的 `main` 包成一個匯出,經 ludens-wasm-rt 建兩份 wasm64(現行;
+> `+relaxed-simd` 加 llc `-fp-contract=fast`),用四條路線跑同一個 bench,每個路線 3 輪取各列最小 ns/op:node 現行、node relaxed-SIMD、
+> wasm2c + clang `-O3 -march=x86-64 -ffp-contract=off`(現行原生外殼旗標)、wasm2c + clang `-march=haswell -ffp-contract=fast`。
+> 12 個 bench(4 核共用容器,clang 23、node 24、WABT 1.0.41):
+>
+> | 類別 | 列數 | relaxed-SIMD(node)中位數 / 10–90 百分位 | wasm2c 開 FMA 中位數 / 10–90 百分位 | 達 1.10x 的列 |
+> |---|---|---|---|---|
+> | 表現類(noise、hair_muscle、skin_k、anim、anim_runtime、ga、tween、spline) | 109 | 1.00x / 0.96–1.09x | 1.10x / 0.97–1.26x | relaxed 9、wasm2c 56 |
+> | 模擬類(sph、world2d、rigid6、collision) | 30 | 1.00x / 0.97–1.03x | 1.02x / 0.98–1.06x | 0 |
+>
+> - relaxed-SIMD:llc 只把向量的乘加合成 `relaxed_madd`(wasm 沒有純量 FMA;sph 模組 2657 個,其他 1–154 個),node 上幾乎量不到差別;
+>   最大的是動畫交叉淡入 1.20x、LBS K=4 / 8 1.13–1.15x,也有變慢的(mat4 合成 K≥64 0.78–0.79x)。
+> - wasm2c 開 FMA(含 AVX2,兩者沒有分開量):動畫 DLB 混合 1.41–1.48x、馬達合成 K≥16 1.37–1.42x、交叉淡入 1.26–1.31x、
+>   skin_motor 1.26x、CGA versor 1.24x;小算式有變慢的列(sample_at_distance 0.59x、純量縮放 0.50x、mat4 合成 K≥64 0.79–0.85x)。
+>   模擬類 1.02x,與第 1 步「接觸求解器沒有收益」一致。
+> - 原生 Mojo 的肌肉致動器 2.3–3.2x、fbm2 雜訊 2.3x(native x86-64 對 haswell)在 wasm2c 只剩 1.03–1.14x:原生的差距來自 Mojo 自己的
+>   exp / pow 程式碼,wasm 走 musl,不是同一份。
+> - 沒量:Android arm64。arm64 一定有 FMA 指令,現在 wasm2c 以 `-ffp-contract=off` 編譯所以沒用到;要在實機上量。
+> 結論:瀏覽器(node / V8)的 `Fast` 沒有收益;能拿到 1.1–1.5x 的只有 wasm2c 原生外殼的動畫與蒙皮路徑。依做法第 4 點(>10 %),
+> 候選範圍是 wasm2c 外殼編譯時對動畫、蒙皮、GA 合成開 FMA 合併;wasm2c 是整個模組一次編譯,只對部分函式開要另外處理(未做)。
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
@@ -5184,6 +5225,8 @@
 | 17.103 | [睡眠與靜止的接觸對不重算](#17103-睡眠與靜止的接觸對不重算) | 剛體動力學、接觸與關節 | ⬜ |
 | 17.106 | [2D 物理](#17106-2d-物理) | 剛體動力學、接觸與關節 | 🔶 |
 | 17.107 | [依維度參數化的執行期](#17107-依維度參數化的執行期) | 剛體動力學、接觸與關節 | 🔶 |
+| 17.108 | [彈簧與可換目標的補間](#17108-彈簧與可換目標的補間) | 動畫與程序化 | ✅ |
+| 17.109 | [格子工具](#17109-格子工具) | gameplay 服務、AI、導航與網路 | 🔶 |
 | 17.105 | [數值策略:逐位相同與快速兩種建置](#17105-數值策略逐位相同與快速兩種建置) | 嵌入、腳本與平台 | 🔶 |
 | 17.92 | [Motion matching 控制器](#1792-motion-matching-控制器) | 動畫與程序化 | ✅ |
 | 17.93 | [破壞的網路同步](#1793-破壞的網路同步) | gameplay 服務、AI、導航與網路 | ✅ |

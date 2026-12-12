@@ -61,6 +61,7 @@ def _pair_row[B: Body6](
     if dyn:
         sc.bset.bodies[body].apply_impulse(dir * (-dl), pw)
         sc.bset.sleeping[body] = False
+        sc.bset.sleep_mixed = True  # #180: one body's sleep state set
         sc.bset.sleep_timer[body] = 0
     return dl
 

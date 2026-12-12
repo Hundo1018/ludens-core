@@ -1149,6 +1149,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1
+        self.bset.sleep_mixed = True  # #180
 
     def _refresh_kinematic_meshes(mut self) raises:
         """Re-place each kinematic mesh at its body's current pose (vertices,
@@ -1233,6 +1234,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.frozen_motion[i] = -1
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
+        self.bset.sleep_mixed = True  # #180
 
     def is_frozen(self, id: BodyId) raises -> Bool:
         if not self.bset.is_valid(id):
@@ -1774,9 +1776,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.teleport: invalid BodyId")
         var i = id.index()
         self.bset.bodies[i].set_pose(pose)
+        # #180: wake the island first, while `sleeping[i]` still says whether
+        # it was asleep (`wake_island` skips its scan for an awake body); the
+        # result is the same as clearing `sleeping[i]` first.
+        wake_island(self.bset, i)
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
-        wake_island(self.bset, i)
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
             if self.cache[c].a != i and self.cache[c].b != i:
@@ -1803,7 +1808,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             self.bset.sleeping[i] = False
             self.bset.sleep_timer[i] = 0
             moved[i] = True
-            if self.bset.is_dynamic(i):
+            if self.bset.is_dynamic(i) and self.bset.island[i] >= 0:  # -1 is no island (`wake_island`)
                 wake_lbl[self.bset.island[i]] = True
         if len(wake_lbl) > 0:
             for j in range(n):
@@ -2547,6 +2552,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             self.bset.bodies[i].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
             self.bset.sleeping[i] = True
             self.bset.sleep_timer[i] = 0
+            self.bset.sleep_mixed = True  # #180: one body asleep in an awake island
             self.counters.incr(NAN_QUARANTINED)
             log[Level.WARN](
                 self.log, i, "solver",
@@ -4140,6 +4146,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             )
         sc.bset.restitution[bi] = restitution
         sc.bset.sleeping[bi] = sleeping
+        sc.bset.sleep_mixed = True  # #180
         sc.bset.sleep_timer[bi] = sleep_timer
         sc.bset.friction[bi] = friction
         sc.bset.friction_combine[bi] = friction_combine
@@ -4396,6 +4403,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     if nil < 0 or nil > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")
     sc.bset.island = List[Int]()
+    sc.bset.sleep_mixed = True  # #180: labels from the file; the next refresh rebuilds them
     for _ in range(nil):
         var l = r.ri()
         if l < -1 or l >= len(sc.bset.bodies):

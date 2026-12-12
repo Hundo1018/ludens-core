@@ -1,12 +1,18 @@
 """ROADMAP 17.25: sleep API wake storm.
 
-`wake(id)` scans every body in the scene once to find the ones sharing
-`id`'s island label (`physics.islands.wake_island`) -- O(bodies), not
-O(island size), by construction: it walks the same flat `BodySet` index
-space `refresh_islands` already scans every step, just once instead of
-per-step. This bench builds a single N-body island (island size == scene
-size, the worst case for that scan) and times waking ONE already-settled
-body in it repeatedly, at increasing N.
+`wake(id)` on a SLEEPING body scans every body in the scene once to find the
+ones sharing `id`'s island label (`physics.islands.wake_island`) --
+O(bodies), not O(island size): it walks the same flat `BodySet` index space
+`refresh_islands` already scans every step. On an AWAKE body it returns in
+O(1) while `BodySet.sleep_mixed` is clear (#180): its island is then wholly
+awake, so the scan would wake nobody.
+
+Rows: "wake 1 of N" builds a single N-body island (island size == scene
+size), lets it sleep, and wakes ONE body in it repeatedly -- the first call
+scans, the rest find the island awake. "wake 1 asleep of N" puts the island
+back to sleep before every call (timed: the wake only), the scan's cost.
+"wake awake, N-body world" is the #180 case: `EmbedWorld.set_velocity`
+waking a body of an N-sphere world that is falling, every body awake.
 """
 
 from std.time import perf_counter_ns
@@ -51,6 +57,37 @@ def _wake_storm(mut sc: ContactScene6[QuatBody6], mid: Int, reps: Int) raises ->
     return Int(perf_counter_ns()) - t0
 
 
+def _wake_asleep(mut sc: ContactScene6[QuatBody6], mid: Int, reps: Int) raises -> Int:
+    var id = sc.bset.id_of(mid)
+    var n = len(sc.bset.bodies)
+    var total = 0
+    for _ in range(reps):
+        for j in range(1, n):
+            sc.bset.sleeping[j] = True
+        var t0 = Int(perf_counter_ns())
+        sc.wake(id)
+        total += Int(perf_counter_ns()) - t0
+    return total
+
+
+def _falling(n: Int) raises -> ContactScene6[QuatBody6]:
+    """N spheres in the air, one step in: every body awake, each its own island."""
+    var sc = ContactScene6[QuatBody6]()
+    var si = Inertia3.sphere(1, 0.3)
+    for k in range(n):
+        _ = sc.add_sphere(QuatBody6.at_rest(Vec3(Real(k % 100) * 2, 5, Real(k // 100) * 2, 0), si), 0.3, False)
+    sc.step_soft(DT, G)
+    return sc^
+
+
+def _wake_awake(mut sc: ContactScene6[QuatBody6], reps: Int) raises -> Int:
+    var n = len(sc.bset.bodies)
+    var t0 = Int(perf_counter_ns())
+    for k in range(reps):
+        sc.wake(sc.bset.id_of((k * 37) % n))
+    return Int(perf_counter_ns()) - t0
+
+
 def main() raises:
     var t = BenchTable("Sleep API: wake(1 body) cost vs island/scene size")
     var ns = [16, 64, 256, 1024]
@@ -59,4 +96,8 @@ def main() raises:
         var sc = _one_island(n)
         var mid = n // 2 + 1  # a body in the middle of the island (slot 0 is the floor)
         t.add("wake 1 of N", n, "wake", _wake_storm(sc, mid, REPS), REPS)
+        t.add("wake 1 asleep of N", n, "wake", _wake_asleep(sc, mid, 300), 300)
+    for n in [1000, 10000]:
+        var sc = _falling(n)
+        t.add("wake awake, N-body world", n, "wake", _wake_awake(sc, REPS), REPS)
     t.print_report()

@@ -855,6 +855,8 @@ after 120 more ticks: events 8 / 8 live welds 69 / 69
 [PASS] gpu_narrow - 1 / 1 checks
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
+--- tests/test_grid_nav.mojo ---
+[PASS] grid_nav - 34 / 34 checks
 --- tests/test_harness.mojo ---
 [PASS] harness - 4 / 4 checks
 --- tests/test_hash_grid.mojo ---
@@ -1960,6 +1962,8 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 [PASS] spline_frames - 126 / 126 checks
 --- tests/test_spline_parity.mojo ---
 [PASS] spline_parity - 253 / 253 checks
+--- tests/test_spring.mojo ---
+[PASS] spring - 25 / 25 checks
 --- tests/test_strand.mojo ---
   free strand after 8 s: tip 0.0001725021 1.2500007 0.0  max stretch 9.536743e-07
   tip drop after 1 s: bend 0 0.55754864  bend 0.5 0.0798651
@@ -2215,6 +2219,8 @@ wall on the left: exit ok True  at x 1.6
 [PASS] vehicle_wheel - 133 / 133 checks
 --- tests/test_wake_islands.mojo ---
 [PASS] wake_islands - 13 / 13 checks
+--- tests/test_wake_island_fast.mojo ---
+[PASS] wake_island_fast - 20 / 20 checks
 --- tests/test_water.mojo ---
   single wave Q=0: max |height - A cos(kx - wt)| 0.0   omega 1.7546399 (sqrt(g k) = 1.7546399 )
   steepness 0.8: inverse-map error 9.23872e-07   crest height 0.5
