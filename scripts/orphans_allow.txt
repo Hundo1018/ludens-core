@@ -133,3 +133,4 @@ physics.rope_twist  # [api] torsion state along a rope, no host wiring yet (17.8
 physics.fem_visco  # [api] Maxwell-branch viscoelastic FEM stress, no host wiring yet (17.58, #93, tests/test_fem_visco)
 physics.combustion  # [api] fuel + heat grid fire, no host wiring yet (17.61, #95, tests/test_combustion)
 geometry.sparse_sdf  # [api] narrow-band SDF grid for hosts that bake large static shapes (17.52 follow-up, tests/test_sparse_sdf); the solver shape still takes the dense SdfGrid
+physics2d.dim_mixed  # [api] per-entity dimension: lower a 3D entity to its shadow on a plane and raise it back, no host wiring yet (17.107, #194, tests/test_dim_change)
