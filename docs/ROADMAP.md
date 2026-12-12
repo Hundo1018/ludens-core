@@ -4514,6 +4514,27 @@
 > engine 的 scripts/parity_tol.py(相對 1e-5、絕對 1e-6)。實測:engine 的原生端改為 haswell(開 FMA)對 wasm64,表現層最大偏差為尺度的 6.1e-8
 > (音訊 reverb zones),模擬類 5 項(game / loop / sheet / xfer / world hash)全部不同。core 本身的 golden 同日改為只在 x86-64 逐位元
 > (17.76 進度註)。下一步:表現層程式實際開 `Fast`(FMA / rsqrt)要逐子系統量收益,收益超過 10 % 才開(本條做法第 4 點)。
+> **進度註(2026-12-12,第 2 步:玩家實際執行的路線)**:Mojo 原生建置只當測試參考,不出貨(原生平台走 wasm64 → wasm2c),所以 `Fast`
+> 的收益要在 wasm64 上量。`scripts/fast_wasm_probe.py` 把 bench 的 `main` 包成一個匯出,經 ludens-wasm-rt 建兩份 wasm64(現行;
+> `+relaxed-simd` 加 llc `-fp-contract=fast`),用四條路線跑同一個 bench,每個路線 3 輪取各列最小 ns/op:node 現行、node relaxed-SIMD、
+> wasm2c + clang `-O3 -march=x86-64 -ffp-contract=off`(現行原生外殼旗標)、wasm2c + clang `-march=haswell -ffp-contract=fast`。
+> 12 個 bench(4 核共用容器,clang 23、node 24、WABT 1.0.41):
+>
+> | 類別 | 列數 | relaxed-SIMD(node)中位數 / 10–90 百分位 | wasm2c 開 FMA 中位數 / 10–90 百分位 | 達 1.10x 的列 |
+> |---|---|---|---|---|
+> | 表現類(noise、hair_muscle、skin_k、anim、anim_runtime、ga、tween、spline) | 109 | 1.00x / 0.96–1.09x | 1.10x / 0.97–1.26x | relaxed 9、wasm2c 56 |
+> | 模擬類(sph、world2d、rigid6、collision) | 30 | 1.00x / 0.97–1.03x | 1.02x / 0.98–1.06x | 0 |
+>
+> - relaxed-SIMD:llc 只把向量的乘加合成 `relaxed_madd`(wasm 沒有純量 FMA;sph 模組 2657 個,其他 1–154 個),node 上幾乎量不到差別;
+>   最大的是動畫交叉淡入 1.20x、LBS K=4 / 8 1.13–1.15x,也有變慢的(mat4 合成 K≥64 0.78–0.79x)。
+> - wasm2c 開 FMA(含 AVX2,兩者沒有分開量):動畫 DLB 混合 1.41–1.48x、馬達合成 K≥16 1.37–1.42x、交叉淡入 1.26–1.31x、
+>   skin_motor 1.26x、CGA versor 1.24x;小算式有變慢的列(sample_at_distance 0.59x、純量縮放 0.50x、mat4 合成 K≥64 0.79–0.85x)。
+>   模擬類 1.02x,與第 1 步「接觸求解器沒有收益」一致。
+> - 原生 Mojo 的肌肉致動器 2.3–3.2x、fbm2 雜訊 2.3x(native x86-64 對 haswell)在 wasm2c 只剩 1.03–1.14x:原生的差距來自 Mojo 自己的
+>   exp / pow 程式碼,wasm 走 musl,不是同一份。
+> - 沒量:Android arm64。arm64 一定有 FMA 指令,現在 wasm2c 以 `-ffp-contract=off` 編譯所以沒用到;要在實機上量。
+> 結論:瀏覽器(node / V8)的 `Fast` 沒有收益;能拿到 1.1–1.5x 的只有 wasm2c 原生外殼的動畫與蒙皮路徑。依做法第 4 點(>10 %),
+> 候選範圍是 wasm2c 外殼編譯時對動畫、蒙皮、GA 合成開 FMA 合併;wasm2c 是整個模組一次編譯,只對部分函式開要另外處理(未做)。
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
