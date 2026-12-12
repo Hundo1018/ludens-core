@@ -2276,6 +2276,8 @@ replay: scripted run equals live True  posts one frame later differ True
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
+--- tests/test_dim_cross.mojo ---
+[PASS] dim_cross - 23 / 23 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003551 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355608 max y 2.7642245
