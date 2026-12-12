@@ -4050,6 +4050,24 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
             out.wi(Int(sc.bset.ccd_mode[i]))
 
 
+comptime _TIER_MAX = 4096  # iterations / substeps a loaded tier table may ask for (#207)
+
+
+def _cap(n: Int) -> Int:
+    """Capacity hint for a list whose length was read from a snapshot: the
+    length is checked by reading the elements (a short file raises), the
+    hint must not allocate first (#207)."""
+    return min(n, 4096)
+
+
+def _finite(x: Real) raises -> Real:
+    """A geometry value read from a snapshot (hull, mesh, heightfield):
+    NaN or infinity there breaks the collision code, so it raises (#207)."""
+    if not (x == x) or x > Real.MAX or x < -Real.MAX:
+        raise Error("physics.serialize: corrupt snapshot (non-finite geometry)")
+    return x
+
+
 def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
     """The `write_state` counterpart -- see its docstring for the field
     order and why this is a free function scoped to `ContactScene6
@@ -4089,6 +4107,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         # (mojo_1.1_migration.md Gotcha #5).
         _ = r.ri()
         var kind = r.ri()
+        if kind < SHAPE_BOX or kind > SHAPE_COMPOUND:
+            raise Error("physics.serialize: corrupt snapshot (collider kind)")
         var restitution = r.rf()
         var sleeping = r.ri() == 1
         var sleep_timer = r.rf()
@@ -4138,26 +4158,29 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         match kind:
             case == SHAPE_HULL:
                 var nv = r.ri()
-                if nv < 0:
-                    raise Error("physics.serialize: corrupt snapshot (negative hull vertex count)")
-                var hv = List[Real](capacity=nv)
+                if nv < 12 or nv % 3 != 0:
+                    raise Error("physics.serialize: corrupt snapshot (hull vertex count)")
+                var hv = List[Real](capacity=_cap(nv))
                 for _ in range(nv):
-                    hv.append(r.rf())
+                    hv.append(_finite(r.rf()))
                 sc.colliders.hull_id[bi] = len(sc.colliders.hulls)
                 sc.colliders.hulls.append(HullShape(hv))
             case == SHAPE_TRIMESH:
                 var nv = r.ri()
-                if nv < 0:
-                    raise Error("physics.serialize: corrupt snapshot (negative mesh vertex count)")
-                var mv = List[Real](capacity=nv)
+                if nv < 9 or nv % 3 != 0:
+                    raise Error("physics.serialize: corrupt snapshot (mesh vertex count)")
+                var mv = List[Real](capacity=_cap(nv))
                 for _ in range(nv):
-                    mv.append(r.rf())
+                    mv.append(_finite(r.rf()))
                 var ni = r.ri()
-                if ni < 0:
-                    raise Error("physics.serialize: corrupt snapshot (negative mesh index count)")
-                var mi = List[Int](capacity=ni)
+                if ni < 3 or ni % 3 != 0:
+                    raise Error("physics.serialize: corrupt snapshot (mesh index count)")
+                var mi = List[Int](capacity=_cap(ni))
                 for _ in range(ni):
-                    mi.append(r.ri())
+                    var vi = r.ri()
+                    if vi < 0 or vi >= nv // 3:
+                        raise Error("physics.serialize: corrupt snapshot (mesh vertex index)")
+                    mi.append(vi)
                 sc.colliders.mesh_id[bi] = len(sc.colliders.meshes)
                 var tm = TriMesh(mv, mi)
                 # 17.19: the flags `ColliderSet.add_trimesh` computes; a mesh
@@ -4173,11 +4196,11 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 var ox = r.rf()
                 var oz = r.rf()
                 var nh = r.ri()
-                if nh < 0:
-                    raise Error("physics.serialize: corrupt snapshot (negative heightfield sample count)")
-                var hh = List[Real](capacity=nh)
+                if nx < 2 or nz < 2 or nx > nh or nh != nx * nz or not (cell > 0):
+                    raise Error("physics.serialize: corrupt snapshot (heightfield size)")
+                var hh = List[Real](capacity=_cap(nh))
                 for _ in range(nh):
-                    hh.append(r.rf())
+                    hh.append(_finite(r.rf()))
                 sc.colliders.mesh_id[bi] = len(sc.colliders.fields)
                 var hfld = HeightField(hh, nx, nz, cell, ox, oz)
                 hfld.set_active_angle(ACTIVE_ANGLE_DEFAULT)  # 17.19, as `ColliderSet.add_heightfield`
@@ -4214,11 +4237,11 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                     var hid = -1
                     if ck == SHAPE_HULL:
                         var nv = r.ri()
-                        if nv < 0:
-                            raise Error("physics.serialize: corrupt snapshot (negative hull vertex count)")
-                        var hv = List[Real](capacity=nv)
+                        if nv < 12 or nv % 3 != 0:
+                            raise Error("physics.serialize: corrupt snapshot (hull vertex count)")
+                        var hv = List[Real](capacity=_cap(nv))
                         for _ in range(nv):
-                            hv.append(r.rf())
+                            hv.append(_finite(r.rf()))
                         hid = len(sc.colliders.hulls)
                         sc.colliders.hulls.append(HullShape(hv))
                     sc.colliders.kid_desc.append(ShapeDesc(ck, ch, hid))
@@ -4244,6 +4267,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var ratio = r.rf()
         if a < 0 or a >= len(sc.bset.bodies) or b < 0 or b >= len(sc.bset.bodies):
             raise Error("physics.serialize: corrupt snapshot (joint body index out of range)")
+        if kind < JOINT_BALL or kind > JOINT_D6:
+            raise Error("physics.serialize: corrupt snapshot (joint kind)")
         sc.joints.append(Joint6(kind, a, b, la, lb, rest, axa, axb, acc, acca, ratio))
         # break thresholds are read after the island labels (format 4)
         sc.break_force.append(Real.MAX)
@@ -4279,6 +4304,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             var eb = r.ri()
             var er = r.rf()
             var el = r.rf()
+            if ea < 0 or ea >= np or eb < 0 or eb >= np:
+                raise Error("physics.serialize: corrupt snapshot (soft-body edge index)")
             sb.edges.append(SEdge(ea, eb, er, el))
         _ = sc.add_soft(sb^)
     var nc = r.ri()
@@ -4294,6 +4321,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         m.hit = r.ri() == 1
         m.normal = r.rv()
         m.count = r.ri()
+        if m.count < 0 or m.count > 4:
+            raise Error("physics.serialize: corrupt snapshot (cache-pair point count)")
         var pr = ContactConstraint(
             a, b, feat, m,
             Array[Real, 4](fill=0), Array[Real, 4](fill=0),
@@ -4332,7 +4361,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     var nk = r.ri()
     if nk < 0:
         raise Error("physics.serialize: corrupt snapshot (negative event-key count)")
-    sc._prev_keys = List[Int](capacity=nk)
+    sc._prev_keys = List[Int](capacity=_cap(nk))
     for _ in range(nk):
         sc._prev_keys.append(r.ri())
     # ROADMAP 17.85: tier phase clock, table, plan.
@@ -4344,9 +4373,16 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     sc.tier_substeps = List[Int]()
     sc.tier_period = List[Int]()
     for _ in range(nt):
-        sc.tier_iters.append(r.ri())
-        sc.tier_substeps.append(r.ri())
-        sc.tier_period.append(r.ri())
+        var ti = r.ri()
+        var ts = r.ri()
+        var tp = r.ri()
+        # `set_tier_table`'s rules, plus an upper bound so a corrupt count
+        # cannot make one step loop for hours
+        if ti < 1 or ti > _TIER_MAX or ts < 1 or ts > _TIER_MAX or tp < 0 or tp > 1 << 30:
+            raise Error("physics.serialize: corrupt snapshot (tier table)")
+        sc.tier_iters.append(ti)
+        sc.tier_substeps.append(ts)
+        sc.tier_period.append(tp)
     var ntb = r.ri()
     if ntb < 0:
         raise Error("physics.serialize: corrupt snapshot (negative tier plan length)")
@@ -4430,7 +4466,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     var npk = r.ri()
     if npk < 0 or npk > len(sc._prev_keys):
         raise Error("physics.serialize: corrupt snapshot (event peak count)")
-    sc._prev_peak = List[Real](capacity=npk)
+    sc._prev_peak = List[Real](capacity=_cap(npk))
     for _ in range(npk):
         sc._prev_peak.append(r.rf())
     var nx = r.ri()
@@ -4497,7 +4533,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var nl = r.ri()
         if nl != len(sc.colliders.meshes[sc.colliders.mesh_id[bi]].v):
             raise Error("physics.serialize: corrupt snapshot (kinematic mesh vertex count)")
-        var loc = List[Real](capacity=nl)
+        var loc = List[Real](capacity=_cap(nl))
         for _ in range(nl):
             loc.append(r.rf())
         var kp = r.rv()
@@ -4519,7 +4555,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var nm = r.ri()
         if nm < 0 or nm > 1 << 26:
             raise Error("physics.serialize: corrupt snapshot (material count)")
-        var ids = List[Int](capacity=nm)
+        var ids = List[Int](capacity=_cap(nm))
         for _ in range(nm):
             ids.append(r.ri())
         if sc.colliders.shape[bi] == SHAPE_HEIGHTFIELD:
@@ -4528,14 +4564,14 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     var nmu = r.ri()
     if nmu < 0 or nmu > 65536:
         raise Error("physics.serialize: corrupt snapshot (material table size)")
-    sc.material_mu = List[Real](capacity=nmu)
+    sc.material_mu = List[Real](capacity=_cap(nmu))
     for _ in range(nmu):
         sc.material_mu.append(r.rf())
     var nhz = r.ri()
     if nhz < 0 or nhz > 65536:
         raise Error("physics.serialize: corrupt snapshot (material softness table size)")
-    sc.material_hz = List[Real](capacity=nhz)
-    sc.material_zeta = List[Real](capacity=nhz)
+    sc.material_hz = List[Real](capacity=_cap(nhz))
+    sc.material_zeta = List[Real](capacity=_cap(nhz))
     for _ in range(nhz):
         sc.material_hz.append(r.rf())
         sc.material_zeta.append(r.rf())
