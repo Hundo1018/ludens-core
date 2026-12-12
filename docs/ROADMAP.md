@@ -3800,6 +3800,7 @@
 
 > **狀態**:✅ 完成(CPU;GPU 時間軌屬第 7 層)(2026-10-14:(a)執行期開關、(b)環形模式與 `TRACE_DROPPED`、(d)counter 軌、(e)擷取檔含 delta 編碼與只記接觸變化、(f)隨機讀取、重模擬驗證與
 > `DrawQueue` 回放、(g)C-ABI 出口 ✅;(b)span 名 interned id 量測後不採用;2026-10-17 (c) 平行工作者 trace 軌 ✅;GPU 軌屬第 7 層)。
+> **進度(2026-12-12,#206)**:`CaptureReader` 讀損毀檔不再崩潰。檔案裡的每個數量、長度、slot、keyframe 索引都先對剩餘位元組檢查(`_count`),`key_every` < 1、結尾多出的位元組也報錯;版本 2 的 body 記錄改存 `Dict`(slot 2^61 只佔一筆)。修前版本 2 檔隨機翻位元第 7 個就崩潰(slot 變大，配置 24 GB 失敗)。`test_capture_corrupt` 13/13:每版本 2000 個翻 1–4 位元的檔(v1 讀 1722 / 報錯 278,v2 讀 1581 / 報錯 419,0 崩潰)、每 11 個長度與最後 48 個長度截斷、2^61 / -1 / 溢位長度等欄位都報錯;`test_capture` 12/12 不變。`verify` 還原的 keyframe 由 `scene_from_bytes` 解析，損毀快照仍可能讓模擬崩潰，另開 issue。
 > **進度(2026-10-17)**:(c) `TraceBuffer.add_lanes(name, 起, 訖)`:派發器的工作者是匿名的,所以每個工作項自記起訖時間(各寫自己的槽),派發後依起點排序、
 > 放進第一個已結束的 lane,lane k 成為 Chrome 匯出的執行緒軌 `tid + 1 + k`,lane 數即實際並行度。island 平行求解在追蹤開啟時逐 island 計時並以 "island" span 落在 lane 上
 > (追蹤關閉或編譯期關時不計時、不配置)。`tests/probes/trace_on_probe.mojo` 8/8(經 `test_trace_runtime`):40 個 island → 40 個 span、2 條 lane、同 lane 無重疊、
