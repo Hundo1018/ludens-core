@@ -4256,12 +4256,20 @@
 >   SIMD 寬度不是旋鈕(`PadW` 依維度固定;探針顯示 x86-64 各寬度逐位相同)。
 > - **待辦**:轉為阻擋式檢查(golden 入庫與 `--compare` 已於 2026-10-28 完成);以 CI 印出的 aarch64 / macOS dump 執行 `--compare`(取代逐位元組 `write_state` 比對:兩架構 FMA 縮併不同,位元組必然不同,改以容差表比對)。
 > **進度註(2026-10-28,分平台 golden 入庫與 fp-probe 跨目標比對)**:CI `4b83fb7`(run 40572758002)的 `portability` 兩個工作首跑結果,golden 與 `fp_dump.json` 皆取自 job log,以 `scripts/ci_log_extract.py` 擷取:
-> - `tests/golden/test_stdout.linux-aarch64.txt`(2167 行)、`tests/golden/test_stdout.darwin-arm64.txt`(2167 行;名稱與 `scripts/agent_gate.sh` 的 `uname` 規則一致)。
+> - tests/golden/test_stdout.linux-aarch64.txt(2167 行)、tests/golden/test_stdout.darwin-arm64.txt(2167 行;兩檔 2026-12-12 刪除，見下方進度註;名稱與 `scripts/agent_gate.sh` 的 `uname` 規則一致)。
 > - 與 x86 golden(2170 行)比對:3 行是 x86 的 pixi 任務標頭(CI 擷取不含);另有 23 行數值不同,屬跨目標差異,由容差表管理。
 > - `pixi run fp-probe -- --compare`(本機 x86 dump 為參考):aarch64 與 darwin-arm64 的結果相同:pile 9.22e-4(容差 2e-2)、roll 1.80e-7(1e-5)、tower 1.24e-7(1e-5),三場景皆在容差內。
 > - 修正 `scripts/fp_probe.py` 的 `--compare`:區域變數 `drift` 遮蔽同名函式,執行時 UnboundLocalError,比對從未完成。
 > **未做**:把 `portability` 改為阻擋式(`.github/workflows/ci.yml` 仍為 `continue-on-error: true`)。理由:兩平台的首跑 golden 尚未經過第二次比對,測試 `test_fracture` 的睡眠比例在 ARM 與 x86 不同(5 / 48 對 47 / 48),改為阻擋式前需先確認連續兩次綠燈。
 > **env-blocked 標籤移除**:CI 矩陣已可執行 ARM 與 macOS,此項不再需要外部主機。
+> **進度註(2026-12-12,只留 x86-64 golden,arm64 改容差比對)**:使用者 2026-12-12 認為三平台逐位元 golden 成本太高，選「只留 x86 逐位元」。
+> 實測(`/mnt/project-files/golden-cost/` 的 `golden_cost.py`、`golden_tol.py`):12-06 起改 golden 的 8 個 PR 每個比不改的多約 260 runner 分鐘(約 220 是 arm + macOS),
+> macOS gate 單次 63–78 分，共重錄 18 輪;x86-64 與 aarch64 golden 本來就有 703 / 1823 行不同(FMA 縮併)。
+> 做法:刪 `test_stdout.linux-aarch64.txt`、`test_stdout.darwin-arm64.txt`;`scripts/golden_tol.py`(selftest 15/15)讓非 x86 主機以容差比對 x86 golden
+> (浮點 abs 1e-3 或 rel 1e-2;整數、十六進位雜湊、inf / nan、去數字後的文字須相同);超出容差的 71 行(混沌堆疊、發散 / 不收斂的求解器、狀態雜湊)
+> 列在 `tests/platform_lines.txt` 只比文字(1 行連文字都不比:`test_solvers` 的 BiCGStab 在 aarch64 不收斂)。以最後一版兩份平台 golden 驗證:0 行失敗。
+> CI:`portability` 在 PR 上只在改 `pixi.toml` / `pixi.lock` 或有 `portability` label 時跑(不擋);每晚跑且會擋(紅燈由 main-watch 開 issue)。
+> 原「待辦:轉為阻擋式檢查」改為夜間阻擋。
 
 #### 17.78 宿主整合 / 綁定 — Wave C
 
@@ -4500,6 +4508,12 @@
 > - AVX2 本身對純量程式沒有收益(馬達 0.91x);8 lane 的收益要程式本身是 SoA 批次。
 > 待量:wasm relaxed-SIMD(`relaxed_madd`)在 node / wasmtime 的收益;動畫與蒙皮的實際 bench(`bench_skinning` 等)在 FMA 開關下的差;
 > 依結果決定 `Fast` 的範圍。
+> **決定(2026-12-12,使用者)**:跨目標逐位相同只保留給模擬類(物理、遊戲邏輯、遊戲迴圈、事件表、存檔、回放、連線、world hash);
+> 表現層(音訊樣本、字型點陣、UI 版面與捲動、粒子、精靈 / 骨架紀錄、2D 相機、地形 / 貼花 / 拖尾頂點、PCM)的原生對 wasm64 檢查改為容差,
+> 即 `Fast` 的適用範圍先定為表現層。engine PR #349:engine 的 ui.testing.ParityStream(雜湊 + 數量、總和、絕對值和、最小、最大)與
+> engine 的 scripts/parity_tol.py(相對 1e-5、絕對 1e-6)。實測:engine 的原生端改為 haswell(開 FMA)對 wasm64,表現層最大偏差為尺度的 6.1e-8
+> (音訊 reverb zones),模擬類 5 項(game / loop / sheet / xfer / world hash)全部不同。core 本身的 golden 同日改為只在 x86-64 逐位元
+> (17.76 進度註)。下一步:表現層程式實際開 `Fast`(FMA / rsqrt)要逐子系統量收益,收益超過 10 % 才開(本條做法第 4 點)。
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 

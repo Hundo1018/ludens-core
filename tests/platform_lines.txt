@@ -1,0 +1,79 @@
+# Lines of the gate output that differ between linux x86-64 and the arm64 platforms (linux-aarch64, darwin-arm64)
+# beyond scripts/golden_tol.py's tolerance (abs 1e-3, rel 1e-2): chaotic or diverging quantities, iteration counts
+# and state hashes that depend on FMA contraction (aarch64 contracts a*b+c, x86-64 is built without FMA).
+# On those platforms these lines are compared by text only (numbers masked as #). x86-64 still compares them bit
+# for bit against tests/golden/test_stdout.txt. Format: section TAB shape. Recorded 2026-12-12 from the last
+# aarch64 and darwin-arm64 goldens (core 1e77d46); regenerate with
+#   python3 scripts/golden_tol.py skiplist tests/golden/test_stdout.txt <normalized arm64 run>
+# Add a line only for a platform difference, never to hide a regression.
+tests/test_active_edges.mojo	  speed #  n #  vx without flags #  with #  max|vy| with #
+tests/test_active_edges.mojo	  wall at x = #: final x #  vx #
+tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
+tests/test_bike.mojo	balanced at # m/s #  at # m/s #
+tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
+tests/test_cloth_air.mojo	after # s: sheet vy one-way #  two-way #  (terminal one-way # )
+tests/test_cloth_air_parts.mojo	  after # s, vertex # vy: ratio # EXPLICIT #  ratio # #
+tests/test_cloth_mesh.mojo	  clamped strip, free-end sag: soft bending #  stiff #
+tests/test_cloth_mesh.mojo	  hung by two corners, # s: lowest y #  worst edge stretch #
+tests/test_cloth_mesh.mojo	  torn edges: break force # N #  default #
+tests/test_cloth_models.mojo	  # x # sheet from two corners, # s, bend model # : colours bending # stretch # ; lowest y sweep #  coloured # ; edge ratio sweep #  coloured #
+tests/test_collide_par.mojo	  heightfield scene: contacts #
+tests/test_constraints.mojo	   elliptic friction: spread #  worst misalignment(deg) #
+tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
+tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
+tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
+tests/test_diffsim.mojo	  gradcheck h # : error #  skipped (branch crossed) #
+tests/test_erosion.mojo	sloped tile: height change lower quarter #  upper half #  max |change| #
+tests/test_fem_ccd.mojo	block at # m/s: nodes below the plate without CCD # of # ;  with CCD #  swept #  lowest #  top #
+tests/test_fem_nh_implicit.mojo	E = # cantilever, dt #/#: sag at # s NH #  corotational # ;  at # s NH #  corotational # ;  worst MINRES iterations #  dropped # ;  explicit NH tip after # s #
+tests/test_fem_solvers.mojo	  # s cantilever: tip y CG #  Cholesky #  IC(#)-PCG # ;  max gap # m;  iterations CG #  IC(#) # ;  volume # # # (rest # )
+tests/test_fft_ocean.mojo	  # x # x # box of density # / # on the sea, # to # s: heave #
+tests/test_flip_diffuse.mojo	  t # diffuse #  spray #  foam #  bubble #  spawned #
+tests/test_flip_diffuse.mojo	dam break # s: spawned #  alive #
+tests/test_fluid3_point.mojo	  k # flux residual #  flux sub-steps #   semi-Lagrangian residual #
+tests/test_fluid_flux.mojo	  k # flux residual #  booked #  KE flux #  | k # flux residual #  | k # semi-Lagrangian KE #
+tests/test_fluid_momentum.mojo	  k # default: residual #  k # default: #  k # fixed: #  booked #  impulse #
+tests/test_fracture.mojo	  L chain: bonds within parts # across parts #
+tests/test_fracture.mojo	  L grouped: cells # -> bodies # ( # compounds ) vs # hull bodies; mass # vs # ; bonds within parts # across parts # (hulls: # )
+tests/test_fracture.mojo	  bricks: # fragments, asleep # of # on rigid bodies, islands # , on crate # , on ledge # , lowest centre # , soft top moved # , crate sag # , max speed #
+tests/test_fracture.mojo	  shards: # fragments, asleep # of # on rigid bodies, islands # , on crate # , on ledge # , lowest centre # , soft top moved # , crate sag # , max speed #
+tests/test_fracture.mojo	  shot: broke # bonds, thrown through # , left in line # , live bonds # of # , ball z #
+tests/test_fracture_save.mojo	after # more ticks: events # / # live welds # / #
+tests/test_fsi.mojo	  density ratio # : launched at # m/s, after # s v = #  max |v| #  finite True
+tests/test_fsi_added_mass.mojo	  ratio # at # m/s, # s: plain max |v| # finite True ;  implicit: v # max |v| #
+tests/test_lbm27_poiseuille.mojo	  worst profile error / umax: tau # #  tau # #
+tests/test_lbm_cumulant.mojo	  double shear layer, nu #: BGK survives # steps, cumulant # (of #)
+tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in (#, #]) cumulant # ; Cs #: BGK # cumulant #
+tests/test_lbm_tau_field.mojo	  two-layer channel: peak # at y # (centre # , zero shear y# # );  worst |u - analytic| #  = # of the peak
+tests/test_levelset_particles.mojo	  reseed every # steps: volume #  seed once #  particles # -> #
+tests/test_mac_multigrid.mojo	iterations over # steps: Jacobi PCG #  MGPCG #
+tests/test_multigrid.mojo	symmetry: <Mu, v> #  <u, Mv> #
+tests/test_multiphase.mojo	  t # s: oil - water mean height #   equal densities #
+tests/test_multiphase.mojo	mean pressure in the bottom two rows # Pa  (hydrostatic, both layers above them: # )
+tests/test_multiphase.mojo	start #  after # s: oil - water #   equal densities #
+tests/test_multiphase.mojo	worst horizontal momentum # kg m/s  (mass # kg; # cm/s of all of it = # )
+tests/test_muscle_tendon.mojo	path unit: force # N;  tau # #  vs -F dL/dq # # ;  joint# arm at q# # # at # #
+tests/test_net_pose.mojo	round trip: quantize_rotation # / # ; plain rounding off on # of # rotations
+tests/test_netcode.mojo	  netcode: snapshot # bytes full, # bytes per frame to all clients (delta), frames #
+tests/test_numerics.mojo	  diagonal spanning # — cg # conv True  | pcg # conv True
+tests/test_numerics.mojo	  implicit at the same stiffness — tip y #  volume #  (rest # )  cg iters #
+tests/test_numerics_deep.mojo	  Hilbert(#): residual before # after # rounds #   error vs f# solve: plain # refined #
+tests/test_numerics_deep.mojo	  bicgstab + jacobi iters #
+tests/test_numerics_deep.mojo	  convection-diffusion n=# (non-symmetric): bicgstab converged True true residual # iters # error #   cg converged False iters # error #
+tests/test_numerics_deep.mojo	  convection-dominated c=#, no reaction: bicgstab converged False true residual # error #
+tests/test_pbf.mojo	  dam-break KE: early #  late #
+tests/test_pbf_unified.mojo	  dropped from above: draft fraction density # #  # #  slope #  offset #  (ideal: slope #, offset #)
+tests/test_pcg.mojo	  box on the generated heightfield: y #  terrain under it #  speed #
+tests/test_predicates.mojo	  naive cyclic-invariance violations (of #): #
+tests/test_python_binding.mojo	[PASS] python_binding - # / # checks
+tests/test_self_collide.mojo	  VBD closest — off #  on #
+tests/test_serialize.mojo	  blob bytes: #
+tests/test_sim_cache.mojo	  cloth # points x # frames: cache # bytes vs raw # ( # % )  max error #
+tests/test_sim_cache_pack.mojo	  # mm plain # bytes (test_sim_cache records # on x## (no FMA) and # where the compiler contracts to FMA (aarch#)), version # ;  packed version #
+tests/test_skin_vectors.mojo	checksum DLB #  LBS #
+tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
+tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
+tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
+tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
+tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
+tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm
