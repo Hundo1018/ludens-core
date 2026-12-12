@@ -4508,6 +4508,12 @@
 > - AVX2 本身對純量程式沒有收益(馬達 0.91x);8 lane 的收益要程式本身是 SoA 批次。
 > 待量:wasm relaxed-SIMD(`relaxed_madd`)在 node / wasmtime 的收益;動畫與蒙皮的實際 bench(`bench_skinning` 等)在 FMA 開關下的差;
 > 依結果決定 `Fast` 的範圍。
+> **決定(2026-12-12,使用者)**:跨目標逐位相同只保留給模擬類(物理、遊戲邏輯、遊戲迴圈、事件表、存檔、回放、連線、world hash);
+> 表現層(音訊樣本、字型點陣、UI 版面與捲動、粒子、精靈 / 骨架紀錄、2D 相機、地形 / 貼花 / 拖尾頂點、PCM)的原生對 wasm64 檢查改為容差,
+> 即 `Fast` 的適用範圍先定為表現層。engine PR #349:engine 的 ui.testing.ParityStream(雜湊 + 數量、總和、絕對值和、最小、最大)與
+> engine 的 scripts/parity_tol.py(相對 1e-5、絕對 1e-6)。實測:engine 的原生端改為 haswell(開 FMA)對 wasm64,表現層最大偏差為尺度的 6.1e-8
+> (音訊 reverb zones),模擬類 5 項(game / loop / sheet / xfer / world hash)全部不同。core 本身的 golden 同日改為只在 x86-64 逐位元
+> (17.76 進度註)。下一步:表現層程式實際開 `Fast`(FMA / rsqrt)要逐子系統量收益,收益超過 10 % 才開(本條做法第 4 點)。
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
