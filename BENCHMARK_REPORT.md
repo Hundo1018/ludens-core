@@ -4715,6 +4715,27 @@ underdamped); `apply` takes one precomputed `SpringStep`, which springs with the
 | InertialBlend.offset | 10000 | eval | 3.54 | 282.83 | 2.12 |
 
 
+## Navigation — grid tools over D = 2 and 3 (17.109)
+
+`nav.grid` is one program for tile maps (`D = 2`) and voxel volumes (`D = 3`): A* with an octile heuristic over D
+axes, a Dijkstra flow field, an exact symmetric line of sight and field of view, and placement checks. 25 % random
+walls, costs 1..3; the corner-to-corner searches cross most of the grid. Most of the time is the binary heap, the same
+order as the navmesh `FlowField` above (about 185 ns per span).
+
+### Grid tools: A*, flow field, field of view (ns per call)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 13883090.00 | 0.00 | 69.42 |
+| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16732957.20 | 0.00 | 83.66 |
+| 2D 256x256 flow field, one goal | 65536 | build | 16540213.60 | 0.00 | 82.70 |
+| 2D 256x256 field of view r 16 | 65536 | fov | 41960.80 | 0.02 | 0.21 |
+| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 99614839.00 | 0.00 | 498.07 |
+| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 219333983.20 | 0.00 | 1096.67 |
+| 3D 64^3 flow field, one goal | 262144 | build | 217965704.80 | 0.00 | 1089.83 |
+| 3D 64^3 field of view r 8 | 262144 | fov | 212507.60 | 0.00 | 1.06 |
+
+
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
 
 High-churn gameplay entities (projectiles, effect proxies, AI waves) pay full

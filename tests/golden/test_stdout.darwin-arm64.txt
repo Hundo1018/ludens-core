@@ -1346,6 +1346,8 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
 [PASS] gpu_lbvh - 0 / 0 checks
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
+--- tests/test_grid_nav.mojo ---
+[PASS] grid_nav - 34 / 34 checks
 --- tests/test_helicopter.mojo ---
 no tail rotor, 2 s: yaw rate -32.116
 hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997848  tail thrust -3.2666416 ( 3.2666667 )

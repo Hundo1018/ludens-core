@@ -171,6 +171,7 @@
 "geometry.vdb_file" = { status = "pending", issue = 159 }
 "geometry.vec" = { status = "exposed" }
 "nav.crowd" = { status = "pending", issue = 159 }
+"nav.grid" = { status = "pending", issue = 159 }
 "nav.heightfield" = { status = "exposed" }
 "nav.hpa" = { status = "pending", issue = 159 }
 "nav.nav_input" = { status = "pending", issue = 159 }

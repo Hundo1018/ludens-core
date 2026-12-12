@@ -1338,6 +1338,8 @@ after 120 more ticks: events 9 / 9 live welds 68 / 68
 [PASS] gpu_lbvh - 0 / 0 checks
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
+--- tests/test_grid_nav.mojo ---
+[PASS] grid_nav - 34 / 34 checks
 --- tests/test_helicopter.mojo ---
 no tail rotor, 2 s: yaw rate -32.116
 hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997857  tail thrust -3.2666419 ( 3.2666667 )
