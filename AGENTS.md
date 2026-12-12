@@ -5,6 +5,12 @@ ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟�
 
 `CLAUDE.md` 只有一行 `@AGENTS.md`,讓 Claude Code 載入本檔;內容一律改在這裡。
 
+## 專案目標:維度參數化
+
+2D 與 3D 是同一份程式的編譯期維度參數 `D`,不是兩套程式;每個實體各自設維度,執行期可降一維(取投影的影子)或升回原維度
+(ROADMAP 17.107,`docs/design/17.107-dimension-param.md`)。新的剛體、形狀、接觸、關節、查詢、角色程式依 `D` 寫一份;
+不要新增只有 2D 或只有 3D 的平行實作,也不要在 `physics2d`、`gameplay/character2d` 上加功能(它們會被 `D = 2` 的特化取代)。
+
 ## 找功能
 
 - 依功能找模組:`docs/STRUCTURE.md` 每個模組標題下有 docstring 第一句與公開名稱(`grep -i navmesh docs/STRUCTURE.md`);第一句沒有的字(例:coyote、double jump)直接 grep 原始碼 docstring,或查 ludens-engine 的 `docs/features.json`(engine 與其釘住的 core 版本合在一起的索引)。
