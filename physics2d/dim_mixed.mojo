@@ -39,13 +39,14 @@ lowered entity with their in-plane components only (row 13).
 
 A 3D body and a 2D body touch only where the 3D shape crosses the plane
 (its extent along the normal contains z = 0; row 7). Then the contact is
-found in 2D between the 3D body's shadow and the 2D body, and solved inside
+found in 2D between the 3D body's cross-section on the plane (`section_of`:
+what of the shape lies in the plane, not its shadow) and the 2D body, and solved inside
 the same substeps as the two worlds' own contacts (`step` runs both worlds'
 phases side by side). The impulse lies in the plane. The 3D body answers as
-its shadow would: its in-plane velocity changes, and the torque about the
+a 2D body of that cross-section would: its in-plane velocity changes, and the torque about the
 normal acts through its 3D inverse inertia. Its motion along the normal is
 not touched, so a 2D body never stops a 3D body moving along the normal;
-if their shadows already overlap when it arrives, they separate in the plane
+if the cross-section already overlaps the 2D body when it arrives, they separate in the plane
 at no more than `max_push` (row 8).
 
 Not done yet for these cross-dimension contacts: warm starting (each tick
@@ -98,6 +99,14 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
         var sz = Real(1) if (k & 4) != 0 else Real(-1)
         var p = q.rotate(Vec3(sx * s.h[0], sy * s.h[1], sz * s.h[2], 0))
         pts.append(Vec2(p[0], p[1]))
+    return _convex_or_capsule(pts, True)
+
+
+def _convex_or_capsule(pts: List[Vec2], point_ok: Bool) raises -> Poly2:
+    """The convex hull of `pts` as a polygon. When the hull is thinner than
+    `LINEAR_SLOP` (a line): a capsule of that radius about the two points
+    farthest apart (row 10). When even those are closer than `LINEAR_SLOP`:
+    a circle of that radius if `point_ok`, else nothing (count 0)."""
     var hull = _hull(pts)
     var thin = len(hull) < 3
     if not thin:
@@ -113,22 +122,67 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
             width = min(width, far / len2(t))
         thin = width < LINEAR_SLOP
     if thin:
-        # row 10: a line. A capsule about the two projected corners farthest
-        # apart, radius LINEAR_SLOP
         var a = pts[0]
         var b = pts[0]
         var best: Real = -1
-        for i in range(8):
-            for j in range(i + 1, 8):
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
                 var d = len2(pts[j] - pts[i])
                 if d > best:
                     best = d
                     a = pts[i]
                     b = pts[j]
         if best < LINEAR_SLOP:
-            return Poly2.circle(Vec2(0, 0), LINEAR_SLOP)
+            return Poly2.circle(Vec2(0, 0), LINEAR_SLOP) if point_ok else Poly2()
         return Poly2.capsule(a, b, LINEAR_SLOP)
     return Poly2.polygon(hull)
+
+
+def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
+    """The cross-section on z = 0 of a shape with orientation `q` whose
+    centre is at height `z`, relative to the projection of its centre: what
+    of the shape lies in the plane. A sphere gives a circle of radius
+    sqrt(r^2 - z^2); a box the convex polygon the plane cuts from it (3 to 6
+    vertices). `count == 0` when the shape does not pass through the plane
+    (touching it does not count)."""
+    if s.kind == SHAPE3_SPHERE:
+        var r2 = s.r * s.r - z * z
+        if not (r2 > 0):
+            return Poly2()
+        return Poly2.circle(Vec2(0, 0), sqrt(r2))
+    var corner = List[Vec3]()
+    var below = 0
+    var above = 0
+    for k in range(8):
+        var sx = Real(1) if (k & 1) != 0 else Real(-1)
+        var sy = Real(1) if (k & 2) != 0 else Real(-1)
+        var sz = Real(1) if (k & 4) != 0 else Real(-1)
+        var p = q.rotate(Vec3(sx * s.h[0], sy * s.h[1], sz * s.h[2], 0))
+        p = Vec3(p[0], p[1], p[2] + z, 0)
+        corner.append(p)
+        if p[2] < 0:
+            below += 1
+        elif p[2] > 0:
+            above += 1
+    if below == 0 or above == 0:
+        return Poly2()
+    var pts = List[Vec2]()
+    # the 12 edges: corners that differ in one bit
+    for k in range(8):
+        var a = corner[k]
+        if a[2] == 0:
+            pts.append(Vec2(a[0], a[1]))
+        for bit in range(3):
+            var m = k | (1 << bit)
+            if m == k:
+                continue
+            var b = corner[m]
+            if (a[2] < 0 and b[2] > 0) or (a[2] > 0 and b[2] < 0):
+                var t = a[2] / (a[2] - b[2])
+                pts.append(Vec2(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    if len(pts) < 2:
+        return Poly2()
+    return _convex_or_capsule(pts, False)
 
 
 def _hull(pts: List[Vec2]) -> List[Vec2]:
@@ -230,7 +284,7 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
 
 @fieldwise_init
 struct _Cross(Copyable, ImplicitlyCopyable, Movable):
-    """A contact between the shadow of 3D body `a` and 2D body `b`; the
+    """A contact between the cross-section of 3D body `a` and 2D body `b`; the
     normal (in the plane) points from a to b."""
 
     var a: Int  # slot in w3
@@ -412,12 +466,14 @@ struct MixedWorld(Movable):
                 continue  # does not cross the plane
             var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
             var c = self.w3.c[i]
-            var shadow: Poly2
+            var section: Poly2
             try:
-                shadow = shadow_of(self.w3.shape[i], self.w3.q[i])
+                section = section_of(self.w3.shape[i], self.w3.q[i], c[2])
             except:
                 continue
-            var placed = shape_place[2](shadow, Vec2(c[0], c[1]), Rot2.identity())
+            if section.count == 0:
+                continue
+            var placed = shape_place[2](section, Vec2(c[0], c[1]), Rot2.identity())
             var sb = placed.bounds()
             var va = Vec2(self.w3.v[i][0], self.w3.v[i][1])
             for j in range(len(self.w2.alive)):
