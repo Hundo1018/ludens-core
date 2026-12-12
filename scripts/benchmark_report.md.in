@@ -2230,6 +2230,14 @@ constant angular+linear speed along the true screw path
 vectors.
 
 @bench benchmarks/bench_tween.mojo
+## Animation — damped springs and inertial blends (17.108)
+
+`procedural.spring.Spring[w]` steps a damped spring with its closed-form solution for any damping ratio
+(`camera_math.spring_damp` is only the critical one); `InertialBlend[w]` carries a value and its velocity across a
+switch. `step` computes its coefficients each call (one `exp`, and `sin` / `cos` from `geometry.trig` when
+underdamped); `apply` takes one precomputed `SpringStep`, which springs with the same tuning and `dt` can share.
+
+@bench benchmarks/bench_spring.mojo
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
 
 High-churn gameplay entities (projectiles, effect proxies, AI waves) pay full

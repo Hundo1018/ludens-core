@@ -4690,6 +4690,31 @@ vectors.
 | motor3(geodesic) | 100000 | value() | 148.79 | 6.72 | 14.88 |
 
 
+## Animation — damped springs and inertial blends (17.108)
+
+`procedural.spring.Spring[w]` steps a damped spring with its closed-form solution for any damping ratio
+(`camera_math.spring_damp` is only the critical one); `InertialBlend[w]` carries a value and its velocity across a
+switch. `step` computes its coefficients each call (one `exp`, and `sin` / `cos` from `geometry.trig` when
+underdamped); `apply` takes one precomputed `SpringStep`, which springs with the same tuning and `dt` can share.
+
+### Springs: one 3D step per spring per frame (ns per spring-step)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| spring_damp (critical) | 1000 | step | 5.84 | 171.14 | 0.35 |
+| Spring.step zeta 0.3 | 1000 | step | 17.25 | 57.97 | 1.04 |
+| Spring.apply shared zeta 0.3 | 1000 | step | 1.63 | 614.02 | 0.10 |
+| Spring.step zeta 1.0 | 1000 | step | 12.21 | 81.88 | 0.73 |
+| Spring.apply shared zeta 1.0 | 1000 | step | 1.80 | 556.17 | 0.11 |
+| InertialBlend.offset | 1000 | eval | 3.50 | 285.89 | 0.21 |
+| spring_damp (critical) | 10000 | step | 5.61 | 178.21 | 3.37 |
+| Spring.step zeta 0.3 | 10000 | step | 16.82 | 59.47 | 10.09 |
+| Spring.apply shared zeta 0.3 | 10000 | step | 1.56 | 640.83 | 0.94 |
+| Spring.step zeta 1.0 | 10000 | step | 12.75 | 78.41 | 7.65 |
+| Spring.apply shared zeta 1.0 | 10000 | step | 1.60 | 623.98 | 0.96 |
+| InertialBlend.offset | 10000 | eval | 3.54 | 282.83 | 2.12 |
+
+
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
 
 High-churn gameplay entities (projectiles, effect proxies, AI waves) pay full

@@ -62,7 +62,7 @@
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 7 | 0 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 2 | 0 | 0 | 1 |
-| [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 0 | 0 | 0 |
+| [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 12 | 0 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 11 | 0 | 1 | 1 |
 | [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 0 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 21 | 1 | 0 | 0 |
@@ -2845,6 +2845,7 @@
 | 17.65 | [形變資料](#1765-形變資料--wave-cheadless-資料--邏輯) | ✅ | C | N 影響蒙皮、綁定資料、Morph targets / blend shapes、修正形狀(pose-space deformation)、縮放 / 擠壓伸展通道、蒙皮 → 模擬耦合 |
 | 17.69 | [PCG](#1769-pcg--wave-c) | ✅ | C | 點分佈、地形生成、結構 / 關卡、2D Voronoi / Delaunay、等值面抽取、決定論契約 |
 | 17.92 | [Motion matching 控制器](#1792-motion-matching-控制器) | ✅ | B | `procedural/motion_match.mojo`:由角色的 clip 建軌跡特徵(腳、髖、未來軌跡,於面向座標系)、逐欄縮放、`MotionMatchDB` 與逐代理人 `MotionMatcher`(查詢間隔、交錯、保留比例、切換事件) |
+| 17.108 | [彈簧與可換目標的補間](#17108-彈簧與可換目標的補間) | ✅ | B | `procedural/spring.mojo`:任意阻尼比的精確解彈簧 `Spring[w]`(純量 / 2D / 3D 同一份)、共用係數的 `SpringStep`、帶速度的純量 / 向量慣性混合 `InertialBlend[w]`;`Tween.retarget`(issue #171) |
 
 #### 17.92 Motion matching 控制器
 
@@ -2870,6 +2871,16 @@
 - **17.6**([紀錄](ROADMAP_HISTORY.md#176-動畫圖深度--wave-b)):motion matching 加速結構(目前暴力最近幀)
 - **17.6**([紀錄](ROADMAP_HISTORY.md#176-動畫圖深度--wave-b)):動畫圖節點圖存檔：目前只有程式碼定義，須經 17.12 資產格式(編輯器需求表)
 
+
+#### 17.108 彈簧與可換目標的補間
+
+> **進度註(2026-12-12,issue #171)**:設計與參考見 [`docs/design/17.108-springs.md`](design/17.108-springs.md)。`procedural/spring.mojo`:`Spring[w]`(值為 `SIMD[WorldType, w]`,
+> 以頻率與阻尼比設定;一步是對 (x − 目標, v) 的 2 × 2 映射,欠阻尼 / 臨界 / 過阻尼只差在 cos、sin 或 cosh、sinh;qt < 0.1 用級數,過阻尼用兩個衰減指數)、
+> `from_half_life`(與 `camera_math.spring_damp` 同 ω)、`retarget`(x、v 不動)、`SpringStep`(同參數同 dt 共用);`InertialBlend[w]`(Bollo 五次多項式,a0 = 0,
+> v0 = 0 時等於 `Inertializer` 的衰減);`Tween.retarget`(從目前的值重新開始)。`tests/test_spring.mojo` 25/25:ζ = 1 對 `spring_damp` 相對誤差 4.8e-7、
+> 兩次 `step(dt)` 對 `step(2dt)` 1.9e-6(ζ 0 到 50)、ζ 0.2 超越量 1.5266368 對理論 1.5266206、ζ 1 ± 1e-6 差 1.7e-8、`Spring[2]` / `Spring[4]` 分量與 `Spring[1]` 逐位元相同、
+> dt 1e6 / 1e-9 / 1e4 Hz / ζ 1e3 有限;`InertialBlend` 在切換點值與速度逐位元接上、`duration` 後恰為 0;`Tween.retarget` 加混合後速度跳 0.32 m/s(不混合 18.4)。
+> `bench_spring`(1 萬個 3D 彈簧,報告那次):`spring_damp` 5.6 ns、`Spring.step` 12.8–16.8 ns、`Spring.apply` 共用係數 1.6 ns、`InertialBlend.offset` 3.5 ns。
 ### 待辦與部分完成條目
 
 #### 17.64 動畫執行期 — Wave B
@@ -5205,6 +5216,7 @@
 | 17.103 | [睡眠與靜止的接觸對不重算](#17103-睡眠與靜止的接觸對不重算) | 剛體動力學、接觸與關節 | ⬜ |
 | 17.106 | [2D 物理](#17106-2d-物理) | 剛體動力學、接觸與關節 | 🔶 |
 | 17.107 | [依維度參數化的執行期](#17107-依維度參數化的執行期) | 剛體動力學、接觸與關節 | 🔶 |
+| 17.108 | [彈簧與可換目標的補間](#17108-彈簧與可換目標的補間) | 動畫與程序化 | ✅ |
 | 17.105 | [數值策略:逐位相同與快速兩種建置](#17105-數值策略逐位相同與快速兩種建置) | 嵌入、腳本與平台 | 🔶 |
 | 17.92 | [Motion matching 控制器](#1792-motion-matching-控制器) | 動畫與程序化 | ✅ |
 | 17.93 | [破壞的網路同步](#1793-破壞的網路同步) | gameplay 服務、AI、導航與網路 | ✅ |
