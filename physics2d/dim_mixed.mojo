@@ -42,17 +42,28 @@ result code. `lower` / `raise_up` do it at once and are for calls between
 steps. Gravity and forces act on a
 lowered entity with their in-plane components only (row 13).
 
-A 3D body and a 2D body touch only where the 3D shape crosses the plane
-(its extent along the normal contains z = 0; row 7). Then the contact is
-found in 2D between the 3D body's cross-section on the plane (`section_of`:
-what of the shape lies in the plane, not its shadow) and the 2D body, and solved inside
-the same substeps as the two worlds' own contacts (`step` runs both worlds'
-phases side by side). The impulse lies in the plane. The 3D body answers as
-a 2D body of that cross-section would: its in-plane velocity changes, and the torque about the
-normal acts through its 3D inverse inertia. Its motion along the normal is
-not touched, so a 2D body never stops a 3D body moving along the normal;
-if the cross-section already overlaps the 2D body when it arrives, they separate in the plane
-at no more than `max_push` (row 8).
+A 3D body meets a 2D body in two ways (rows 7 and 8).
+
+At the plane's face: a 3D body that reaches less than `FACE_DEPTH` past the
+plane is stopped along the normal by the 2D bodies under its lowest points
+(the sphere's one point, the box's vertices), as by a plate without
+thickness. The 2D body takes no impulse and does not move: it has no motion
+along the normal, whatever the two masses. With no 2D body under those
+points the 3D body goes on through the plane. No friction yet, and a box
+whose face is wider than the 2D body, with every vertex outside it, is not
+stopped.
+
+Across the plane: a 3D body that reaches farther than `FACE_DEPTH` past the
+plane (it went through where nothing stopped it, or it was put there) meets
+2D bodies in the plane. The contact is found in 2D between its
+cross-section on the plane (`section_of`: what of the shape lies in the
+plane, not its shadow) and the 2D body, and solved inside the same substeps
+as the two worlds' own contacts (`step` runs both worlds' phases side by
+side). The impulse lies in the plane. The 3D body answers as a 2D body of
+that cross-section would: its in-plane velocity changes, and the torque
+about the normal acts through its 3D inverse inertia; its motion along the
+normal is not touched. If the cross-section already overlaps the 2D body,
+they separate in the plane at no more than `max_push`.
 
 Not done yet for these cross-dimension contacts: warm starting (each tick
 starts from zero impulse), the change of the 3D body's anchor by its own
