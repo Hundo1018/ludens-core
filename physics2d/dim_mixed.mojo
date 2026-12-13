@@ -70,8 +70,10 @@ they separate in the plane at no more than `max_push`.
 under a heavy 3D body, or the reverse, acts with at least the heavier mass /
 `max_mass_ratio` in all its contact rows.
 
-Not done yet for these cross-dimension contacts: warm starting (each tick
-starts from zero impulse), the change of the 3D body's anchor by its own
+The 3D-2D rows start each tick from last tick's impulses of the same pair
+and feature (warm starting).
+
+Not done yet for these cross-dimension contacts: the change of the 3D body's anchor by its own
 turn within a tick, a broadphase (every crossing 3D body is tested against
 every 2D body), restitution, and sleep (bodies touching across dimensions
 are kept awake).
@@ -423,6 +425,7 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var tangent_impulse: Real
     var normal_mass: Real
     var tangent_mass: Real
+    var id: UInt32  # feature key of the 2D manifold point, for warm starting
 
 
 comptime FACE_DEPTH: Real = Real(4) * LINEAR_SLOP
@@ -506,6 +509,15 @@ struct _Cross(Copyable, ImplicitlyCopyable, Movable):
     var count: Int
     var friction: Real
     var static_pair: Bool
+    var gen_a: UInt32  # generations of the two slots, so a reused slot is not taken for the old body
+    var gen_b: UInt32
+    var scale_a: Real  # contact mass scales of this tick (`World._cs`)
+    var scale_b: Real
+
+
+@always_inline
+def _cross_key(plane: Int, a: Int, b: Int) -> Int:
+    return (plane << 48) | (a << 24) | b
 
 
 struct MixedWorld(Movable):
@@ -517,6 +529,9 @@ struct MixedWorld(Movable):
     var refused: Int  # requests refused so far
     var cross: List[_Cross]  # this tick's 3D-2D contacts
     var cross_points: List[_CrossPoint]
+    var prev_cross: List[_Cross]  # last tick's, for warm starting
+    var prev_cross_points: List[_CrossPoint]
+    var prev_cross_index: Dict[Int, Int]  # `_cross_key` -> index in prev_cross
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
@@ -532,6 +547,9 @@ struct MixedWorld(Movable):
         self.refused = 0
         self.cross = List[_Cross]()
         self.cross_points = List[_CrossPoint]()
+        self.prev_cross = List[_Cross]()
+        self.prev_cross_points = List[_CrossPoint]()
+        self.prev_cross_index = Dict[Int, Int]()
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
         self.default = 0
@@ -779,6 +797,12 @@ struct MixedWorld(Movable):
         return len(self.cross)
 
     def _cross_collide(mut self, dt: Real):
+        self.prev_cross = self.cross.copy()
+        self.prev_cross_points = self.cross_points.copy()
+        self.prev_cross_index.clear()
+        for k in range(len(self.prev_cross)):
+            var pc = self.prev_cross[k]
+            self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
         self.cross.clear()
         self.cross_points.clear()
         for pk in range(len(self.planes)):
@@ -817,9 +841,14 @@ struct MixedWorld(Movable):
                     var m = collide(placed, self.w2s[pk].world_shape[j], spec)
                     if m.count == 0:
                         continue
+                    # touching, or reaching the other body within this tick:
+                    # a sleeping body is then woken (`World._collide` has the
+                    # same rule). Without it a box falling on a sleeping 2D
+                    # plate met the floor under the plate first.
+                    var closing = min(dot2(m.normal, self.w2s[pk].v[j] - va), Real(0)) * dt
                     var touching = False
                     for k in range(m.count):
-                        if m.point(k).separation < LINEAR_SLOP:
+                        if m.point(k).separation + closing < LINEAR_SLOP:
                             touching = True
                     if touching:
                         self.w3._wake(i)
@@ -831,7 +860,7 @@ struct MixedWorld(Movable):
                         var cp = m.point(k)
                         var ra = cp.point - centre
                         var rb = cp.point - self.w2s[pk].c[j]
-                        self.cross_points.append(_CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0))
+                        self.cross_points.append(_CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, cp.id))
                     self.cross.append(
                         _Cross(
                             pk,
@@ -842,6 +871,10 @@ struct MixedWorld(Movable):
                             m.count,
                             sqrt(self.w3.friction[i] * self.w2s[pk].friction[j]),
                             not (a_dyn and b_dyn),
+                            self.w3.gen[i],
+                            self.w2s[pk].gen[j],
+                            1,
+                            1,
                         )
                     )
 
@@ -1095,8 +1128,31 @@ struct MixedWorld(Movable):
             var ib = self.w2s[ct.plane].inv_i[ct.b] * sb
             var n = ct.normal
             var t = right_perp(n)
+            ct.scale_a = sa
+            ct.scale_b = sb
+            self.cross[k] = ct
+            # last tick's impulses of the same pair, by feature id. They were
+            # sized for last tick's mass scales: when a body's scale grew they
+            # shrink by old / new, as in `World._prepare`.
+            var old = self.prev_cross_index.get(_cross_key(ct.plane, ct.a, ct.b), -1)
+            var keep: Real = 1
+            if old >= 0:
+                var oc = self.prev_cross[old]
+                if oc.gen_a != ct.gen_a or oc.gen_b != ct.gen_b:
+                    old = -1
+                else:
+                    if sa > oc.scale_a:
+                        keep = min(keep, oc.scale_a / sa)
+                    if sb > oc.scale_b:
+                        keep = min(keep, oc.scale_b / sb)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
+                if old >= 0:
+                    var oc = self.prev_cross[old]
+                    for q in range(oc.first, oc.first + oc.count):
+                        if self.prev_cross_points[q].id == sp.id:
+                            sp.normal_impulse = self.prev_cross_points[q].normal_impulse * keep
+                            sp.tangent_impulse = self.prev_cross_points[q].tangent_impulse * keep
                 var rna = cross2(sp.ra, n)
                 var rnb = cross2(sp.rb, n)
                 var kn = ma + mb + ia * rna * rna + ib * rnb * rnb
@@ -1126,6 +1182,14 @@ struct MixedWorld(Movable):
         self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(pl.n * (cross2(ra, j) * sa))
         self.w2s[pk].v[b] = self.w2s[pk].v[b] + j * (self.w2s[pk].inv_m[b] * sb)
         self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
+
+    def _cross_warm_start(mut self):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var t = right_perp(ct.normal)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                self._cross_apply(ct.plane, ct.a, ct.b, sp.ra, sp.rb, ct.normal * sp.normal_impulse + t * sp.tangent_impulse)
 
     def _cross_solve(mut self, inv_h: Real, use_bias: Bool):
         for k in range(len(self.cross)):
@@ -1187,11 +1251,15 @@ struct MixedWorld(Movable):
         self.w3.substeps = substeps
         for pk in range(np):
             self.w2s[pk].substeps = substeps
+        # 3D-2D contacts first: they wake sleeping bodies, and a world's
+        # `_collide` makes no contacts for a body that is asleep (a 2D plate
+        # woken after it had no contact with its floor for that tick and was
+        # pushed 2 cm into it)
+        self._cross_collide(dt)
+        self._face_collide(dt)
         self.w3._collide(dt)
         for pk in range(np):
             self.w2s[pk]._collide(dt)
-        self._cross_collide(dt)
-        self._face_collide(dt)
         var h = dt / Real(substeps)
         var inv_h = Real(1) / h
         var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(substeps) / dt)
@@ -1214,6 +1282,7 @@ struct MixedWorld(Movable):
             for pk in range(np):
                 self.w2s[pk]._integrate_velocities(h)
                 self.w2s[pk]._warm_start()
+            self._cross_warm_start()
             # 3D-2D contacts first, each world's own contacts after them: what
             # is solved last is kept best, and those include the floors
             self._cross_solve(inv_h, True)

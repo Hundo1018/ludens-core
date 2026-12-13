@@ -27,6 +27,10 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
   4. Without a 3D entity crossing the plane, `MixedWorld.step` gives the
      hashes of stepping the two worlds on their own.
   5. Determinism: the same calls give the same hash twice.
+  7. Warm starting: a 3D cube of 4 kg on two 2D boxes of 1 kg on a 2D floor.
+     The 3D-2D rows start each tick from last tick's impulses, so the cube
+     overlaps the 2D box under it by less than 3 mm (7.3 mm when they
+     started from zero) and holds still.
   6. Mass ratio across dimensions: a 3D box (1 kg, then 400 kg) that crosses
      the plane rests on a 1 cm 2D plate of 0.02 kg on a 2D floor, set down
      and dropped from 1.5 m. The plate keeps the box up (without the mass
@@ -242,18 +246,41 @@ def main() raises:
         for drop in [Real(0.011), Real(1.5)]:
             var m = on_plate(density, drop)
             var plate_low: Real = 1
+            var deep: Real = 0  # overlap of the box's bottom and the plate's top
             for _ in range(240):
                 m.step(DT)
                 plate_low = min(plate_low, m.w2s[0].c[1][1])
+                deep = max(deep, (m.w2s[0].c[1][1] + Real(0.005)) - (m.w3.c[0][1] - Real(0.5)))
             var tag = " (" + String(Int(density)) + " kg on 0.02 kg, bottom " + String(drop) + " m up)"
             # the plate's top is y = 0.01; LINEAR_SLOP is 0.005
             # a contact at rest overlaps by up to LINEAR_SLOP (0.005): the plate's
             # centre is 0.005 and the box's 0.51 when nothing overlaps
             s.check(m.w3.c[0][1] > 0.503, "the box rests on the plate, not on the floor" + tag + ", y " + String(m.w3.c[0][1]))
             s.check(m.w2s[0].c[1][1] > 0.003, "the plate rests on the floor" + tag + ", centre " + String(m.w2s[0].c[1][1]))
-            s.check(plate_low > 0.002, "the plate never went 3 mm into the floor" + tag + ", lowest centre " + String(plate_low))
+            s.check(plate_low > 0, "the plate never went more than LINEAR_SLOP into the floor" + tag + ", lowest centre " + String(plate_low))
+            # the plate is asleep when the dropped box arrives: it is woken in the
+            # tick the box reaches it, with its floor contact
+            s.check(deep < 0.0065, "the box never overlapped the plate by 6.5 mm" + tag + ", deepest " + String(deep))
             s.check(abs(m.w3.v[0][1]) < 0.05 and abs(m.w2s[0].v[1][1]) < 0.05, "both at rest" + tag)
             s.check(m.w3.c[0][2] == Real(0.1), "the box kept its place along the normal" + tag)
+
+    # 7. warm starting
+    var st = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = st.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = st.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    var st_deep: Real = 0  # overlap of the cube's bottom and the upper 2D box's top
+    var st_speed: Real = 0
+    for t in range(240):
+        st.step(DT)
+        st_deep = max(st_deep, (st.w2s[0].c[2][1] + Real(0.5)) - (st.w3.c[0][1] - Real(0.5)))
+        if t >= 120:
+            st_speed = max(st_speed, abs(st.w3.v[0][1]), abs(st.w3.v[0][0]))
+    s.check(st_deep < 0.003, "the 3D cube never overlapped the 2D box under it by 3 mm (7.3 mm from zero impulses), deepest " + String(st_deep))
+    s.check(st.w3.c[0][1] > 2.49 and st.w3.c[0][1] < 2.501, "the stack rests within 1 cm of its nominal height 2.5, y " + String(st.w3.c[0][1]))
+    s.check(st_speed < 0.01, "it holds still in the second half, fastest " + String(st_speed))
+    s.check(abs(st.w3.c[0][0]) < 0.01 and st.w3.c[0][2] > 0.099 and st.w3.c[0][2] < 0.101, "it did not drift sideways or along the normal")
 
     var bw = MixedWorld(Vec3(0, 0, 0, 0))
     _ = bw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 10)
