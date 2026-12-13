@@ -2123,27 +2123,36 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # the two syntactically-distinct, semantically-equal types.
             var boxes = List[AABB[Self.BP.dim]](capacity=n)
             var any_removed = len(self.bset.free) > 0
+            # #216: a body whose fat box is not finite (NaN / Inf pose or
+            # velocity, quarantined at the end of this step) stays out of the
+            # broadphase like a removed slot; a NaN box would otherwise
+            # overlap everything a backend compares it with.
+            var bad = List[Int]()
             for i in range(n):
                 if any_removed and self.bset.is_removed(i):
                     # never inserted (`removed` below); no box to compute
                     var z = Vec3(0, 0, 0, 0)
                     boxes.append(rebind[AABB[Self.BP.dim]](AABB[3](z, z)))
                     continue
-                boxes.append(
-                    rebind[AABB[Self.BP.dim]](
-                        self.colliders.fat_aabb(
-                            i, self._pose(i), self._reach_vel(i), spec_dt, margin_base
-                        )
-                    )
+                var fb = self.colliders.fat_aabb(
+                    i, self._pose(i), self._reach_vel(i), spec_dt, margin_base
                 )
+                if not _box_finite(fb):
+                    bad.append(i)
+                    var z = Vec3(0, 0, 0, 0)
+                    fb = AABB[3](z, z)
+                boxes.append(rebind[AABB[Self.BP.dim]](fb))
             var bp_pairs = List[Pair](capacity=2 * est)
             # removed slots stay out of the broadphase (ROADMAP 17.79); only
-            # built when a slot has been removed, so other scenes are untouched
+            # built when a slot has been removed or a box is not finite, so
+            # other scenes are untouched
             var removed = List[Bool]()
-            if len(self.bset.free) > 0:
+            if len(self.bset.free) > 0 or len(bad) > 0:
                 removed = List[Bool](length=n, fill=False)
                 for i in range(n):
                     removed[i] = self.bset.is_removed(i)
+                for k in range(len(bad)):
+                    removed[bad[k]] = True
             # `collect_bp_pairs` still wants a plain `List[Bool]` of which
             # bodies are static (it lives in `collision`, which cannot
             # import `physics.body_set`'s `MOTION_*` constants -- physics is
@@ -2204,11 +2213,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # 64 cylinders on a floor made 2080 hull tests per step (18 ms)
             # for 64 real contacts.
             var fat = List[AABB[3]](capacity=n)
+            # #216: a non-finite fat box (NaN / Inf pose or velocity) pairs
+            # with nothing; `overlaps` reads a NaN box as touching every box.
+            var finite = List[Bool](capacity=n)
             for i in range(n):
                 fat.append(self.colliders.fat_aabb(i, self._pose(i), self._reach_vel(i), spec_dt, margin_base))
+                finite.append(_box_finite(fat[i]))
             for i in range(n):
                 for j in range(i + 1, n):
-                    if not fat[i].overlaps(fat[j]):
+                    if not (finite[i] and finite[j] and fat[i].overlaps(fat[j])):
                         # still an enumerated candidate: NARROWPHASE_PAIRS
                         # counts what the brute loop examines (test_work_counters)
                         if self.bset.is_dynamic(i) or self.bset.is_dynamic(j):
@@ -4613,3 +4626,8 @@ def _uf_union(mut parent: List[Int], a: Int, b: Int):
     var rb = _uf_find(parent, b)
     if ra != rb:
         parent[max(ra, rb)] = min(ra, rb)
+
+
+def _box_finite(b: AABB[3]) -> Bool:
+    """Both corners finite (#216: a NaN box must not reach the pair search)."""
+    return Bool(isfinite(b.min).reduce_and()) and Bool(isfinite(b.max).reduce_and())

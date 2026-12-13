@@ -119,6 +119,9 @@ struct ABResult(Copyable, Movable):
     var b_ns: Int
     var ratio_lo: Float64
     var ratio_hi: Float64
+    var rounds: Int
+    var b_slower: Int
+    """Rounds in which `b` took longer than `a`."""
 
     def ratio(self) -> Float64:
         """The ratio b / a of the per-variant minima (> 1: b is slower)."""
@@ -128,6 +131,12 @@ struct ABResult(Copyable, Movable):
         """True when every round agrees on which side is slower -- the only
         case in which the ratio is a finding rather than noise."""
         return self.ratio_lo > 1.0 or self.ratio_hi < 1.0
+
+    def agreeing(self) -> Int:
+        """Rounds that agree with the majority on which side is slower. One
+        scheduler stall on a shared runner flips one round, so a check that
+        must hold on CI asks for all but a few rounds instead of `resolved`."""
+        return max(self.b_slower, self.rounds - self.b_slower)
 
 
 def measure_ab[FA: def () -> None, FB: def () -> None](
@@ -146,6 +155,7 @@ def measure_ab[FA: def () -> None, FB: def () -> None](
     var best_b = Int.MAX
     var lo = Float64.MAX
     var hi = Float64(0)
+    var b_slower = 0
     for r in range(rounds):
         var ta: Int
         var tb: Int
@@ -171,4 +181,6 @@ def measure_ab[FA: def () -> None, FB: def () -> None](
         var q = Float64(tb) / Float64(max(ta, 1))
         lo = min(lo, q)
         hi = max(hi, q)
-    return ABResult(best_a, best_b, lo, hi)
+        if tb > ta:
+            b_slower += 1
+    return ABResult(best_a, best_b, lo, hi, rounds, b_slower)

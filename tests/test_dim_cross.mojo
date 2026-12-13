@@ -19,13 +19,25 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
   2. A 3D sphere crossing the plane hits a 2D box at rest (no gravity):
      the box moves, the in-plane momentum of the pair is kept, the sphere
      gets no velocity along the normal.
-  3. Row 8: a sphere at 20 m/s along the normal passes through the place
-     of a 2D box: its normal velocity stays exactly 20 m/s and the in-plane
-     separation of the two, as displacement per tick and as velocity, never
-     exceeds `max_push`.
+  3. Row 8: a sphere that starts across the plane with its cross-section
+     inside a 2D box (it was put there; one that arrives along the normal is
+     stopped at the face, `tests/test_dim_face.mojo`): the two separate in
+     the plane, as displacement per tick and as velocity never faster than
+     `max_push`, and the sphere gets no motion along the normal.
   4. Without a 3D entity crossing the plane, `MixedWorld.step` gives the
      hashes of stepping the two worlds on their own.
   5. Determinism: the same calls give the same hash twice.
+  7. Warm starting: a 3D cube of 4 kg on two 2D boxes of 1 kg on a 2D floor.
+     The 3D-2D rows start each tick from last tick's impulses, so the cube
+     overlaps the 2D box under it by less than 3 mm (7.3 mm when they
+     started from zero) and holds still.
+  6. Mass ratio across dimensions: a 3D box (1 kg, then 400 kg) that crosses
+     the plane rests on a 1 cm 2D plate of 0.02 kg on a 2D floor, set down
+     and dropped from 1.5 m. The plate keeps the box up (without the mass
+     limit in the 3D-2D rows the box went through the plate to the floor)
+     and the plate stays out of the floor. A light fast 3D sphere that hits
+     a 2D box 100 times its mass is not made heavier: the in-plane momentum
+     of the pair is kept.
 """
 
 from std.math import sqrt
@@ -67,6 +79,16 @@ def apart() raises -> MixedWorld:
     var a = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 2, 5, 0), Quat.from_euler(0.3, 0.5, 0.2), MOTION_DYNAMIC, 2)
     w.w3.set_velocity(w.body(a), Vec3(1, 0.5, -0.2, 0), Vec3(0.4, -0.3, 0.9, 0))
     _ = w.add_3d(Shape3.sphere(0.4), Vec3(0.2, 3.2, 5.1, 0), Quat.identity(), MOTION_DYNAMIC)
+    return w^
+
+
+def on_plate(density: Real, drop: Real) raises -> MixedWorld:
+    """2D floor (top y = 0), a 2D plate 2 m x 1 cm of 0.02 kg on it, and a
+    3D cube of side 1 crossing the plane, its bottom `drop` above the floor."""
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = w.add_2d(Poly2.box(1.0, 0.005), Vec2(0, 0.005), Rot2.identity(), MOTION_DYNAMIC)
+    _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5 + drop, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, density)
     return w^
 
 
@@ -167,8 +189,7 @@ def main() raises:
     # 3. row 8
     var r = MixedWorld(Vec3(0, 0, 0, 0))
     _ = r.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)
-    var rb = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, -3, 0), Quat.identity(), MOTION_DYNAMIC)
-    r.w3.set_velocity(r.body(rb), Vec3(0, 0, 20, 0), Vec3(0, 0, 0, 0))
+    _ = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
     var crossed = False
     var vz_kept = True
     var worst: Real = 0  # in-plane relative speed after a tick
@@ -179,7 +200,7 @@ def main() raises:
         r.step(DT)
         if r.cross_contact_count() > 0:
             crossed = True
-        if r.w3.v[0][2] != 20:
+        if r.w3.v[0][2] != 0:
             vz_kept = False
         var dx = r.w3.v[0][0] - r.w2s[0].v[0][0]
         var dy = r.w3.v[0][1] - r.w2s[0].v[0][1]
@@ -191,12 +212,12 @@ def main() raises:
         moved = max(moved, sqrt(ex * ex + ey * ey) / DT)
         px_prev = rx
         py_prev = ry
-    s.check(crossed, "the shadows overlapped while the sphere crossed the plane")
-    s.check(vz_kept, "the normal velocity stayed exactly 20 m/s")
+    s.check(crossed, "the cross-section overlapped the 2D box")
+    s.check(vz_kept, "the sphere got no velocity along the normal")
     s.check(moved > 0.5, "the pair was pushed apart in the plane")
     s.check(moved <= r.w2s[0].max_push + 0.01, "in-plane displacement of one tick within max_push * dt")
     s.check(worst <= r.w2s[0].max_push + 0.01, "in-plane separation speed within max_push")
-    s.check(r.w3.c[0][2] > 6.9, "the sphere went through")
+    s.check(r.w3.c[0][2] == Real(0.1), "the sphere stayed at its height")
 
     # 4. no crossing: the same as the two worlds on their own
     var a = apart()
@@ -219,4 +240,68 @@ def main() raises:
         d1.step(DT)
         d2.step(DT)
     s.check(d1.hash() == d2.hash(), "the same calls give the same hash")
+
+    # 6. mass ratio across dimensions
+    for density in [Real(1), Real(400)]:
+        for drop in [Real(0.011), Real(1.5)]:
+            var m = on_plate(density, drop)
+            var plate_low: Real = 1
+            var deep: Real = 0  # overlap of the box's bottom and the plate's top
+            for _ in range(240):
+                m.step(DT)
+                plate_low = min(plate_low, m.w2s[0].c[1][1])
+                deep = max(deep, (m.w2s[0].c[1][1] + Real(0.005)) - (m.w3.c[0][1] - Real(0.5)))
+            var tag = " (" + String(Int(density)) + " kg on 0.02 kg, bottom " + String(drop) + " m up)"
+            # the plate's top is y = 0.01; LINEAR_SLOP is 0.005
+            # a contact at rest overlaps by up to LINEAR_SLOP (0.005): the plate's
+            # centre is 0.005 and the box's 0.51 when nothing overlaps
+            s.check(m.w3.c[0][1] > 0.503, "the box rests on the plate, not on the floor" + tag + ", y " + String(m.w3.c[0][1]))
+            s.check(m.w2s[0].c[1][1] > 0.003, "the plate rests on the floor" + tag + ", centre " + String(m.w2s[0].c[1][1]))
+            s.check(plate_low > 0, "the plate never went more than LINEAR_SLOP into the floor" + tag + ", lowest centre " + String(plate_low))
+            # the plate is asleep when the dropped box arrives: it is woken in the
+            # tick the box reaches it, with its floor contact
+            s.check(deep < 0.0065, "the box never overlapped the plate by 6.5 mm" + tag + ", deepest " + String(deep))
+            s.check(abs(m.w3.v[0][1]) < 0.05 and abs(m.w2s[0].v[1][1]) < 0.05, "both at rest" + tag)
+            s.check(m.w3.c[0][2] == Real(0.1), "the box kept its place along the normal" + tag)
+
+    # 7. warm starting
+    var st = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = st.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = st.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    var st_deep: Real = 0  # overlap of the cube's bottom and the upper 2D box's top
+    var st_speed: Real = 0
+    for t in range(240):
+        st.step(DT)
+        st_deep = max(st_deep, (st.w2s[0].c[2][1] + Real(0.5)) - (st.w3.c[0][1] - Real(0.5)))
+        if t >= 120:
+            st_speed = max(st_speed, abs(st.w3.v[0][1]), abs(st.w3.v[0][0]))
+    s.check(st_deep < 0.003, "the 3D cube never overlapped the 2D box under it by 3 mm (7.3 mm from zero impulses), deepest " + String(st_deep))
+    s.check(st.w3.c[0][1] > 2.49 and st.w3.c[0][1] < 2.501, "the stack rests within 1 cm of its nominal height 2.5, y " + String(st.w3.c[0][1]))
+    s.check(st_speed < 0.01, "it holds still in the second half, fastest " + String(st_speed))
+    s.check(abs(st.w3.c[0][0]) < 0.01 and st.w3.c[0][2] > 0.099 and st.w3.c[0][2] < 0.101, "it did not drift sideways or along the normal")
+
+    var bw = MixedWorld(Vec3(0, 0, 0, 0))
+    _ = bw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 10)
+    var bullet = bw.add_3d(Shape3.sphere(0.1), Vec3(-2, 0.1, 0.02, 0), Quat.identity(), MOTION_DYNAMIC, 24)
+    bw.w3.set_velocity(bw.body(bullet), Vec3(20, 0, 0, 0), Vec3(0, 0, 0, 0))
+    var bm3 = bw.w3.mass[0]
+    var bm2 = bw.w2s[0].mass[0]
+    var bp0 = bm3 * bw.w3.v[0][0]
+    var bullet_hit = False
+    var bp_hit: Real = 0
+    for _ in range(60):
+        bw.step(DT)
+        if bw.cross_contact_count() > 0 and not bullet_hit:
+            bullet_hit = True
+            bp_hit = bm3 * bw.w3.v[0][0] + bm2 * bw.w2s[0].v[0][0]
+    var bp = bm3 * bw.w3.v[0][0] + bm2 * bw.w2s[0].v[0][0]
+    s.check(bm2 > 99 * bm3, "the 2D box is about 100 times the sphere's mass")
+    s.check(bullet_hit, "the fast light sphere hit the 2D box")
+    s.check(abs(bp_hit - bp0) < 1e-3 * abs(bp0), "a light body in flight is not made heavier: the hit keeps the in-plane momentum")
+    # after the hit the sphere stays against the box and is scaled; a scaled
+    # row does not keep momentum exactly (measured 3e-5 of it per tick)
+    s.check(abs(bp - bp0) < 1e-2 * abs(bp0), "in-plane momentum within 1 % one second later")
+    s.check(bw.w2s[0].v[0][0] > 0 and bw.w2s[0].v[0][0] < 2 * bp0 / bm2 + 0.01, "the box gets at most the speed of an elastic hit")
     s.finish()

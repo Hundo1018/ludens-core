@@ -14,25 +14,110 @@ in a non-empty proper subset of the moved axes must be passable (Godot's `DIAGON
 (`d3 sqrt(3) + (d2 - d3) sqrt(2) + (d1 - d2)` over the sorted |delta|, or Manhattan without diagonals), admissible
 because every cost is >= 1. `GridFlow[D]`: Dijkstra from one or more goals; every cell gets its cost to the nearest
 goal and the next cell on a shortest route (many agents, one goal). Both pop ties by cell index (`nav.path.MinHeap`),
-so the same input gives the same path on every platform.
+so the same input gives the same path on every platform. With orthogonal moves every key is an integer, so both use
+Dial's bucket queue (`BucketQueue`), which pops in the same (key, index) order: same paths, about 38 % less time.
+`find_many[D]`: many A* queries over worker threads, equal to running them in order (serial under `LUDENS_SERIAL`).
 
 `field_of_view[D]`: a cell within `radius` (centre distance) is visible when the segment between the two cell centres
 enters the interior of no blocked cell other than the target (blocked targets are visible: you see the wall). The walk
 is Amanatides & Woo's DDA in exact integer arithmetic (centres at doubled coordinates, crossings compared by cross
 multiplication), so a segment through a corner or along an edge never counts as entering the cells beside it.
-Symmetric by construction: a sees b exactly when b sees a.
+Symmetric by construction: a sees b exactly when b sees a. D = 2 computes the same set ring by ring from exact slope
+intervals of the blocked cells (`_fov_2d`), without a walk per cell; D = 3 walks a segment per cell.
 
 Occupancy: `can_place` / `place` / `release` boxes of `extent` cells with an owner id; `place_keeps_route` tries a
 placement and answers whether `a` still reaches `b` (maze-building tower defence), leaving the grid as it was.
 """
 
 from std.math import sqrt
+from std.sys import num_physical_cores
+from std.sys.defines import get_defined_bool
+from max.algorithm import parallelize
 from geometry.vec import Real
 from nav.path import MinHeap
+
+# `-D LUDENS_SERIAL=True` (the wasm build, scheduler.build_opts): `find_many` runs on the calling thread.
+comptime _SERIAL_ONLY = get_defined_bool["LUDENS_SERIAL", False]()
 
 comptime Cell = SIMD[DType.int64, 4]
 comptime _SQRT2: Real = 1.4142135623730951
 comptime _SQRT3: Real = 1.7320508075688772
+
+
+comptime _BUCKETS = 512  # > 255 (largest step cost) + 1 (largest heuristic change per step), a power of two
+
+
+struct BucketQueue(Movable, Sized):
+    """Dial's bucket queue for integer keys that never fall below the last popped key (or, before the first pop, the
+    first key pushed after `clear`: that push starts the window) and never run more than `_BUCKETS - 1` ahead of it (orthogonal moves: step cost 1..255, Manhattan heuristic). Each bucket is a binary
+    min-heap of cell indices, so pops come out in (key, index) order: the same order as `nav.path.MinHeap`, hence
+    the same paths and expansion counts."""
+
+    var bucket: List[List[Int]]
+    var cur: Int
+    var n: Int
+    var fresh: Bool  # no push since `clear`: the first push sets the window
+
+    def __init__(out self):
+        self.bucket = List[List[Int]](capacity=_BUCKETS)
+        for _ in range(_BUCKETS):
+            self.bucket.append(List[Int]())
+        self.cur = 0
+        self.n = 0
+        self.fresh = True
+
+    def __len__(self) -> Int:
+        return self.n
+
+    def clear(mut self):
+        if self.n > 0:
+            for b in range(_BUCKETS):
+                self.bucket[b].clear()
+        self.n = 0
+        self.cur = 0
+        self.fresh = True
+
+    def push(mut self, key: Int, v: Int):
+        if self.fresh:
+            self.cur = key
+            self.fresh = False
+        debug_assert(key >= self.cur and key < self.cur + _BUCKETS, "BucketQueue: key outside the window")
+        ref h = self.bucket[key & (_BUCKETS - 1)]
+        h.append(v)
+        var i = len(h) - 1
+        while i > 0:
+            var p = (i - 1) // 2
+            if h[p] <= v:
+                break
+            h[i] = h[p]
+            i = p
+        h[i] = v
+        self.n += 1
+
+    def pop(mut self) -> Int:
+        """Smallest (key, index); the queue must not be empty."""
+        while len(self.bucket[self.cur & (_BUCKETS - 1)]) == 0:
+            self.cur += 1
+        ref h = self.bucket[self.cur & (_BUCKETS - 1)]
+        var top = h[0]
+        var last = h.pop()
+        var m = len(h)
+        if m > 0:
+            var i = 0
+            while True:
+                var l = 2 * i + 1
+                if l >= m:
+                    break
+                var c = l
+                if l + 1 < m and h[l + 1] < h[l]:
+                    c = l + 1
+                if h[c] >= last:
+                    break
+                h[i] = h[c]
+                i = c
+            h[i] = last
+        self.n -= 1
+        return top
 
 
 def _len_of(k: Int) -> Real:
@@ -321,6 +406,7 @@ struct GridAStar[D: Int](Movable):
     var closed: List[Int]
     var gen: Int
     var heap: MinHeap
+    var bq: BucketQueue
 
     def __init__(out self):
         self.g = List[Real]()
@@ -329,6 +415,7 @@ struct GridAStar[D: Int](Movable):
         self.closed = List[Int]()
         self.gen = 0
         self.heap = MinHeap()
+        self.bq = BucketQueue()
 
     def find(mut self, grid: GridMap[Self.D], start: Cell, goal: Cell, diagonal: Bool = True) -> GridPath:
         var out = GridPath()
@@ -343,7 +430,11 @@ struct GridAStar[D: Int](Movable):
             self.gen = 0
         self.gen += 1
         var gen = self.gen
+        # orthogonal moves: integer keys (cost 1..255, Manhattan), Dial's buckets; with diagonals sqrt(2) / sqrt(3)
+        # lengths make the keys real, so a binary heap. Both pop in (key, index) order.
+        var ints = not diagonal
         self.heap.clear()
+        self.bq.clear()
         var mv = Moves[Self.D](diagonal)
         mv.bind(grid)
         var s = grid.index(start)
@@ -351,10 +442,14 @@ struct GridAStar[D: Int](Movable):
         self.g[s] = 0
         self.parent[s] = -1
         self.stamp[s] = gen
-        self.heap.push(heuristic[Self.D](start, goal, diagonal), s)
+        var h0 = heuristic[Self.D](start, goal, diagonal)
+        if ints:
+            self.bq.push(Int(h0), s)
+        else:
+            self.heap.push(h0, s)
         var reached = False
-        while len(self.heap) > 0:
-            var u = self.heap.pop()
+        while (len(self.bq) if ints else len(self.heap)) > 0:
+            var u = self.bq.pop() if ints else self.heap.pop()
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -375,7 +470,11 @@ struct GridAStar[D: Int](Movable):
                     self.stamp[v] = gen
                     self.g[v] = ng
                     self.parent[v] = u
-                    self.heap.push(ng + heuristic[Self.D](vc, goal, diagonal), v)
+                    var f = ng + heuristic[Self.D](vc, goal, diagonal)
+                    if ints:
+                        self.bq.push(Int(f), v)
+                    else:
+                        self.heap.push(f, v)
         if not reached:
             return out^
         var rev = List[Int]()
@@ -390,17 +489,82 @@ struct GridAStar[D: Int](Movable):
         return out^
 
 
+struct _FindTask[D: Int](Copyable):
+    var grid: Pointer[GridMap[Self.D], MutUntrackedOrigin]
+    var starts: Pointer[List[Cell], MutUntrackedOrigin]
+    var goals: Pointer[List[Cell], MutUntrackedOrigin]
+    var out: Pointer[List[GridPath], MutUntrackedOrigin]
+    var chunk: Int
+    var diagonal: Bool
+
+    def __init__(
+        out self, mut grid: GridMap[Self.D], mut starts: List[Cell], mut goals: List[Cell], mut out: List[GridPath],
+        chunk: Int, diagonal: Bool,
+    ):
+        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.starts = Pointer(to=starts).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.chunk = chunk
+        self.diagonal = diagonal
+
+    def run(self, k: Int):
+        """Queries [k * chunk, (k + 1) * chunk) with one A* of their own; each writes only its own slot."""
+        var lo = k * self.chunk
+        var hi = min(lo + self.chunk, len(self.starts[]))
+        var a = GridAStar[Self.D]()
+        for q in range(lo, hi):
+            self.out[][q] = a.find(self.grid[], self.starts[][q], self.goals[][q], self.diagonal)
+
+
+def find_many[D: Int](
+    mut grid: GridMap[D], mut starts: List[Cell], mut goals: List[Cell], diagonal: Bool = True, workers: Int = 0
+) raises -> List[GridPath]:
+    """A* for many agents at once: path q runs from `starts[q]` to `goals[q]`. The queries are cut into chunks and
+    the chunks run on `workers` threads (0: one per physical core; 1: the calling thread). Every query is
+    independent and reads only the grid, so the result equals `GridAStar.find` run in order, for any worker count
+    (`tests/test_grid_nav.mojo`). The grid is taken `mut` only to hand out pointers; it is not written."""
+    if len(starts) != len(goals):
+        raise Error("find_many: starts and goals differ in length")
+    var n = len(starts)
+    var out = List[GridPath](capacity=n)
+    for _ in range(n):
+        out.append(GridPath())
+    if n == 0:
+        return out^
+    var w = workers if workers > 0 else num_physical_cores()
+    var chunks = min(n, 4 * w)
+    var chunk = (n + chunks - 1) // chunks
+    chunks = (n + chunk - 1) // chunk
+    var task = _FindTask[D](grid, starts, goals, out, chunk, diagonal)
+    comptime if _SERIAL_ONLY:
+        for k in range(chunks):
+            task.run(k)
+    else:
+        if w == 1:
+            for k in range(chunks):
+                task.run(k)
+        else:
+            def work(k: Int) {imm task}:
+                task.run(k)
+
+            parallelize(work, chunks, w)
+    return out^
+
+
 struct GridFlow[D: Int](Movable):
     """Cost to the nearest goal and the next cell toward it, for every cell (-1: a goal, or unreachable)."""
 
     var cost: List[Real]
     var next: List[Int]
     var heap: MinHeap
+    var bq: BucketQueue
 
     def __init__(out self):
         self.cost = List[Real]()
         self.next = List[Int]()
         self.heap = MinHeap()
+        self.bq = BucketQueue()
 
     def build(mut self, grid: GridMap[Self.D], goals: List[Cell], diagonal: Bool = True) -> Int:
         """Dijkstra from every passable goal; returns how many cells reach one. The move relation is symmetric
@@ -408,7 +572,9 @@ struct GridFlow[D: Int](Movable):
         var n = grid.count()
         self.cost = List[Real](length=n, fill=Real(-1))
         self.next = List[Int](length=n, fill=-1)
+        var ints = not diagonal  # integer costs: Dial's buckets (same pop order as the heap)
         self.heap.clear()
+        self.bq.clear()
         var mv = Moves[Self.D](diagonal)
         mv.bind(grid)
         var done = List[Bool](length=n, fill=False)
@@ -416,10 +582,13 @@ struct GridFlow[D: Int](Movable):
             if grid.passable_at(gc):
                 var i = grid.index(gc)
                 self.cost[i] = 0
-                self.heap.push(0, i)
+                if ints:
+                    self.bq.push(0, i)
+                else:
+                    self.heap.push(0, i)
         var reached = 0
-        while len(self.heap) > 0:
-            var u = self.heap.pop()
+        while (len(self.bq) if ints else len(self.heap)) > 0:
+            var u = self.bq.pop() if ints else self.heap.pop()
             if done[u]:
                 continue
             done[u] = True
@@ -435,7 +604,10 @@ struct GridFlow[D: Int](Movable):
                 if self.cost[v] < 0 or nc < self.cost[v]:
                     self.cost[v] = nc
                     self.next[v] = u
-                    self.heap.push(nc, v)
+                    if ints:
+                        self.bq.push(Int(nc), v)
+                    else:
+                        self.heap.push(nc, v)
         return reached
 
     def next_cell(self, grid: GridMap[Self.D], c: Cell) -> Cell:
@@ -489,11 +661,143 @@ def line_clear[D: Int](g: GridMap[D], a: Cell, b: Cell) -> Bool:
             return False
 
 
+struct _Frac(Copyable, ImplicitlyCopyable, Movable):
+    """n / d with d > 0."""
+
+    var n: Int64
+    var d: Int64
+
+    def __init__(out self, n: Int64, d: Int64):
+        self.n = n
+        self.d = d
+
+    def less(self, o: Self) -> Bool:
+        return self.n * o.d < o.n * self.d
+
+
+struct _Shadows(Movable):
+    """Open slope intervals (lo, hi), sorted by lo; two that only touch stay apart (a ray along the shared endpoint
+    passes between two blocked cells through their common corner and enters neither)."""
+
+    var lo: List[_Frac]
+    var hi: List[_Frac]
+
+    def __init__(out self):
+        self.lo = List[_Frac]()
+        self.hi = List[_Frac]()
+
+    def covers(self, t: _Frac) -> Bool:
+        """Some interval has lo < t < hi."""
+        # the intervals are disjoint and sorted, so only the last one with lo < t can hold t
+        var a = 0
+        var b = len(self.lo)
+        while a < b:
+            var m = (a + b) // 2
+            if self.lo[m].less(t):
+                a = m + 1
+            else:
+                b = m
+        return a > 0 and t.less(self.hi[a - 1])
+
+    def add(mut self, lo: _Frac, hi: _Frac):
+        """Union with (lo, hi), merging intervals that overlap (not ones that only touch). In place: the intervals
+        from the first one ending after `lo` to the last one starting before `hi` are replaced by their union."""
+        # first k with hi[k] > lo (they end in increasing order)
+        var a = 0
+        var b = len(self.lo)
+        while a < b:
+            var m = (a + b) // 2
+            if lo.less(self.hi[m]):
+                b = m
+            else:
+                a = m + 1
+        var first = a
+        var last = first  # one past the last interval with lo[k] < hi
+        var cl = lo
+        var ch = hi
+        while last < len(self.lo) and self.lo[last].less(hi):
+            if self.lo[last].less(cl):
+                cl = self.lo[last]
+            if ch.less(self.hi[last]):
+                ch = self.hi[last]
+            last += 1
+        if last == first:
+            self.lo.insert(first, cl)
+            self.hi.insert(first, ch)
+            return
+        self.lo[first] = cl
+        self.hi[first] = ch
+        var drop = last - first - 1
+        if drop > 0:
+            for k in range(first + 1, len(self.lo) - drop):
+                self.lo[k] = self.lo[k + drop]
+                self.hi[k] = self.hi[k + drop]
+            for _ in range(drop):
+                _ = self.lo.pop()
+                _ = self.hi.pop()
+
+
+def _fov_2d[D: Int](g: GridMap[D], origin: Cell, radius: Real, mut out: List[Bool]):
+    """D = 2, ring by ring: the same visibility as `line_clear` at O(r^2 log r) instead of a walk per cell.
+
+    In the quarter where |minor| <= major (major = u, minor = v, one quarter per signed axis), the segment from the
+    origin's centre to a target's centre can enter the interior of a cell only on an earlier ring (smaller u):
+    within the target's own column it stays between the neighbours' interiors. So the target is visible exactly
+    when its slope v / u lies in none of the open slope intervals that the blocked cells of rings 1 .. u - 1
+    subtend (corner slopes (2v +- 1) / (2u +- 1)). A blocked cell of ring u itself never covers the slope of
+    another cell of ring u ((v + 1) / u < (2v + 1) / (2u - 1) needs v > u - 1), so cells are added as met. Each quarter keeps its own intervals (a cell outside it cannot
+    lie on a segment into it); cells on a diagonal belong to two quarters and get the same answer in both.
+    Idea from restrictive precise-angle shadowcasting (Mingos 2010), here exact in integers."""
+    var r = Int(radius)
+    var r2 = radius * radius
+    for q in range(4):
+        var sh = _Shadows()
+        for u in range(1, r + 1):
+            for v in range(-u, u + 1):
+                var c = origin
+                if q == 0:
+                    c[0] += Int64(u)
+                    c[1] += Int64(v)
+                elif q == 1:
+                    c[0] -= Int64(u)
+                    c[1] += Int64(v)
+                elif q == 2:
+                    c[0] += Int64(v)
+                    c[1] += Int64(u)
+                else:
+                    c[0] += Int64(v)
+                    c[1] -= Int64(u)
+                if not g.inside(c):
+                    continue
+                var i = g.index(c)
+                var vv = Int64(v)
+                var uu = Int64(u)
+                var dd = Real(u * u + v * v)
+                if dd <= r2 and not sh.covers(_Frac(vv, uu)):
+                    out[i] = True
+                if g.cost[i] == 0:
+                    # open slope interval of the cell's square: extreme corners (2v +- 1) / (2u +- 1)
+                    var lo = _Frac(2 * vv - 1, 2 * uu - 1)
+                    var alt = _Frac(2 * vv - 1, 2 * uu + 1)
+                    if alt.less(lo):
+                        lo = alt
+                    var hi = _Frac(2 * vv + 1, 2 * uu - 1)
+                    var alt2 = _Frac(2 * vv + 1, 2 * uu + 1)
+                    if hi.less(alt2):
+                        hi = alt2
+                    sh.add(lo, hi)
+
+
 def field_of_view[D: Int](g: GridMap[D], origin: Cell, radius: Real) -> List[Bool]:
     """Visible cells from `origin` within `radius` (centre distance), one flag per cell; see the module docstring.
-    Owned cells do not block sight, blocked ones do. `origin` outside the grid sees nothing."""
+    Owned cells do not block sight, blocked ones do. `origin` outside the grid sees nothing. D = 2 sweeps rings
+    (`_fov_2d`, O(r^2 log r)); D = 3 walks a segment per cell (O(r^4))."""
     var out = List[Bool](length=g.count(), fill=False)
     if not g.inside(origin) or not (radius >= 0):
+        return out^
+    comptime if D == 2:
+        out[g.index(origin)] = True
+        _fov_2d[D](g, origin, radius, out)
         return out^
     var r = Int(radius)
     var lo = Cell(0)

@@ -856,7 +856,7 @@ after 120 more ticks: events 8 / 8 live welds 69 / 69
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
 --- tests/test_grid_nav.mojo ---
-[PASS] grid_nav - 34 / 34 checks
+[PASS] grid_nav - 40 / 40 checks
 --- tests/test_harness.mojo ---
 [PASS] harness - 4 / 4 checks
 --- tests/test_hash_grid.mojo ---
@@ -1344,6 +1344,8 @@ driven 2-link arm, 1 s: q -3.0983281 0.7116923  force 4.6576066
 [PASS] muscle_tendon - 6 / 6 checks
 --- tests/test_naive_backend.mojo ---
 [PASS] naive_backend - 11 / 11 checks
+--- tests/test_nan_isolation.mojo ---
+[PASS] nan_isolation - 16 / 16 checks
 --- tests/test_narrow_batch.mojo ---
   2000 pairs, 806 touching; fewest pairs of one ordered kind combination: 203
 [PASS] narrow_batch - 4 / 4 checks
@@ -2279,9 +2281,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
-[PASS] dim_cross - 40 / 40 checks
+[PASS] dim_cross - 73 / 73 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 36 / 36 checks
+[PASS] dim_extreme - 44 / 44 checks
+--- tests/test_dim_face.mojo ---
+[PASS] dim_face - 41 / 41 checks
 --- tests/test_dim_crowd.mojo ---
 [PASS] dim_crowd - 14 / 14 checks
 --- tests/test_dim_planes.mojo ---
