@@ -2,8 +2,9 @@
 # run: alone
 """`harness.bench.measure_ab` (ROADMAP 17.83): interleaved A/B timing.
 
-  1. A planted 2x workload (the same loop run twice as long) is resolved as
-     slower in every round, with a ratio near 2.
+  1. A planted 2x workload (the same loop run twice as long) is slower in at
+     least 28 of 31 rounds, with a ratio near 2 (all 31 failed when a
+     scheduler stall hit one round on a shared runner).
   2. A against itself is never clearly different: its per-round ratios
      reach back into [0.5, 1.5]. Stronger checks did not hold: a bound of
      [0.5, 2] on the ratio of minima and "not resolved" (every round on one
@@ -60,9 +61,17 @@ def main() raises:
         pass
 
     var r = measure_ab(base, double, rounds=31)
-    print("  2x workload: ratio in [1.5, 2.5]:", r.ratio() > 1.5 and r.ratio() < 2.5, " resolved:", r.resolved())
+    # 28 of 31 rounds, not all 31: one scheduler stall on a shared runner flips one round. Measured
+    # (4-core container, 2026-12-12): with 4 / 8 busy processes beside it "all 31" failed
+    # in 5 / 40 and 1 / 30 runs, each time with exactly 30 rounds right; idle 0 / 40. macos-15 failed it once.
+    var agree = r.agreeing() >= 28 and r.b_slower >= 28
+    print("  2x workload: ratio in [1.5, 2.5]:", r.ratio() > 1.5 and r.ratio() < 2.5, " resolved:", agree)
     s.check(r.ratio() > 1.5 and r.ratio() < 2.5, "planted 2x workload measured near 2")
-    s.check(r.resolved(), "planted 2x workload is slower in every round")
+    s.check(
+        agree,
+        "planted 2x workload is slower in at least 28 of 31 rounds; slower in " + String(r.b_slower)
+        + ", per-round " + String(r.ratio_lo) + " .. " + String(r.ratio_hi),
+    )
 
     var same = measure_ab(base, base2, rounds=31)
     # the label carries the numbers so a failure on another machine shows
