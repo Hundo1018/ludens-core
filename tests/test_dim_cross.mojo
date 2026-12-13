@@ -19,10 +19,11 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
   2. A 3D sphere crossing the plane hits a 2D box at rest (no gravity):
      the box moves, the in-plane momentum of the pair is kept, the sphere
      gets no velocity along the normal.
-  3. Row 8: a sphere at 20 m/s along the normal passes through the place
-     of a 2D box: its normal velocity stays exactly 20 m/s and the in-plane
-     separation of the two, as displacement per tick and as velocity, never
-     exceeds `max_push`.
+  3. Row 8: a sphere that starts across the plane with its cross-section
+     inside a 2D box (it was put there; one that arrives along the normal is
+     stopped at the face, `tests/test_dim_face.mojo`): the two separate in
+     the plane, as displacement per tick and as velocity never faster than
+     `max_push`, and the sphere gets no motion along the normal.
   4. Without a 3D entity crossing the plane, `MixedWorld.step` gives the
      hashes of stepping the two worlds on their own.
   5. Determinism: the same calls give the same hash twice.
@@ -167,8 +168,7 @@ def main() raises:
     # 3. row 8
     var r = MixedWorld(Vec3(0, 0, 0, 0))
     _ = r.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)
-    var rb = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, -3, 0), Quat.identity(), MOTION_DYNAMIC)
-    r.w3.set_velocity(r.body(rb), Vec3(0, 0, 20, 0), Vec3(0, 0, 0, 0))
+    _ = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
     var crossed = False
     var vz_kept = True
     var worst: Real = 0  # in-plane relative speed after a tick
@@ -179,7 +179,7 @@ def main() raises:
         r.step(DT)
         if r.cross_contact_count() > 0:
             crossed = True
-        if r.w3.v[0][2] != 20:
+        if r.w3.v[0][2] != 0:
             vz_kept = False
         var dx = r.w3.v[0][0] - r.w2s[0].v[0][0]
         var dy = r.w3.v[0][1] - r.w2s[0].v[0][1]
@@ -191,12 +191,12 @@ def main() raises:
         moved = max(moved, sqrt(ex * ex + ey * ey) / DT)
         px_prev = rx
         py_prev = ry
-    s.check(crossed, "the shadows overlapped while the sphere crossed the plane")
-    s.check(vz_kept, "the normal velocity stayed exactly 20 m/s")
+    s.check(crossed, "the cross-section overlapped the 2D box")
+    s.check(vz_kept, "the sphere got no velocity along the normal")
     s.check(moved > 0.5, "the pair was pushed apart in the plane")
     s.check(moved <= r.w2s[0].max_push + 0.01, "in-plane displacement of one tick within max_push * dt")
     s.check(worst <= r.w2s[0].max_push + 0.01, "in-plane separation speed within max_push")
-    s.check(r.w3.c[0][2] > 6.9, "the sphere went through")
+    s.check(r.w3.c[0][2] == Real(0.1), "the sphere stayed at its height")
 
     # 4. no crossing: the same as the two worlds on their own
     var a = apart()
