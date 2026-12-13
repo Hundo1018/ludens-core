@@ -40,6 +40,13 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      floor and every plate ends within 0.01 of it. Measured over 200 poses:
      worst 0.051 with the option; without it 40 went deeper than 0.08 and 5
      fell through the floor.
+ 11. A NaN far away does not reach the others: a tower of 6 boxes, 30 boxes
+     falling in a grid, and one more body 30 m to the side. At tick 20 that
+     body's velocity gets a NaN in one run and not in the other. For the
+     next 60 ticks every other body has bit for bit the same position in
+     both runs, the body is finite again and `NAN_QUARANTINED` is 1. The same
+     with a NaN position: before the fix that body was put back at its NaN
+     start pose every tick (counted 30 times, then asleep and NaN for good).
 """
 
 from std.math import isfinite, nan
@@ -69,6 +76,29 @@ def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Int, den
 def box3(mut w: World[3], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
     """The 2D box with a depth of `hx` on each side of z = 0."""
     return w.add_body(Shape3.box(hx, hy, hx), Vec3(x, y, 0, 0), Quat.identity(), motion, density).slot
+
+
+def crowd2() raises -> World[2]:
+    """A floor, a tower of 6, 30 boxes falling in a grid, one body 30 m away (last slot)."""
+    var w = w2(10)
+    _ = box2(w, 0, -0.5, 40, 0.5, MOTION_STATIC)
+    for k in range(6):
+        _ = box2(w, -6, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+    for k in range(30):
+        _ = box2(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, MOTION_DYNAMIC)
+    _ = box2(w, 30, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    return w^
+
+
+def crowd3() raises -> World[3]:
+    var w = w3(10)
+    _ = box3(w, 0, -0.5, 40, 0.5, MOTION_STATIC)
+    for k in range(6):
+        _ = box3(w, -6, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+    for k in range(30):
+        _ = box3(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, MOTION_DYNAMIC)
+    _ = box3(w, 30, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    return w^
 
 
 def main() raises:
@@ -323,4 +353,41 @@ def main() raises:
         worst_end = min(worst_end, shape_bounds[3](x.world_shape[pp])[0][1])
     s.check(deepest > -0.08, "3D 2000:1, 100 random poses: no plate is ever more than 0.08 into the floor, deepest " + String(deepest))
     s.check(worst_end > -0.01, "3D 2000:1, 100 random poses: every plate ends on the floor, lowest " + String(worst_end))
+    # 11. a NaN far away leaves the others bit for bit as they were
+    for kind in range(2):
+        var c2 = crowd2()
+        var d2 = crowd2()
+        var c3 = crowd3()
+        var d3 = crowd3()
+        for _ in range(20):
+            c2.step(DT)
+            d2.step(DT)
+            c3.step(DT)
+            d3.step(DT)
+        var far2 = len(c2.alive) - 1
+        var far3 = len(c3.alive) - 1
+        if kind == 0:
+            c2.v[far2] = Vec2(nan[DType.float32](), 0)
+            c3.v[far3] = Vec3(0, nan[DType.float32](), 0, 0)
+        else:
+            c2.c[far2] = Vec2(nan[DType.float32](), nan[DType.float32]())
+            c3.c[far3] = Vec3(nan[DType.float32](), 0, 0, 0)
+        var same2 = True
+        var same3 = True
+        for _ in range(60):
+            c2.step(DT)
+            d2.step(DT)
+            c3.step(DT)
+            d3.step(DT)
+            for k in range(far2):
+                if not (c2.c[k][0] == d2.c[k][0] and c2.c[k][1] == d2.c[k][1]):
+                    same2 = False
+            for k in range(far3):
+                if not (c3.c[k][0] == d3.c[k][0] and c3.c[k][1] == d3.c[k][1] and c3.c[k][2] == d3.c[k][2]):
+                    same3 = False
+        var what = "NaN velocity far away: " if kind == 0 else "NaN position far away: "
+        s.check(same2, "2D " + what + "every other body bit for bit as without it")
+        s.check(same3, "3D " + what + "every other body bit for bit as without it")
+        s.check(isfinite(c2.c[far2][0]) and isfinite(c2.c[far2][1]) and isfinite(c3.c[far3][0]), what + "that body is finite again")
+        s.check(c2.counters.get(NAN_QUARANTINED) == 1 and c3.counters.get(NAN_QUARANTINED) == 1, what + "counted once in each world, got " + String(c2.counters.get(NAN_QUARANTINED)) + " and " + String(c3.counters.get(NAN_QUARANTINED)))
     s.finish()

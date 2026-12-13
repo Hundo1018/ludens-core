@@ -1134,8 +1134,12 @@ struct World[D: Int](Movable):
 
     def _prepare(mut self):
         for i in range(len(self.alive)):
-            self.c0[i] = self.c[i]
-            self.q0[i] = self.q[i]
+            # A pose that is already NaN (set from outside between steps) is
+            # not taken as the start pose: `_finalize` puts the body back at
+            # c0 / q0, and a NaN there would keep it NaN for good.
+            if vfinite[Self.D](self.c[i]) and rot_finite[Self.D](self.q[i]):
+                self.c0[i] = self.c[i]
+                self.q0[i] = self.q[i]
         var prev_scale = self._mass_scales()
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
