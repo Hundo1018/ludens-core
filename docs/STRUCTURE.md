@@ -1106,7 +1106,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 
-## nav (layer 3) — 8 modules, 57 public declarations
+## nav (layer 3) — 8 modules, 59 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1121,12 +1121,14 @@ Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
 
 ### `nav/grid.mojo`
 Grid tools over a dimension parameter `D` (2 or 3): A*, Dijkstra flow fields, line-of-sight field of view, occupancy and placement (ROADMAP 17.109, issue #174).
+- struct `BucketQueue` : Sized — 3 methods
 - struct `GridAStar` — 1 methods
 - struct `GridFlow` — 2 methods
 - struct `GridMap` — 12 methods
 - struct `GridPath` — 0 methods
 - struct `Moves` — 3 methods
 - `def field_of_view[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
+- `def find_many[D: Int](mut grid: GridMap[D], mut starts: List[SIMD[.int64, 4]], mut goals: List[SIMD[.int64, 4]], diagonal: Bool = True, workers: Int = Int(0)) -> List[GridPath]`
 - `def heuristic[D: Int](a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool) -> Real`
 - `def line_clear[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4]) -> Bool`
 - `def reachable[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool = False) -> Bool`
@@ -2044,7 +2046,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 8 modules, 125 public declarations
+## physics2d (layer 4) — 8 modules, 126 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2060,12 +2062,12 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `EntityId` — 0 methods
-- struct `MixedWorld` — 18 methods
+- struct `MixedWorld` — 19 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `MIXED_MASS_RATIO`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `MIXED_MASS_RATIO`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2755,7 +2757,7 @@ Object-oriented baseline for the duration-buff and periodic-damage subset of `ga
 
 ### `harness/bench.mojo`
 A tiny benchmarking harness: collect timed rows, render a Markdown table.
-- struct `ABResult` — 2 methods
+- struct `ABResult` — 3 methods
 - struct `BenchRow` — 2 methods
 - struct `BenchTable` — 3 methods
 - `def measure[F: def() -> None](body: F, warmup: Int = Int(3), reps: Int = Int(20)) -> Int`
