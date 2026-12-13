@@ -380,6 +380,7 @@
 #### 17.19 生產級 solver 硬化
 
 > **進度註(2026-11-25,快速盒對盒的 speculative 接觸點留在實體上,改變結果)**:`try_pair` 把盒子半邊長加大 margin / 2 再求接觸,點也跟著往側面移 margin / 2;`test_ccd6` 的 0.1 m 子彈以 50 m/s 撞牆(margin 0.853 m),四個點落在 y、z = ±0.527,正面撞擊後以 |ω| ≈ 28 rad/s 自轉。`box_box_manifold` 新增 `spec`:分離軸測試與深度用加大後的盒子,入射面用實際的盒子,參考面側邊外移 `spec`;`spec = 0` 逐位相同。只用在快速的盒對:`ColliderSet.shape_pair` 在 margin / 2 超過 base margin 且超過 base / 4 + 最薄半邊長 / 4(每步相對位移大於兩盒最薄半邊長的一半,與 CCD「可能跳過最薄處」同一條件)時才走 `spec`,其餘照舊加大盒子,所以靜置與慢速場景與 main 逐位相同(`narrow_batch` 未改)。CCD 一併修一處:`_mover_frac` 的盒掃掠只看線位移;截斷後完全不能動(TOI ≤ 退讓量 0.01)且這一子步的旋轉量大於線位移時,交給離散接觸,否則旋轉中的子彈會每步被凍結、懸在地面或箱子旁(本項改動後 `test_solver_stress` `_mixed` 出現,`test_ccd6` 新增旋轉子彈落地測試,沒有此改動時失敗,有則第 57 步入睡)。結果(main `bbfb540` → 本項):`test_ccd6` 只靠 speculative 的子彈最遠 x −0.065 → −0.150(不再越過牆面 −0.15)、末速 −4.26 → −0.010 m/s,TOI 版末速 −2.39 → −0.010;`test_solver_stress` CCD 子彈後再入睡 31 → 31 步,ratio 關 32 → 46 步,質量比漂移、地板力、塔的數字不變;`test_ccd_shapes` 複合子彈無 CCD 最遠 x −0.113 → −0.129;`test_softccd` 無 CCD 的板子最低 −0.096 → −0.0009;`test_ragdoll` 20 Hz 驅動誤差 0.7252 → 0.7220°;`test_stress_solver`、`test_system_stack` 除計時外不變。`test_manifold` 108/108(新增 17 項)、`test_ccd6` 23/23,碰撞 / CCD / 軟體相關 21 個測試全過。球 / 膠囊對盒子仍用加大後的盒子,未改。
+> **重測(2026-12-13,bench 稽核,`MASS_RATIO_DEFAULT = 10`)**:`bench_solver_scale` 的 max_mass_ratio 表(兩箱塔格子、BVH 寬相)兩次夜間 CI:開 10 比關多 3.6 / 4.0 %(N 128)、3.5 / 3.3 %(512)、2.9 / 3.4 %(2048)。同次執行的兩列相比;兩次之間絕對時間差約 20 %。摩擦錐 `bench_constraints` 同兩次:橢圓比金字塔快 0.5–2.7 %(2 / 6 / 16 個接觸),「等工作量下打平」成立。
 >  **進度註(2026-12-09,active-edge 防護預設開啟，改變結果)**:使用者決定網格與高度場的 active-edge 防護預設開啟。`collision.collider_set.ACTIVE_ANGLE_DEFAULT` 是 5°,`ColliderSet.add_trimesh` 沒收到旗標時用它算旗標,`add_heightfield` 也預設用它；要恢復「每條邊都 active」,呼叫 `set_mesh_active_angle(id, -1)`。
 > 快照格式 6 → 7(排版不變):網格旗標與高度場角度只在跟預設不同時才寫入，沒寫的那筆在載入時取預設值(`TriMesh.default_active`)。
 > 另外修了一個舊問題：世界原點平移(`shift_static`)會用建構子重建網格與高度場，導致 active 旗標、材質、高度場角度遺失；現在會一併帶過去。
@@ -890,6 +891,7 @@
 #### 17.103 睡眠與靜止的接觸對不重算
 
 > **狀態**:⬜(2026-11-23)
+> **重測(2026-12-13,bench 稽核)**:`bench_stress` 的 layer 列,兩次夜間 CI(12-11 / 12-12):1e4 盒全睡 12.3 / 17.3 ms、醒著 85.2 / 100.4 ms(14 % / 17 %);1e5 全睡 156 / 227 ms、醒著 1157 / 1126 ms(13 % / 20 %)。驗收要 5 % 以下,仍未達。
 > **緣起**:17.100 的壓力基準。1 萬個全睡的盒子每 tick 仍要 33 ms(每個 3.3 µs),1e5 個 415 ms,約為醒著時的四分之一,而睡眠的目的是讓它接近零。
 > callgrind(2 000 個全睡的盒子,inclusive,遞迴函式互相重疊):收集配對 78 %、BVH 查詢 35 %、BVH 重建 26 %、窄相 `try_pair` 21 %、
 > `make_contact` 14 %、接觸 sweep 10 %。`_collect_pairs`(`physics/solver6.mojo`)沒有任何睡眠過濾:每 tick 為所有物體算 fat AABB、重建 BVH、
@@ -3925,6 +3927,7 @@
 
 #### 17.85 分級模擬:依因果可達性分配時間 / 空間解析度 — Wave C(架構)
 > **狀態**:✅ 完成(2026-10-12 第一刀;2026-10-14 ECS `Tier[N]` tag、軟體逐物件 period、n = 1e4 重量測 ✅;2026-10-17 分段量測、n = 1e5、`AggregateTiers` ✅)。設計筆記末段「Delivered」記錄與原設計的差異。
+> **重測(2026-12-13,bench 稽核)**:`bench_tiers` n = 1e4,兩次夜間 CI(12-11 / 12-12),ms / 步:不分級 125.3 / 126.0;DistanceTiers 37.0 / 43.7;加持久 DBVH 26.4 / 30.0;再加 reuse 22.7 / 27.2。不分級 ÷ DistanceTiers 為 2.9–3.4 倍,下方 11-23 的 340 → 66(5.2 倍)在 CI 上沒有重現;絕對時間兩次差 12–28 %,倍數只在同一次執行內比。推測是 17.100 讓 solve 變快,分級省下的那部分變小(不分級 340 → 126,DistanceTiers 66 → 37–44),未用 profile 證實。
 > **進度(2026-10-12)**:
 > - 物理逐 island 分級(`ContactScene6.set_tier_table` / `set_body_tiers` / `_step_tiered`):tier 表 = 每 tier 的 (iters, substeps, period);island 取成員中最細的 tier(合併取較細者),相位 = 首個成員 slot,到期的 island 以 period × dt **catch-up** 解(不丟模擬時間;原設計的「off-phase 只以速度積分位姿」會讓靜止堆疊在兩次解之間互相沉入,因此改掉),period 0 = 不解(凍結端,不轉 static)。關掉 17.31 的「逐 island 品質分級」待辦。
 > - 全 0 計畫(tier 0 = 該步設定)與不分級**逐位相同**:QuatBody6 × BVH / 持久 DBVH、ScrewBody6(`test_tiers_parity`)。
@@ -4798,6 +4801,7 @@
 #### 17.83 效能治理 — Wave A(工程)
 
 > **整理(2026-11-22)**:不排(2026-11-22 整理,受環境限制):剩餘只有夜間牆鐘閘門,需要一台固定主機;確定性計數器、斜率、指令數(`icount`)閘門已在 CI。
+> **更正與進度(2026-12-13,bench 稽核)**:上一行說指令數閘門已在 CI,查 `.github/workflows/ci.yml` 並沒有(只有 `perf -- governance` 與 `bench-fresh`;確定性計數器在 gate 的 `test_work_counters`)。現在 `scripts/icount.py` 加 `--check` / `--update` 與基準檔 `benchmarks/probes/icount_baseline.txt`(計數與容差 2 %,上下超出都失敗:變少也要更新,否則之後同樣大小的回歸看不到),CI 的 gate-shard 1 裝 valgrind 後執行。本機 3 次 264 811 377 / 264 832 429 / 264 855 454 條(10-28 是 446 573 667,之間是 17.100 的最佳化),散佈 3.7e-4;`--selftest` 注入 +10 % 步數得 +10.70 %,為散佈的 76 倍;基準改成低 9 % 時 `--check` 失敗(+10.36 %)。基準以 CI 量到的數字為準。
 > **進度註(2026-10-28,第二輪分流:cachegrind 指令數)**:`pixi run icount -- --selftest` PASS(注入 +10 % 步數,指令數 +10.54 %,偵測通過)。`pixi run icount`:446 573 667 條指令,3 次,散佈 9.3e-4。量測對象是 `benchmarks/probes/icount_probe.mojo`(40 箱堆、`step_soft` 不經寬相),因此它看不到寬相或 BVH 的改動;寬相改動的量測見 ROADMAP 17.19 第二輪註。終態 **done**。
 > **分流(2026-10-27)**:done:注入等級 +5 / +10 / +25 %(2c5bc9c);stale-done:比較工具、斜率閘門、預算表、精確計數斷言(`tests/test_work_counters.mojo`);unverified:cachegrind 指令數代理(`scripts/icount.py` 未執行);deferred:每步配置次數;env-blocked:基準線檔、夜間牆鐘閘門。詳 `docs/design/stage-triage-2026-10-27.md`。
 > **狀態**:🔶 部分完成(2026-10-13:機器可讀輸出、比較工具、確定性計數器閘門、斜率閘門、影格預算表、報告治理、bisect 判定器、交錯 A/B harness ✅;cachegrind 指令數探針 ✅;夜間牆鐘閘門需固定主機)。
