@@ -1344,6 +1344,8 @@ driven 2-link arm, 1 s: q -3.0983281 0.7116923  force 4.6576066
 [PASS] muscle_tendon - 6 / 6 checks
 --- tests/test_naive_backend.mojo ---
 [PASS] naive_backend - 11 / 11 checks
+--- tests/test_nan_isolation.mojo ---
+[PASS] nan_isolation - 16 / 16 checks
 --- tests/test_narrow_batch.mojo ---
   2000 pairs, 806 touching; fewest pairs of one ordered kind combination: 203
 [PASS] narrow_batch - 4 / 4 checks
