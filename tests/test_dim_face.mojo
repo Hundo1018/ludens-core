@@ -28,6 +28,16 @@ box and was pushed sideways by 0.046 m (20 m/s) to 0.58 m (0.3 m/s).
   8. A body already across the plane is still handled by the cross-section
      contact: a ball of radius 0.5 centred 0.2 from the plane and moving in
      the plane at 2 m/s pushes a 2D box (as `test_dim_cross`).
+  9. Top view: a 3D box 1 x 0.2 x 1 dropped flat on a static 2D box 0.4
+     wide, and on a 2D circle of radius 0.2 (every vertex of the 3D box is
+     outside the 2D entity): it rests on it. Dropped off-centre on the 2D
+     box so that its centre is not over it: it tips and falls past.
+ 10. Friction, top view, no damping: a dynamic 2D box 2 x 2 moving at
+     2 m/s in the plane with a 3D box at rest on it. After 1 s the 3D box
+     moves with it (within 0.05 m/s of the 2D box) and the in-plane momentum
+     of the pair is what it was (relative error below 1e-3).
+ 11. Friction on a static 2D box 20 x 20: a 3D box sliding at 3 m/s stops,
+     after 0.75 m (v^2 / (2 x 0.6 x 10)) within 0.15.
 """
 
 from harness.runner import Suite
@@ -180,4 +190,48 @@ def main() raises:
         crossed = max(crossed, x8.cross_contact_count())
     s.check(crossed > 0 and x8.face_contact_count() == 0, "across the plane: a cross-section contact, no face contact")
     s.check(x8.w2s[0].v[b8][0] > 0.1, "across the plane: the 2D box was pushed along x")
+    # 9. a 3D box wider than the 2D entity under it
+    var f = top_view()
+    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+    _ = f.add_2d(Poly2.circle(Vec2(0, 0), 0.2), Vec2(5, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(10, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+    var wide_box = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(0.05, 0.6, -0.05, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var wide_circle = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(5.03, 0.6, 0.02, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var tipping = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(10.45, 0.6, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var wb_lo: Real = 10
+    var wc_lo: Real = 10
+    for k in range(300):
+        f.step(DT)
+        if k >= 240:
+            wb_lo = min(wb_lo, lowest(f, wide_box))
+            wc_lo = min(wc_lo, lowest(f, wide_circle))
+    s.check(abs(wb_lo) < 0.02, "wide 3D box on a small 2D box: rests on it, lowest point " + String(wb_lo))
+    s.check(abs(wc_lo) < 0.02, "wide 3D box on a small 2D circle: rests on it, lowest point " + String(wc_lo))
+    s.check(f.w3.c[tipping][1] < -1, "wide 3D box with its centre beside the 2D box: tips and falls past, y = " + String(f.w3.c[tipping][1]))
+
+    # 10. a moving 2D platform carries what is on it
+    var g = top_view()
+    var gp = g.body(g.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, 1)).slot
+    var gr = g.body(g.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    g.w2s[1].v[gp] = Vec2(2, 0)
+    var m2 = g.w2s[1].mass[gp]
+    var m3 = g.w3.mass[gr]
+    var p0 = m2 * 2
+    for _ in range(60):
+        g.step(DT)
+    var v2 = g.w2s[1].v[gp][0]
+    var v3 = g.w3.v[gr][0]
+    s.check(abs(v3 - v2) < 0.05 and v3 > 1, "moving 2D box: the 3D box on it moves with it, " + String(v3) + " and " + String(v2))
+    s.check(abs(m2 * v2 + m3 * v3 - p0) < 1e-3 * p0, "moving 2D box: in-plane momentum kept, " + String(m2 * v2 + m3 * v3) + " of " + String(p0))
+    s.check(abs(lowest(g, gr)) < 0.02, "moving 2D box: the 3D box stays on the plane")
+
+    # 11. sliding to a stop
+    var sl = top_view()
+    _ = sl.add_2d(Poly2.box(10, 10), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+    var sr = sl.body(sl.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    sl.w3.v[sr] = Vec3(3, 0, 0, 0)
+    for _ in range(120):
+        sl.step(DT)
+    s.check(abs(sl.w3.v[sr][0]) < 0.01, "sliding: the 3D box stops, v = " + String(sl.w3.v[sr][0]))
+    s.check(abs(sl.w3.c[sr][0] - 0.75) < 0.15, "sliding: it stops after 0.75 m, got " + String(sl.w3.c[sr][0]))
     s.finish()
