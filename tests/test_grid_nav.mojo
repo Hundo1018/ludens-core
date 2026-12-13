@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """`nav.grid` (ROADMAP 17.109, issue #174): grid A*, flow fields, field of view and placement over D = 2 and 3.
 
 Against independent references on random grids: A* (orthogonal, unit cost) against breadth-first distances; weighted
@@ -12,8 +12,10 @@ from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
 from nav.grid import (
-    Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, line_clear, reachable,
+    BucketQueue, Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, find_many, line_clear,
+    reachable,
 )
+from nav.path import MinHeap
 
 
 struct Rng:
@@ -343,12 +345,187 @@ def extremes(mut s: Suite) raises:
     s.check(not none[0], "an origin outside the grid sees nothing")
 
 
+def bucket_vs_heap(mut s: Suite) raises:
+    """Dial's buckets pop in the same (key, index) order as the binary heap: 20000 random operations with keys
+    anywhere in the window [last popped, last popped + 511], many ties, the queue emptied and refilled."""
+    var r = Rng(1745)
+    var bq = BucketQueue()
+    var hp = MinHeap()
+    var bad = 0
+    var pops = 0
+    for round in range(4):
+        bq.clear()
+        hp.clear()
+        var cur = round * 1000
+        for op in range(5000):
+            if len(hp) == 0 or r.below(3) != 0:
+                # the first push after `clear` starts the window at `cur`; an emptied queue keeps its window
+                var k = cur if op == 0 else cur + (511 if op % 97 == 0 else r.below(8 if round == 1 else 512))
+                var v = r.below(50)
+                bq.push(k, v)
+                hp.push(Real(k), v)
+            else:
+                var kh = Int(hp.key[0])
+                var vh = hp.pop()
+                var vb = bq.pop()
+                pops += 1
+                if vh != vb:
+                    bad += 1
+                cur = kh
+        while len(hp) > 0:
+            var vh = hp.pop()
+            if bq.pop() != vh:
+                bad += 1
+            pops += 1
+        if len(bq) != 0:
+            bad += 1
+    s.check(bad == 0 and pops > 10000, "bucket queue pops equal the heap's (" + String(pops) + " pops, " + String(bad) + " differ)")
+
+
+def orthogonal_weighted[D: Int](mut s: Suite, size: Cell, label: String) raises:
+    """Orthogonal moves with costs up to 255 (the bucket window's edge): A* cost equals the flow field's."""
+    var r = Rng(UInt64(1746 + D))
+    var g = random_grid[D](size, 20, 255, r)
+    var astar = GridAStar[D]()
+    var flow = GridFlow[D]()
+    var bad = 0
+    var found = 0
+    for _ in range(40):
+        var a = random_cell(g, r)
+        var b = random_cell(g, r)
+        var goals = List[Cell]()
+        goals.append(b)
+        _ = flow.build(g, goals, False)
+        var p = astar.find(g, a, b, False)
+        var want = flow.cost[g.index(a)] if g.passable_at(a) else Real(-1)
+        if p.found != (want >= 0):
+            bad += 1
+        elif p.found:
+            found += 1
+            if p.cost != want or not path_ok(g, p, False):
+                bad += 1
+    s.check(bad == 0 and found > 10, label + ": orthogonal A* with costs 1..255 equals the flow field exactly (" + String(found) + " found, " + String(bad) + " bad)")
+
+
+def same_path(a: GridPath, b: GridPath) -> Bool:
+    if a.found != b.found or a.cost != b.cost or a.expanded != b.expanded or len(a.cells) != len(b.cells):
+        return False
+    for k in range(len(a.cells)):
+        if a.cells[k] != b.cells[k]:
+            return False
+    return True
+
+
+def many_vs_serial[D: Int](mut s: Suite, size: Cell, label: String) raises:
+    """`find_many` on 1, 2, 3, 8 and the default number of workers equals `GridAStar.find` run in order (found,
+    cost, every cell, expansion count), with and without diagonals; 0 and 1 queries; more workers than queries."""
+    var r = Rng(UInt64(1747 + D))
+    var g = random_grid[D](size, 25, 4, r)
+    var starts = List[Cell]()
+    var goals = List[Cell]()
+    for _ in range(203):  # not a multiple of any chunk count
+        starts.append(random_cell(g, r))
+        goals.append(random_cell(g, r))
+    var bad = 0
+    var found = 0
+    for diag in range(2):
+        var d = diag == 1
+        var ref_paths = List[GridPath]()
+        var a = GridAStar[D]()
+        for q in range(len(starts)):
+            ref_paths.append(a.find(g, starts[q], goals[q], d))
+            if ref_paths[q].found:
+                found += 1
+        var ws = List[Int]()
+        for w in [1, 2, 3, 8, 0]:
+            ws.append(w)
+        for wi in range(len(ws)):
+            var got = find_many[D](g, starts, goals, d, ws[wi])
+            if len(got) != len(starts):
+                bad += 1
+                continue
+            for q in range(len(starts)):
+                if not same_path(got[q], ref_paths[q]):
+                    bad += 1
+    var empty_s = List[Cell]()
+    var empty_g = List[Cell]()
+    if len(find_many[D](g, empty_s, empty_g, True, 4)) != 0:
+        bad += 1
+    var one_s = List[Cell]()
+    var one_g = List[Cell]()
+    one_s.append(starts[0])
+    one_g.append(goals[0])
+    var one = find_many[D](g, one_s, one_g, True, 16)
+    var a1 = GridAStar[D]()
+    if len(one) != 1 or not same_path(one[0], a1.find(g, starts[0], goals[0], True)):
+        bad += 1
+    var raised = False
+    try:
+        _ = find_many[D](g, one_s, empty_g, True, 2)
+    except:
+        raised = True
+    if not raised:
+        bad += 1
+    s.check(bad == 0 and found > 50, label + ": find_many equals serial A* for 1 / 2 / 3 / 8 / all workers (" + String(found) + " found, " + String(bad) + " differ)")
+
+
+def fov_sweep_vs_lines(mut s: Suite) raises:
+    """2D `field_of_view` (ring sweep) against `line_clear` per cell, the definition it must equal: 64 x 48 maps
+    with 0 / 10 / 30 / 60 % walls and a checkerboard (every ray through corners), 30 origins each (corners and
+    edges included), radius 0, 0.5, 1, 7.5, 40 and 200 (past the grid)."""
+    var r = Rng(1749)
+    var size = Cell(64, 48, 0, 0)
+    var bad = 0
+    var seen = 0
+    var hidden = 0
+    var radii = List[Real]()
+    for x in [Real(0), Real(0.5), Real(1), Real(7.5), Real(40), Real(200)]:
+        radii.append(x)
+    for kind in range(5):
+        var g = GridMap[2](size)
+        for i in range(g.count()):
+            var c = g.cell(i)
+            if kind == 4:
+                g.cost[i] = 0 if (c[0] + c[1]) % 2 == 1 else 1
+            else:
+                var pct = [0, 10, 30, 60][kind]
+                g.cost[i] = 0 if r.below(100) < pct else 1
+        for o in range(30):
+            var org = Cell(Int64(r.below(64)), Int64(r.below(48)), 0, 0)
+            if o == 0:
+                org = Cell(0, 0, 0, 0)
+            elif o == 1:
+                org = Cell(63, 47, 0, 0)
+            elif o == 2:
+                org = Cell(0, 20, 0, 0)
+            var rad = radii[o % len(radii)]
+            var v = field_of_view[2](g, org, rad)
+            for i in range(g.count()):
+                var c = g.cell(i)
+                var dx = Real(Int(c[0] - org[0]))
+                var dy = Real(Int(c[1] - org[1]))
+                var want = dx * dx + dy * dy <= rad * rad and line_clear[2](g, org, c)
+                if v[i] != want:
+                    bad += 1
+                elif want:
+                    seen += 1
+                else:
+                    hidden += 1
+    s.check(bad == 0 and seen > 10000, "2D field of view sweep equals line_clear per cell (" + String(seen) + " visible, " + String(hidden) + " not, " + String(bad) + " differ)")
+
+
 def main() raises:
     var s = Suite("grid_nav")
     astar_vs_bfs[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
     astar_vs_bfs[3](s, Cell(12, 12, 12, 0), "3D 12^3")
     astar_vs_flow[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
     astar_vs_flow[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    bucket_vs_heap(s)
+    orthogonal_weighted[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
+    orthogonal_weighted[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    many_vs_serial[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
+    many_vs_serial[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    fov_sweep_vs_lines(s)
     fov_vs_brute[2](s, Cell(25, 25, 0, 0), 9, "2D 25 x 25, r 9")
     fov_vs_brute[3](s, Cell(9, 9, 9, 0), 4.5, "3D 9^3, r 4.5")
     fixed_cases(s)

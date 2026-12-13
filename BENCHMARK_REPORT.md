@@ -8,7 +8,7 @@ performance-competitive. Timings are wall-clock ns via `perf_counter_ns`
 with `keep()` guarding against dead-code elimination; absolute numbers are
 machine-specific, so read the *relative* columns.
 
-Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-12 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
+Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-13 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
 
 
 ## Engine implementations — movement workload
@@ -4726,14 +4726,28 @@ order as the navmesh `FlowField` above (about 185 ns per span).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 13883090.00 | 0.00 | 69.42 |
-| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16732957.20 | 0.00 | 83.66 |
-| 2D 256x256 flow field, one goal | 65536 | build | 16540213.60 | 0.00 | 82.70 |
-| 2D 256x256 field of view r 16 | 65536 | fov | 41960.80 | 0.02 | 0.21 |
-| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 99614839.00 | 0.00 | 498.07 |
-| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 219333983.20 | 0.00 | 1096.67 |
-| 3D 64^3 flow field, one goal | 262144 | build | 217965704.80 | 0.00 | 1089.83 |
-| 3D 64^3 field of view r 8 | 262144 | fov | 212507.60 | 0.00 | 1.06 |
+| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 9126576.40 | 0.00 | 45.63 |
+| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16813033.60 | 0.00 | 84.07 |
+| 2D 256x256 flow field, one goal, axis neighbours | 65536 | build | 7776898.40 | 0.00 | 38.88 |
+| 2D 256x256 flow field, one goal, all neighbours | 65536 | build | 17589339.20 | 0.00 | 87.95 |
+| 2D 256x256 find_many 64 routes, all neighbours, serial | 65536 | batch | 308390973.00 | 0.00 | 308.39 |
+| 2D 256x256 find_many 64 routes, all neighbours, all cores | 65536 | batch | 113196844.00 | 0.00 | 113.20 |
+| 2D 256x256 field of view r 16 | 65536 | fov | 28369.00 | 0.04 | 0.14 |
+| 2D 256x256 field of view r 16, ring sweep | 65536 | fov | 18280.20 | 0.05 | 0.09 |
+| 2D 256x256 field of view r 16, segment per cell | 65536 | fov | 20849.60 | 0.05 | 0.10 |
+| 2D 256x256 field of view r 64, ring sweep | 65536 | fov | 149587.80 | 0.01 | 0.75 |
+| 2D 256x256 field of view r 64, segment per cell | 65536 | fov | 295055.40 | 0.00 | 1.48 |
+| 2D 256x256 field of view r 16, 3 % walls, ring sweep | 65536 | fov | 18537.40 | 0.05 | 0.09 |
+| 2D 256x256 field of view r 16, 3 % walls, segment per cell | 65536 | fov | 55727.20 | 0.02 | 0.28 |
+| 2D 256x256 field of view r 64, 3 % walls, ring sweep | 65536 | fov | 204208.00 | 0.00 | 1.02 |
+| 2D 256x256 field of view r 64, 3 % walls, segment per cell | 65536 | fov | 2211835.60 | 0.00 | 11.06 |
+| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 65096208.40 | 0.00 | 325.48 |
+| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 195458980.00 | 0.00 | 977.29 |
+| 3D 64^3 flow field, one goal, axis neighbours | 262144 | build | 57066477.80 | 0.00 | 285.33 |
+| 3D 64^3 flow field, one goal, all neighbours | 262144 | build | 227855735.80 | 0.00 | 1139.28 |
+| 3D 64^3 find_many 64 routes, all neighbours, serial | 262144 | batch | 1168539465.00 | 0.00 | 1168.54 |
+| 3D 64^3 find_many 64 routes, all neighbours, all cores | 262144 | batch | 569191240.00 | 0.00 | 569.19 |
+| 3D 64^3 field of view r 8 | 262144 | fov | 219843.00 | 0.00 | 1.10 |
 
 
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
