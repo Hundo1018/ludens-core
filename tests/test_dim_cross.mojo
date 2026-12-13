@@ -31,6 +31,11 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
      The 3D-2D rows start each tick from last tick's impulses, so the cube
      overlaps the 2D box under it by less than 3 mm (7.3 mm when they
      started from zero) and holds still.
+  8. Support out of the plane: a 2D entity holds a 3D body over the body's
+     whole width along the normal, as a slab would. Two 3D cubes on two 2D
+     boxes stand for 10 s (with forces in the plane only, the lower cube
+     turned out of the plane and both fell after 4 s), and a small heavy
+     cube set near the edge of a 3D cube's top does not tip it.
   6. Mass ratio across dimensions: a 3D box (1 kg, then 400 kg) that crosses
      the plane rests on a 1 cm 2D plate of 0.02 kg on a 2D floor, set down
      and dropped from 1.5 m. The plate keeps the box up (without the mass
@@ -281,6 +286,28 @@ def main() raises:
     s.check(st.w3.c[0][1] > 2.49 and st.w3.c[0][1] < 2.501, "the stack rests within 1 cm of its nominal height 2.5, y " + String(st.w3.c[0][1]))
     s.check(st_speed < 0.01, "it holds still in the second half, fastest " + String(st_speed))
     s.check(abs(st.w3.c[0][0]) < 0.01 and st.w3.c[0][2] > 0.099 and st.w3.c[0][2] < 0.101, "it did not drift sideways or along the normal")
+
+    # 8. support out of the plane
+    var tw = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = tw.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 3.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    for _ in range(600):
+        tw.step(DT)
+    s.check(tw.w3.c[0][1] > 2.48 and tw.w3.c[1][1] > 3.47, "two 3D cubes on two 2D boxes still stand after 10 s, y " + String(tw.w3.c[0][1]) + " " + String(tw.w3.c[1][1]))
+    s.check(abs(tw.w3.c[0][2] - Real(0.1)) < 0.01 and abs(tw.w3.c[1][2] - Real(0.1)) < 0.01, "neither drifted along the normal, z " + String(tw.w3.c[0][2]) + " " + String(tw.w3.c[1][2]))
+    s.check(tw.w3.world_shape[0].a1[1] > 0.999 and tw.w3.world_shape[1].a1[1] > 0.999, "both stayed upright")
+
+    var ow = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = ow.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = ow.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = ow.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 1.1, 0.45, 0), Quat.identity(), MOTION_DYNAMIC, 20)
+    for _ in range(300):
+        ow.step(DT)
+    s.check(ow.w3.world_shape[0].a1[1] > 0.999, "a load near the edge of the cube's top does not tip the cube, up axis y " + String(ow.w3.world_shape[0].a1[1]))
+    s.check(ow.w3.c[1][1] > 1.05 and abs(ow.w3.c[0][2] - Real(0.1)) < 0.01, "the load is still on top and the cube in place")
 
     var bw = MixedWorld(Vec3(0, 0, 0, 0))
     _ = bw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 10)
