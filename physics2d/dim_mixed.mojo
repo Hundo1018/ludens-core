@@ -66,6 +66,10 @@ about the normal acts through its 3D inverse inertia; its motion along the
 normal is not touched. If the cross-section already overlaps the 2D body,
 they separate in the plane at no more than `max_push`.
 
+`max_mass_ratio` holds across dimensions (`_cross_mass`): a light 2D body
+under a heavy 3D body, or the reverse, acts with at least the heavier mass /
+`max_mass_ratio` in all its contact rows.
+
 Not done yet for these cross-dimension contacts: warm starting (each tick
 starts from zero impulse), the change of the 3D body's anchor by its own
 turn within a tick, a broadphase (every crossing 3D body is tested against
@@ -1031,14 +1035,64 @@ struct MixedWorld(Movable):
                     self.w2s[f.plane].w[b] = self.w2s[f.plane].w[b] + self.w2s[f.plane].inv_i[b] * cross2(f.rb, t2 * jt)
             self.faces[k] = f
 
+    def _cross_mass(mut self):
+        """Tells each world about the heavier bodies of the other dimension
+        that its bodies touch through a 3D-2D contact (`World.ext_mass`), so
+        `max_mass_ratio` holds across dimensions: a 2D plate under a heavy 3D
+        box acts, in every contact row it is in, with at least the box's
+        mass / `max_mass_ratio`, and so do the 2D bodies stacked with it.
+        Called before the worlds' `_prepare`, which reads it.
+
+        One hop only: the partner's own mass counts, not that of the group
+        it is stacked in. An impact (closing faster than
+        `restitution_threshold`) counts only when the lighter body is itself
+        slower than that along the normal or was scaled last step, the rule
+        of `World._mass_scales` (a light body in flight is not made heavier)."""
+        self.w3.ext_mass = List[Real](length=len(self.w3.alive), fill=0)
+        for pk in range(len(self.w2s)):
+            self.w2s[pk].ext_mass = List[Real](length=len(self.w2s[pk].alive), fill=0)
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var pk = ct.plane
+            var a = ct.a
+            var b = ct.b
+            if self.w3.motion[a] != MOTION_DYNAMIC or self.w2s[pk].motion[b] != MOTION_DYNAMIC:
+                continue
+            var m3 = self.w3.mass[a]
+            var m2 = self.w2s[pk].mass[b]
+            var light_is_3d = m3 < m2
+            var thr = self.w2s[pk].restitution_threshold
+            var pl = self.planes[pk]
+            var v3 = self.w3.v[a]
+            var own3 = dot2(Vec2(dot(v3, pl.u), dot(v3, pl.v)), ct.normal)
+            var own2 = dot2(self.w2s[pk].v[b], ct.normal)
+            var was_scaled = (a < len(self.w3.cscale) and self.w3.cscale[a] < 1) if light_is_3d else (
+                b < len(self.w2s[pk].cscale) and self.w2s[pk].cscale[b] < 1
+            )
+            var thrown = False
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                if dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), ct.normal) < -thr:
+                    var own = own3 if light_is_3d else own2
+                    if abs(own) > thr and not was_scaled:
+                        thrown = True
+            if thrown:
+                continue
+            if light_is_3d:
+                self.w3.ext_mass[a] = max(self.w3.ext_mass[a], m2)
+            else:
+                self.w2s[pk].ext_mass[b] = max(self.w2s[pk].ext_mass[b], m3)
+
     def _cross_prepare(mut self):
         for k in range(len(self.cross)):
             var ct = self.cross[k]
             var pn = self.planes[ct.plane].n
-            var ma = self.w3.inv_m[ct.a]
-            var ia = dot(pn, self.w3.inv_i[ct.a].matvec(pn))
-            var mb = self.w2s[ct.plane].inv_m[ct.b]
-            var ib = self.w2s[ct.plane].inv_i[ct.b]
+            var sa = self.w3._cs(ct.a)
+            var sb = self.w2s[ct.plane]._cs(ct.b)
+            var ma = self.w3.inv_m[ct.a] * sa
+            var ia = dot(pn, self.w3.inv_i[ct.a].matvec(pn)) * sa
+            var mb = self.w2s[ct.plane].inv_m[ct.b] * sb
+            var ib = self.w2s[ct.plane].inv_i[ct.b] * sb
             var n = ct.normal
             var t = right_perp(n)
             for p in range(ct.first, ct.first + ct.count):
@@ -1065,11 +1119,13 @@ struct MixedWorld(Movable):
     def _cross_apply(mut self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, j: Vec2):
         """Impulse -j on the 3D body, +j on the 2D body, both in the plane."""
         var pl = self.planes[pk]
-        var ma = self.w3.inv_m[a]
+        var sa = self.w3._cs(a)
+        var sb = self.w2s[pk]._cs(b)
+        var ma = self.w3.inv_m[a] * sa
         self.w3.v[a] = self.w3.v[a] - (pl.u * j[0] + pl.v * j[1]) * ma
-        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(pl.n * cross2(ra, j))
-        self.w2s[pk].v[b] = self.w2s[pk].v[b] + j * self.w2s[pk].inv_m[b]
-        self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * cross2(rb, j)
+        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(pl.n * (cross2(ra, j) * sa))
+        self.w2s[pk].v[b] = self.w2s[pk].v[b] + j * (self.w2s[pk].inv_m[b] * sb)
+        self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
 
     def _cross_solve(mut self, inv_h: Real, use_bias: Bool):
         for k in range(len(self.cross)):
@@ -1146,6 +1202,7 @@ struct MixedWorld(Movable):
             var hz = min(self.w2s[pk].contact_hertz, Real(0.25) * Real(substeps) / dt)
             self.softs.append(_Soft.make(hz, self.w2s[pk].contact_zeta, h))
             self.softs.append(_Soft.make(Real(2) * hz, self.w2s[pk].contact_zeta, h))
+        self._cross_mass()
         self.w3._prepare()
         for pk in range(np):
             self.w2s[pk]._prepare()

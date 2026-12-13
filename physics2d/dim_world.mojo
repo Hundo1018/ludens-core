@@ -561,6 +561,7 @@ struct World[D: Int](Movable):
     # world without the option; else >= 1.
     var max_mass_ratio: Real
     var cscale: List[Real]
+    var ext_mass: List[Real]  # per body: mass of a heavier body outside this world that rests on it (`MixedWorld`), 0 = none
     var lin_sleep_tol: Real
     var ang_sleep_tol: Real
     var time_to_sleep: Real
@@ -625,6 +626,7 @@ struct World[D: Int](Movable):
         self.restitution_threshold = 1
         self.max_mass_ratio = 0
         self.cscale = List[Real]()
+        self.ext_mass = List[Real]()
         self.lin_sleep_tol = 0.05
         self.ang_sleep_tol = Real(2) * PI / Real(180)
         self.time_to_sleep = 0.5
@@ -1120,6 +1122,8 @@ struct World[D: Int](Movable):
             if self.alive[i] and self.motion[i] == MOTION_DYNAMIC:
                 var r = _root(parent, i)
                 gmax[r] = max(gmax[r], self.mass[i])
+                if i < len(self.ext_mass):
+                    gmax[r] = max(gmax[r], self.ext_mass[i])
         for i in range(n):
             if self.alive[i] and self.motion[i] == MOTION_DYNAMIC and self.mass[i] > 0:
                 var mc = max(self.mass[i], gmax[_root(parent, i)] / self.max_mass_ratio)
