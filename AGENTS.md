@@ -46,7 +46,7 @@ pixi run gate -- --selftest        # 測試閘門工具本身(golden、archindex
 pixi run benchmark         # 重跑所有 bench,重新產生 BENCHMARK_REPORT.md
 ONLY="bench_x.mojo" pixi run benchmark   # 只重跑列出的 bench,其餘取 build/bench_out/ 快取(需先有一次完整執行)
 pixi run repro-probe       # 同 commit 連建兩次,比對 build/*.mojoc 校驗和(17.81)
-pixi run icount            # cachegrind 指令數(固定工作量,散佈約 1e-3;--selftest 注入 +10 %)
+pixi run icount            # cachegrind 指令數(固定工作量,散佈約 4e-4;--selftest 注入 +10 %;--check 對 benchmarks/probes/icount_baseline.txt,CI 執行;--update 改基準)
 pixi run fp-probe          # 哪些目標 / 優化因子改變模擬位元(只有 FMA 有無與 -O0;17.76)
 pixi run fma-parity        # C-ABI 共享庫對原生 Mojo,在有 FMA 的 CPU(skylake)上建同一個世界,比對雜湊(box / capsule / hull;17.96)
 pixi run flag-policy       # 浮點旗標政策:工具鏈精確鎖定、x86-64 目標釘死、無 fast-math / -O(ARCHITECTURE §6;17.84)

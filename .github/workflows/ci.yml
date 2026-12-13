@@ -114,6 +114,16 @@ jobs:
           LUDENS_TEST_CACHE_NEW: build/test_cache_new
           GATE_TIMEOUT: 3000
         run: pixi run gate -- --shard ${{ matrix.shard }}/6
+      # Instruction count of a fixed 40-box workload against
+      # benchmarks/probes/icount_baseline.txt (ROADMAP 17.83). Counts do not
+      # depend on the runner's load: 3 runs spread about 4e-4, a +10 % step
+      # count shows as +10.6 %. About 1 minute, on one shard only.
+      - name: instruction-count gate (17.83)
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y --no-install-recommends valgrind > /dev/null
+          pixi run icount -- --check
       - name: upload shard log, file times and new outputs
         if: always()
         uses: actions/upload-artifact@v4
