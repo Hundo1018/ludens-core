@@ -28,7 +28,7 @@ CASES = [
     "2D 256x256 A* axis neighbours", "2D 256x256 A* all neighbours", "2D 256x256 flow axis neighbours",
     "2D 256x256 flow all neighbours", "2D 256x256 field of view r 16", "3D 64^3 A* axis neighbours",
     "3D 64^3 A* all neighbours", "3D 64^3 flow axis neighbours", "3D 64^3 flow all neighbours",
-    "3D 64^3 field of view r 8",
+    "3D 64^3 field of view r 8", "2D 256x256 JPS all neighbours, one cost", "3D 64^3 field of view r 24, 3 % walls",
 ]
 REPS = 3
 NODE_JS = """
