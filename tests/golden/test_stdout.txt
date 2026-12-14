@@ -857,7 +857,7 @@ after 120 more ticks: events 8 / 8 live welds 69 / 69
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
 --- tests/test_grid_nav.mojo ---
-[PASS] grid_nav - 44 / 44 checks
+[PASS] grid_nav - 51 / 51 checks
 --- tests/test_harness.mojo ---
 [PASS] harness - 4 / 4 checks
 --- tests/test_hash_grid.mojo ---
