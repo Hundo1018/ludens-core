@@ -1353,10 +1353,10 @@ checks the pair set against brute force at that size too.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| DBVH (persistent + pair cache) | 4096 | frame | 77691.87 | 0.01 | 2.33 |
-| BVH (full rebuild) | 4096 | frame | 4754449.37 | 0.00 | 142.63 |
-| DBVH (persistent + pair cache) | 10000 | frame | 270344.30 | 0.00 | 8.11 |
-| BVH (full rebuild) | 10000 | frame | 14636569.43 | 0.00 | 439.10 |
+| DBVH (persistent + pair cache) | 4096 | frame | 71628.67 | 0.01 | 2.15 |
+| BVH (full rebuild) | 4096 | frame | 6419066.23 | 0.00 | 192.57 |
+| DBVH (persistent + pair cache) | 10000 | frame | 335460.90 | 0.00 | 10.06 |
+| BVH (full rebuild) | 10000 | frame | 17176101.70 | 0.00 | 515.28 |
 
 
 ## Collision — LBVH build: CPU radix sort vs GPU bitonic sort
@@ -1614,12 +1614,12 @@ builds on one chart.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| QuatBody6 (world Newton-Euler) | 1 | step | 92.27 | 10.84 | 9.23 |
-| ScrewBody6 (motor Lie-Poisson) | 1 | step | 105.14 | 9.51 | 10.51 |
-| EulerSpin | 1 | spin step | 74.66 | 13.39 | 7.47 |
-| Rk2Spin | 1 | spin step | 86.11 | 11.61 | 8.61 |
-| MidpointSpin (implicit) | 1 | spin step | 117.78 | 8.49 | 11.78 |
-| LgvciSpin (variational) | 1 | spin step | 280.59 | 3.56 | 28.06 |
+| QuatBody6 (world Newton-Euler) | 1 | step | 95.37 | 10.48 | 9.54 |
+| ScrewBody6 (motor Lie-Poisson) | 1 | step | 121.66 | 8.22 | 12.17 |
+| EulerSpin | 1 | spin step | 74.33 | 13.45 | 7.43 |
+| Rk2Spin | 1 | spin step | 75.59 | 13.23 | 7.56 |
+| MidpointSpin (implicit) | 1 | spin step | 103.00 | 9.71 | 10.30 |
+| LgvciSpin (variational) | 1 | spin step | 286.84 | 3.49 | 28.68 |
 
 
 ### Dzhanibekov drift after 1e5 steps (dt=0.001)
@@ -2724,27 +2724,27 @@ Separate passes vs one system: worst remaining violation, equal work
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2 contacts, pyramidal | 6 | solve | 8864.20 | 0.11 | 0.53 |
-| 2 contacts, elliptic | 6 | solve | 8173.25 | 0.12 | 0.49 |
-| 2 contacts, pyramidal | 6 | solve | 8237.85 | 0.12 | 0.49 |
-| 2 contacts, elliptic | 6 | solve | 7953.92 | 0.13 | 0.48 |
-| 2 contacts, pyramidal | 18 | solve | 45849.30 | 0.02 | 2.75 |
-| 2 contacts, elliptic | 18 | solve | 45732.48 | 0.02 | 2.74 |
-| 6 contacts, pyramidal | 18 | solve | 135425.03 | 0.01 | 8.13 |
-| 6 contacts, elliptic | 18 | solve | 140138.10 | 0.01 | 8.41 |
-| 2 contacts, pyramidal | 48 | solve | 648677.88 | 0.00 | 38.92 |
-| 2 contacts, elliptic | 48 | solve | 575573.68 | 0.00 | 34.53 |
-| 16 contacts, pyramidal | 48 | solve | 4850500.55 | 0.00 | 291.03 |
-| 16 contacts, elliptic | 48 | solve | 5676148.45 | 0.00 | 340.57 |
+| 2 contacts, pyramidal | 6 | solve | 9133.02 | 0.11 | 0.55 |
+| 2 contacts, elliptic | 6 | solve | 8671.65 | 0.12 | 0.52 |
+| 2 contacts, pyramidal | 6 | solve | 9131.75 | 0.11 | 0.55 |
+| 2 contacts, elliptic | 6 | solve | 8531.12 | 0.12 | 0.51 |
+| 2 contacts, pyramidal | 18 | solve | 57591.33 | 0.02 | 3.46 |
+| 2 contacts, elliptic | 18 | solve | 53893.27 | 0.02 | 3.23 |
+| 6 contacts, pyramidal | 18 | solve | 165842.05 | 0.01 | 9.95 |
+| 6 contacts, elliptic | 18 | solve | 176639.08 | 0.01 | 10.60 |
+| 2 contacts, pyramidal | 48 | solve | 745151.12 | 0.00 | 44.71 |
+| 2 contacts, elliptic | 48 | solve | 744418.10 | 0.00 | 44.67 |
+| 16 contacts, pyramidal | 48 | solve | 5644539.62 | 0.00 | 338.67 |
+| 16 contacts, elliptic | 48 | solve | 5864599.33 | 0.00 | 351.88 |
 
 
 Solver x cone at matched accuracy (|qd - Newton reference| < 1e-6)
-  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 13.778783 | Newton rounds 5 Newton us/solve 16.9664 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 26.979967
-  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 231.8373 | Newton rounds 5 Newton us/solve 227.05366 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 244.97494
-  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 5833.5996 | Newton rounds 5 Newton us/solve 4611.0054 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 4605.419
-  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 1112.2991 | Newton rounds 3 Newton us/solve 12.322167 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 16.612917
-  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 6625.837 | Newton rounds 3 Newton us/solve 120.153984 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 128.17651
-  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 53920.453 | Newton rounds 3 Newton us/solve 4897.658 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 4541.291
+  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 5.9929833 | Newton rounds 5 Newton us/solve 8.035283 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 14.090099
+  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 118.69966 | Newton rounds 5 Newton us/solve 149.08043 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 158.61177
+  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 4384.766 | Newton rounds 5 Newton us/solve 5793.192 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 5663.389
+  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 697.647 | Newton rounds 3 Newton us/solve 6.7794166 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 10.3574
+  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 4947.4453 | Newton rounds 3 Newton us/solve 129.45933 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 134.3021
+  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 41825.355 | Newton rounds 3 Newton us/solve 5706.032 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 5652.771
 
 ## Physics — differentiating through RIGID contact
 
@@ -3790,11 +3790,11 @@ with it, two iterations hold the tower; without it, the tower falls until
 
 | solver | tower 10: max height err (m) | top drift (m) | standing | µs/step | 100:1: light box sink (m) | µs/step | chain 30: max gap in swing (m) | gap at end (m) | µs/step |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| plain PGS (8 iters) | 6.34e2 | 2.47e1 | NO | 1.67e1 | 3.63e2 | 4.39 | n/a (no joints) | n/a | n/a |
-| soft PGS 1 x 8 | 2.93e-2 | 1.21e-2 | yes | 2.63e1 | 3.22e-3 | 2.05e1 | 1.48 | 5.23e-1 | 2.79e2 |
-| soft step 4 x 2 (default) | 2.91e-2 | 6.20e-3 | yes | 2.85e1 | 3.24e-3 | 7.53 | 9.80e-2 | 3.17e-2 | 5.25e2 |
-| soft step 8 x 1 | 2.92e-2 | 1.12e-2 | yes | 5.27e1 | 2.86e-3 | 9.08 | 8.85e-2 | 3.31e-2 | 7.92e2 |
-| block 4 x 2 | 2.74e-2 | 1.39e-7 | yes | 5.19e1 | 3.12e-3 | 1.12e1 | 9.92e-2 | 3.24e-2 | 1.64e3 |
+| plain PGS (8 iters) | 6.34e2 | 2.47e1 | NO | 1.78e1 | 3.63e2 | 3.71 | n/a (no joints) | n/a | n/a |
+| soft PGS 1 x 8 | 2.93e-2 | 1.21e-2 | yes | 2.04e1 | 3.22e-3 | 5.34 | 1.48 | 5.23e-1 | 2.65e2 |
+| soft step 4 x 2 (default) | 2.91e-2 | 6.20e-3 | yes | 3.02e1 | 3.24e-3 | 7.06 | 9.80e-2 | 3.17e-2 | 5.04e2 |
+| soft step 8 x 1 | 2.92e-2 | 1.12e-2 | yes | 4.75e1 | 2.86e-3 | 5.58 | 8.85e-2 | 3.31e-2 | 5.71e2 |
+| block 4 x 2 | 2.74e-2 | 1.39e-7 | yes | 3.46e1 | 3.12e-3 | 7.17 | 9.92e-2 | 3.24e-2 | 2.10e3 |
 
 ### Warm starting on / off (2.2): tower of 10, one substep, sag after 300 steps (m)
 
@@ -4113,52 +4113,52 @@ close the build gap and restore the classical trade-off.
   [clustered] Σarea median 977014.0  SAH 651650.1875  LBVH 701393.25  (SAH/median 0.6669814224770576 , LBVH/median 0.7178947793992717 )
   [clustered] nodes visited per ray  median 30.0005  SAH 20.1565  LBVH 21.6405 | per box query  median 281.414  SAH 256.145  LBVH 311.887
   [clustered] avg leaf depth  median 10.97599983215332  SAH 12.84000015258789  LBVH 14.808500289916992
-  [clustered] SAH repays its build vs median after ~ 677 rays
-  [clustered] SAH repays its build vs LBVH after ~ 77798 rays
+  [clustered] SAH repays its build vs median after ~ 406 rays
+  [clustered] SAH repays its build vs LBVH after ~ 35092 rays
   [clustered] LBVH DOMINATES median (cheaper build and no slower)
   [uniform] Σarea median 1279621.0  SAH 1132919.625  LBVH 1236453.875  (SAH/median 0.8853556052925046 , LBVH/median 0.9662656950769016 )
   [uniform] nodes visited per ray  median 36.4425  SAH 32.4325  LBVH 35.255 | per box query  median 25.523  SAH 24.285  LBVH 25.283
   [uniform] avg leaf depth  median 10.97599983215332  SAH 11.133000373840332  LBVH 11.277999877929688
   [uniform] SAH DOMINATES median (cheaper build and faster queries)
-  [uniform] SAH repays its build vs LBVH after ~ 21165 rays
+  [uniform] SAH repays its build vs LBVH after ~ 56211 rays
   [uniform] LBVH DOMINATES median (cheaper build and no slower)
   [mixed sizes] Σarea median 2270992.0  SAH 1977135.75  LBVH 2248583.25  (SAH/median 0.8706044539126514 , LBVH/median 0.9901326160550104 )
   [mixed sizes] nodes visited per ray  median 41.571  SAH 36.6395  LBVH 41.4925 | per box query  median 43.745  SAH 39.098  LBVH 43.051
   [mixed sizes] avg leaf depth  median 10.97599983215332  SAH 11.245499610900879  LBVH 11.277999877929688
   [mixed sizes] SAH DOMINATES median (cheaper build and faster queries)
-  [mixed sizes] SAH repays its build vs LBVH after ~ 15606 rays
-  [mixed sizes] median repays its build vs LBVH after ~ 243909 rays
+  [mixed sizes] SAH repays its build vs LBVH after ~ 3994 rays
+  [mixed sizes] median repays its build vs LBVH after ~ 6816 rays
 ### BVH build heuristic: median vs binned SAH vs LBVH
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| clustered build median | 2000 | build | 1405632.00 | 0.00 | 1.41 |
-| clustered build SAH | 2000 | build | 1539057.00 | 0.00 | 1.54 |
-| clustered build LBVH (morton+radix) | 2000 | build | 252562.00 | 0.00 | 0.25 |
-| clustered raycast median | 4000 | ray | 623.98 | 1.60 | 2.50 |
-| clustered raycast SAH | 4000 | ray | 427.02 | 2.34 | 1.71 |
-| clustered raycast LBVH | 4000 | ray | 443.56 | 2.25 | 1.77 |
-| clustered self-overlap median | 2000 | box query | 2985.01 | 0.34 | 5.97 |
-| clustered self-overlap SAH | 2000 | box query | 2886.28 | 0.35 | 5.77 |
-| clustered self-overlap LBVH | 2000 | box query | 3569.18 | 0.28 | 7.14 |
-| uniform build median | 2000 | build | 1483995.00 | 0.00 | 1.48 |
-| uniform build SAH | 2000 | build | 1192091.00 | 0.00 | 1.19 |
-| uniform build LBVH (morton+radix) | 2000 | build | 211340.00 | 0.00 | 0.21 |
-| uniform raycast median | 4000 | ray | 661.83 | 1.51 | 2.65 |
-| uniform raycast SAH | 4000 | ray | 575.54 | 1.74 | 2.30 |
-| uniform raycast LBVH | 4000 | ray | 621.88 | 1.61 | 2.49 |
-| uniform self-overlap median | 2000 | box query | 249.76 | 4.00 | 0.50 |
-| uniform self-overlap SAH | 2000 | box query | 234.48 | 4.26 | 0.47 |
-| uniform self-overlap LBVH | 2000 | box query | 215.51 | 4.64 | 0.43 |
-| mixed sizes build median | 2000 | build | 1305628.00 | 0.00 | 1.31 |
-| mixed sizes build SAH | 2000 | build | 1169640.00 | 0.00 | 1.17 |
-| mixed sizes build LBVH (morton+radix) | 2000 | build | 215109.00 | 0.00 | 0.22 |
-| mixed sizes raycast median | 4000 | ray | 673.05 | 1.49 | 2.69 |
-| mixed sizes raycast SAH | 4000 | ray | 616.36 | 1.62 | 2.47 |
-| mixed sizes raycast LBVH | 4000 | ray | 677.52 | 1.48 | 2.71 |
-| mixed sizes self-overlap median | 2000 | box query | 451.52 | 2.21 | 0.90 |
-| mixed sizes self-overlap SAH | 2000 | box query | 410.87 | 2.43 | 0.82 |
-| mixed sizes self-overlap LBVH | 2000 | box query | 438.35 | 2.28 | 0.88 |
+| clustered build median | 2000 | build | 2097811.00 | 0.00 | 2.10 |
+| clustered build SAH | 2000 | build | 2221565.00 | 0.00 | 2.22 |
+| clustered build LBVH (morton+radix) | 2000 | build | 455544.00 | 0.00 | 0.46 |
+| clustered raycast median | 4000 | ray | 1039.53 | 0.96 | 4.16 |
+| clustered raycast SAH | 4000 | ray | 735.31 | 1.36 | 2.94 |
+| clustered raycast LBVH | 4000 | ray | 785.64 | 1.27 | 3.14 |
+| clustered self-overlap median | 2000 | box query | 4974.21 | 0.20 | 9.95 |
+| clustered self-overlap SAH | 2000 | box query | 4750.32 | 0.21 | 9.50 |
+| clustered self-overlap LBVH | 2000 | box query | 5845.58 | 0.17 | 11.69 |
+| uniform build median | 2000 | build | 2700851.00 | 0.00 | 2.70 |
+| uniform build SAH | 2000 | build | 2198804.00 | 0.00 | 2.20 |
+| uniform build LBVH (morton+radix) | 2000 | build | 394163.00 | 0.00 | 0.39 |
+| uniform raycast median | 4000 | ray | 1262.85 | 0.79 | 5.05 |
+| uniform raycast SAH | 4000 | ray | 1161.20 | 0.86 | 4.64 |
+| uniform raycast LBVH | 4000 | ray | 1193.30 | 0.84 | 4.77 |
+| uniform self-overlap median | 2000 | box query | 405.00 | 2.47 | 0.81 |
+| uniform self-overlap SAH | 2000 | box query | 431.04 | 2.32 | 0.86 |
+| uniform self-overlap LBVH | 2000 | box query | 391.30 | 2.56 | 0.78 |
+| mixed sizes build median | 2000 | build | 2281744.00 | 0.00 | 2.28 |
+| mixed sizes build SAH | 2000 | build | 1881945.00 | 0.00 | 1.88 |
+| mixed sizes build LBVH (morton+radix) | 2000 | build | 321705.00 | 0.00 | 0.32 |
+| mixed sizes raycast median | 4000 | ray | 1188.07 | 0.84 | 4.75 |
+| mixed sizes raycast SAH | 4000 | ray | 1085.04 | 0.92 | 4.34 |
+| mixed sizes raycast LBVH | 4000 | ray | 1475.59 | 0.68 | 5.90 |
+| mixed sizes self-overlap median | 2000 | box query | 884.16 | 1.13 | 1.77 |
+| mixed sizes self-overlap SAH | 2000 | box query | 776.37 | 1.29 | 1.55 |
+| mixed sizes self-overlap LBVH | 2000 | box query | 807.27 | 1.24 | 1.61 |
 
 
 ## ECS — chunked (paged) columns vs one growable column
@@ -4544,51 +4544,51 @@ disabled, enabled); its result is in ROADMAP 17.10.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| disabled, work 0 | 2000 | span | 15.27 | 65.50 | 0.03 |
-| enabled, work 0 | 2000 | span | 99.55 | 10.05 | 0.20 |
-| disabled, work 200 | 2000 | span | 352.98 | 2.83 | 0.71 |
-| enabled, work 200 | 2000 | span | 449.42 | 2.23 | 0.90 |
-| disabled, work 2000 | 2000 | span | 2558.57 | 0.39 | 5.12 |
-| enabled, work 2000 | 2000 | span | 2630.63 | 0.38 | 5.26 |
-| disabled, work 20000 | 2000 | span | 25103.95 | 0.04 | 50.21 |
-| enabled, work 20000 | 2000 | span | 26342.82 | 0.04 | 52.69 |
+| disabled, work 0 | 2000 | span | 13.07 | 76.53 | 0.03 |
+| enabled, work 0 | 2000 | span | 77.25 | 12.94 | 0.15 |
+| disabled, work 200 | 2000 | span | 247.86 | 4.03 | 0.50 |
+| enabled, work 200 | 2000 | span | 311.22 | 3.21 | 0.62 |
+| disabled, work 2000 | 2000 | span | 2515.92 | 0.40 | 5.03 |
+| enabled, work 2000 | 2000 | span | 2586.75 | 0.39 | 5.17 |
+| disabled, work 20000 | 2000 | span | 25760.36 | 0.04 | 51.52 |
+| enabled, work 20000 | 2000 | span | 26256.98 | 0.04 | 52.51 |
 
 
 ### trace (17.10): span overhead summary (median of 41 per-round ratios enabled / disabled, and their range)
 
 | work per span (ops) | ns per span (median) | overhead (median) | per-round range |
 |---:|---:|---:|---|
-| 0 | 83 | 544.84 % | 428.65 % .. 716.44 % |
-| 200 | 87 | 24.63 % | -2.06 % .. 51.61 % |
-| 2000 | 40 | 1.57 % | -10.42 % .. 23.84 % |
-| 20000 | -82 | -0.33 % | -18.75 % .. 52.65 % |
+| 0 | 65 | 496.96 % | 208.79 % .. 969.48 % |
+| 200 | 68 | 27.55 % | 11.31 % .. 48.00 % |
+| 2000 | 79 | 3.13 % | -26.99 % .. 67.73 % |
+| 20000 | 121 | 0.47 % | -18.12 % .. 30.26 % |
 
 ### trace (17.10): ContactScene6 step, enabled vs disabled, interleaved (best of 41 rounds)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| disabled, 256 resting boxes | 257 | step | 2760766.00 | 0.00 | 2.76 |
-| enabled, 256 resting boxes | 257 | step | 2989054.00 | 0.00 | 2.99 |
-| disabled, 1024 resting boxes | 1025 | step | 8025841.00 | 0.00 | 8.03 |
-| enabled, 1024 resting boxes | 1025 | step | 8362998.00 | 0.00 | 8.36 |
-| disabled, 1000-box pile falling | 1001 | step | 10399903.00 | 0.00 | 10.40 |
-| enabled, 1000-box pile falling | 1001 | step | 10082715.00 | 0.00 | 10.08 |
+| disabled, 256 resting boxes | 257 | step | 1941243.00 | 0.00 | 1.94 |
+| enabled, 256 resting boxes | 257 | step | 1971548.00 | 0.00 | 1.97 |
+| disabled, 1024 resting boxes | 1025 | step | 7573096.00 | 0.00 | 7.57 |
+| enabled, 1024 resting boxes | 1025 | step | 7573756.00 | 0.00 | 7.57 |
+| disabled, 1000-box pile falling | 1001 | step | 14805863.00 | 0.00 | 14.81 |
+| enabled, 1000-box pile falling | 1001 | step | 15161327.00 | 0.00 | 15.16 |
 
 
 ### trace (17.10): solver step overhead summary
 
 | scene | spans recorded | µs per step (disabled, best) | overhead (median) | per-round range | same snapshot |
 |---|---:|---:|---:|---|---|
-| 256 resting boxes | 832 | 2761 | -0.23 % | -15.47 % .. 12.79 % | yes |
-| 1024 resting boxes | 832 | 8026 | 3.00 % | -9.49 % .. 65.00 % | yes |
-| 1000-box pile falling | 592 | 10400 | -4.68 % | -29.69 % .. 39.23 % | yes |
+| 256 resting boxes | 832 | 1941 | -0.48 % | -37.75 % .. 45.05 % | yes |
+| 1024 resting boxes | 832 | 7573 | 2.27 % | -28.92 % .. 20.88 % | yes |
+| 1000-box pile falling | 592 | 14806 | 0.21 % | -9.30 % .. 10.28 % | yes |
 
 ### trace (17.10): extreme span counts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 1e6 spans into a 4,096 ring | 1000000 | span | 103.79 | 9.63 | 103.79 |
-| spans nested 64 deep | 128000 | span | 99.21 | 10.08 | 12.70 |
+| 1e6 spans into a 4,096 ring | 1000000 | span | 130.71 | 7.65 | 130.71 |
+| spans nested 64 deep | 128000 | span | 110.99 | 9.01 | 14.21 |
 
 
 
@@ -4890,40 +4890,52 @@ order as the navmesh `FlowField` above (about 185 ns per span).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 9146197.60 | 0.00 | 45.73 |
-| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16480369.60 | 0.00 | 82.40 |
-| 2D 256x256 flow field, one goal, axis neighbours | 65536 | build | 8185983.80 | 0.00 | 40.93 |
-| 2D 256x256 flow field, one goal, all neighbours | 65536 | build | 17402935.60 | 0.00 | 87.01 |
-| 2D 256x256 find_many 64 routes, all neighbours, serial | 65536 | batch | 304307229.00 | 0.00 | 304.31 |
-| 2D 256x256 find_many 64 routes, all neighbours, all cores | 65536 | batch | 108649509.00 | 0.00 | 108.65 |
-| 2D 256x256 one cost, 25 % walls, A*, all neighbours (20477 expanded) | 65536 | find | 8395891.60 | 0.00 | 41.98 |
-| 2D 256x256 one cost, 25 % walls, JPS, all neighbours (11145 expanded) | 65536 | find | 4310772.60 | 0.00 | 21.55 |
-| 2D 256x256 one cost, 3 % walls, A*, all neighbours (2972 expanded) | 65536 | find | 1394640.80 | 0.00 | 6.97 |
-| 2D 256x256 one cost, 3 % walls, JPS, all neighbours (1513 expanded) | 65536 | find | 1081646.80 | 0.00 | 5.41 |
-| 2D 256x256 field of view r 16 | 65536 | fov | 22304.80 | 0.04 | 0.11 |
-| 2D 256x256 field of view r 16, ring sweep | 65536 | fov | 20081.20 | 0.05 | 0.10 |
-| 2D 256x256 field of view r 16, segment per cell | 65536 | fov | 20576.80 | 0.05 | 0.10 |
-| 2D 256x256 field of view r 64, ring sweep | 65536 | fov | 156173.60 | 0.01 | 0.78 |
-| 2D 256x256 field of view r 64, segment per cell | 65536 | fov | 309343.40 | 0.00 | 1.55 |
-| 2D 256x256 field of view r 16, 3 % walls, ring sweep | 65536 | fov | 19421.80 | 0.05 | 0.10 |
-| 2D 256x256 field of view r 16, 3 % walls, segment per cell | 65536 | fov | 54407.00 | 0.02 | 0.27 |
-| 2D 256x256 field of view r 64, 3 % walls, ring sweep | 65536 | fov | 208477.20 | 0.00 | 1.04 |
-| 2D 256x256 field of view r 64, 3 % walls, segment per cell | 65536 | fov | 2258814.20 | 0.00 | 11.29 |
-| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 69684751.40 | 0.00 | 348.42 |
-| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 208637617.80 | 0.00 | 1043.19 |
-| 3D 64^3 flow field, one goal, axis neighbours | 262144 | build | 62022295.80 | 0.00 | 310.11 |
-| 3D 64^3 flow field, one goal, all neighbours | 262144 | build | 248890679.60 | 0.00 | 1244.45 |
-| 3D 64^3 find_many 64 routes, all neighbours, serial | 262144 | batch | 1206291424.00 | 0.00 | 1206.29 |
-| 3D 64^3 find_many 64 routes, all neighbours, all cores | 262144 | batch | 422404704.00 | 0.00 | 422.40 |
-| 3D 64^3 field of view r 8 | 262144 | fov | 388662.40 | 0.00 | 1.94 |
-| 3D 64^3 field of view r 8, shell sweep | 262144 | fov | 374182.40 | 0.00 | 1.87 |
-| 3D 64^3 field of view r 8, segment per cell | 262144 | fov | 228155.20 | 0.00 | 1.14 |
-| 3D 64^3 field of view r 24, shell sweep | 262144 | fov | 3785457.80 | 0.00 | 18.93 |
-| 3D 64^3 field of view r 24, segment per cell | 262144 | fov | 4610222.40 | 0.00 | 23.05 |
-| 3D 64^3 field of view r 8, 3 % walls, shell sweep | 262144 | fov | 188607.80 | 0.01 | 0.94 |
-| 3D 64^3 field of view r 8, 3 % walls, segment per cell | 262144 | fov | 301057.40 | 0.00 | 1.51 |
-| 3D 64^3 field of view r 24, 3 % walls, shell sweep | 262144 | fov | 3146810.00 | 0.00 | 15.73 |
-| 3D 64^3 field of view r 24, 3 % walls, segment per cell | 262144 | fov | 15698030.00 | 0.00 | 78.49 |
+| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 10644096.20 | 0.00 | 53.22 |
+| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 20215913.00 | 0.00 | 101.08 |
+| 2D 256x256 flow field, one goal, axis neighbours | 65536 | build | 10200542.00 | 0.00 | 51.00 |
+| 2D 256x256 flow field, one goal, all neighbours | 65536 | build | 23742319.60 | 0.00 | 118.71 |
+| 2D 256x256 find_many 64 routes, all neighbours, serial | 65536 | batch | 385354814.00 | 0.00 | 385.35 |
+| 2D 256x256 find_many 64 routes, all neighbours, all cores | 65536 | batch | 141569218.00 | 0.00 | 141.57 |
+| 2D 256x256 one cost, 25 % walls, A*, all neighbours (20477 expanded) | 65536 | find | 12613333.60 | 0.00 | 63.07 |
+| 2D 256x256 one cost, 25 % walls, JPS, all neighbours (11145 expanded) | 65536 | find | 5480436.60 | 0.00 | 27.40 |
+| 2D 256x256 one cost, 3 % walls, A*, all neighbours (2972 expanded) | 65536 | find | 2491395.60 | 0.00 | 12.46 |
+| 2D 256x256 one cost, 3 % walls, JPS, all neighbours (1513 expanded) | 65536 | find | 1435609.80 | 0.00 | 7.18 |
+| 2D 256x256 field of view r 16 | 65536 | fov | 26809.60 | 0.04 | 0.13 |
+| 2D 256x256 field of view r 16, ring sweep | 65536 | fov | 23284.20 | 0.04 | 0.12 |
+| 2D 256x256 field of view r 16, segment per cell | 65536 | fov | 30904.60 | 0.03 | 0.15 |
+| 2D 256x256 field of view r 64, ring sweep | 65536 | fov | 193061.60 | 0.01 | 0.97 |
+| 2D 256x256 field of view r 64, segment per cell | 65536 | fov | 368434.00 | 0.00 | 1.84 |
+| 2D 256x256 field of view r 16, 3 % walls, ring sweep | 65536 | fov | 24497.60 | 0.04 | 0.12 |
+| 2D 256x256 field of view r 16, 3 % walls, segment per cell | 65536 | fov | 66580.20 | 0.02 | 0.33 |
+| 2D 256x256 field of view r 64, 3 % walls, ring sweep | 65536 | fov | 250057.80 | 0.00 | 1.25 |
+| 2D 256x256 field of view r 64, 3 % walls, segment per cell | 65536 | fov | 2752699.00 | 0.00 | 13.76 |
+| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 75292134.20 | 0.00 | 376.46 |
+| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 235582738.80 | 0.00 | 1177.91 |
+| 3D 64^3 flow field, one goal, axis neighbours | 262144 | build | 65556513.20 | 0.00 | 327.78 |
+| 3D 64^3 flow field, one goal, all neighbours | 262144 | build | 239597439.60 | 0.00 | 1197.99 |
+| 3D 64^3 find_many 64 routes, all neighbours, serial | 262144 | batch | 1602834785.00 | 0.00 | 1602.83 |
+| 3D 64^3 find_many 64 routes, all neighbours, all cores | 262144 | batch | 599198300.00 | 0.00 | 599.20 |
+| 3D 64^3 field of view r 8 | 262144 | fov | 519360.40 | 0.00 | 2.60 |
+| 3D 64^3 field of view r 8, shell sweep | 262144 | fov | 464574.40 | 0.00 | 2.32 |
+| 3D 64^3 field of view r 8, segment per cell | 262144 | fov | 312753.60 | 0.00 | 1.56 |
+| 3D 64^3 field of view r 24, shell sweep | 262144 | fov | 4700568.40 | 0.00 | 23.50 |
+| 3D 64^3 field of view r 24, segment per cell | 262144 | fov | 5804502.20 | 0.00 | 29.02 |
+| 3D 64^3 field of view r 8, 3 % walls, shell sweep | 262144 | fov | 233469.00 | 0.00 | 1.17 |
+| 3D 64^3 field of view r 8, 3 % walls, segment per cell | 262144 | fov | 455356.20 | 0.00 | 2.28 |
+| 3D 64^3 field of view r 24, 3 % walls, shell sweep | 262144 | fov | 4865965.80 | 0.00 | 24.33 |
+| 3D 64^3 field of view r 24, 3 % walls, segment per cell | 262144 | fov | 21472967.20 | 0.00 | 107.36 |
+| 2D 256x256 flow_many 8 fields, axis neighbours, serial | 65536 | batch | 93288254.60 | 0.00 | 466.44 |
+| 2D 256x256 flow_many 8 fields, axis neighbours, all cores | 65536 | batch | 26616467.80 | 0.00 | 133.08 |
+| 2D 256x256 flow_many 8 fields, all neighbours, serial | 65536 | batch | 176128905.80 | 0.00 | 880.64 |
+| 2D 256x256 flow_many 8 fields, all neighbours, all cores | 65536 | batch | 47864179.80 | 0.00 | 239.32 |
+| 2D 1024x1024 flow_many 8 fields, axis neighbours, serial | 1048576 | batch | 1919331045.50 | 0.00 | 3838.66 |
+| 2D 1024x1024 flow_many 8 fields, axis neighbours, all cores | 1048576 | batch | 899837198.00 | 0.00 | 1799.67 |
+| 2D 1024x1024 flow_many 8 fields, all neighbours, serial | 1048576 | batch | 4019958779.00 | 0.00 | 8039.92 |
+| 2D 1024x1024 flow_many 8 fields, all neighbours, all cores | 1048576 | batch | 1144910604.50 | 0.00 | 2289.82 |
+| 3D 64^3 flow_many 8 fields, axis neighbours, serial | 262144 | batch | 583841047.50 | 0.00 | 1167.68 |
+| 3D 64^3 flow_many 8 fields, axis neighbours, all cores | 262144 | batch | 180827767.00 | 0.00 | 361.66 |
+| 3D 64^3 flow_many 8 fields, all neighbours, serial | 262144 | batch | 1992577741.00 | 0.00 | 3985.16 |
+| 3D 64^3 flow_many 8 fields, all neighbours, all cores | 262144 | batch | 581006745.50 | 0.00 | 1162.01 |
 
 
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)
