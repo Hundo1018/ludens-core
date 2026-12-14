@@ -617,7 +617,8 @@ The determinism kit's seeded generators behind the `Rng` seam (see
 
 Frame-coherent workload (jitter inside the fat margin): the dynamic-tree
 broadphase with a pair cache (`bp_dbvh`, parity in `test_dbvh`) vs the
-full-rebuild BVH path.
+full-rebuild BVH path. N = 10,000 is the 2.3 gate's size; `test_dbvh`
+checks the pair set against brute force at that size too.
 
 @bench benchmarks/bench_dbvh.mojo
 ## Collision — LBVH build: CPU radix sort vs GPU bitonic sort
@@ -769,7 +770,13 @@ clipping) prices the TOI clamp that guarantees the surface is never crossed.
 
 The two parity representations of full angular dynamics (`test_rigid6`)
 and the `SpinIntegrator` seam on the Dzhanibekov tumble (`test_integrator6`):
-what each integrator's cost buys in energy/momentum conservation.
+what each integrator's cost buys in energy/momentum conservation. The last
+table follows the tumble to 1e6 steps (ROADMAP 1.3 / 4.1). These rows come
+from the default f32 build, where the midpoint and LGVCI errors are float32
+roundoff: built with f64 world scalars (`pixi run build-f64`) the two stay at
+about 1e-12 after 1e6 steps, RK2 reaches 1.5e-6 and Euler 0.64. The figure
+`docs/figures/dzhanibekov-drift.svg` (`scripts/drift_plot.py`) draws both
+builds on one chart.
 
 @bench benchmarks/bench_rigid6.mojo
 ## Physics — GPU XPBD cloth (CPU vs GPU scaling)
@@ -1739,6 +1746,21 @@ after each substep is the same in every column.
 
 @bench benchmarks/bench_iter_default.mojo
 
+## Physics — solver variants on one table, and warm starting (2.1 / 2.2)
+
+The same scenes through every solver choice `ContactScene6` has (the
+Solver2D comparison the 2.1 gate asked for; the old 2-D ContactSolver seam
+it named was deleted on 2026-09-29): the legacy impulse `step(dt, g, iters)`,
+the soft step with 1 x 8, 4 x 2 (default) and 8 x 1 substeps x iterations,
+and the block contact solver. Every soft variant holds the ten-box tower at
+the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
+error); the legacy `step` without soft contacts or substeps collapses it.
+The second table clears the cross-frame impulse cache before every step:
+with it, two iterations hold the tower; without it, the tower falls until
+128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+
+@bench benchmarks/bench_solver_compare.mojo
+
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities
 
 The per-feature benches above stop at a few thousand bodies. These scenes are the hard cases: a 30-box tower (one
@@ -2085,6 +2107,25 @@ push/pop) is a fraction of a percent of a 20,000-op phase, which is the "a
 few % or less" bar this table exists to check.
 
 @bench benchmarks/bench_diag.mojo
+
+### Trace overhead, enabled against disabled in one process (17.10)
+
+`benchmarks/bench_trace.mojo` is built with `-D LUDENS_TRACE` (its
+`# bench-defines:` line), so spans are compiled in and the run-time
+`TraceBuffer.enabled` switch picks the path. Each pair runs in interleaved
+rounds, alternating which side goes first, and the summary gives the median
+of the per-round ratios: on a shared host a single round can move by tens of
+percent, while the median of 41 rounds is steady. The first table is the
+fixed cost of one span (empty work: tens of ns) and what it is against the
+work it wraps; the second is a `ContactScene6` step with its five phase
+spans, where the expected overhead (five spans, well under a microsecond,
+against milliseconds per step) is below what wall-clock rounds can resolve.
+The traced and untraced scenes end in the same snapshot bytes. For a number
+that load does not move, `python3 scripts/trace_icount.py` counts
+instructions under cachegrind for three builds (compiled out, compiled in and
+disabled, enabled); its result is in ROADMAP 17.10.
+
+@bench benchmarks/bench_trace.mojo
 
 ## Physics capture (17.80)
 

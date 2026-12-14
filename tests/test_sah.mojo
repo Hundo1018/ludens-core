@@ -35,6 +35,46 @@ def _clustered(mut rng: XorShift64, n: Int) -> List[_Leaf[3]]:
     return leaves^
 
 
+def _scene(mut rng: XorShift64, n: Int, kind: Int) -> List[_Leaf[3]]:
+    """kind 0 uniform, 1 clustered (as `_clustered`), 2 mixed sizes: one box in ten is 8-20x wider than the rest,
+    and a few coincide exactly (duplicates) -- the cases where SAH cuts a different tree."""
+    if kind == 1:
+        return _clustered(rng, n)
+    var leaves = List[_Leaf[3]]()
+    for i in range(n):
+        var e = Real(8) if kind == 0 else Real(20)  # uniform: dense enough that boxes overlap
+        var c = Vec3(range_f(rng, -e, e), range_f(rng, -e, e), range_f(rng, -e, e), 0)
+        var h = range_f(rng, 0.2, 0.8)
+        if kind == 2 and i % 10 == 0:
+            h = range_f(rng, 4.0, 8.0)
+        if kind == 2 and i % 25 == 1 and i > 1:
+            leaves.append(_Leaf[3](leaves[i - 1].box, i))  # exact duplicate of the previous box
+            continue
+        leaves.append(_Leaf[3](AABB[3].from_center(c, Vec3(h, h, h, 0)), i))
+    return leaves^
+
+
+def _self_pairs(t: BVH[3], leaves: List[_Leaf[3]]) -> List[Int]:
+    """Every overlapping proxy pair (i < j), found by one region query per proxy; packed i * 100000 + j."""
+    var out = List[Int]()
+    for lf in leaves:
+        var hits = List[Int]()
+        t.query_region(lf.box, hits)
+        for j in hits:
+            if j > lf.proxy:
+                out.append(lf.proxy * 100000 + j)
+    return out^
+
+
+def _brute_pairs(leaves: List[_Leaf[3]]) -> List[Int]:
+    var out = List[Int]()
+    for i in range(len(leaves)):
+        for j in range(len(leaves)):
+            if leaves[i].proxy < leaves[j].proxy and leaves[i].box.overlaps(leaves[j].box):
+                out.append(leaves[i].proxy * 100000 + leaves[j].proxy)
+    return out^
+
+
 def _sorted(mut v: List[Int]):
     for i in range(1, len(v)):
         var key = v[i]
@@ -137,5 +177,31 @@ def main() raises:
     print("  avg leaf depth  median:", Float64(med.avg_leaf_depth()),
           " SAH:", Float64(sah.avg_leaf_depth()))
     s.check(cs < cm, "SAH tree is tighter than median (lower Σ area)")
+
+    # 5. Self-pair parity (ROADMAP 7.1 deliverable 1): the set of overlapping proxy pairs is the same from the median,
+    #    SAH and LBVH trees and equals the brute-force O(n^2) set, on a uniform, a clustered and a mixed-size scene.
+    var names: List[String] = ["uniform", "clustered", "mixed sizes"]
+    for kind in range(3):
+        var r0 = XorShift64(0x5A5A + UInt64(kind))
+        var leaves = _scene(r0, 400, kind)
+        var trees = List[BVH[3]]()
+        for b in range(3):
+            var t = BVH[3]()
+            var copy = List[_Leaf[3]]()
+            for lf in leaves:
+                copy.append(lf)
+            t.build(copy^, sah=(b == 1), lbvh=(b == 2))
+            trees.append(t^)
+        var want = _brute_pairs(leaves)
+        var n_want = len(want)
+        var ok = True
+        for b in range(3):
+            var got = _self_pairs(trees[b], leaves)
+            var w2 = want.copy()
+            if not _same_set(got, w2):
+                ok = False
+        print("  self pairs,", names[kind], ":", n_want, "overlapping pairs")
+        s.check(n_want > 50, names[kind] + ": the scene has overlapping pairs to compare (" + String(n_want) + ")")
+        s.check(ok, names[kind] + ": median == SAH == LBVH == brute-force self-pair set")
 
     s.finish()

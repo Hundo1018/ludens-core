@@ -69,6 +69,7 @@ from collision.world_query import (
     closest_points as wq_closest_points,
     QueryShape,
     QueryIndex,
+    query_index as wq_query_index,
 )
 from geometry.gjk_distance import ConvexDistance
 from collision.collider_set import (
@@ -1927,7 +1928,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def query_index(self) -> QueryIndex:
         """This step's poses plus a BVH over the colliders, for many queries
         in one frame (rebuild after bodies move)."""
-        return QueryIndex(self.colliders, self.query_poses())
+        return wq_query_index(self.colliders, self.query_poses())
 
     def ray_cast_batch(
         self,

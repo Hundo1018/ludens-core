@@ -47,6 +47,12 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      both runs, the body is finite again and `NAN_QUARANTINED` is 1. The same
      with a NaN position: before the fix that body was put back at its NaN
      start pose every tick (counted 30 times, then asleep and NaN for good).
+ 12. The tower gate of the 3D solver (`tests/test_solver_gates.mojo`,
+     ROADMAP 2.1) on `World[2]` and `World[3]`: ten 0.5 m boxes of 2 kg set
+     down with gaps (5 cm over the floor, 2 cm between boxes), box i shifted
+     sideways by the offset times -1, 0 or +1, eight offsets from 0 to 1 cm,
+     1000 steps. Same limits: every box within 5 cm of the one below, height
+     error under 4 cm, top box within 5 cm of the axis.
 """
 
 from std.math import isfinite, nan
@@ -76,6 +82,28 @@ def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Int, den
 def box3(mut w: World[3], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
     """The 2D box with a depth of `hx` on each side of z = 0."""
     return w.add_body(Shape3.box(hx, hy, hx), Vec3(x, y, 0, 0), Quat.identity(), motion, density).slot
+
+
+def tower2(n: Int, jitter: Real) raises -> World[2]:
+    var w = w2(10)
+    _ = box2(w, 0, -1, 10, 1, MOTION_STATIC)
+    for i in range(n):
+        _ = box2(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, MOTION_DYNAMIC, 8)
+    return w^
+
+
+def tower3(n: Int, jitter: Real) raises -> World[3]:
+    var w = w3(10)
+    _ = box3(w, 0, -1, 10, 1, MOTION_STATIC)
+    for i in range(n):
+        _ = box3(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, MOTION_DYNAMIC, 16)
+    return w^
+
+
+def g2_mass_ok() raises -> Bool:
+    var a = tower2(1, 0)
+    var b = tower3(1, 0)
+    return abs(a.mass[1] - 2) < 1e-4 and abs(b.mass[1] - 2) < 1e-4
 
 
 def crowd2() raises -> World[2]:
@@ -390,4 +418,36 @@ def main() raises:
         s.check(same3, "3D " + what + "every other body bit for bit as without it")
         s.check(isfinite(c2.c[far2][0]) and isfinite(c2.c[far2][1]) and isfinite(c3.c[far3][0]), what + "that body is finite again")
         s.check(c2.counters.get(NAN_QUARANTINED) == 1 and c3.counters.get(NAN_QUARANTINED) == 1, what + "counted once in each world, got " + String(c2.counters.get(NAN_QUARANTINED)) + " and " + String(c3.counters.get(NAN_QUARANTINED)))
+
+    # 12. the 3D solver's tower gate
+    var stand2 = True
+    var stand3 = True
+    var sag2: Real = 0
+    var sag3: Real = 0
+    var off2: Real = 0
+    var off3: Real = 0
+    for j in [Real(0), Real(0.0005), Real(0.001), Real(0.002), Real(0.003), Real(0.005), Real(0.008), Real(0.01)]:
+        var g2 = tower2(10, j)
+        var g3 = tower3(10, j)
+        for _ in range(1000):
+            g2.step(DT)
+            g3.step(DT)
+        for i in range(10):
+            var want = Real(0.25) + Real(0.5) * Real(i)
+            sag2 = max(sag2, abs(g2.c[i + 1][1] - want))
+            sag3 = max(sag3, abs(g3.c[i + 1][1] - want))
+            if i > 0:
+                if abs(g2.c[i + 1][0] - g2.c[i][0]) > 0.05:
+                    stand2 = False
+                if abs(g3.c[i + 1][0] - g3.c[i][0]) > 0.05 or abs(g3.c[i + 1][2] - g3.c[i][2]) > 0.05:
+                    stand3 = False
+        off2 = max(off2, abs(g2.c[10][0]))
+        off3 = max(off3, abs(g3.c[10][0]), abs(g3.c[10][2]))
+    s.check(g2_mass_ok(), "the boxes are 2 kg in both worlds")
+    s.check(stand2, "2D tower gate, 8 offsets, 1000 steps: every box within 5 cm of the one below")
+    s.check(sag2 < 0.04, "2D tower gate: height error under 4 cm, worst " + String(sag2))
+    s.check(off2 < 0.05, "2D tower gate: top box within 5 cm of the axis, worst " + String(off2))
+    s.check(stand3, "3D tower gate, 8 offsets, 1000 steps: every box within 5 cm of the one below")
+    s.check(sag3 < 0.04, "3D tower gate: height error under 4 cm, worst " + String(sag3))
+    s.check(off3 < 0.05, "3D tower gate: top box within 5 cm of the axis, worst " + String(off3))
     s.finish()

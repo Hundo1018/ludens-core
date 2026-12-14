@@ -62,6 +62,8 @@ from .collider_set import (
 )
 from .trimesh import closest_point_on_triangle
 from spatial.bvh import BVH
+from .broadphase import BoxProxy
+from .queries import SceneQuery, BvhQuery
 from geometry.ray import Ray
 
 comptime _EPS: Real = 1e-6
@@ -1157,54 +1159,91 @@ def shape_cast(
 # ------------------------------------------------------------ persistent prefilter (17.53)
 
 
-struct QueryIndex(Movable):
-    """The poses of one frame plus a BVH over every collider's world box:
-    built once, then many queries take their candidates from a tree descent
-    instead of the linear scan (`_candidates`). Candidate lists come back
-    sorted by collider index -- the order the linear scan visits -- so an
-    indexed query returns exactly what the linear one does."""
+struct QueryIndexOf[S: SceneQuery](Movable):
+    """The poses of one frame plus an index over every collider's world box:
+    built once, then many queries take their candidates from the index
+    instead of the linear scan (`_candidates`). The index is any
+    `SceneQuery` backend (`BvhQuery`, `DbvhQuery`, `GridQuery`, `TreeQuery`,
+    `BruteForceQuery`). Candidate lists come back sorted by collider index
+    -- the order the linear scan visits -- and the shape tests after them
+    are exact, so every backend returns exactly what the linear query does
+    (`test_query_ext` checks all five)."""
 
     var poses: List[Pose3]
-    var bvh: BVH[3]
+    var index: Self.S
+    var linear: Bool  # the backend refused: every query scans all colliders
 
-    def __init__(out self, cs: ColliderSet, var poses: List[Pose3], sah: Bool = False, lbvh: Bool = True):
-        """LBVH by default: 4096 colliders build in 1.02 ms vs 3.67 ms with
-        SAH, and 1024 rays cost the same on either tree (1.42 / 1.41 ms,
-        `bench_query_ext`). Results do not depend on the tree: candidates
-        are sorted by collider index."""
+    def __init__(out self, cs: ColliderSet, var poses: List[Pose3], var index: Self.S):
+        """`SceneQuery` methods may raise (a negative proxy id, which the
+        dense ids here never are); if the backend ever does, the index falls
+        back to handing out every collider, which the exact tests turn into
+        the same answer as the linear query."""
+        comptime assert Self.S.dim == 3, "QueryIndexOf: the backend must be 3D"
         self.poses = poses^
-        self.bvh = BVH[3]()
-        var boxes = List[AABB[3]](capacity=len(cs.shape))
-        var ids = List[Int](capacity=len(cs.shape))
+        self.index = index^
+        self.linear = False
+        var items = List[BoxProxy[3]](capacity=len(cs.shape))
         for i in range(len(cs.shape)):
-            boxes.append(_world_box(cs, i, self.poses[i]))
-            ids.append(i)
-        if len(boxes) > 0:
-            self.bvh.build_boxes(boxes, ids, sah=sah, lbvh=lbvh)
+            items.append(BoxProxy[3](i, _world_box(cs, i, self.poses[i])))
+        try:
+            self.index.rebuild(rebind[List[BoxProxy[Self.S.dim]]](items))
+        except:
+            self.linear = True
+
+    def _all(self, mut raw: List[Int]):
+        raw.clear()
+        for i in range(len(self.poses)):
+            raw.append(i)
 
     def _finish(self, cs: ColliderSet, mut raw: List[Int], f: QueryFilter) -> List[Int]:
         sort(raw)
         var out = List[Int](capacity=len(raw))
         for k in range(len(raw)):
+            if k > 0 and raw[k] == raw[k - 1]:
+                continue
             if _passes(cs, raw[k], f):
                 out.append(raw[k])
         return out^
 
     def candidates(self, cs: ColliderSet, box: AABB[3], f: QueryFilter) -> List[Int]:
         var raw = List[Int]()
-        self.bvh.query_region(box, raw)
+        if self.linear:
+            self._all(raw)
+        else:
+            try:
+                self.index.overlap(rebind[AABB[Self.S.dim]](box), raw)
+            except:
+                self._all(raw)
         return self._finish(cs, raw, f)
 
     def ray_candidates(self, cs: ColliderSet, o: Vec3, d: Vec3, max_t: Real, f: QueryFilter) -> List[Int]:
         var raw = List[Int]()
-        self.bvh.ray_leaves(Ray[3](o, d, max_t), raw)
+        if self.linear:
+            self._all(raw)
+        else:
+            try:
+                self.index.ray_candidates(rebind[Ray[Self.S.dim]](Ray[3](o, d, max_t)), raw)
+            except:
+                self._all(raw)
         return self._finish(cs, raw, f)
 
 
-def ray_cast_indexed(
-    cs: ColliderSet, idx: QueryIndex, origin: Vec3, dir: Vec3, max_t: Real, f: QueryFilter
+comptime QueryIndex = QueryIndexOf[BvhQuery[3]]
+"""The default index: a BVH, LBVH-built (`query_index`)."""
+
+
+def query_index(cs: ColliderSet, var poses: List[Pose3], sah: Bool = False, lbvh: Bool = True) -> QueryIndex:
+    """A BVH `QueryIndex`. LBVH by default: 4096 colliders build in 1.02 ms
+    vs 3.67 ms with SAH, and 1024 rays cost the same on either tree
+    (1.42 / 1.41 ms, `bench_query_ext`). Results do not depend on the tree:
+    candidates are sorted by collider index."""
+    return QueryIndex(cs, poses^, BvhQuery[3](sah, lbvh))
+
+
+def ray_cast_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], origin: Vec3, dir: Vec3, max_t: Real, f: QueryFilter
 ) -> Hit:
-    """`ray_cast` with candidates from the index's BVH (same answer)."""
+    """`ray_cast` with candidates from the index (same answer)."""
     var d = _unit_or_up(dir)
     return _ray_from(cs, idx.poses, idx.ray_candidates(cs, origin, d, max_t, f), origin, d, max_t, f)
 

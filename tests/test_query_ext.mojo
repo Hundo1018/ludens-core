@@ -35,12 +35,14 @@ batches.
 
 from std.math import sqrt
 from harness.runner import Suite
+from geometry.aabb import AABB
+from collision.queries import BruteForceQuery, BvhQuery, DbvhQuery, GridQuery, TreeQuery
 from geometry.vec import Real, Vec3, length, dot, cross, normalize
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from collision.world_query import (
-    QueryFilter, QueryShape, Hit, pose3_of, ray_cast, ray_cast_indexed, QueryIndex,
+    QueryFilter, QueryShape, Hit, pose3_of, ray_cast, ray_cast_indexed, QueryIndex, QueryIndexOf, query_index,
 )
 from scheduler.dispatch import Dispatch
 from scheduler.rng import SplitMix64
@@ -262,11 +264,61 @@ def main() raises:
     var pre = big.query_index()
     var r1 = big.ray_cast_batch_in(pre, origins, dirs, 60, ALL, Dispatch.parallel())
     var r2 = big.ray_cast_batch_in(pre, origins, dirs, 60, ALL, Dispatch.parallel())
-    var sah = QueryIndex(big.colliders, big.query_poses(), True, False)
+    var sah = query_index(big.colliders, big.query_poses(), True, False)
     var rsame = True
     for k in range(len(ser)):
         var c = ray_cast_indexed(big.colliders, sah, origins[k], dirs[k], 60, ALL)
         if r1[k].t != ser[k].t or r2[k].t != ser[k].t or r1[k].body != ser[k].body or c.t != ser[k].t or c.body != ser[k].body:
             rsame = False
     s.check(rsame, "a reused index (two batches) and a SAH-built index give the serial batch's hits, bit for bit")
+
+    # every SceneQuery backend as the prefilter: same rays bit for bit as the
+    # linear scan, same region candidates as the brute-force index
+    var ok_ray = List[Int]()
+    var ok_box = List[Int]()
+    var i_brute = QueryIndexOf[BruteForceQuery[3]](big.colliders, big.query_poses(), BruteForceQuery[3]())
+    var i_bvh = QueryIndexOf[BvhQuery[3]](big.colliders, big.query_poses(), BvhQuery[3]())
+    var i_dbvh = QueryIndexOf[DbvhQuery[3]](big.colliders, big.query_poses(), DbvhQuery[3]())
+    var i_grid = QueryIndexOf[GridQuery[3]](big.colliders, big.query_poses(), GridQuery[3]())
+    var i_tree = QueryIndexOf[TreeQuery[3]](big.colliders, big.query_poses(), TreeQuery[3]())
+    for _ in range(5):
+        ok_ray.append(0)
+        ok_box.append(0)
+    for k in range(len(origins)):
+        var want = ray_cast(big.colliders, poses, origins[k], dirs[k], 60, ALL)
+        var got = List[Hit]()
+        got.append(ray_cast_indexed(big.colliders, i_brute, origins[k], dirs[k], 60, ALL))
+        got.append(ray_cast_indexed(big.colliders, i_bvh, origins[k], dirs[k], 60, ALL))
+        got.append(ray_cast_indexed(big.colliders, i_dbvh, origins[k], dirs[k], 60, ALL))
+        got.append(ray_cast_indexed(big.colliders, i_grid, origins[k], dirs[k], 60, ALL))
+        got.append(ray_cast_indexed(big.colliders, i_tree, origins[k], dirs[k], 60, ALL))
+        for b in range(5):
+            if got[b].hit == want.hit and got[b].body == want.body and got[b].t == want.t and got[b].point[0] == want.point[0] and got[b].normal[1] == want.normal[1]:
+                ok_ray[b] += 1
+    var total_cand = 0
+    for _ in range(200):
+        var c = Vec3(Real(rng.next_f32()) * 44 - 22, Real(rng.next_f32()) * 12 - 1, Real(rng.next_f32()) * 44 - 22, 0)
+        var h = Vec3(0.1 + Real(rng.next_f32()) * 3, 0.1 + Real(rng.next_f32()) * 3, 0.1 + Real(rng.next_f32()) * 3, 0)
+        var box = AABB[3](c - h, c + h)
+        var want = i_brute.candidates(big.colliders, box, ALL)
+        total_cand += len(want)
+        var got = List[List[Int]]()
+        got.append(i_brute.candidates(big.colliders, box, ALL))
+        got.append(i_bvh.candidates(big.colliders, box, ALL))
+        got.append(i_dbvh.candidates(big.colliders, box, ALL))
+        got.append(i_grid.candidates(big.colliders, box, ALL))
+        got.append(i_tree.candidates(big.colliders, box, ALL))
+        for b in range(5):
+            var eq = len(got[b]) == len(want)
+            if eq:
+                for m in range(len(want)):
+                    if got[b][m] != want[m]:
+                        eq = False
+            if eq:
+                ok_box[b] += 1
+    s.check(total_cand > 200, "the 200 query boxes touch colliders (" + String(total_cand) + " candidates in all)")
+    var names = ["brute force", "BVH", "DBVH", "hash grid", "loose tree"]
+    for b in range(5):
+        s.eqi(ok_ray[b], 400, names[b] + " prefilter: 400 rays == the linear scan, bit for bit")
+        s.eqi(ok_box[b], 200, names[b] + " prefilter: 200 region queries give the brute-force candidate set")
     s.finish()
