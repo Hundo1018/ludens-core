@@ -44,12 +44,16 @@ def main() raises:
     var os = Python.import_module("os")
     var platform = Python.import_module("platform")
     # the same CPU choice as scripts/run_tests.sh: LUDENS_TARGET_CPU if set,
-    # skylake on x86-64, the host CPU elsewhere (a fixed "skylake" failed on
-    # the linux-aarch64 runner: unknown target CPU)
+    # x86-64 on x86-64, neoverse-n1 on linux-aarch64, the host CPU elsewhere.
+    # It must match the CPU this file was built for: the probe compares its
+    # snapshot hash with the one computed here, and FMA changes the bits.
     var args = Python.list("mojo", "run")
     var cpu = String(os.environ.get("LUDENS_TARGET_CPU", ""))
-    if cpu == "" and String(platform.machine()) == "x86_64":
-        cpu = "skylake"
+    var machine = String(platform.machine())
+    if cpu == "" and machine == "x86_64":
+        cpu = "x86-64"
+    elif cpu == "" and machine == "aarch64" and String(platform.system()) == "Linux":
+        cpu = "neoverse-n1"
     if cpu != "":
         _ = args.append("--target-cpu")
         _ = args.append(cpu)
