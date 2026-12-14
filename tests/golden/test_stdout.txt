@@ -2316,3 +2316,6 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 
 --- tests/test_joint_energy.mojo ---
 [PASS] joint_energy - 12 / 12 checks
+
+--- tests/test_floating_ragdoll.mojo ---
+[PASS] floating_ragdoll - 15 / 15 checks
