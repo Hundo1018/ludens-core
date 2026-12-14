@@ -474,7 +474,8 @@ state_io snapshot of the pair: 16744 bytes
   lying on the floor: y 0.29952282
 [PASS] cylinder - 7 / 7 checks
 --- tests/test_dbvh.mojo ---
-[PASS] dbvh - 4 / 4 checks
+  1e4 boxes, 5 frames: brute-force pairs 2306
+[PASS] dbvh - 5 / 5 checks
 --- tests/test_dcga.mojo ---
   worst |incidence| on the torus surface: 1.5258789e-05
   worst sphere discrepancy: 7.6293945e-06
@@ -933,7 +934,7 @@ saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
 --- tests/test_integrator6.mojo ---
   drift: euler E 0.012551555326635544 L 0.006256392395672883 | midpoint E 2.6741540115171603e-05 L 1.2323660897317623e-05
   drift: lgvci E 3.178914005652622e-05 L 1.1034912045237988e-05
-[PASS] integrator6 - 16 / 16 checks
+[PASS] integrator6 - 21 / 21 checks
 --- tests/test_interpolation.mojo ---
   screw: off-circle error  geodesic 5.9604645e-08  dq-nlerp 5.9604645e-08  lerp+nlerp 0.29289323
 [PASS] interpolation - 21 / 21 checks
@@ -942,7 +943,7 @@ saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
   worst round-trip error: tree 3.5762787e-06  forest 2.3841858e-06
   residual acceleration under holding torque: 0.0
   worst linearity-in-qdd error: 3.8146973e-06
-[PASS] inverse_dynamics - 7 / 7 checks
+[PASS] inverse_dynamics - 11 / 11 checks
 --- tests/test_islands_par.mojo ---
   islands: 6
   pairs with both ends asleep or static: 13 of 13
@@ -1660,7 +1661,10 @@ replay: scripted run equals live True  posts one frame later differ True
 --- tests/test_sah.mojo ---
   Σ node area  median: 214061.84375  SAH: 122503.546875  ratio: 0.5722810975040945
   avg leaf depth  median: 7.71999979019165  SAH: 8.904999732971191
-[PASS] sah - 5 / 5 checks
+  self pairs, uniform : 155 overlapping pairs
+  self pairs, clustered : 2928 overlapping pairs
+  self pairs, mixed sizes : 685 overlapping pairs
+[PASS] sah - 11 / 11 checks
 --- tests/test_sap.mojo ---
 [PASS] sap - 7 / 7 checks
 --- tests/test_sat.mojo ---
@@ -2132,7 +2136,7 @@ observer at x = 100: proxies 13
   probe:   ring of 4 after 10 spans: oldest s6  newest s9  dropped 6
   probe:   8-slot trace, 10 steps: dropped 84  TRACE_DROPPED counter 84
   probe: island spans 40  lanes >= 1 True
-  probe: [PASS] trace_on_probe - 8 / 8 checks
+  probe: [PASS] trace_on_probe - 13 / 13 checks
 [PASS] trace_runtime - 1 / 1 checks
 --- tests/test_transfer.mojo ---
 [PASS] transfer - 29 / 29 checks
@@ -2306,3 +2310,15 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   deepest contact over the next 10 steps 0.0
   tiers graph-only: near 0 inbound 2 outbound 2  with horizons: near 0 inbound 1 outbound 2  arriving 1
 [PASS] light_cone - 7 / 7 checks
+
+--- tests/test_solver_gates.mojo ---
+[PASS] solver_gates - 9 / 9 checks
+
+--- tests/test_joint_energy.mojo ---
+[PASS] joint_energy - 12 / 12 checks
+
+--- tests/test_floating_ragdoll.mojo ---
+[PASS] floating_ragdoll - 15 / 15 checks
+
+--- tests/test_solver_extreme.mojo ---
+[PASS] solver_extreme - 8 / 8 checks

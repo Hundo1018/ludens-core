@@ -193,12 +193,10 @@ def main() raises:
     var x0 = Float64(ss.joint_coordinate(sj))
     var es0 = 0.5 * k_spring * x0 * x0
     var es_max = es0
-    var es_last = es0
     for _ in range(600):
         ss.step_soft(DT, ZERO)
         var x = Float64(ss.joint_coordinate(sj))
-        es_last = energy(ss, 0) + 0.5 * k_spring * x * x
-        es_max = max(es_max, es_last)
+        es_max = max(es_max, energy(ss, 0) + 0.5 * k_spring * x * x)
     s.check(es_max < es0 * 1.002, "zeta-0 spring on a slider: energy never above its start by 0.2 %")
 
     # motor switched off: a wheel spun to 3 rad/s, then MOTOR_NONE, no gravity
