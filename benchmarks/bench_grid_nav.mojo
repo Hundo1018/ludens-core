@@ -7,11 +7,13 @@ count. Jump Point Search needs one cost, so its rows use copies with every open 
 and put plain A* beside it (all neighbours; axis-only JPS measured slower than the bucket-queue A*, so `find` does
 not use it). The field of view rows set each ring sweep beside the segment walk per cell it equals.
 wasm64 against native: `scripts/grid_wasm_bench.py`.
+`flow_many` rows (#238): 8 goal sets (one random goal each), serial against all cores, 256^2 and 1024^2 (2D) and 64^3;
+times are per batch of 8 fields.
 """
 
 from std.time import perf_counter_ns
 from harness.bench import BenchTable
-from nav.grid import find_many, line_clear, Cell, GridMap, GridAStar, GridFlow, field_of_view, field_of_view_walk
+from nav.grid import find_many, flow_many, line_clear, Cell, GridMap, GridAStar, GridFlow, field_of_view, field_of_view_walk
 
 comptime REPS = 5
 
@@ -156,8 +158,34 @@ def run[D: Int](mut t: BenchTable, size: Cell, a: Cell, b: Cell, mid: Cell, radi
             t.add(label + " field of view r " + String(Int(rr)) + tag + ", segment per cell", n, "fov", Int(perf_counter_ns()) - t4, REPS)
 
 
+def flow_rows[D: Int](mut t: BenchTable, size: Cell, reps: Int, label: String) raises:
+    var g = make[D](size)
+    var r = Rng(238)
+    var sets = List[List[Cell]]()
+    while len(sets) < 8:
+        var c = Cell(0)
+        comptime for k in range(D):
+            c[k] = Int64(r.below(Int(size[k])))
+        if g.passable_at(c):
+            var one = List[Cell]()
+            one.append(c)
+            sets.append(one^)
+    for diag in range(2):
+        var nb = "all neighbours" if diag == 1 else "axis neighbours"
+        for wi in range(2):
+            var w = 1 if wi == 0 else 0
+            var t0 = Int(perf_counter_ns())
+            for _ in range(reps):
+                _ = flow_many[D](g, sets, diag == 1, w)
+            t.add(label + " flow_many 8 fields, " + nb + (", serial" if w == 1 else ", all cores"), g.count(), "batch",
+                  Int(perf_counter_ns()) - t0, reps)
+
+
 def main() raises:
     var t = BenchTable("Grid tools: A*, flow field, field of view (ns per call)")
     run[2](t, Cell(256, 256, 0, 0), Cell(1, 1, 0, 0), Cell(254, 254, 0, 0), Cell(128, 128, 0, 0), 16, "2D 256x256")
     run[3](t, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8, "3D 64^3")
+    flow_rows[2](t, Cell(256, 256, 0, 0), REPS, "2D 256x256")
+    flow_rows[2](t, Cell(1024, 1024, 0, 0), 2, "2D 1024x1024")
+    flow_rows[3](t, Cell(64, 64, 64, 0), 2, "3D 64^3")
     t.print_report()
