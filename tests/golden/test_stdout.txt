@@ -474,7 +474,8 @@ state_io snapshot of the pair: 16744 bytes
   lying on the floor: y 0.29952282
 [PASS] cylinder - 7 / 7 checks
 --- tests/test_dbvh.mojo ---
-[PASS] dbvh - 4 / 4 checks
+  1e4 boxes, 5 frames: brute-force pairs 2306
+[PASS] dbvh - 5 / 5 checks
 --- tests/test_dcga.mojo ---
   worst |incidence| on the torus surface: 1.5258789e-05
   worst sphere discrepancy: 7.6293945e-06
@@ -2309,3 +2310,6 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   deepest contact over the next 10 steps 0.0
   tiers graph-only: near 0 inbound 2 outbound 2  with horizons: near 0 inbound 1 outbound 2  arriving 1
 [PASS] light_cone - 7 / 7 checks
+
+--- tests/test_solver_gates.mojo ---
+[PASS] solver_gates - 9 / 9 checks

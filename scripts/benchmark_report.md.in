@@ -617,7 +617,8 @@ The determinism kit's seeded generators behind the `Rng` seam (see
 
 Frame-coherent workload (jitter inside the fat margin): the dynamic-tree
 broadphase with a pair cache (`bp_dbvh`, parity in `test_dbvh`) vs the
-full-rebuild BVH path.
+full-rebuild BVH path. N = 10,000 is the 2.3 gate's size; `test_dbvh`
+checks the pair set against brute force at that size too.
 
 @bench benchmarks/bench_dbvh.mojo
 ## Collision — LBVH build: CPU radix sort vs GPU bitonic sort
@@ -1744,6 +1745,21 @@ sleeping off, `SolverConfig()` with only `iters` changed; then the falling pile'
 after each substep is the same in every column.
 
 @bench benchmarks/bench_iter_default.mojo
+
+## Physics — solver variants on one table, and warm starting (2.1 / 2.2)
+
+The same scenes through every solver choice `ContactScene6` has (the
+Solver2D comparison the 2.1 gate asked for; the old 2-D ContactSolver seam
+it named was deleted on 2026-09-29): the legacy impulse `step(dt, g, iters)`,
+the soft step with 1 x 8, 4 x 2 (default) and 8 x 1 substeps x iterations,
+and the block contact solver. Every soft variant holds the ten-box tower at
+the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
+error); the legacy `step` without soft contacts or substeps collapses it.
+The second table clears the cross-frame impulse cache before every step:
+with it, two iterations hold the tower; without it, the tower falls until
+128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+
+@bench benchmarks/bench_solver_compare.mojo
 
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities
 
