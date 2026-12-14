@@ -1346,14 +1346,17 @@ The determinism kit's seeded generators behind the `Rng` seam (see
 
 Frame-coherent workload (jitter inside the fat margin): the dynamic-tree
 broadphase with a pair cache (`bp_dbvh`, parity in `test_dbvh`) vs the
-full-rebuild BVH path.
+full-rebuild BVH path. N = 10,000 is the 2.3 gate's size; `test_dbvh`
+checks the pair set against brute force at that size too.
 
 ### broadphase: persistent (incremental) vs rebuild
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| DBVH (persistent + pair cache) | 4096 | frame | 72994.07 | 0.01 | 2.19 |
-| BVH (full rebuild) | 4096 | frame | 5203225.80 | 0.00 | 156.10 |
+| DBVH (persistent + pair cache) | 4096 | frame | 77691.87 | 0.01 | 2.33 |
+| BVH (full rebuild) | 4096 | frame | 4754449.37 | 0.00 | 142.63 |
+| DBVH (persistent + pair cache) | 10000 | frame | 270344.30 | 0.00 | 8.11 |
+| BVH (full rebuild) | 10000 | frame | 14636569.43 | 0.00 | 439.10 |
 
 
 ## Collision — LBVH build: CPU radix sort vs GPU bitonic sort
@@ -3769,6 +3772,45 @@ after each substep is the same in every column.
 | 100 kg on 1 kg | worst overlap m | 0.0032192469 | 0.0032189488 | 0.0032183677 |
 | pile 200 | ms / tick | 1.5569137 | 1.2370089 | 1.1124337 |
 | pile 1000 | ms / tick | 7.967128 | 6.516128 | 5.946734 |
+
+## Physics — solver variants on one table, and warm starting (2.1 / 2.2)
+
+The same scenes through every solver choice `ContactScene6` has (the
+Solver2D comparison the 2.1 gate asked for; the old 2-D ContactSolver seam
+it named was deleted on 2026-09-29): the legacy impulse `step(dt, g, iters)`,
+the soft step with 1 x 8, 4 x 2 (default) and 8 x 1 substeps x iterations,
+and the block contact solver. Every soft variant holds the ten-box tower at
+the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
+error); the legacy `step` without soft contacts or substeps collapses it.
+The second table clears the cross-frame impulse cache before every step:
+with it, two iterations hold the tower; without it, the tower falls until
+128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+
+### Solver variants on one table (2.1): stability and cost
+
+| solver | tower 10: max height err (m) | top drift (m) | standing | µs/step | 100:1: light box sink (m) | µs/step | chain 30: max gap in swing (m) | gap at end (m) | µs/step |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| plain PGS (8 iters) | 6.34e2 | 2.47e1 | NO | 1.67e1 | 3.63e2 | 4.39 | n/a (no joints) | n/a | n/a |
+| soft PGS 1 x 8 | 2.93e-2 | 1.21e-2 | yes | 2.63e1 | 3.22e-3 | 2.05e1 | 1.48 | 5.23e-1 | 2.79e2 |
+| soft step 4 x 2 (default) | 2.91e-2 | 6.20e-3 | yes | 2.85e1 | 3.24e-3 | 7.53 | 9.80e-2 | 3.17e-2 | 5.25e2 |
+| soft step 8 x 1 | 2.92e-2 | 1.12e-2 | yes | 5.27e1 | 2.86e-3 | 9.08 | 8.85e-2 | 3.31e-2 | 7.92e2 |
+| block 4 x 2 | 2.74e-2 | 1.39e-7 | yes | 5.19e1 | 3.12e-3 | 1.12e1 | 9.92e-2 | 3.24e-2 | 1.64e3 |
+
+### Warm starting on / off (2.2): tower of 10, one substep, sag after 300 steps (m)
+
+| iterations | warm start on | warm start off |
+|---:|---:|---:|
+| 1 | 1.32e-1 | 4.51 |
+| 2 | 3.07e-2 | 4.50 |
+| 4 | 2.96e-2 | 4.50 |
+| 8 | 2.93e-2 | 4.50 |
+| 16 | 2.93e-2 | 4.50 |
+| 32 | 2.93e-2 | 4.76e-2 |
+| 64 | 2.93e-2 | 3.78e-2 |
+| 128 | 2.93e-2 | 2.90e-2 |
+
+converged sag (warm start, 128 iterations): 2.93e-2 m; fewest iterations within 1 cm of it: warm start on 2 , off 64
+
 
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities
 
