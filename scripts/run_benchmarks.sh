@@ -40,10 +40,19 @@ run_bench() {
     fi
     # stdout goes to a temp FILE, not the report pipe, so a crashed attempt
     # never leaves partial output in the report.
+    # A `# bench-defines: -D NAME ...` line in the bench passes those defines
+    # to `mojo run` (bench_trace.mojo needs -D LUDENS_TRACE: one compiled
+    # binary only sees one value of a comptime switch).
+    local defs=()
+    local hdr
+    hdr=$(grep -m1 '^# bench-defines:' "$1" || true)
+    if [ -n "$hdr" ]; then
+        read -r -a defs <<< "${hdr#\# bench-defines:}"
+    fi
     local tmp
     tmp=$(mktemp)
     for _ in 1 2; do
-        if mojo run -I build "$1" > "$tmp" 2>/dev/null; then
+        if mojo run -I build ${defs[@]+"${defs[@]}"} "$1" > "$tmp" 2>/dev/null; then
             cat "$tmp"
             cp "$tmp" "$CACHE/$name.md"
             rm -f "$tmp"
