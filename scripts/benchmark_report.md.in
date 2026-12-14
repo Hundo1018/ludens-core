@@ -2086,6 +2086,25 @@ few % or less" bar this table exists to check.
 
 @bench benchmarks/bench_diag.mojo
 
+### Trace overhead, enabled against disabled in one process (17.10)
+
+`benchmarks/bench_trace.mojo` is built with `-D LUDENS_TRACE` (its
+`# bench-defines:` line), so spans are compiled in and the run-time
+`TraceBuffer.enabled` switch picks the path. Each pair runs in interleaved
+rounds, alternating which side goes first, and the summary gives the median
+of the per-round ratios: on a shared host a single round can move by tens of
+percent, while the median of 41 rounds is steady. The first table is the
+fixed cost of one span (empty work: tens of ns) and what it is against the
+work it wraps; the second is a `ContactScene6` step with its five phase
+spans, where the expected overhead (five spans, well under a microsecond,
+against milliseconds per step) is below what wall-clock rounds can resolve.
+The traced and untraced scenes end in the same snapshot bytes. For a number
+that load does not move, `python3 scripts/trace_icount.py` counts
+instructions under cachegrind for three builds (compiled out, compiled in and
+disabled, enabled); its result is in ROADMAP 17.10.
+
+@bench benchmarks/bench_trace.mojo
+
 ## Physics capture (17.80)
 
 `physics.capture.Capture.record` appends one frame per step (every body's
