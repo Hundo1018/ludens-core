@@ -2319,3 +2319,6 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 
 --- tests/test_floating_ragdoll.mojo ---
 [PASS] floating_ragdoll - 15 / 15 checks
+
+--- tests/test_solver_extreme.mojo ---
+[PASS] solver_extreme - 8 / 8 checks
