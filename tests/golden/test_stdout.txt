@@ -933,7 +933,7 @@ saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
 --- tests/test_integrator6.mojo ---
   drift: euler E 0.012551555326635544 L 0.006256392395672883 | midpoint E 2.6741540115171603e-05 L 1.2323660897317623e-05
   drift: lgvci E 3.178914005652622e-05 L 1.1034912045237988e-05
-[PASS] integrator6 - 16 / 16 checks
+[PASS] integrator6 - 21 / 21 checks
 --- tests/test_interpolation.mojo ---
   screw: off-circle error  geodesic 5.9604645e-08  dq-nlerp 5.9604645e-08  lerp+nlerp 0.29289323
 [PASS] interpolation - 21 / 21 checks
