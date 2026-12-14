@@ -214,6 +214,9 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         var t = Transform.at(self.scene.bset.bodies[i].position())
         t = t.with_rotation(self.scene.bset.bodies[i].rotation())
         self.world.set(e, t)
+        # a freed slot is reused by the next spawn: without this the new body is drawn on the path
+        # from the removed body's last pose for one tick (17.7)
+        self.history.reset(i, PoseQT(self.scene.bset.bodies[i].position(), self.scene.bset.bodies[i].rotation()))
         return e
 
     def _capture_history(mut self):

@@ -119,6 +119,14 @@ struct PoseHistory(Movable):
                 self.prev[i] = self.curr[i]
             self.curr[i] = poses[i]
 
+    def reset(mut self, i: Int, pose: PoseQT):
+        """Slot `i` now holds a different body (a spawn into a freed slot): prev == curr == `pose`,
+        so the first frames draw it where it is, not on the path from the removed body's last pose."""
+        if i < len(self.curr):
+            self.prev[i] = pose
+            self.curr[i] = pose
+            self.teleported[i] = False
+
     def mark_teleport(mut self, i: Int):
         if i < len(self.teleported):
             self.teleported[i] = True
