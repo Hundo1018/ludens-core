@@ -17,6 +17,7 @@ goal and the next cell on a shortest route (many agents, one goal). Both pop tie
 so the same input gives the same path on every platform. With orthogonal moves every key is an integer, so both use
 Dial's bucket queue (`BucketQueue`), which pops in the same (key, index) order: same paths, about 38 % less time.
 `find_many[D]`: many A* queries over worker threads, equal to running them in order (serial under `LUDENS_SERIAL`).
+`flow_many[D]`: many flow fields (one per goal set) over worker threads, equal cell by cell to building them in order.
 `find(..., jump=True)`: Jump Point Search (Harabor & Grastien 2011) on D = 2 with diagonal moves and one cost on
 every passable cell: the same cost as A*, about a tenth of the cells expanded; elsewhere `jump` is plain A*.
 
@@ -752,6 +753,70 @@ def find_many[D: Int](
 
             parallelize(work, chunks, w)
     return out^
+
+
+struct _FlowTask[D: Int](Copyable):
+    var grid: Pointer[GridMap[Self.D], MutUntrackedOrigin]
+    var goals: Pointer[List[List[Cell]], MutUntrackedOrigin]
+    var out: Pointer[List[GridFlow[Self.D]], MutUntrackedOrigin]
+    var reached: Pointer[List[Int], MutUntrackedOrigin]
+    var chunk: Int
+    var diagonal: Bool
+
+    def __init__(
+        out self, mut grid: GridMap[Self.D], mut goals: List[List[Cell]], mut out: List[GridFlow[Self.D]],
+        mut reached: List[Int], chunk: Int, diagonal: Bool,
+    ):
+        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.reached = Pointer(to=reached).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.chunk = chunk
+        self.diagonal = diagonal
+
+    def run(self, k: Int):
+        """Fields [k * chunk, (k + 1) * chunk); each slot owns its own queues and is written only here."""
+        var lo = k * self.chunk
+        var hi = min(lo + self.chunk, len(self.goals[]))
+        for q in range(lo, hi):
+            self.reached[][q] = self.out[][q].build(self.grid[], self.goals[][q], self.diagonal)
+
+
+def flow_many[D: Int](
+    mut grid: GridMap[D],
+    mut goal_sets: List[List[Cell]],
+    diagonal: Bool = True,
+    workers: Int = 0,
+) -> Tuple[List[GridFlow[D]], List[Int]]:
+    """One flow field per goal set (`goal_sets[q]`, e.g. one per lane of a tower-defence map), built on `workers`
+    threads (0: one per physical core; 1: the calling thread), with the number of cells each reaches. Every field
+    reads only the grid and owns its queues, so each equals `GridFlow.build` on its own, cost and next cell, for any
+    worker count (`tests/test_grid_nav.mojo`, issue #238). The grid is taken `mut` only to hand out pointers."""
+    var n = len(goal_sets)
+    var out = List[GridFlow[D]](capacity=n)
+    var reached = List[Int](length=n, fill=0)
+    for _ in range(n):
+        out.append(GridFlow[D]())
+    if n == 0:
+        return (out^, reached^)
+    var w = workers if workers > 0 else num_physical_cores()
+    var chunks = min(n, 4 * w)
+    var chunk = (n + chunks - 1) // chunks
+    chunks = (n + chunk - 1) // chunk
+    var task = _FlowTask[D](grid, goal_sets, out, reached, chunk, diagonal)
+    comptime if _SERIAL_ONLY:
+        for k in range(chunks):
+            task.run(k)
+    else:
+        if w == 1:
+            for k in range(chunks):
+                task.run(k)
+        else:
+            def work(k: Int) {imm task}:
+                task.run(k)
+
+            parallelize(work, chunks, w)
+    return (out^, reached^)
 
 
 struct GridFlow[D: Int](Movable):

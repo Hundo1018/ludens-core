@@ -13,7 +13,7 @@ from harness.runner import Suite
 from geometry.vec import Real
 from nav.grid import (
     BucketQueue, Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, field_of_view_walk, find_many,
-    line_clear, reachable,
+    flow_many, line_clear, reachable,
 )
 from nav.path import MinHeap
 
@@ -706,6 +706,153 @@ def fov3_sweep_vs_lines(mut s: Suite) raises:
     s.check(bad == 0 and seen > 15000, "3D field of view sweep equals the walk per cell (" + String(seen) + " visible, " + String(hidden) + " not, " + String(bad) + " differ)")
 
 
+def same_flow[D: Int](a: GridFlow[D], b: GridFlow[D]) -> Bool:
+    if len(a.cost) != len(b.cost):
+        return False
+    for i in range(len(a.cost)):
+        if a.cost[i] != b.cost[i] or a.next[i] != b.next[i]:
+            return False
+    return True
+
+
+def flow_goal_sets[D: Int](g: GridMap[D], mut r: Rng) -> List[List[Cell]]:
+    """Eleven goal sets: random singles and triples, a corner, the same cell three times, a wall, outside, none."""
+    var sets = List[List[Cell]]()
+    for k in range(5):
+        var one = List[Cell]()
+        one.append(random_cell[D](g, r))
+        if k % 2 == 1:
+            one.append(random_cell[D](g, r))
+            one.append(random_cell[D](g, r))
+        sets.append(one^)
+    var corner = List[Cell]()
+    corner.append(Cell(0))
+    sets.append(corner^)
+    var far = List[Cell]()
+    far.append(g.size - Cell(1, 1, Int64(1 if D == 3 else 0), 0))
+    sets.append(far^)
+    var dup = List[Cell]()
+    var c = random_cell[D](g, r)
+    dup.append(c)
+    dup.append(c)
+    dup.append(c)
+    sets.append(dup^)
+    var wall = List[Cell]()
+    for i in range(g.count()):
+        if not g.passable(i):
+            wall.append(g.cell(i))
+            break
+    sets.append(wall^)
+    var outside = List[Cell]()
+    outside.append(Cell(-1, 0, 0, 0))
+    sets.append(outside^)
+    sets.append(List[Cell]())
+    return sets^
+
+
+def flow_many_vs_serial[D: Int](mut s: Suite, size: Cell, label: String) raises:
+    """`flow_many` equals `GridFlow.build` per goal set, cost and next cell, on 1 / 2 / 3 / 8 / all workers."""
+    var r = Rng(238)
+    var bad = 0
+    var fields = 0
+    var reached_any = 0
+    for trial in range(4):
+        var g = random_grid[D](size, 10 + 15 * trial, 1 + 2 * trial, r)
+        var sets = flow_goal_sets[D](g, r)
+        for diag in range(2):
+            var want = List[GridFlow[D]]()
+            var want_n = List[Int]()
+            for q in range(len(sets)):
+                var f = GridFlow[D]()
+                want_n.append(f.build(g, sets[q], diag == 1))
+                want.append(f^)
+            var ws = [1, 2, 3, 8, 0]
+            for w in ws:
+                var got = flow_many[D](g, sets, diag == 1, w)
+                for q in range(len(sets)):
+                    fields += 1
+                    if got[1][q] != want_n[q] or not same_flow[D](got[0][q], want[q]):
+                        bad += 1
+                    if got[1][q] > 0:
+                        reached_any += 1
+    s.check(bad == 0 and fields == 4 * 2 * 5 * 11 and reached_any > 200,
+            label + ": flow_many equals serial GridFlow.build on 1 / 2 / 3 / 8 / all workers (" + String(fields)
+            + " fields, " + String(bad) + " differ)")
+
+
+def flow_many_extremes(mut s: Suite) raises:
+    """All walls, a one-cell corridor, a goal in the corner, an unreachable room, overlapping goals, no goal sets."""
+    # all walls: nothing is reached, every cost -1
+    var walls = GridMap[2](Cell(16, 8, 0, 0))
+    for i in range(walls.count()):
+        walls.cost[i] = 0
+    var sets = List[List[Cell]]()
+    var g0 = List[Cell]()
+    g0.append(Cell(3, 3, 0, 0))
+    sets.append(g0^)
+    var a = flow_many[2](walls, sets, True, 4)
+    var none = a[1][0] == 0
+    for i in range(walls.count()):
+        none = none and a[0][0].cost[i] == -1 and a[0][0].next[i] == -1
+    s.check(none, "all walls: no cell reached, every cost and next -1")
+
+    # a 1-cell corridor 200 long, goal at the left end in the corner: cost is the distance, next points left
+    var cor = GridMap[2](Cell(200, 3, 0, 0))
+    for x in range(200):
+        cor.cost[cor.index(Cell(Int64(x), 0, 0, 0))] = 0
+        cor.cost[cor.index(Cell(Int64(x), 2, 0, 0))] = 0
+    var cs = List[List[Cell]]()
+    var left = List[Cell]()
+    left.append(Cell(0, 1, 0, 0))
+    cs.append(left^)
+    var both = List[Cell]()
+    both.append(Cell(0, 1, 0, 0))
+    both.append(Cell(199, 1, 0, 0))
+    cs.append(both^)
+    var b = flow_many[2](cor, cs, True, 3)
+    var line = b[1][0] == 200 and b[1][1] == 200
+    for x in range(1, 200):
+        var i = cor.index(Cell(Int64(x), 1, 0, 0))
+        line = line and b[0][0].cost[i] == Real(x) and b[0][0].next[i] == cor.index(Cell(Int64(x - 1), 1, 0, 0))
+        line = line and b[0][1].cost[i] == Real(min(x, 199 - x))
+    s.check(line, "one-cell corridor: cost is the distance to the corner goal, two ends split it at the middle")
+
+    # a room walled off from the goal: its cells stay -1 and the count leaves them out
+    var room = GridMap[2](Cell(20, 20, 0, 0))
+    for k in range(20):
+        room.cost[room.index(Cell(10, Int64(k), 0, 0))] = 0
+    var rs = List[List[Cell]]()
+    var rg = List[Cell]()
+    rg.append(Cell(19, 19, 0, 0))
+    rs.append(rg^)
+    var c = flow_many[2](room, rs, True, 2)
+    var unreached = c[1][0] == 9 * 20
+    for y in range(20):
+        for x in range(10):
+            unreached = unreached and c[0][0].cost[room.index(Cell(Int64(x), Int64(y), 0, 0))] == -1
+    s.check(unreached, "a walled-off half is unreachable (-1) and not counted (" + String(c[1][0]) + " reached)")
+
+    # overlapping goals: a goal listed three times and a superset with a duplicate give the plain single-goal field
+    var open = GridMap[2](Cell(30, 30, 0, 0))
+    var os = List[List[Cell]]()
+    var single = List[Cell]()
+    single.append(Cell(7, 9, 0, 0))
+    os.append(single^)
+    var three = List[Cell]()
+    three.append(Cell(7, 9, 0, 0))
+    three.append(Cell(7, 9, 0, 0))
+    three.append(Cell(7, 9, 0, 0))
+    os.append(three^)
+    var d = flow_many[2](open, os, True, 8)
+    ref dfl = d[0]
+    var same3 = same_flow[2](dfl[0], dfl[1])
+    s.check(same3 and d[1][0] == 900, "the same goal three times equals it once")
+
+    var empty = List[List[Cell]]()
+    var e = flow_many[2](open, empty, True, 0)
+    s.check(len(e[0]) == 0 and len(e[1]) == 0, "no goal sets: no fields")
+
+
 def main() raises:
     var s = Suite("grid_nav")
     astar_vs_bfs[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
@@ -717,6 +864,9 @@ def main() raises:
     orthogonal_weighted[3](s, Cell(12, 12, 12, 0), "3D 12^3")
     many_vs_serial[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
     many_vs_serial[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    flow_many_vs_serial[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
+    flow_many_vs_serial[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    flow_many_extremes(s)
     jps_vs_astar(s)
     jps_falls_back(s)
     fov_sweep_vs_lines(s)
