@@ -107,9 +107,9 @@ def _section_hierarchy(mut s: Suite) raises:
         _ = rw.advance(1.0 / 144.0)
         if f < 3:
             continue
-        var ba = rw.scene.bset.bodies[ia].copy()
-        var bc = rw.scene.bset.bodies[ic].copy()
-        tick_gap = max(tick_gap, length(ba.to_world(Vec3(0.6, 0, 0, 0)) - bc.to_world(Vec3(-0.6, 0, 0, 0))))
+        var ta = PoseQT(rw.scene.bset.bodies[ia].position(), rw.scene.bset.bodies[ia].rotation())
+        var tc = PoseQT(rw.scene.bset.bodies[ic].position(), rw.scene.bset.bodies[ic].rotation())
+        tick_gap = max(tick_gap, length(ta.apply(Vec3(0.6, 0, 0, 0)) - tc.apply(Vec3(-0.6, 0, 0, 0))))
         drawn_geo = max(drawn_geo, length(rw.render_pose[MotorGeodesic](pa).apply(Vec3(0.6, 0, 0, 0)) - rw.render_pose[MotorGeodesic](c).apply(Vec3(-0.6, 0, 0, 0))))
         drawn_dq = max(drawn_dq, length(rw.render_pose[DqNlerp](pa).apply(Vec3(0.6, 0, 0, 0)) - rw.render_pose[DqNlerp](c).apply(Vec3(-0.6, 0, 0, 0))))
         drawn_lerp = max(drawn_lerp, length(rw.render_pose[LerpNlerp](pa).apply(Vec3(0.6, 0, 0, 0)) - rw.render_pose[LerpNlerp](c).apply(Vec3(-0.6, 0, 0, 0))))
@@ -196,7 +196,7 @@ def _section_population(mut s: Suite) raises:
             spawn_x.append(x0)
             vel.append(v)
             spawns += 1
-        _ = rp.advance(Real(rng.next_f32()) * (1.0 / 40.0))
+        _ = rp.advance(Float64(rng.next_f32()) / 40.0)
         for k in range(len(live)):
             var i = rp.body_of(live[k]).index()
             var x_tick = rp.scene.bset.bodies[i].position()[0]
@@ -222,7 +222,7 @@ def _section_jitter(mut s: Suite) raises:
     var stalls = 0
     var zeros = 0
     for f in range(2000):
-        var dt = Real(rng.next_f32()) / 20
+        var dt = Float64(rng.next_f32()) / 20
         if f % 97 == 5:
             dt = 0.5
             stalls += 1
@@ -234,7 +234,7 @@ def _section_jitter(mut s: Suite) raises:
         var x = rt.render_pose[DqNlerp](e).p[0]
         var i = rt.body_of(e).index()
         var x_tick = rt.scene.bset.bodies[i].position()[0]
-        if rt.scene.step_index >= 1:
+        if rt.scene.step_index >= 2:  # the first tick has no previous one: prev == curr by design
             worst = max(worst, abs(x - (x_tick - 3 * Real(rt.loop.dt) * (1 - Real(a)))))
         if x < last - 1e-5:
             monotone = False
