@@ -943,7 +943,7 @@ saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
   worst round-trip error: tree 3.5762787e-06  forest 2.3841858e-06
   residual acceleration under holding torque: 0.0
   worst linearity-in-qdd error: 3.8146973e-06
-[PASS] inverse_dynamics - 7 / 7 checks
+[PASS] inverse_dynamics - 11 / 11 checks
 --- tests/test_islands_par.mojo ---
   islands: 6
   pairs with both ends asleep or static: 13 of 13
