@@ -27,6 +27,14 @@ def _same_pairs(a: List[Pair], b: List[Pair]) -> Bool:
     return True
 
 
+def _keys(p: List[Pair], n: Int) -> List[Int]:
+    var k = List[Int]()
+    for i in range(len(p)):
+        k.append(min(p[i].a, p[i].b) * n + max(p[i].a, p[i].b))
+    sort(k)
+    return k^
+
+
 def main() raises:
     var s = Suite("dbvh")
     comptime N = 200
@@ -121,5 +129,45 @@ def main() raises:
         for k in range(len(qd3)):
             swap_ok = swap_ok and qd3[k] != 1
     s.check(swap_ok, "proxy dropped while another joins, then a shrink: pairs and query_region match BruteForce")
+
+    # ROADMAP 2.3 gate size: 1e4 boxes at bench_dbvh's density (a 93.6-cube),
+    # 5 jitter frames (some boxes escape their fat margin each frame), plus
+    # 50 boxes teleported across the world in the last frame; sorted pair
+    # keys must equal BruteForce's every frame.
+    comptime NB = 10000
+    var bx = List[Real]()
+    var by = List[Real]()
+    var bz = List[Real]()
+    for _ in range(NB):
+        bx.append(_rf(rng, -46.8, 46.8))
+        by.append(_rf(rng, -46.8, 46.8))
+        bz.append(_rf(rng, -46.8, 46.8))
+    var big = DbvhBroadPhase[3]()
+    var bbr = BruteForce[3]()
+    var big_ok = True
+    var pairs_seen = 0
+    for f in range(5):
+        var items = List[BoxProxy[3]]()
+        for i in range(NB):
+            bx[i] += _rf(rng, -0.15, 0.15)
+            by[i] += _rf(rng, -0.15, 0.15)
+            if f == 4 and i % 200 == 0:
+                bx[i] = -bx[i]
+                bz[i] = -bz[i]
+            items.append(BoxProxy[3](i, AABB[3].from_center(Vec3(bx[i], by[i], bz[i], 0), Vec3(0.5, 0.5, 0.5, 0))))
+        big.rebuild(items)
+        bbr.rebuild(items)
+        var pd = List[Pair]()
+        var pb = List[Pair]()
+        big.pairs(pd)
+        bbr.pairs(pb)
+        var kd = _keys(pd, NB)
+        var kb = _keys(pb, NB)
+        pairs_seen += len(kb)
+        if kd != kb:
+            big_ok = False
+            print("  1e4 frame", f, "pair mismatch: dbvh", len(kd), "brute", len(kb))
+    print("  1e4 boxes, 5 frames: brute-force pairs", pairs_seen)
+    s.check(big_ok and pairs_seen > 1000, "1e4 boxes, 5 jitter frames and a teleport: pair keys equal BruteForce")
 
     s.finish()
