@@ -2313,3 +2313,6 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 
 --- tests/test_solver_gates.mojo ---
 [PASS] solver_gates - 9 / 9 checks
+
+--- tests/test_joint_energy.mojo ---
+[PASS] joint_energy - 12 / 12 checks

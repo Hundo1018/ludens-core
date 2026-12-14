@@ -55,6 +55,7 @@
   2.1:10 箱塔(活旋轉)1000 步，8 組起始偏移 × 有無 FMA 共 16 次都站著(每箱距下一箱 < 5 cm),高度誤差 0.0289–0.0293 m(軟接觸的平衡下沉，每個接觸約 3 mm,各 solver 變體都一樣),頂箱離軸 1.6–26.5 mm(混沌，界線 5 cm)。長鏈:30 節、末端 10 kg(10:1)、從水平放開 600 步，預設 solver 擺動中最大關節間隙 0.098 m、結束時 0.032 m。四個 solver 同表(對齊 Solver2D):舊 2-D `ContactSolver` seam 已於 2026-09-29 依使用者決定刪除，所以表列的是 `ContactScene6` 現有的選擇——舊的衝量 `step(dt, g, iters)`、軟步 1 × 8 / 4 × 2(預設)/ 8 × 1、區塊接觸求解(17.50)。舊的衝量步 `step(dt, g, iters)` 沒有達到 2.1 驗收:10 箱塔與 100:1 場景都垮掉(高度誤差 696 m),兩箱以上預設 8 次迭代就會垮(core #248,`benchmarks/probes/impulse_stack_probe.mojo`;呼叫端只有 core 的 3 個測試,engine / playground / EmbedWorld 不用它),所以本條的 ✅ 只代表軟步(`step(dt, g, cfg)`、`step_soft`);軟步各變體都站著;100:1 輕箱下陷 2.9–3.2 mm;鏈在 1 × 8 時擺動中間隙 1.5–2.1 m,4 × 2 與 8 × 1 約 0.09–0.10 m。區塊求解在鏈上(沒有接觸)每步 1.6–1.9 ms,預設 0.38–0.53 ms,原因未查。
   2.2:雙擺兩個正規模態(距離關節、點質量,θ₂ = ±√2 θ₁,振幅 0.05 rad)對 ω² = (g/l)(2 ∓ √2):週期誤差 +0.23 % 與 +0.35 %(界線 1 %;把距離關節長度改長 5 % 時兩項失敗)。warm start 前後收斂迭代數(單一子步，每步前清掉跨幀衝量快取):有 warm start 2 次迭代就到收斂下沉(2.97 vs 128 次的 2.93 cm);沒有時 1–16 次塔都倒(下沉 4.5 m),要 64(原生)/ 128(x86-64)次才到收斂值 1 cm 內。
   2.3:N = 10⁴(密度同 4,096 列)每幀 DBVH 0.24–0.27 ms、全重建 13.2–14.6 ms(54–56 倍);`test_dbvh` 5/5 加 1e4 箱 5 幀抖動加 50 個瞬移，配對集合與暴力法相同(共 2,306 對)。
+- **2026-12-14 補做(第四批,9.1 改回 ✅)**:`tests/test_joint_energy.mojo` 12/12(x86-64 與 skylake 兩種建置都過),檢查「能量不注入」。五個無驅動、無阻尼的場景(hinge 限制 ±0.5、30° 斜滑軌限制 ±0.4、cone-twist 錐 0.5 扭 ±0.3、1 m rope 拉直、四段肢體鏈：cone-twist + 兩個有限制的 hinge + ball)各跑 600 步(10 s),每步算動態物體的機械能 E = Σ(½mv² + ½ω·Iω + mgy)。相對場景尺度(擺動的 mgL)量到:max(E − E0) = −4.5e-4 / −2.8e-4 / −3.8e-3 / −3.4e-4 / −5.5e-4,都沒有超過起始值;每 1 s 視窗的峰值比前一個視窗高出最多 +6.1e-4(肢體鏈，界線 1e-3)。視窗內 E 會在下降趨勢上起伏，最大 4.4 %(cone-twist)與 2.6 %(肢體鏈):軟約束把位置誤差存進去再放出來，所以檢查用「從不高於起始值」加「視窗峰值不上升」,不用逐步單調。另兩項:馬達 3 rad/s 後關掉(MOTOR_NONE)的輪子 600 步能量不增加(< 1.001 倍);ζ = 0、2 Hz 的滑軌彈簧從不高於起始能量的 1.002 倍。變異測試：把限制衝量放大 2.2 倍(`physics/joint_ext.mojo` 限制列)時 6 項失敗。場景以函式建立(`hinge_limits`、`slider_limits`、`cone_twist`、`rope`、`limb_chain`),之後可對 `World[3]` 跑(17.107)。同時查到的問題:ζ = 0 的彈簧不是無阻尼，每個週期能量減半(19.7 J → 0.5 s 後 10.1 J → 10 s 後 4e-5 J),記在 core #251,本條只驗收不注入能量。交付物的 bench 列(關節種類 × 迭代)是既有的 `bench_joints_ext`。
 - **2026-12-08**:本節以下各項停在 2026-10-24。之後的決定與順序以[優先序的 2026-11-22 整理](#2026-11-22-整理取代下方各節的未竟部分)為準;
   交付方式改為 wasm64 預設(平台方向 C,2026-11-23),原生平台由 ludens-engine 的 wasm2c 外殼執行同一個模組(Linux 探針、Android),進度見 17.104。
 - **2026-11-01 階段規劃**:未竟事項總表、GPU 層順序(G0–G7,本機有 GPU 可實跑)、wasm 平台(17.89)、音訊 / 視訊選項(17.90 ⏸)
@@ -97,7 +98,7 @@
 | 子系統 | 範圍 | ✅ | 🔶 | ⬜ | ⏸ / 不排 |
 |---|---|--:|--:|--:|--:|
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
-| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 22 | 5 | 1 | 0 |
+| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 23 | 4 | 1 | 0 |
 | [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 13 | 2 | 0 | 0 |
 | [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 9 | 2 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
@@ -356,7 +357,7 @@
 | 6.3 | [Sphere / Capsule 形狀入 solver(脫離 box-only)](ROADMAP_HISTORY.md#63-sphere--capsule-形狀入-solver脫離-box-only) | ✅ |  | `collision/manifold.mojo` 新增 sphere/capsule 相關形狀對 manifold,ContactScene6 以 shape kind 派發,錨點、warm-start、摩擦、restitution、睡眠全形狀通用。 |
 | 6.5 | [Islands 平行化(多執行緒 solver)](ROADMAP_HISTORY.md#65-islands-平行化多執行緒-solver) | ✅ |  | step_soft(parallel=True) 依 island 重排 pairs/joints,_solve_island 以 parallelize fan-out 各島整個子步迴圈,平行與串行 bit-identical,16 島 1.52×(單大島反慢 1.37×)。 |
 | 6.11 | [島內著色平行(單大島的約束圖著色)](ROADMAP_HISTORY.md#611-島內著色平行單大島的約束圖著色) | ✅ |  | step_soft 的 colored 模式以貪婪著色(靜態體不入鄰接)把 pairs 排成色段,色內 parallelize、色間順序,排程決定且串行==平行逐位相同,120 盒單島平行 1.66×、iters=8 品質對齊行 1.21×。 |
-| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 🔶 |  | 最大座標的限制、馬達、彈簧、滑軌、cone-twist、universal、gear、pulley、rope 由 17.47 交付(`physics/joints6.mojo`、`physics/joint_ext.mojo`);縮座標多自由度與 D6 由 17.51 交付;2026-10-24 重新核對,相關測試 test_joints_ext 18/18、test_joint_d6 8/8、test_joint_kinds 10/10、test_joints_lib 11/11、test_joint_parity 5/5 全數通過。 |
+| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | ✅ |  | 最大座標的限制、馬達、彈簧、滑軌、cone-twist、universal、gear、pulley、rope 由 17.47 交付(`physics/joints6.mojo`、`physics/joint_ext.mojo`);縮座標多自由度與 D6 由 17.51 交付;2026-10-24 重新核對,相關測試 test_joints_ext 18/18、test_joint_d6 8/8、test_joint_kinds 10/10、test_joints_lib 11/11、test_joint_parity 5/5 全數通過。 |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | ✅ |  | `events_on` 開啟時每步以排序合併差分本步與上步接觸集(鍵為 (a,b,feat) 打包的 Int)產生 began/stay/ended 事件,含 sensor 重疊,事件流在 brute 與寬相 seam 上逐位相同,開啟成本 <3%。 |
 | 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 🔶 | B | F22 第一批已把 island 喚醒 / 入睡與 warm-start 快取比對改成線性(N=4096 簿記 82 → 20.6 ms/幀),壓力測試(重壓輕、大 island 等,`test_solver_stress` 7/7)已於 2026-10-13 交付,簿記仍略超線性(N ×4 → ×9);滾動球的錨點缺陷已修(2026-10-13:球 / 膠囊維持解析滾動速度、不再下沉,`test_rolling_sphere`)。 |
 | 17.23 | [物理材質與逐對組合模式](ROADMAP_HISTORY.md#1723-物理材質與逐對組合模式--wave-a) | ✅ | A | physics/material.mojo 提供四種組合模式(average/min/multiply/max,較高優先模式勝),BodySet 存逐 body 的 friction 與兩種組合模式,solver6 每對接觸算一次 pair_mu 與組合後的 restitution,並有 parity 測試與 bench(四模式成本在雜訊範圍內)。 |
@@ -5193,7 +5194,7 @@
 | 7.2 | [solver6 接寬相(生產 solver 脫離 O(n²))](ROADMAP_HISTORY.md#72-solver6-接寬相生產-solver-脫離-on²--2026-07-22) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 8.1 | [凸包碰撞入 narrowphase](ROADMAP_HISTORY.md#81-凸包碰撞入-narrowphase---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 8.2 | [三角網格 / heightfield 靜態關卡幾何](ROADMAP_HISTORY.md#82-三角網格--heightfield-靜態關卡幾何---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
-| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 剛體動力學、接觸與關節 | 🔶 |
+| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 剛體動力學、接觸與關節 | ✅ |
 | 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 縮座標關節體與致動 | 🔶 |
 | 9.3 | [碰撞過濾(layers / groups / masks)+ sensors / triggers](ROADMAP_HISTORY.md#93-碰撞過濾layers--groups--masks-sensors--triggers---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | 剛體動力學、接觸與關節 | ✅ |
