@@ -4,6 +4,10 @@ Table 1 — ns/step of the two parity representations (`QuatBody6` vs
 `ScrewBody6`, same physics; see `test_rigid6`) and the three spin integrators.
 Table 2 — Dzhanibekov (intermediate-axis tumble) energy/momentum drift after
 1e5 steps: what each integrator's cost buys in conservation quality.
+Table 3 — the same tumble to 1e6 steps (ROADMAP 1.3 / 4.1 gate): the drift
+curve of all four integrators, sampled at 1, 2, 5 x 10^k steps, plus the
+largest |E/E0 - 1| seen at any step. `scripts/drift_plot.py` draws the
+table as one log-log figure (`docs/figures/dzhanibekov-drift.svg`).
 """
 
 from std.benchmark import keep
@@ -19,12 +23,55 @@ from physics.integrator6 import (
     Rk2Spin,
     MidpointSpin,
     LgvciSpin,
+    SpinIntegrator,
     run_spin,
     spin_energy,
     spin_momentum_world,
 )
 
 comptime STEPS = 100000
+comptime LONG = 1_000_000
+
+
+def _checkpoints() -> List[Int]:
+    var c = List[Int]()
+    var k = 1
+    while k <= LONG:
+        for m in [1, 2, 5]:
+            if m * k <= LONG and m * k >= 10:
+                c.append(m * k)
+        k *= 10
+    return c^
+
+
+def _curve[I: SpinIntegrator](w0: Vec3, ibox: Inertia3, cps: List[Int]) -> List[Float64]:
+    """Energy drift at each checkpoint, then |L| drift at each checkpoint, then
+    max |E/E0 - 1| over all steps (one list: 2 * len(cps) + 1 values)."""
+    var e0 = Float64(spin_energy(w0, ibox))
+    var l0v = spin_momentum_world(Motor3.identity(), w0, ibox)
+    var l0 = Float64(sqrt(l0v[0] * l0v[0] + l0v[1] * l0v[1] + l0v[2] * l0v[2]))
+    var pose = Motor3.identity()
+    var w = w0
+    var de = List[Float64]()
+    var dl = List[Float64]()
+    var emax = Float64(0)
+    var next = 0
+    for step in range(1, LONG + 1):
+        var r = I.step(pose, w, ibox, DT)
+        pose = r[0]
+        w = r[1]
+        var e = abs(Float64(spin_energy(w, ibox)) / e0 - 1.0)
+        if e > emax:
+            emax = e
+        if next < len(cps) and step == cps[next]:
+            var lv = spin_momentum_world(pose, w, ibox)
+            de.append(e)
+            dl.append(abs(Float64(sqrt(lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2])) / l0 - 1.0))
+            next += 1
+    for v in dl:
+        de.append(v)
+    de.append(emax)
+    return de^
 comptime DT: Real = 0.001
 
 
@@ -128,4 +175,23 @@ def main() raises:
             l / l0 - 1.0,
             "|",
         )
+    print("")
+
+    # Table 3: the 1e6-step drift curve (1.3 / 4.1 gate).
+    var cps = _checkpoints()
+    var ce = _curve[EulerSpin](w0, ibox, cps)
+    var cr = _curve[Rk2Spin](w0, ibox, cps)
+    var cm = _curve[MidpointSpin](w0, ibox, cps)
+    var cv = _curve[LgvciSpin](w0, ibox, cps)
+    print("### Dzhanibekov drift curve to 1e6 steps (dt=0.001): |E/E0 - 1| and |L/L0 - 1|")
+    print("")
+    print("| steps | Euler E | RK2 E | Midpoint E | LGVCI E | Euler L | RK2 L | Midpoint L | LGVCI L |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    var n = len(cps)
+    for i in range(n):
+        print(
+            "|", cps[i], "|", ce[i], "|", cr[i], "|", cm[i], "|", cv[i],
+            "|", ce[n + i], "|", cr[n + i], "|", cm[n + i], "|", cv[n + i], "|",
+        )
+    print("| max over all steps (E) |", ce[2 * n], "|", cr[2 * n], "|", cm[2 * n], "|", cv[2 * n], "| | | | |")
     print("")

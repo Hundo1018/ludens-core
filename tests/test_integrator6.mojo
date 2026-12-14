@@ -115,4 +115,29 @@ def main() raises:
     s.check(drift_e_lgvci < drift_e_euler / 5, "lgvci beats euler on energy")
     s.check(drift_l_lgvci < drift_l_euler / 5, "lgvci beats euler on momentum")
 
+    # 7. ROADMAP 1.3 / 4.1 gate: the same tumble to 1e6 steps, all four.
+    #    Measured (bench_rigid6 table 3): with f32 world scalars Euler's energy
+    #    error grows to 1.3, RK2's to 5.7e-5, the midpoint's to 6.6e-5 and
+    #    LGVCI's to 1.2e-3; the f64 build (`pixi run build-f64`) puts the
+    #    midpoint and LGVCI at 1.8e-12 / 9.4e-13 and RK2 at 1.5e-6, so the
+    #    two implicit schemes' f32 drift is float32 roundoff, not the scheme.
+    #    Bounds are about 3x the larger of the FMA / non-FMA measurement.
+    var le = run_spin[EulerSpin](Motor3.identity(), wd, ibox, 0.001, 1_000_000)
+    var lr = run_spin[Rk2Spin](Motor3.identity(), wd, ibox, 0.001, 1_000_000)
+    var lm = run_spin[MidpointSpin](Motor3.identity(), wd, ibox, 0.001, 1_000_000)
+    var lv = run_spin[LgvciSpin](Motor3.identity(), wd, ibox, 0.001, 1_000_000)
+    var e6 = List[Float64]()
+    var l6 = List[Float64]()
+    for r in [le, lr, lm, lv]:
+        e6.append(abs(Float64(spin_energy(r[1], ibox)) / e0 - 1.0))
+        l6.append(abs(_len(spin_momentum_world(r[0], r[1], ibox)) / l0 - 1.0))
+    # not printed: the roundoff path differs with FMA (skylake: lgvci E
+    # 1.9e-3, L 6.6e-4; x86-64: 1.2e-3, 1.7e-4), so the golden would differ
+    # per platform; the numbers are in BENCHMARK_REPORT (table 3)
+    s.check(e6[0] > 0.1, "1e6: euler energy error grows past 10 %")
+    s.check(e6[1] < 2e-4 and e6[2] < 2e-4, "1e6: rk2 and midpoint energy within 2e-4")
+    s.check(e6[3] < 6e-3, "1e6: lgvci energy within 6e-3 (f32 roundoff class)")
+    s.check(l6[1] < 1e-4 and l6[2] < 1e-4 and l6[3] < 2e-3, "1e6: |L| of rk2 / midpoint within 1e-4, lgvci within 2e-3")
+    s.check(l6[2] < l6[0] / 100 and l6[3] < l6[0] / 100, "1e6: implicit schemes hold |L| 100x better than euler")
+
     s.finish()
