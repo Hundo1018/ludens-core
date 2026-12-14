@@ -56,6 +56,7 @@
   2.2:雙擺兩個正規模態(距離關節、點質量,θ₂ = ±√2 θ₁,振幅 0.05 rad)對 ω² = (g/l)(2 ∓ √2):週期誤差 +0.23 % 與 +0.35 %(界線 1 %;把距離關節長度改長 5 % 時兩項失敗)。warm start 前後收斂迭代數(單一子步，每步前清掉跨幀衝量快取):有 warm start 2 次迭代就到收斂下沉(2.97 vs 128 次的 2.93 cm);沒有時 1–16 次塔都倒(下沉 4.5 m),要 64(原生)/ 128(x86-64)次才到收斂值 1 cm 內。
   2.3:N = 10⁴(密度同 4,096 列)每幀 DBVH 0.24–0.27 ms、全重建 13.2–14.6 ms(54–56 倍);`test_dbvh` 5/5 加 1e4 箱 5 幀抖動加 50 個瞬移，配對集合與暴力法相同(共 2,306 對)。
 - **2026-12-14 補做(第四批,9.1 改回 ✅)**:`tests/test_joint_energy.mojo` 12/12(x86-64 與 skylake 兩種建置都過),檢查「能量不注入」。五個無驅動、無阻尼的場景(hinge 限制 ±0.5、30° 斜滑軌限制 ±0.4、cone-twist 錐 0.5 扭 ±0.3、1 m rope 拉直、四段肢體鏈：cone-twist + 兩個有限制的 hinge + ball)各跑 600 步(10 s),每步算動態物體的機械能 E = Σ(½mv² + ½ω·Iω + mgy)。相對場景尺度(擺動的 mgL)量到:max(E − E0) = −4.5e-4 / −2.8e-4 / −3.8e-3 / −3.4e-4 / −5.5e-4,都沒有超過起始值;每 1 s 視窗的峰值比前一個視窗高出最多 +6.1e-4(肢體鏈，界線 1e-3)。視窗內 E 會在下降趨勢上起伏，最大 4.4 %(cone-twist)與 2.6 %(肢體鏈):軟約束把位置誤差存進去再放出來，所以檢查用「從不高於起始值」加「視窗峰值不上升」,不用逐步單調。另兩項:馬達 3 rad/s 後關掉(MOTOR_NONE)的輪子 600 步能量不增加(< 1.001 倍);ζ = 0、2 Hz 的滑軌彈簧從不高於起始能量的 1.002 倍。變異測試：把限制衝量放大 2.2 倍(`physics/joint_ext.mojo` 限制列)時 6 項失敗。場景以函式建立(`hinge_limits`、`slider_limits`、`cone_twist`、`rope`、`limb_chain`),之後可對 `World[3]` 跑(17.107)。同時查到的問題:ζ = 0 的彈簧不是無阻尼，每個週期能量減半(19.7 J → 0.5 s 後 10.1 J → 10 s 後 4e-5 J),記在 core #251,本條只驗收不注入能量。交付物的 bench 列(關節種類 × 迭代)是既有的 `bench_joints_ext`。
+- **2026-12-14 補做(第五批,9.2 改回 ✅)**:`tests/test_floating_ragdoll.mojo` 15/15(x86-64 與 skylake 兩種建置都過),與 solver6 最大座標布娃娃交叉驗證。同一個九物體布娃娃(20 kg 軀幹、兩段手臂與兩段腿、八個軸向分別沿 x/y/z 的 hinge)各建一份:`FloatingChain`(軀幹為 6-DOF 自由根、四肢為縮座標樹,每幀 40 子步)與 `ContactScene6` + `Joint6.hinge`(4 子步 × 2 迭代),拋出後跑 2 s,關節加正弦力矩(最大座標以作用/反作用力矩對加在兩個物體上)。三種拋法:A 不旋轉加驅動(關節擺到 1.58 rad)、B 慢速翻滾加小驅動、C 快速翻滾不驅動。量到(兩種建置取大者):質心離拋物線 最大座標 1.3–2.2e-5 m、縮座標 2.4e-5 / 8.3e-4 / 6.5e-3 m(縮座標是一階 Euler,1/2400 s);繞質心角動量漂移 6e-5–2.6e-3;兩邊角動量差 1.1e-4–3.5e-3;A、B 每個關節角差 ≤ 0.057 rad、軀幹姿態差 ≤ 0.016 rad,A 改 16 子步時關節角差 0.055 → 0.046(差距是軟約束的步長誤差);C 的關節角是混沌的(差到 4.9 rad),只比守恆量。變異測試:不加反作用力矩時 4 項失敗;縮座標連桿慣量 × 1.1 時 2 項失敗(關節角差 0.099、角動量差 3.1e-3)。限制:交叉驗證用 `max_mass_ratio = 0`。預設 10 時軀幹對前臂 13:1 會被縮放，最大座標不再守恆動量(A:質心 2.4 mm、角動量 8 %;C:3 cm、6.8 %),不縮放但關節高速轉動(轉到 11 rad)時 4 子步也流失 26 % 角動量(64 子步 0.6 %);兩者記在 core #253(playground Frontier 的擊倒布娃娃經 `EmbedRagdoll` 用預設設定)。
 - **2026-12-08**:本節以下各項停在 2026-10-24。之後的決定與順序以[優先序的 2026-11-22 整理](#2026-11-22-整理取代下方各節的未竟部分)為準;
   交付方式改為 wasm64 預設(平台方向 C,2026-11-23),原生平台由 ludens-engine 的 wasm2c 外殼執行同一個模組(Linux 探針、Android),進度見 17.104。
 - **2026-11-01 階段規劃**:未竟事項總表、GPU 層順序(G0–G7,本機有 GPU 可實跑)、wasm 平台(17.89)、音訊 / 視訊選項(17.90 ⏸)
@@ -100,7 +101,7 @@
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
 | [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 22 | 5 | 1 | 0 |
 | [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 13 | 2 | 0 | 0 |
-| [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 9 | 2 | 0 | 0 |
+| [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 10 | 1 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 6 | 1 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 1 | 1 | 0 | 1 |
@@ -1465,7 +1466,7 @@
 | 6.4 | [縮座標關節鏈(Featherstone 方向,CRBA+RNEA 切片)](ROADMAP_HISTORY.md#64-縮座標關節鏈featherstone-方向crbarnea-切片) | ✅ |  | `physics/chain.mojo` 以緊湊空間慣性 {m,h,I₀} 實作串聯 revolute 鏈的 CRBA 質量矩陣 + RNEA 偏置力,FK 走 motor 合成,並與 maximal-coordinate 解析互驗。 |
 | 6.8 | [O(n) ABA(關節化剛體演算法)](ROADMAP_HISTORY.md#68-on-aba關節化剛體演算法) | ✅ |  | Chain.dynamics_aba/step_aba 實作 Featherstone RBDA 7.3 三趟掃描(新 _ABI 對稱 6×6 分塊與手推平移 shift),與 dense CRBA+RNEA parity 4.3e-6,n≈16 交叉、n=64 快 3.5×。 |
 | 6.12 | [樹狀拓撲(分支關節樹/森林)](ROADMAP_HISTORY.md#612-樹狀拓撲分支關節樹森林) | ✅ |  | Chain 以 parent 索引支援分支樹與森林,fk/CRBA+RNEA/ABA/energy 全改沿父鏈,Y 樹 ABA vs dense parity 2.1e-7,既有串鏈結果逐位不變。 |
-| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 🔶 |  | physics/floating.mojo 的 FloatingChain 為縮座標鏈加上 6-DOF 自由根,以單位加速度組出 (6+n) 質量矩陣;tests/test_floating.mojo 驗證自由落體加速度 = g、鎖根時與 Chain 逐位 parity、內力不改變總動量,bench_floating 量測成本。 |
+| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | ✅ |  | physics/floating.mojo 的 FloatingChain 為縮座標鏈加上 6-DOF 自由根,以單位加速度組出 (6+n) 質量矩陣;tests/test_floating.mojo 驗證自由落體加速度 = g、鎖根時與 Chain 逐位 parity、內力不改變總動量,bench_floating 量測成本。 |
 | 13.1 | [反向動力學(精確 τ = ID(q, q̇, q̈))](ROADMAP_HISTORY.md#131-反向動力學精確-τ--idq-q-q--已完成) | 🔶 |  | `Chain.inverse_dynamics(qdd, gravity)` 用 O(n) RNEA 算出 τ,不建質量矩陣;tests/test_inverse_dynamics.mojo 驗證 2 / 8 連桿鏈、分支樹與森林的 τ→q̈→τ 往返,bench_chain 有「ID vs 稠密 O(n³) 正解」一列。 |
 | 13.2 | [縮座標 ↔ 接觸耦合(關節體能碰到世界)](ROADMAP_HISTORY.md#132-縮座標--接觸耦合關節體能碰到世界--已完成) | ✅ |  | `Chain.point_jacobian` 加上 `Chain.resolve_contacts` 用 J H⁻¹ Jᵀ 在關節空間解接觸(速度與位置分兩趟),對象是 `collision.ColliderSet` 中的靜態碰撞體;tests/test_chain_contact.mojo 驗證 Jacobian 對有限差分 FK、不穿透、能量不增,bench_chain_contact 量 dynamics step 與 step+contact。 |
 | 13.3 | [致動器模型(傳動 + 力生成 + 內部動力學)](ROADMAP_HISTORY.md#133-致動器模型傳動--力生成--內部動力學--已完成) | ✅ |  | physics/actuator.mojo 的 `Actuator` / `ActuatorBank` 用 MuJoCo 式三段:關節傳動加齒比、仿射力生成(涵蓋 motor / position / velocity servo)、內部動力學(無、一階濾波、Hill 型肌肉的非對稱啟動);tests/test_actuator.mojo 驗證 servo 與手寫 PD 逐步一致,bench_actuator 量致動器成本。 |
@@ -5147,7 +5148,7 @@
 | 8.1 | [凸包碰撞入 narrowphase](ROADMAP_HISTORY.md#81-凸包碰撞入-narrowphase---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 8.2 | [三角網格 / heightfield 靜態關卡幾何](ROADMAP_HISTORY.md#82-三角網格--heightfield-靜態關卡幾何---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 剛體動力學、接觸與關節 | ✅ |
-| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 縮座標關節體與致動 | 🔶 |
+| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 縮座標關節體與致動 | ✅ |
 | 9.3 | [碰撞過濾(layers / groups / masks)+ sensors / triggers](ROADMAP_HISTORY.md#93-碰撞過濾layers--groups--masks-sensors--triggers---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | 剛體動力學、接觸與關節 | ✅ |
 | 10.1 | [Exact predicates / interval 穩健層(SOTA_GAP M3)](ROADMAP_HISTORY.md#101-exact-predicates--interval-穩健層sota_gap-m3--完成2026-08-11) | 幾何代數與數值基礎 | ✅ |
