@@ -1106,7 +1106,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 
-## nav (layer 3) — 8 modules, 59 public declarations
+## nav (layer 3) — 8 modules, 60 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1120,7 +1120,7 @@ Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
 - aliases: `WEIGHT_RVO`
 
 ### `nav/grid.mojo`
-Grid tools over a dimension parameter `D` (2 or 3): A*, Dijkstra flow fields, line-of-sight field of view, occupancy and placement (ROADMAP 17.109, issue #174).
+Grid tools over a dimension parameter `D` (2 or 3): A* and Jump Point Search, Dijkstra flow fields, line-of-sight field of view, occupancy and placement (ROADMAP 17.109, issue #174).
 - struct `BucketQueue` : Sized — 3 methods
 - struct `GridAStar` — 1 methods
 - struct `GridFlow` — 2 methods
@@ -1128,7 +1128,8 @@ Grid tools over a dimension parameter `D` (2 or 3): A*, Dijkstra flow fields, li
 - struct `GridPath` — 0 methods
 - struct `Moves` — 3 methods
 - `def field_of_view[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
-- `def find_many[D: Int](mut grid: GridMap[D], mut starts: List[SIMD[.int64, 4]], mut goals: List[SIMD[.int64, 4]], diagonal: Bool = True, workers: Int = Int(0)) -> List[GridPath]`
+- `def field_of_view_walk[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
+- `def find_many[D: Int](mut grid: GridMap[D], mut starts: List[SIMD[.int64, 4]], mut goals: List[SIMD[.int64, 4]], diagonal: Bool = True, workers: Int = Int(0), jump: Bool = False) -> List[GridPath]`
 - `def heuristic[D: Int](a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool) -> Real`
 - `def line_clear[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4]) -> Bool`
 - `def reachable[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool = False) -> Bool`
