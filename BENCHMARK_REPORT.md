@@ -4726,28 +4726,40 @@ order as the navmesh `FlowField` above (about 185 ns per span).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 9126576.40 | 0.00 | 45.63 |
-| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16813033.60 | 0.00 | 84.07 |
-| 2D 256x256 flow field, one goal, axis neighbours | 65536 | build | 7776898.40 | 0.00 | 38.88 |
-| 2D 256x256 flow field, one goal, all neighbours | 65536 | build | 17589339.20 | 0.00 | 87.95 |
-| 2D 256x256 find_many 64 routes, all neighbours, serial | 65536 | batch | 308390973.00 | 0.00 | 308.39 |
-| 2D 256x256 find_many 64 routes, all neighbours, all cores | 65536 | batch | 113196844.00 | 0.00 | 113.20 |
-| 2D 256x256 field of view r 16 | 65536 | fov | 28369.00 | 0.04 | 0.14 |
-| 2D 256x256 field of view r 16, ring sweep | 65536 | fov | 18280.20 | 0.05 | 0.09 |
-| 2D 256x256 field of view r 16, segment per cell | 65536 | fov | 20849.60 | 0.05 | 0.10 |
-| 2D 256x256 field of view r 64, ring sweep | 65536 | fov | 149587.80 | 0.01 | 0.75 |
-| 2D 256x256 field of view r 64, segment per cell | 65536 | fov | 295055.40 | 0.00 | 1.48 |
-| 2D 256x256 field of view r 16, 3 % walls, ring sweep | 65536 | fov | 18537.40 | 0.05 | 0.09 |
-| 2D 256x256 field of view r 16, 3 % walls, segment per cell | 65536 | fov | 55727.20 | 0.02 | 0.28 |
-| 2D 256x256 field of view r 64, 3 % walls, ring sweep | 65536 | fov | 204208.00 | 0.00 | 1.02 |
-| 2D 256x256 field of view r 64, 3 % walls, segment per cell | 65536 | fov | 2211835.60 | 0.00 | 11.06 |
-| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 65096208.40 | 0.00 | 325.48 |
-| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 195458980.00 | 0.00 | 977.29 |
-| 3D 64^3 flow field, one goal, axis neighbours | 262144 | build | 57066477.80 | 0.00 | 285.33 |
-| 3D 64^3 flow field, one goal, all neighbours | 262144 | build | 227855735.80 | 0.00 | 1139.28 |
-| 3D 64^3 find_many 64 routes, all neighbours, serial | 262144 | batch | 1168539465.00 | 0.00 | 1168.54 |
-| 3D 64^3 find_many 64 routes, all neighbours, all cores | 262144 | batch | 569191240.00 | 0.00 | 569.19 |
-| 3D 64^3 field of view r 8 | 262144 | fov | 219843.00 | 0.00 | 1.10 |
+| 2D 256x256 A* corner to corner, axis neighbours, found | 65536 | find | 9146197.60 | 0.00 | 45.73 |
+| 2D 256x256 A* corner to corner, all neighbours, found | 65536 | find | 16480369.60 | 0.00 | 82.40 |
+| 2D 256x256 flow field, one goal, axis neighbours | 65536 | build | 8185983.80 | 0.00 | 40.93 |
+| 2D 256x256 flow field, one goal, all neighbours | 65536 | build | 17402935.60 | 0.00 | 87.01 |
+| 2D 256x256 find_many 64 routes, all neighbours, serial | 65536 | batch | 304307229.00 | 0.00 | 304.31 |
+| 2D 256x256 find_many 64 routes, all neighbours, all cores | 65536 | batch | 108649509.00 | 0.00 | 108.65 |
+| 2D 256x256 one cost, 25 % walls, A*, all neighbours (20477 expanded) | 65536 | find | 8395891.60 | 0.00 | 41.98 |
+| 2D 256x256 one cost, 25 % walls, JPS, all neighbours (11145 expanded) | 65536 | find | 4310772.60 | 0.00 | 21.55 |
+| 2D 256x256 one cost, 3 % walls, A*, all neighbours (2972 expanded) | 65536 | find | 1394640.80 | 0.00 | 6.97 |
+| 2D 256x256 one cost, 3 % walls, JPS, all neighbours (1513 expanded) | 65536 | find | 1081646.80 | 0.00 | 5.41 |
+| 2D 256x256 field of view r 16 | 65536 | fov | 22304.80 | 0.04 | 0.11 |
+| 2D 256x256 field of view r 16, ring sweep | 65536 | fov | 20081.20 | 0.05 | 0.10 |
+| 2D 256x256 field of view r 16, segment per cell | 65536 | fov | 20576.80 | 0.05 | 0.10 |
+| 2D 256x256 field of view r 64, ring sweep | 65536 | fov | 156173.60 | 0.01 | 0.78 |
+| 2D 256x256 field of view r 64, segment per cell | 65536 | fov | 309343.40 | 0.00 | 1.55 |
+| 2D 256x256 field of view r 16, 3 % walls, ring sweep | 65536 | fov | 19421.80 | 0.05 | 0.10 |
+| 2D 256x256 field of view r 16, 3 % walls, segment per cell | 65536 | fov | 54407.00 | 0.02 | 0.27 |
+| 2D 256x256 field of view r 64, 3 % walls, ring sweep | 65536 | fov | 208477.20 | 0.00 | 1.04 |
+| 2D 256x256 field of view r 64, 3 % walls, segment per cell | 65536 | fov | 2258814.20 | 0.00 | 11.29 |
+| 3D 64^3 A* corner to corner, axis neighbours, found | 262144 | find | 69684751.40 | 0.00 | 348.42 |
+| 3D 64^3 A* corner to corner, all neighbours, found | 262144 | find | 208637617.80 | 0.00 | 1043.19 |
+| 3D 64^3 flow field, one goal, axis neighbours | 262144 | build | 62022295.80 | 0.00 | 310.11 |
+| 3D 64^3 flow field, one goal, all neighbours | 262144 | build | 248890679.60 | 0.00 | 1244.45 |
+| 3D 64^3 find_many 64 routes, all neighbours, serial | 262144 | batch | 1206291424.00 | 0.00 | 1206.29 |
+| 3D 64^3 find_many 64 routes, all neighbours, all cores | 262144 | batch | 422404704.00 | 0.00 | 422.40 |
+| 3D 64^3 field of view r 8 | 262144 | fov | 388662.40 | 0.00 | 1.94 |
+| 3D 64^3 field of view r 8, shell sweep | 262144 | fov | 374182.40 | 0.00 | 1.87 |
+| 3D 64^3 field of view r 8, segment per cell | 262144 | fov | 228155.20 | 0.00 | 1.14 |
+| 3D 64^3 field of view r 24, shell sweep | 262144 | fov | 3785457.80 | 0.00 | 18.93 |
+| 3D 64^3 field of view r 24, segment per cell | 262144 | fov | 4610222.40 | 0.00 | 23.05 |
+| 3D 64^3 field of view r 8, 3 % walls, shell sweep | 262144 | fov | 188607.80 | 0.01 | 0.94 |
+| 3D 64^3 field of view r 8, 3 % walls, segment per cell | 262144 | fov | 301057.40 | 0.00 | 1.51 |
+| 3D 64^3 field of view r 24, 3 % walls, shell sweep | 262144 | fov | 3146810.00 | 0.00 | 15.73 |
+| 3D 64^3 field of view r 24, 3 % walls, segment per cell | 262144 | fov | 15698030.00 | 0.00 | 78.49 |
 
 
 ## ECS — entity pools: acquire/release vs spawn/despawn churn (17.37)

@@ -2,7 +2,8 @@
 
 The maps of `benchmarks/bench_grid_nav.mojo` (25 % walls, costs 1..3; 2D 256 x 256, 3D 64^3). Case k (`which`):
 0..4 = 2D A* axis / A* all neighbours / flow axis / flow all neighbours / field of view r 16, 5..9 the same in 3D
-(field of view r 8). Native, `main` prints `which ms_per_call hash`; wasm64, `grid_hash(which, reps)` returns the
+(field of view r 8); 10 = 2D Jump Point Search (all neighbours, every open cell at cost 1), 11 = 3D field of view
+r 24 over 3 % walls. Native, `main` prints `which ms_per_call hash`; wasm64, `grid_hash(which, reps)` returns the
 hash and `grid_ms(which, reps)` the ms per call.
 
     python3 scripts/grid_wasm_bench.py
@@ -59,6 +60,30 @@ def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, r
         for i in range(len(flow.cost)):
             h = _mix(h, UInt64(flow.cost[i].to_bits()))
             h = _mix(h, UInt64(flow.next[i] + 1))
+    elif op == 5:
+        # Jump Point Search: every open cell at cost 1
+        for i in range(g.count()):
+            if g.cost[i] != 0:
+                g.cost[i] = 1
+        var astar = GridAStar[D]()
+        t0 = perf_counter_ns()
+        for _ in range(reps):
+            var p = astar.find(g, a, b, True, True)
+            h = _mix(h, UInt64(p.cost.to_bits()))
+            h = _mix(h, UInt64(p.expanded))
+            for c in p.cells:
+                h = _mix(h, UInt64(g.index(c)))
+    elif op == 6:
+        # field of view three times as far over 3 % walls
+        var rs = Rng(1750)
+        for i in range(g.count()):
+            g.cost[i] = 0 if rs.below(100) < 3 else 1
+        t0 = perf_counter_ns()
+        for _ in range(reps):
+            var v = field_of_view[D](g, mid, radius * 3)
+            for i in range(len(v)):
+                if v[i]:
+                    h = _mix(h, UInt64(i))
     else:
         for _ in range(reps):
             var v = field_of_view[D](g, mid, radius)
@@ -72,6 +97,10 @@ def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, r
 def run(which: Int, reps: Int) raises -> Tuple[UInt64, Float64]:
     if which < 5:
         return run_d[2](which, reps, Cell(256, 256, 0, 0), Cell(1, 1, 0, 0), Cell(254, 254, 0, 0), Cell(128, 128, 0, 0), 16)
+    if which == 10:
+        return run_d[2](5, reps, Cell(256, 256, 0, 0), Cell(1, 1, 0, 0), Cell(254, 254, 0, 0), Cell(128, 128, 0, 0), 16)
+    if which == 11:
+        return run_d[3](6, reps, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8)
     return run_d[3](which - 5, reps, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8)
 
 
@@ -93,6 +122,6 @@ def grid_ms(which: Int64, reps: Int64) abi("C") -> Float64:
 
 
 def main() raises:
-    for which in range(10):
+    for which in range(12):
         var r = run(which, 3)
         print(which, r[1], hex(r[0]))
