@@ -81,6 +81,84 @@ def _roundtrip(mut c: Chain, mut rng: SplitMix64) raises -> Real:
     return worst
 
 
+def _potential(c: Chain, g: Vec3) -> Float64:
+    """V = -sum m g . c over the links (world COM from forward kinematics)."""
+    var poses = c.fk()
+    var v = Float64(0)
+    for i in range(len(c.links)):
+        var qt = poses[i].to_quat_translation()
+        var com = qt[1] + qt[0].rotate(c.links[i].com)
+        v -= Float64(c.links[i].mass) * (Float64(g[0]) * Float64(com[0]) + Float64(g[1]) * Float64(com[1]) + Float64(g[2]) * Float64(com[2]))
+    return v
+
+
+def _h_at(mut c: Chain, k: Int, d: Real) raises -> List[Real]:
+    var q0 = c.q[k]
+    c.q[k] = q0 + d
+    var h = c.mass_matrix()
+    c.q[k] = q0
+    return h^
+
+
+def _v_at(mut c: Chain, k: Int, d: Real, g: Vec3) -> Float64:
+    var q0 = c.q[k]
+    c.q[k] = q0 + d
+    var v = _potential(c, g)
+    c.q[k] = q0
+    return v
+
+
+def lagrange_tau(mut c: Chain, qdd: List[Real], g: Vec3, eps: Real) raises -> List[Float64]:
+    """tau from the Euler-Lagrange equations with every derivative a central
+    finite difference: tau = H qdd + (dH/dt) qd - 1/2 qd' (dH/dq) qd + dV/dq.
+
+    It uses only `mass_matrix` (CRBA) and forward kinematics, so it shares no
+    arithmetic with the Newton-Euler sweep of `inverse_dynamics`: the
+    Coriolis, centrifugal and gravity terms come out of differentiating the
+    energy, not out of a recursion."""
+    var n = len(c.links)
+    var h = c.mass_matrix()
+    var dh = List[List[Float64]]()  # dH/dq_k, row-major
+    var dv = List[Float64]()
+    for k in range(n):
+        var hp = _h_at(c, k, eps)
+        var hm = _h_at(c, k, -eps)
+        var row = List[Float64]()
+        for e in range(n * n):
+            row.append((Float64(hp[e]) - Float64(hm[e])) / (2 * Float64(eps)))
+        dh.append(row^)
+        dv.append((_v_at(c, k, eps, g) - _v_at(c, k, -eps, g)) / (2 * Float64(eps)))
+    var tau = List[Float64]()
+    for i in range(n):
+        var t = dv[i]
+        for j in range(n):
+            t += Float64(h[i * n + j]) * Float64(qdd[j])
+            for k in range(n):
+                var qj = Float64(c.qd[j])
+                var qk = Float64(c.qd[k])
+                t += dh[k][i * n + j] * qk * qj  # (dH/dt) qd
+                t -= 0.5 * dh[i][j * n + k] * qj * qk  # dT/dq_i
+        tau.append(t)
+    return tau^
+
+
+def _fd_check(mut c: Chain, mut rng: SplitMix64) raises -> Float64:
+    """Worst |ID - Lagrange FD| / (|tau| + 1) over random states."""
+    var n = len(c.links)
+    var worst = Float64(0)
+    for _ in range(10):
+        var qdd = List[Real]()
+        for i in range(n):
+            c.q[i] = Real(rng.next_f32()) * 2 - 1
+            c.qd[i] = Real(rng.next_f32()) * 4 - 2
+            qdd.append(Real(rng.next_f32()) * 4 - 2)
+        var tid = c.inverse_dynamics(qdd, G)
+        var tfd = lagrange_tau(c, qdd, G, 1e-2)
+        for i in range(n):
+            worst = max(worst, abs(Float64(tid[i]) - tfd[i]) / (abs(tfd[i]) + 1))
+    return worst
+
+
 def main() raises:
     var s = Suite("inverse_dynamics")
     var rng = SplitMix64.seeded(101)
@@ -153,5 +231,27 @@ def main() raises:
             worst_lin = e
     print("  worst linearity-in-qdd error:", worst_lin)
     s.check(worst_lin < 1e-3, "ID is affine in qdd (H is acceleration-free)")
+
+    # 5. finite differences: the Euler-Lagrange torque with dH/dq and dV/dq
+    #    by central differences (eps 1e-2) against the Newton-Euler sweep, on
+    #    the serial chain, the tree and the forest. Worst relative error
+    #    |ID - FD| / (|tau| + 1), not printed (FMA moves the digits):
+    #    f32 x86-64 / skylake: 2-link 1.3e-4 / 6.5e-5, 8-link 5.1e-4 / 5.4e-4,
+    #    tree 2.3e-4, forest 1.7e-4. f64 build: 3.7e-5 .. 1.6e-4 at eps 1e-2
+    #    and 3.7e-9 .. 1.6e-8 at eps 1e-4 (falls as eps^2: truncation of the
+    #    differences, not a model error). Scaling the 1/2 dT/dq term to 0.45
+    #    fails all four (2.4e-2 .. 2.8e-1).
+    var fd2 = _serial(2)
+    var fd8 = _serial(8)
+    var fdt = _tree()
+    var fdf = _forest()
+    var e2 = _fd_check(fd2, rng)
+    var e8 = _fd_check(fd8, rng)
+    var et = _fd_check(fdt, rng)
+    var ef = _fd_check(fdf, rng)
+    s.check(e2 < 1e-3, "2-link chain: ID matches the finite-difference Euler-Lagrange torque")
+    s.check(e8 < 1e-3, "8-link chain: ID matches the finite-difference Euler-Lagrange torque")
+    s.check(et < 1e-3, "branching tree: ID matches the finite-difference Euler-Lagrange torque")
+    s.check(ef < 1e-3, "forest: ID matches the finite-difference Euler-Lagrange torque")
 
     s.finish()
