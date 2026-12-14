@@ -856,7 +856,7 @@ after 120 more ticks: events 8 / 8 live welds 69 / 69
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
 --- tests/test_grid_nav.mojo ---
-[PASS] grid_nav - 40 / 40 checks
+[PASS] grid_nav - 44 / 44 checks
 --- tests/test_harness.mojo ---
 [PASS] harness - 4 / 4 checks
 --- tests/test_hash_grid.mojo ---
@@ -2281,7 +2281,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
-[PASS] dim_cross - 73 / 73 checks
+[PASS] dim_cross - 78 / 78 checks
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 44 / 44 checks
 --- tests/test_dim_face.mojo ---

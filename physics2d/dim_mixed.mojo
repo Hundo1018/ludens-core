@@ -73,8 +73,12 @@ under a heavy 3D body, or the reverse, acts with at least the heavier mass /
 The 3D-2D rows start each tick from last tick's impulses of the same pair
 and feature (warm starting).
 
-Not done yet for these cross-dimension contacts: the change of the 3D body's anchor by its own
-turn within a tick, a broadphase (every crossing 3D body is tested against
+A 2D body holds a 3D body over the 3D body's whole width along the normal,
+as a slab would: each contact point of a box becomes two, at the ends of the
+line through it along the normal that is inside the box, so a 3D box on a 2D
+floor is not tipped out of the plane by what stands on it.
+
+Not done yet for these cross-dimension contacts: a broadphase (every crossing 3D body is tested against
 every 2D body), restitution, and sleep (bodies touching across dimensions
 are kept awake).
 """
@@ -426,6 +430,7 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var normal_mass: Real
     var tangent_mass: Real
     var id: UInt32  # feature key of the 2D manifold point, for warm starting
+    var ha: Real  # height of the point above the 3D body's centre, along the plane's normal
 
 
 comptime FACE_DEPTH: Real = Real(4) * LINEAR_SLOP
@@ -487,6 +492,31 @@ def _marks(s: Poly2) -> List[Vec2]:
         out.append(c + Vec2(0, s.radius))
         out.append(c - Vec2(0, s.radius))
     return out^
+
+
+def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
+    """Where the line x + t n is inside the placed box `s`: (t0, t1), or
+    (0, 0) when it misses the box or `s` is a sphere."""
+    if s.kind == SHAPE3_SPHERE:
+        return Vec2(0, 0)
+    var t0: Real = -1e30
+    var t1: Real = 1e30
+    var d = x - s.c
+    for k in range(3):
+        var ax = s.a0 if k == 0 else (s.a1 if k == 1 else s.a2)
+        var e = dot(ax, d)
+        var f = dot(ax, n)
+        if abs(f) < 1e-6:
+            if abs(e) > s.h[k]:
+                return Vec2(0, 0)
+        else:
+            var ta = (-s.h[k] - e) / f
+            var tb = (s.h[k] - e) / f
+            t0 = max(t0, min(ta, tb))
+            t1 = min(t1, max(ta, tb))
+    if not (t1 > t0) or t0 < -1e29 or t1 > 1e29:
+        return Vec2(0, 0)
+    return Vec2(t0, t1)
 
 
 def _extent(s: Shape3, n: Vec3) -> Real:
@@ -856,11 +886,29 @@ struct MixedWorld(Movable):
                     elif (a_dyn and not self.w3.awake[i]) or (b_dyn and not self.w2s[pk].awake[j]):
                         continue
                     var first = len(self.cross_points)
+                    var npts = 0
                     for k in range(m.count):
                         var cp = m.point(k)
                         var ra = cp.point - centre
                         var rb = cp.point - self.w2s[pk].c[j]
-                        self.cross_points.append(_CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, cp.id))
+                        var adj = cp.separation - dot2(rb - ra, m.normal)
+                        # The 2D body holds the 3D body over the 3D body's
+                        # whole width along the normal, as a slab would: the
+                        # point becomes two, at the ends of the line through
+                        # it along the normal that is inside the 3D body
+                        # (taken just inside its surface). A sphere, or a
+                        # line shorter than 2 LINEAR_SLOP, keeps one point at
+                        # the centre's height (in-plane force and torque
+                        # about the normal only).
+                        var inside = cp.point - m.normal * (cp.separation * Real(0.5) + Real(2) * LINEAR_SLOP)
+                        var ch = _chord(self.w3.world_shape[i], pl.from_plane(inside[0], inside[1], 0), pl.n)
+                        if ch[1] - ch[0] > Real(2) * LINEAR_SLOP:
+                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, ch[0] - pc[2]))
+                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id | 0x10000, ch[1] - pc[2]))
+                            npts += 2
+                        else:
+                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, 0))
+                            npts += 1
                     self.cross.append(
                         _Cross(
                             pk,
@@ -868,7 +916,7 @@ struct MixedWorld(Movable):
                             j,
                             m.normal,
                             first,
-                            m.count,
+                            npts,
                             sqrt(self.w3.friction[i] * self.w2s[pk].friction[j]),
                             not (a_dyn and b_dyn),
                             self.w3.gen[i],
@@ -1105,7 +1153,7 @@ struct MixedWorld(Movable):
             var thrown = False
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
-                if dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), ct.normal) < -thr:
+                if dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb, sp.ha), ct.normal) < -thr:
                     var own = own3 if light_is_3d else own2
                     if abs(own) > thr and not was_scaled:
                         thrown = True
@@ -1123,7 +1171,7 @@ struct MixedWorld(Movable):
             var sa = self.w3._cs(ct.a)
             var sb = self.w2s[ct.plane]._cs(ct.b)
             var ma = self.w3.inv_m[ct.a] * sa
-            var ia = dot(pn, self.w3.inv_i[ct.a].matvec(pn)) * sa
+            var pl = self.planes[ct.plane]
             var mb = self.w2s[ct.plane].inv_m[ct.b] * sb
             var ib = self.w2s[ct.plane].inv_i[ct.b] * sb
             var n = ct.normal
@@ -1153,33 +1201,36 @@ struct MixedWorld(Movable):
                         if self.prev_cross_points[q].id == sp.id:
                             sp.normal_impulse = self.prev_cross_points[q].normal_impulse * keep
                             sp.tangent_impulse = self.prev_cross_points[q].tangent_impulse * keep
-                var rna = cross2(sp.ra, n)
+                var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pn * sp.ha
+                var cn = cross(r3, pl.u * n[0] + pl.v * n[1])
                 var rnb = cross2(sp.rb, n)
-                var kn = ma + mb + ia * rna * rna + ib * rnb * rnb
+                var kn = ma + mb + dot(cn, self.w3.inv_i[ct.a].matvec(cn)) * sa + ib * rnb * rnb
                 sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
-                var rta = cross2(sp.ra, t)
+                var ctn = cross(r3, pl.u * t[0] + pl.v * t[1])
                 var rtb = cross2(sp.rb, t)
-                var kt = ma + mb + ia * rta * rta + ib * rtb * rtb
+                var kt = ma + mb + dot(ctn, self.w3.inv_i[ct.a].matvec(ctn)) * sa + ib * rtb * rtb
                 sp.tangent_mass = Real(1) / kt if kt > 0 else Real(0)
                 self.cross_points[p] = sp
 
     @always_inline
-    def _cross_dv(self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2) -> Vec2:
+    def _cross_dv(self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, ha: Real) -> Vec2:
         var pl = self.planes[pk]
-        var v3 = self.w3.v[a]
-        var va = Vec2(dot(v3, pl.u), dot(v3, pl.v)) + cross_sv(dot(self.w3.w[a], pl.n), ra)
+        var v3 = self.w3.v[a] + cross(self.w3.w[a], pl.u * ra[0] + pl.v * ra[1] + pl.n * ha)
+        var va = Vec2(dot(v3, pl.u), dot(v3, pl.v))
         var vb = self.w2s[pk].v[b] + cross_sv(self.w2s[pk].w[b], rb)
         return vb - va
 
     @always_inline
-    def _cross_apply(mut self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, j: Vec2):
-        """Impulse -j on the 3D body, +j on the 2D body, both in the plane."""
+    def _cross_apply(mut self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, ha: Real, j: Vec2):
+        """Impulse -j on the 3D body at height `ha` above its centre, +j on
+        the 2D body, both in the plane."""
         var pl = self.planes[pk]
         var sa = self.w3._cs(a)
         var sb = self.w2s[pk]._cs(b)
         var ma = self.w3.inv_m[a] * sa
         self.w3.v[a] = self.w3.v[a] - (pl.u * j[0] + pl.v * j[1]) * ma
-        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(pl.n * (cross2(ra, j) * sa))
+        var r3 = pl.u * ra[0] + pl.v * ra[1] + pl.n * ha
+        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(cross(r3, pl.u * j[0] + pl.v * j[1]) * sa)
         self.w2s[pk].v[b] = self.w2s[pk].v[b] + j * (self.w2s[pk].inv_m[b] * sb)
         self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
 
@@ -1189,7 +1240,7 @@ struct MixedWorld(Movable):
             var t = right_perp(ct.normal)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
-                self._cross_apply(ct.plane, ct.a, ct.b, sp.ra, sp.rb, ct.normal * sp.normal_impulse + t * sp.tangent_impulse)
+                self._cross_apply(ct.plane, ct.a, ct.b, sp.ra, sp.rb, sp.ha, ct.normal * sp.normal_impulse + t * sp.tangent_impulse)
 
     def _cross_solve(mut self, inv_h: Real, use_bias: Bool):
         for k in range(len(self.cross)):
@@ -1203,11 +1254,15 @@ struct MixedWorld(Movable):
             var dca = Vec2(d3[0], d3[1])
             var dcb = self.w2s[pk].c[b] - self.w2s[pk].c0[b]
             var dqb = rot_delta[2](self.w2s[pk].q[b], self.w2s[pk].q0[b])
+            var dqa = rot_delta[3](self.w3.q[a], self.w3.q0[a])
+            var pl = self.planes[pk]
             var max_push = self.w2s[pk].max_push
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
                 var prb = dqb.rotate(sp.rb)
-                var d = (dcb - dca) + (prb - sp.rb)
+                var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
+                var m3 = dqa.rotate(r3) - r3  # how the 3D body's turn moved its anchor
+                var d = (dcb - dca) + (prb - sp.rb) - Vec2(dot(m3, pl.u), dot(m3, pl.v))
                 var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
                 var bias: Real = 0
                 var mass_scale: Real = 1
@@ -1218,23 +1273,23 @@ struct MixedWorld(Movable):
                     bias = max(s.bias_rate * sep, -max_push)
                     mass_scale = s.mass_scale
                     impulse_scale = s.impulse_scale
-                var vn = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), n)
+                var vn = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb, sp.ha), n)
                 var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
                 var new_imp = max(sp.normal_impulse + imp, Real(0))
                 imp = new_imp - sp.normal_impulse
                 sp.normal_impulse = new_imp
-                self._cross_apply(pk, a, b, sp.ra, sp.rb, n * imp)
+                self._cross_apply(pk, a, b, sp.ra, sp.rb, sp.ha, n * imp)
                 self.cross_points[p] = sp
             var t = right_perp(n)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
-                var vt = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb), t)
+                var vt = dot2(self._cross_dv(pk, a, b, sp.ra, sp.rb, sp.ha), t)
                 var imp = -sp.tangent_mass * vt
                 var max_f = ct.friction * sp.normal_impulse
                 var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
                 imp = new_imp - sp.tangent_impulse
                 sp.tangent_impulse = new_imp
-                self._cross_apply(pk, a, b, sp.ra, sp.rb, t * imp)
+                self._cross_apply(pk, a, b, sp.ra, sp.rb, sp.ha, t * imp)
                 self.cross_points[p] = sp
 
     def step(mut self, dt: Real):

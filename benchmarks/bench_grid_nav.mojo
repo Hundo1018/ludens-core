@@ -3,12 +3,15 @@
 A 256 x 256 tile grid and a 64^3 voxel volume, 25 % random walls (seed fixed), costs 1..3. Rows: A* from one corner
 region to the opposite one (8 / 26 neighbours, and 4 / 6), the Dijkstra flow field toward one goal (every cell gets
 its next step), and the field of view at radius 16 (2D) / 8 (3D) from the middle. Times are per call; `N` is the cell
-count. Native x86-64 only here (no wasm64 row yet).
+count. Jump Point Search needs one cost, so its rows use copies with every open cell at cost 1 (25 % and 3 % walls)
+and put plain A* beside it (all neighbours; axis-only JPS measured slower than the bucket-queue A*, so `find` does
+not use it). The field of view rows set each ring sweep beside the segment walk per cell it equals.
+wasm64 against native: `scripts/grid_wasm_bench.py`.
 """
 
 from std.time import perf_counter_ns
 from harness.bench import BenchTable
-from nav.grid import find_many, line_clear, Cell, GridMap, GridAStar, GridFlow, field_of_view
+from nav.grid import find_many, line_clear, Cell, GridMap, GridAStar, GridFlow, field_of_view, field_of_view_walk
 
 comptime REPS = 5
 
@@ -77,14 +80,53 @@ def run[D: Int](mut t: BenchTable, size: Cell, a: Cell, b: Cell, mid: Cell, radi
         _ = find_many[D](g, starts, ends, True, w)
         var nm = "serial" if w == 1 else "all cores"
         t.add(label + " find_many 64 routes, all neighbours, " + nm, n, "batch", Int(perf_counter_ns()) - t2, 1)
+    comptime if D == 2:
+        # Jump Point Search against A* on one-cost copies (25 % and 3 % walls), corner to corner
+        for which in range(2):
+            var gu = g.copy()
+            if which == 1:
+                var rs = Rng(1754)
+                for i in range(gu.count()):
+                    gu.cost[i] = 0 if rs.below(100) < 3 else 1
+            for i in range(gu.count()):
+                if gu.cost[i] != 0:
+                    gu.cost[i] = 1
+            gu.cost[gu.index(a)] = 1
+            gu.cost[gu.index(b)] = 1
+            var tag = "25 % walls" if which == 0 else "3 % walls"
+            for jp in range(2):
+                var tj = Int(perf_counter_ns())
+                var ex = 0
+                for _ in range(REPS):
+                    ex = astar.find(gu, a, b, True, jp == 1).expanded
+                var nm = "JPS" if jp == 1 else "A*"
+                t.add(label + " one cost, " + tag + ", " + nm + ", all neighbours (" + String(ex) + " expanded)", n, "find", Int(perf_counter_ns()) - tj, REPS)
     var vis = 0
     t0 = Int(perf_counter_ns())
     for _ in range(REPS):
         var v = field_of_view[D](g, mid, radius)
         vis += len(v)
     t.add(label + " field of view r " + String(Int(radius)), n, "fov", Int(perf_counter_ns()) - t0, REPS)
+    comptime if D == 3:
+        # the shell sweep against a segment walk per cell (the definition), r 8 and r 24, 25 % and 3 % walls
+        for which in range(4):
+            var rr = radius if which % 2 == 0 else radius * 3
+            var gs = g.copy()
+            if which >= 2:
+                var rs = Rng(1750)
+                for i in range(gs.count()):
+                    gs.cost[i] = 0 if rs.below(100) < 3 else 1
+            var tag = ", 3 % walls" if which >= 2 else ""
+            var t3 = Int(perf_counter_ns())
+            for _ in range(REPS):
+                vis += len(field_of_view[D](gs, mid, rr))
+            t.add(label + " field of view r " + String(Int(rr)) + tag + ", shell sweep", n, "fov", Int(perf_counter_ns()) - t3, REPS)
+            var t4 = Int(perf_counter_ns())
+            for _ in range(REPS):
+                vis += len(field_of_view_walk[D](gs, mid, rr))
+            t.add(label + " field of view r " + String(Int(rr)) + tag + ", segment per cell", n, "fov", Int(perf_counter_ns()) - t4, REPS)
     comptime if D == 2:
-        # the ring sweep against a segment walk per cell (the definition, what D = 3 runs), at r 16 and r 64
+        # the ring sweep against a segment walk per cell (the definition), at r 16 and r 64
         for which in range(4):
             var rr = radius if which % 2 == 0 else radius * 4
             var sparse = which >= 2  # 3 % walls instead of 25 %: long rays

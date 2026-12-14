@@ -12,8 +12,8 @@ from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
 from nav.grid import (
-    BucketQueue, Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, find_many, line_clear,
-    reachable,
+    BucketQueue, Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, field_of_view_walk, find_many,
+    line_clear, reachable,
 )
 from nav.path import MinHeap
 
@@ -514,6 +514,198 @@ def fov_sweep_vs_lines(mut s: Suite) raises:
     s.check(bad == 0 and seen > 10000, "2D field of view sweep equals line_clear per cell (" + String(seen) + " visible, " + String(hidden) + " not, " + String(bad) + " differ)")
 
 
+def maze_grid(w: Int, h: Int, mut r: Rng) raises -> GridMap[2]:
+    """Corridors one cell wide (a depth-first maze on odd cells) with some walls knocked out: long straight jumps
+    and many forced neighbours."""
+    var g = GridMap[2](Cell(Int64(w), Int64(h), 0, 0))
+    for i in range(g.count()):
+        g.cost[i] = 0
+    var stack = List[Int]()
+    var cx = (w - 1) // 2
+    var cy = (h - 1) // 2
+    var seen = List[Bool](length=cx * cy, fill=False)
+    stack.append(0)
+    seen[0] = True
+    g.cost[g.index(Cell(1, 1, 0, 0))] = 1
+    while len(stack) > 0:
+        var k = stack[len(stack) - 1]
+        var x = k % cx
+        var y = k // cx
+        var opts = List[Int]()
+        for d in range(4):
+            var nx = x + [1, -1, 0, 0][d]
+            var ny = y + [0, 0, 1, -1][d]
+            if nx >= 0 and ny >= 0 and nx < cx and ny < cy and not seen[ny * cx + nx]:
+                opts.append(d)
+        if len(opts) == 0:
+            _ = stack.pop()
+            continue
+        var d = opts[r.below(len(opts))]
+        var nx = x + [1, -1, 0, 0][d]
+        var ny = y + [0, 0, 1, -1][d]
+        seen[ny * cx + nx] = True
+        g.cost[g.index(Cell(Int64(2 * x + 1 + [1, -1, 0, 0][d]), Int64(2 * y + 1 + [0, 0, 1, -1][d]), 0, 0))] = 1
+        g.cost[g.index(Cell(Int64(2 * nx + 1), Int64(2 * ny + 1), 0, 0))] = 1
+        stack.append(ny * cx + nx)
+    for _ in range(w * h // 40):
+        g.cost[g.index(Cell(Int64(1 + r.below(w - 2)), Int64(1 + r.below(h - 2)), 0, 0))] = 1
+    return g^
+
+
+def jps_vs_astar(mut s: Suite) raises:
+    """`find(jump=True)` (Jump Point Search) against A* on D = 2 maps with one cost: random walls 0 / 10 / 30 / 45 %,
+    a maze, a checkerboard of 2 x 2 blocks (every diagonal squeezes past corners), a 1 x 60 and a 60 x 1 strip; cost
+    1 and cost 7; diagonal moves (axis-only `jump` is plain A*, checked in `jps_falls_back`); 400 pairs each. Same
+    found / not found, same cost, every step an allowed move (no corner cut), and fewer cells expanded in total."""
+    var r = Rng(1751)
+    var bad = 0
+    var found = 0
+    var exp_astar = 0
+    var exp_jps = 0
+    for kind in range(8):
+        var g = GridMap[2](Cell(48, 36, 0, 0))
+        if kind < 4:
+            g = random_grid[2](Cell(48, 36, 0, 0), [0, 10, 30, 45][kind], 1, r)
+        elif kind == 4:
+            g = maze_grid(49, 37, r)
+        elif kind == 5:
+            for i in range(g.count()):
+                var c = g.cell(i)
+                g.cost[i] = 0 if ((c[0] // 2) + (c[1] // 2)) % 2 == 1 and r.below(3) > 0 else 1
+        elif kind == 6:
+            g = GridMap[2](Cell(1, 60, 0, 0))
+            g.cost[g.index(Cell(0, 30, 0, 0))] = 0
+        else:
+            g = GridMap[2](Cell(60, 1, 0, 0))
+        for cost in [1, 7]:
+            for i in range(g.count()):
+                if g.cost[i] != 0:
+                    g.cost[i] = UInt8(cost)
+            var a = GridAStar[2]()
+            for _ in range(400):
+                var p0 = random_cell(g, r)
+                var p1 = random_cell(g, r)
+                var want = a.find(g, p0, p1, True)
+                var got = a.find(g, p0, p1, True, True)
+                if want.found != got.found:
+                    bad += 1
+                    continue
+                if not want.found:
+                    continue
+                found += 1
+                exp_astar += want.expanded
+                exp_jps += got.expanded
+                var tol = 1e-5 * max(Real(1), want.cost)
+                if abs(want.cost - got.cost) > tol or not path_ok(g, got, True) or got.cells[0] != p0:
+                    bad += 1
+                elif got.cells[len(got.cells) - 1] != p1:
+                    bad += 1
+    s.check(bad == 0 and found > 3000, "JPS equals A* cost on 8 maps x 2 costs (" + String(found) + " routes, " + String(bad) + " differ)")
+    s.check(exp_jps * 3 < exp_astar, "JPS expands under a third of A*'s cells (" + String(exp_jps) + " against " + String(exp_astar) + ")")
+
+
+def jps_falls_back(mut s: Suite) raises:
+    """`jump=True` where JPS does not apply is plain A*, route for route: weighted 2D cells, axis-only moves on one
+    cost, D = 3. A 2D map whose only differing cost is under an owned cell (owned cells are not passable, so it still
+    counts as one cost) does use JPS."""
+    var r = Rng(1752)
+    var bad = 0
+    var g = random_grid[2](Cell(40, 30, 0, 0), 20, 5, r)
+    var a = GridAStar[2]()
+    for _ in range(100):
+        var p0 = random_cell(g, r)
+        var p1 = random_cell(g, r)
+        for diag in range(2):
+            if not same_path(a.find(g, p0, p1, diag == 1), a.find(g, p0, p1, diag == 1, True)):
+                bad += 1
+    var u = GridMap[2](Cell(30, 30, 0, 0))
+    u.set_cost(Cell(10, 10, 0, 0), 9)
+    u.owner[u.index(Cell(10, 10, 0, 0))] = 3
+    var g1x = random_grid[2](Cell(40, 30, 0, 0), 25, 1, r)
+    for _ in range(100):
+        var p0 = random_cell(g1x, r)
+        var p1 = random_cell(g1x, r)
+        if not same_path(a.find(g1x, p0, p1, False), a.find(g1x, p0, p1, False, True)):
+            bad += 1
+    var pj = a.find(u, Cell(0, 0, 0, 0), Cell(29, 29, 0, 0), True, True)
+    var pa = a.find(u, Cell(0, 0, 0, 0), Cell(29, 29, 0, 0), True)
+    if pj.expanded >= pa.expanded or abs(pj.cost - pa.cost) > 1e-4:
+        bad += 1
+    var g3 = random_grid[3](Cell(10, 10, 10, 0), 25, 1, r)
+    var a3 = GridAStar[3]()
+    for _ in range(60):
+        var p0 = random_cell(g3, r)
+        var p1 = random_cell(g3, r)
+        for diag in range(2):
+            if not same_path(a3.find(g3, p0, p1, diag == 1), a3.find(g3, p0, p1, diag == 1, True)):
+                bad += 1
+    var starts = List[Cell]()
+    var goals = List[Cell]()
+    var g1 = random_grid[2](Cell(40, 30, 0, 0), 25, 1, r)
+    for _ in range(77):
+        starts.append(random_cell(g1, r))
+        goals.append(random_cell(g1, r))
+    var many = find_many[2](g1, starts, goals, True, 3, True)
+    for q in range(len(starts)):
+        if not same_path(many[q], a.find(g1, starts[q], goals[q], True, True)):
+            bad += 1
+    s.check(bad == 0, "jump=True is plain A* on weighted 2D, axis-only and 3D, uses JPS past an owned cell, find_many(jump) equals serial (" + String(bad) + " differ)")
+
+
+def fov3_sweep_vs_lines(mut s: Suite) raises:
+    """3D `field_of_view` (shell sweep) against `field_of_view_walk` (a `line_clear` walk per cell), the definition it
+    must equal: 20 x 16 x 12 volumes with 0 / 5 / 20 / 45 % walls, a 3D checkerboard (rays through edges and corners),
+    terrain (solid below a height field, rooms with doorways), 1 x 1 x 30 and 30 x 1 x 1 columns; 12 origins each
+    (corners and edges included); radius 0, 0.5, 1, 1.8, 6.5, 40 (past the volume)."""
+    var r = Rng(1753)
+    var bad = 0
+    var seen = 0
+    var hidden = 0
+    var radii = List[Real]()
+    for x in [Real(0), Real(0.5), Real(1), Real(1.8), Real(6.5), Real(40)]:
+        radii.append(x)
+    for kind in range(8):
+        var size = Cell(20, 16, 12, 0)
+        if kind == 6:
+            size = Cell(1, 1, 30, 0)
+        elif kind == 7:
+            size = Cell(30, 1, 1, 0)
+        var g = GridMap[3](size)
+        for i in range(g.count()):
+            var c = g.cell(i)
+            if kind < 4:
+                g.cost[i] = 0 if r.below(100) < [0, 5, 20, 45][kind] else 1
+            elif kind == 4:
+                g.cost[i] = 0 if (c[0] + c[1] + c[2]) % 2 == 1 else 1
+            elif kind == 5:
+                var hgt = 3 + (c[0] * 7 + c[1] * 3) % 4
+                var room = c[0] >= 4 and c[0] <= 12 and c[1] >= 3 and c[1] <= 10 and c[2] >= 5 and c[2] <= 9
+                var shell = room and (c[0] == 4 or c[0] == 12 or c[1] == 3 or c[1] == 10 or c[2] == 9)
+                var door = c[0] == 4 and c[1] == 6 and c[2] < 8
+                g.cost[i] = 0 if c[2] < hgt or (shell and not door) else 1
+            elif kind == 6 or kind == 7:
+                g.cost[i] = 0 if i == 17 else 1
+        for o in range(12):
+            var org = g.cell(r.below(g.count()))
+            if o == 0:
+                org = Cell(0, 0, 0, 0)
+            elif o == 1:
+                org = size - Cell(1, 1, 1, 0)
+            elif o == 2:
+                org = Cell(0, size[1] // 2, size[2] - 1, 0)
+            var rad = radii[o % len(radii)]
+            var v = field_of_view[3](g, org, rad)
+            var w = field_of_view_walk[3](g, org, rad)
+            for i in range(g.count()):
+                if v[i] != w[i]:
+                    bad += 1
+                elif w[i]:
+                    seen += 1
+                else:
+                    hidden += 1
+    s.check(bad == 0 and seen > 15000, "3D field of view sweep equals the walk per cell (" + String(seen) + " visible, " + String(hidden) + " not, " + String(bad) + " differ)")
+
+
 def main() raises:
     var s = Suite("grid_nav")
     astar_vs_bfs[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
@@ -525,7 +717,10 @@ def main() raises:
     orthogonal_weighted[3](s, Cell(12, 12, 12, 0), "3D 12^3")
     many_vs_serial[2](s, Cell(40, 30, 0, 0), "2D 40 x 30")
     many_vs_serial[3](s, Cell(12, 12, 12, 0), "3D 12^3")
+    jps_vs_astar(s)
+    jps_falls_back(s)
     fov_sweep_vs_lines(s)
+    fov3_sweep_vs_lines(s)
     fov_vs_brute[2](s, Cell(25, 25, 0, 0), 9, "2D 25 x 25, r 9")
     fov_vs_brute[3](s, Cell(9, 9, 9, 0), 4.5, "3D 9^3, r 4.5")
     fixed_cases(s)
