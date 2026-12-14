@@ -109,7 +109,7 @@ def _v_at(mut c: Chain, k: Int, d: Real, g: Vec3) -> Float64:
 
 
 def lagrange_tau(mut c: Chain, qdd: List[Real], g: Vec3, eps: Real) raises -> List[Float64]:
-    """tau from the Euler-Lagrange equations with every derivative a central
+    """Tau from the Euler-Lagrange equations with every derivative a central
     finite difference: tau = H qdd + (dH/dt) qd - 1/2 qd' (dH/dq) qd + dV/dq.
 
     It uses only `mass_matrix` (CRBA) and forward kinematics, so it shares no
