@@ -5152,41 +5152,57 @@ where the segment's bounding box held 1,457,456.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| linear scan | 16 | ray | 737.56 | 1.36 | 0.76 |
-| QueryIndex (incl. build) | 16 | ray | 327.58 | 3.05 | 0.34 |
-| linear scan | 256 | ray | 9165.93 | 0.11 | 9.39 |
-| QueryIndex (incl. build) | 256 | ray | 904.41 | 1.11 | 0.93 |
-| linear scan | 1024 | ray | 32524.07 | 0.03 | 33.30 |
-| QueryIndex (incl. build) | 1024 | ray | 1715.88 | 0.58 | 1.76 |
-| linear scan | 4096 | ray | 125893.53 | 0.01 | 128.91 |
-| QueryIndex (incl. build) | 4096 | ray | 3594.32 | 0.28 | 3.68 |
+| linear scan | 16 | ray | 509.47 | 1.96 | 0.52 |
+| QueryIndex (incl. build) | 16 | ray | 246.90 | 4.05 | 0.25 |
+| linear scan | 256 | ray | 7855.93 | 0.13 | 8.04 |
+| QueryIndex (incl. build) | 256 | ray | 898.19 | 1.11 | 0.92 |
+| linear scan | 1024 | ray | 30172.28 | 0.03 | 30.90 |
+| QueryIndex (incl. build) | 1024 | ray | 1801.05 | 0.56 | 1.84 |
+| linear scan | 4096 | ray | 132768.93 | 0.01 | 135.96 |
+| QueryIndex (incl. build) | 4096 | ray | 3981.68 | 0.25 | 4.08 |
+
+
+### Prefilter backends (17.53): N = 4096 colliders, 1024 rays of 16 m, median of 7
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| brute force: index build | 4096 | ray | 142.44 | 7.02 | 0.15 |
+| brute force: 1024 rays | 4096 | ray | 8430.01 | 0.12 | 8.63 |
+| BVH (median split): index build | 4096 | ray | 3190.99 | 0.31 | 3.27 |
+| BVH (median split): 1024 rays | 4096 | ray | 795.51 | 1.26 | 0.81 |
+| DBVH: index build | 4096 | ray | 17883.61 | 0.06 | 18.31 |
+| DBVH: 1024 rays | 4096 | ray | 6723.83 | 0.15 | 6.89 |
+| hash grid (1 m cells): index build | 4096 | ray | 1804.34 | 0.55 | 1.85 |
+| hash grid (1 m cells): 1024 rays | 4096 | ray | 15965.17 | 0.06 | 16.35 |
+| loose tree: index build | 4096 | ray | 737.22 | 1.36 | 0.75 |
+| loose tree: 1024 rays | 4096 | ray | 2458.51 | 0.41 | 2.52 |
 
 
 ### ray_cast_batch (17.53): N = 4096 colliders, median of 7, warm thread pool
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 1024 rays, serial (index built per batch) | 4096 | ray | 3137.47 | 0.32 | 3.21 |
-| 1024 rays, parallel (index built per batch) | 4096 | ray | 1833.47 | 0.55 | 1.88 |
-| index build, SAH (old default) | 4096 | ray | 4266.48 | 0.23 | 4.37 |
-| index build, LBVH (default) | 4096 | ray | 928.73 | 1.08 | 0.95 |
-| 16384 rays, prebuilt index, serial | 4096 | ray | 2063.46 | 0.48 | 33.81 |
-| 16384 rays, prebuilt index, parallel | 4096 | ray | 559.79 | 1.79 | 9.17 |
+| 1024 rays, serial (index built per batch) | 4096 | ray | 2980.74 | 0.34 | 3.05 |
+| 1024 rays, parallel (index built per batch) | 4096 | ray | 1797.70 | 0.56 | 1.84 |
+| index build, SAH (old default) | 4096 | ray | 3796.01 | 0.26 | 3.89 |
+| index build, LBVH (default) | 4096 | ray | 864.24 | 1.16 | 0.88 |
+| 16384 rays, prebuilt index, serial | 4096 | ray | 1788.88 | 0.56 | 29.31 |
+| 16384 rays, prebuilt index, parallel | 4096 | ray | 549.19 | 1.82 | 9.00 |
 
 
 ### Heightfield ray traversal (17.53): 1 km diagonal ray, 1024 x 1024 cells
 
 | candidates from segment AABB | candidates from DDA | ray_cast ns (DDA) | hit t |
 |---:|---:|---:|---:|
-| 1457456 | 88 | 62578 | 1376.8608 |
+| 1457456 | 88 | 31548 | 1376.8608 |
 
 ### CGA hypothesis (17.53): sphere-sphere surface distance, 4096 random pairs, median of 7
 
 | path | ns / pair | max deviation from euclidean |
 |---|---:|---:|
-| GJK `convex_distance` (query path) | 166.7548828125 | 1.9073486e-06 |
-| CGA dual-sphere inner product | 22.956787109375 | 0.00035512447 |
-| euclidean centre distance | 8.72998046875 | 0 |
+| GJK `convex_distance` (query path) | 65.780029296875 | 1.9073486e-06 |
+| CGA dual-sphere inner product | 11.90087890625 | 0.00035512447 |
+| euclidean centre distance | 4.183837890625 | 0 |
 
 ## Shape kinds (17.52)
 
