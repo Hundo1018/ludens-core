@@ -919,7 +919,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 22 modules, 167 public declarations
+## collision (layer 3) — 22 modules, 171 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1058,10 +1058,11 @@ The collision pipeline: broadphase candidate pairs -> narrowphase contacts.
 ### `collision/queries.mojo`
 Scene queries — the swap seam: raycast / overlap over interchangeable indexes.
 - trait `SceneQuery` — 0 methods
-- struct `BruteForceQuery` : Defaultable, SceneQuery — 3 methods
-- struct `BvhQuery` : Defaultable, SceneQuery — 3 methods
-- struct `GridQuery` : Defaultable, SceneQuery — 3 methods
-- struct `TreeQuery` : Defaultable, SceneQuery — 3 methods
+- struct `BruteForceQuery` : Defaultable, SceneQuery — 4 methods
+- struct `BvhQuery` : Defaultable, SceneQuery — 4 methods
+- struct `DbvhQuery` : Defaultable, SceneQuery — 4 methods
+- struct `GridQuery` : Defaultable, SceneQuery — 4 methods
+- struct `TreeQuery` : Defaultable, SceneQuery — 4 methods
 - aliases: `dim`
 
 ### `collision/toi.mojo`
@@ -1081,7 +1082,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - struct `Penetration` — 0 methods
 - struct `Probe` — 0 methods
 - struct `QueryFilter` — 3 methods
-- struct `QueryIndex` — 2 methods
+- struct `QueryIndexOf` — 2 methods
 - struct `QueryShape` — 6 methods
 - `def capsule_cast(cs: ColliderSet, poses: List[Pose3], a: SIMD[.float32, 4], b: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 - `def capsule_penetrations(cs: ColliderSet, poses: List[Pose3], a: SIMD[.float32, 4], b: SIMD[.float32, 4], r: Float32, f: QueryFilter) -> List[Penetration]`
@@ -1094,17 +1095,19 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def overlap_sphere(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, f: QueryFilter) -> List[Int]`
 - `def point_distance(cs: ColliderSet, i: Int, pose: Pose3, p: SIMD[.float32, 4], search: Float32 = 1.0E+30) -> Probe`
 - `def pose3_of(position: SIMD[.float32, 4], q: Quat) -> Pose3`
+- `def query_index(cs: ColliderSet, var poses: List[Pose3], sah: Bool = False, lbvh: Bool = True) -> QueryIndex`
 - `def ray_cast(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 - `def ray_cast_all(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter, max_hits: Int = Int(64)) -> List[Hit]`
 - `def ray_cast_any(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Bool`
 - `def ray_cast_batch(cs: ColliderSet, poses: List[Pose3], origins: List[SIMD[.float32, 4]], dirs: List[SIMD[.float32, 4]], max_t: Float32, f: QueryFilter) -> List[Hit]`
-- `def ray_cast_indexed(cs: ColliderSet, idx: QueryIndex, origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
+- `def ray_cast_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 - `def ray_collider(cs: ColliderSet, i: Int, pose: Pose3, origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, backfaces: Bool = True) -> Hit`
 - `def segment_distance(cs: ColliderSet, i: Int, pose: Pose3, a: SIMD[.float32, 4], b: SIMD[.float32, 4], search: Float32 = 1.0E+30) -> Tuple[Probe, SIMD[.float32, 4]]`
 - `def shape_cast(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 - `def shape_distance(cs: ColliderSet, i: Int, pose: Pose3, pts: List[SIMD[.float32, 4]], r: Float32, search: Float32 = 1.0E+30) -> Tuple[ConvexDistance, Int]`
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
+- aliases: `QueryIndex`
 
 ## nav (layer 3) — 8 modules, 61 public declarations
 
