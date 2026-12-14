@@ -1106,7 +1106,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
 
-## nav (layer 3) — 8 modules, 60 public declarations
+## nav (layer 3) — 8 modules, 61 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1130,6 +1130,7 @@ Grid tools over a dimension parameter `D` (2 or 3): A* and Jump Point Search, Di
 - `def field_of_view[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
 - `def field_of_view_walk[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
 - `def find_many[D: Int](mut grid: GridMap[D], mut starts: List[SIMD[.int64, 4]], mut goals: List[SIMD[.int64, 4]], diagonal: Bool = True, workers: Int = Int(0), jump: Bool = False) -> List[GridPath]`
+- `def flow_many[D: Int](mut grid: GridMap[D], mut goal_sets: List[List[SIMD[.int64, 4]]], diagonal: Bool = True, workers: Int = Int(0)) -> Tuple[List[GridFlow[D]], List[Int]]`
 - `def heuristic[D: Int](a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool) -> Real`
 - `def line_clear[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4]) -> Bool`
 - `def reachable[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool = False) -> Bool`
