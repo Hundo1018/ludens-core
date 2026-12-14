@@ -2306,3 +2306,12 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   deepest contact over the next 10 steps 0.0
   tiers graph-only: near 0 inbound 2 outbound 2  with horizons: near 0 inbound 1 outbound 2  arriving 1
 [PASS] light_cone - 7 / 7 checks
+
+--- tests/test_interp_runtime.mojo ---
+  child at 0.98 m on a 20 rad/s parent, own history vs parent * L: geodesic 4.3130044e-06  dq-nlerp 2.796341e-06  lerp+nlerp 0.01622439
+  welded pair at 20 rad/s: joint gap at ticks 0.07363363  drawn: geodesic 0.073634  dq-nlerp 0.07363352  lerp+nlerp 0.07363353
+  400 m/s bullet into a 0.1 m wall, furthest drawn past the face: geodesic 0.0  dq-nlerp 9.536743e-07  lerp+nlerp 0.0
+  spawn into a freed slot at x 100: drawn x 100.0 before its first tick, 100.0 half a tick later
+  300 frames, 418 spawns, 405 removes: furthest drawn outside its own path 7.6293945e-06
+  2000 jittered frames ( 21 0.5 s stalls, 65 zero-length): drawn vs tick-minus-(1-alpha) error 3.0517578e-05
+[PASS] interp_runtime - 17 / 17 checks
