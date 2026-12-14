@@ -48,7 +48,6 @@ ai.influence  # [api] influence maps (test_ai_influence)
 ai.perception  # [api] perception (test_ai_perception)
 ai.smart_objects  # [api] smart objects (test_ai_smart)
 ai.steering  # [api] steering / flocking (test_ai_steering)
-collision.queries  # [api] SceneQuery (brute / BVH / grid / tree); its fate is decided in 17.53
 diag.arena  # [api] frame arena (test_diag_arena)
 diag.invariant  # [api] invariant helpers (test_diag_invariant)
 ecs.system  # [api] system trait for ECS users (test_system_soa)

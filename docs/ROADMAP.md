@@ -44,6 +44,22 @@
   17.1(掃掠底層 raycast 近似對真 shape-sweep 的 parity 測試與 bench)、
   17.100(第 4、5、6 項缺驗收要求的原生平行與 wasm64 成本欄,第 6 項成本未重量,第 4 項沒有 playground camp / quarry 與布娃娃的前後比較;issue #154 重開)。
   同一次查核看過、維持 ✅ 的:3.1 / 4.2 / 4.3 的遺留是 stretch 目標,不是 gate;14.1、17.4、17.5、17.26 的遺留不在原驗收內;2.3 的 DBVH 接入、17.13 的 hull shapecast、17.4 / 17.5 的報告列已完成(遺留清單過時,已劃掉)。
+- **2026-12-14 補做(第一批,3.3 / 7.1 / 13.4 / 13.5 / 17.10 改回 ✅)**:照原驗收補上缺的測試與數字。
+  3.3:`tests/test_relations_join.mojo` 7/7,隨機的 relate / unrelate / despawn 序列(179 條邊、480 次 despawn)每一步對照樸素三元組清單:`has` 432,000 次、正反向枚舉、pair 集合、兩種 join(5,461 列)、despawn 清理全相同;把 `clear_entity` 的反向刪除拿掉時 3 項失敗。
+  7.1:`tests/test_sah.mojo` 第 5 節 11/11,median / SAH / LBVH 三種樹的 self-pair 集合與暴力法相同(均勻 155 對、群聚 2,928 對、大小混合 685 對;`_query` 漏掉部分葉時 3 項失敗);`bench_sah` 加每條射線 / 每個盒查詢的訪問節點數(群聚:射線 median 30.0、SAH 20.2、LBVH 21.6;盒查詢 281 / 256 / 312)、self-overlap 列與大小混合列。
+  13.4:`tests/test_tendon_wrap.mojo` 8/8,繞球最短路徑對解析解:對稱情形手算長度差 < 2e-6,40 組隨機繞行對拉緊繩鬆弛解相對差 6.1e-6,繞行起始處 8.9e-8;弧長加 1 % 時 2 項失敗。
+  13.5:`bench_constraints` 的同精度表加 Newton-BiCGStab 欄(輪數、與 PGS 的解差、每次求解 µs)。報告那次:橢圓錐 n = 48 PGS 超過 4,096 次迭代仍停在 gap 4.8e-3(53,920 µs)、Newton 3 輪 4,898 µs、BiCGStab 3 輪 4,541 µs(解差 2.3e-7);金字塔錐 n = 6 PGS 13.8、Newton 17.0、BiCGStab 27.0 µs。另兩次執行橢圓錐 n = 48 Newton 5,402 / 5,818、BiCGStab 5,930 / 5,689 µs:大系統兩種內層在雜訊內同價,小系統 BiCGStab 慢 1.5–1.6 倍。縮座標表 13.5 列說明改成現況。
+  17.10:`benchmarks/bench_trace.mojo`(以 `-D LUDENS_TRACE` 建置,`scripts/run_benchmarks.sh` 讀檔頭的 `# bench-defines:`)在同一行程交錯量 `enabled` 開與關,41 輪取比值中位數(三次執行):一個 span 的固定成本 61–87 ns,包 2,000 次運算時 +1.6 / +2.4 %、20,000 次時在雜訊內(−0.2 / −0.3 %);`ContactScene6` 一步的差在牆鐘雜訊內(中位數 −5.5 % 到 +3.0 %,單輪範圍到 ±40 % 以上),開與關的快照逐位元相同。不受負載影響的數字用 `scripts/trace_icount.py`(cachegrind,只算步進):256 箱每步 23,125,275 指令(編譯為無)、23,120,626(編進但關,−0.020 %)、23,135,415(開,+0.044 %);1,024 箱 94,157,216 / 94,170,445(+0.014 %)/ 94,172,321(+0.016 %)。驗收「overhead < few %」成立。開 / 關 parity:`tests/test_trace_runtime.mojo` 在預設建置算 64 箱落堆 120 步的快照雜湊,`-D LUDENS_TRACE` 的探針跑同一場景(trace 開)比對相同;探針另驗一百萬個 span 進 4,096 格環形緩衝、10,000 層巢狀 span(13/13)。
+- **2026-12-14 補做(第二批,1.3 / 4.1 改回 ✅)**:Dzhanibekov 翻滾(慣性 box(1, 0.1, 0.3, 0.6)、ω₀ 沿中間軸、dt = 0.001)跑到 10⁶ 步,四個 integrator 同表(`bench_rigid6` 第 3 表,1、2、5 × 10ᵏ 步取樣)與同圖(`docs/figures/dzhanibekov-drift.svg`,`scripts/drift_plot.py` 由 bench 輸出畫出,實線 f32、虛線 f64)。10⁶ 步 |E/E0 − 1|:f32 建置(不含 FMA)Euler 1.32、RK2 5.7e-5、中點 6.6e-5、LGVCI 1.2e-3;f64 建置(`pixi run build-f64`)Euler 0.64、RK2 1.5e-6、中點 1.8e-12、LGVCI 9.4e-13,所以 f32 下中點與 LGVCI 的漂移是 float32 捨入，不是格式本身。動量 |L/L0 − 1| 在 10⁶ 步:f64 中點 9.2e-13、LGVCI 4.0e-13(驗收「動量守恆 < ε」以 f64 為準成立);f32 RK2 / 中點 1.0–2.9e-5、LGVCI 1.7e-4(x86-64)/ 6.6e-4(skylake FMA)。`tests/test_integrator6.mojo` 第 7 節 21/21:四者 10⁶ 步,界線取 FMA 與非 FMA 較大者的約 3 倍(LGVCI E < 6e-3、|L| < 2e-3;RK2 / 中點 E < 2e-4、|L| < 1e-4;Euler E > 0.1;中點與 LGVCI 的 |L| 比 Euler 好 100 倍以上),數字不印進 golden(FMA 下捨入路徑不同)。在 LGVCI 每步把 ω 乘 1.0000005 時第 7 節 3 項與舊的 20k 步檢查一起失敗。
+- **2026-12-14 補做(第三批,2.1 / 2.2 / 2.3 改回 ✅)**:`tests/test_solver_gates.mojo` 9/9(x86-64 與 skylake 兩種建置都過),`benchmarks/bench_solver_compare.mojo` 兩表,`bench_dbvh` / `test_dbvh` 加 N = 10⁴。
+  2.1:10 箱塔(活旋轉)1000 步，8 組起始偏移 × 有無 FMA 共 16 次都站著(每箱距下一箱 < 5 cm),高度誤差 0.0289–0.0293 m(軟接觸的平衡下沉，每個接觸約 3 mm,各 solver 變體都一樣),頂箱離軸 1.6–26.5 mm(混沌，界線 5 cm)。長鏈:30 節、末端 10 kg(10:1)、從水平放開 600 步，預設 solver 擺動中最大關節間隙 0.098 m、結束時 0.032 m。四個 solver 同表(對齊 Solver2D):舊 2-D `ContactSolver` seam 已於 2026-09-29 依使用者決定刪除，所以表列的是 `ContactScene6` 現有的選擇——舊的衝量 `step(dt, g, iters)`、軟步 1 × 8 / 4 × 2(預設)/ 8 × 1、區塊接觸求解(17.50)。舊的衝量步 `step(dt, g, iters)` 沒有達到 2.1 驗收:10 箱塔與 100:1 場景都垮掉(高度誤差 696 m),兩箱以上預設 8 次迭代就會垮(core #248,`benchmarks/probes/impulse_stack_probe.mojo`;呼叫端只有 core 的 3 個測試,engine / playground / EmbedWorld 不用它),所以本條的 ✅ 只代表軟步(`step(dt, g, cfg)`、`step_soft`);軟步各變體都站著;100:1 輕箱下陷 2.9–3.2 mm;鏈在 1 × 8 時擺動中間隙 1.5–2.1 m,4 × 2 與 8 × 1 約 0.09–0.10 m。區塊求解在鏈上(沒有接觸)每步 1.6–1.9 ms,預設 0.38–0.53 ms,原因未查。
+  2.2:雙擺兩個正規模態(距離關節、點質量,θ₂ = ±√2 θ₁,振幅 0.05 rad)對 ω² = (g/l)(2 ∓ √2):週期誤差 +0.23 % 與 +0.35 %(界線 1 %;把距離關節長度改長 5 % 時兩項失敗)。warm start 前後收斂迭代數(單一子步，每步前清掉跨幀衝量快取):有 warm start 2 次迭代就到收斂下沉(2.97 vs 128 次的 2.93 cm);沒有時 1–16 次塔都倒(下沉 4.5 m),要 64(原生)/ 128(x86-64)次才到收斂值 1 cm 內。
+  2.3:N = 10⁴(密度同 4,096 列)每幀 DBVH 0.24–0.27 ms、全重建 13.2–14.6 ms(54–56 倍);`test_dbvh` 5/5 加 1e4 箱 5 幀抖動加 50 個瞬移，配對集合與暴力法相同(共 2,306 對)。
+- **2026-12-14 補做(第四批,9.1 改回 ✅)**:`tests/test_joint_energy.mojo` 12/12(x86-64 與 skylake 兩種建置都過),檢查「能量不注入」。五個無驅動、無阻尼的場景(hinge 限制 ±0.5、30° 斜滑軌限制 ±0.4、cone-twist 錐 0.5 扭 ±0.3、1 m rope 拉直、四段肢體鏈：cone-twist + 兩個有限制的 hinge + ball)各跑 600 步(10 s),每步算動態物體的機械能 E = Σ(½mv² + ½ω·Iω + mgy)。相對場景尺度(擺動的 mgL)量到:max(E − E0) = −4.5e-4 / −2.8e-4 / −3.8e-3 / −3.4e-4 / −5.5e-4,都沒有超過起始值;每 1 s 視窗的峰值比前一個視窗高出最多 +6.1e-4(肢體鏈，界線 1e-3)。視窗內 E 會在下降趨勢上起伏，最大 4.4 %(cone-twist)與 2.6 %(肢體鏈):軟約束把位置誤差存進去再放出來，所以檢查用「從不高於起始值」加「視窗峰值不上升」,不用逐步單調。另兩項:馬達 3 rad/s 後關掉(MOTOR_NONE)的輪子 600 步能量不增加(< 1.001 倍);ζ = 0、2 Hz 的滑軌彈簧從不高於起始能量的 1.002 倍。變異測試：把限制衝量放大 2.2 倍(`physics/joint_ext.mojo` 限制列)時 6 項失敗。場景以函式建立(`hinge_limits`、`slider_limits`、`cone_twist`、`rope`、`limb_chain`),之後可對 `World[3]` 跑(17.107)。同時查到的問題:ζ = 0 的彈簧不是無阻尼，每個週期能量減半(19.7 J → 0.5 s 後 10.1 J → 10 s 後 4e-5 J),記在 core #251,本條只驗收不注入能量。交付物的 bench 列(關節種類 × 迭代)是既有的 `bench_joints_ext`。
+- **2026-12-14 補做(第五批,9.2 改回 ✅)**:`tests/test_floating_ragdoll.mojo` 15/15(x86-64 與 skylake 兩種建置都過),與 solver6 最大座標布娃娃交叉驗證。同一個九物體布娃娃(20 kg 軀幹、兩段手臂與兩段腿、八個軸向分別沿 x/y/z 的 hinge)各建一份:`FloatingChain`(軀幹為 6-DOF 自由根、四肢為縮座標樹,每幀 40 子步)與 `ContactScene6` + `Joint6.hinge`(4 子步 × 2 迭代),拋出後跑 2 s,關節加正弦力矩(最大座標以作用/反作用力矩對加在兩個物體上)。三種拋法:A 不旋轉加驅動(關節擺到 1.58 rad)、B 慢速翻滾加小驅動、C 快速翻滾不驅動。量到(兩種建置取大者):質心離拋物線 最大座標 1.3–2.2e-5 m、縮座標 2.4e-5 / 8.3e-4 / 6.5e-3 m(縮座標是一階 Euler,1/2400 s);繞質心角動量漂移 6e-5–2.6e-3;兩邊角動量差 1.1e-4–3.5e-3;A、B 每個關節角差 ≤ 0.057 rad、軀幹姿態差 ≤ 0.016 rad,A 改 16 子步時關節角差 0.055 → 0.046(差距是軟約束的步長誤差);C 的關節角是混沌的(差到 4.9 rad),只比守恆量。變異測試:不加反作用力矩時 4 項失敗;縮座標連桿慣量 × 1.1 時 2 項失敗(關節角差 0.099、角動量差 3.1e-3)。限制:交叉驗證用 `max_mass_ratio = 0`。預設 10 時軀幹對前臂 13:1 會被縮放，最大座標不再守恆動量(A:質心 2.4 mm、角動量 8 %;C:3 cm、6.8 %),不縮放但關節高速轉動(轉到 11 rad)時 4 子步也流失 26 % 角動量(64 子步 0.6 %);兩者記在 core #253(playground Frontier 的擊倒布娃娃經 `EmbedRagdoll` 用預設設定)。
+- **2026-12-14 補做(第六批,13.1 改回 ✅)**:`tests/test_inverse_dynamics.mojo` 第 5 節，新增 4 項有限差分對照，全檔 11/11(x86-64 與 skylake;原有 7 項)。對照值由 Euler-Lagrange 方程式算:τ = H q̈ + (dH/dt) q̇ − ½ q̇ᵀ(∂H/∂q)q̇ + ∂V/∂q,∂H/∂q 與 ∂V/∂q 都用中心差分(eps = 1e-2),只用 `mass_matrix`(CRBA)與正向運動學，和 `inverse_dynamics` 的 Newton-Euler 遞迴沒有共用算式。2 節鏈、8 節鏈、分支樹、森林各 10 組隨機狀態，最大相對誤差 |ID − FD| / (|τ| + 1):f32 為 1.3e-4 / 5.1e-4 / 2.3e-4 / 1.7e-4(skylake 6.5e-5 / 5.4e-4 / 2.3e-4 / 1.6e-4),界線 1e-3;f64 建置 eps 1e-2 時 3.7e-5–1.6e-4,eps 1e-4 時 3.7e-9–1.6e-8,隨 eps² 下降(差分截斷誤差，不是模型差異)。把 ½ ∂T/∂q 項改成 0.45 時四項全失敗(2.4e-2–2.8e-1)。往返 τ → q̈ → τ:原交付物寫「逐位一致」,浮點經稠密求解不可能逐位相同;實測 f32 最大 8.5e-4(8 節)、f64 1.6e-12,測試照舊用容差。n 掃描的 bench 列是既有的 `bench_chain`(ID 對稠密反解)。
+- **2026-12-14 補做(第七批,17.19 部分,仍 🔶)**:`tests/test_solver_extreme.mojo` 8/8(x86-64 與 skylake):退化接觸——同一中心建立的兩顆球分開到 0.5994 m(2r = 0.6)、球建在方塊中心被推出(中心距 1.003 m)、立方體剛好立在邊上與角上(停在 0.7108 / 0.8730 m 並睡著,不陷入地板)、邊上偏 0.01 rad 時倒成面著地(0.4997 m)、零厚度板(half y = 0)在地板上撐住方塊;零質量——`Inertia3.validated`、`set_mass`、`set_inertia`(質量 0 與主慣量 0)四處都拒絕;1e-6 kg 箱在 1 kg 箱下(1:1e6,預設 `max_mass_ratio`)兩者都不陷入地板(0.2469 / 0.7438 m),設 0 時重箱穿過輕箱(同 test_solver_stress 的 1:1000 限制)。未完成:1e4 體單一 island。25×25×16 緊密方塊(間隙 2 mm)5 s 不睡、最大速度漲到 6.9 m/s,最小重現是 2×2×16 共 64 箱 6 s 內倒塌(間隙 2 cm 不倒;改子步、迭代、質量比、接觸邊距都一樣),記在 core #256;1e4 箱每步 1.6–1.8 s,修好後放 stress tier(夜間)。
+- **2026-12-14 補做(第八批,17.53 改回 ✅)**:`SceneQuery` 選「作為 `world_query` 的候選預篩後端」並補上四索引(加 DBVH 共五個)結果集相等的 parity。`collision/world_query.mojo` 的 `QueryIndexOf[S: SceneQuery]` 收任何後端(`BruteForceQuery`、`BvhQuery`、新的 `DbvhQuery`(包 broadphase 的 `DbvhBroadPhase`)、`GridQuery`、`TreeQuery`),`SceneQuery` 加 `ray_candidates`;`QueryIndex` 是 `QueryIndexOf[BvhQuery[3]]` 的別名,原建構子改為 `query_index(cs, poses, sah, lbvh)`(呼叫端:`ContactScene6.query_index`、`test_query_ext`、`bench_query_ext`)。`test_query_ext` 32/32:300 個碰撞器上 400 條射線，五個後端的 `ray_cast_indexed` 與線性掃描逐位相同(命中、物體、t、點、法向),200 個區域查詢的候選集合與暴力法相同;把 grid 的射線候選盒縮成 0.1 倍時 33 條射線不同而失敗(縮成 0.5 倍抓不到：命中多在 30 m 內)。`bench_query_ext` 新表(N = 4096、1024 條 16 m 射線、7 次中位數,建置 / 射線 ms):暴力 0.15 / 8.6、BVH 3.3 / 0.81、DBVH 18.3 / 6.9、hash grid 1.9 / 16.4、loose tree 0.75 / 2.5。grid 與 tree 的射線候選取射線 AABB 內所有格，成本隨該盒體積增加，長射線要用 BVH(預設)。同一次執行預設 `QueryIndex` 列 3.68 → 4.08 ms(+11 %),同表其他列快了 5–60 %,屬容器內散佈。CATEGORY 的 `SceneQuery` 列補上 DBVH 與預篩用途。
 - **2026-12-08**:本節以下各項停在 2026-10-24。之後的決定與順序以[優先序的 2026-11-22 整理](#2026-11-22-整理取代下方各節的未竟部分)為準;
   交付方式改為 wasm64 預設(平台方向 C,2026-11-23),原生平台由 ludens-engine 的 wasm2c 外殼執行同一個模組(Linux 探針、Android),進度見 17.104。
 - **2026-11-01 階段規劃**:未竟事項總表、GPU 層順序(G0–G7,本機有 GPU 可實跑)、wasm 平台(17.89)、音訊 / 視訊選項(17.90 ⏸)
@@ -86,16 +102,16 @@
 | 子系統 | 範圍 | ✅ | 🔶 | ⬜ | ⏸ / 不排 |
 |---|---|--:|--:|--:|--:|
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
-| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 18 | 9 | 1 | 0 |
-| [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 11 | 4 | 0 | 0 |
-| [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 7 | 4 | 0 | 0 |
+| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 23 | 4 | 1 | 0 |
+| [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 14 | 1 | 0 | 0 |
+| [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 11 | 0 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 6 | 1 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 1 | 1 | 0 | 1 |
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 1 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 8 | 3 | 1 | 1 |
 | [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 5 | 2 | 1 | 0 |
-| [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 16 | 6 | 0 | 0 |
+| [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 18 | 4 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 6 | 5 | 0 | 4 |
 | [工程、測試、效能與工具鏈](#工程測試效能與工具鏈) | gate、benchmark、CI、Mojo 版本搬遷、範例 | 14 | 0 | 0 | 1 |
 
@@ -337,15 +353,15 @@
 | 編號 | 條目 | 狀態 | Wave | 說明 |
 |---|---|:-:|:-:|---|
 | 1.2 | [Screw dynamics 接進 contact solver](ROADMAP_HISTORY.md#12-screw-dynamics-接進-contact-solver) | ✅ |  | `physics/rigid6.mojo` 有 `Inertia3` 與兩套 parity 剛體表示(`QuatBody6` 四元數 / `ScrewBody6` Motor3 + twist bivector),`physics/solver6.mojo` 以表示無關的 `Body6` trait 與 `ContactScene6[B]` 做接觸 Gauss-Seidel 求解,雙箱堆疊在兩種表示下 parity。 |
-| 1.3 | [Lie-group / variational integrator seam](ROADMAP_HISTORY.md#13-lie-group--variational-integrator-seam) | 🔶 |  | `physics/integrator6.mojo` 的 `SpinIntegrator` seam(pose 走閉式 motor exp)有 `EulerSpin`/`Rk2Spin`/`MidpointSpin`,後於 4.1 加入 `LgvciSpin`,`bench_rigid6` 同表比較能量/動量漂移。 |
-| 2.1 | [Sub-stepped soft-constraint solver(Box2D v3 "Soft Step" / TGS 系)](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系) | 🔶 |  | `ContactScene6.step_soft` 實作 Box2D v3 子步結構(warm start、soft 掃、relax、Coulomb 摩擦、body-frame anchors),搭配 `box_box_manifold` 3D 旋轉箱接觸,6 箱塔 1000 步站穩、100:1 質量比不壓爆。 |
-| 2.2 | [Joints 最小集 + islands + sleeping + warm-starting](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting) | 🔶 |  | `Joint6`(ball / distance / hinge)進入 soft substep 迴圈並與接觸共用 warm start / relax,union-find islands 與能量閾值全島休眠/喚醒為確定性。 |
-| 4.1 | [物理保真度:swept/TOI CCD + LGVCI](ROADMAP_HISTORY.md#41-物理保真度swepttoi-ccd--lgvci) | 🔶 |  | OBB 對 OBB 的精確 15 軸 swept SAT TOI 與 substep CCD 推進已完成(50 m/s 子彈零過衝,114 ns/pair);Moser–Veselov LGVCI 是 SpinIntegrator 的第四個實作(183 ns/step,1e5 步 E 1.3e-4)。 |
+| 1.3 | [Lie-group / variational integrator seam](ROADMAP_HISTORY.md#13-lie-group--variational-integrator-seam) | ✅ |  | `physics/integrator6.mojo` 的 `SpinIntegrator` seam(pose 走閉式 motor exp)有 `EulerSpin`/`Rk2Spin`/`MidpointSpin`,後於 4.1 加入 `LgvciSpin`,`bench_rigid6` 同表比較能量/動量漂移。 |
+| 2.1 | [Sub-stepped soft-constraint solver(Box2D v3 "Soft Step" / TGS 系)](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系) | ✅ |  | `ContactScene6.step_soft` 實作 Box2D v3 子步結構(warm start、soft 掃、relax、Coulomb 摩擦、body-frame anchors),搭配 `box_box_manifold` 3D 旋轉箱接觸,6 箱塔 1000 步站穩、100:1 質量比不壓爆。 |
+| 2.2 | [Joints 最小集 + islands + sleeping + warm-starting](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting) | ✅ |  | `Joint6`(ball / distance / hinge)進入 soft substep 迴圈並與接觸共用 warm start / relax,union-find islands 與能量閾值全島休眠/喚醒為確定性。 |
+| 4.1 | [物理保真度:swept/TOI CCD + LGVCI](ROADMAP_HISTORY.md#41-物理保真度swepttoi-ccd--lgvci) | ✅ |  | OBB 對 OBB 的精確 15 軸 swept SAT TOI 與 substep CCD 推進已完成(50 m/s 子彈零過衝,114 ns/pair);Moser–Veselov LGVCI 是 SpinIntegrator 的第四個實作(183 ns/step,1e5 步 E 1.3e-4)。 |
 | 6.2 | [Restitution(彈性碰撞)](ROADMAP_HISTORY.md#62-restitution彈性碰撞--readmehonest-status第一洞) | ✅ |  | Box2D v3 式恢復係數:prep 擷取逐點 vn0,子步後專屬 `_restitution_pass`(門檻 1 m/s、目標 vn=−e·vn0),`set_restitution` 逐體設定、pair 取 max。 |
 | 6.3 | [Sphere / Capsule 形狀入 solver(脫離 box-only)](ROADMAP_HISTORY.md#63-sphere--capsule-形狀入-solver脫離-box-only) | ✅ |  | `collision/manifold.mojo` 新增 sphere/capsule 相關形狀對 manifold,ContactScene6 以 shape kind 派發,錨點、warm-start、摩擦、restitution、睡眠全形狀通用。 |
 | 6.5 | [Islands 平行化(多執行緒 solver)](ROADMAP_HISTORY.md#65-islands-平行化多執行緒-solver) | ✅ |  | step_soft(parallel=True) 依 island 重排 pairs/joints,_solve_island 以 parallelize fan-out 各島整個子步迴圈,平行與串行 bit-identical,16 島 1.52×(單大島反慢 1.37×)。 |
 | 6.11 | [島內著色平行(單大島的約束圖著色)](ROADMAP_HISTORY.md#611-島內著色平行單大島的約束圖著色) | ✅ |  | step_soft 的 colored 模式以貪婪著色(靜態體不入鄰接)把 pairs 排成色段,色內 parallelize、色間順序,排程決定且串行==平行逐位相同,120 盒單島平行 1.66×、iters=8 品質對齊行 1.21×。 |
-| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 🔶 |  | 最大座標的限制、馬達、彈簧、滑軌、cone-twist、universal、gear、pulley、rope 由 17.47 交付(`physics/joints6.mojo`、`physics/joint_ext.mojo`);縮座標多自由度與 D6 由 17.51 交付;2026-10-24 重新核對,相關測試 test_joints_ext 18/18、test_joint_d6 8/8、test_joint_kinds 10/10、test_joints_lib 11/11、test_joint_parity 5/5 全數通過。 |
+| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | ✅ |  | 最大座標的限制、馬達、彈簧、滑軌、cone-twist、universal、gear、pulley、rope 由 17.47 交付(`physics/joints6.mojo`、`physics/joint_ext.mojo`);縮座標多自由度與 D6 由 17.51 交付;2026-10-24 重新核對,相關測試 test_joints_ext 18/18、test_joint_d6 8/8、test_joint_kinds 10/10、test_joints_lib 11/11、test_joint_parity 5/5 全數通過。 |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | ✅ |  | `events_on` 開啟時每步以排序合併差分本步與上步接觸集(鍵為 (a,b,feat) 打包的 Int)產生 began/stay/ended 事件,含 sensor 重疊,事件流在 brute 與寬相 seam 上逐位相同,開啟成本 <3%。 |
 | 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 🔶 | B | F22 第一批已把 island 喚醒 / 入睡與 warm-start 快取比對改成線性(N=4096 簿記 82 → 20.6 ms/幀),壓力測試(重壓輕、大 island 等,`test_solver_stress` 7/7)已於 2026-10-13 交付,簿記仍略超線性(N ×4 → ×9);滾動球的錨點缺陷已修(2026-10-13:球 / 膠囊維持解析滾動速度、不再下沉,`test_rolling_sphere`)。 |
 | 17.23 | [物理材質與逐對組合模式](ROADMAP_HISTORY.md#1723-物理材質與逐對組合模式--wave-a) | ✅ | A | physics/material.mojo 提供四種組合模式(average/min/multiply/max,較高優先模式勝),BodySet 存逐 body 的 friction 與兩種組合模式,solver6 每對接觸算一次 pair_mu 與組合後的 restitution,並有 parity 測試與 bench(四模式成本在雜訊範圍內)。 |
@@ -369,13 +385,6 @@
 
 這些條目已完成並移到歷史檔,但各自記下了尚未做的部分:
 
-- **1.3**([紀錄](ROADMAP_HISTORY.md#13-lie-group--variational-integrator-seam)):驗收 gate 要求 Dzhanibekov 10⁶ 步能量漂移曲線、三種 integrator 同圖;已量到的是 20k 步(test)與 1e5 步(bench)的單點漂移數字,未見 10⁶ 步或漂移曲線。
-- **2.1**([紀錄](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系)):驗收 gate 要求 10 箱塔 1000 步不倒;實際只驗到 6 箱塔(17.19 現況欄亦記「穩定堆疊只驗到 6 箱塔」,更大堆疊轉入 17.19 生產級 solver 硬化)。
-- **2.1**([紀錄](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系)):long-chain 場景 benchmark 未見交付。
-- **2.1**([紀錄](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系)):「四個 solver 同表對照(對齊 Solver2D 比較法)」的 benchmark 未見交付。
-- **2.2**([紀錄](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting)):驗收 gate 的雙擺週期 vs 解析解未在 2.2 進度註中報告(只有單擺 ball/distance 擺);後來 chain 路徑才有混沌雙擺能量漂移(見 reduced-coord chain 進度註),但不是 Joint6 的週期測。
-- **2.2**([紀錄](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting)):「warm-start 前後收斂迭代數 benchmark」未見交付(benchmarks/ 無此比較)。
-- **4.1**([紀錄](ROADMAP_HISTORY.md#41-物理保真度swepttoi-ccd--lgvci)):Gate 原文要求「Dzhanibekov 10⁶ 步、四個 integrator 的能量漂移曲線同圖」;進度只記錄 test_integrator6 的 20k 步與 bench_rigid6 的 1e5 步漂移表,沒有記錄 10⁶ 步曲線的交付
 - **6.3**([紀錄](ROADMAP_HISTORY.md#63-sphere--capsule-形狀入-solver脫離-box-only)):剛體 swept TOI 仍只有 OBB 掃掠(`swept_box_toi`);ccd=True 場景混用形狀需注意(physics/ccd6.mojo:75-77 另對 hull/trimesh/heightfield 直接跳過 CCD)
 - **6.5**([紀錄](ROADMAP_HISTORY.md#65-islands-平行化多執行緒-solver)):soft bodies 或 ccd=True 時退回串行(island 平行不涵蓋)
 - **6.5**([紀錄](ROADMAP_HISTORY.md#65-islands-平行化多執行緒-solver)):誠實行:單大島平行反慢 1.37×(執行緒開銷無可攤提)
@@ -1062,8 +1071,8 @@
 | 編號 | 條目 | 狀態 | Wave | 說明 |
 |---|---|:-:|:-:|---|
 | 1.1 | [Contact manifold 生成(一切的前置)](ROADMAP_HISTORY.md#11-contact-manifold-生成一切的前置) | ✅ |  | `collision/manifold.mojo` 提供 `ContactManifold[dim]` 與 `ManifoldNarrowPhase` seam(AABB / SAT / OBB / GJK 實作),`collision/clip.mojo` 做 reference/incident 裁切,3D EPA 回真實深度與 witness points,並與既有 narrowphase 做 normal/depth parity。 |
-| 2.3 | [持久化 broadphase + speculative CCD 第一步](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步) | 🔶 |  | `collision/bp_dbvh.mojo` 提供 Box2D 式 dynamic tree + fat-overlap pair 快取(與 BruteForce pair-set parity,N=4096 相干負載 70µs vs 全重建 18.9ms),solver 的 `_collect_pairs` 以速度比例 speculative margin 攔截高速體(`tests/test_ccd6.mojo`)。 |
-| 7.1 | [SAH-BVH(建樹啟發式:median vs SAH seam)](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22) | 🔶 |  | 靜態 BVH 加入 binned SAH 建樹(每軸 12 桶,退化回退 median),與 median 樹 region-query/raycast 結果集相等,群聚 raycast 1.62×、樹緊 43%,且因 median 用插入排序,SAH 建樹反而更快。 |
+| 2.3 | [持久化 broadphase + speculative CCD 第一步](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步) | ✅ |  | `collision/bp_dbvh.mojo` 提供 Box2D 式 dynamic tree + fat-overlap pair 快取(與 BruteForce pair-set parity,N=4096 相干負載 70µs vs 全重建 18.9ms),solver 的 `_collect_pairs` 以速度比例 speculative margin 攔截高速體(`tests/test_ccd6.mojo`)。 |
+| 7.1 | [SAH-BVH(建樹啟發式:median vs SAH seam)](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22) | ✅ |  | 靜態 BVH 加入 binned SAH 建樹(每軸 12 桶,退化回退 median),與 median 樹 region-query/raycast 結果集相等,群聚 raycast 1.62×、樹緊 43%,且因 median 用插入排序,SAH 建樹反而更快。 |
 | 7.2 | [solver6 接寬相(生產 solver 脫離 O(n²))](ROADMAP_HISTORY.md#72-solver6-接寬相生產-solver-脫離-on²--2026-07-22) | ✅ |  | solver6 的 pair 收集可改走 fat 世界-AABB 上的寬相(半徑設計使命中集與 brute 相同、依 (i,j) 字典序發出),400 幀混合場景 brute vs bvh bit-identical,N=512 快 1.76×。 |
 | 8.1 | [凸包碰撞入 narrowphase](ROADMAP_HISTORY.md#81-凸包碰撞入-narrowphase---完成2026-08-11) | ✅ |  | 任意凸包經 ContactScene6.add_hull 進入生產解算器,以兩包面法向 SAT 求法向/深度、產生多點 patch 接觸,EPA 只留作邊-邊 fallback;test_hull 24 checks、test_quickhull 17 checks,bench_manifold 有兩列量測。 |
 | 8.2 | [三角網格 / heightfield 靜態關卡幾何](ROADMAP_HISTORY.md#82-三角網格--heightfield-靜態關卡幾何---完成2026-08-11) | ✅ |  | 靜態 TriMesh(BVH midphase)與 HeightField(格點 midphase)接進 ContactScene6,窄相復用 8.1 hull_manifold,_CPair 以三角形索引 feat 為子鍵支援一對多接觸;test_trimesh 18 checks,bench_trimesh 量測 brute 線性、BVH 對數、heightfield 不隨三角形數成長。 |
@@ -1074,7 +1083,7 @@
 | 17.45 | [網格碰撞品質](#1745-網格碰撞品質--wave-a資產前處理) | ✅ | A | 烘焙管線、內部邊 / ghost collision 修正、球 / 膠囊對三角形的解析 manifold、mesh → SDF、網格本地位姿、kinematic 網格 |
 | 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 🔶 | B | 形狀覆蓋、通用凸對凸 TOI、角向 CCD、逐 body 旗標與啟用策略、配對枚舉、與 island 平行 / colored 相容 |
 | 17.52 | [形狀種類](#1752-形狀種類--wave-b承接-138-的剩餘部分) | ✅ | B | SDF 作為 solver 形狀、取樣式 SDF(體素 / 格點場 + 三線性內插 + 解析梯度)、橢球、圓柱、support-mapping 凸形入口 |
-| 17.53 | [查詢擴充](#1753-查詢擴充--wave-a承接-1713-的待辦) | 🔶 | A | 一般凸形掃掠 / 重疊、距離 / 最近點對、多重命中與提前結束、命中中繼資料、單面網格選項、ray 對 mesh / heightfield 的遍歷 |
+| 17.53 | [查詢擴充](#1753-查詢擴充--wave-a承接-1713-的待辦) | ✅ | A | 一般凸形掃掠 / 重疊、距離 / 最近點對、多重命中與提前結束、命中中繼資料、單面網格選項、ray 對 mesh / heightfield 的遍歷 |
 | 17.54 | [CPU 碰撞管線](#1754-cpu-碰撞管線--wave-b多執行緒) | ✅ | B | 先量再平行、narrowphase 平行、broadphase 平行、make_contact / 暖啟動比對、CCD 掃描、注入式 fan-out 介面 |
 
 ### 已完成條目的遺留待辦
@@ -1082,7 +1091,6 @@
 這些條目已完成並移到歷史檔,但各自記下了尚未做的部分:
 
 - **2.3**([紀錄](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步)):~~持久化 DBVH(`bp_dbvh`)尚未接進生產 solver6:7.2 的 `_collect_pairs(use_bp=True)` 仍每幀重建 `geometry.bvh.BVH[3]`(7.2 限制/後續寫明「持久化 DBVH 接入是下一步優化」;physics/ 內無任何 bp_dbvh 引用)~~ ✅ 2026-12-08 由 17.100 第 5 項完成(`DbvhBroadPhase` 為預設)
-- **2.3**([紀錄](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步)):Gate 所寫 N=10⁴ 動態物體 benchmark 未照規模量:`benchmarks/bench_dbvh.mojo:18` 為 N=4096
 - **7.1**([紀錄](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22)):solver6 broadphase(7.2)的每幀重建改用 sah=True(一行後續;目前 collision/bp_bvh.mojo:25 的 build_boxes 仍未傳 sah,即仍為 median)
 - **7.1**([紀錄](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22)):(可選)median 建樹的插入排序改 quickselect(spatial/bvh.mojo 仍用 _sort_range)
 - **7.1**([紀錄](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22)):範圍外留後續:spatial split(SBVH)、GPU 建樹
@@ -1392,6 +1400,7 @@
 >   取代線段 AABB 候選。1 km 斜射線越過 1024×1024 地形:候選 88 vs 1,457,456。
 > - **持久預篩** `QueryIndex`(一幀的姿態 + 碰撞器世界盒 BVH,候選依索引排序)與 `ray_cast_batch`(一次建 index、64 條一組派發)。
 >   `SceneQuery` 的去留:保留為 broadphase 代理層的查詢 seam(既有 parity 測試),真實幾何查詢走 `QueryIndex`,兩者不接。
+>   (2026-12-14 改為接上:`QueryIndexOf[S: SceneQuery]`,五個後端都能當候選預篩，見「目前位置」第八批。)
 > - **順帶修正**:`ColliderSet.fat_aabb` 對膠囊不保守 —— `half` 是 (r, hl, r),盒子停在線段端點、少了端蓋半徑;index 查詢有一條射線打中端蓋卻不在盒內
 >   而漏掉(線性掃描靠射線 AABB 較寬才沒露出)。broadphase 用同一個盒,膠囊端蓋接觸同樣可能漏候選;修正後全套 golden 見提交。
 > - **測試** `test_query_ext` 19/19:0.5 m 盒沿 +x 掃向 hull 階面 t = 2.75(解析 3 − 0.25)、法向 −x;轉 0.3 rad 的盒落到階頂 t = 1.45(解析);
@@ -1499,12 +1508,12 @@
 | 6.4 | [縮座標關節鏈(Featherstone 方向,CRBA+RNEA 切片)](ROADMAP_HISTORY.md#64-縮座標關節鏈featherstone-方向crbarnea-切片) | ✅ |  | `physics/chain.mojo` 以緊湊空間慣性 {m,h,I₀} 實作串聯 revolute 鏈的 CRBA 質量矩陣 + RNEA 偏置力,FK 走 motor 合成,並與 maximal-coordinate 解析互驗。 |
 | 6.8 | [O(n) ABA(關節化剛體演算法)](ROADMAP_HISTORY.md#68-on-aba關節化剛體演算法) | ✅ |  | Chain.dynamics_aba/step_aba 實作 Featherstone RBDA 7.3 三趟掃描(新 _ABI 對稱 6×6 分塊與手推平移 shift),與 dense CRBA+RNEA parity 4.3e-6,n≈16 交叉、n=64 快 3.5×。 |
 | 6.12 | [樹狀拓撲(分支關節樹/森林)](ROADMAP_HISTORY.md#612-樹狀拓撲分支關節樹森林) | ✅ |  | Chain 以 parent 索引支援分支樹與森林,fk/CRBA+RNEA/ABA/energy 全改沿父鏈,Y 樹 ABA vs dense parity 2.1e-7,既有串鏈結果逐位不變。 |
-| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 🔶 |  | physics/floating.mojo 的 FloatingChain 為縮座標鏈加上 6-DOF 自由根,以單位加速度組出 (6+n) 質量矩陣;tests/test_floating.mojo 驗證自由落體加速度 = g、鎖根時與 Chain 逐位 parity、內力不改變總動量,bench_floating 量測成本。 |
-| 13.1 | [反向動力學(精確 τ = ID(q, q̇, q̈))](ROADMAP_HISTORY.md#131-反向動力學精確-τ--idq-q-q--已完成) | 🔶 |  | `Chain.inverse_dynamics(qdd, gravity)` 用 O(n) RNEA 算出 τ,不建質量矩陣;tests/test_inverse_dynamics.mojo 驗證 2 / 8 連桿鏈、分支樹與森林的 τ→q̈→τ 往返,bench_chain 有「ID vs 稠密 O(n³) 正解」一列。 |
+| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | ✅ |  | physics/floating.mojo 的 FloatingChain 為縮座標鏈加上 6-DOF 自由根,以單位加速度組出 (6+n) 質量矩陣;tests/test_floating.mojo 驗證自由落體加速度 = g、鎖根時與 Chain 逐位 parity、內力不改變總動量,bench_floating 量測成本。 |
+| 13.1 | [反向動力學(精確 τ = ID(q, q̇, q̈))](ROADMAP_HISTORY.md#131-反向動力學精確-τ--idq-q-q--已完成) | ✅ |  | `Chain.inverse_dynamics(qdd, gravity)` 用 O(n) RNEA 算出 τ,不建質量矩陣;tests/test_inverse_dynamics.mojo 驗證 2 / 8 連桿鏈、分支樹與森林的 τ→q̈→τ 往返,bench_chain 有「ID vs 稠密 O(n³) 正解」一列。 |
 | 13.2 | [縮座標 ↔ 接觸耦合(關節體能碰到世界)](ROADMAP_HISTORY.md#132-縮座標--接觸耦合關節體能碰到世界--已完成) | ✅ |  | `Chain.point_jacobian` 加上 `Chain.resolve_contacts` 用 J H⁻¹ Jᵀ 在關節空間解接觸(速度與位置分兩趟),對象是 `collision.ColliderSet` 中的靜態碰撞體;tests/test_chain_contact.mojo 驗證 Jacobian 對有限差分 FK、不穿透、能量不增,bench_chain_contact 量 dynamics step 與 step+contact。 |
 | 13.3 | [致動器模型(傳動 + 力生成 + 內部動力學)](ROADMAP_HISTORY.md#133-致動器模型傳動--力生成--內部動力學--已完成) | ✅ |  | physics/actuator.mojo 的 `Actuator` / `ActuatorBank` 用 MuJoCo 式三段:關節傳動加齒比、仿射力生成(涵蓋 motor / position / velocity servo)、內部動力學(無、一階濾波、Hill 型肌肉的非對稱啟動);tests/test_actuator.mojo 驗證 servo 與手寫 PD 逐步一致,bench_actuator 量致動器成本。 |
-| 13.4 | [腱(fixed / spatial,含繞行)](ROADMAP_HISTORY.md#134-腱fixed--spatial含繞行--已完成) | 🔶 |  | physics/tendon.mojo 提供 FixedTendon(L = Σ c_i q_i)與經附著點、可繞世界固定球體(WrapSphere)的 SpatialTendon;tension 經 tau = -F dL/dq 回到關節;test_tendon 驗證線性耦合、繞行時力臂 == dL/dq、繞行起始處長度連續、功 == -F·ΔL,bench_tendon 已在報告範本中。 |
-| 13.5 | [統一約束求解器(equality / limit / friction-loss / contact 一體)](#135-統一約束求解器equality--limit--friction-loss--contact-一體) | 🔶 |  | physics/constraints.mojo 的 ConstraintSet 以單一 projected Gauss-Seidel 處理 equality / limit / friction-loss / contact 列,金字塔錐與橢圓錐用旗標(CONE_PYRAMIDAL / CONE_ELLIPTIC)切換,test_constraints 與 bench_constraints 都已存在;沒有 CG / Newton 求解器變體,而且只在縮座標(chain)空間使用,只有 tests 與 benchmarks 會用到它。 |
+| 13.4 | [腱(fixed / spatial,含繞行)](ROADMAP_HISTORY.md#134-腱fixed--spatial含繞行--已完成) | ✅ |  | physics/tendon.mojo 提供 FixedTendon(L = Σ c_i q_i)與經附著點、可繞世界固定球體(WrapSphere)的 SpatialTendon;tension 經 tau = -F dL/dq 回到關節;test_tendon 驗證線性耦合、繞行時力臂 == dL/dq、繞行起始處長度連續、功 == -F·ΔL,bench_tendon 已在報告範本中。 |
+| 13.5 | [統一約束求解器(equality / limit / friction-loss / contact 一體)](#135-統一約束求解器equality--limit--friction-loss--contact-一體) | ✅ |  | physics/constraints.mojo 的 ConstraintSet 以單一 projected Gauss-Seidel 處理 equality / limit / friction-loss / contact 列,金字塔錐與橢圓錐用旗標(CONE_PYRAMIDAL / CONE_ELLIPTIC)切換,另有錐感知 Newton(`solve_cone_newton`,稠密 LU 或 BiCGStab 內層,BiCGStab 涵蓋 CG 欄);test_constraints / test_constraints_newton 與 bench_constraints(PGS / Newton / Newton-BiCGStab × 兩種錐,同精度比成本)都已存在;只在縮座標(chain)空間使用。 |
 | 13.6 | [機器人感測器組](ROADMAP_HISTORY.md#136-機器人感測器組---已完成) | ✅ |  | physics/sensors.mojo 從模擬狀態導出唯讀量:IMU(proper acceleration + 陀螺,另有批次版 read_imu_batch)、由反向動力學算出的關節力矩、關節位置 / 速度、只支援平面的測距儀、觸覺;test_sensors 驗證自由落體時加速度計讀 0、靜止時讀 g、關節力矩 == m·g·lever,批次 IMU 與逐個讀取逐位相同。 |
 | 17.51 | [縮座標完整化](#1751-縮座標完整化--wave-b承-91) | ✅ | B | 多自由度關節、多 DOF 限制、關節屬性、接觸補完、接觸效率、閉環 |
 
@@ -3650,14 +3659,14 @@
 
 | 編號 | 條目 | 狀態 | Wave | 說明 |
 |---|---|:-:|:-:|---|
-| 3.3 | [ECS table stakes](ROADMAP_HISTORY.md#33-ecs-table-stakes) | 🔶 |  | `ecs/relations.mojo` 提供 flecs pair 式一級實體關係(正/反向索引、wildcard 枚舉、局部 despawn 清理),`ecs/commands.mojo` 提供結構變更延遲緩衝,`tests/test_relations.mojo` 19/19。 |
+| 3.3 | [ECS table stakes](ROADMAP_HISTORY.md#33-ecs-table-stakes) | ✅ |  | `ecs/relations.mojo` 提供 flecs pair 式一級實體關係(正/反向索引、wildcard 枚舉、局部 despawn 清理),`ecs/commands.mojo` 提供結構變更延遲緩衝,`tests/test_relations.mojo` 19/19。 |
 | 4.4 | [ECS 完備:push-based observers + 延遲 component set](ROADMAP_HISTORY.md#44-ecs-完備push-based-observers--延遲-component-set) | ✅ |  | reactive_backend 已有事件驅動 observers(observe1/observe2、ObsEvent inbox、drain;push 56.9 vs 輪詢 73.2 ns/event),command buffer 已有型別抹除的延遲 component set,依錄製順序重播(37.1 vs 直接 15.0 ns/write)。 |
 | 6.10 | [場景序列化(精確存檔/載入)](ROADMAP_HISTORY.md#610-場景序列化精確存檔載入) | ✅ |  | physics/serialize.mojo 的 scene_to_string/scene_from_string 把 ContactScene6[QuatBody6] 的全部動力學狀態(含 warm-start cache、joint 累積器、sleep timer、軟體)以 f32 位元模式存成 token 流,save→load→save byte-identical、續跑 bit-identical。 |
 | 10.2 | [自動依賴 job graph(DOTS 式讀寫衝突)](ROADMAP_HISTORY.md#102-自動依賴-job-graphdots-式讀寫衝突--完成2026-08-11) | ✅ |  | `DeclaredSystem` trait 讓系統宣告 component 讀/寫遮罩,`JobGraphScheduler` 依 RAW/WAW/WAR 衝突律以最長路徑分層,與 `SequentialScheduler` 逐位相同,同層並行 1.40×(推導 228 ns 只建構一次)。 |
 | 10.3 | [Actor Model 硬化(既有雛形 → 生產)](ROADMAP_HISTORY.md#103-actor-model-硬化既有雛形--生產--完成2026-08-11) | ✅ |  | `EntityActorScheduler` 加上可觀測背壓(`max_rounds`、`mailbox_cap`,回報 `rounds_used`/`truncated`/`dropped`/`delivered`),溢位丟最新、保留 sender id 最小的訊息,serial 與 parallel dispatch 的世界摘要、投遞數與級聯輪數逐位相同。 |
 | 17.8 | [大世界座標](#178-大世界座標) | ✅ | C | `gameplay/large_world.mojo`:座標策略 seam(`AbsoluteF32` / `RebasedF32`,origin 以 f64 保存、位移貼齊 2 的冪格點)、`ContactScene6.shift_origin`、`WorldPartition`(cell 串流、遲滯、跨格換主);f64 為整引擎可建置的變體(`pixi run build-f64`),小世界與 f32 一致;精度曲線見 `bench_large_world`。 |
 | 17.9 | [Debug-draw 指令佇列](ROADMAP_HISTORY.md#179-debug-draw-指令佇列--wave-a工具) | ✅ | A | `diag/draw.mojo` 的 `DrawQueue[dtype]` 是固定容量的 immediate-mode 指令佇列(line / sphere / box / arrow / text / contact-point,帶生命期、溢位 drop + 計數),由 test_diag_draw 與 bench_diag 表 (c) 覆蓋。 |
-| 17.10 | [Profiling / tracing hooks](ROADMAP_HISTORY.md#1710-profiling--tracing-hooks--wave-a工具) | 🔶 | A | `diag/trace.mojo` 提供 begin/end 與 with-scoped span(`-D LUDENS_TRACE` 關閉時編譯為無)、計數器與 Chrome trace 匯出,並在 `ContactScene6` 每步標註 5 組階段 span。 |
+| 17.10 | [Profiling / tracing hooks](ROADMAP_HISTORY.md#1710-profiling--tracing-hooks--wave-a工具) | ✅ | A | `diag/trace.mojo` 提供 begin/end 與 with-scoped span(`-D LUDENS_TRACE` 關閉時編譯為無)、計數器與 Chrome trace 匯出,並在 `ContactScene6` 每步標註 5 組階段 span。 |
 | 17.11 | [反射 / 型別註冊表](ROADMAP_HISTORY.md#1711-反射--型別註冊表--wave-b架構解鎖多項) | ✅ | B | `ecs/schema.mojo` 以 Mojo 1.1 `reflect[T]` 在編譯期產生 `TypeSchema`(含巢狀點號路徑)、按欄位名的版本容忍讀寫與 `TypeRegistry` 型別擦除存取,並有 parity 測試、bench_schema 與範例 23_reflection_inspector。 |
 | 17.12 | [可編輯場景 / prefab / 實例化](#1712-可編輯場景--prefab--實例化) | 🔶 | C | schema 化、可 diff 的場景讀寫(檔案格式由 ludens-engine 定義),與決定論快照分開並以 parity 連結;第一片(方塊 / 球體物體)完成,關節等為後續片。 |
 | 17.32 | [執行期分級日誌設施](ROADMAP_HISTORY.md#1732-執行期分級日誌設施--wave-a工具錯誤政策的記錄層) | ✅ | A | `diag/log.mojo` + `diag/level.mojo` 提供分級加分類的 `LogRing` 環形緩衝,用 comptime `LUDENS_LOG_LEVEL` 閘門,溢位時丟最新一筆並計數,`bench_diag` 表 (a) 量到關閉的層級零成本;solver6 的 NaN 隔離會發 WARN 日誌。 |
@@ -3681,7 +3690,6 @@
 - **6.10**([紀錄](ROADMAP_HISTORY.md#610-場景序列化精確存檔載入)):格式 v1 無向後相容承諾(版本化/按欄位載入的存檔走 17.40 gameplay/save.mojo)
 - **10.2**([紀錄](ROADMAP_HISTORY.md#102-自動依賴-job-graphdots-式讀寫衝突--完成2026-08-11)):誠實弱點:沒有機制驗證系統宣告的讀寫集與 `apply` 實際存取一致,宣告錯就排程錯(寫在檔頭,未處理)
 - **10.3**([紀錄](ROADMAP_HISTORY.md#103-actor-model-硬化既有雛形--生產--完成2026-08-11)):網路 rollback 的地基(決定性 RNG + actor + 序列化)已收口,網路本體仍為外殼、不做
-- **17.10**([紀錄](ROADMAP_HISTORY.md#1710-profiling--tracing-hooks--wave-a工具)):同一行程交錯量測 trace on/off 以取得乾淨的 overhead 數字(需 runtime 開關;runtime 開關已歸入 17.80)
 - **17.11**([紀錄](ROADMAP_HISTORY.md#1711-反射--型別註冊表--wave-b架構解鎖多項)):批次讀寫(`write_values` / `read_values`)仍逐 byte `append`,改為整段複製
 - **17.11**([紀錄](ROADMAP_HISTORY.md#1711-反射--型別註冊表--wave-b架構解鎖多項)):非純資料型別(`List` / `String`)目前靠契約排除,未在編譯期擋下
 - **17.11**([紀錄](ROADMAP_HISTORY.md#1711-反射--型別註冊表--wave-b架構解鎖多項)):17.12 場景格式改用此 schema(17.12 於 2026-10-09 列為不排)
@@ -5161,16 +5169,16 @@
 |---|---|---|:-:|
 | 1.1 | [Contact manifold 生成(一切的前置)](ROADMAP_HISTORY.md#11-contact-manifold-生成一切的前置) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 1.2 | [Screw dynamics 接進 contact solver](ROADMAP_HISTORY.md#12-screw-dynamics-接進-contact-solver) | 剛體動力學、接觸與關節 | ✅ |
-| 1.3 | [Lie-group / variational integrator seam](ROADMAP_HISTORY.md#13-lie-group--variational-integrator-seam) | 剛體動力學、接觸與關節 | 🔶 |
-| 2.1 | [Sub-stepped soft-constraint solver(Box2D v3 "Soft Step" / TGS 系)](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系) | 剛體動力學、接觸與關節 | 🔶 |
-| 2.2 | [Joints 最小集 + islands + sleeping + warm-starting](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting) | 剛體動力學、接觸與關節 | 🔶 |
-| 2.3 | [持久化 broadphase + speculative CCD 第一步](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步) | 碰撞形狀、寬窄相與世界查詢 | 🔶 |
+| 1.3 | [Lie-group / variational integrator seam](ROADMAP_HISTORY.md#13-lie-group--variational-integrator-seam) | 剛體動力學、接觸與關節 | ✅ |
+| 2.1 | [Sub-stepped soft-constraint solver(Box2D v3 "Soft Step" / TGS 系)](ROADMAP_HISTORY.md#21-sub-stepped-soft-constraint-solverbox2d-v3-soft-step--tgs-系) | 剛體動力學、接觸與關節 | ✅ |
+| 2.2 | [Joints 最小集 + islands + sleeping + warm-starting](ROADMAP_HISTORY.md#22-joints-最小集--islands--sleeping--warm-starting) | 剛體動力學、接觸與關節 | ✅ |
+| 2.3 | [持久化 broadphase + speculative CCD 第一步](ROADMAP_HISTORY.md#23-持久化-broadphase--speculative-ccd-第一步) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 3.1 | [可微模擬(與 GA 核心契合度最高)](ROADMAP_HISTORY.md#31-可微模擬與-ga-核心契合度最高) | 可微模擬、批次世界與數值深化 | ✅ |
 | 3.2 | [GPU 物理(Mojo kernels)](ROADMAP_HISTORY.md#32-gpu-物理mojo-kernels) | GPU 計算 | 🔶 |
-| 3.3 | [ECS table stakes](ROADMAP_HISTORY.md#33-ecs-table-stakes) | ECS、排程、執行期與診斷 | 🔶 |
+| 3.3 | [ECS table stakes](ROADMAP_HISTORY.md#33-ecs-table-stakes) | ECS、排程、執行期與診斷 | ✅ |
 | 3.4 | [最低限渲染 demo](ROADMAP_HISTORY.md#34-最低限渲染-demo) | 工程、測試、效能與工具鏈 | ✅ |
 | 4.0 | [Benchmark 覆蓋補齊(不變式基線)](ROADMAP_HISTORY.md#40-benchmark-覆蓋補齊不變式基線) | 工程、測試、效能與工具鏈 | ✅ |
-| 4.1 | [物理保真度:swept/TOI CCD + LGVCI](ROADMAP_HISTORY.md#41-物理保真度swepttoi-ccd--lgvci) | 剛體動力學、接觸與關節 | 🔶 |
+| 4.1 | [物理保真度:swept/TOI CCD + LGVCI](ROADMAP_HISTORY.md#41-物理保真度swepttoi-ccd--lgvci) | 剛體動力學、接觸與關節 | ✅ |
 | 4.2 | [可微模擬深化:reverse-mode AD tape](ROADMAP_HISTORY.md#42-可微模擬深化reverse-mode-ad-tape) | 可微模擬、批次世界與數值深化 | ✅ |
 | 4.3 | [GPU 物理擴張:VBD 原型](ROADMAP_HISTORY.md#43-gpu-物理擴張vbd-原型) | GPU 計算 | ✅ |
 | 4.4 | [ECS 完備:push-based observers + 延遲 component set](ROADMAP_HISTORY.md#44-ecs-完備push-based-observers--延遲-component-set) | ECS、排程、執行期與診斷 | ✅ |
@@ -5187,12 +5195,12 @@
 | 6.10 | [場景序列化(精確存檔/載入)](ROADMAP_HISTORY.md#610-場景序列化精確存檔載入) | ECS、排程、執行期與診斷 | ✅ |
 | 6.11 | [島內著色平行(單大島的約束圖著色)](ROADMAP_HISTORY.md#611-島內著色平行單大島的約束圖著色) | 剛體動力學、接觸與關節 | ✅ |
 | 6.12 | [樹狀拓撲(分支關節樹/森林)](ROADMAP_HISTORY.md#612-樹狀拓撲分支關節樹森林) | 縮座標關節體與致動 | ✅ |
-| 7.1 | [SAH-BVH(建樹啟發式:median vs SAH seam)](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22) | 碰撞形狀、寬窄相與世界查詢 | 🔶 |
+| 7.1 | [SAH-BVH(建樹啟發式:median vs SAH seam)](ROADMAP_HISTORY.md#71-sah-bvh建樹啟發式median-vs-sah-seam--2026-07-22) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 7.2 | [solver6 接寬相(生產 solver 脫離 O(n²))](ROADMAP_HISTORY.md#72-solver6-接寬相生產-solver-脫離-on²--2026-07-22) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 8.1 | [凸包碰撞入 narrowphase](ROADMAP_HISTORY.md#81-凸包碰撞入-narrowphase---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 8.2 | [三角網格 / heightfield 靜態關卡幾何](ROADMAP_HISTORY.md#82-三角網格--heightfield-靜態關卡幾何---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
-| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 剛體動力學、接觸與關節 | 🔶 |
-| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 縮座標關節體與致動 | 🔶 |
+| 9.1 | [關節庫深度(limits / motors / springs / prismatic / weld / cone-twist)](#91-關節庫深度limits--motors--springs--prismatic--weld--cone-twist) | 剛體動力學、接觸與關節 | ✅ |
+| 9.2 | [浮動基座關節(完整 ragdoll)](ROADMAP_HISTORY.md#92-浮動基座關節完整-ragdoll--已完成) | 縮座標關節體與致動 | ✅ |
 | 9.3 | [碰撞過濾(layers / groups / masks)+ sensors / triggers](ROADMAP_HISTORY.md#93-碰撞過濾layers--groups--masks-sensors--triggers---完成2026-08-11) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 9.4 | [接觸事件(began / stay / ended)](ROADMAP_HISTORY.md#94-接觸事件began--stay--ended--完成2026-08-11) | 剛體動力學、接觸與關節 | ✅ |
 | 10.1 | [Exact predicates / interval 穩健層(SOTA_GAP M3)](ROADMAP_HISTORY.md#101-exact-predicates--interval-穩健層sota_gap-m3--完成2026-08-11) | 幾何代數與數值基礎 | ✅ |
@@ -5203,11 +5211,11 @@
 | 11.3 | [動畫 runtime(clip / blend / 狀態機驅動)](ROADMAP_HISTORY.md#113-動畫-runtimeclip--blend--狀態機驅動--完成2026-08-11) | 動畫與程序化 | ✅ |
 | 12.1 | [Core embedding 邊界(C-ABI)](#121-core-embedding-邊界c-abi) | 嵌入、腳本與平台 | ✅ |
 | 12.2 | [Mojo / Python 雙腳本](#122-mojo--python-雙腳本) | 嵌入、腳本與平台 | ✅ |
-| 13.1 | [反向動力學(精確 τ = ID(q, q̇, q̈))](ROADMAP_HISTORY.md#131-反向動力學精確-τ--idq-q-q--已完成) | 縮座標關節體與致動 | 🔶 |
+| 13.1 | [反向動力學(精確 τ = ID(q, q̇, q̈))](ROADMAP_HISTORY.md#131-反向動力學精確-τ--idq-q-q--已完成) | 縮座標關節體與致動 | ✅ |
 | 13.2 | [縮座標 ↔ 接觸耦合(關節體能碰到世界)](ROADMAP_HISTORY.md#132-縮座標--接觸耦合關節體能碰到世界--已完成) | 縮座標關節體與致動 | ✅ |
 | 13.3 | [致動器模型(傳動 + 力生成 + 內部動力學)](ROADMAP_HISTORY.md#133-致動器模型傳動--力生成--內部動力學--已完成) | 縮座標關節體與致動 | ✅ |
-| 13.4 | [腱(fixed / spatial,含繞行)](ROADMAP_HISTORY.md#134-腱fixed--spatial含繞行--已完成) | 縮座標關節體與致動 | 🔶 |
-| 13.5 | [統一約束求解器(equality / limit / friction-loss / contact 一體)](#135-統一約束求解器equality--limit--friction-loss--contact-一體) | 縮座標關節體與致動 | 🔶 |
+| 13.4 | [腱(fixed / spatial,含繞行)](ROADMAP_HISTORY.md#134-腱fixed--spatial含繞行--已完成) | 縮座標關節體與致動 | ✅ |
+| 13.5 | [統一約束求解器(equality / limit / friction-loss / contact 一體)](#135-統一約束求解器equality--limit--friction-loss--contact-一體) | 縮座標關節體與致動 | ✅ |
 | 13.6 | [機器人感測器組](ROADMAP_HISTORY.md#136-機器人感測器組---已完成) | 縮座標關節體與致動 | ✅ |
 | 13.7 | [剛體求解器可微(把 `Field` 推進 solver6)](#137-剛體求解器可微把-field-推進-solver6) | 可微模擬、批次世界與數值深化 | ✅ |
 | 13.8 | [SDF / 橢球 / 圓柱 narrowphase](#138-sdf--橢球--圓柱-narrowphase) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
@@ -5234,7 +5242,7 @@
 | 17.7 | [固定步 ↔ 繪製率解耦的狀態插值](ROADMAP_HISTORY.md#177-固定步--繪製率解耦的狀態插值--wave-a) | 角色、載具、破壞與 gameplay 物理 | 🔶 |
 | 17.8 | [大世界座標](#178-大世界座標) | ECS、排程、執行期與診斷 | ✅ |
 | 17.9 | [Debug-draw 指令佇列](ROADMAP_HISTORY.md#179-debug-draw-指令佇列--wave-a工具) | ECS、排程、執行期與診斷 | ✅ |
-| 17.10 | [Profiling / tracing hooks](ROADMAP_HISTORY.md#1710-profiling--tracing-hooks--wave-a工具) | ECS、排程、執行期與診斷 | 🔶 |
+| 17.10 | [Profiling / tracing hooks](ROADMAP_HISTORY.md#1710-profiling--tracing-hooks--wave-a工具) | ECS、排程、執行期與診斷 | ✅ |
 | 17.11 | [反射 / 型別註冊表](ROADMAP_HISTORY.md#1711-反射--型別註冊表--wave-b架構解鎖多項) | ECS、排程、執行期與診斷 | ✅ |
 | 17.12 | [可編輯場景 / prefab / 實例化](#1712-可編輯場景--prefab--實例化) | ECS、排程、執行期與診斷 | 🔶 |
 | 17.13 | [世界查詢完整度](ROADMAP_HISTORY.md#1713-世界查詢完整度--wave-a) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
@@ -5277,7 +5285,7 @@
 | 17.50 | [接觸模型變體](#1750-接觸模型變體--wave-b) | 剛體動力學、接觸與關節 | ✅ |
 | 17.51 | [縮座標完整化](#1751-縮座標完整化--wave-b承-91) | 縮座標關節體與致動 | ✅ |
 | 17.52 | [形狀種類](#1752-形狀種類--wave-b承接-138-的剩餘部分) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
-| 17.53 | [查詢擴充](#1753-查詢擴充--wave-a承接-1713-的待辦) | 碰撞形狀、寬窄相與世界查詢 | 🔶 |
+| 17.53 | [查詢擴充](#1753-查詢擴充--wave-a承接-1713-的待辦) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 17.54 | [CPU 碰撞管線](#1754-cpu-碰撞管線--wave-b多執行緒) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 17.55 | [連續體步進契約](#1755-連續體步進契約--wave-b連續體前置) | 軟體、布料、連續體與流體 | ✅ |
 | 17.56 | [布料](#1756-布料--wave-b) | 軟體、布料、連續體與流體 | ✅ |

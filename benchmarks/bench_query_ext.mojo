@@ -9,6 +9,11 @@
 3. A 1 km diagonal ray over a 1024 x 1024 heightfield (1 m cells): triangle
    candidates from the old segment-AABB query vs the grid DDA, and the cost
    of one ray each way.
+5. The five `SceneQuery` backends as the prefilter (`QueryIndexOf[S]`),
+   N = 4096: index build and 1024 rays of 16 m, median of 7; same hits as
+   the linear scan (checked here and in `test_query_ext`). The grid and the
+   loose tree gather every cell of the ray's AABB, so their ray cost grows
+   with the volume of that box; long rays belong on the BVH, the default.
 4. The CGA hypothesis (closed-form closest points for round primitives):
    sphere-sphere surface distance through the general GJK path the queries
    use, through the CGA inner product of two dual spheres, and through the
@@ -18,11 +23,12 @@
 
 from std.time import perf_counter_ns
 from harness.bench import BenchTable
+from collision.queries import SceneQuery, BruteForceQuery, BvhQuery, DbvhQuery, GridQuery, TreeQuery
 from geometry.vec import Real, Vec3, length
 from geometry.aabb import AABB
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from collision.world_query import QueryFilter, ray_cast, ray_cast_indexed, QueryIndex
+from collision.world_query import QueryFilter, ray_cast, ray_cast_indexed, QueryIndex, QueryIndexOf, query_index
 from scheduler.dispatch import Dispatch
 from geometry.gjk_distance import convex_distance
 from geometry.cga import sphere_dual, sphere_dist_sq
@@ -31,6 +37,7 @@ from scheduler.rng import SplitMix64
 
 comptime ALL = QueryFilter(0xFFFFFFFF, -1, False)
 comptime RAYS = 1024
+comptime SHORT: Real = 16  # backend table: grid / tree gather the ray's AABB, whose volume grows as length^3
 
 
 def _st(p: Vec3) -> QuatBody6:
@@ -65,6 +72,31 @@ def _rays(n: Int) -> Tuple[List[Vec3], List[Vec3]]:
 def _med(var v: List[Int]) -> Int:
     sort(v)
     return v[len(v) // 2]
+
+
+def _backend[S: SceneQuery](
+    mut t: BenchTable, name: String, sc: ContactScene6[QuatBody6], ro: List[Vec3], rd: List[Vec3], want: Int, var proto: S
+) raises:
+    """Median of 7: build an index on `proto`'s type, then 1024 rays."""
+    var cb = List[Int]()
+    var cr = List[Int]()
+    var hits = 0
+    for _ in range(7):
+        var a = Int(perf_counter_ns())
+        var idx = QueryIndexOf[S](sc.colliders, sc.query_poses(), S())
+        var b = Int(perf_counter_ns())
+        hits = 0
+        for k in range(len(ro)):
+            if ray_cast_indexed(sc.colliders, idx, ro[k], rd[k], SHORT, ALL).hit:
+                hits += 1
+        var c = Int(perf_counter_ns())
+        cb.append(b - a)
+        cr.append(c - b)
+    _ = proto^
+    t.add(name + ": index build", len(sc.bset.bodies), "ray", _med(cb^), RAYS)
+    t.add(name + ": 1024 rays", len(sc.bset.bodies), "ray", _med(cr^), RAYS)
+    if hits != want:
+        print("MISMATCH", name, hits, want)
 
 
 def main() raises:
@@ -117,7 +149,7 @@ def main() raises:
         var b = Int(perf_counter_ns())
         _ = sc.ray_cast_batch(ro4, rd4, 1e4, ALL, Dispatch.parallel())
         var c = Int(perf_counter_ns())
-        _ = QueryIndex(sc.colliders, sc.query_poses(), True, False)
+        _ = query_index(sc.colliders, sc.query_poses(), True, False)
         var d = Int(perf_counter_ns())
         var idx = sc.query_index()
         var e = Int(perf_counter_ns())
@@ -131,6 +163,19 @@ def main() raises:
         c_lb.append(e - d)
         p_ser.append(f - e)
         p_par.append(g - f)
+    var want = 0
+    var poses4 = sc.query_poses()
+    for k in range(len(ro4)):
+        if ray_cast(sc.colliders, poses4, ro4[k], rd4[k], SHORT, ALL).hit:
+            want += 1
+    var tq = BenchTable("Prefilter backends (17.53): N = 4096 colliders, 1024 rays of 16 m, median of 7")
+    _backend(tq, "brute force", sc, ro4, rd4, want, BruteForceQuery[3]())
+    _backend(tq, "BVH (median split)", sc, ro4, rd4, want, BvhQuery[3]())
+    _backend(tq, "DBVH", sc, ro4, rd4, want, DbvhQuery[3]())
+    _backend(tq, "hash grid (1 m cells)", sc, ro4, rd4, want, GridQuery[3]())
+    _backend(tq, "loose tree", sc, ro4, rd4, want, TreeQuery[3]())
+    tq.print_report()
+
     var tb = BenchTable("ray_cast_batch (17.53): N = 4096 colliders, median of 7, warm thread pool")
     tb.add("1024 rays, serial (index built per batch)", 4096, "ray", _med(c_ser^), RAYS)
     tb.add("1024 rays, parallel (index built per batch)", 4096, "ray", _med(c_par^), RAYS)

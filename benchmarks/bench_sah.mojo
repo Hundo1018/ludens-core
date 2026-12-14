@@ -19,7 +19,7 @@ from harness.bench import BenchTable
 from geometry.vec import WorldType, Real, Vec3
 from geometry.aabb import AABB
 from spatial.bvh import BVH, _Leaf
-from geometry.ray import Ray
+from geometry.ray import Ray, ray_aabb
 from scheduler.rng import XorShift64, range_f
 
 comptime N = 2000
@@ -95,6 +95,56 @@ def _query_ns(bvh: BVH[3], rays: List[Ray[3]]) raises -> Int:
     return best
 
 
+def _ray_visits(t: BVH[3], node: Int, ray: Ray[3], mut best_t: Real) -> Int:
+    """Nodes `BVH.raycast` enters for this ray (the same descent: skip a node the ray misses or meets beyond the best
+    hit so far)."""
+    var n = t.nodes[node]
+    var bh = ray_aabb(ray, n.box)
+    if not bh.hit or bh.t > best_t:
+        return 1
+    if n.is_leaf():
+        best_t = min(best_t, bh.t)
+        return 1
+    var a = _ray_visits(t, n.left, ray, best_t)
+    return 1 + a + _ray_visits(t, n.right, ray, best_t)
+
+
+def _box_visits(t: BVH[3], node: Int, box: AABB[3]) -> Int:
+    """Nodes `BVH.query_region` tests for this box."""
+    var n = t.nodes[node]
+    if not n.box.overlaps(box) or n.is_leaf():
+        return 1
+    return 1 + _box_visits(t, n.left, box) + _box_visits(t, n.right, box)
+
+
+def _overlap_ns(t: BVH[3], leaves: List[_Leaf[3]]) raises -> Int:
+    """Self-overlap: one region query per proxy box (what a broadphase built on this tree does), min of 5."""
+    var best = Int.MAX
+    for _ in range(5):
+        var t0 = Int(perf_counter_ns())
+        var acc = 0
+        for i in range(len(leaves)):
+            var hits = List[Int]()
+            t.query_region(leaves[i].box, hits)
+            acc += len(hits)
+        var dt = Int(perf_counter_ns()) - t0
+        _ = acc
+        if dt < best:
+            best = dt
+    return best
+
+
+def _visits(t: BVH[3], rays: List[Ray[3]], leaves: List[_Leaf[3]]) -> Tuple[Float64, Float64]:
+    var vr = 0
+    for r in rays:
+        var bt = r.max_t
+        vr += _ray_visits(t, t.root, r, bt)
+    var vb = 0
+    for lf in leaves:
+        vb += _box_visits(t, t.root, lf.box)
+    return (Float64(vr) / Float64(len(rays)), Float64(vb) / Float64(len(leaves)))
+
+
 def _amortise(
     label: String, cheap: String, rich: String,
     b_cheap: Int, q_cheap: Int, b_rich: Int, q_rich: Int,
@@ -120,9 +170,14 @@ def _amortise(
               + " pricier build vs " + rich)
 
 
-def _row(mut t: BenchTable, label: String, clustered: Bool) raises:
+def _row(mut t: BenchTable, label: String, clustered: Bool, mixed: Bool = False) raises:
     var sr = XorShift64(0xC0FFEE)
     var leaves = _scene(sr, clustered)
+    if mixed:  # one box in ten 8-20x wider than the rest (ROADMAP 7.1: the size-mixed scene)
+        for i in range(0, len(leaves), 10):
+            var c = leaves[i].box.center()
+            var h = range_f(sr, 4.0, 8.0)
+            leaves[i] = _Leaf[3](AABB[3].from_center(c, Vec3(h, h, h, 0)), leaves[i].proxy)
     var med = BVH[3]()
     var sah = BVH[3]()
     var lin = BVH[3]()
@@ -161,6 +216,19 @@ def _row(mut t: BenchTable, label: String, clustered: Bool) raises:
     # build_x + k*query_x = build_y + k*query_y  ->  k = (bx-by)/(qy-qx)
     # Amortisation only has a crossover when one build is pricier AND its
     # queries are faster; otherwise one option simply dominates.
+    var om = _overlap_ns(med, leaves)
+    var os = _overlap_ns(sah, leaves)
+    var ol = _overlap_ns(lin, leaves)
+    t.add(label + " self-overlap median", N, "box query", om, N)
+    t.add(label + " self-overlap SAH", N, "box query", os, N)
+    t.add(label + " self-overlap LBVH", N, "box query", ol, N)
+    var vm = _visits(med, rays, leaves)
+    var vs = _visits(sah, rays, leaves)
+    var vl = _visits(lin, rays, leaves)
+    print("  [" + label + "] nodes visited per ray  median", vm[0], " SAH", vs[0], " LBVH", vl[0],
+          "| per box query  median", vm[1], " SAH", vs[1], " LBVH", vl[1])
+    print("  [" + label + "] avg leaf depth  median", Float64(med.avg_leaf_depth()), " SAH", Float64(sah.avg_leaf_depth()),
+          " LBVH", Float64(lin.avg_leaf_depth()))
     _amortise(label, "median", "SAH", bm, qm, bs, qs)
     _amortise(label, "LBVH", "SAH", bl, ql, bs, qs)
     _amortise(label, "LBVH", "median", bl, ql, bm, qm)
@@ -170,4 +238,5 @@ def main() raises:
     var t = BenchTable("BVH build heuristic: median vs binned SAH vs LBVH")
     _row(t, "clustered", True)
     _row(t, "uniform", False)
+    _row(t, "mixed sizes", False, True)
     t.print_report()
