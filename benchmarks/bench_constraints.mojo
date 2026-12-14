@@ -213,6 +213,11 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
         iters *= 2
     var pgs_best = Int.MAX
     var newton_best = Int.MAX
+    var krylov_best = Int.MAX
+    var csk = _contacts(n_, pairs, cone)
+    var qk = _start(n_)
+    var krylov_rounds = csk.solve_cone_newton(_mass(n_), qk, 200, krylov=True)
+    var krylov_gap = _gap(qk, want)
     var pgs_iters = need if need > 0 else 4096
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
@@ -233,6 +238,15 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
         var dn = Int(perf_counter_ns()) - t1
         if dn < newton_best:
             newton_best = dn
+        var t2 = Int(perf_counter_ns())
+        for _ in range(ITERS):
+            var cs = _contacts(n_, pairs, cone)
+            var qd = _start(n_)
+            _ = cs.solve_cone_newton(_mass(n_), qd, 200, krylov=True)
+            keep(qd[0])
+        var dk = Int(perf_counter_ns()) - t2
+        if dk < krylov_best:
+            krylov_best = dk
     var label = "pyramidal" if cone == CONE_PYRAMIDAL else "elliptic"
     var pgs_note = String(need) if need > 0 else ">4096 (stalls at gap " + String(last_gap) + ")"
     print(
@@ -241,6 +255,9 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
         "PGS us/solve", Real(pgs_best) / Real(ITERS) / 1000.0,
         "| Newton rounds", rounds,
         "Newton us/solve", Real(newton_best) / Real(ITERS) / 1000.0,
+        "| Newton-BiCGStab rounds", krylov_rounds,
+        "gap", krylov_gap,
+        "us/solve", Real(krylov_best) / Real(ITERS) / 1000.0,
     )
 
 
