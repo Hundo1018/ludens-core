@@ -4091,7 +4091,7 @@
 > **內容**:Python(PythonModuleBuilder 擴充模組,快速迭代)+ Mojo(原生系統,零開銷);使用者可選其一或混用。
 > **決定(2026-10-09)**:Python 綁定是腳本層,放核心 repo 的最上層獨立套件(修正原「不入核心 repo」);
 > 其測試須**環境隔離** —— 建出的擴充模組以客戶端方式安裝進乾淨環境(不用 repo 的 `-I build` / repo 路徑)再測。
-> hot reload 參考 experiment 分支 H1–H6、R1/R2。
+> hot reload 參考 experiment 分支(PR #4、#6,已刪除;結果摘要在這兩個 PR 的說明)的 H1–H6、R1/R2。
 > **歷史**:此為 2026-07 撤銷的「引擎-UI / 腳本」方向的重生形態 —— 分離、可選、核心先穩。原文見
 > ROADMAP_HISTORY.md「Phase 12」。
 
@@ -4115,12 +4115,15 @@
 >   `Body.state()` 1.43–1.45 µs vs 原生 13–15 ns(ctypes 每次呼叫約 0.2 µs + 每個參數約 0.2 µs;首版 2.2 µs,改用 `struct.unpack_from` 後降低);
 >   `World.poses_into` 7.8–13.4 ns / body(與原生同級);`World.bodies()`(每 body 建 Python 物件)0.56–0.60 µs / body。
 > **遺留待辦**:更低的單次呼叫開銷(PythonModuleBuilder 或 CPython 擴充直連 `EmbedWorld`,以同一套 client 測試驗證)、NumPy 零複製視圖、
-> 引擎端更多可調參數的 CVar(睡眠門檻、恢復係數門檻等需先在 C-ABI 加函式)、Mojo 系統的 hot reload(experiment 分支 H1–H6)、wheel 發佈(17.81)。
+> 引擎端更多可調參數的 CVar(睡眠門檻、恢復係數門檻等需先在 C-ABI 加函式)、Mojo 系統的 hot reload(參考 experiment 分支(PR #4、#6,已刪除;結果摘要在這兩個 PR 的說明)的 H1–H6、R1/R2)、wheel 發佈(17.81)。
+> Mojo 系統 hot reload 的兩個已知缺口(PR #6 量到,issue #241 補追蹤):`List` 裡的 struct 加欄位時布局 id 不變,`auto` 策略會原地換上並損壞狀態;
+> 匯出函式的簽名改變能通過全部檢查(含 `snapshot`)。17.91 的移交 blob 不涵蓋這兩點:它只帶 `EmbedWorld.save` 的模擬狀態與設定雜湊,系統程式由新模組以名稱重新註冊,
+> 不比對 Mojo struct 布局或匯出簽名。做 Mojo 系統 hot reload 時兩者都要有拒絕換上的檢查與測試。
 > **決定(2026-10-09)**:gating 解除 —— 見 Phase 12 決定註:平台方向 = C(被宿主引擎嵌入的模擬函式庫);12.1 core embedding 邊界宣告 v0.x 凍結,以 C-ABI 共享庫提供;先做 Python 綁定,hot reload 之後再接。Python 綁定放核心 repo 的最上層獨立套件(修正 Phase 12 原本的「不入核心 repo」);其測試須環境隔離 —— 建出的擴充模組以客戶端方式安裝進乾淨環境(不用 repo 的 `-I build` / repo 路徑)再測,確保客戶端實際可用。
 > **前提與範圍**:
 > - core embedding 邊界定義(12.1 C-ABI)
 > - Mojo / Python 雙腳本(技術偵察已在 [[roadmap-2026-07]]:`PythonModuleBuilder` 擴充模組驗證過 rest y=0.2497、跨語言 bit-identical)
-> - hot reload(experiment 分支 H1–H6、R1/R2)
+> - hot reload(experiment 分支(PR #4、#6,已刪除;結果摘要在這兩個 PR 的說明)的 H1–H6、R1/R2)
 > - CVar / 設定系統(hot config / CVar 已併入本項)
 > - live 參數調校
 > **對照組**:UE Blueprint + Verse、Unity C# domain reload、Godot GDScript hot-reload。
