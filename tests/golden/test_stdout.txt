@@ -2096,7 +2096,7 @@ after moving 1 km: removed 12 of 12  now 11 colliders, 11 loaded
   insulated block: heat drift 0.0  spread 200.0 -> 0.0004272461
 [PASS] thermal_particles - 3 / 3 checks
 --- tests/test_timers_cancel.mojo ---
-[PASS] timers_cancel - 8 / 8 checks
+[PASS] timers_cancel - 23 / 23 checks
 --- tests/test_thermal_refresh.mojo ---
 conductance / (s x rest) worst rel. error 1.1920929e-07   max_dt 0.8333333 -> 0.7440474  ratio 1.1200003
 insulated expanded beam: heat drift 3.234674922691916e-06
