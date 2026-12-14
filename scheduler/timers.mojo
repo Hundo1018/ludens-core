@@ -141,6 +141,10 @@ def _heap_less(a: _HeapEntry, b: _HeapEntry) -> Bool:
     return a.seq < b.seq
 
 
+comptime _MARK_SLACK: Int = 64
+"""Cancel marks allowed beyond twice the queued entries before the marks without an entry are purged."""
+
+
 struct TimerHeap(TimerQueue):
     """Reference implementation. `canceled` is a lazy-deletion set: removing
     an arbitrary element from an array heap without tracking its position
@@ -214,10 +218,16 @@ struct TimerHeap(TimerQueue):
         return TimerHandle(seq)
 
     def cancel(mut self, handle: TimerHandle):
-        """Mark the timer; its entry is dropped, and the mark with it, when `advance` reaches it. Cancelling a handle
-        that has already fired (a one-shot) or was already dropped leaves a mark that nothing removes: one Dict entry
-        per such call."""
+        """Mark the timer; its entry is dropped, and the mark with it, when `advance` reaches it. A handle that is
+        no longer queued (a one-shot that fired, a timer already dropped) has no entry to remove its mark, so once the
+        marks pass `2 * queued + 64` the ones without an entry are purged: at most that many marks, O(1) amortised."""
         self.canceled[handle.seq] = True
+        if len(self.canceled) > 2 * len(self.entries) + _MARK_SLACK:
+            var keep = Dict[Int, Bool]()
+            for i in range(len(self.entries)):
+                if self.entries[i].seq in self.canceled:
+                    keep[self.entries[i].seq] = True
+            self.canceled = keep^
 
     def advance(mut self, n_ticks: Int, mut fired: List[TimerFire]) raises:
         if n_ticks < 0:
@@ -273,6 +283,8 @@ struct TimerWheel(TimerQueue):
     var l0: List[List[_WheelEntry]]
     var l1: List[List[_WheelEntry]]
     var canceled: Dict[Int, Bool]
+    var queued: Int
+    """Entries in the two rings (each timer has one)."""
     var next_seq: Int
     var tick: Int
 
@@ -284,6 +296,7 @@ struct TimerWheel(TimerQueue):
         for _ in range(_L1_SIZE):
             self.l1.append(List[_WheelEntry]())
         self.canceled = Dict[Int, Bool]()
+        self.queued = 0
         self.next_seq = 0
         self.tick = 0
 
@@ -307,16 +320,26 @@ struct TimerWheel(TimerQueue):
             raise Error("TimerWheel.schedule: repeat_every must be >= 0")
         var seq = self.next_seq
         self.next_seq += 1
+        self.queued += 1
         self._insert(
             _WheelEntry(_due_after(self.tick, after_ticks), seq, id, repeat_every)
         )
         return TimerHandle(seq)
 
     def cancel(mut self, handle: TimerHandle):
-        """Mark the timer; its entry is dropped, and the mark with it, when `advance` reaches it. Cancelling a handle
-        that has already fired (a one-shot) or was already dropped leaves a mark that nothing removes: one Dict entry
-        per such call."""
+        """Mark the timer; its entry is dropped, and the mark with it, when `advance` reaches it. A handle that is
+        no longer queued (a one-shot that fired, a timer already dropped) has no entry to remove its mark, so once the
+        marks pass `2 * queued + 64` the ones without an entry are purged: at most that many marks, O(1) amortised."""
         self.canceled[handle.seq] = True
+        if len(self.canceled) > 2 * self.queued + _MARK_SLACK:
+            var keep = Dict[Int, Bool]()
+            for ring in range(2):
+                for b in range(_L0_SIZE if ring == 0 else _L1_SIZE):
+                    for i in range(len(self.l0[b]) if ring == 0 else len(self.l1[b])):
+                        var seq = self.l0[b][i].seq if ring == 0 else self.l1[b][i].seq
+                        if seq in self.canceled:
+                            keep[seq] = True
+            self.canceled = keep^
 
     def _cascade(mut self, t: Int):
         """Empty the far-ring bucket for the epoch that starts at tick `t`
@@ -330,6 +353,7 @@ struct TimerWheel(TimerQueue):
             var e = bucket[i]
             if e.seq in self.canceled:
                 _ = self.canceled.pop(e.seq, False)  # dropped for good: the mark can go
+                self.queued -= 1
                 continue
             self._insert(e)
 
@@ -348,9 +372,12 @@ struct TimerWheel(TimerQueue):
                 var e = bucket[i]
                 if e.seq in self.canceled:
                     _ = self.canceled.pop(e.seq, False)  # dropped for good: the mark can go
+                    self.queued -= 1
                     continue
                 if e.due_tick == self.tick:
                     batch.append(TimerFire(TimerHandle(e.seq), e.id, self.tick))
+                    if e.repeat_every == 0:
+                        self.queued -= 1
                     if e.repeat_every > 0:
                         self._insert(
                             _WheelEntry(
