@@ -2298,7 +2298,7 @@ Fixed-step ↔ render-rate state interpolation (ROADMAP 17.7).
 - struct `DqNlerp` : PoseInterpolator — 1 methods
 - struct `LerpNlerp` : PoseInterpolator — 1 methods
 - struct `MotorGeodesic` : PoseInterpolator — 1 methods
-- struct `PoseHistory` — 3 methods
+- struct `PoseHistory` — 4 methods
 - struct `PoseQT` — 1 methods
 
 ### `gameplay/inventory.mojo`
