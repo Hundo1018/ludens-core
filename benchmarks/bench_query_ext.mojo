@@ -22,7 +22,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.aabb import AABB
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from collision.world_query import QueryFilter, ray_cast, ray_cast_indexed, QueryIndex
+from collision.world_query import QueryFilter, ray_cast, ray_cast_indexed, QueryIndex, query_index
 from scheduler.dispatch import Dispatch
 from geometry.gjk_distance import convex_distance
 from geometry.cga import sphere_dual, sphere_dist_sq
@@ -117,7 +117,7 @@ def main() raises:
         var b = Int(perf_counter_ns())
         _ = sc.ray_cast_batch(ro4, rd4, 1e4, ALL, Dispatch.parallel())
         var c = Int(perf_counter_ns())
-        _ = QueryIndex(sc.colliders, sc.query_poses(), True, False)
+        _ = query_index(sc.colliders, sc.query_poses(), True, False)
         var d = Int(perf_counter_ns())
         var idx = sc.query_index()
         var e = Int(perf_counter_ns())
