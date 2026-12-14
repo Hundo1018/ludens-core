@@ -1506,7 +1506,7 @@ falloff: health 960 975 990  total 75  events 3
   shape_penetrations: rounded box 0.05 into a face -> 1 entries, normal -1.0 -0.0 -0.0  depth 0.05000005
   BVH prefilter vs linear scan: 400 / 400 rays identical
   batch of 400: 62 hits; parallel == serial True
-[PASS] query_ext - 21 / 21 checks
+[PASS] query_ext - 32 / 32 checks
 --- tests/test_quickhull.mojo ---
   manifold points — polygon 2  cloud 2
 [PASS] quickhull - 17 / 17 checks

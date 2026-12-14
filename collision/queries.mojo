@@ -9,6 +9,15 @@ the engine's existing acceleration structures:
   * `GridQuery`       — spatial hash grid: gather candidates in the ray's / query's
                         cells, then exact-test.
   * `TreeQuery`       — loose quad/octree: same candidate-gather pattern.
+  * `DbvhQuery`       — the incremental dynamic BVH the broadphase uses
+                        (`DbvhBroadPhase`): region query on its fat leaves, then
+                        the exact box test.
+
+The same backends are the candidate prefilter of the real-geometry queries:
+`collision.world_query.QueryIndexOf[S]` takes any `SceneQuery` and asks it for
+`overlap` (region candidates) and `ray_candidates` (every box the ray segment
+can touch); the exact shape tests that follow make the answer independent of
+the backend (ROADMAP 17.53, `test_query_ext`).
 
 Every backend re-filters candidates with the exact AABB/ray test, so they all
 return identical results — that is the parity invariant the tests assert; the
@@ -23,6 +32,7 @@ from spatial.bvh import BVH
 from spatial.hash_grid import SpatialHashGrid
 from spatial.tree_core import LooseTree
 from .broadphase import BoxProxy
+from .bp_dbvh import DbvhBroadPhase
 
 
 trait SceneQuery(Defaultable, Movable, Deinitable):
@@ -30,6 +40,9 @@ trait SceneQuery(Defaultable, Movable, Deinitable):
     def rebuild(mut self, items: List[BoxProxy[Self.dim]]) raises: ...
     def raycast(self, ray: Ray[Self.dim]) raises -> RayHit[Self.dim]: ...
     def overlap(self, box: AABB[Self.dim], mut out: List[Int]) raises: ...
+    # Every proxy whose box the ray segment [0, max_t] may touch (a superset
+    # of the boxes the ray enters is allowed: callers test exactly after).
+    def ray_candidates(self, ray: Ray[Self.dim], mut out: List[Int]) raises: ...
 
 
 # --- shared helpers ---------------------------------------------------------
@@ -120,11 +133,28 @@ struct BruteForceQuery[D: Int](SceneQuery):
             if self.boxes[p].overlaps(box):
                 out.append(p)
 
+    def ray_candidates(self, ray: Ray[Self.D], mut out: List[Int]) raises:
+        self.overlap(_ray_box(ray), out)
+
 
 struct BvhQuery[D: Int](SceneQuery):
     comptime dim = Self.D
     var bvh: BVH[Self.D]
     var boxes: List[AABB[Self.D]]
+    var sah: Bool  # build options of `BVH.build_boxes`
+    var lbvh: Bool
+
+    def __init__(out self):
+        self.bvh = BVH[Self.D]()
+        self.boxes = List[AABB[Self.D]]()
+        self.sah = False
+        self.lbvh = False
+
+    def __init__(out self, sah: Bool, lbvh: Bool):
+        self.bvh = BVH[Self.D]()
+        self.boxes = List[AABB[Self.D]]()
+        self.sah = sah
+        self.lbvh = lbvh
 
     def rebuild(mut self, items: List[BoxProxy[Self.D]]) raises:
         self.boxes = _index_boxes(items)
@@ -134,7 +164,8 @@ struct BvhQuery[D: Int](SceneQuery):
             bx.append(items[i].box)
             px.append(items[i].proxy)
         self.bvh = BVH[Self.D]()
-        self.bvh.build_boxes(bx, px)
+        if len(bx) > 0:
+            self.bvh.build_boxes(bx, px, sah=self.sah, lbvh=self.lbvh)
 
     def raycast(self, ray: Ray[Self.D]) raises -> RayHit[Self.D]:
         return self.bvh.raycast(ray)
@@ -143,6 +174,10 @@ struct BvhQuery[D: Int](SceneQuery):
         var cand = List[Int]()
         self.bvh.query_region(box, cand)
         _overlap_filter(self.boxes, cand, box, out)
+
+    def ray_candidates(self, ray: Ray[Self.D], mut out: List[Int]) raises:
+        """True BVH ray descent: only the leaves the ray enters."""
+        self.bvh.ray_leaves(ray, out)
 
 
 struct GridQuery[D: Int](SceneQuery):
@@ -172,6 +207,9 @@ struct GridQuery[D: Int](SceneQuery):
         self.grid.query_region(box, cand)
         _overlap_filter(self.boxes, cand, box, out)
 
+    def ray_candidates(self, ray: Ray[Self.D], mut out: List[Int]) raises:
+        self.overlap(_ray_box(ray), out)
+
 
 struct TreeQuery[D: Int](SceneQuery):
     comptime dim = Self.D
@@ -199,3 +237,35 @@ struct TreeQuery[D: Int](SceneQuery):
         var cand = List[Int]()
         self.tree.query_region(box, cand)
         _overlap_filter(self.boxes, cand, box, out)
+
+    def ray_candidates(self, ray: Ray[Self.D], mut out: List[Int]) raises:
+        self.overlap(_ray_box(ray), out)
+
+
+struct DbvhQuery[D: Int](SceneQuery):
+    """The broadphase's dynamic BVH as a query index: `rebuild` refits or
+    reinserts only the proxies whose box left its fat box, so an index kept
+    across frames pays for what moved."""
+
+    comptime dim = Self.D
+    var tree: DbvhBroadPhase[Self.D]
+    var boxes: List[AABB[Self.D]]
+
+    def __init__(out self):
+        self.tree = DbvhBroadPhase[Self.D]()
+        self.boxes = List[AABB[Self.D]]()
+
+    def rebuild(mut self, items: List[BoxProxy[Self.D]]) raises:
+        self.boxes = _index_boxes(items)
+        self.tree.rebuild(items)
+
+    def raycast(self, ray: Ray[Self.D]) raises -> RayHit[Self.D]:
+        var cand = List[Int]()
+        self.tree.query_region(_ray_box(ray), cand)
+        return _ray_nearest(self.boxes, cand, ray)
+
+    def overlap(self, box: AABB[Self.D], mut out: List[Int]) raises:
+        self.tree.query_region(box, out)
+
+    def ray_candidates(self, ray: Ray[Self.D], mut out: List[Int]) raises:
+        self.tree.query_region(_ray_box(ray), out)
