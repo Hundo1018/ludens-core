@@ -8,7 +8,7 @@ performance-competitive. Timings are wall-clock ns via `perf_counter_ns`
 with `keep()` guarding against dead-code elimination; absolute numbers are
 machine-specific, so read the *relative* columns.
 
-Host: CPU "Intel(R) Xeon(R) Processor @ 2.10GHz", 4 logical cores, accelerator none detected (generated 2026-12-14 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
+Host: CPU "Intel(R) Xeon(R) Processor @ 2.10GHz", 4 logical cores, accelerator none detected (generated 2026-12-15 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
 
 
 ## Engine implementations — movement workload
@@ -1687,6 +1687,22 @@ readback looks *relative* to compute (~0.9x of compute at 4k, ~2.5x at 65k).
 |---|---:|---|---:|---:|---:|
 | CPU 64x64 (4k particles) | 4096 | step | 1331884.15 | 0.00 | 79.91 |
 | CPU 128x128 (16k particles) | 16384 | step | 7540043.75 | 0.00 | 452.40 |
+
+
+
+3.2 gate: the same cloth from 10^4 to 10^6 particles, CPU against GPU, with the largest CPU/GPU position
+difference after the run. A host without an accelerator prints only the CPU rows.
+
+(no GPU: only CPU rows)
+### XPBD cloth scaling 10^4 -> 10^6 particles (60 steps x 8 Jacobi iters, GPU median of 3)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| CPU 100x100 (10k) | 10000 | step | 3123709.40 | 0.00 | 187.42 |
+| CPU 256x256 (66k) | 65536 | step | 21801143.05 | 0.00 | 1308.07 |
+| CPU 512x512 (262k) | 262144 | step | 82338840.33 | 0.00 | 4940.33 |
+| CPU 724x724 (524k) | 524176 | step | 169293456.40 | 0.00 | 10157.61 |
+| CPU 1000x1000 (1M) | 1000000 | step | 341810502.33 | 0.00 | 20508.63 |
 
 
 ## Geometry — DCGA spike: quartic surfaces as a linear incidence test

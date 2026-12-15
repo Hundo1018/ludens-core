@@ -807,6 +807,11 @@ count while compute amortizes better — so the larger the cloth, the worse
 readback looks *relative* to compute (~0.9x of compute at 4k, ~2.5x at 65k).
 
 @bench benchmarks/bench_gpu_cloth.mojo
+
+3.2 gate: the same cloth from 10^4 to 10^6 particles, CPU against GPU, with the largest CPU/GPU position
+difference after the run. A host without an accelerator prints only the CPU rows.
+
+@bench benchmarks/bench_gpu_scaling.mojo
 ## Geometry — DCGA spike: quartic surfaces as a linear incidence test
 
 The torus was raised as a gap in the CGA coverage. It is not one: a torus is
