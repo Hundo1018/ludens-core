@@ -134,9 +134,10 @@ def limb_chain() raises -> ContactScene6[QuatBody6]:
 
 
 def _energy_track(mut sc: ContactScene6[QuatBody6], steps: Int, g: Vec3, gm: Float64) -> List[Float64]:
-    """Three numbers: the largest E - E0 over the run, the largest rise of
-    one 1 s window's peak over the previous window's peak, and the largest
-    rise of E over the lowest E seen so far."""
+    """Three numbers: the largest E - E0 over the run, the largest amount by
+    which one 1 s window's peak exceeds the highest peak of the windows before
+    it (a new high: what injected energy makes), and the largest rise of E
+    over the lowest E seen so far."""
     var e0 = energy(sc, gm)
     var above = Float64(-1e30)
     var low = e0
@@ -154,7 +155,7 @@ def _energy_track(mut sc: ContactScene6[QuatBody6], steps: Int, g: Vec3, gm: Flo
         if (t + 1) % 60 == 0:
             if prev_peak > -1e29:
                 window_rise = max(window_rise, peak - prev_peak)
-            prev_peak = peak
+            prev_peak = max(prev_peak, peak)
             peak = Float64(-1e30)
     return [above, window_rise, dip]
 
@@ -166,17 +167,25 @@ def main() raises:
     # digits move with FMA); measured on x86-64 and skylake, relative to the
     # scale: max E - E0 = -4.5e-4 / -2.8e-4 / -3.8e-3 / -3.4e-4 / -5.5e-4
     # (hinge / slider / cone-twist / rope / limb); window peak rise 0 / 0 /
-    # -4.0e-3 / -2.8e-4 / +6.1e-4. Within one window E wobbles by up to
-    # 4.4 % (cone-twist) and 2.6 % (limb) of the scale around a falling
-    # trend: the soft rows store and return constraint error as they swing.
-    # Making the limit impulse overshoot 2.2x fails 6 of these checks.
+    # -4.0e-3 / -2.8e-4 / +6.1e-4 when each window was compared with the one
+    # just before. Within one window E wobbles by up to 4.4 % (cone-twist) and
+    # 2.6 % (limb) of the scale around a falling trend: the soft rows store and
+    # return constraint error as they swing. For the chaotic limb that
+    # window-to-window rise is noise, not injection (issue #263: it read
+    # +1.0e-3 on aarch64 / darwin-arm64 and failed): with the start spin
+    # perturbed by 0 .. 0.08 rad/s in 9 runs it ranges -1.6e-4 .. +1.1e-3
+    # (x86-64) and -1.3e-4 .. +1.3e-3 (skylake), while no window after the
+    # first ever peaks above the highest earlier one (-4.5 % of the scale in
+    # every run, both builds) and the 50 s mean falls 0.24 %. So the check is
+    # the new high, which is what injected energy produces. Making the limit
+    # impulse overshoot 2.2x fails it.
     var names = ["hinge with limits +-0.5", "slider at 30 deg with limits +-0.4", "cone-twist, cone 0.5, twist +-0.3", "rope 1 m going taut", "limb chain: cone-twist, 2 limited hinges, ball"]
     var scales = [Float64(9.8 * 1.0), 9.8 * 0.4, 9.8 * 1.0, 9.8 * 1.0, 4 * 2 * 9.8 * 1.6]
     for k in range(5):
         var sc = hinge_limits() if k == 0 else (slider_limits() if k == 1 else (cone_twist() if k == 2 else (rope() if k == 3 else limb_chain())))
         var r = _energy_track(sc, 600, G, 9.8)
         s.check(r[0] < 0, names[k] + ": 600 steps, energy never above its start")
-        s.check(r[1] < 1e-3 * scales[k], names[k] + ": no 1 s window peaks higher than the one before (0.1 % of the scale)")
+        s.check(r[1] < 1e-3 * scales[k], names[k] + ": no 1 s window peaks above every earlier window (0.1 % of the scale)")
 
     # spring 2 Hz, zeta 0, no gravity: E includes 1/2 k x^2, k = m (2 pi f)^2.
     # Measured: E halves every period (19.7 J -> 10.1 after 0.5 s -> 4e-5

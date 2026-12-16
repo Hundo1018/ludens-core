@@ -220,9 +220,10 @@ jobs:
   # recorded on x86-64 (2026-12-12): these platforms compare it by tolerance
   # (scripts/golden_tol.py, tests/platform_lines.txt), so a PR that changes
   # output records one file. They run nightly (a new commit) and blocking
-  # there, so main-watch opens an issue when they go red; on a PR only when it
-  # changes the toolchain pin or carries the `portability` label, and not
-  # blocking.
+  # there, so main-watch opens an issue when they go red; on a PR when it
+  # changes the toolchain pin, adds or changes a test file (issue #263: a new
+  # test's threshold held on x86-64 and failed only on the nightly arm64 run),
+  # or carries the `portability` label, and not blocking.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -245,7 +246,7 @@ jobs:
           fi
           changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
           echo "$changed"
-          if echo "$changed" | grep -qE '^(pixi\.toml$|pixi\.lock$)'; then
+          if echo "$changed" | grep -qE '^(pixi\.toml$|pixi\.lock$|tests/test_[^/]*\.mojo$)'; then
             echo "portability=true" >> "$GITHUB_OUTPUT"
           else
             echo "portability=false" >> "$GITHUB_OUTPUT"
