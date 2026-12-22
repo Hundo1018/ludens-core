@@ -165,8 +165,8 @@ def bench() raises:
             scene_d2(b, n)
             for win in range(2):
                 # alternate which program runs first
-                var ta = 0
-                var tb = 0
+                var ta: Int
+                var tb: Int
                 if rep % 2 == 0:
                     var t0 = Int(perf_counter_ns())
                     for _ in range(300):
