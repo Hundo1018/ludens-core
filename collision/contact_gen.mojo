@@ -291,8 +291,9 @@ def sphere_triangle_manifold(
 ) -> ContactManifold[3]:
     """Analytic sphere vs one mesh triangle (ROADMAP 17.45): the closest point
     on the triangle, normal from the centre toward it (body -> mesh), depth
-    r - distance (negative within `margin`: speculative). Single-sided like
-    the rest of the mesh: a centre behind the triangle's plane is a miss."""
+    r - distance (negative within `margin`: speculative). A centre behind
+    the plane is a miss; `_facing` turns a triangle hit from its back round
+    before it gets here."""
     if dot(c - v0, face_n) < 0:
         return ContactManifold[3].miss()
     var q = closest_point_on_triangle(c, v0, v1, v2)
@@ -410,6 +411,78 @@ def _round_on_flat_seam(
     m.depths[0] = r - h
 
 
+comptime SIDE_FRONT = 0
+comptime SIDE_BACK = 1
+comptime SIDE_EDGE = 2
+
+
+def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_n: Vec3, c: Vec3) -> Int:
+    """Which side of triangle `t` of mesh `b` a body centred at `c` is on (ROADMAP 17.46, #273: a mesh blocks from both sides, and the side the
+    centre is on is the side the body is pushed to).
+
+    Being behind the PLANE is not enough: a ball on top of a closed box is
+    behind the plane of the side wall it is about to roll past. Its closest
+    point on that wall is then the convex edge the wall shares with the top,
+    so the top is what it meets (`SIDE_EDGE`). A heightfield is solid below:
+    always the front."""
+    if colliders.shape[b] != SHAPE_TRIMESH:
+        return SIDE_FRONT
+    var v0 = tri.points[0]
+    var v1 = tri.points[1]
+    var v2 = tri.points[2]
+    if dot(c - v0, face_n) >= 0:
+        return SIDE_FRONT
+    var convex = colliders.mesh_convex(b, t)
+    if convex == 0:
+        return SIDE_BACK
+    var q = closest_point_on_triangle(c, v0, v1, v2)
+    var tol = max(length(v1 - v0), max(length(v2 - v1), length(v0 - v2))) * Real(1e-5)
+    if (convex & 1) and _near_segment(q, v0, v1, tol):
+        return SIDE_EDGE
+    if (convex & 2) and _near_segment(q, v1, v2, tol):
+        return SIDE_EDGE
+    if (convex & 4) and _near_segment(q, v2, v0, tol):
+        return SIDE_EDGE
+    return SIDE_BACK
+
+
+def _facing(
+    colliders: ColliderSet, b: Int, t: Int, c: Vec3, mut tri: ConvexPoly[3], mut tf: List[Real]
+) -> Int:
+    """Turn triangle `t` (vertices, face normal) round when
+    the body centred at `c` is behind it, so everything after sees its front. Returns the
+    `SIDE_*` the body was on."""
+    var side = _mesh_side(colliders, b, t, tri, Vec3(tf[0], tf[1], tf[2], 0), c)
+    if side != SIDE_BACK:
+        return side
+    var v1 = tri.points[1]
+    tri.points[1] = tri.points[2]
+    tri.points[2] = v1
+    for k in range(3):
+        tf[k] = -tf[k]
+    return side
+
+
+def _active_facing(colliders: ColliderSet, b: Int, t: Int, side: Int) -> UInt8:
+    """Active-edge bits of triangle `t` as `_facing` left it. Asked for only
+    after a hit: a heightfield searches its grid for them."""
+    var act = colliders.mesh_active(b, t)
+    if side == SIDE_BACK:
+        # edges (01, 12, 20) of (v0, v2, v1) are the old (20, 12, 01)
+        act = (act & 2) | ((act & 1) << 2) | ((act & 4) >> 2)
+    return act
+
+
+def _pushes_in(side: Int, normal: Vec3, tf: List[Real]) -> Bool:
+    """A body over a convex edge (`SIDE_EDGE`) pushed back INTO this
+    triangle's solid side (`normal` points body -> mesh): the front of a
+    crate just past the edge of a closed box overlaps the side wall by
+    millimetres, the narrowphase takes that as the shortest way out, and the
+    crate lost 1 of 1.5 m/s and hopped (`test_mesh_two_sided`). The triangle
+    across the edge carries it."""
+    return side == SIDE_EDGE and normal[0] * tf[0] + normal[1] * tf[1] + normal[2] * tf[2] > Real(1e-3)
+
+
 def try_mesh_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, margin: Real, mut out: List[RawContact],
@@ -477,12 +550,13 @@ def _mesh_pair_kid(
             if len(tf) < 3:
                 continue
             var tri = colliders.mesh_tri(b, t)
+            var side = _facing(colliders, b, t, pa.position, tri, tf)
             var m = support_manifold(se, tri, margin)
-            if not m.hit:
+            if not m.hit or _pushes_in(side, m.normal, tf):
                 continue
             for k in range(m.count):
                 m.depths[k] -= margin
-            var act = colliders.mesh_active(b, t)
+            var act = _active_facing(colliders, b, t, side)
             if act != 7:
                 _fix_inactive_edge_normal(m, tri, Vec3(tf[0], tf[1], tf[2], 0), act)
             out.append(RawContact(a, b, feat_hi + t, m))
@@ -501,6 +575,7 @@ def _mesh_pair_kid(
             if len(tf) < 3:
                 continue
             var tri = colliders.mesh_tri(b, t)
+            var side = _facing(colliders, b, t, pa.position, tri, tf)
             var fnrm = Vec3(tf[0], tf[1], tf[2], 0)
             var m: ContactManifold[3]
             if ka == SHAPE_SPHERE:
@@ -510,9 +585,9 @@ def _mesh_pair_kid(
                     pa.position - axis * hl, pa.position + axis * hl, r, margin,
                     tri.points[0], tri.points[1], tri.points[2], fnrm,
                 )
-            if not m.hit:
+            if not m.hit or _pushes_in(side, m.normal, tf):
                 continue
-            var act = colliders.mesh_active(b, t)
+            var act = _active_facing(colliders, b, t, side)
             if act != 7:
                 if ka == SHAPE_SPHERE:
                     _round_on_flat_seam(m, tri, fnrm, act, pa.position, r)
@@ -538,14 +613,20 @@ def _mesh_pair_kid(
     var spec = margin if a_is_hull else Real(0)
     var poly_a = colliders.as_hull_d(da, pa, zero if a_is_hull else wide, Real(0) if a_is_hull else mr)
     var faces_a = colliders.hull_faces_d(da, pa, zero if a_is_hull else wide, Real(0) if a_is_hull else mr)
+    # the shape's own middle: a hull's vertices need not surround its origin
+    var mid = Vec3(0, 0, 0, 0)
+    for k in range(len(poly_a.points)):
+        mid = mid + poly_a.points[k]
+    mid = mid / Real(max(len(poly_a.points), 1))
     for c in range(len(tris)):
         var t = tris[c]
         var tf = colliders.mesh_tri_faces(b, t)
         if len(tf) < 3:
             continue  # degenerate triangle: no normal, no contact
         var tri = colliders.mesh_tri(b, t)
+        var side = _facing(colliders, b, t, mid, tri, tf)
         var m = hull_manifold(poly_a, tri, faces_a, tf, spec)
-        if not m.hit:
+        if not m.hit or _pushes_in(side, m.normal, tf):
             continue
         # the gap as the narrowphase saw it: `_fix_inactive_edge_normal` below
         # may turn the depth of a triangle still ahead into 0
@@ -562,7 +643,7 @@ def _mesh_pair_kid(
             # ROADMAP 17.46) -- the plane of a face is not the face.
             if not _sweep_reaches(poly_a, centre, move.value(), tri, keep):
                 continue
-        var act = colliders.mesh_active(b, t)
+        var act = _active_facing(colliders, b, t, side)
         var ghost = False
         if act != 7:
             var face_n = Vec3(tf[0], tf[1], tf[2], 0)
@@ -657,7 +738,10 @@ def _reduce_coplanar(
                 first = k
             nsum = nsum + ms[k].normal * Real(ms[k].count)
             var tf = colliders.mesh_tri_faces(b, ts[k])
-            fsum = fsum - Vec3(tf[0], tf[1], tf[2], 0) * Real(ms[k].count)
+            var fk = Vec3(tf[0], tf[1], tf[2], 0)
+            if dot(fk, ms[k].normal) > 0:
+                fk = -fk  # met from behind (`_facing`)
+            fsum = fsum - fk * Real(ms[k].count)
             for q in range(ms[k].count):
                 pts.append(ms[k].points[q])
                 dep.append(ms[k].depths[q])

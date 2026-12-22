@@ -550,10 +550,10 @@ struct ColliderSet(Movable, Deinitable):
         centring a box on the body's position (17.0f / F3)."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         var m = TriMesh(verts, indices)
+        m.classify_edges(ACTIVE_ANGLE_DEFAULT, active=len(active) == 0)
         if len(active) > 0:
             m.set_active_edges(active)
         else:
-            m.set_active_angle(ACTIVE_ANGLE_DEFAULT)
             m.default_active = True
         var bb = m.bounds()
         var i = self.add(bb.half_extents(), at)
@@ -573,6 +573,7 @@ struct ColliderSet(Movable, Deinitable):
         var m = TriMesh(world_verts, self.meshes[mi].idx)
         m.set_active_edges(act)
         m.default_active = self.meshes[mi].default_active
+        m.convex = self.meshes[mi].convex.copy()
         m.material = self.meshes[mi].material.copy()
         self.world_aabb[i] = m.bounds()
         self.meshes[mi] = m^
@@ -632,6 +633,7 @@ struct ColliderSet(Movable, Deinitable):
                     # active flags, now on by default, were lost here)
                     m.set_active_edges(self.meshes[mi].active)
                     m.default_active = self.meshes[mi].default_active
+                    m.convex = self.meshes[mi].convex.copy()
                     m.material = self.meshes[mi].material.copy()
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
@@ -736,6 +738,10 @@ struct ColliderSet(Movable, Deinitable):
         if self.shape[i] == SHAPE_TRIMESH:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
+
+    def mesh_convex(self, i: Int, t: Int) -> UInt8:
+        """Convex-edge flags of trimesh triangle `t` (`TriMesh.convex`)."""
+        return self.meshes[self.mesh_id[i]].convex[t]
 
     def set_active_angle(mut self, i: Int, angle: Real) raises:
         """Active-edge guard of mesh / heightfield collider `i` (ROADMAP
