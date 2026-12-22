@@ -322,6 +322,8 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
     var category: UInt32
     var mask: UInt32
     var can_sleep: Bool
+    var sleep_lin: Real
+    var sleep_ang: Real
     var fixed_rot: Bool
     var one_way: Bool
     var sensor: Bool
@@ -334,6 +336,8 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
         self.category = w.category[i]
         self.mask = w.mask[i]
         self.can_sleep = w.can_sleep[i]
+        self.sleep_lin = w.sleep_lin[i]
+        self.sleep_ang = w.sleep_ang[i]
         self.fixed_rot = w.fixed_rot[i]
         self.one_way = w.one_way[i]
         self.sensor = w.sensor[i]
@@ -350,6 +354,8 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
         w.category[i] = self.category
         w.mask[i] = self.mask
         w.can_sleep[i] = self.can_sleep
+        w.sleep_lin[i] = self.sleep_lin
+        w.sleep_ang[i] = self.sleep_ang
         w.one_way[i] = self.one_way
         w.sensor[i] = self.sensor
         w._sensors = w._sensors or self.sensor
@@ -1095,7 +1101,8 @@ struct MixedWorld(Movable):
             var b = self.w2s[plane].add_body_mass(
                 plan[k].shadow, e.c2, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, e.q_rel)
             )
-            self.w2s[plane].set_velocity(b, e.v2, e.w2)
+            self.w2s[plane].v[b.slot] = e.v2
+            self.w2s[plane].w[b.slot] = e.w2
             e.surface2 = self._put_rules(
                 plane, b.slot, e.q_rel, plan[k].rules, plan[k].locks2, e.surface, plan[k].force, plan[k].torque
             )
@@ -1258,7 +1265,8 @@ struct MixedWorld(Movable):
             var e = self.entities[plan[k].entity]
             var i = slots[k]
             var b = self.w3.add_body_mass(e.shape, plan[k].p3.pos, plan[k].p3.q, e.motion, e.mass, e.inertia)
-            self.w3.set_velocity(b, plan[k].p3.vel, plan[k].p3.ang)
+            self.w3.v[b.slot] = plan[k].p3.vel
+            self.w3.w[b.slot] = plan[k].p3.ang
             _Rules(self.w2s[plane], i).put(self.w3, b.slot)
             plan[k].locks.put(self.w3, b.slot)
             var surface = self._surface3(e)
@@ -1576,13 +1584,15 @@ struct MixedWorld(Movable):
             var d = Vec2(d3[0], d3[1])
             for ei in range(len(self.entities)):
                 var e = self.entities[ei]
+                if e.dim == 2 and e.plane == plane and not self.w2s[plane]._shape_fits(e.body.slot):
+                    self.w2s[plane]._leave(e.body.slot)  # written to since the last step
+            for ei in range(len(self.entities)):
+                var e = self.entities[ei]
                 if e.dim != 2 or e.plane != plane:
                     continue
                 var j = e.body.slot
                 var unmoved = self.w2s[plane].c[j][0] == e.c2[0] and self.w2s[plane].c[j][1] == e.c2[1]
-                self.w2s[plane].c[j] = self.w2s[plane].c[j] + d
-                self.w2s[plane].c0[j] = self.w2s[plane].c[j]
-                self.w2s[plane]._refresh_shape(j)
+                self.w2s[plane]._shift(j, d)
                 if e.native == 3 and unmoved:
                     e.c2 = self.w2s[plane].c[j]  # still "not moved by the 2D step": raised with its old bits
                     self.entities[ei] = e
@@ -1710,7 +1720,8 @@ struct MixedWorld(Movable):
                 e.v2 = mv.vel
                 e.w2 = pw[2]
                 var nb = self.w2s[plane].add_body_mass(mv.shape, mv.pos, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, mv.q_rel))
-                self.w2s[plane].set_velocity(nb, e.v2, e.w2)
+                self.w2s[plane].v[nb.slot] = e.v2
+                self.w2s[plane].w[nb.slot] = e.w2
                 e.locks = mv.locks3
                 e.surface = mv.surface
                 e.surface2 = self._put_rules(plane, nb.slot, mv.q_rel, mv.rules, mv.locks2, mv.surface, mv.force, mv.torque)
@@ -2125,12 +2136,11 @@ struct MixedWorld(Movable):
         wakes whichever of the two must not sleep through it."""
         var pl = self.planes[pk]
         var q3 = pl.to_plane(self.w3.c[i] + r)
-        var b_moves = self.w2s[pk].motion[j] != MOTION_STATIC
         # a moving support keeps what it carries awake
-        if b_moves and self.w2s[pk].awake[j]:
+        if self.w2s[pk]._moves(j):
             self.w3._wake(i)
         # a body sliding on a sleeping 2D body wakes it: friction will drag it
-        if b_moves and not self.w2s[pk].awake[j] and self.w3.awake[i]:
+        if self.w2s[pk]._asleep(j) and self.w3.awake[i]:
             var pv = pl.dir_to_plane(self.w3.v[i] + cross(self.w3.w[i], r))
             var tol = self.w2s[pk].lin_sleep_tol
             if pv[0] * pv[0] + pv[1] * pv[1] > tol * tol:
@@ -2150,7 +2160,7 @@ struct MixedWorld(Movable):
                 self._belt(pk, i, j),
                 False,
                 Vec3(0, 0, 0, 0),
-                not (b_moves and self.w2s[pk].awake[j]),
+                not self.w2s[pk]._moves(j),
                 Vec2(0, 0),
                 Vec2(0, 0),
                 id,
@@ -2648,10 +2658,14 @@ struct MixedWorld(Movable):
             self.w2s[pk]._finish_joints(dt)
             self.w2s[pk]._finalize(dt)
         if self.events_on:
-            self._last = self._log.advance(self._touches(), dt, self.events)
+            self._last = self._log.advance(self._touches(dt), dt, self.events)
             self._last_dt = dt
-        elif len(self.events) > 0:
+        else:
             self.events.clear()
+            self._last.clear()
+            self.w3._drop_moved()
+            for pk in range(np):
+                self.w2s[pk]._drop_moved()
         self.w3.step_count += 1
         for pk in range(np):
             self.w2s[pk].step_count += 1
@@ -2673,7 +2687,7 @@ struct MixedWorld(Movable):
                 self.faces[k].total += self.faces[k].normal_impulse
                 self.faces[k].total_t += self.faces[k].tangent_impulse
 
-    def _touches(mut self) -> List[Touch]:
+    def _touches(mut self, dt: Real) -> List[Touch]:
         """The touches of every world and between them, by entity and in
         world coordinates. Two entities are one pair whichever world holds
         them, so their contact goes on when their dimension changes. Bodies
@@ -2689,13 +2703,15 @@ struct MixedWorld(Movable):
             elif self.plane_alive[e.plane]:
                 of2[e.plane][e.body.slot] = ei
         var out = List[Touch]()
-        self.w3._last = self.w3._touches()
+        self.w3._last = self.w3._touches(dt)
+        self.w3._last_dt = dt
         for k in range(len(self.w3._last)):
             var t = self.w3._last[k]
             _put_touch(out, t, of3[t.a], of3[t.b])
         for pk in range(len(self.w2s)):
             var pl = self.planes[pk]
-            self.w2s[pk]._last = self.w2s[pk]._touches()
+            self.w2s[pk]._last = self.w2s[pk]._touches(dt)
+            self.w2s[pk]._last_dt = dt
             for k in range(len(self.w2s[pk]._last)):
                 var t = self.w2s[pk]._last[k]
                 var grid = t.a < 0

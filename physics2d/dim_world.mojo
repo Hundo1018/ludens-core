@@ -18,6 +18,14 @@ Those that the joints need too are in `dim_math`; the joints are in
 Everything else (`World[D]` below) has no `2` or `3` in it except the tile
 grid, which exists only in 2D so far.
 
+A static body, a kinematic one whose velocity is 0 and a sleeping one are at
+rest: they lie in a tree, and a step does not compute them (17.103). A
+sleeping body wakes, with its whole island, when a moving body reaches it;
+when something that it touches is removed, put elsewhere, added or set going;
+when its own pose or velocity is written; by `wake`, a push or `set_filter`;
+and when gravity or a tile it touches changes. Asleep, its contacts and joints
+report the forces of the last step that it was awake in.
+
 `World2` has no counterpart to the sweep at the end of the tick (`_sweep`,
 off with `continuous = False`): it stops bodies that the substeps carried
 into or through static geometry.
@@ -91,7 +99,9 @@ from .dim_math import (
     rot_integrate,
     rot_finite,
     rot_same,
+    rot_log,
     tangent,
+    turn_rate,
     Soft,
 )
 from .dim_joint import (
@@ -118,6 +128,11 @@ comptime MOTION_KINEMATIC = 1
 comptime MOTION_DYNAMIC = 2
 
 comptime _TILE_BIT = 1 << 31
+
+# A step ends this close to where `move_to` sends a body, per metre of its
+# coordinates (0.4e-6 is 3 to 7 units in the last place) and in radians.
+comptime WAY_ROUNDING: Real = 4e-7
+comptime TURN_ROUNDING: Real = 1e-6
 
 # ----------------------------------------------------------------------
 # what depends on the dimension: types
@@ -270,6 +285,10 @@ comptime SWEEP_INSET: Real = 0.25
 # (Box2D v3's safety factor).
 comptime SWEEP_MIN_MOVE: Real = 0.5
 comptime _BALL_CAST_ITERS = 32
+# Two bodies this close are one island, pushing or not. An awake body wakes a
+# sleeping one within LINEAR_SLOP; twice that, so that a pair on the limit does
+# not go in and out of one island.
+comptime ISLAND_GAP: Real = 2 * LINEAR_SLOP
 
 
 @fieldwise_init
@@ -648,6 +667,14 @@ struct _Link(Copyable, ImplicitlyCopyable, Movable):
 
 
 @fieldwise_init
+struct _Place[D: Int](Copyable, ImplicitlyCopyable, Movable):
+    """Where resting body `body` was, or is since the last step."""
+
+    var body: Int
+    var shape: ShapeT[Self.D]
+
+
+@fieldwise_init
 struct _KeyPair(Copyable, ImplicitlyCopyable, Movable):
     var first: _Key
     var second: _Key
@@ -765,6 +792,8 @@ struct World[D: Int](Movable):
     var torque: List[Self.B]
     var awake: List[Bool]
     var can_sleep: List[Bool]
+    var sleep_lin: List[Real]  # its own `lin_sleep_tol`, below 0: the world's
+    var sleep_ang: List[Real]
     var sleep_time: List[Real]
     var island: List[Int]
     var drop_ticks: List[Int]
@@ -790,6 +819,10 @@ struct World[D: Int](Movable):
     var _next: List[Int]  # a sleeping island is a ring of its bodies
     var _prev: List[Int]
     var _zones: List[Int]  # sensors at rest
+    var _places: List[_Place[Self.D]]  # what sleeps there has to wake in this step
+    var _nudged: List[Int]  # sleeping bodies whose pose or velocity was written from outside
+    var _dozed: List[Int]  # bodies the last step put to sleep
+    var _last_gravity: Self.V
 
     # step state
     var order: List[Int]  # the active bodies by (low x, slot)
@@ -878,6 +911,8 @@ struct World[D: Int](Movable):
         self.torque = List[Self.B]()
         self.awake = List[Bool]()
         self.can_sleep = List[Bool]()
+        self.sleep_lin = List[Real]()
+        self.sleep_ang = List[Real]()
         self.sleep_time = List[Real]()
         self.island = List[Int]()
         self.drop_ticks = List[Int]()
@@ -899,6 +934,10 @@ struct World[D: Int](Movable):
         self._next = List[Int]()
         self._prev = List[Int]()
         self._zones = List[Int]()
+        self._places = List[_Place[Self.D]]()
+        self._nudged = List[Int]()
+        self._dozed = List[Int]()
+        self._last_gravity = gravity
         self.order = List[Int]()
         self._head = List[Int]()
         self._tail = List[Int]()
@@ -964,6 +1003,8 @@ struct World[D: Int](Movable):
             self.torque.append(Self.B(0))
             self.awake.append(True)
             self.can_sleep.append(True)
+            self.sleep_lin.append(-1)
+            self.sleep_ang.append(-1)
             self.sleep_time.append(0)
             self.island.append(-1)
             self.drop_ticks.append(0)
@@ -1010,12 +1051,16 @@ struct World[D: Int](Movable):
         self.torque[slot] = Self.B(0)
         self.awake[slot] = motion != MOTION_STATIC
         self.can_sleep[slot] = True
+        self.sleep_lin[slot] = -1
+        self.sleep_ang[slot] = -1
         self.sleep_time[slot] = 0
         self.island[slot] = -1
         self.drop_ticks[slot] = 0
         self.one_way[slot] = False
         self._update_mass(slot)
         self._refresh_shape(slot)
+        self.c0[slot] = self.c[slot]  # `_finalize` puts it back here if it goes NaN before its first step
+        self.q0[slot] = rot
         return BodyId(slot, self.gen[slot])
 
     def _update_mass(mut self, i: Int):
@@ -1125,19 +1170,32 @@ struct World[D: Int](Movable):
         self._wake_near(i)
 
     def _wake_near(mut self, i: Int):
-        """Wakes body `i` and the sleeping bodies its bounds touch."""
+        """Body `i` holds, rubs or stops other bodies differently from now on:
+        wakes its island and the sleeping bodies that touch it, also those it
+        passes through now, and also when it is a sensor now."""
         self._stirred.append(i)
         self._wake(i)
-        var b = shape_bounds[Self.D](self.world_shape[i])
-        for j in range(len(self.alive)):
-            if j == i or not self.alive[j] or self.awake[j] or self.motion[j] != MOTION_DYNAMIC:
-                continue
-            var o = shape_bounds[Self.D](self.world_shape[j])
-            var apart = False
-            comptime for k in range(Self.D):
-                apart = apart or o[0][k] > b[1][k] + SPECULATIVE or o[1][k] < b[0][k] - SPECULATIVE
-            if not apart:
-                self._wake(j)
+        self._wake_touching(i, False)
+
+    def _wake_touching(mut self, i: Int, filtered: Bool):
+        """Wakes the sleeping bodies that touch the last place of body `i`."""
+        var near = List[Int]()
+        var shape = self.world_shape[i]
+        self._sleepers_at(shape, i, filtered, near)
+        for k in range(len(near)):
+            self._wake(near[k])
+
+    def _leave(mut self, i: Int):
+        """Before body `i` goes or is put elsewhere: wakes its island, or what
+        rests on it and what is joined to it."""
+        if self.motion[i] == MOTION_DYNAMIC:
+            self._wake(i)
+            return
+        if not self.sensor[i]:
+            self._wake_touching(i, True)
+        for k in range(len(self.joints)):
+            if self.joints[k].alive and (self.joints[k].a == i or self.joints[k].b == i):
+                self._wake(self.joints[k].b if self.joints[k].a == i else self.joints[k].a)
 
     @always_inline
     def _free_part(self, i: Int, j: Self.V) -> Self.V:
@@ -1176,9 +1234,166 @@ struct World[D: Int](Movable):
         `q` from outside, nor where one of them is NaN."""
         return self.c[i] == self._shape_c[i] and rot_same[Self.D](self.q[i], self._shape_q[i])
 
-    def set_velocity(mut self, id: BodyId, v: Self.V, w: Self.B):
-        self.v[id.slot] = v
-        self.w[id.slot] = w
+    # ------------------------------------------------------------------
+    # moving, pushing and waking a body. A sleeping body wakes with its island
+    # when it is given something to do; zeros and the pose or value it has
+    # already are nothing to do. What rests on a body that is put elsewhere,
+    # or that no longer holds it, wakes too.
+
+    def set_transform(mut self, id: BodyId, pos: Self.V, rot: Self.R) raises:
+        """Puts the body's origin at `pos` and turns it to `rot`; its velocity
+        stays. A body that is there already, but for rounding, stays as it is."""
+        var i = self._checked(id, "set_transform")
+        if not vfinite[Self.D](pos) or not rot_finite[Self.D](rot):
+            raise Error("World.set_transform: the pose is not finite")
+        if vlen[Self.D](self._way(i, pos, rot)) == 0 and ang_speed[Self.D](self._turn(i, rot)) == 0:
+            return
+        self._leave(i)
+        self.c[i] = pos + rot_rotate[Self.D](rot, self.local_center[i])
+        self.q[i] = rot
+        self._place_inertia(i)
+        self._refresh_shape(i)
+
+    def move_to(mut self, id: BodyId, pos: Self.V, rot: Self.R, dt: Real) raises:
+        """Gives a kinematic body the velocities that take its origin to `pos`
+        and turn it to `rot`, the short way round, in one step of `dt`. Called
+        before every step, it makes a lift or a door carry and push what it
+        meets, as `set_transform` does not. Where the body is there already,
+        but for rounding, it is at rest and what stands on it can sleep."""
+        var i = self._checked(id, "move_to")
+        if self.motion[i] != MOTION_KINEMATIC:
+            raise Error("World.move_to: the body is not kinematic")
+        if not (dt > 0) or not isfinite(dt):
+            raise Error("World.move_to: dt must be finite and > 0")
+        if not vfinite[Self.D](pos) or not rot_finite[Self.D](rot):
+            raise Error("World.move_to: the pose is not finite")
+        self.v[i] = self._way(i, pos, rot) / dt
+        self.w[i] = turn_rate[Self.D](self._turn(i, rot), self.substeps, dt / Real(self.substeps))
+
+    def _way(self, i: Int, pos: Self.V, rot: Self.R) -> Self.V:
+        """How far the centre of mass of body `i` is from where it would be
+        with the origin at `pos` and the angle `rot`; 0 for the few units in
+        the last place that a step leaves."""
+        var arm = self.local_center[i]
+        var d = (pos - self._origin(i)) + (rot_rotate[Self.D](rot, arm) - rot_rotate[Self.D](self.q[i], arm))
+        var size: Real = 1
+        comptime for k in range(Self.D):
+            size = max(size, abs(pos[k]))
+        return Self.V(0) if vlen[Self.D](d) <= size * WAY_ROUNDING else d
+
+    def _turn(self, i: Int, rot: Self.R) -> Self.B:
+        var turn = rot_log[Self.D](rot_delta[Self.D](rot, self.q[i]))
+        return Self.B(0) if ang_speed[Self.D](turn) <= TURN_ROUNDING else turn
+
+    def set_velocity(mut self, id: BodyId, v: Self.V, w: Self.B) raises:
+        """The velocity of the centre of mass and the spin, world axes. Locked
+        axes and a fixed rotation stay still; a static body ignores it."""
+        var i = self._checked(id, "set_velocity")
+        if not vfinite[Self.D](v) or not ang_finite[Self.D](w):
+            raise Error("World.set_velocity: the velocity is not finite")
+        if self.motion[i] == MOTION_STATIC:
+            return
+        self.v[i] = v
+        self.w[i] = Self.B(0) if self.fixed_rot[i] else w
+        if self._locks and self.locked[i] and self.motion[i] == MOTION_DYNAMIC:
+            self.v[i] = v * self.free_lin[i]
+            self.w[i] = self.w[i] * self.free_ang[i]
+        if not self._still(i):
+            self._wake(i)
+
+    def _takes_push(mut self, i: Int, nothing: Bool, wake: Bool) -> Bool:
+        """Does a push reach body `i`? Wakes it if it should."""
+        if nothing or self.motion[i] != MOTION_DYNAMIC:
+            return False
+        if wake:
+            self._wake(i)
+        return self.awake[i]
+
+    def add_force(mut self, id: BodyId, f: Self.V, wake: Bool = True) raises:
+        """A force at the centre of mass during the next step (N, world axes).
+        With `wake=False` a sleeping body ignores it, here and in the three
+        functions below, and an awake one can fall asleep under it: for a
+        controller that pushes its body in every step."""
+        var i = self._checked(id, "add_force")
+        if not vfinite[Self.D](f):
+            raise Error("World.add_force: the force is not finite")
+        if self._takes_push(i, vlen[Self.D](f) == 0, wake):
+            self.force[i] = self.force[i] + f
+
+    def add_torque(mut self, id: BodyId, t: Self.B, wake: Bool = True) raises:
+        """A torque during the next step (N m, world axes)."""
+        var i = self._checked(id, "add_torque")
+        if not ang_finite[Self.D](t):
+            raise Error("World.add_torque: the torque is not finite")
+        if self._takes_push(i, ang_speed[Self.D](t) == 0, wake):
+            self.torque[i] = self.torque[i] + t
+
+    def apply_impulse(mut self, id: BodyId, j: Self.V, at: Self.V, wake: Bool = True) raises:
+        """An impulse (N s) at the point `at` of the world, at once."""
+        var i = self._checked(id, "apply_impulse")
+        if not vfinite[Self.D](j) or not vfinite[Self.D](at):
+            raise Error("World.apply_impulse: the impulse or its point is not finite")
+        if self._takes_push(i, vlen[Self.D](j) == 0, wake):
+            self.v[i] = self.v[i] + self._free_part(i, j) * self.inv_m[i]
+            self.w[i] = self.w[i] + inv_i_apply[Self.D](self.inv_i[i], wedge[Self.D](at - self.c[i], j))
+
+    def apply_angular_impulse(mut self, id: BodyId, j: Self.B, wake: Bool = True) raises:
+        """An angular impulse (N m s, world axes), at once."""
+        var i = self._checked(id, "apply_angular_impulse")
+        if not ang_finite[Self.D](j):
+            raise Error("World.apply_angular_impulse: the impulse is not finite")
+        if self._takes_push(i, ang_speed[Self.D](j) == 0, wake):
+            self.w[i] = self.w[i] + inv_i_apply[Self.D](self.inv_i[i], j)
+
+    def wake(mut self, id: BodyId) raises:
+        """Wakes the body and its island; an awake one starts its
+        `time_to_sleep` anew."""
+        self._wake(self._checked(id, "wake"))
+
+    def is_sleeping(self, id: BodyId) raises -> Bool:
+        """Only a dynamic body sleeps."""
+        return self._asleep(self._checked(id, "is_sleeping"))
+
+    def set_can_sleep(mut self, id: BodyId, on: Bool) raises:
+        """Off: neither the body nor what it touches falls asleep."""
+        var i = self._checked(id, "set_can_sleep")
+        self.can_sleep[i] = on
+        if not on:
+            self._wake(i)
+
+    def set_sleep_thresholds(mut self, id: BodyId, lin: Real, ang: Real) raises:
+        """The speeds (m/s, rad/s) below which this body counts as quiet,
+        instead of `lin_sleep_tol` and `ang_sleep_tol`; below 0: those again."""
+        var i = self._checked(id, "set_sleep_thresholds")
+        if not isfinite(lin) or not isfinite(ang):
+            raise Error("World.set_sleep_thresholds: a threshold is not finite")
+        self.sleep_lin[i] = lin
+        self.sleep_ang[i] = ang
+
+    def set_filter(mut self, id: BodyId, category: UInt32, mask: UInt32) raises:
+        """Two bodies meet when each one's category is in the other's mask."""
+        var i = self._checked(id, "set_filter")
+        if self.category[i] == category and self.mask[i] == mask:
+            return
+        self.category[i] = category
+        self.mask[i] = mask
+        self._wake_near(i)
+
+    def set_gravity_scale(mut self, id: BodyId, scale: Real) raises:
+        var i = self._checked(id, "set_gravity_scale")
+        if not isfinite(scale):
+            raise Error("World.set_gravity_scale: the scale is not finite")
+        if self.gravity_scale[i] != scale:
+            self.gravity_scale[i] = scale
+            self._wake(i)
+
+    def drop_through(mut self, id: BodyId, ticks: Int) raises:
+        """The body passes one-way tiles and bodies for the next `ticks` steps."""
+        if ticks < 0:
+            raise Error("World.drop_through: ticks must be >= 0")
+        var i = self._checked(id, "drop_through")
+        self.drop_ticks[i] = ticks
+        self._wake(i)
 
     def add_body_mass(
         mut self, shape: Self.S, pos: Self.V, rot: Self.R, motion: Int, mass: Real, inertia: Self.B
@@ -1219,6 +1434,7 @@ struct World[D: Int](Movable):
             if ct.a == i or ct.b == i:
                 self.contacts[k].key = -1
                 self.contacts[k].count = 0
+        self._leave(i)
         self._log.forget(i)
         var kept = List[Touch](capacity=len(self._last))
         for k in range(len(self._last)):
@@ -1410,22 +1626,21 @@ struct World[D: Int](Movable):
                     continue
                 var a = self.joints[k].a
                 var b = self.joints[k].b
-                if self._asleep(a) and self._stirs(b):
+                if self._asleep(a) and self._pulls(b):
                     self._wake(a)
                     again = True
-                elif self._asleep(b) and self._stirs(a):
+                elif self._asleep(b) and self._pulls(a):
                     self._wake(b)
                     again = True
 
+    @always_inline
     def _asleep(self, i: Int) -> Bool:
         return self.motion[i] == MOTION_DYNAMIC and not self.awake[i]
 
-    def _stirs(self, i: Int) -> Bool:
-        if self.motion[i] == MOTION_DYNAMIC:
-            return self.awake[i]
-        return self.motion[i] == MOTION_KINEMATIC and (
-            vdot[Self.D](self.v[i], self.v[i]) > 0 or ang_speed[Self.D](self.w[i]) > 0
-        )
+    @always_inline
+    def _pulls(self, i: Int) -> Bool:
+        """Does body `i` move, or was it put elsewhere since the last step?"""
+        return self._moves(i) or (self._at[i] == AT_STATIC and not self._shape_fits(i))
 
     def _prepare_joints(mut self, dt: Real, h: Real):
         if len(self.joints) == 0:
@@ -1433,7 +1648,7 @@ struct World[D: Int](Movable):
         # the locked parts are stiffer than contacts, as in Box2D v3
         self._hold = Soft.make(min(self.joint_hertz, Real(0.25) * Real(self.substeps) / dt), self.joint_zeta, h)
         for k in range(len(self.joints)):
-            var on = self.joints[k].alive and not (self._rests(self.joints[k].a) and self._rests(self.joints[k].b))
+            var on = self.joints[k].alive and (self._moves(self.joints[k].a) or self._moves(self.joints[k].b))
             self.joints[k].active = on
             if on:
                 self.joints[k].total = Self.V(0)
@@ -1463,12 +1678,16 @@ struct World[D: Int](Movable):
                     self.joints[k].book(a, b)
 
     def _finish_joints(mut self, dt: Real):
-        """Breaks overloaded joints."""
+        """Breaks overloaded joints. Those at rest keep their force."""
         if len(self.joints) == 0:
             return
+        var longer = dt / self._last_joint_dt
         self._last_joint_dt = dt
         for k in range(len(self.joints)):
             if not self.joints[k].active:
+                if longer != 1:
+                    self.joints[k].total = self.joints[k].total * longer
+                    self.joints[k].total_turn = self.joints[k].total_turn * longer
                 continue
             var f = vlen[Self.D](self.joints[k].total)
             var t = ang_speed[Self.D](self.joints[k].total_turn)
@@ -1497,8 +1716,25 @@ struct World[D: Int](Movable):
         return False
 
     def set_tiles(mut self, var grid: TileGrid2):
+        """The tiles bodies meet from now on; everything wakes."""
         comptime assert Self.D == 2, "the tile grid is 2D only so far"
         self.tiles = grid^
+        self._wake_all()
+
+    def set_tile(mut self, x: Int, y: Int, kind: UInt8) raises:
+        """Changes one cell and wakes what touches its square. A write to
+        `tiles` itself wakes nobody."""
+        comptime assert Self.D == 2, "the tile grid is 2D only so far"
+        if self.tiles.get(x, y) == kind and x >= 0 and y >= 0 and x < self.tiles.width and y < self.tiles.height:
+            return
+        self.tiles.set(x, y, kind)
+        var h = self.tiles.cell * Real(0.5)
+        var middle = self.tiles.origin + Vec2(Real(x) + Real(0.5), Real(y) + Real(0.5)) * self.tiles.cell
+        var square = shape_place[2](Poly2.box(h, h), middle, Rot2.identity())
+        var near = List[Int]()
+        self._sleepers_at(rebind[Self.S](square), -1, False, near)
+        for k in range(len(near)):
+            self._wake(near[k])
 
     # ------------------------------------------------------------------
     # step
@@ -1530,11 +1766,26 @@ struct World[D: Int](Movable):
         self._finish_joints(dt)
         self._finalize(dt)
         if self.events_on:
-            self._last = self._log.advance(self._touches(), dt, self.events)
+            self._last = self._log.advance(self._touches(dt), dt, self.events)
             self._last_dt = dt
-        elif len(self.events) > 0:
+        else:
             self.events.clear()
+            self._drop_moved()
         self.step_count += 1
+
+    def _drop_moved(mut self):
+        """A step without `events_on`: of what touched when they were last on,
+        only the pairs at rest are still known to."""
+        if len(self._last) == 0:
+            return
+        var kept = List[Touch](capacity=len(self._last))
+        for k in range(len(self._last)):
+            if self._rest_together(self._last[k]):
+                kept.append(self._last[k])
+        self._last = kept^
+
+    def _rest_together(self, t: Touch) -> Bool:
+        return not (t.a >= 0 and self._moves(t.a)) and not (t.b >= 0 and self._moves(t.b))
 
     def _book_impulses(mut self):
         """After a substep: its impulses are what each point holds now."""
@@ -1544,12 +1795,12 @@ struct World[D: Int](Movable):
             self.points[p].total += self.points[p].normal_impulse
             self.points[p].total_t += self.points[p].tangent_impulse
 
-    def _touches(self) -> List[Touch]:
-        """What touches after this step. A contact row counts when it pushed
-        or the shapes met; one that is only near counts for a pair that
+    def _touches(self, dt: Real) -> List[Touch]:
+        """What touches after this step of `dt`. A contact row counts when it
+        pushed or the shapes met; one that is only near counts for a pair that
         touched before, so a body that rocks on its corners does not end and
-        begin all the time. A sleeping pair has no rows: it goes on touching
-        with impulse 0."""
+        begin all the time. A pair at rest has no rows: it goes on touching
+        with the force it had when it came to rest."""
         var out = self._sensed.copy()
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
@@ -1581,21 +1832,17 @@ struct World[D: Int](Movable):
             t.tvel = as_vec3[Self.D](dv - ct.normal * vdot[Self.D](dv, ct.normal))
             t.push = as_vec3[Self.D](push)
             out.append(t)
+        var longer = dt / self._last_dt
         for k in range(len(self._last)):
             var t = self._last[k]
-            if t.sensor or (t.a >= 0 and not self._rests(t.a)) or (t.b >= 0 and not self._rests(t.b)):
+            if t.sensor or not self._rest_together(t) or self._was_solved(t):
                 continue
-            if self._was_solved(t):
-                continue
-            t.impulse = 0
+            t.impulse *= longer
+            t.push = t.push * longer
             t.approach = 0
             t.tvel = Vec3(0, 0, 0, 0)
-            t.push = Vec3(0, 0, 0, 0)
             out.append(t)
         return out^
-
-    def _rests(self, i: Int) -> Bool:
-        return self.motion[i] == MOTION_STATIC or (self.motion[i] == MOTION_DYNAMIC and not self.awake[i])
 
     def _was_solved(self, t: Touch) -> Bool:
         """The pair fell asleep in this very step: it still has its rows."""
@@ -1610,7 +1857,16 @@ struct World[D: Int](Movable):
 
     @always_inline
     def _moves(self, i: Int) -> Bool:
-        return self.motion[i] == MOTION_KINEMATIC or (self.motion[i] == MOTION_DYNAMIC and self.awake[i])
+        """Does a step compute body `i`? An awake dynamic body, and a
+        kinematic one with a velocity (NaN is one: `_finalize` takes it
+        away). A kinematic body without one is held like a static body."""
+        if self.motion[i] == MOTION_DYNAMIC:
+            return self.awake[i]
+        return self.motion[i] == MOTION_KINEMATIC and not self._still(i)
+
+    @always_inline
+    def _still(self, i: Int) -> Bool:
+        return self.v[i] == Self.V(0) and self.w[i] == Self.B(0)
 
     def _lift(mut self, i: Int):
         """Takes body `i` out of its tree; the next step places it anew."""
@@ -1654,7 +1910,7 @@ struct World[D: Int](Movable):
         var b = shape_bounds[Self.D](self.world_shape[i])
         var lo = b[0]
         var hi = b[1]
-        var ok = vfinite[Self.D](self.c[i]) and rot_finite[Self.D](self.q[i])
+        var ok = self._finite_pose(i)
         if self._moves(i):
             ok = ok and vfinite[Self.D](self.v[i]) and ang_finite[Self.D](self.w[i])
             var d = self.v[i] * dt
@@ -1669,12 +1925,50 @@ struct World[D: Int](Movable):
         self.lo[i] = lo
         self.hi[i] = hi
 
+    def _place(mut self, i: Int):
+        """Puts resting body `i` into its tree where it is now, unless its
+        bounds are not finite."""
+        self._lift(i)
+        self._at[i] = AT_NONE
+        self._bound(i, 0)
+        if self.lo[i][0] > self.hi[i][0]:
+            return
+        if self.motion[i] == MOTION_DYNAMIC:
+            self._leaf[i] = self._sleepers.insert(i, self._box(i))
+            self._at[i] = AT_SLEEP
+        else:
+            self._leaf[i] = self._statics.insert(i, self._box(i))
+            self._at[i] = AT_STATIC
+
+    def _shift(mut self, i: Int, d: Self.V):
+        """Body `i` and all it touches move by `d`, which wakes nobody."""
+        var at = self._at[i]
+        var fits = self._shape_fits(i)
+        self.c[i] = self.c[i] + d
+        self.c0[i] = self.c[i]
+        self._refresh_shape(i)
+        if fits and (at == AT_STATIC or at == AT_SLEEP) and not self._moves(i):
+            self._place(i)
+
     def _settle(mut self, dt: Real):
         """Parts the bodies into those that this step computes (`_active`) and
-        those at rest. A resting body goes into its tree once, and again
-        when its pose was changed from outside."""
+        those at rest, which are in their trees already unless something put
+        them elsewhere since the last step. What that must wake is noted for
+        `_rouse`: what touches the place a static body left, or the one it
+        came to, and a sleeping body whose pose or velocity was written."""
         self._active.clear()
         self._zones.clear()
+        self._places.clear()
+        self._nudged.clear()
+        for k in range(len(self._dozed)):
+            # not in `_finalize`: `_touches` needs where that step began
+            var i = self._dozed[k]
+            self.c0[i] = self._shape_c[i]
+            self.q0[i] = self._shape_q[i]
+        self._dozed.clear()
+        if self.gravity != self._last_gravity:
+            self._last_gravity = self.gravity
+            self._wake_all()
         var kept = 0
         for k in range(len(self.order)):
             var i = self.order[k]
@@ -1685,24 +1979,40 @@ struct World[D: Int](Movable):
         for i in range(len(self.alive)):
             if not self.alive[i]:
                 continue
+            var fits = self._shape_fits(i)
+            if not fits and self._at[i] == AT_STATIC:
+                self._note_place(i)
             if self._moves(i):
                 self._active.append(i)
                 self._bound(i, dt)
                 continue
-            var tree = AT_STATIC if self.motion[i] == MOTION_STATIC else AT_SLEEP
-            if self._at[i] != tree or not self._shape_fits(i):
-                self._lift(i)
-                self._at[i] = AT_NONE
-                self._bound(i, dt)
-                if self.lo[i][0] > self.hi[i][0]:
+            if self.motion[i] == MOTION_DYNAMIC:
+                if not fits or not self._still(i):
+                    self._nudged.append(i)
                     continue
+                if self._at[i] != AT_SLEEP:
+                    self._place(i)
+            elif not fits or self._at[i] != AT_STATIC:
+                if self.motion[i] == MOTION_KINEMATIC and not self._finite_pose(i):
+                    self._active.append(i)  # `_finalize` puts it back
+                    self._bound(i, dt)
+                    continue
+                var came = not fits or self._at[i] == AT_NONE
+                self._place(i)
                 self.c0[i] = self.c[i]
                 self.q0[i] = self.q[i]
-                self._leaf[i] = self._statics.insert(i, self._box(i)) if tree == AT_STATIC else self._sleepers.insert(i, self._box(i))
-                self._at[i] = tree
+                if came and self._at[i] == AT_STATIC:
+                    self._note_place(i)
             if self._sensors and self.sensor[i]:
                 self._zones.append(i)
         self._lift_woken(0)
+
+    def _finite_pose(self, i: Int) -> Bool:
+        return vfinite[Self.D](self.c[i]) and rot_finite[Self.D](self.q[i])
+
+    def _note_place(mut self, i: Int):
+        if len(self._sleepers) > 0 and not self.sensor[i]:
+            self._places.append(_Place[Self.D](i, self.world_shape[i]))
 
     def _resting(mut self, tree: Int, box: AABB[Self.D], mut out: List[Int]):
         """The static or the sleeping bodies whose bounds overlap `box`, in no
@@ -1718,13 +2028,55 @@ struct World[D: Int](Movable):
         else:
             self.pair_tests += self._sleepers.query_region(box, out)
 
-    def _rouse(mut self, dt: Real):
-        """Wakes the sleeping islands that an active body touches or reaches
-        within this tick, and the ones that those touch in turn."""
+    def _sleepers_at(mut self, shape: Self.S, body: Int, filtered: Bool, mut out: List[Int]):
+        """The sleeping bodies that touch `shape`, the place that `body` has
+        or had; `filtered`: only those it does not pass through."""
+        var near = List[Int]()
+        out.clear()
         if len(self._sleepers) == 0:
+            return
+        var b = shape_bounds[Self.D](shape)
+        var m = vsplat[Self.D](SPECULATIVE)
+        self._resting(AT_SLEEP, AABB[Self.D](b[0] - m, b[1] + m), near)
+        for k in range(len(near)):
+            var j = near[k]
+            if j == body or self.awake[j] or self.sensor[j] or (filtered and self._pass_each_other(body, j)):
+                continue
+            if man_count[Self.D](shape_collide[Self.D](shape, self.world_shape[j], SPECULATIVE)) > 0:
+                out.append(j)
+
+    def _rise(mut self, j: Int, dt: Real):
+        """Wakes the island of sleeping body `j` for this step."""
+        if self.awake[j]:
+            return
+        var first = len(self._active)
+        var m = j
+        while True:
+            if not self.awake[m]:
+                self._active.append(m)
+            m = self._next[m]
+            if m == j:
+                break
+        self._wake(j)
+        self._lift_woken(first)
+        for w in range(first, len(self._active)):
+            self._bound(self._active[w], dt)
+
+    def _rouse(mut self, dt: Real):
+        """Wakes the sleeping islands that were written to, those that touch a
+        place noted by `_settle`, those that an active body touches or reaches
+        within this tick, and the ones that all these touch in turn."""
+        if len(self._sleepers) == 0 and len(self._nudged) == 0:
             return
         var near = List[Int]()
         var were = len(self._active)
+        for k in range(len(self._nudged)):
+            self._rise(self._nudged[k], dt)
+        for k in range(len(self._places)):
+            var p = self._places[k]
+            self._sleepers_at(p.shape, p.body, True, near)
+            for q in range(len(near)):
+                self._rise(near[q], dt)
         var k = 0
         while k < len(self._active):
             var i = self._active[k]
@@ -1736,19 +2088,7 @@ struct World[D: Int](Movable):
                 var j = near[q]
                 if self.awake[j] or self.sensor[j] or not self._pair_ok(i, j) or not self._reaches(min(i, j), max(i, j), dt):
                     continue
-                # the whole island wakes, and looks around too
-                var first = len(self._active)
-                var m = j
-                while True:
-                    if not self.awake[m]:
-                        self._active.append(m)
-                    m = self._next[m]
-                    if m == j:
-                        break
-                self._wake(j)
-                self._lift_woken(first)
-                for w in range(first, len(self._active)):
-                    self._bound(self._active[w], dt)
+                self._rise(j, dt)  # it looks around too
         if len(self._active) > were:
             sort(self._active)
 
@@ -1936,6 +2276,8 @@ struct World[D: Int](Movable):
         for k in range(len(self._active) + len(self._zones)):
             var c = k - len(self._active)
             var i = self._zones[c] if c >= 0 else self._active[k]
+            if c >= 0 and self._moves(i):
+                continue  # woken in this step: it is in `_active` too
             for tree in [AT_STATIC, AT_SLEEP]:
                 self._resting(tree, self._box(i), near)
                 for q in range(len(near)):
@@ -1966,9 +2308,7 @@ struct World[D: Int](Movable):
         var mj = self.motion[j]
         if mi != MOTION_DYNAMIC and mj != MOTION_DYNAMIC:
             return False
-        var si = mi == MOTION_STATIC or (mi == MOTION_DYNAMIC and not self.awake[i])
-        var sj = mj == MOTION_STATIC or (mj == MOTION_DYNAMIC and not self.awake[j])
-        if si and sj:
+        if not self._moves(i) and not self._moves(j):
             return False
         if (self.category[i] & self.mask[j]) == 0 or (self.category[j] & self.mask[i]) == 0:
             return False
@@ -2034,6 +2374,11 @@ struct World[D: Int](Movable):
         self._rouse(dt)
         self._sort_order()
         self._find_pairs(dt)
+
+    def _wake_all(mut self):
+        for i in range(len(self.alive)):
+            if self.alive[i] and self._asleep(i):
+                self._wake(i)
 
     def _wake(mut self, i: Int):
         if self.motion[i] == MOTION_STATIC:
@@ -2521,7 +2866,7 @@ struct World[D: Int](Movable):
             else:
                 # a moving kinematic body does work on what it hits
                 var o = ct.b if da else ct.a
-                if o >= 0 and self.motion[o] == MOTION_KINEMATIC:
+                if o >= 0 and self._moves(o):
                     driven[i] = True
         # A joint carries energy from one of its bodies to the other: only the
         # sum over both is lost.
@@ -2713,20 +3058,28 @@ struct World[D: Int](Movable):
         for k in range(len(self._active)):
             var i = self._active[k]
             self.uf[i] = i
-            var fast = vdot[Self.D](self.v[i], self.v[i]) > self.lin_sleep_tol * self.lin_sleep_tol
-            fast = fast or ang_speed[Self.D](self.w[i]) > self.ang_sleep_tol
+            var slow = self.sleep_lin[i] if self.sleep_lin[i] >= 0 else self.lin_sleep_tol
+            var fast = vdot[Self.D](self.v[i], self.v[i]) > slow * slow
+            fast = fast or ang_speed[Self.D](self.w[i]) > (self.sleep_ang[i] if self.sleep_ang[i] >= 0 else self.ang_sleep_tol)
             if fast or not self.can_sleep[i] or self.motion[i] == MOTION_KINEMATIC:
                 self.sleep_time[i] = 0
             else:
                 self.sleep_time[i] += dt
-        # islands over touching dynamic pairs
+        # Islands over dynamic pairs that push each other, or are close enough
+        # for one to wake the other (`_reaches`). Boxes side by side that do
+        # not push fell asleep one by one and woke each other for ever while
+        # only the push counted (`test_dim_sleep` 8).
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
+            if ct.a < 0 or ct.b < 0:
+                continue
             var touching = False
             for p in range(ct.first, ct.first + ct.count):
-                if self.points[p].normal_impulse > 0:
+                ref sp = self.points[p]
+                if sp.normal_impulse > 0 or sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal) < ISLAND_GAP:
                     touching = True
-            if not touching or ct.a < 0 or ct.b < 0:
+                    break
+            if not touching:
                 continue
             var da = self.motion[ct.a] == MOTION_DYNAMIC
             var db = self.motion[ct.b] == MOTION_DYNAMIC
@@ -2735,9 +3088,9 @@ struct World[D: Int](Movable):
                 var rb = self._find(ct.b)
                 if ra != rb:
                     self.uf[max(ra, rb)] = min(ra, rb)
-            elif da and self.motion[ct.b] == MOTION_KINEMATIC and self.sleep_time[ct.b] == 0:
+            elif da and self._moves(ct.b):
                 self.sleep_time[ct.a] = 0
-            elif db and self.motion[ct.a] == MOTION_KINEMATIC and self.sleep_time[ct.a] == 0:
+            elif db and self._moves(ct.a):
                 self.sleep_time[ct.b] = 0
         for k in range(len(self.joints)):
             if not self.joints[k].active:
@@ -2749,9 +3102,9 @@ struct World[D: Int](Movable):
                 var rb = self._find(b)
                 if ra != rb:
                     self.uf[max(ra, rb)] = min(ra, rb)
-            elif self.motion[a] == MOTION_DYNAMIC and self.motion[b] == MOTION_KINEMATIC and self._stirs(b):
+            elif self.motion[a] == MOTION_DYNAMIC and self._moves(b):
                 self.sleep_time[a] = 0
-            elif self.motion[b] == MOTION_DYNAMIC and self.motion[a] == MOTION_KINEMATIC and self._stirs(a):
+            elif self.motion[b] == MOTION_DYNAMIC and self._moves(a):
                 self.sleep_time[b] = 0
         # an island sleeps when every body in it has been slow long enough
         var min_sleep = List[Real](length=n, fill=Real.MAX)
@@ -2776,6 +3129,9 @@ struct World[D: Int](Movable):
                         self._prev[self._next[r]] = i
                         self._next[r] = i
             self._refresh_shape(i)
+            if self._asleep(i):
+                self._place(i)
+                self._dozed.append(i)
 
     # ------------------------------------------------------------------
     # diagnostics

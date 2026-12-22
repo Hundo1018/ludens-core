@@ -10,6 +10,7 @@ from std.math import sqrt, isfinite, atan2
 from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross, tangent_basis
 from geometry.quat import Quat
 from geometry.mat3 import Mat3x3
+from geometry.trig import sin, cos
 from .shape2d import Rot2, dot2, cross2, cross_sv, right_perp, len2, PI
 
 comptime BivW[d: Int] = 1 if d == 2 else 4  # lanes of an angular quantity
@@ -316,6 +317,19 @@ def rot_log[D: Int](q: RotT[D]) -> BT[D]:
         if s < 1e-7:
             return rebind[BT[D]](v * 2)
         return rebind[BT[D]](v * (Real(2) * atan2(s, abs(a.w)) / s))
+
+
+def turn_rate[D: Int](turn: BT[D], n: Int, h: Real) -> BT[D]:
+    """The angular velocity with which `n` calls of `rot_integrate` over `h`
+    each turn a body by `turn` (as `rot_log` gives it). One call turns by
+    atan(w h) in 2D and by 2 atan(w h / 2) in 3D; it is asked for at most 1.5
+    and 3 radians."""
+    var angle = ang_speed[D](turn)
+    if not (angle > 0):
+        return BT[D](0)
+    var share = Real(1) if D == 2 else Real(2)
+    var part = min(angle / (Real(n) * share), Real(1.5))
+    return turn * (share * sin(part) / (cos(part) * h * angle))
 
 
 @always_inline

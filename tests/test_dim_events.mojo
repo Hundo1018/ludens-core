@@ -7,8 +7,8 @@ step 3). dt = 1/60, gravity 10 m/s^2. Cases 1 to 6 run with D = 2 and D = 3.
      taken away.
   2. A tower of three: each STAY carries the weight above it, and the net
      force on the top box is its weight.
-  3. Asleep: STAY with impulse 0, no ENDED; a removed body ends its contacts,
-     and a new body in its slot begins its own.
+  3. Asleep: STAY with the impulse of the last step awake, no ENDED; a removed
+     body ends its contacts, and a new body in its slot begins its own.
   4. A sensor reports a body that enters and leaves, once each, and the body
      moves bit for bit as without it; it obeys the collision mask, sees a
      sleeping body, and does not hold up a stack.
@@ -140,12 +140,20 @@ def both[D: Int](mut s: Suite) raises:
         w.can_sleep[i] = True
     var ended = 0
     var began = 0
+    var live = List[Real](length=3, fill=0)  # of the last step awake
     for _ in range(180):
+        var awake = w.awake_count() > 0
         w.step(DT)
         ended += count(w.events, EV_ENDED)
         began += count(w.events, EV_BEGAN)
+        if awake and len(w.events) == 3:
+            for i in range(3):
+                live[i] = w.events[i].impulse
     s.check(w.awake_count() == 0 and ended == 0 and began == 0, d + "the tower falls asleep without an ENDED or BEGAN")
-    s.check(count(w.events, EV_STAY) == 3 and w.events[0].impulse == 0, d + "asleep: three STAY with impulse 0")
+    var kept = count(w.events, EV_STAY) == 3
+    for i in range(3):
+        kept = kept and w.events[i].impulse == live[i] and live[i] > 0
+    s.check(kept, d + "asleep: three STAY with the impulses of the last step awake")
     w._wake(1)
     w.step(DT)
     s.check(count(w.events, EV_STAY) == 3 and len(w.events) == 3 and w.events[0].impulse > 0, d + "woken: STAY with impulse again")

@@ -19,14 +19,14 @@ every case with D = 2 and D = 3.
   4. A static body moved or turned from outside is met where it is now, and
      not where it was. So is a new one in the slot and at the centre of a
      removed one.
-  5. A static or sleeping body whose pose is NaN stops nothing and disturbs
-     no other body; a finite pose brings it back. A moving ball at NaN and
-     one at 3e38 m/s leave the floor finite and holding, with rolling friction
-     and on a floor of the other dimension too.
+  5. A static body whose pose is NaN stops nothing and disturbs no other
+     body; a finite pose brings it back. A sleeping one is put back where it
+     was. A moving ball at NaN and one at 3e38 m/s leave the floor finite and
+     holding, with rolling friction and on a floor of the other dimension too.
   6. A hit wakes the whole island and no other. A member removed while the
-     island sleeps is gone for good and does not keep the rest from waking.
-     An island that touches the woken one wakes in the same tick; a body
-     that only comes near wakes nothing.
+     island sleeps is gone for good, and the rest wakes in the next step. An
+     island that touches the woken one wakes in the same tick; a body that
+     only comes near wakes nothing.
   7. 1,000 islands woken in one tick: each once, none left asleep.
   8. A sensor that sleeps and wakes with the box that carries it reports a
      static body inside it once a tick, without an ENDED in between.
@@ -255,13 +255,17 @@ def settle[D: Int](mut w: World[D], limit: Int) -> Int:
 
 def in_sweep_order[D: Int](w: World[D]) -> Bool:
     """Contacts by the first body of the pair in the order (low x, slot),
-    its tiles before its partners, then by the second body."""
+    its tiles before its partners, then by the second body. Contacts of a
+    body that fell asleep in this step are left out: its bounds are those of
+    the end of the step by now."""
     var pa: Real = -Real.MAX
     var ia = -1
     var pb: Real = -Real.MAX
     var ib = -1
     for k in range(len(w.contacts)):
         var ct = w.contacts[k]
+        if ct.b in w._dozed or ct.a in w._dozed:
+            continue
         var a = ct.b
         var xb: Real = -Real.MAX
         var b = ct.cell
@@ -414,16 +418,17 @@ def check_nan[D: Int](mut s: Suite, tag: String) raises:
     at(s, rest_height(w, 0), 2.35, tag + "static body back at a finite place: it holds the ball")
     var place = w.c[idle.slot]
     w.c[idle.slot] = VT[D](none)
-    at(s, rest_height(w, -6), 0.25, tag + "sleeping body at NaN: a ball falls through")
+    w.step(DT)
+    s.check(w.awake[idle.slot] and w.c[idle.slot] == place, tag + "sleeping body at NaN: the next step puts it back, awake")
     s.check(not w.awake[near.slot], tag + "sleeping body at NaN: another sleeper stays asleep")
-    w.c[idle.slot] = place
+    s.eqi(settle(w, 300), 0, tag + "and it sleeps again")
     var hit = w.add_body(ball[D](0.25), vec[D](-6, 3), rot_identity[D](), MOTION_DYNAMIC)
     var woke = False
     for _ in range(120):
         w.step(DT)
         woke = woke or w.awake[idle.slot]
-    s.check(woke and w.c[hit.slot][1] > 1.2, tag + "sleeping body back at a finite place: the ball lands on it and wakes it, y = " + String(w.c[hit.slot][1]))
-    s.eqi(Int(w.counters.get(NAN_QUARANTINED)), 0, tag + "a body at rest is not counted as put back")
+    s.check(woke and w.c[hit.slot][1] > 1.2, tag + "a ball lands on it and wakes it, y = " + String(w.c[hit.slot][1]))
+    s.eqi(Int(w.counters.get(NAN_QUARANTINED)), 1, tag + "put back once; the static body is not counted")
     # one that moves: a ball met every body and turned the floor's spin into
     # NaN, after which boxes sank 0.37 m into it
     for kind in range(5):
@@ -531,23 +536,16 @@ def check_islands[D: Int](mut s: Suite, tag: String) raises:
             break
     s.eqi(first, 3, tag + "a hit on one leg wakes the whole table in the same tick")
     s.eqi(awake_of(w, ids, 1) + awake_of(w, ids, 2) + awake_of(w, ids, 3), 0, tag + "and no other table")
-    # the board goes while the table sleeps: the legs were one island through
-    # it. The new ball does not get its slot
-    var tap = w.add_body(ball[D](0.2), vec[D](2, 0.6), rot_identity[D](), MOTION_DYNAMIC, 0.5)
+    # the board goes while the table sleeps: the legs were one island through it
     w.remove_body(ids[7])
     w.remove_body(puck)
-    w.gravity_scale[tap.slot] = 0
-    w.set_velocity(tap, vec[D](6, 0), BT[D](0))
-    first = 0
+    w.step(DT)
+    s.eqi(awake_of(w, ids, 2), 2, tag + "board removed while asleep: both legs wake in the next step")
     var ghost = 0
     for _ in range(60):
         w.step(DT)
         for k in range(len(w.contacts)):
             ghost += Int(w.contacts[k].a == ids[7].slot or w.contacts[k].b == ids[7].slot)
-        if awake_of(w, ids, 2) > 0:
-            first = awake_of(w, ids, 2)
-            break
-    s.eqi(first, 2, tag + "board removed while asleep: a hit still wakes both legs")
     s.eqi(ghost, 0, tag + "and nothing touches the removed board")
     s.eqi(awake_of(w, ids, 3), 0, tag + "and not the table beside it")
 
@@ -563,15 +561,10 @@ def check_islands[D: Int](mut s: Suite, tag: String) raises:
         u.step(DT)
     s.check(not u.awake[left.slot], tag + "a platform 1.5 cm above a sleeper does not wake it")
     u.remove_body(above)
+    s.eqi(settle(u, 300), 0, tag + "the platform is gone: both sleep")
     u.c[right.slot] = u.c[left.slot] + vec[D](1.001, 0)
-    var knock = u.add_body(ball[D](0.2), vec[D](-3, 0.6), rot_identity[D](), MOTION_DYNAMIC, 0.5)
-    u.gravity_scale[knock.slot] = 0
-    u.set_velocity(knock, vec[D](6, 0), BT[D](0))
-    var t = 0
-    while not u.awake[left.slot] and t < 60:
-        u.step(DT)
-        t += 1
-    s.check(u.awake[left.slot] and u.awake[right.slot], tag + "a box put 1 mm from another sleeper wakes in the same tick as that one")
+    u.step(DT)
+    s.check(u.awake[left.slot] and u.awake[right.slot], tag + "a sleeping box put 1 mm from another wakes, and wakes that one in the same tick")
 
 
 def check_carried[D: Int](mut s: Suite, tag: String) raises:

@@ -553,6 +553,8 @@ lattice: 50 / 50  ring: 12
 [PASS] distance_field - 8 / 8 checks
 --- tests/test_dyn_tree.mojo ---
 [PASS] dyn_tree - 64 / 64 checks
+--- tests/test_touch_log.mojo ---
+[PASS] touch_log - 18 / 18 checks
 --- tests/test_ecs_bytes.mojo ---
   sparse-set: empty 0  1000 entities 80576 bytes ( 80 per entity )  2000: 161152  ratio 2.0
   archetype: empty 8  1000 entities 92408 bytes ( 92 per entity )  2000: 184792  ratio 1.9998268398268397
@@ -2286,6 +2288,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
+--- tests/test_dim_body_calls.mojo ---
+[PASS] dim_body_calls - 197 / 197 checks
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
@@ -2311,7 +2315,9 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_plane_move.mojo ---
 [PASS] dim_plane_move - 44 / 44 checks
 --- tests/test_dim_rest.mojo ---
-[PASS] dim_rest - 144 / 144 checks
+[PASS] dim_rest - 148 / 148 checks
+--- tests/test_dim_sleep.mojo ---
+[PASS] dim_sleep - 413 / 413 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---

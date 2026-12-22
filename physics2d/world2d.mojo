@@ -953,15 +953,20 @@ struct World2(Movable):
                 self.sleep_time[i] = 0
             else:
                 self.sleep_time[i] += dt
-        # islands over touching dynamic pairs; a moving kinematic body keeps
-        # what touches it awake
+        # islands over dynamic pairs that touch, pushing or not (as
+        # `dim_world.World`: the gap that wakes a sleeper is LINEAR_SLOP); a
+        # moving kinematic body keeps what touches it awake
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
+            if ct.a < 0 or ct.b < 0:
+                continue
             var touching = False
             for p in range(ct.first, ct.first + ct.count):
-                if self.points[p].normal_impulse > 0:
+                ref sp = self.points[p]
+                if sp.normal_impulse > 0 or sp.adjusted_sep + dot2(sp.rb - sp.ra, ct.normal) < 2 * LINEAR_SLOP:
                     touching = True
-            if not touching or ct.a < 0 or ct.b < 0:
+                    break
+            if not touching:
                 continue
             var da = self.motion[ct.a] == MOTION_DYNAMIC
             var db = self.motion[ct.b] == MOTION_DYNAMIC

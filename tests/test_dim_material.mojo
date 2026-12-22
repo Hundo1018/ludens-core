@@ -247,6 +247,7 @@ def both[D: Int](mut s: Suite) raises:
 
     # hit along the free axis: like a body that only cannot turn; along the
     # locked one: it stays, and the other rebounds no more than from a wall
+    # (at rest beside it, 1e-5 of its 10 m/s may be left)
     for axis in range(2):
         var got = List[Vec2]()
         for kind in range(2):
@@ -267,7 +268,7 @@ def both[D: Int](mut s: Suite) raises:
             )
         else:
             s.check(
-                got[0][0] == 0 and got[0][1] <= 0 and got[0][1] >= got[1][1],
+                got[0][0] == 0 and got[0][1] <= 1e-4 and got[0][1] >= got[1][1],
                 d + "hit along its locked axis it stays, the other leaves with " + String(got[0][1]) + ", from a static wall " + String(got[1][1]),
             )
 
