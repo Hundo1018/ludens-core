@@ -150,21 +150,25 @@ struct StepMotion(Copyable, ImplicitlyCopyable, Movable):
         return dot(self.disp, n) + length(cross(n, self.rot)) * r
 
 
-def _sweep_reaches(a: ConvexPoly[3], centre: Vec3, m: StepMotion, tri: ConvexPoly[3], gap: Real) -> Bool:
-    """Whether convex `a`, moving by `m` about `centre`, comes within `gap` of
+comptime _TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
+
+
+def _sweep_reaches(a: List[Vec3], ra: Real, centre: Vec3, m: StepMotion, tri: ConvexPoly[3], gap: Real) -> Bool:
+    """Whether the hull of points `a` grown by `ra` (a sphere: its centre; a
+    capsule: its two ends), moving by `m` about `centre`, comes within `gap` of
     `tri` during the step (Mirtich's conservative advancement: each advance is
     the distance over the largest closing speed along the closest-point
     normal, so it never passes the first touch). True when unsure (iteration
     cap)."""
-    var pts = a.points.copy()
+    var pts = a.copy()
     var r2 = Real(0)
     for k in range(len(pts)):
         var d = pts[k] - centre
         r2 = max(r2, dot(d, d))
-    var r = sqrt(r2)
+    var r = sqrt(r2) + ra
     var t = Real(0)
     for _ in range(24):
-        var cd = convex_distance(pts, 0, tri.points, 0)
+        var cd = convex_distance(pts, ra, tri.points, 0)
         if cd.overlap or cd.dist <= gap:
             return True
         var close = m.closing(cd.normal, r)
@@ -175,7 +179,7 @@ def _sweep_reaches(a: ConvexPoly[3], centre: Vec3, m: StepMotion, tri: ConvexPol
             return False
         var q = m.turn(t)
         for k in range(len(pts)):
-            pts[k] = centre + m.disp * t + q.rotate(a.points[k] - centre)
+            pts[k] = centre + m.disp * t + q.rotate(a[k] - centre)
     return True
 
 
@@ -569,6 +573,9 @@ def _mesh_pair_kid(
         var r = da.half[0]
         var hl = da.half[1]
         var axis = pa.axes[1]
+        var core: List[Vec3] = [pa.position]
+        if ka == SHAPE_CAPSULE:
+            core = [pa.position - axis * hl, pa.position + axis * hl]
         for c in range(len(tris)):
             var t = tris[c]
             var tf = colliders.mesh_tri_faces(b, t)
@@ -586,6 +593,16 @@ def _mesh_pair_kid(
                     tri.points[0], tri.points[1], tri.points[2], fnrm,
                 )
             if not m.hit or _pushes_in(side, m.normal, tf):
+                continue
+            # the plane at the closest point goes on past the triangle: a
+            # ball at 50 m/s stopped dead beside a mesh it passed at 5 cm
+            # (#294), so a far contact needs a path that touches
+            var deepest = m.depths[0]
+            for k in range(1, m.count):
+                deepest = max(deepest, m.depths[k])
+            if move and deepest < -keep and not _sweep_reaches(
+                core, r, centre, move.value(), tri, keep * _TOUCH_SHARE
+            ):
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
@@ -641,7 +658,7 @@ def _mesh_pair_kid(
             # chassis floor was 0.19 m above a 0.1 m crack met the crack's
             # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
             # ROADMAP 17.46) -- the plane of a face is not the face.
-            if not _sweep_reaches(poly_a, centre, move.value(), tri, keep):
+            if not _sweep_reaches(poly_a.points, 0, centre, move.value(), tri, keep * _TOUCH_SHARE):
                 continue
         var act = _active_facing(colliders, b, t, side)
         var ghost = False
@@ -1060,7 +1077,7 @@ def try_pair(
         if deepest < -margin_base and not _pair_reaches(
             colliders, i, j, pose_i, pose_j,
             StepMotion(_linear_part(vel_i, spin_i) * spec_dt, omega_i * spec_dt),
-            StepMotion(_linear_part(vel_j, spin_j) * spec_dt, omega_j * spec_dt), margin_base,
+            StepMotion(_linear_part(vel_j, spin_j) * spec_dt, omega_j * spec_dt), margin_base * _TOUCH_SHARE,
         ):
             return
     if m.hit:

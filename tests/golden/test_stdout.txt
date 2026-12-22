@@ -2408,3 +2408,5 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   platform rising at 1.0 m/s: gap to the cube after 1 s 0.03333336
   platform rising at 6.0 m/s: gap to the cube after 1 s 0.0333333
 [PASS] soft_two_sided - 39 / 39 checks
+--- tests/test_near_miss.mojo ---
+[PASS] near_miss - 40 / 40 checks
