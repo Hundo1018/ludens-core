@@ -805,7 +805,7 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
   snapshot: bonds broken after restore 6 vs 6 , live 23 vs 23
 [PASS] fracture - 89 / 89 checks
 --- tests/test_fracture_save.mojo ---
-saved at tick 30: 79104 bytes, 41 fracture events so far, 77 welds live
+saved at tick 30: 79144 bytes, 41 fracture events so far, 77 welds live
 after 120 more ticks: events 8 / 8 live welds 69 / 69
 [PASS] fracture_save - 9 / 9 checks
 --- tests/test_fsi.mojo ---
@@ -2358,3 +2358,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_handles - 12 / 12 checks
 --- tests/test_embed_entities.mojo ---
 [PASS] embed_entities - 67 / 67 checks
+--- tests/test_netcode_churn.mojo ---
+[PASS] netcode_churn - 38 / 38 checks
+--- tests/test_snapshot_scales.mojo ---
+[PASS] snapshot_scales - 11 / 11 checks

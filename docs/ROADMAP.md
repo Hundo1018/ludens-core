@@ -119,7 +119,7 @@
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 1 | 1 | 0 | 1 |
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 1 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 9 | 2 | 1 | 1 |
-| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 5 | 2 | 1 | 0 |
+| [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 1 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 18 | 4 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 6 | 5 | 0 | 4 |
 | [工程、測試、效能與工具鏈](#工程測試效能與工具鏈) | gate、benchmark、CI、Mojo 版本搬遷、範例 | 14 | 0 | 0 | 1 |
@@ -3383,7 +3383,7 @@
 |---|---|:-:|:-:|---|
 | 17.14 | [導航](#1714-導航) | ✅ | C | 新套件 `nav`(layer 3):navmesh bake(體素 → 緊湊場 → 侵蝕 → tile 矩形)、尋路 seam(多邊形 A* + funnel / 格 A* / 流場 / HPA*)、off-mesh link、動態障礙增量挖洞、crowd 與避讓 seam(ORCA / 取樣 RVO / 社會力)、3D 體積導航(稀疏體素八叉樹 A* vs 稠密體素 A*)。 |
 | 17.15 | [AI 框架](#1715-ai-框架) | ✅ | C | 新套件 `ai`(layer 4):blackboard、behavior tree(迭代 tick)、utility AI、GOAP / HTN、決策 seam(BT / FSM / utility / GOAP)、感知(視錐 + 宿主視線批次、聽覺、記憶)、EQS、轉向 / 群聚 / 隊形、smart objects、影響力圖與隊伍戰爭迷霧。 |
-| 17.16 | [網路 / rollback](#1716-網路--rollback) | 🔶 | C | `gameplay/netcode.mojo`:`NetSim` 契約、預測策略 seam(`LockstepPeer` / `RollbackPeer` / `SnapshotServer` + `SnapshotClient`)、位元組訊息(冗餘輸入 + ack、XOR + RLE 差分快照)、雜湊交換失步偵測、輸入驗證、延遲補償(`PoseRing` + `rewind_ray_cast`);傳輸層交宿主。 |
+| 17.16 | [網路 / rollback](#1716-網路--rollback) | ✅ | C | `gameplay/netcode.mojo`:`NetSim` 契約、預測策略 seam(`LockstepPeer` / `RollbackPeer` / `SnapshotServer` + `SnapshotClient`)、位元組訊息(冗餘輸入 + ack、XOR + RLE 差分快照)、時鐘同步 `ClockSync`、雜湊交換失步偵測、輸入驗證、延遲補償(`PoseRing` + `rewind_ray_cast`);傳輸層交宿主。 |
 | 17.70 | [規則框架](#1770-規則框架--wave-c) | ⬜ | C | 屬性集、Gameplay tags、效果、技能、傷害管線、資料驅動 |
 | 17.72 | [流程服務](#1772-流程服務--wave-c) | ✅ | C | 流程狀態堆疊、全域旗標 / 黑板、任務 / 目標圖、對話 / 敘事狀態、關卡切換協定、檢查點 / 重生 |
 | 17.73 | [營運邊界](#1773-營運邊界--wave-c) | ✅ | C | 對外 outbox、遙測分流、成就 / 統計計數、本地化鍵、入站資料決定論、黑盒記錄器 |
@@ -3508,7 +3508,12 @@
 > - 開發中發現並修正:快照沒有存 island 標籤,還原後 `wake` 把所有睡眠 body 都喚醒(而非一個 island),rollback 重模擬在第一次喚醒時與原始執行分岔(第 30 tick);標籤已入快照 v3。
 > - 測試 `test_netcode`(28,integration:3 玩家、240 tick、延遲 + 抖動 + 10 % 丟包,lockstep / rollback / 快照伺服器 + 3 客戶端最終世界雜湊皆 == 離線套用同一輸入;rollback 實際回滾 181 次、重模擬 1094 tick;2-tick 環在 8 tick 延遲下仍精確;一個 peer 的世界被改動時雜湊交換回報失步;差分快照 1574 B / frame vs 全快照 4952 B;驗證、速度檢查、差分編解碼、截斷訊息、延遲補償:目標 7 tick 前的位置對現在射線落空、回溯命中)。
 > - 量測(`bench_netcode`,3 玩家、240 tick、2 tick 抖動、5 % 丟包):延遲 2 / 6 tick 時,lockstep 顯示落後 3 / 7 tick、每 frame 0.25 / 0.24 ms;rollback 落後 0、每 frame 1.15 / 2.19 ms(615 / 605 次回滾、2084 / 4471 tick 重模擬);快照客戶端落後 7 / 15 tick、每 frame 0.14 / 0.16 ms、1.8 / 2.3 kB / frame(3 個客戶端合計)。
-> **遺留待辦**:interest management(依 17.85 `CausalReach` 只送相關 body 的部分快照)、authority / ownership(目前全部由輸入驅動)、客戶端插值顯示(`SnapshotClient` 只保留最新快照)、時鐘漂移與動態輸入延遲、跨平台 f32(依決定論邊界不做)。
+> **進度(2026-12-22,補做原驗收缺的三項)**:`tests/test_netcode_churn.mojo`(38):3 名玩家在圍牆內射擊,400 m/s 的子彈(每 tick 6.7 m,`CCD_BULLET`)、5 cm 牆、被打中的木箱當格刪除並重生,300 tick 內發射 173 發,物體數一直在變、格位重複使用。
+> - **CCD**:有掃掠時 0 發穿牆,同場景關掉掃掠 5 發穿牆。**當幀族群變動**:每 10 tick 存讀一次、lockstep、rollback(三種連線與 2-tick 環)、快照伺服器 + 3 客戶端(快照大小逐份不同)都與離線逐位相同。這個測試在 main 上會失敗:讀回快照後物體代號失效(`remove_body: invalid BodyId`),由 17.97 切片 2 的快照格式 8 修正,所以本項疊在它上面。
+> - **時鐘漂移**:`ClockSync`(兩種 peer 的 `sync` 欄位)由既有訊息的輸入 tick 與 ack 算出自己比別人快幾 tick,宿主以 `sync.wait()` 停那麼多 tick;訊息格式不變。時鐘 1.00 / 1.03 / 0.98 倍、一人晚 15 frame 開始:兩端最大時鐘差 26 → 3 tick(延遲 2)、26 → 5 tick(延遲 4 ± 2、10 % 丟包);畫面因預測深度用完而停住的 frame(3 人合計)482 → 71、490 → 101;不論有無同步,最終世界都與離線相同。假設兩個方向延遲相同,不同時會估偏差值的一半。
+> - **途中修正**:用 FMA 建置時 rollback 與離線在第 225 tick 分岔。原因與 FMA 無關:快照沒存上一步的質量比例(`BodySet.cscale`,`max_mass_ratio` 用),讀回後剛離開重物的輕物體沿用的衝量沒有縮小。1000 kg 箱壓 1 kg 箱,存讀後移走重箱,第一步輕箱速度 0.0006(未存讀)對 −0.0168 m/s(存讀)。快照格式 9 = 格式 7 + 世代段落 + 比例段落,只在有比例不是 1 時寫;7、8 照讀,沒有重物的場景位元組不變。`tests/test_snapshot_scales.mojo`(11)在舊版有 6 項失敗;修正後有無 FMA 都逐位相同。
+> - 注入 6 種 `ClockSync` 錯誤,測試全部抓到。
+> **遺留待辦**:interest management(依 17.85 `CausalReach` 只送相關 body 的部分快照)、authority / ownership(目前全部由輸入驅動)、客戶端插值顯示(`SnapshotClient` 只保留最新快照)、動態輸入延遲、跨平台 f32(依決定論邊界不做)。
 > **決定(2026-10-09)**:平台方向 C → **傳輸層與線路格式交給宿主**;引擎提供 rollback 核心、預測策略 seam(lockstep / predict-rollback / snapshot-interp)與給宿主傳送的 byte payload API。權威模型以 lockstep + rollback 為主;決定論只承諾**同工具鏈、同架構**(不做跨平台定點 / 軟浮點)。
 > **現況**:刻意未做。**地基已在**:決定論 RNG(`scheduler/rng.mojo`)、actor model(10.3)、全狀態快照(6.10)、17.39 replay 的逐 tick FNV-1a 雜湊與 `first_divergence`(目前只用於 replay QA)。
 > **缺口(引擎內)**:snapshot ring buffer + 重模擬(rollback)、input prediction / server reconciliation、delta 壓縮 state replication、authority / ownership、interest management、給宿主傳送的 byte payload API。
@@ -5275,7 +5280,7 @@
 | 17.13 | [世界查詢完整度](ROADMAP_HISTORY.md#1713-世界查詢完整度--wave-a) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 17.14 | [導航](#1714-導航) | gameplay 服務、AI、導航與網路 | ✅ |
 | 17.15 | [AI 框架](#1715-ai-框架) | gameplay 服務、AI、導航與網路 | ✅ |
-| 17.16 | [網路 / rollback](#1716-網路--rollback) | gameplay 服務、AI、導航與網路 | 🔶 |
+| 17.16 | [網路 / rollback](#1716-網路--rollback) | gameplay 服務、AI、導航與網路 | ✅ |
 | 17.17 | [GPU 剛體 / articulation solver](#1717-gpu-剛體--articulation-solver) | GPU 計算 | 不排 |
 | 17.18 | [批次多世界步進(13.9 落地)](ROADMAP_HISTORY.md#1718-批次多世界步進139-落地--wave-b) | 可微模擬、批次世界與數值深化 | ✅ |
 | 17.19 | [生產級 solver 硬化](#1719-生產級-solver-硬化) | 剛體動力學、接觸與關節 | 🔶 |
