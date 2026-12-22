@@ -459,6 +459,18 @@ struct _Face(Copyable, ImplicitlyCopyable, Movable):
     var held_still: Bool  # the 2D body is static or asleep: it takes no friction impulse
     var tangent_impulse: Vec2  # along the plane's u and v
     var tangent_mass: Vec2
+    var id: Int  # which point of the pair: a vertex of the 3D shape, or FACE_MARK + a mark of the 2D shape
+    var gen_a: UInt32  # generations of the two slots, so a reused slot is not taken for the old body
+    var gen_b: UInt32
+
+
+comptime FACE_MARK: Int = 512
+
+
+def _face_key(plane: Int, a: Int, b: Int, id: Int) -> Int:
+    """One number per point of a face contact: up to 2^21 bodies a side
+    and 1024 points a pair."""
+    return (plane << 52) | (a << 31) | (b << 10) | id
 
 
 def _face_points(s: Shape3, toward: Vec3) -> List[Vec3]:
@@ -562,6 +574,8 @@ struct MixedWorld(Movable):
     var prev_cross: List[_Cross]  # last tick's, for warm starting
     var prev_cross_points: List[_CrossPoint]
     var prev_cross_index: Dict[Int, Int]  # `_cross_key` -> index in prev_cross
+    var prev_faces: List[_Face]  # last tick's, for warm starting
+    var prev_face_index: Dict[Int, Int]  # `_face_key` -> index in prev_faces
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
@@ -580,6 +594,8 @@ struct MixedWorld(Movable):
         self.prev_cross = List[_Cross]()
         self.prev_cross_points = List[_CrossPoint]()
         self.prev_cross_index = Dict[Int, Int]()
+        self.prev_faces = List[_Face]()
+        self.prev_face_index = Dict[Int, Int]()
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
         self.default = 0
@@ -926,7 +942,7 @@ struct MixedWorld(Movable):
                         )
                     )
 
-    def _face_add(mut self, pk: Int, i: Int, j: Int, r: Vec3, toward: Vec3, sep: Real):
+    def _face_add(mut self, pk: Int, i: Int, j: Int, r: Vec3, toward: Vec3, sep: Real, id: Int):
         """Records 3D body i held by 2D body j of plane pk at offset r, and
         wakes whichever of the two must not sleep through it."""
         var pl = self.planes[pk]
@@ -956,6 +972,9 @@ struct MixedWorld(Movable):
                 not (b_moves and self.w2s[pk].awake[j]),
                 Vec2(0, 0),
                 Vec2(0, 0),
+                id,
+                self.w3.gen[i],
+                self.w2s[pk].gen[j],
             )
         )
 
@@ -966,8 +985,12 @@ struct MixedWorld(Movable):
         var n3 = len(self.w3.alive)
         var held = List[Bool](length=n3, fill=False)
         var old = List[Int]()
+        self.prev_faces = self.faces.copy()
+        self.prev_face_index.clear()
         for k in range(len(self.faces)):
-            old.append(self.faces[k].a)
+            var of = self.faces[k]
+            old.append(of.a)
+            self.prev_face_index[_face_key(of.plane, of.a, of.b, of.id)] = k
         self.faces.clear()
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
@@ -1002,7 +1025,7 @@ struct MixedWorld(Movable):
                             continue
                         if not distance(probe, self.w2s[pk].world_shape[j]).overlap:
                             continue
-                        self._face_add(pk, i, j, r, toward, side * q3[2])
+                        self._face_add(pk, i, j, r, toward, side * q3[2], pi)
                         held[i] = True
                         break
                 if self.w3.shape[i].kind == SHAPE3_SPHERE:
@@ -1043,7 +1066,7 @@ struct MixedWorld(Movable):
                         var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
                         if t_in + min(vp, Real(0)) * dt > SPECULATIVE:
                             continue
-                        self._face_add(pk, i, j, r, toward, t_in)
+                        self._face_add(pk, i, j, r, toward, t_in, FACE_MARK + mi)
                         held[i] = True
         # a body that was held and is not any more wakes up
         for k in range(len(old)):
@@ -1069,7 +1092,30 @@ struct MixedWorld(Movable):
                 var rbt = cross2(f.rb, t2)
                 var kt = self.w3.inv_m[f.a] + dot(rt, self.w3.inv_i[f.a].matvec(rt)) + mb + ib * rbt * rbt
                 f.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
+            # warm start: last tick's impulses of the same point of the same pair
+            var old = self.prev_face_index.get(_face_key(f.plane, f.a, f.b, f.id), -1)
+            if old >= 0:
+                var of = self.prev_faces[old]
+                if of.gen_a == f.gen_a and of.gen_b == f.gen_b:
+                    f.normal_impulse = of.normal_impulse
+                    f.tangent_impulse = of.tangent_impulse
             self.faces[k] = f
+
+    def _face_warm_start(mut self):
+        for k in range(len(self.faces)):
+            var f = self.faces[k]
+            var a = f.a
+            if not self.w3.awake[a]:
+                continue
+            var pl = self.planes[f.plane]
+            # the 3D body takes the normal impulse and -tangent; the 2D body +tangent
+            var j3 = f.normal * f.normal_impulse - pl.u * f.tangent_impulse[0] - pl.v * f.tangent_impulse[1]
+            self.w3.v[a] = self.w3.v[a] + j3 * self.w3.inv_m[a]
+            self.w3.w[a] = self.w3.w[a] + self.w3.inv_i[a].matvec(cross(f.r, j3))
+            if not f.held_still:
+                var b = f.b
+                self.w2s[f.plane].v[b] = self.w2s[f.plane].v[b] + f.tangent_impulse * self.w2s[f.plane].inv_m[b]
+                self.w2s[f.plane].w[b] = self.w2s[f.plane].w[b] + self.w2s[f.plane].inv_i[b] * cross2(f.rb, f.tangent_impulse)
 
     def _face_solve(mut self, inv_h: Real, s: _Soft, use_bias: Bool):
         for k in range(len(self.faces)):
@@ -1338,6 +1384,7 @@ struct MixedWorld(Movable):
                 self.w2s[pk]._integrate_velocities(h)
                 self.w2s[pk]._warm_start()
             self._cross_warm_start()
+            self._face_warm_start()
             # 3D-2D contacts first, each world's own contacts after them: what
             # is solved last is kept best, and those include the floors
             self._cross_solve(inv_h, True)
