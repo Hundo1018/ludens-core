@@ -5,11 +5,12 @@ one, or not at all. A pose reached on the plane has to satisfy the 3D joints
 when the entities are raised.
 """
 
-from std.math import sqrt, isfinite, sin, cos
+from std.math import sqrt, isfinite, sin, cos, acos, atan2
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2, PI
+from physics2d.dim_math import rot_onto
 from physics2d.dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
 from physics2d.dim_joint import JointDef, AxisDrive, LINK_POINT, LINK_AXIS
 from physics2d.dim_mixed import (
@@ -217,16 +218,45 @@ def kind(k: Int, at: Vec3, far: Vec3, axis: Vec3) -> JointDef[3]:
         return JointDef[3].wheel(at, Vec3(axis[1], axis[2], axis[0], 0), axis, AxisDrive(-0.3, 0.3))
     if k == 5:
         return JointDef[3].rod(at, far)
-    return JointDef[3].rope(at, far, 1.3)
+    if k == 6:
+        return JointDef[3].rope(at, far, 1.3)
+    var side = Vec3(axis[1], axis[2], axis[0], 0)
+    side = side - axis * dot(side, axis)
+    side = side / sqrt(dot(side, side))
+    if k == 7:
+        return JointDef[3].universal(at, axis, side)
+    if k == 8:
+        return JointDef[3].cone_twist(at, axis, 0.6, twist=AxisDrive(-0.4, 0.5))
+    if k == 9:
+        return JointDef[3].gear(2, axis, axis)
+    if k == 10:
+        return JointDef[3].pulley(at, far, at + Vec3(0.3, 1, 0.2, 0), far + Vec3(0.1, 1.2, -0.3, 0), 2.6)
+    # axis by axis: the frame's x along `axis`
+    var d = JointDef[3].by_axis(at, rot_onto[3](axis))
+    d.axes[0] = AxisDrive(-0.2, 0.3)
+    d.axes[5] = AxisDrive(-0.5, 0.5)
+    if k == 11:  # a box to move in, a range about two axes
+        d.axes[1] = AxisDrive(-0.1, 0.2)
+        d.axes[2] = AxisDrive(-0.3, 0.1)
+        d.axes[3] = AxisDrive(-0.6, 0.4)
+    elif k == 12:  # a sheet to move on; free about one axis
+        d.axes[1] = AxisDrive(-1, 1)
+        d.axes[5] = AxisDrive()
+    return d^
 
 
 def every_kind(mut s: Suite) raises:
     """Each joint, its axis along the normal, in the plane or between, on
     three planes: thrown about for 2 s on the plane, then raised."""
-    var names: List[String] = ["weld", "ball", "hinge", "slider", "wheel", "rod", "rope"]
+    var names: List[String] = [
+        "weld", "ball", "hinge", "slider", "wheel", "rod", "rope",
+        "universal", "cone", "gear", "pulley", "box and range", "sheet",
+    ]
     var o = Vec3(0, 0, 0, 0)
-    for k in range(7):
+    for k in range(len(names)):
         var worst2: Real = 0
+        var turn2: Real = 0
+        var turn3: Real = 0
         var worst3: Real = 0
         var tilt: Real = 0
         var bad = 0
@@ -265,18 +295,24 @@ def every_kind(mut s: Suite) raises:
                     m.step(DT)
                     if t > 20:
                         worst2 = max(worst2, m.joint_error(j))
+                        turn2 = max(turn2, m.joint_turn_error(j))
                 if not isfinite(m.w2s[plane].c[i][0]) or not isfinite(m.w2s[plane].c[i2][1]):
                     bad += 1
                 if m.raise_joined(b) != DIM_OK:
                     bad += 1
                     continue
                 worst3 = max(worst3, m.joint_error(j))
+                turn3 = max(turn3, m.joint_turn_error(j))
                 run(m, 60)
                 tilt = max(tilt, m.joint_error(j))
         s.eqi(bad, 0, names[k] + ": lowered and raised on 3 planes, 4 axes")
-        s.check(worst2 < 0.01, names[k] + ": holds on the plane: " + String(worst2))
+        # the pulley's rope snaps taut and whips a, tied off its centre, to
+        # 35 rad/s: stretched 19 mm for a tick, 2 mm when tied at the centre
+        s.check(worst2 < (Real(0.025) if k == 10 else Real(0.01)), names[k] + ": holds on the plane: " + String(worst2))
         s.check(worst3 < 0.01, names[k] + ": what it reached there is a pose of the 3D joint: " + String(worst3))
         s.check(tilt < 0.01, names[k] + ": holds afterwards: " + String(tilt))
+        s.check(turn2 < 0.02, names[k] + ": holds the turn on the plane: " + String(turn2))
+        s.check(turn3 < 0.02, names[k] + ": and reached a turn of the 3D joint: " + String(turn3))
 
 
 def drives(mut s: Suite) raises:
@@ -342,6 +378,220 @@ def drives(mut s: Suite) raises:
         h.step(DT)
         moved = max(moved, abs(h.joint_coordinates(sp)[0] - rest))
     s.check(rest < -0.2 and moved < 1e-3, "spring: hangs " + String(-rest) + " m down and stays: " + String(moved))
+
+
+def same_bits(mut s: Suite) raises:
+    """Lowered and raised at once, each kind of joint goes on as if nothing
+    had been: the warm start and the counted turns come back too."""
+    var o = Vec3(0, 0, 0, 0)
+    for k in range(13):
+        var differ = 0
+        for ax in range(3):
+            var c = List[Vec3]()
+            for form in range(2):
+                var m = MixedWorld(Vec3(0, -G, 0, 0))
+                var pl = m.planes[0]
+                var axis = pl.n if ax == 0 else (pl.u if ax == 1 else pl.n * 0.6 + pl.v * 0.8)
+                var a = m.add_3d(Shape3.box(0.2, 0.1, 0.15), Vec3(0, 0, 0.2, 0), leaning(), MOTION_DYNAMIC, 125)
+                var b = m.add_3d(Shape3.box(0.1, 0.25, 0.1), Vec3(0.7, 0.3, 0.6, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+                _ = m.add_joint(a, b, kind(k, Vec3(0.35, 0.15, 0.4, 0), Vec3(0.7, 0.3, 0.6, 0), axis))
+                m.w3.set_velocity(m.body(a), Vec3(1, 2, 0.5, 0), Vec3(3, 1, 2, 0))
+                run(m, 40)
+                if form == 1:
+                    if m.lower_joined(a) != DIM_OK or m.raise_joined(a) != DIM_OK:
+                        differ += 1
+                run(m, 60)
+                c.append(m.w3.c[m.body(a).slot] - o)
+                c.append(m.w3.v[m.body(b).slot])
+            for i in range(3):
+                differ += 1 if c[0][i] != c[2][i] or c[1][i] != c[3][i] else 0
+        s.eqi(differ, 0, "same bits: kind " + String(k))
+
+
+def reach(mut m: MixedWorld, plane: Int, b: EntityId, torque: Real) raises -> Real:
+    """Turns b by a steady torque for 3 s; its angle since it was lowered."""
+    var i = m.body(b).slot
+    var angle: Real = 0
+    var was = m.w2s[plane].q[i]
+    for _ in range(180):
+        m.w2s[plane].torque[i] = torque
+        m.step(DT)
+        var d = was.inv_mul(m.w2s[plane].q[i])
+        angle += atan2(d.s, d.c)
+        was = m.w2s[plane].q[i]
+    return angle
+
+
+def ranges(mut s: Suite) raises:
+    """How far b can turn on the plane is how far the 3D joint lets it."""
+    var o = Vec3(0, 0, 0, 0)
+    var x = Vec3(1, 0, 0, 0)
+    var z = Vec3(0, 0, 1, 0)
+    var names: List[String] = [
+        "cone in the plane", "cone 30 degrees out of it", "cone along the normal", "cone along it, twist to the other side",
+        "range about the normal", "universal in the plane", "universal, one axis along the normal", "cone wider than the tilt",
+    ]
+    # (the most it can turn one way and the other)
+    var ups: List[Real] = [0.6, 0, 0.5, 0.4, 0.5, 0, 9, 9]
+    var downs: List[Real] = [-0.6, 0, -0.4, -0.5, -0.3, 0, -9, -9]
+    # both axes 60 degrees from the normal: cos 0.6 = cos t sin^2 60 + cos^2 60
+    ups[1] = acos((cos(Real(0.6)) - 0.25) / 0.75)
+    downs[1] = -ups[1]
+    for k in range(len(names)):
+        for way in range(2):
+            var m = MixedWorld(o)
+            var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
+            var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+            var d = JointDef[3].cone_twist(o, x, 0.6)
+            if k == 1:
+                d = JointDef[3].cone_twist(o, Vec3(sin(PI / 3), 0, cos(PI / 3), 0), 0.6)
+            elif k == 2:
+                d = JointDef[3].cone_twist(o, z, 0.6, twist=AxisDrive(-0.4, 0.5))
+            elif k == 3:
+                d = JointDef[3].cone_twist(o, -z, 0.6, twist=AxisDrive(-0.4, 0.5))
+            elif k == 4:
+                d = JointDef[3].by_axis(o)
+                d.axes[3] = AxisDrive(-0.1, 0.1)
+                d.axes[5] = AxisDrive(-0.3, 0.5)
+            elif k == 5:
+                d = JointDef[3].universal(o, x, Vec3(0, 1, 0, 0))
+            elif k == 6:
+                d = JointDef[3].universal(o, x, z)
+            elif k == 7:
+                d = JointDef[3].cone_twist(o, Vec3(sin(Real(0.2)), 0, cos(Real(0.2)), 0), 0.6)
+            var j = m.add_joint(a, b, d)
+            m.w3.can_sleep[m.body(b).slot] = False
+            s.eqi(m.lower_joined(b), DIM_OK, names[k] + ": lowered")
+            var got = reach(m, 0, b, Real(1) if way == 0 else Real(-1))
+            var want = ups[k] if way == 0 else downs[k]
+            var ok = abs(got) > 9 if abs(want) == 9 else abs(got - want) < 0.01
+            s.check(ok, names[k] + ": turns to " + String(got) + " for " + String(want))
+            s.eqi(m.raise_joined(b), DIM_OK, names[k] + ": raised")
+            s.check(m.joint_turn_error(j) < 0.01, names[k] + ": there within the 3D joint: " + String(m.joint_turn_error(j)))
+
+
+def settings(mut s: Suite) raises:
+    """What can be set while the joint is on the plane."""
+    var o = Vec3(0, 0, 0, 0)
+    var m = MixedWorld(o)
+    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
+    var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    m.w3.can_sleep[m.body(b).slot] = False
+    var j = m.add_joint(a, b, JointDef[3].cone_twist(o, Vec3(1, 0, 0, 0), 0.6))
+    s.eqi(m.lower_joined(b), DIM_OK, "settings: lowered")
+    var raised = 0
+    try:
+        m.set_joint_drives(j, AxisDrive(), AxisDrive(-1, 1))
+    except:
+        raised += 1
+    m.set_joint_drives(j, AxisDrive(), AxisDrive())
+    s.check(abs(reach(m, 0, b, 1) - 0.6) < 0.01, "settings: the cone outlasts drives set to nothing")
+    var n = MixedWorld(o)
+    a = n.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
+    b = n.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    n.w3.can_sleep[n.body(b).slot] = False
+    j = n.add_joint(a, b, JointDef[3].by_axis(o))
+    n.set_joint_axis(j, 5, AxisDrive(-0.3, 0.3))
+    s.eqi(n.lower_joined(b), DIM_OK, "settings: lowered axis by axis")
+    s.check(abs(reach(n, 0, b, 1) - 0.3) < 0.01, "settings: an axis set before")
+    try:
+        n.set_joint_axis(j, 5, AxisDrive())
+    except:
+        raised += 1
+    try:
+        n.set_joint_drives(j, AxisDrive(), AxisDrive())
+    except:
+        raised += 1
+    s.eqi(raised, 3, "settings: what the plane does not have, and axes, are refused there")
+    s.eqi(n.raise_joined(b), DIM_OK, "settings: raised")
+    n.set_joint_axis(j, 5, AxisDrive(-0.8, 0.8))
+    for _ in range(180):
+        n.w3.torque[n.body(b).slot] = Vec3(0, 0, 1, 0)
+        n.step(DT)
+    var q = n.w3.q[n.body(b).slot]
+    s.check(abs(2 * atan2(q.z, q.w) - 0.8) < 0.01, "settings: and set afterwards: " + String(2 * atan2(q.z, q.w)))
+
+
+def sheet(mut s: Suite) raises:
+    """A joint that holds one axis, askew to the plane, and leaves the other
+    two: on the plane that is a line, with the ends the limits cut off."""
+    var o = Vec3(0, 0, 0, 0)
+    for k in range(3):
+        var m = MixedWorld(o)
+        var a = m.add_3d(Shape3.box(0.05, 0.05, 0.05), o, Quat.identity(), MOTION_STATIC)
+        var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+        m.w3.can_sleep[m.body(b).slot] = False
+        # x held; x is 45 degrees up from the plane, over the plane's x
+        var d = JointDef[3].by_axis(o, Quat.from_axis_angle(Vec3(0, 1, 0, 0), -PI / 4))
+        d.axes[1] = AxisDrive(-0.3, 0.7)
+        d.axes[2] = AxisDrive()
+        if k == 1:  # the held axis along the normal: the whole plane is left
+            d = JointDef[3].by_axis(o)
+            d.axes[0] = AxisDrive(-0.2, 0.4)
+            d.axes[1] = AxisDrive(-0.3, 0.7)
+        elif k == 2:  # that frame upside down
+            d = JointDef[3].by_axis(o, Quat.from_axis_angle(Vec3(1, 0, 0, 0), PI))
+            d.axes[0] = AxisDrive(-0.2, 0.4)
+            d.axes[1] = AxisDrive(-0.7, 0.3)
+        var j = m.add_joint(a, b, d)
+        s.eqi(m.lower_joined(b), DIM_OK, "sheet: lowered")
+        for way in range(2):
+            var i = m.body(b).slot
+            var f = Real(20) if way == 0 else Real(-20)
+            for _ in range(120):
+                m.w2s[0].force[i] = Vec2(f, f)
+                m.step(DT)
+            var c = m.w2s[0].c[i]
+            var want = Vec2(Real(0) if k == 0 else (Real(0.4) if way == 0 else Real(-0.2)), Real(0.7) if way == 0 else Real(-0.3))
+            var off = sqrt((c[0] - want[0]) * (c[0] - want[0]) + (c[1] - want[1]) * (c[1] - want[1]))
+            s.check(off < 0.01, "sheet " + String(k) + ": pushed to its end: off by " + String(off))
+        s.eqi(m.raise_joined(b), DIM_OK, "sheet: raised")
+        s.check(m.joint_error(j) < 0.01, "sheet: a place of the 3D joint: " + String(m.joint_error(j)))
+
+
+def geared(mut s: Suite) raises:
+    """A gear pair, one axis against the normal, and an Atwood machine go on
+    alike on the plane."""
+    var o = Vec3(0, 0, 0, 0)
+    var z = Vec3(0, 0, 1, 0)
+    for side in range(2):
+        var m = MixedWorld(o)
+        var g = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, -5, 0, 0), Quat.identity(), MOTION_STATIC)
+        var a = m.add_3d(Shape3.box(0.4, 0.4, 0.1), o, Quat.identity(), MOTION_DYNAMIC)
+        var b = m.add_3d(Shape3.box(0.2, 0.2, 0.1), Vec3(3, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
+        var zb = z if side == 0 else -z
+        _ = m.add_joint(g, a, JointDef[3].hinge(o, z, AxisDrive(speed=2, max_force=50)))
+        _ = m.add_joint(g, b, JointDef[3].hinge(Vec3(3, 0, 1, 0), z))
+        var j = m.add_joint(a, b, JointDef[3].gear(2, z, zb))
+        run(m, 60)
+        var w3 = m.w3.w[m.body(b).slot][2]
+        s.eqi(m.lower_joined(b), DIM_OK, "geared: lowered")
+        run(m, 60)
+        var w2 = rebind[Real](m.w2s[0].w[m.body(b).slot])
+        var want = Real(-4) if side == 0 else Real(4)
+        s.check(abs(w3 - want) < 0.01 and abs(w2 - want) < 0.01, "geared: turns alike: " + String(w3) + ", " + String(w2))
+        s.eqi(m.raise_joined(a), DIM_OK, "geared: raised")
+        run(m, 60)
+        s.check(abs(m.w3.w[m.body(b).slot][2] - want) < 0.01 and m.joint_turn_error(j) < 1e-3, "geared: and afterwards")
+    # the wheels stand at other depths than the loads: slanted ropes
+    var m = MixedWorld(Vec3(0, -10, 0, 0))
+    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_DYNAMIC, 125)
+    var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(2, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+    var at_b = Vec3(2, 0, 0, 0)
+    var l = Real(5) + sqrt(Real(5))
+    var j = m.add_joint(a, b, JointDef[3].pulley(o, at_b, Vec3(0, 4, 3, 0), Vec3(2, 2, -1, 0), l))
+    s.check(abs(m.joint_coordinates(j)[0] - l) < 1e-5, "geared: the rope is taut")
+    s.eqi(m.lower_joined(b), DIM_OK, "geared: pulley lowered")
+    s.check(abs(m.joint_coordinates(j)[0] - l) < 1e-5, "geared: and as long as before: " + String(m.joint_coordinates(j)[0]))
+    run(m, 20)
+    # equal weights: a's rope is less slanted, so a sinks
+    var va = m.w2s[0].v[m.body(a).slot][1]
+    var vb = m.w2s[0].v[m.body(b).slot][1]
+    var pa = m.w2s[0].c[m.body(a).slot][1]
+    var pb = m.w2s[0].c[m.body(b).slot][1]
+    var ca = (4 - pa) / sqrt((4 - pa) * (4 - pa) + 9)
+    var cb = (2 - pb) / sqrt((2 - pb) * (2 - pb) + 1)
+    s.check(abs(va * ca + vb * cb) < 0.01 and abs(vb) > 0.05, "geared: the slants give the gearing: " + String(va) + ", " + String(vb))
 
 
 def planes(mut s: Suite) raises:
@@ -483,6 +733,11 @@ def main() raises:
     all_or_none(s)
     every_kind(s)
     drives(s)
+    same_bits(s)
+    ranges(s)
+    settings(s)
+    sheet(s)
+    geared(s)
     planes(s)
     ids(s)
     crowd(s)

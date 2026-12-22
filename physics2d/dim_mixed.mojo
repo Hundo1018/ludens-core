@@ -104,7 +104,8 @@ whole group. On the plane a 3D joint allows the poses it allows in 3D among
 those with the bodies' heights and turns about the normal (`joint_down`): a
 hinge about the normal stays a hinge, one about an axis in the plane is
 stiff until it is raised. A `MixedJointId` names the joint in either
-dimension. Two of a group whose shadows overlap refuse the change like any
+dimension. Limits about an axis that is not the normal stop the 2D angle where
+the 3D joint would stop. Two of a group whose shadows overlap refuse the change like any
 others, unless a joint or their collision filters let them pass each other.
 A joint made in 2D stays 2D: its entities are not raised, and its plane does
 not turn, while it is there.
@@ -1350,8 +1351,26 @@ struct MixedWorld(Movable):
         if self.joint_records[k].dim == 3:
             self.w3.set_joint_drives(self.joint_records[k].at, travel, angle)
         else:
+            if self.joint_records[k].native == 3 and len(self.joint_records[k].full.axes) > 0:
+                raise Error("MixedWorld.set_joint_drives: this joint is set axis by axis: use set_joint_axis")
             var turned = angle if self.joint_records[k].sign > 0 else angle.flipped()
+            if self.joint_records[k].sign == 0:
+                # the angle on the plane is another one, with limits of its own
+                if angle.acts():
+                    raise Error("MixedWorld.set_joint_drives: on its plane the joint has no such free coordinate")
+                turned = self.w2s[self.joint_records[k].plane].joints[self.joint_records[k].at.slot].angle
             self.w2s[self.joint_records[k].plane].set_joint_drives(self.joint_records[k].at, travel, turned)
+
+    def set_joint_axis(mut self, id: MixedJointId, axis: Int, drive: AxisDrive) raises:
+        """`World.set_joint_axis`. Raises for a 3D joint while it is on a
+        plane: raise its entities first."""
+        var k = self._checked_joint(id, "set_joint_axis")
+        if self.joint_records[k].dim != self.joint_records[k].native:
+            raise Error("MixedWorld.set_joint_axis: the joint is on a plane")
+        if self.joint_records[k].dim == 3:
+            self.w3.set_joint_axis(self.joint_records[k].at, axis, drive)
+        else:
+            self.w2s[self.joint_records[k].plane].set_joint_axis(self.joint_records[k].at, axis, drive)
 
     def joint_coordinates(self, id: MixedJointId) raises -> Tuple[Real, Real]:
         """`World.joint_coordinates`, in the sense the joint was made with."""
@@ -1366,6 +1385,12 @@ struct MixedWorld(Movable):
         if self.joint_records[k].dim == 3:
             return self.w3.joint_error(self.joint_records[k].at)
         return self.w2s[self.joint_records[k].plane].joint_error(self.joint_records[k].at)
+
+    def joint_turn_error(self, id: MixedJointId) raises -> Real:
+        var k = self._checked_joint(id, "joint_turn_error")
+        if self.joint_records[k].dim == 3:
+            return self.w3.joint_turn_error(self.joint_records[k].at)
+        return self.w2s[self.joint_records[k].plane].joint_turn_error(self.joint_records[k].at)
 
     def joined(self, id: EntityId) -> List[EntityId]:
         """The entity and all that joints connect it to, directly or through
@@ -1497,6 +1522,7 @@ struct MixedWorld(Movable):
                 a.q_rel,
                 Vec3(b.c2[0], b.c2[1], b.z, 0),
                 b.q_rel,
+                pl.origin,
                 pl.u,
                 pl.v,
                 pl.n,
