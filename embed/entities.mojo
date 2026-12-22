@@ -56,8 +56,10 @@ struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
     var pos: Vec3
     var rot: Quat
 
+    @no_inline
     def then(self, local: Self) -> Self:
-        """The world pose of something at `local` in this frame."""
+        """The world pose of something at `local` in this frame. Not inlined: with fused multiply-add (arm, macOS) each
+        inlined copy may round differently, and "has it moved" compares results of different callers bit for bit."""
         return Self(self.pos + self.rot.rotate(local.pos), self.rot * local.rot)
 
     def same(self, o: Self) -> Bool:
