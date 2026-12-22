@@ -104,7 +104,7 @@ from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
 from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
-from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC
+from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_REMOVED
 from .material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
 from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
@@ -4278,6 +4278,11 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 sc.colliders.mesh_id[bi] = len(sc.colliders.comp_first)
                 sc.colliders.comp_first.append(f0)
                 sc.colliders.comp_n.append(nk)
+    # removed slots go back on the free list, after every slot is pushed (a push takes a free slot): otherwise the
+    # next body added after a load got another slot than in the world that was saved
+    for i in range(nb):
+        if sc.bset.motion[i] == MOTION_REMOVED:
+            sc.bset.free.append(i)
     var nj = r.ri()
     if nj < 0:
         raise Error("physics.serialize: corrupt snapshot (negative joint count)")
