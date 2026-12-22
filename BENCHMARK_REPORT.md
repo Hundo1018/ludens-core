@@ -5344,10 +5344,44 @@ then growing with the obstacle count through the queries' linear prefilter.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| update | 0 | step | 1670.51 | 0.60 | 0.40 |
-| update | 16 | step | 2479.01 | 0.40 | 0.59 |
-| update | 64 | step | 4878.80 | 0.20 | 1.17 |
-| update | 256 | step | 14674.02 | 0.07 | 3.52 |
+| update | 0 | step | 2634.90 | 0.38 | 0.63 |
+| update | 16 | step | 4822.51 | 0.21 | 1.16 |
+| update | 64 | step | 7023.15 | 0.14 | 1.69 |
+| update | 256 | step | 21291.98 | 0.05 | 5.11 |
+
+
+
+The sweep under the controller is a seam (17.1): the exact shape sweep
+against the raycast approximation, which needs 256 sample directions,
+exact per-hit timing and local refinement to land where the shape sweep
+does on steps (`test_character_sweep`). Per update it is 10-26x slower;
+the coarse 64-direction setting is still 10-14x slower and fails on stairs.
+
+### Character sweep seam (17.1): shape sweep vs raycast approximation
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| shape sweep | 0 | update | 1669.58 | 0.60 | 0.20 |
+| ray sweep | 0 | update | 51483.42 | 0.02 | 6.18 |
+| ray sweep, 64 dirs | 0 | update | 21090.50 | 0.05 | 2.53 |
+| shape sweep | 16 | update | 2934.50 | 0.34 | 0.35 |
+| ray sweep | 16 | update | 76992.40 | 0.01 | 9.24 |
+| ray sweep, 64 dirs | 16 | update | 40913.27 | 0.02 | 4.91 |
+| shape sweep | 64 | update | 6361.53 | 0.16 | 0.76 |
+| ray sweep | 64 | update | 123302.48 | 0.01 | 14.80 |
+| ray sweep, 64 dirs | 64 | update | 80564.12 | 0.01 | 9.67 |
+| shape sweep | 256 | update | 18682.22 | 0.05 | 2.24 |
+| ray sweep | 256 | update | 282434.77 | 0.00 | 33.89 |
+| ray sweep, 64 dirs | 256 | update | 186783.22 | 0.01 | 22.41 |
+| shape sweep | 0 | capsule sweep | 16392.02 | 0.06 | 3.28 |
+| ray sweep | 0 | capsule sweep | 33615.08 | 0.03 | 6.72 |
+| ray sweep, 64 dirs | 0 | capsule sweep | 16131.80 | 0.06 | 3.23 |
+| shape sweep | 64 | capsule sweep | 51910.06 | 0.02 | 10.38 |
+| ray sweep | 64 | capsule sweep | 163819.91 | 0.01 | 32.76 |
+| ray sweep, 64 dirs | 64 | capsule sweep | 83714.97 | 0.01 | 16.74 |
+| shape sweep | 256 | capsule sweep | 57188.75 | 0.02 | 11.44 |
+| ray sweep | 256 | capsule sweep | 205406.01 | 0.00 | 41.08 |
+| ray sweep, 64 dirs | 256 | capsule sweep | 193830.07 | 0.01 | 38.77 |
 
 
 
