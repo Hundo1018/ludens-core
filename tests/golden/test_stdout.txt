@@ -2289,7 +2289,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 78 / 78 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 51 / 51 checks
+[PASS] dim_extreme - 52 / 52 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_crowd.mojo ---
@@ -2300,6 +2300,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
+--- tests/test_dim_sweep.mojo ---
+[PASS] dim_sweep - 28 / 28 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355608 max y 2.7642245

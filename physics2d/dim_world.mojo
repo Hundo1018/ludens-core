@@ -15,8 +15,12 @@ at the top of this file, each a `comptime if D == 2 ... else ...`:
 Everything else (`World[D]` below) has no `2` or `3` in it except the tile
 grid, which exists only in 2D so far.
 
+`World2` has no counterpart to the sweep at the end of the tick (`_sweep`,
+off with `continuous = False`): it stops bodies that the substeps carried
+into or through static geometry.
+
 `D = 2` does the same floating-point operations in the same order as
-`World2`, so the two must give the same `hash()`;
+`World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
 replacement for `solver6`: no gyroscopic term, no feature ids for warm
@@ -48,8 +52,10 @@ from .shape2d import (
     len2,
     PI,
 )
+from collision.toi import swept_box_toi
+from .distance2d import cast, distance, CAST_TOLERANCE
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from .tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
+from .tile2d import TileGrid2, TILE_EMPTY, TILE_ONE_WAY, collide_tile, solid_for_cast, ONE_WAY_TOLERANCE
 
 comptime MOTION_STATIC = 0
 comptime MOTION_KINEMATIC = 1
@@ -108,6 +114,13 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
     @staticmethod
     def box(hx: Real, hy: Real, hz: Real) -> Self:
         return Self(SHAPE3_BOX, Vec3(hx, hy, hz, 0), 0)
+
+    @staticmethod
+    def _with(s: Self, h: Vec3, r: Real) -> Self:
+        var t = s
+        t.h = h
+        t.r = r
+        return t
 
     def placed(self, origin: Vec3, q: Quat) -> Self:
         var s = Self(self.kind, self.h, self.r)
@@ -392,6 +405,142 @@ def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
         return rebind[ManT[D]](_collide3(rebind[Shape3](a), rebind[Shape3](b), spec))
 
 
+# How the end-of-tick sweep (`World._sweep`) shrinks a shape: a body is
+# stopped when its core, the shape less this part of its inner radius, touches
+# (Jolt's `mLinearCastMaxPenetration`). So a body that slides along a floor or
+# over tile seams, touching it all the time, is not held.
+comptime SWEEP_INSET: Real = 0.25
+# Bodies that moved less than this part of their inner radius are not swept
+# (Box2D v3's safety factor).
+comptime SWEEP_MIN_MOVE: Real = 0.5
+comptime _BALL_CAST_ITERS = 32
+
+
+@fieldwise_init
+struct _SweepHit(Copyable, ImplicitlyCopyable, Movable):
+    var hit: Bool
+    var t: Real  # fraction of the displacement
+    var up: Real  # 2D: y of the surface normal toward the moving shape (one-way platforms)
+
+    @staticmethod
+    def miss() -> Self:
+        return Self(False, 1, 0)
+
+
+def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
+    comptime if D == 2:
+        var p = rebind[Poly2](ball)
+        return distance(p, rebind[Poly2](b)).distance + p.radius > 0
+    else:
+        var p = rebind[Shape3](ball).c
+        var s = rebind[Shape3](b)
+        var o = p - s.c
+        if s.kind == SHAPE3_SPHERE:
+            return dot(o, o) > s.r * s.r
+        return abs(dot(o, s.a0)) > s.h[0] or abs(dot(o, s.a1)) > s.h[1] or abs(dot(o, s.a2)) > s.h[2]
+
+
+@always_inline
+def shape_inner_radius[D: Int](s: ShapeT[D], center: VT[D]) -> Real:
+    """Distance from `center` (inside the shape) to the nearest point of the
+    surface."""
+    comptime if D == 2:
+        var p = rebind[Poly2](s)
+        if p.count < 3:
+            return p.radius
+        var c = rebind[Vec2](center)
+        var r = Real.MAX
+        for i in range(p.count):
+            r = min(r, dot2(p.norm(i), p.vert(i) - c))
+        return r + p.radius
+    else:
+        var b = rebind[Shape3](s)
+        return b.r if b.kind == SHAPE3_SPHERE else min(b.h[0], min(b.h[1], b.h[2]))
+
+
+def shape_inset[D: Int](s: ShapeT[D], by: Real) -> ShapeT[D]:
+    """The shape with every face moved inward by `by` (less than its inner
+    radius)."""
+    comptime if D == 2:
+        var p = rebind[Poly2](s)
+        if by <= p.radius or p.count < 3:
+            p.radius = max(p.radius - by, Real(0))
+            return rebind[ShapeT[D]](p)
+        var q = p
+        var off = by - p.radius
+        for i in range(p.count):
+            var n0 = p.norm(i - 1 if i > 0 else p.count - 1)
+            var n1 = p.norm(i)
+            var v = p.vert(i) - (n0 + n1) * (off / (Real(1) + dot2(n0, n1)))
+            q.vx[2 * i] = v[0]
+            q.vx[2 * i + 1] = v[1]
+        q.radius = 0
+        return rebind[ShapeT[D]](q)
+    else:
+        var b = rebind[Shape3](s)
+        if b.kind == SHAPE3_SPHERE:
+            return rebind[ShapeT[D]](Shape3._with(b, b.h, b.r - by))
+        return rebind[ShapeT[D]](Shape3._with(b, b.h - Vec3(by, by, by, 0), 0))
+
+
+@always_inline
+def shape_ball[D: Int](center: VT[D], r: Real) -> ShapeT[D]:
+    comptime if D == 2:
+        return rebind[ShapeT[D]](Poly2.circle(rebind[Vec2](center), r))
+    else:
+        var b = Shape3.sphere(r)
+        b.c = rebind[Vec3](center)
+        return rebind[ShapeT[D]](b)
+
+
+def _cast_ball(p0: Vec3, r: Real, d: Vec3, b: Shape3) -> _SweepHit:
+    """A ball moved by `d` against a box or sphere at rest: Newton steps on
+    the distance, which is convex along the motion, so a step never passes
+    the first contact."""
+    var box = b.kind == SHAPE3_BOX
+    var rr = r + (Real(0) if box else b.r)
+    var h = b.h if box else Vec3(0, 0, 0, 0)
+    var o = p0 - b.c
+    var p = Vec3(dot(o, b.a0), dot(o, b.a1), dot(o, b.a2), 0)
+    var v = Vec3(dot(d, b.a0), dot(d, b.a1), dot(d, b.a2), 0)
+    var t: Real = 0
+    for it in range(_BALL_CAST_ITERS):
+        var at = p + v * t
+        var off = at - min(max(at, -h), h)
+        var core = sqrt(dot(off, off))
+        if core == 0:
+            return _SweepHit(True, t, 0)
+        var vn = -dot(v, off) / core
+        var dist = core - rr
+        if dist <= CAST_TOLERANCE:
+            if vn <= 0 and it == 0:
+                return _SweepHit.miss()
+            return _SweepHit(True, t, 0)
+        if vn <= 0:
+            return _SweepHit.miss()
+        t += (dist - Real(0.5) * CAST_TOLERANCE) / vn
+        if t > 1:
+            return _SweepHit.miss()
+    return _SweepHit.miss()
+
+
+def shape_cast[D: Int](a: ShapeT[D], d: VT[D], b: ShapeT[D]) -> _SweepHit:
+    """First fraction of `d` at which `a` touches `b`; no rotation."""
+    comptime if D == 2:
+        var c = cast(rebind[Poly2](a), rebind[Vec2](d), rebind[Poly2](b))
+        return _SweepHit(c.hit, c.fraction, c.normal[1])
+    else:
+        var sa = rebind[Shape3](a)
+        var sb = rebind[Shape3](b)
+        var dd = rebind[Vec3](d)
+        if sa.kind == SHAPE3_SPHERE:
+            return _cast_ball(sa.c, sa.r, dd, sb)
+        if sb.kind == SHAPE3_SPHERE:
+            return _cast_ball(sb.c, sb.r, -dd, sa)
+        var r = swept_box_toi(sb.c, sb.axes(), sb.h, sa.c, sa.axes(), sa.h, dd)
+        return _SweepHit(r.hit, r.t, 0)
+
+
 @always_inline
 def man_count[D: Int](m: ManT[D]) -> Int:
     comptime if D == 2:
@@ -560,6 +709,8 @@ struct World[D: Int](Movable):
     # `SolverConfig.max_mass_ratio` (17.19). 0 = off: bit-identical to a
     # world without the option; else >= 1.
     var max_mass_ratio: Real
+    var continuous: Bool  # stop fast bodies at static geometry at the end of a tick (`_sweep`)
+    var sweep_hits: Int  # bodies `_sweep` has stopped since the world was made
     var cscale: List[Real]
     var ext_mass: List[Real]  # per body: mass of a heavier body outside this world that rests on it (`MixedWorld`), 0 = none
     var lin_sleep_tol: Real
@@ -625,6 +776,8 @@ struct World[D: Int](Movable):
         self.max_push = 3
         self.restitution_threshold = 1
         self.max_mass_ratio = 0
+        self.continuous = True
+        self.sweep_hits = 0
         self.cscale = List[Real]()
         self.ext_mass = List[Real]()
         self.lin_sleep_tol = 0.05
@@ -1323,6 +1476,112 @@ struct World[D: Int](Movable):
             k = nxt
         return r
 
+    def _sweep(mut self):
+        """Stop fast bodies at static geometry (Box2D v3's continuous stage,
+        for every dynamic body).
+
+        The substeps can carry a body through a wall: it was rammed inside
+        the tick and has no contact with the wall, or it has one and the push
+        of a whole chain of bodies on it did not settle in the substeps. So a
+        body that moved further than `SWEEP_MIN_MOVE` of its inner radius is
+        swept once more from where the tick began to where it ended, in its
+        final orientation, and put at the first place where its core touches
+        a static body or a solid tile. Its velocity stays: the contact of the
+        next tick takes it.
+
+        Slow bodies are swept too while they are deep in a static contact:
+        100 bodies pressed on one wall push each other in by a few cm a tick,
+        less than `SWEEP_MIN_MOVE`."""
+        var deep = List[Bool](length=len(self.alive), fill=False)
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            if not ct.static_pair:
+                continue
+            var i = ct.a if ct.a >= 0 and self.motion[ct.a] == MOTION_DYNAMIC else ct.b
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                if sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal) < -LINEAR_SLOP:
+                    var inner = shape_inner_radius[Self.D](self.shape[i], self.local_center[i])
+                    if sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal) < -SWEEP_INSET * inner:
+                        deep[i] = True
+        for i in range(len(self.alive)):
+            if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC:
+                continue
+            var d = self.c[i] - self.c0[i]
+            var d2 = vdot[Self.D](d, d)
+            if not deep[i] and not (d2 > LINEAR_SLOP * LINEAR_SLOP):
+                continue
+            var inner = shape_inner_radius[Self.D](self.shape[i], self.local_center[i])
+            if not deep[i] and d2 <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
+                continue
+            var t = self._sweep_fraction(i, d, inner)
+            if t < 1:
+                self.c[i] = self.c0[i] + d * t
+                self.sweep_hits += 1
+
+    def _sweep_fraction(self, i: Int, d: Self.V, inner: Real) -> Real:
+        var start = shape_place[Self.D](
+            self.shape[i], self.c0[i] - rot_rotate[Self.D](self.q[i], self.local_center[i]), self.q[i]
+        )
+        var core = shape_inset[Self.D](start, SWEEP_INSET * inner)
+        # used where the core already touches when the tick begins
+        var ball = shape_ball[Self.D](self.c0[i], SWEEP_INSET * inner)
+        var b0 = shape_bounds[Self.D](start)
+        var lo = min(b0[0], b0[0] + d)
+        var hi = max(b0[1], b0[1] + d)
+        var best: Real = 1
+        for oj in range(len(self.order)):
+            var j = self.order[oj]
+            if self.lo[j][0] > hi[0]:
+                break
+            if not self.alive[j] or self.motion[j] != MOTION_STATIC or not self._pair_ok(i, j):
+                continue
+            var apart = False
+            comptime for ax in range(Self.D):
+                apart = apart or self.lo[j][ax] > hi[ax] or self.hi[j][ax] < lo[ax]
+            if apart:
+                continue
+            var h = self._cast_core(core, ball, d, self.world_shape[j])
+            if h.hit and h.t < best:
+                if self.one_way[j]:
+                    if h.up < Real(0.7) or self.drop_ticks[i] > 0:
+                        continue
+                    var m = shape_collide[Self.D](start, self.world_shape[j], Real(0))
+                    var inside = False
+                    for k in range(man_count[Self.D](m)):
+                        inside = inside or man_sep[Self.D](m, k) < -ONE_WAY_TOLERANCE
+                    if inside:
+                        continue
+                best = h.t
+        comptime if Self.D == 2:
+            ref g = self.tiles
+            if g.width > 0 and g.height > 0:
+                var c0 = g.cell_of(rebind[Vec2](lo))
+                var c1 = g.cell_of(rebind[Vec2](hi))
+                for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
+                    for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
+                        if not solid_for_cast(g, x, y, lo[1] - min(d[1], Real(0)), d[1]):
+                            continue
+                        if g.get(x, y) == TILE_ONE_WAY and self.drop_ticks[i] > 0:
+                            continue
+                        var h = self._cast_core(core, ball, d, rebind[Self.S](g.cell_shape(x, y)))
+                        if h.hit and h.t < best:
+                            best = h.t
+        return best
+
+    @always_inline
+    def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> _SweepHit:
+        var h = shape_cast[Self.D](core, d, target)
+        # `swept_box_toi` calls a core that overlaps at the start and does not
+        # move along its shallowest axis a miss: the ball decides then too.
+        if not h.hit or h.t <= 0:
+            h = shape_cast[Self.D](ball, d, target)
+            # A centre that is already inside is left to the contact, which
+            # pushes it out: holding it here would keep it in.
+            if h.hit and h.t <= 0 and not ball_center_outside[Self.D](ball, target):
+                return _SweepHit.miss()
+        return h
+
     def _finalize(mut self, dt: Real):
         var n = len(self.alive)
         # NaN guard: put the body back where the step started, at rest
@@ -1337,6 +1596,8 @@ struct World[D: Int](Movable):
                 self.v[i] = Self.V(0)
                 self.w[i] = Self.B(0)
                 self.counters.incr(NAN_QUARANTINED)
+        if self.continuous:
+            self._sweep()
         for i in range(n):
             self.force[i] = Self.V(0)
             self.torque[i] = Self.B(0)
