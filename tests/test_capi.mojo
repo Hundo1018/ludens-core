@@ -402,6 +402,24 @@ def main() raises:
             and abs(Float64(get(kv, "abi10_follow", 4)) - 6.0) < 1e-3 and abs(Float64(get(kv, "abi10_follow", 5)) - 60.0) < 0.01
             and abs(Float64(get(kv, "abi10_follow", 7)) + 35.0) < 1e-3 and Int(get(kv, "abi10_follow", 9)) == LD_ERR_STALE,
             "0.10: a static deck reaches its parent's new place in one tick, moving, and goes with a teleported root")
+    s.check(get(kv, "abi10_events", 0) == "b1m1n1r1w1b2m2n2|r9w9|n3r3w3" and get(kv, "abi10_events", 5) == "0"
+            and Int(get(kv, "abi10_events", 7)) == LD_ERR_ARG,
+            "0.10: events go from the target up to the world, stop where a subscriber says, and one sent by a subscriber waits a tick ("
+            + get(kv, "abi10_events", 0) + ")")
+    s.check(get(kv, "abi10_events", 2) == "1" and get(kv, "abi10_events", 3) == "2", "0.10: the ball's landing reaches its root, and the world once per side ("
+            + get(kv, "abi10_events", 2) + ", " + get(kv, "abi10_events", 3) + ")")
+    s.check(Int(get(kv, "abi10_events_err", 0)) == LD_ERR_CALLBACK and Int(get(kv, "abi10_events_err", 1)) == LD_ERR_STALE
+            and Int(get(kv, "abi10_events_err", 2)) == LD_ERR_ARG and Int(get(kv, "abi10_events_err", 3)) == LD_ERR_ARG
+            and Int(get(kv, "abi10_events_err", 4)) == LD_ERR_STALE,
+            "0.10: a failing subscriber fails the step; bad subscriptions and targets are refused")
+    s.check(get(kv, "abi10_tags", 0) == "0" and get(kv, "abi10_tags", 1) == "0" and get(kv, "abi10_tags", 2) == "1" and get(kv, "abi10_tags", 4) == "1"
+            and get(kv, "abi10_tags", 6) == "1" and Int(get(kv, "abi10_tags", 8)) == LD_ERR_ARG and Int(get(kv, "abi10_tags", 10)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi10_tags", 11)) == LD_ERR_STALE,
+            "0.10: 64 tag bits, listed in id order")
+    s.check(get(kv, "abi10_groups", 0) == "0" and get(kv, "abi10_groups", 1) == "0" and Int(get(kv, "abi10_groups", 2)) == LD_ERR_ARG
+            and get(kv, "abi10_groups", 4) == "1" and get(kv, "abi10_groups", 6) == "0" and get(kv, "abi10_groups", 8) == "1"
+            and Int(get(kv, "abi10_groups", 10)) == LD_ERR_STALE and Int(get(kv, "abi10_groups", 11)) == LD_ERR_STALE,
+            "0.10: groups")
     s.check(get(kv, "abi10_despawn", 1) == "1" and get(kv, "abi10_despawn", 3) == "0" and get(kv, "abi10_despawn", 5) == "0"
             and get(kv, "abi10_despawn", 6) == "0" and get(kv, "abi10_despawn", 7) == "1" and get(kv, "abi10_despawn", 9) == "0"
             and Int(get(kv, "abi10_despawn", 11)) == LD_ERR_STALE and Int(get(kv, "abi10_despawn", 13)) == LD_ERR_HANDLE,

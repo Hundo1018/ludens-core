@@ -19,7 +19,7 @@ parent also keeps its place in the parent's frame (`BodyLocal`, slice 3); `Embed
 from std.math import isfinite, nan
 from ecs.component import ComponentType
 from ecs.entity import Entity
-from ecs.relations import EdgeAt
+from ecs.relations import EdgeAt, MEMBER_OF
 from ecs.sparse_backend import SparseSetBackend
 from ecs.transform import Transform
 from ecs.world import World
@@ -30,6 +30,49 @@ from physics.body_set import BodyId, BodySet
 from physics.rigid6 import QuatBody6
 
 comptime NO_ENTITY: Int64 = -1  # no parent (a root), or no entity
+comptime EV_SENT = 3  # `EntityEvent.kind` of an event the host sent; 0 .. 2 are the contact kinds (`EVENT_BEGAN` ..)
+
+
+@fieldwise_init
+struct EntityEvent(Copyable, ImplicitlyCopyable, Movable):
+    """Something that happened to entity `target`. A contact is two of them, one for each side."""
+
+    var target: Int64
+    var other: Int64  # contact: the entity on the other side; -1 for a sent event, or when that body is gone
+    var kind: Int
+    var code: Int64  # contact: the feature id; sent: the host's
+    var value: Int64  # contact: its place in the frame's contact list, where the impulse is; sent: the host's
+
+
+struct EntityWalk(Movable):
+    """The deliveries of one tick's events, handed out one at a time by `EmbedWorldOf.next_event`: `ev` reaches `at`."""
+
+    var ev: EntityEvent
+    var at: Int64  # the entity it reaches now: the target, then each ancestor, then `NO_ENTITY`, the world itself
+    var queue: List[EntityEvent]
+    var next_ev: Int
+    var path: List[Int64]
+    var next_at: Int
+
+    def __init__(out self):
+        self.ev = EntityEvent(-1, -1, 0, 0, 0)
+        self.at = NO_ENTITY
+        self.queue = List[EntityEvent]()
+        self.next_ev = 0
+        self.path = List[Int64]()
+        self.next_at = 0
+
+    def stop(mut self):
+        """The event goes no further up. The other side of a contact is another event."""
+        self.next_at = len(self.path)
+
+
+@fieldwise_init
+struct EntityTags(ComponentType):
+    """64 yes / no marks; what each one means is the host's. Only entities that have one carry the component."""
+
+    comptime ID: Int = 5
+    var bits: UInt64
 
 
 @fieldwise_init
@@ -122,14 +165,16 @@ struct FollowPlan(Movable):
 
 
 struct EntityLayer(Movable):
-    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim, BodyLocal]
+    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim, BodyLocal, EntityTags]
     var on: Bool
     var ecs: World[Self.Backend]
     var of_slot: List[Entity]  # body slot -> its entity, Entity(-1, -1) for none
     var plan: FollowPlan
+    var sent: List[EntityEvent]  # sent by the host and not taken by `entity_events` yet
 
     def __init__(out self):
         self.plan = FollowPlan()
+        self.sent = List[EntityEvent]()
         self.on = False
         self.ecs = World[Self.Backend]()
         self.of_slot = List[Entity]()
@@ -176,6 +221,15 @@ struct EntityLayer(Movable):
             if k >= 0:
                 self.plan.local[k] = p
                 self.plan.quiet = False
+
+    def tags(self, e: Entity) -> UInt64:
+        return self.ecs.get[EntityTags](e).bits if self.ecs.has[EntityTags](e) else 0
+
+    def set_tags(mut self, e: Entity, bits: UInt64):
+        if bits != 0:
+            self.ecs.set(e, EntityTags(bits))
+        elif self.ecs.has[EntityTags](e):
+            self.ecs.remove[EntityTags](e)
 
     def set_carried(mut self, e: Entity, b: BodyLocal):
         self.ecs.set(e, b)
@@ -257,6 +311,8 @@ struct EntityLayer(Movable):
         var n = self.ecs.backend.counter
         if n != self.ecs.entity_count() or not self.ecs.rels.is_empty():
             return False
+        if len(self.sent) > 0 or len(self.ecs.query1[EntityTags]()) > 0:
+            return False
         var k = 0
         for slot in range(len(bset.bodies)):
             if bset.is_removed(slot):
@@ -274,7 +330,7 @@ struct EntityLayer(Movable):
 
     def to_words(self, bset: BodySet[QuatBody6]) -> List[UInt64]:
         """The layer as 64-bit words: planes of the level (none yet), ids and generations, free list, one record per live
-        entity in id order, edges."""
+        entity in id order, edges, events sent and not taken yet."""
         var out = List[UInt64]()
         ref be = self.ecs.backend
         out.append(0)  # planes: they belong to the level (17.107); a 3D world has none
@@ -291,6 +347,7 @@ struct EntityLayer(Movable):
             var d = self.ecs.get[EntityDim](e)
             out.append(UInt64(d.dim))
             out.append(UInt64(d.plane + 1))
+            out.append(self.tags(e))
             var b = self.body(e)
             out.append(UInt64(b.slot + 1))  # 0: no body, a local pose follows
             if b.slot >= 0:
@@ -312,6 +369,11 @@ struct EntityLayer(Movable):
             out.append(UInt64(g.src.id))
             out.append(UInt64(g.dst.id))
             out.append(UInt64(g.fwd_at))
+        out.append(UInt64(len(self.sent)))
+        for v in self.sent:
+            out.append(UInt64(v.target))
+            out.append(UInt64(v.code))
+            out.append(UInt64(v.value))
         return out^
 
     @staticmethod
@@ -342,6 +404,7 @@ struct EntityLayer(Movable):
             var plane = r.below(1 << 31) - 1
             check_dim(dim, plane, "load")
             out.ecs.set(e, EntityDim(dim, plane))
+            out.set_tags(e, r.word())
             var slot = r.below(len(bset.bodies) + 1) - 1
             if slot >= 0:
                 if out.slot_entity(slot).id >= 0:
@@ -371,6 +434,13 @@ struct EntityLayer(Movable):
                 raise Error("load: a relation names a dead entity")
             edges.append(EdgeAt(rel, a, b, at, -1))
         out.ecs.rels.restore(edges)
+        for _ in range(r.count(3)):
+            var target = Int64(r.word())
+            if not out.ecs.is_alive(out.unpack(target)):
+                raise Error("load: an event names a dead entity")
+            var code = Int64(r.word())
+            var value = Int64(r.word())
+            out.sent.append(EntityEvent(target, NO_ENTITY, EV_SENT, code, value))
         if r.at != len(w):
             raise Error("load: entity part length mismatch")
         for k in range(len(carried)):

@@ -269,8 +269,8 @@ int32_t ld_joint_set_break(ld_world* w, int64_t joint, float force, float torque
  * its parent changes; a body keeps its world pose. From then on a static or kinematic body follows its parent: each tick
  * it moves to its place in the parent's frame, and the two do not collide. ld_entity_set_local_pose changes that place
  * (reached in the next tick, pushing what is in the way) and refuses dynamic bodies, which the solver moves;
- * ld_entity_teleport puts an entity and the static and kinematic bodies below it at a world pose at once. dim is 3 with plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world,
- * dim 2 -> LD_ERR_ARG and ld_entity_request_lower refuses. The two requests return an LD_DIM_* code. Handles are not
+ * ld_entity_teleport puts an entity and the static and kinematic bodies below it at a world pose at once. dim is 3 with
+ * plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world, dim 2 -> LD_ERR_ARG and ld_entity_request_lower refuses. The two requests return an LD_DIM_* code. Handles are not
  * ld_body handles; they survive save and load. ld_entity_children and ld_world_get_entities only count with out ==
  * NULL; a cap below the count -> LD_ERR_BUFFER. out_pose7 = position xyz, rotation xyzw. */
 typedef int64_t ld_entity; /* id | generation << 32; never negative */
@@ -299,6 +299,38 @@ int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
 int32_t ld_entity_request_raise(ld_world* w, ld_entity e);
 int64_t ld_world_entity_count(ld_world* w);
 int64_t ld_world_get_entities(ld_world* w, ld_entity* out, int64_t cap);
+
+/* Events of entities. After the contact subscribers of a tick, each event goes to its target, then to each ancestor up
+ * to the root, then to the subscribers on LD_NO_ENTITY, the world. A contact is two events, one for each side. Events sent
+ * with ld_entity_send_event come first, in the order sent; one sent by an entity subscriber or later waits for the next
+ * tick. A subscriber returns 0, or LD_EVENT_STOP to keep the event from going further up (the other subscribers on that
+ * entity still get it); anything else fails the step. An entity removed on the way is skipped; an event whose target is
+ * gone when its turn comes is dropped. Subscriptions belong to the host (not saved) and end with their entity.
+ * Tags are 64 bits whose meaning is the host's; ld_world_entities_tagged lists, in id order, those with every bit of
+ * all_of. A group is any entity: members keep their parent, and stay when the group is removed; the order is the one
+ * they joined in. Tags, groups and events not delivered yet are saved. */
+#define LD_EVENT_SENT 3 /* ld_entity_event.kind of a sent event; contacts use LD_EVENT_BEGAN .. LD_EVENT_ENDED */
+#define LD_EVENT_STOP 1
+typedef struct ld_entity_event {
+    int64_t tick;
+    ld_entity target; /* whom it happened to */
+    ld_entity at;     /* whom it reaches now; LD_NO_ENTITY for the world */
+    ld_entity other;  /* contact: the other side; LD_NO_ENTITY when sent, or when that body is gone */
+    int64_t kind;
+    int64_t code;  /* contact: the feature id; sent: the host's */
+    int64_t value; /* contact: its index in ld_world_get_events; sent: the host's */
+} ld_entity_event;
+typedef int32_t (*ld_entity_event_fn)(ld_world* w, const ld_entity_event* ev, void* user);
+int64_t ld_world_subscribe_entity(ld_world* w, ld_entity at, int32_t kind_mask, ld_entity_event_fn fn, void* user);
+int32_t ld_world_unsubscribe_entity(ld_world* w, int64_t id);
+int32_t ld_entity_send_event(ld_world* w, ld_entity e, int64_t code, int64_t value);
+int32_t ld_entity_set_tags(ld_world* w, ld_entity e, uint64_t bits);
+int32_t ld_entity_get_tags(ld_world* w, ld_entity e, uint64_t* out);
+int64_t ld_world_entities_tagged(ld_world* w, uint64_t all_of, ld_entity* out, int64_t cap);
+int32_t ld_entity_join(ld_world* w, ld_entity e, ld_entity group);
+int32_t ld_entity_leave(ld_world* w, ld_entity e, ld_entity group);
+int64_t ld_entity_members(ld_world* w, ld_entity group, ld_entity* out, int64_t cap);
+int64_t ld_entity_groups(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
 
 #ifdef __cplusplus
 }

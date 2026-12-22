@@ -129,6 +129,33 @@ static ld_world* build(host_state* s) {
     return w;
 }
 
+/* 0.10 entity events: what each subscriber got, in order */
+typedef struct ent_log {
+    char text[512];
+    int n;
+    ld_entity stop_at;
+    int64_t stop_code;
+    ld_entity send_to;
+} ent_log;
+static ent_log elog;
+
+static int32_t on_entity(ld_world* w, const ld_entity_event* ev, void* user) {
+    if (ev->kind != LD_EVENT_SENT) return 0;
+    elog.n += snprintf(elog.text + elog.n, sizeof(elog.text) - (size_t)elog.n, "%s%lld", (const char*)user, (long long)ev->code);
+    if (ev->code == 1 && ev->at == ev->target) ld_entity_send_event(w, elog.send_to, 9, 0);
+    if (ev->code == 5) return -3;
+    return ev->at == elog.stop_at && ev->code == elog.stop_code ? LD_EVENT_STOP : 0;
+}
+
+static int32_t on_landing(ld_world* w, const ld_entity_event* ev, void* user) {
+    ld_contact_event c[64];
+    int64_t n = ld_world_get_events(w, c, 64);
+    int32_t* hits = (int32_t*)user;
+    if (ev->kind == LD_EVENT_BEGAN && ev->value < n && c[ev->value].kind == LD_EVENT_BEGAN && c[ev->value].tick == ev->tick)
+        hits[ev->at == LD_NO_ENTITY ? 1 : 0]++;
+    return 0;
+}
+
 int main(void) {
     printf("abi %u\n", ld_abi_version());
 
@@ -569,6 +596,63 @@ int main(void) {
             ld_body_get_state(l10, deck, b);
             printf("abi10_follow %d %d %d moved %.4f %.4f teleported %.4f stale %d\n", r1, r2, r3, a[1], a[8], b[2],
                    ld_entity_teleport(l10, 12345, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f));
+        }
+        {
+            ld_world* v = NULL;
+            ld_world_create(1.0 / 60.0, 0.0f, -9.81f, 0.0f, &v);
+            ld_body_add_box(v, 0.0f, -0.5f, 0.0f, 5.0f, 0.5f, 5.0f, 0.0f, 1);
+            ld_entity root = ld_entity_spawn(v, LD_NO_ENTITY, 0, 0, 0, 0, 0, 0, 1, 3, -1);
+            ld_entity mid = ld_entity_spawn(v, root, 0, 0, 0, 0, 0, 0, 1, 3, -1);
+            ld_entity ball = ld_body_entity(v, ld_body_add_sphere(v, 0.0f, 0.55f, 0.0f, 0.5f, 1.0f, 0));
+            ld_entity_set_parent(v, ball, mid);
+            const int32_t sent = 1 << LD_EVENT_SENT;
+            int32_t hits[2] = {0, 0};
+            elog.stop_at = mid;
+            elog.stop_code = 2;
+            elog.send_to = root;
+            ld_world_subscribe_entity(v, ball, sent, on_entity, "b");
+            int64_t m1 = ld_world_subscribe_entity(v, mid, sent, on_entity, "m");
+            ld_world_subscribe_entity(v, mid, sent, on_entity, "n");
+            ld_world_subscribe_entity(v, root, sent | 1 << LD_EVENT_BEGAN, on_landing, hits);
+            ld_world_subscribe_entity(v, root, sent, on_entity, "r");
+            ld_world_subscribe_entity(v, LD_NO_ENTITY, sent | 1 << LD_EVENT_BEGAN, on_landing, hits);
+            ld_world_subscribe_entity(v, LD_NO_ENTITY, sent, on_entity, "w");
+            ld_entity_send_event(v, ball, 1, 0);
+            ld_entity_send_event(v, ball, 2, 0);
+            ld_world_step_ticks(v, 1);
+            elog.n += snprintf(elog.text + elog.n, sizeof(elog.text) - (size_t)elog.n, "|");
+            ld_world_step_ticks(v, 1);
+            int32_t un = ld_world_unsubscribe_entity(v, m1);
+            elog.n += snprintf(elog.text + elog.n, sizeof(elog.text) - (size_t)elog.n, "|");
+            ld_entity_send_event(v, mid, 3, 0);
+            ld_world_step_ticks(v, 60);
+            printf("abi10_events %s hits %d %d un %d again %d\n", elog.text, hits[0], hits[1], un, ld_world_unsubscribe_entity(v, m1));
+            ld_entity_send_event(v, ball, 5, 0);
+            int32_t failed = ld_world_step_ticks(v, 1);
+            printf("abi10_events_err %d %lld %lld %lld %d\n", failed,
+                   (long long)ld_world_subscribe_entity(v, 12345, sent, on_entity, NULL),
+                   (long long)ld_world_subscribe_entity(v, root, 0, on_entity, NULL),
+                   (long long)ld_world_subscribe_entity(v, root, 16, on_entity, NULL), ld_entity_send_event(v, 12345, 1, 0));
+
+            ld_entity got[4];
+            uint64_t bits = 0;
+            int32_t t1 = ld_entity_set_tags(v, ball, 0x8000000000000001ull), t2 = ld_entity_get_tags(v, ball, &bits);
+            ld_entity_set_tags(v, mid, 1);
+            int64_t both = ld_world_entities_tagged(v, 1, got, 4);
+            int in_order = both == 2 && got[0] == mid && got[1] == ball;
+            printf("abi10_tags %d %d %d order %d top %lld none %lld short %lld %d\n", t1, t2, bits == 0x8000000000000001ull, in_order,
+                   (long long)ld_world_entities_tagged(v, 0x8000000000000000ull, NULL, 0),
+                   (long long)ld_world_entities_tagged(v, 0, NULL, 0), (long long)ld_world_entities_tagged(v, 1, got, 1),
+                   ld_entity_get_tags(v, 12345, &bits));
+            int32_t j1 = ld_entity_join(v, ball, root), j2 = ld_entity_join(v, mid, root), j3 = ld_entity_join(v, root, root);
+            int64_t mem = ld_entity_members(v, root, got, 4);
+            int joined = mem == 2 && got[0] == ball && got[1] == mid;
+            int64_t of = ld_entity_groups(v, ball, got, 4);
+            joined = joined && of == 1 && got[0] == root;
+            int32_t lv = ld_entity_leave(v, ball, root);
+            printf("abi10_groups %d %d %d in %d leave %d left %lld stale %d %lld\n", j1, j2, j3, joined, lv,
+                   (long long)ld_entity_members(v, root, NULL, 0), ld_entity_join(v, ball, 12345), (long long)ld_entity_members(v, 12345, NULL, 0));
+            ld_world_destroy(v);
         }
         int32_t dsp = ld_entity_despawn(e10, ce);
         printf("abi10_despawn same %d rc %d alive %d %d %d body %d again %d null %d\n", h10c == h10, dsp,

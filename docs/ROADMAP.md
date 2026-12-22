@@ -4711,7 +4711,7 @@
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 4–5:事件冒泡與群組、換關卡(切片 1–3 於 2026-12-22 完成)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 5:換關卡(切片 1–4 於 2026-12-22 完成)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4757,7 +4757,11 @@
 > `error`。`test_entity_follow` 46/46(關掉跟隨時 20 項失敗);用到 `EmbedWorld` 或碰撞過濾的 27 個測試檔全部通過,`test_capi` 119/119(C 與 Mojo 同場景雜湊相同)、
 > `test_python_binding` 16/16。每 tick 成本(55 tick 取最小,跑 3 次):一萬個子剛體,父靜止 2.1–2.5 ms、沒用實體 2.2–3.6 ms;父每 tick 移動 9.5–11.6 ms、
 > 宿主自己逐一設定運動學姿態 8.3–10.2 ms。
-> **未做**:事件冒泡與群組、換關卡(設計筆記的工作切片 4–5)。
+> **進度註(2026-12-22,切片 4:事件與群組)**:接觸與宿主送出的事件由目標實體沿 `ChildOf` 傳到根,再到世界,任一層可停止;處理途中送出的事件等下一個 tick。
+> 64 個標籤位元與 `MEMBER_OF` 群組;存檔、讀檔、雜湊都帶。C-ABI 0.10 加 10 個函式(綁定 112 個),Python `Entity.subscribe` / `send` / `tags` / `join`。
+> `test_entity_events` 47/47、`test_capi` 124/124、`test_python_binding` 16/16、`test_save_coverage` 25/25(新 3 項);`RelationStore.clear_entities` 與逐一清除在
+> 200 個隨機圖上結果相同(`test_relations` 20/20)。一萬個事件、目標以上 1 層:0.92–0.95 ms;8 層:11.0–11.1 ms。刪除一萬個同群組的實體 4.1–4.5 ms。
+> **未做**:換關卡(設計筆記的工作切片 5)。
 
 ## 工程、測試、效能與工具鏈
 

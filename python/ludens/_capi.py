@@ -47,6 +47,8 @@ LD_PHASE_POST = 1
 LD_EVENT_BEGAN = 0
 LD_EVENT_STAY = 1
 LD_EVENT_ENDED = 2
+LD_EVENT_SENT = 3
+LD_EVENT_STOP = 1
 
 LD_NO_ENTITY = -1
 LD_SPACE_WORLD = 0
@@ -112,6 +114,15 @@ class BubbleEventC(Structure):
 
 SYSTEM_FN = CFUNCTYPE(c_int32, c_void_p, c_double, c_int64, c_void_p)
 CONTACT_FN = CFUNCTYPE(c_int32, c_void_p, POINTER(ContactEventC), c_void_p)
+
+
+class EntityEventC(Structure):
+    """ld_entity_event (ABI 0.10), 56 bytes."""
+
+    _fields_ = [(n, c_int64) for n in ("tick", "target", "at", "other", "kind", "code", "value")]
+
+
+ENTITY_EVENT_FN = CFUNCTYPE(c_int32, c_void_p, POINTER(EntityEventC), c_void_p)
 
 _F = c_float
 _W = c_void_p  # ld_world* / ld_nav*
@@ -208,6 +219,16 @@ PROTOTYPES = {
     "ld_entity_request_raise": (c_int32, [_W, c_int64]),
     "ld_world_entity_count": (c_int64, [_W]),
     "ld_world_get_entities": (c_int64, [_W, POINTER(c_int64), c_int64]),
+    "ld_world_subscribe_entity": (c_int64, [_W, c_int64, c_int32, ENTITY_EVENT_FN, c_void_p]),
+    "ld_world_unsubscribe_entity": (c_int32, [_W, c_int64]),
+    "ld_entity_send_event": (c_int32, [_W, c_int64, c_int64, c_int64]),
+    "ld_entity_set_tags": (c_int32, [_W, c_int64, c_uint64]),
+    "ld_entity_get_tags": (c_int32, [_W, c_int64, POINTER(c_uint64)]),
+    "ld_world_entities_tagged": (c_int64, [_W, c_uint64, POINTER(c_int64), c_int64]),
+    "ld_entity_join": (c_int32, [_W, c_int64, c_int64]),
+    "ld_entity_leave": (c_int32, [_W, c_int64, c_int64]),
+    "ld_entity_members": (c_int64, [_W, c_int64, POINTER(c_int64), c_int64]),
+    "ld_entity_groups": (c_int64, [_W, c_int64, POINTER(c_int64), c_int64]),
     "ld_world_raycast_mask": (c_int32, [_W, _F, _F, _F, _F, _F, _F, _F, c_uint32, POINTER(c_int64), POINTER(c_float)]),
     "ld_body_set_user": (c_int32, [_W, c_int64, c_uint64]),
     "ld_body_get_user": (c_int32, [_W, c_int64, POINTER(c_uint64)]),

@@ -22,6 +22,7 @@ from std.collections import Dict
 from .entity import Entity
 
 comptime CHILD_OF: Int = 0  # relation id: source is a child of target (one parent, no cycle)
+comptime MEMBER_OF: Int = 1  # relation id: source is a member of the group entity target (any number, no ownership)
 
 comptime _SHIFT: Int = 1 << 32
 
@@ -302,6 +303,54 @@ struct RelationStore(Movable, Deinitable):
             if k in self.rev:
                 _ = self.rev.pop(k)
         _ = self.known.pop(e.id)
+
+    def clear_entities(mut self, gone: List[Entity]) raises:
+        """`clear_entity` for many at once. Costs their edges plus one pass over each list they leave, so a group whose
+        n members go together costs n and not n * n."""
+        var dead = Dict[Int, Bool]()
+        for e in gone:
+            dead[e.id] = True
+        var lists = Dict[Int, Bool]()  # pack(rel, other) * 2 + 1 for its `fwd` list, + 0 for its `rev` list
+        var others = Dict[Int, Bool]()
+        for e in gone:
+            if e.id not in self.touch:
+                continue
+            for t in self.touch[e.id]:
+                var other = (t // 2) % _SHIFT
+                if other not in dead:
+                    lists[t] = True
+                    others[other] = True
+        for item in lists.items():
+            var k = item.key // 2
+            ref index = self.rev if item.key % 2 == 0 else self.fwd
+            var kept = List[Entity]()
+            for x in index[k]:
+                if x.id not in dead:
+                    kept.append(x)
+            if len(kept) == 0:
+                _ = index.pop(k)
+            else:
+                index[k] = kept^
+        for item in others.items():
+            var kept = List[Int]()
+            for t in self.touch[item.key]:
+                if (t // 2) % _SHIFT not in dead:
+                    kept.append(t)
+            if len(kept) == 0:
+                _ = self.touch.pop(item.key)
+            else:
+                self.touch[item.key] = kept^
+        for e in gone:
+            if e.id not in self.touch:
+                continue
+            _ = self.touch.pop(e.id)
+            for rel in self.rel_ids:
+                var k = _pack(rel, e.id)
+                if k in self.fwd:
+                    _ = self.fwd.pop(k)
+                if k in self.rev:
+                    _ = self.rev.pop(k)
+            _ = self.known.pop(e.id)
 
     def detach(mut self, e: Entity) raises -> List[EdgeAt]:
         """Remove every edge touching `e` and return them, so `attach_back` can restore each at its old place (undo)."""

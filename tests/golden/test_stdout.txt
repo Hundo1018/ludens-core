@@ -157,8 +157,8 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   target past the end (x 20.000086 ): camera x 11.999986  s 24.00001 of 24.00002
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (102 functions);  rust host hash 72bd980cbb65fa20  c host hash 72bd980cbb65fa20
-[PASS] capi - 119 / 119 checks
+  gen_bindings: up to date (112 functions);  rust host hash 72bd980cbb65fa20  c host hash 72bd980cbb65fa20
+[PASS] capi - 124 / 124 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 64952 bytes ( 532 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -1531,7 +1531,7 @@ released box fell 1.9906697 m in 0.5 s
 --- tests/test_reactive_backend.mojo ---
 [PASS] reactive_backend - 9 / 9 checks
 --- tests/test_relations.mojo ---
-[PASS] relations - 19 / 19 checks
+[PASS] relations - 20 / 20 checks
 --- tests/test_replay.mojo ---
 [PASS] replay - 8 / 8 checks
 --- tests/test_resources.mojo ---
@@ -1696,8 +1696,11 @@ joint_limits : hash differs | save -> load restores
 joint_motor : hash differs | save -> load restores
 joint_spring : hash differs | save -> load restores
 joint_break : hash differs | save -> load restores
+entity_tags : hash differs | save -> load restores
+entity_group : hash differs | save -> load restores
+entity_sent : hash differs | save -> load restores
 water : hash differs after one more tick
-[PASS] save_coverage - 22 / 22 checks
+[PASS] save_coverage - 25 / 25 checks
 --- tests/test_scene_io.mojo ---
 [PASS] scene_io - 44 / 44 checks
 --- tests/test_scene_joints.mojo ---
@@ -2362,3 +2365,6 @@ hierarchy script archetype cycles refused 471 entities removed 405
   crate on the deck: largest gap 0.0006876886
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
 [PASS] entity_follow - 46 / 46 checks
+--- tests/test_entity_events.mojo ---
+  random pile: 58587 deliveries, 853 parent changes, 28 entities left
+[PASS] entity_events - 47 / 47 checks

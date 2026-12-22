@@ -39,6 +39,8 @@ pub const LD_DIM_REFUSED_OVERLAP: i32 = 2;
 pub const LD_DIM_REFUSED_OCCUPIED: i32 = 3;
 pub const LD_DIM_REFUSED_NATIVE: i32 = 4;
 pub const LD_DIM_REFUSED_INVALID: i32 = 5;
+pub const LD_EVENT_SENT: i32 = 3;
+pub const LD_EVENT_STOP: i32 = 1;
 
 pub type ld_body = i64;
 pub type ld_entity = i64;
@@ -103,8 +105,20 @@ pub struct ld_bubble_event {
     pub v: f32,
     pub reserved: i64,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_entity_event {
+    pub tick: i64,
+    pub target: ld_entity,
+    pub at: ld_entity,
+    pub other: ld_entity,
+    pub kind: i64,
+    pub code: i64,
+    pub value: i64,
+}
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
+pub type ld_entity_event_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_entity_event, *mut core::ffi::c_void) -> i32>;
 
 extern "C" {
     pub fn ld_abi_version() -> u32;
@@ -209,4 +223,14 @@ extern "C" {
     pub fn ld_entity_request_raise(w: *mut ld_world, e: ld_entity) -> i32;
     pub fn ld_world_entity_count(w: *mut ld_world) -> i64;
     pub fn ld_world_get_entities(w: *mut ld_world, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_subscribe_entity(w: *mut ld_world, at: ld_entity, kind_mask: i32, r#fn: ld_entity_event_fn, user: *mut core::ffi::c_void) -> i64;
+    pub fn ld_world_unsubscribe_entity(w: *mut ld_world, id: i64) -> i32;
+    pub fn ld_entity_send_event(w: *mut ld_world, e: ld_entity, code: i64, value: i64) -> i32;
+    pub fn ld_entity_set_tags(w: *mut ld_world, e: ld_entity, bits: u64) -> i32;
+    pub fn ld_entity_get_tags(w: *mut ld_world, e: ld_entity, out: *mut u64) -> i32;
+    pub fn ld_world_entities_tagged(w: *mut ld_world, all_of: u64, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_join(w: *mut ld_world, e: ld_entity, group: ld_entity) -> i32;
+    pub fn ld_entity_leave(w: *mut ld_world, e: ld_entity, group: ld_entity) -> i32;
+    pub fn ld_entity_members(w: *mut ld_world, group: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_groups(w: *mut ld_world, e: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
 }

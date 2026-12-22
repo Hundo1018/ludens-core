@@ -211,6 +211,43 @@ with ludens.World(dt=1.0 / 60.0, gravity=(0, -9.8, 0)) as w:
     level.teleport((0, 3, -50))
     check(math.dist(deck.state().pos, (12, 5, -50)) < 1e-5, "and is teleported with it")
 
+    heard = []
+
+    def hear(name, answer=0):
+        def fn(_w, ev):
+            heard.append((name, ev.code, ev.at))
+            return answer
+
+        return fn
+
+    turret.subscribe(hear("turret"), kinds=(ludens.SENT,))
+    on_mount = mount.subscribe(hear("mount", ludens.STOP), kinds=(ludens.SENT,))
+    w.subscribe_world(hear("world"), kinds=(ludens.SENT,))
+    turret.send(4)
+    w.step_ticks(1)
+    w.unsubscribe_entity(on_mount)
+    turret.send(5, -1)
+    w.step_ticks(1)
+    check(
+        heard == [("turret", 4, turret), ("mount", 4, mount), ("turret", 5, turret), ("world", 5, None)],
+        "an event climbs from its target until a subscriber stops it",
+    )
+
+    def bad(_w, _ev):
+        raise KeyError("from a subscriber")
+
+    mount.subscribe(bad, kinds=(ludens.SENT,))
+    mount.send(1)
+    check(raises(KeyError, lambda: w.step_ticks(1)) is not None, "an exception in an entity subscriber reaches the caller")
+    turret.tags = 1 << 63 | 2
+    crate.entity.tags = 2
+    check(turret.tags == 1 << 63 | 2 and {e.handle for e in w.entities_tagged(2)} == {turret.handle, crate.entity.handle}, "tags")
+    crate.entity.join(level)
+    turret.join(level)
+    check(level.members() == [crate.entity, turret] and turret.groups() == [level], "groups")
+    turret.leave(level)
+    check(level.members() == [crate.entity] and turret.parent == mount, "leaving a group does not touch the parent")
+
     def loop():
         cart.entity.parent = turret
 

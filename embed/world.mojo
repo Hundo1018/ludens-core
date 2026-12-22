@@ -45,9 +45,13 @@ from physics.joint_ext import MOTOR_NONE, MOTOR_VELOCITY, MOTOR_POSITION
 from physics.mass_props import hull_mass
 from collision.contact_events import ContactEvent
 from ecs.entity import Entity
+from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
-from .entities import BodyLocal, EntityDim, EntityLayer, EntityPose, NOWHERE, NO_ENTITY, check_dim, pack_entity
+from .entities import (
+    BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPose, EntityTags, EntityWalk, EV_SENT, NOWHERE, NO_ENTITY, check_dim,
+    pack_entity,
+)
 
 comptime ABI_MAJOR = 0
 comptime ABI_MINOR = 10
@@ -747,15 +751,130 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         return self.ents.ecs.entity_count()
 
     def has_groups(self) -> Bool:
-        """Is there anything beyond "one entity per body": an entity without a body, or an edge?"""
-        if not self.ents.ecs.rels.is_empty():
+        """Is there anything beyond "one entity per body": an entity without a body, an edge, or a tag?"""
+        if not self.ents.ecs.rels.is_empty() or len(self.ents.ecs.query1[EntityTags]()) > 0:
             return True
         return len(self.ents.ecs.query1[Transform]()) > 0
 
     def entity_linked(self, h: Int64) raises -> Bool:
-        """Has the entity of body `h` a parent or children?"""
+        """Has the entity of body `h` a parent, children, a group or a tag?"""
         var e = self.ents.slot_entity(self._id(h).index())
-        return e.id >= 0 and e.id in self.ents.ecs.rels.touch
+        return e.id >= 0 and (e.id in self.ents.ecs.rels.touch or self.ents.tags(e) != 0)
+
+    # ------------------------------------------------------------ tags and groups
+
+    def entity_tags(self, e: Int64) raises -> UInt64:
+        return self.ents.tags(self._ent(e))
+
+    def set_entity_tags(mut self, e: Int64, bits: UInt64) raises:
+        """Replace the 64 tag bits of `e`. What each bit means is the host's."""
+        self.ents.set_tags(self._ent(e), bits)
+
+    def entities_tagged(self, all_of: UInt64) raises -> List[Int64]:
+        """The entities that have every tag in `all_of`, in id order."""
+        if all_of == 0:
+            raise Error("entities_tagged: name at least one tag")
+        var ids = List[Int]()
+        for e in self.ents.ecs.query1[EntityTags]():
+            if self.ents.tags(e) & all_of == all_of and self.entity_alive(pack_entity(e)):
+                ids.append(e.id)
+        sort(ids)
+        var out = List[Int64](capacity=len(ids))
+        for id in ids:
+            out.append(pack_entity(Entity(id, self.ents.ecs.backend.gens[id])))
+        return out^
+
+    def add_to_group(mut self, e: Int64, group: Int64) raises:
+        """Make `e` a member of `group`, any entity. Membership is not ownership: removing the group leaves its members,
+        and a member keeps its parent. Being in it already changes nothing."""
+        var m = self._ent(e)
+        var g = self._ent(group)
+        if m == g:
+            raise Error("add_to_group: an entity cannot be a member of itself")
+        self.ents.ecs.relate(MEMBER_OF, m, g)
+
+    def remove_from_group(mut self, e: Int64, group: Int64) raises:
+        """Not being in it changes nothing."""
+        self.ents.ecs.unrelate(MEMBER_OF, self._ent(e), self._ent(group))
+
+    def group_members(self, group: Int64) raises -> List[Int64]:
+        """In the order they joined."""
+        return self._alive(self.ents.ecs.rels.sources(MEMBER_OF, self._ent(group)))
+
+    def entity_groups(self, e: Int64) raises -> List[Int64]:
+        """The groups `e` is in, in the order it joined them."""
+        return self._alive(self.ents.ecs.rels.targets(MEMBER_OF, self._ent(e)))
+
+    def _alive(self, es: List[Entity]) -> List[Int64]:
+        var out = List[Int64](capacity=len(es))
+        for x in es:
+            var h = pack_entity(x)
+            if self.entity_alive(h):
+                out.append(h)
+        return out^
+
+    # ------------------------------------------------------------ events of entities
+
+    def send_event(mut self, target: Int64, code: Int64, value: Int64) raises:
+        """Send `target` an event of the host's own. The next `entity_events` hands it out, so an event sent while events
+        are being delivered waits for the next tick, and a tick always ends."""
+        _ = self._ent(target)
+        self.ents.sent.append(EntityEvent(target, NO_ENTITY, EV_SENT, code, value))
+
+    def entity_events(mut self, kinds: Int) -> EntityWalk:
+        """The latest tick's events for entities, to be read with `next_event`: those sent, in the order sent, then the
+        contacts whose kind is in `kinds` (bits `1 << EVENT_BEGAN` ..), in contact order, side a before side b. Sent
+        events are taken: what is not read from the walk is lost."""
+        self._sync_entities()
+        var out = EntityWalk()
+        swap(out.queue, self.ents.sent)
+        var first = len(self.frame_events) - len(self.tick_events)
+        for k in range(len(self.tick_events)):
+            ref c = self.tick_events[k]
+            if (kinds >> Int(c.kind)) & 1 == 0:
+                continue
+            var a = self._entity_at(c.a)
+            var b = self._entity_at(c.b)
+            if a != NO_ENTITY:
+                out.queue.append(EntityEvent(a, b, Int(c.kind), c.feat, Int64(first + k)))
+            if b != NO_ENTITY:
+                out.queue.append(EntityEvent(b, a, Int(c.kind), c.feat, Int64(first + k)))
+        return out^
+
+    def _entity_at(self, h: Int64) -> Int64:
+        """The entity of a body handle, `NO_ENTITY` when the body is gone."""
+        var id = unpack_body(h)
+        if not self.scene.bset.is_valid(id):
+            return NO_ENTITY
+        return pack_entity(self.ents.slot_entity(id.index()))
+
+    def next_event(self, mut walk: EntityWalk) -> Bool:
+        """Move to the next delivery; False when there is none. An event starts at its target and climbs to the root, then
+        to the world (`at` is `NO_ENTITY`), unless `walk.stop()` is called. The path is the one when the event starts: an
+        entity removed since is skipped, a new parent counts from the next event on. An event whose target is gone when
+        its turn comes is dropped."""
+        while True:
+            while walk.next_at < len(walk.path):
+                walk.at = walk.path[walk.next_at]
+                walk.next_at += 1
+                if walk.at == NO_ENTITY or self.entity_alive(walk.at):
+                    return True
+            if walk.next_ev >= len(walk.queue):
+                return False
+            walk.ev = walk.queue[walk.next_ev]
+            walk.next_ev += 1
+            walk.path.clear()
+            walk.next_at = 0
+            if not self.entity_alive(walk.ev.target):
+                continue
+            var e = self.ents.unpack(walk.ev.target)
+            try:
+                while e.id >= 0:
+                    walk.path.append(pack_entity(e))
+                    e = self.ents.ecs.parent_of(e)
+            except:
+                debug_assert(False, "EmbedWorld: the relation indexes disagree")
+            walk.path.append(NO_ENTITY)
 
     def _pose(self, e: Entity) raises -> EntityPose:
         """World pose: from the nearest ancestor with a body, or the root, down to `e`."""

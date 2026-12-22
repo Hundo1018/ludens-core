@@ -30,7 +30,7 @@ from scheduler.build_opts import SERIAL_ONLY
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
-from embed.entities import NO_ENTITY
+from embed.entities import EntityWalk, NO_ENTITY
 from embed.world import (
     EmbedWorld,
     TickEvent,
@@ -67,10 +67,15 @@ comptime SystemFn = def(Optional[Handle], Float64, Int64, Optional[Handle]) thin
 # int32_t (*)(ld_world* w, const ld_contact_event* ev, void* user)
 comptime ContactFn = def(Optional[Handle], I64Ptr, Optional[Handle]) thin abi("C") -> Int32
 
+# int32_t (*)(ld_world* w, const ld_entity_event* ev, void* user)
+comptime EntityEventFn = ContactFn  # the same C signature: a pointer to int64 words
+
 comptime _WORLD_MAGIC = UInt64(0x4C44574F524C4431)  # "LDWORLD1"
 comptime _NAV_MAGIC = UInt64(0x4C444E41564D4831)  # "LDNAVMH1"
 comptime _DEAD = UInt64(0xDEADDEADDEADDEAD)
 comptime _EVENT_WORDS = 5  # tick, a, b, kind, feat
+comptime _ENTITY_EVENT_WORDS = 7  # tick, target, at, other, kind, code, value
+comptime LD_EVENT_STOP = 1  # an entity subscriber returns it to keep the event from going further up
 
 
 @fieldwise_init
@@ -97,6 +102,12 @@ struct _CWorld(Movable):
     var subs: List[_Sub]
     var in_step: Bool
     var ev: List[Int64]  # one event, handed to subscribers by pointer
+    # 0.10: subscribers on entities; `esub_at` finds those of one entity (NO_ENTITY: the world's own)
+    var esubs: List[_Sub]
+    var esub_at: Dict[Int64, List[Int]]
+    var esub_sweep: Int  # entries of `esub_at` at which those of dead entities are dropped
+    var walk: EntityWalk
+    var eev: List[Int64]
 
     def __init__(out self, var w: EmbedWorld):
         self.magic = _WORLD_MAGIC
@@ -106,6 +117,11 @@ struct _CWorld(Movable):
         self.subs = List[_Sub]()
         self.in_step = False
         self.ev = List[Int64](length=_EVENT_WORDS, fill=0)
+        self.esubs = List[_Sub]()
+        self.esub_at = Dict[Int64, List[Int]]()
+        self.esub_sweep = 64
+        self.walk = EntityWalk()
+        self.eev = List[Int64](length=_ENTITY_EVENT_WORDS, fill=0)
 
 
 struct _CNav(Movable):
@@ -652,6 +668,42 @@ def _publish(h: Optional[Handle], p: WPtr) -> Int:
     return LD_OK
 
 
+def _publish_entities(h: Optional[Handle], p: WPtr) -> Int:
+    """Hand this tick's events to the subscribers on entities (`EmbedWorldOf.next_event` gives the order). With no
+    subscriber a sent event is dropped."""
+    var kinds = 0
+    for i in range(len(p[].esubs)):
+        if p[].esubs[i].active:
+            kinds |= p[].esubs[i].mask
+    if kinds == 0 and len(p[].w.ents.sent) == 0:
+        return LD_OK
+    p[].walk = p[].w.entity_events(kinds & 7)
+    while p[].w.next_event(p[].walk):
+        var at = p[].walk.at
+        var ids = p[].esub_at.get(at, List[Int]())  # a copy: a subscriber may add or remove subscribers
+        var stop = False
+        for i in ids:
+            var s = p[].esubs[i]
+            var ev = p[].walk.ev
+            if not s.active or (s.mask >> ev.kind) & 1 == 0:
+                continue
+            p[].eev[0] = Int64(p[].w.tick - 1)
+            p[].eev[1] = ev.target
+            p[].eev[2] = at
+            p[].eev[3] = ev.other
+            p[].eev[4] = Int64(ev.kind)
+            p[].eev[5] = ev.code
+            p[].eev[6] = ev.value
+            var rc = s.f(h, p[].eev.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin](), s.user)
+            if rc == LD_EVENT_STOP:
+                stop = True  # the others on this entity still get it
+            elif rc != 0:
+                return _fail(p, LD_ERR_CALLBACK, "entity subscriber " + String(i) + " returned " + String(rc))
+        if stop:
+            p[].walk.stop()
+    return LD_OK
+
+
 def _run_ticks(h: Optional[Handle], p: WPtr, n: Int) -> Int:
     p[].in_step = True
     for _ in range(n):
@@ -659,6 +711,8 @@ def _run_ticks(h: Optional[Handle], p: WPtr, n: Int) -> Int:
         if rc == LD_OK:
             p[].w.physics_tick()
             rc = _publish(h, p)
+        if rc == LD_OK:
+            rc = _publish_entities(h, p)
         if rc == LD_OK:
             rc = _run_phase(h, p, PHASE_POST)
         if rc != LD_OK:
@@ -1989,3 +2043,155 @@ def ld_world_get_entities(h: Optional[Handle], dst: Optional[I64Ptr], cap: Int64
         return Int64(_why(h))
     var p = o.value()
     return _write_handles(p, p[].w.entities(), dst, cap, "ld_world_get_entities")
+
+
+# ------------------------------------------- 0.10: events, tags and groups (17.97, step 4)
+
+
+@export
+def ld_world_subscribe_entity(
+    h: Optional[Handle], at: Int64, kind_mask: Int32, f: EntityEventFn, user: Optional[Handle]
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if kind_mask <= 0 or kind_mask > 15:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_world_subscribe_entity: kind_mask must be a non-empty subset of 1 << LD_EVENT_*"))
+    if at != NO_ENTITY and not p[].w.entity_alive(at):
+        return Int64(_fail(p, LD_ERR_STALE, "stale or unknown entity handle"))
+    if len(p[].esub_at) >= p[].esub_sweep:
+        var kept = Dict[Int64, List[Int]]()
+        for item in p[].esub_at.items():
+            if item.key == NO_ENTITY or p[].w.entity_alive(item.key):
+                kept[item.key] = item.value.copy()
+            else:
+                for i in item.value:
+                    p[].esubs[i].active = False
+        p[].esub_at = kept^
+        p[].esub_sweep = 2 * len(p[].esub_at) + 64
+    var id = len(p[].esubs)
+    p[].esubs.append(_Sub(f, user, Int(kind_mask), True))
+    var there = p[].esub_at.get(at, List[Int]())
+    there.append(id)
+    p[].esub_at[at] = there^
+    return Int64(id)
+
+
+@export
+def ld_world_unsubscribe_entity(h: Optional[Handle], id: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if id < 0 or Int(id) >= len(p[].esubs) or not p[].esubs[Int(id)].active:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_world_unsubscribe_entity: unknown subscription id"))
+    p[].esubs[Int(id)].active = False
+    return Int32(LD_OK)
+
+
+@export
+def ld_entity_send_event(h: Optional[Handle], e: Int64, code: Int64, value: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.send_event(e, code, value)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_set_tags(h: Optional[Handle], e: Int64, bits: UInt64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_entity_tags(e, bits)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_get_tags(h: Optional[Handle], e: Int64, dst: Optional[U64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_entity_get_tags: out is null"))
+    try:
+        dst.value()[] = p[].w.entity_tags(e)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_world_entities_tagged(h: Optional[Handle], all_of: UInt64, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return _write_handles(p, p[].w.entities_tagged(all_of), dst, cap, "ld_world_entities_tagged")
+    except err:
+        return Int64(_fail(p, LD_ERR_ARG, String(err)))
+
+
+def _member_err(p: WPtr, e: Int64, group: Int64, err: Error) -> Int:
+    return _ent_err(p, group if p[].w.entity_alive(e) else e, err)
+
+
+@export
+def ld_entity_join(h: Optional[Handle], e: Int64, group: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.add_to_group(e, group)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_member_err(p, e, group, err))
+
+
+@export
+def ld_entity_leave(h: Optional[Handle], e: Int64, group: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.remove_from_group(e, group)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_member_err(p, e, group, err))
+
+
+@export
+def ld_entity_members(h: Optional[Handle], group: Int64, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return _write_handles(p, p[].w.group_members(group), dst, cap, "ld_entity_members")
+    except err:
+        return Int64(_ent_err(p, group, err))
+
+
+@export
+def ld_entity_groups(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return _write_handles(p, p[].w.entity_groups(e), dst, cap, "ld_entity_groups")
+    except err:
+        return Int64(_ent_err(p, e, err))

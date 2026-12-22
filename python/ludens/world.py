@@ -17,12 +17,15 @@ Vec = tuple
 BodyState = namedtuple("BodyState", "pos rot vel omega")
 Hit = namedtuple("Hit", "body t point normal")
 ContactEvent = namedtuple("ContactEvent", "tick a b kind feature")
+EntityEvent = namedtuple("EntityEvent", "tick target at other kind code value")
 
 PRE = C.LD_PHASE_PRE
 POST = C.LD_PHASE_POST
 BEGAN = C.LD_EVENT_BEGAN
 STAY = C.LD_EVENT_STAY
 ENDED = C.LD_EVENT_ENDED
+SENT = C.LD_EVENT_SENT
+STOP = C.LD_EVENT_STOP  # an entity subscriber returns it to keep the event from going further up
 
 DIM_OK = C.LD_DIM_OK
 DIM_ALREADY = C.LD_DIM_ALREADY
@@ -163,11 +166,7 @@ class Entity:
 
     def children(self):
         """In the order they were attached."""
-        w = self.world
-        n = w._check(C.lib.ld_entity_children(w._h, self.handle, None, 0))
-        out = (c_int64 * max(n, 1))()
-        n = w._check(C.lib.ld_entity_children(w._h, self.handle, out, n))
-        return [Entity(w, out[i]) for i in range(n)]
+        return self.world._entity_list(C.lib.ld_entity_children, self.handle)
 
     @property
     def body(self):
@@ -218,6 +217,43 @@ class Entity:
     def request_raise(self):
         """Ask for the entity's 3D shape back. A `DIM_*` code."""
         return self.world._check(C.lib.ld_entity_request_raise(self.world._h, self.handle))
+
+    # -- events, tags, groups
+
+    def subscribe(self, fn, kinds=(BEGAN, ENDED, SENT)):
+        """Register `fn(world, EntityEvent)` for events of this entity and of everything below it; returns its id
+        (`World.unsubscribe_entity`)."""
+        return self.world._subscribe_entity(self.handle, fn, kinds)
+
+    def send(self, code, value=0):
+        """Send it an event with two integers of your own. It is delivered in the next tick."""
+        self.world._check(C.lib.ld_entity_send_event(self.world._h, self.handle, int(code), int(value)))
+
+    @property
+    def tags(self):
+        """64 bits whose meaning is yours."""
+        return self._get(C.lib.ld_entity_get_tags, c_uint64)
+
+    @tags.setter
+    def tags(self, bits):
+        if not 0 <= int(bits) < 1 << 64:
+            raise ArgumentError("tags: 64 bits")
+        self.world._check(C.lib.ld_entity_set_tags(self.world._h, self.handle, int(bits)))
+
+    def join(self, group):
+        """Become a member of `group`, an `Entity`. A member keeps its parent, and stays when the group is removed."""
+        self.world._check(C.lib.ld_entity_join(self.world._h, self.handle, group.handle))
+
+    def leave(self, group):
+        self.world._check(C.lib.ld_entity_leave(self.world._h, self.handle, group.handle))
+
+    def members(self):
+        """The members of this group, in the order they joined."""
+        return self.world._entity_list(C.lib.ld_entity_members, self.handle)
+
+    def groups(self):
+        """The groups it is in, in the order it joined them."""
+        return self.world._entity_list(C.lib.ld_entity_groups, self.handle)
 
 
 class Body:
@@ -316,6 +352,7 @@ class World:
         self._st = (c_float * 13)()  # reused by Body.state (one world = one thread, see ludens.h)
         self._callbacks = {}  # id -> ctypes thunk (kept alive while registered)
         self._subs = {}
+        self._entity_subs = {}
         self._pending = None
         self.dt = float(dt)
 
@@ -327,6 +364,7 @@ class World:
             self._h = None
             self._callbacks.clear()
             self._subs.clear()
+            self._entity_subs.clear()
 
     def __enter__(self):
         return self
@@ -623,6 +661,44 @@ class World:
     def unsubscribe(self, sid):
         self._check(C.lib.ld_world_unsubscribe(self._h, int(sid)))
         self._subs.pop(sid, None)
+
+    def subscribe_world(self, fn, kinds=(BEGAN, ENDED, SENT)):
+        """Register `fn(world, EntityEvent)` for the events of every entity that no subscriber on the way up stopped
+        (ABI 0.10)."""
+        return self._subscribe_entity(C.LD_NO_ENTITY, fn, kinds)
+
+    def _subscribe_entity(self, at, fn, kinds):
+        mask = 0
+        for k in kinds:
+            mask |= 1 << int(k)
+
+        def thunk(_w, ev, _user):
+            e = ev.contents
+            try:
+                who = [None if h == C.LD_NO_ENTITY else Entity(self, h) for h in (e.target, e.at, e.other)]
+                return int(fn(self, EntityEvent(e.tick, *who, e.kind, e.code, e.value)) or 0)
+            except BaseException as ex:  # noqa: BLE001
+                self._pending = ex
+                return -1
+
+        cb = C.ENTITY_EVENT_FN(thunk)
+        sid = self._check(C.lib.ld_world_subscribe_entity(self._h, at, mask, cb, None))
+        self._entity_subs[sid] = cb
+        return sid
+
+    def unsubscribe_entity(self, sid):
+        self._check(C.lib.ld_world_unsubscribe_entity(self._h, int(sid)))
+        self._entity_subs.pop(sid, None)
+
+    def entities_tagged(self, all_of):
+        """The entities with every bit of `all_of` in their tags, in id order (ABI 0.10)."""
+        return self._entity_list(C.lib.ld_world_entities_tagged, int(all_of))
+
+    def _entity_list(self, fn, arg):
+        n = self._check(fn(self._h, arg, None, 0))
+        out = (c_int64 * max(n, 1))()
+        n = self._check(fn(self._h, arg, out, n))
+        return [Entity(self, out[i]) for i in range(n)]
 
     def step(self, frame_dt=None):
         """Advance by frame_dt seconds (default: one dt); returns ticks run."""
