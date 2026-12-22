@@ -28,7 +28,8 @@ the stored bits are used as they are, so `lower` followed at once by
 `raise_up` restores the 3D world's `hash()`.
 
 A request that cannot be done is refused: the result code says why, the
-state does not change, and `refused` counts it (design note
+state does not change, and `refused` and the 3D world's
+`diag.counters` bank (`DIM_REQUEST_REFUSED`) count it (design note
 `docs/design/17.107-dimension-param.md`, case table rows 5 and 6):
 
   * `lower`: the shadow would overlap a body already on the plane, or the
@@ -91,6 +92,7 @@ Not done yet for these cross-dimension contacts: restitution, and sleep
 from std.math import sqrt
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize
 from geometry.quat import Quat
+from diag.counters import DIM_REQUEST_REFUSED
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
 from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance
@@ -689,6 +691,7 @@ struct MixedWorld(Movable):
 
     def _refuse(mut self, code: Int) -> Int:
         self.refused += 1
+        self.w3.counters.incr(DIM_REQUEST_REFUSED)
         return code
 
     def lower(mut self, id: EntityId, on: Int = -1) raises -> Int:

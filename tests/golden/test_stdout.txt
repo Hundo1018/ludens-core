@@ -2297,7 +2297,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
-[PASS] dim_request - 25 / 25 checks
+[PASS] dim_request - 32 / 32 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355608 max y 2.7642245
