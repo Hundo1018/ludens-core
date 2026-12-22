@@ -96,6 +96,11 @@ collision filter when its dimension or its plane changes (`_Rules`,
 them, by entity and in world coordinates. The collision filter holds between
 the dimensions too.
 
+Joints are made in the 3D world or in a plane's 2D world (`w3.add_joint`,
+`w2s[k].add_joint`) and join bodies of one world. An entity that has one
+cannot change its dimension or turn with its plane yet
+(`DIM_REFUSED_JOINTS`).
+
 Not done yet for these cross-dimension contacts: restitution, and sleep
 (bodies touching across dimensions are kept awake).
 """
@@ -120,7 +125,7 @@ from .dim_world import (
     STICK_SPEED,
     shape_place,
     rot_delta,
-    _Soft,
+    Soft,
     _mix,
 )
 
@@ -133,6 +138,7 @@ comptime DIM_REFUSED_INVALID = 5  # no such entity or plane
 comptime DIM_REFUSED_IN_USE = 6  # remove_plane: the default plane, or entities made in 2D are on it
 
 comptime DIM_REFUSED_LOCKS = 7  # an axis lock has no equal in the other dimension (`_locks_down`, `_locks_up`)
+comptime DIM_REFUSED_JOINTS = 8  # the entity is joined to another
 
 comptime _HULL_EPS: Real = 1e-6
 
@@ -808,7 +814,7 @@ struct MixedWorld(Movable):
     var bp_speed: List[Real]  # per plane: the fastest 2D body
     var prev_face_index: Dict[Int, Int]  # `_face_key` -> index in prev_faces
     var pending: List[_Request]  # applied when the next step starts
-    var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
+    var softs: List[Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
     var events_on: Bool  # fill `events` every step
     var events: List[ContactEvent]  # of the last step, world coordinates; body numbers are entity indices, -1 - plane a tile grid
@@ -842,7 +848,7 @@ struct MixedWorld(Movable):
         self.bp_speed = List[Real]()
         self.prev_face_index = Dict[Int, Int]()
         self.pending = List[_Request]()
-        self.softs = List[_Soft]()
+        self.softs = List[Soft]()
         self.default = 0
         self.events_on = False
         self.events = List[ContactEvent]()
@@ -937,6 +943,8 @@ struct MixedWorld(Movable):
         var e = self.entities[id.index]
         if e.dim == 2:
             return DIM_ALREADY
+        if self.w3.has_joints(e.body):
+            return self._refuse(DIM_REFUSED_JOINTS)
         var pl = self.planes[plane]
         var i = e.body.slot
         var c = self.w3.c[i]
@@ -1087,6 +1095,8 @@ struct MixedWorld(Movable):
             return DIM_ALREADY
         if e.native == 2:
             return self._refuse(DIM_REFUSED_NATIVE_2D)
+        if self.w2s[e.plane].has_joints(e.body):
+            return self._refuse(DIM_REFUSED_JOINTS)
         var i = e.body.slot
         var pl = self.planes[e.plane]
         var locks = _Locks()
@@ -1162,6 +1172,8 @@ struct MixedWorld(Movable):
             var e = self.entities[ei]
             if e.dim != 2 or e.plane != plane:
                 continue
+            if self.w2s[plane].has_joints(e.body):
+                return self._refuse(DIM_REFUSED_JOINTS)
             var j = e.body.slot
             var is_static = self.w2s[plane].motion[j] == MOTION_STATIC
             if e.native == 3:
@@ -1307,6 +1319,8 @@ struct MixedWorld(Movable):
                 continue
             if e.native == 2:
                 return self._refuse(DIM_REFUSED_IN_USE)
+            if self.w2s[plane].has_joints(e.body):
+                return self._refuse(DIM_REFUSED_JOINTS)
             var p3 = self._pose3(e)
             if not self.w2s[plane].sensor[e.body.slot] and self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
                 return self._refuse(DIM_REFUSED_OCCUPIED)
@@ -1859,7 +1873,7 @@ struct MixedWorld(Movable):
                 self.w2s[f.plane].v[b] = self.w2s[f.plane].v[b] + self.w2s[f.plane]._free_part(b, f.tangent_impulse) * self.w2s[f.plane].inv_m[b]
                 self.w2s[f.plane].w[b] = self.w2s[f.plane].w[b] + self.w2s[f.plane].inv_i[b] * cross2(f.rb, f.tangent_impulse)
 
-    def _face_solve(mut self, inv_h: Real, s: _Soft, use_bias: Bool):
+    def _face_solve(mut self, inv_h: Real, s: Soft, use_bias: Bool):
         for k in range(len(self.faces)):
             var f = self.faces[k]
             var a = f.a
@@ -2122,35 +2136,43 @@ struct MixedWorld(Movable):
         self._bp_build()
         self._cross_collide(dt)
         self._face_collide(dt)
+        self.w3._begin_joints()
         self.w3._collide(dt)
         for pk in range(np):
+            self.w2s[pk]._begin_joints()
             self.w2s[pk]._collide(dt)
         var h = dt / Real(substeps)
         var inv_h = Real(1) / h
         var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(substeps) / dt)
-        var soft3 = _Soft.make(hz3, self.w3.contact_zeta, h)
-        var static3 = _Soft.make(Real(2) * hz3, self.w3.contact_zeta, h)
+        var soft3 = Soft.make(hz3, self.w3.contact_zeta, h)
+        var static3 = Soft.make(Real(2) * hz3, self.w3.contact_zeta, h)
         self.softs.clear()
         for pk in range(np):
             var hz = min(self.w2s[pk].contact_hertz, Real(0.25) * Real(substeps) / dt)
-            self.softs.append(_Soft.make(hz, self.w2s[pk].contact_zeta, h))
-            self.softs.append(_Soft.make(Real(2) * hz, self.w2s[pk].contact_zeta, h))
+            self.softs.append(Soft.make(hz, self.w2s[pk].contact_zeta, h))
+            self.softs.append(Soft.make(Real(2) * hz, self.w2s[pk].contact_zeta, h))
         self._cross_mass()
         self.w3._prepare()
+        self.w3._prepare_joints(dt, h)
         for pk in range(np):
             self.w2s[pk]._prepare()
+            self.w2s[pk]._prepare_joints(dt, h)
         self._cross_prepare()
         self._face_prepare()
         for _ in range(substeps):
             self.w3._integrate_velocities(h)
             self.w3._warm_start()
+            self.w3._warm_start_joints()
             for pk in range(np):
                 self.w2s[pk]._integrate_velocities(h)
                 self.w2s[pk]._warm_start()
+                self.w2s[pk]._warm_start_joints()
             self._cross_warm_start()
             self._face_warm_start()
             # 3D-2D contacts first, each world's own contacts after them: what
-            # is solved last is kept best, and those include the floors
+            # is solved last is kept best, and those include the floors.
+            # Joints before all contacts, as in `World.step`
+            self._solve_joints(h, True)
             self._cross_solve(inv_h, True)
             self._face_solve(inv_h, static3, True)
             self.w3._solve(inv_h, soft3, static3, True)
@@ -2159,6 +2181,7 @@ struct MixedWorld(Movable):
             self.w3._integrate_positions(h)
             for pk in range(np):
                 self.w2s[pk]._integrate_positions(h)
+            self._solve_joints(h, False)
             self._cross_solve(inv_h, False)
             self._face_solve(inv_h, static3, False)
             self.w3._solve(inv_h, soft3, static3, False)
@@ -2167,9 +2190,11 @@ struct MixedWorld(Movable):
             if self.events_on:
                 self._book_impulses()
         self.w3._restitution()
+        self.w3._finish_joints(dt)
         self.w3._finalize(dt)
         for pk in range(np):
             self.w2s[pk]._restitution()
+            self.w2s[pk]._finish_joints(dt)
             self.w2s[pk]._finalize(dt)
         if self.events_on:
             self._last = self._log.advance(self._touches(), dt, self.events)
@@ -2179,6 +2204,11 @@ struct MixedWorld(Movable):
         self.w3.step_count += 1
         for pk in range(np):
             self.w2s[pk].step_count += 1
+
+    def _solve_joints(mut self, h: Real, use_bias: Bool):
+        self.w3._solve_joints(h, use_bias)
+        for pk in range(len(self.w2s)):
+            self.w2s[pk]._solve_joints(h, use_bias)
 
     def _book_impulses(mut self):
         self.w3._book_impulses()

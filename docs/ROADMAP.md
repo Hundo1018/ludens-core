@@ -1100,6 +1100,9 @@
 > **進度(2026-12-23,第 3 項的接觸事件與感測器)**:`World[D]`、`MixedWorld` 的 `events`(與 `solver6` 同型別,`TouchLog` 一份比對程式)、`set_sensor`、`contacts_of`、
 > `net_contact_force`;實體改維度後還碰著算持續。3D 與 2D 實體之間的接觸改為遵守碰撞遮罩。`tests/test_dim_events.mojo` 89 / 89(x86-64 與 skylake)。
 > 未做:感測器的連續偵測、逐物體的回報開關。
+> **進度(2026-12-23,第 3 項的關節,第 1 部分)**:`physics2d/dim_joint.mojo` 一份程式做 2D 與 3D 的 `weld`、`hinge`、`ball`、`slider`、`wheel`、`rod`、`rope`,
+> 含限位、馬達、彈簧、斷裂、受力讀數。`tests/test_dim_joint.mojo` 141 / 141(x86-64 與 skylake);30 節鏈末端 10 kg 最大間隙 3.1 cm。
+> 關節還剩:跨維度的一組一起改維度(目前拒絕)、萬向、齒輪、滑輪、錐形擺角限制、D6、存檔。
 
 ---
 
