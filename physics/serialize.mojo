@@ -39,7 +39,11 @@ from physics.state_io import StateWriter, StateReader
 
 comptime _VERSION = 7
 comptime _VERSION_HANDLES = 8
-"""Format 8 is format 7 followed by the handle block (`_write_handles`), written only when a body slot has been freed
+comptime _VERSION_SCALES = 9
+"""Format 9 (ROADMAP 17.16) is format 7 followed by the handle block, which may be empty here, and the mass-scale block
+(`_write_scales`): written when some body's mass was scaled in the last step (`SolverConfig.max_mass_ratio`).
+
+Format 8 is format 7 followed by the handle block (`_write_handles`), written only when a body slot has been freed
 at least once; a scene that never removed a body is written as 7, byte for byte as before. Both are read.
 
 7 since ROADMAP 17.19 (active edges on by default): a mesh's flags and a
@@ -170,9 +174,9 @@ def _write_handles[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
             out.wi(Int(sc.bset.gen_hwm[i]))
 
 
-def _read_handles[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+def _read_handles[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
     var n = r.ri()
-    if n < 1 or n > len(sc.bset.generation):
+    if n < least or n > len(sc.bset.generation):
         raise Error("physics.serialize: corrupt snapshot (handle count)")
     var last = -1
     for _ in range(n):
@@ -186,26 +190,78 @@ def _read_handles[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody
         last = i
 
 
+def _scales_differ[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> Bool:
+    for c in sc.bset.cscale:
+        if c != 1:
+            return True
+    return False
+
+
+def _write_scales[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """Every body whose last step's mass scale is not 1: slot, scale (`BodySet.cscale`). The next step shrinks the
+    impulses it inherits by old scale / new scale; without the old one a body that left a heavy stack right after a load
+    kept impulses sized for the stack."""
+    var n = 0
+    for c in sc.bset.cscale:
+        if c != 1:
+            n += 1
+    out.wi(n)
+    for i in range(len(sc.bset.cscale)):
+        if sc.bset.cscale[i] != 1:
+            out.wi(i)
+            out.wf(sc.bset.cscale[i])
+
+
+def _read_scales[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+    var bodies = len(sc.bset.bodies)
+    var n = r.ri()
+    if n < 1 or n > bodies:
+        raise Error("physics.serialize: corrupt snapshot (mass-scale count)")
+    sc.bset.cscale = List[Real](length=bodies, fill=1)
+    var last = -1
+    for _ in range(n):
+        var i = r.ri()
+        var c = r.rf()
+        if i <= last or i >= bodies or not (c > 0 and c < 1):
+            raise Error("physics.serialize: corrupt snapshot (mass scale)")
+        sc.bset.cscale[i] = c
+        last = i
+
+
+def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut w: W):
+    """The version and everything after it, in the lowest format that holds the scene."""
+    var handles = _handles_differ(sc)
+    var scales = _scales_differ(sc)
+    w.wi(_VERSION_SCALES if scales else (_VERSION_HANDLES if handles else _VERSION))
+    write_state(sc, w)
+    if handles or scales:
+        _write_handles(sc, w)
+    if scales:
+        _write_scales(sc, w)
+
+
+def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[QuatBody6, BP]:
+    var version = r.ri()
+    if version < _VERSION or version > _VERSION_SCALES:
+        raise Error("scene format version mismatch")
+    var sc = ContactScene6[QuatBody6, BP]()
+    read_state(sc, r)
+    if version >= _VERSION_HANDLES:
+        _read_handles(sc, r, 0 if version == _VERSION_SCALES else 1)
+    if version == _VERSION_SCALES:
+        _read_scales(sc, r)
+    return sc^
+
+
 def scene_to_string[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) raises -> String:
     var w = _TextWriter()
-    var handles = _handles_differ(sc)
-    w.wi(_VERSION_HANDLES if handles else _VERSION)
-    write_state(sc, w)
-    if handles:
-        _write_handles(sc, w)
+    _write_all(sc, w)
     return w.s.copy()
 
 
 def scene_from_string[BP: BroadPhase = DbvhBroadPhase[3]](data: String) raises -> ContactScene6[QuatBody6, BP]:
     var r = _TextReader(data)
-    var version = r.ri()
-    if version != _VERSION and version != _VERSION_HANDLES:
-        raise Error("scene format version mismatch")
-    var sc = ContactScene6[QuatBody6, BP]()
-    read_state(sc, r)
-    if version == _VERSION_HANDLES:
-        _read_handles(sc, r)
-    return sc^
+    return _read_all[BP=BP](r)
 
 
 struct BinWriter(StateWriter, Movable, Deinitable):
@@ -272,21 +328,10 @@ struct BinReader(StateReader, Movable, Deinitable):
 def scene_to_bytes[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[UInt8]:
     """Exact binary snapshot (same fields and guarantees as `scene_to_string`)."""
     var w = BinWriter()
-    var handles = _handles_differ(sc)
-    w.wi(_VERSION_HANDLES if handles else _VERSION)
-    write_state(sc, w)
-    if handles:
-        _write_handles(sc, w)
+    _write_all(sc, w)
     return w.b.copy()
 
 
 def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[3]](var data: List[UInt8]) raises -> ContactScene6[QuatBody6, BP]:
     var r = BinReader(data^)
-    var version = r.ri()
-    if version != _VERSION and version != _VERSION_HANDLES:
-        raise Error("scene format version mismatch")
-    var sc = ContactScene6[QuatBody6, BP]()
-    read_state(sc, r)
-    if version == _VERSION_HANDLES:
-        _read_handles(sc, r)
-    return sc^
+    return _read_all[BP=BP](r)
