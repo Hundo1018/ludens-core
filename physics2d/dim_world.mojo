@@ -41,6 +41,7 @@ from collision.manifold import (
     sphere_sphere_manifold,
     sphere_box_manifold,
 )
+from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from collision.material import combine, COMBINE_GEOMETRIC, COMBINE_MAX
 from .shape2d import (
     Poly2,
@@ -264,6 +265,13 @@ def world_inv_i[D: Int](q: RotT[D], body: BT[D]) -> InvIT[D]:
         var r1 = e0 * (d[0] * e0[1]) + e1 * (d[1] * e1[1]) + e2 * (d[2] * e2[1])
         var r2 = e0 * (d[0] * e0[2]) + e1 * (d[1] * e1[2]) + e2 * (d[2] * e2[2])
         return rebind[InvIT[D]](Mat3x3.from_rows(r0, r1, r2))
+
+
+def as_vec3[D: Int](v: VT[D]) -> Vec3:
+    comptime if D == 2:
+        return Vec3(v[0], v[1], 0, 0)
+    else:
+        return rebind[Vec3](v)
 
 
 def inv_i_free[D: Int](ii: InvIT[D], free: BT[D]) -> InvIT[D]:
@@ -728,10 +736,14 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var rel_vel: Real
     var id: UInt32  # feature id, D = 2
     var stick: Bool  # it has the pair's static friction this tick
+    var total: Real  # normal impulse of the tick so far, all substeps (events only)
+    var total_t: TT[Self.D]
     var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`_old_points`)
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
         self.stick = False
+        self.total = 0
+        self.total_t = TT[Self.D](0)
         self.on_a = VT[Self.D](0)
         self.ra = ra
         self.rb = rb
@@ -873,6 +885,16 @@ struct World[D: Int](Movable):
     var lin_damp: List[Real]
     var ang_damp: List[Real]
     var fixed_rot: List[Bool]
+    # contact events
+    var events_on: Bool  # fill `events` every step
+    var events: List[ContactEvent]  # of the last step; body numbers are slots, -1 the tile grid
+    var sensor: List[Bool]  # overlaps are reported, nothing is pushed (`set_sensor`)
+    var _sensors: Bool
+    var _sensed: List[Touch]  # sensor overlaps found by `_collide`
+    var _tally: Bool  # add up the impulses of the substeps
+    var _last: List[Touch]  # what touched in the last step
+    var _last_dt: Real
+    var _log: TouchLog
     # surfaces and axis locks beyond friction and restitution. The two flags
     # keep the plain step at the operations of `World2`
     var _rich: Bool  # a body has a `set_material` or a surface velocity
@@ -951,6 +973,15 @@ struct World[D: Int](Movable):
         self.lin_damp = List[Real]()
         self.ang_damp = List[Real]()
         self.fixed_rot = List[Bool]()
+        self.events_on = False
+        self.events = List[ContactEvent]()
+        self.sensor = List[Bool]()
+        self._sensors = False
+        self._sensed = List[Touch]()
+        self._tally = False
+        self._last = List[Touch]()
+        self._last_dt = 1
+        self._log = TouchLog()
         self._rich = False
         self._locks = False
         self._stirred = List[Int]()
@@ -1024,6 +1055,7 @@ struct World[D: Int](Movable):
             self.lin_damp.append(0)
             self.ang_damp.append(0)
             self.fixed_rot.append(False)
+            self.sensor.append(False)
             self._surface.append(Material())
             self.surface.append(zero)
             self.locked.append(False)
@@ -1062,6 +1094,7 @@ struct World[D: Int](Movable):
         self.lin_damp[slot] = 0
         self.ang_damp[slot] = 0
         self.fixed_rot[slot] = False
+        self.sensor[slot] = False
         self._surface[slot] = Material()
         self.surface[slot] = zero
         self.locked[slot] = False
@@ -1134,6 +1167,30 @@ struct World[D: Int](Movable):
         self.surface[i] = v
         self._rich = True
         self._wake_near(i)
+
+    def set_sensor(mut self, id: BodyId, on: Bool) raises:
+        """A sensor reports what overlaps it as contact events (impulse 0)
+        and pushes nothing. It sees every body its category and mask allow
+        that is not static when it is static itself, awake or not, where the
+        bodies are when a step starts."""
+        var i = self._checked(id, "set_sensor")
+        self.sensor[i] = on
+        if on:
+            self._sensors = True
+        self._wake_near(i)
+
+    def contacts_of(self, id: BodyId) raises -> List[Touch]:
+        """What the body touched in the last step (`events_on`), seen from it."""
+        return touches_of(self._last, self._checked(id, "contacts_of"))
+
+    def net_contact_force(self, id: BodyId) raises -> Self.V:
+        """The force of all its contacts on the body over the last step,
+        friction included (`events_on`): its weight while it rests."""
+        var f = net_push(self._last, self._checked(id, "net_contact_force")) * (Real(1) / self._last_dt)
+        var out = Self.V(0)
+        comptime for k in range(Self.D):
+            out[k] = f[k]
+        return out
 
     def set_axis_locks(mut self, id: BodyId, lin: Self.V, ang: Self.B) raises:
         """Locks a dynamic body's motion along (`lin`) and turning about
@@ -1245,6 +1302,12 @@ struct World[D: Int](Movable):
             if ct.a == i or ct.b == i:
                 self.contacts[k].key = -1
                 self.contacts[k].count = 0
+        self._log.forget(i)
+        var kept = List[Touch](capacity=len(self._last))
+        for k in range(len(self._last)):
+            if self._last[k].a != i and self._last[k].b != i:
+                kept.append(self._last[k])
+        self._last = kept^
         self.alive[i] = False
         self.awake[i] = False
         self.free.append(i)
@@ -1255,7 +1318,7 @@ struct World[D: Int](Movable):
         overlap."""
         var b = shape_bounds[Self.D](placed)
         for i in range(len(self.alive)):
-            if not self.alive[i] or i == ignore:
+            if not self.alive[i] or i == ignore or self.sensor[i]:
                 continue
             var o = shape_bounds[Self.D](self.world_shape[i])
             var apart = False
@@ -1279,6 +1342,7 @@ struct World[D: Int](Movable):
     def step(mut self, dt: Real):
         if not (dt > 0):
             return
+        self._tally = self.events_on
         self._collide(dt)
         var h = dt / Real(self.substeps)
         var inv_h = Real(1) / h
@@ -1292,9 +1356,85 @@ struct World[D: Int](Movable):
             self._solve(inv_h, soft, static_soft, True)
             self._integrate_positions(h)
             self._solve(inv_h, soft, static_soft, False)
+            self._book_impulses()
         self._restitution()
         self._finalize(dt)
+        if self.events_on:
+            self._last = self._log.advance(self._touches(), dt, self.events)
+            self._last_dt = dt
+        elif len(self.events) > 0:
+            self.events.clear()
         self.step_count += 1
+
+    def _book_impulses(mut self):
+        """After a substep: its impulses are what each point holds now."""
+        if not self._tally:
+            return
+        for p in range(len(self.points)):
+            self.points[p].total += self.points[p].normal_impulse
+            self.points[p].total_t += self.points[p].tangent_impulse
+
+    def _touches(self) -> List[Touch]:
+        """What touches after this step. A contact row counts when it pushed
+        or the shapes met; one that is only near counts for a pair that
+        touched before, so a body that rocks on its corners does not end and
+        begin all the time. A sleeping pair has no rows: it goes on touching
+        with impulse 0."""
+        var out = self._sensed.copy()
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            if ct.count == 0:
+                continue
+            var t = Touch(ct.a, ct.b, max(ct.cell, 0), sensor=False, sure=False)
+            var best = ct.first
+            var gap = Real.MAX
+            var push = Self.V(0)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                t.impulse += sp.total
+                t.approach = max(t.approach, -sp.rel_vel)
+                gap = min(gap, sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal))
+                push = push + ct.normal * sp.total
+                comptime for ti in range(Self.D - 1):
+                    push = push + tangent[Self.D](ct.normal, ti) * sp.total_t[ti]
+                if sp.total > self.points[best].total:
+                    best = p
+            t.sure = t.impulse > 0 or gap <= 0
+            if not t.sure and gap > SPECULATIVE:
+                continue
+            var sp = self.points[best]
+            var va = self._vel(ct.a)
+            var vb = self._vel(ct.b)
+            var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+            t.point = as_vec3[Self.D](self.c0[ct.a] + sp.ra if ct.a >= 0 else self.c0[ct.b] + sp.rb)
+            t.normal = as_vec3[Self.D](ct.normal)
+            t.tvel = as_vec3[Self.D](dv - ct.normal * vdot[Self.D](dv, ct.normal))
+            t.push = as_vec3[Self.D](push)
+            out.append(t)
+        for k in range(len(self._last)):
+            var t = self._last[k]
+            if t.sensor or (t.a >= 0 and not self._rests(t.a)) or (t.b >= 0 and not self._rests(t.b)):
+                continue
+            if self._was_solved(t):
+                continue
+            t.impulse = 0
+            t.approach = 0
+            t.tvel = Vec3(0, 0, 0, 0)
+            t.push = Vec3(0, 0, 0, 0)
+            out.append(t)
+        return out^
+
+    def _rests(self, i: Int) -> Bool:
+        return self.motion[i] == MOTION_STATIC or (self.motion[i] == MOTION_DYNAMIC and not self.awake[i])
+
+    def _was_solved(self, t: Touch) -> Bool:
+        """The pair fell asleep in this very step: it still has its rows."""
+        return (t.a >= 0 and self.motion[t.a] == MOTION_DYNAMIC and self._slept_now(t.a)) or (
+            t.b >= 0 and self.motion[t.b] == MOTION_DYNAMIC and self._slept_now(t.b)
+        )
+
+    def _slept_now(self, i: Int) -> Bool:
+        return self.island[i] >> 32 == self.step_count
 
     def _aabbs(mut self, dt: Real):
         for i in range(len(self.alive)):
@@ -1327,6 +1467,14 @@ struct World[D: Int](Movable):
                 self.order[j + 1] = o
                 j -= 1
             self.order[j + 1] = key
+
+    def _sense(mut self, a: Int, b: Int):
+        if not self._tally or (self.motion[a] == MOTION_STATIC and self.motion[b] == MOTION_STATIC):
+            return
+        if (self.category[a] & self.mask[b]) == 0 or (self.category[b] & self.mask[a]) == 0:
+            return
+        if man_count[Self.D](shape_collide[Self.D](self.world_shape[a], self.world_shape[b], Real(0))) > 0:
+            self._sensed.append(Touch(a, b, 0, sensor=True))
 
     def _pair_ok(self, i: Int, j: Int) -> Bool:
         var mi = self.motion[i]
@@ -1390,6 +1538,7 @@ struct World[D: Int](Movable):
         swap(self.prev_points, self.points)
         self.contacts.clear()
         self.points.clear()
+        self._sensed.clear()
         self.prev_index.clear()
         for k in range(len(self.prev_contacts)):
             self.prev_index[self.prev_contacts[k].key] = k
@@ -1404,7 +1553,7 @@ struct World[D: Int](Movable):
             comptime if Self.D == 2:
                 # tiles (2D only so far)
                 var has_tiles = self.tiles.width > 0 and self.tiles.height > 0
-                if has_tiles and self.motion[i] == MOTION_DYNAMIC and self.awake[i]:
+                if has_tiles and not self.sensor[i] and self.motion[i] == MOTION_DYNAMIC and self.awake[i]:
                     var c0 = self.tiles.cell_of(rebind[Vec2](self.lo[i]))
                     var c1 = self.tiles.cell_of(rebind[Vec2](self.hi[i]))
                     var y0 = max(c0[1], 0)
@@ -1433,6 +1582,9 @@ struct World[D: Int](Movable):
                 comptime for ax in range(1, Self.D):
                     apart = apart or self.lo[j][ax] > self.hi[i][ax] or self.hi[j][ax] < self.lo[i][ax]
                 if apart:
+                    continue
+                if self._sensors and (self.sensor[i] or self.sensor[j]):
+                    self._sense(min(i, j), max(i, j))
                     continue
                 if not self._pair_ok(i, j):
                     continue
@@ -1917,6 +2069,7 @@ struct World[D: Int](Movable):
                 var new_imp = max(sp.normal_impulse + imp, Real(0))
                 imp = new_imp - sp.normal_impulse
                 sp.normal_impulse = new_imp
+                sp.total += imp
                 self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
                 self.points[p] = sp
         self._limit_rebound(v0, w0)
@@ -2016,7 +2169,7 @@ struct World[D: Int](Movable):
                     if sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal) < -SWEEP_INSET * inner:
                         deep[i] = True
         for i in range(len(self.alive)):
-            if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC:
+            if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC or self.sensor[i]:
                 continue
             var d = self.c[i] - self.c0[i]
             var d2 = vdot[Self.D](d, d)
@@ -2045,7 +2198,7 @@ struct World[D: Int](Movable):
             var j = self.order[oj]
             if self.lo[j][0] > hi[0]:
                 break
-            if not self.alive[j] or self.motion[j] != MOTION_STATIC or not self._pair_ok(i, j):
+            if not self.alive[j] or self.motion[j] != MOTION_STATIC or self.sensor[j] or not self._pair_ok(i, j):
                 continue
             var apart = False
             comptime for ax in range(Self.D):

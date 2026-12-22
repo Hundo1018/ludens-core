@@ -1096,7 +1096,10 @@
 > `tests/test_dim_energy.mojo` 43 / 43、`tests/test_dim_extreme.mojo` 59 / 59、`tests/test_dim_cross.mojo` 126 / 126(x86-64 與 skylake)。
 > **進度(2026-12-22,第 3 項的材質與軸鎖)**:靜摩擦、合併方式、滾動 / 自旋阻力、輸送帶、軸鎖依 `D` 寫一份,3D 與 2D 實體之間也成立;降維、升維、平面移動
 > 保留摩擦、彈性、阻尼、重力倍率、碰撞遮罩(先前回到預設值)。`tests/test_dim_material.mojo` 103 / 103(x86-64 與 skylake);沒用到時 `World[2]` 雜湊不變,
-> 指令數對 `World2` 1.021 倍。第 3 項剩:接觸事件與感測器、關節、睡眠、形狀(膠囊、凸包、網格)、3D 與 2D 之間的彈性。
+> 指令數對 `World2` 1.021 倍。第 3 項剩:關節、睡眠、形狀(膠囊、凸包、網格)、3D 與 2D 之間的彈性。
+> **進度(2026-12-23,第 3 項的接觸事件與感測器)**:`World[D]`、`MixedWorld` 的 `events`(與 `solver6` 同型別,`TouchLog` 一份比對程式)、`set_sensor`、`contacts_of`、
+> `net_contact_force`;實體改維度後還碰著算持續。3D 與 2D 實體之間的接觸改為遵守碰撞遮罩。`tests/test_dim_events.mojo` 89 / 89(x86-64 與 skylake)。
+> 未做:感測器的連續偵測、逐物體的回報開關。
 
 ---
 
