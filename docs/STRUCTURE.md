@@ -10,7 +10,7 @@ Underscore-prefixed names are package-private and are not listed. Methods are
 counted, not listed. The line under each module heading is the first sentence
 of its docstring.
 
-## diag (layer 0) — 8 modules, 61 public declarations
+## diag (layer 0) — 8 modules, 62 public declarations
 
 ### `diag/arena.mojo`
 `FrameArena`: a bump allocator over one allocation, reset per frame (Phase 17.34).
@@ -20,7 +20,7 @@ of its docstring.
 Fixed-size counter bank indexed by comptime ids (Phase 17.10 support).
 - struct `Counters` — 4 methods
 - `def counter_name(id: Int) -> String`
-- aliases: `ARENA_OVERFLOW`, `CCD_BUDGET_EXCEEDED`, `CG_NOT_CONVERGED`, `COLOR_OVERFLOW`, `CONTACT_DROPPED`, `CONTACT_MANIFOLDS`, `CONTACT_POINTS`, `CONTINUUM_ESCAPED`, `CONTINUUM_NAN`, `COUNT`, `COUPLING_REJECTED`, `DRAW_DROPPED`, `EVENT_DROPPED_UNREAD`, `FRAGMENT_EVICTED`, `GAMELOOP_DEBT_DROPPED`, `LOG_DROPPED`, `NAN_QUARANTINED`, `NARROWPHASE_PAIRS`, `OUTBOX_DROPPED`, `PARALLEL_FALLBACK_SERIAL`, `POOL_EXHAUSTED`, `POOL_GROWN`, `TIER_FALLBACK`, `TIMER_FIRES_DROPPED`, `TRACE_DROPPED`, `VEHICLE_FORCE_DROPPED`, `VELOCITY_CLAMPED`
+- aliases: `ARENA_OVERFLOW`, `CCD_BUDGET_EXCEEDED`, `CG_NOT_CONVERGED`, `COLOR_OVERFLOW`, `CONTACT_DROPPED`, `CONTACT_MANIFOLDS`, `CONTACT_POINTS`, `CONTINUUM_ESCAPED`, `CONTINUUM_NAN`, `COUNT`, `COUPLING_REJECTED`, `DIM_REQUEST_REFUSED`, `DRAW_DROPPED`, `EVENT_DROPPED_UNREAD`, `FRAGMENT_EVICTED`, `GAMELOOP_DEBT_DROPPED`, `LOG_DROPPED`, `NAN_QUARANTINED`, `NARROWPHASE_PAIRS`, `OUTBOX_DROPPED`, `PARALLEL_FALLBACK_SERIAL`, `POOL_EXHAUSTED`, `POOL_GROWN`, `TIER_FALLBACK`, `TIMER_FIRES_DROPPED`, `TRACE_DROPPED`, `VEHICLE_FORCE_DROPPED`, `VELOCITY_CLAMPED`
 
 ### `diag/draw.mojo`
 `DrawQueue[dtype]`: a fixed-capacity debug-draw command queue (Phase 17.9).
@@ -2051,7 +2051,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 8 modules, 126 public declarations
+## physics2d (layer 4) — 8 modules, 127 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2072,7 +2072,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `MIXED_MASS_RATIO`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MIXED_MASS_RATIO`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2161,7 +2161,7 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `World2` — 42 methods
 - aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
 
-## gameplay (layer 5) — 52 modules, 337 public declarations
+## gameplay (layer 5) — 52 modules, 341 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
@@ -2216,8 +2216,12 @@ Camera rigs that need the scene (ROADMAP 17.68).
 
 ### `gameplay/character.mojo`
 Kinematic capsule character controller (ROADMAP 17.1).
+- trait `CharacterSweep` — 0 methods
 - struct `CharacterConfig` — 1 methods
-- struct `CharacterController` — 7 methods
+- struct `CharacterControllerOf` — 7 methods
+- struct `RaySweep` : CharacterSweep, Defaultable — 3 methods
+- struct `ShapeSweep` : CharacterSweep, Defaultable — 2 methods
+- aliases: `CharacterController`
 
 ### `gameplay/character2d.mojo`
 A 2D platformer character on `physics2d.World2` (ROADMAP 17.106).

@@ -20,6 +20,12 @@ dt = 1/60.
      capsule of radius `LINEAR_SLOP` as its shadow; lowered, its inverse
      mass and inverse inertia are finite and positive, it comes to rest on
      the 2D floor without passing it, and nothing is NaN.
+  6. Refusals in `diag.counters` (`DIM_REQUEST_REFUSED`, on the 3D world's
+     counter bank): 1000 direct calls of four kinds (a shadow that overlaps,
+     raising an entity made in 2D, an id past the end, an id below zero), a
+     raise into a taken place, and 200 queued requests refused in one tick.
+     The counter equals `MixedWorld.refused`; a request that is already met
+     is not counted; no refused request changes a dimension.
 """
 
 from std.math import isfinite
@@ -34,8 +40,13 @@ from physics2d.dim_mixed import (
     MixedWorld,
     shadow_of,
     DIM_OK,
+    DIM_ALREADY,
+    DIM_REFUSED_INVALID,
+    DIM_REFUSED_NATIVE_2D,
+    DIM_REFUSED_OCCUPIED,
     DIM_REFUSED_OVERLAP,
 )
+from diag.counters import DIM_REQUEST_REFUSED
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -77,6 +88,7 @@ def main() raises:
     s.check(o.dimension(back) == 2 and o.last_result(back) == DIM_OK, "the first one asked is lowered")
     s.check(o.dimension(front) == 3 and o.last_result(front) == DIM_REFUSED_OVERLAP, "the second is refused")
     s.check(o.refused == 1 and o.pending_count() == 0, "the refusal is counted and not retried")
+    s.check(o.w3.counters.get(DIM_REQUEST_REFUSED) == 1, "the refusal is in diag.counters (dim_request_refused)")
 
     # 3. queued raise
     a.request_raise(e)
@@ -147,4 +159,36 @@ def main() raises:
     s.check(ok, "no NaN in 300 ticks")
     s.check(lowest > -0.01, "the plate did not pass the floor")
     s.check(abs(p.w2s[0].v[ps][1]) < 0.05 and p.w2s[0].c[ps][1] < 0.1, "it lies at rest on the floor")
+
+    # 6. every kind of refusal reaches diag.counters, direct calls and queued ones
+    var rc = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = rc.add_3d(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    var native = rc.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 2), Rot2.identity(), MOTION_DYNAMIC)
+    var behind = rc.add_3d(Shape3.box(0.3, 0.3, 0.3), Vec3(0, 2, 3, 0), Quat.identity(), MOTION_DYNAMIC)
+    var free = rc.add_3d(Shape3.sphere(0.3), Vec3(5, 2, 2, 0), Quat.identity(), MOTION_DYNAMIC)
+    var want = 0
+    for k in range(250):
+        # a shadow on the native 2D box, a native 2D entity raised, an id that does not exist, an id below zero
+        if rc.lower(behind) == DIM_REFUSED_OVERLAP:
+            want += 1
+        if rc.raise_up(native) == DIM_REFUSED_NATIVE_2D:
+            want += 1
+        if rc.lower(EntityId(1000 + k)) == DIM_REFUSED_INVALID:
+            want += 1
+        if rc.raise_up(EntityId(-1 - k)) == DIM_REFUSED_INVALID:
+            want += 1
+    s.check(want == 1000, "1000 refused calls of four kinds, got " + String(want))
+    s.check(rc.lower(free) == DIM_OK and rc.lower(free) == DIM_ALREADY, "a request already met is not a refusal")
+    # the place it came from is taken while it is 2D: raising is refused
+    _ = rc.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(5, 2, 2, 0), Quat.identity(), MOTION_STATIC)
+    s.check(rc.raise_up(free) == DIM_REFUSED_OCCUPIED, "raise into a taken place is refused")
+    want += 1
+    for _ in range(100):
+        rc.request_lower(behind)
+        rc.request_raise(native)
+    rc.step(DT)
+    want += 200
+    s.check(rc.pending_count() == 0 and rc.refused == want, "200 queued requests refused at the tick start, " + String(rc.refused) + " of " + String(want))
+    s.check(Int(rc.w3.counters.get(DIM_REQUEST_REFUSED)) == want, "diag.counters has every refusal: " + String(rc.w3.counters.get(DIM_REQUEST_REFUSED)) + " of " + String(want))
+    s.check(rc.dimension(behind) == 3 and rc.dimension(native) == 2 and rc.dimension(free) == 2, "no refused request changed a dimension")
     s.finish()
