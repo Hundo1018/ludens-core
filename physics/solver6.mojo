@@ -153,6 +153,7 @@ from .joints6 import (
 )
 from .joint_ext import (
     JointExt,
+    JointRow,
     MOTOR_NONE,
     MOTOR_VELOCITY,
     MOTOR_POSITION,
@@ -516,6 +517,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.joints[c] = rec
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
+        self._ensure_ext()
+
+    def joint_row(self, c: Int) raises -> JointRow:
+        if c < 0 or c >= len(self.joints):
+            raise Error("ContactScene6.joint_row: joint index out of range")
+        return JointRow(self.joints[c], self.jext[c], self.break_force[c], self.break_torque[c])
+
+    def set_joint_row(mut self, c: Int, r: JointRow) raises:
+        """Put joint slot `c` back to `r` with its limits, motor, spring and break thresholds (`restore_joint` puts back
+        the joint alone). A live joint needs both bodies alive; impulses restart at zero."""
+        self.restore_joint(c, r.joint)
+        self.jext[c] = r.ext.at_rest()
+        self.break_force[c] = r.break_force
+        self.break_torque[c] = r.break_torque
+        self.any_break = self.any_break or r.break_force < Real.MAX or r.break_torque < Real.MAX
         self._ensure_ext()
 
     def joint_is_plain(self, c: Int) -> Bool:
@@ -915,12 +931,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.check_removable(id)
         self.bset.remove(id)
         # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
-        for k in range(len(self.kin_mesh)):
-            if self.kin_mesh[k] == i:
-                _ = self.kin_mesh.pop(k)
-                _ = self.kin_local.pop(k)
-                _ = self.kin_at.pop(k)
-                break
+        self._drop_kin(i)
         for ref r in self.rules:
             if r.body == i:
                 r.body = -1
@@ -1167,10 +1178,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
         # ROADMAP 17.45: a triangle mesh moves with its body from now on --
         # remember its vertices in the body frame (once)
-        if self.colliders.shape[i] == SHAPE_TRIMESH:
-            for k in self.kin_mesh:
-                if k == i:
-                    return
+        if self.colliders.shape[i] == SHAPE_TRIMESH and self._kin_index(i) < 0:
             ref m = self.colliders.meshes[self.colliders.mesh_id[i]]
             var loc = List[Real](capacity=len(m.v))
             for vtx in range(len(m.v) // 3):
@@ -1178,9 +1186,35 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[0])
                 loc.append(l[1])
                 loc.append(l[2])
-            self.kin_mesh.append(i)
-            self.kin_local.append(loc^)
-            self.kin_at.append(Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+            self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def _kin_index(self, i: Int) -> Int:
+        """Body `i`'s place in the kinematic-mesh lists, or -1."""
+        for k in range(len(self.kin_mesh)):
+            if self.kin_mesh[k] == i:
+                return k
+        return -1
+
+    def _put_kin(mut self, i: Int, var loc: List[Real], at: Pose6):
+        """Add or replace body `i`'s entry in the kinematic-mesh lists. They are kept in slot order, so a scene does not
+        depend on the order the meshes were made kinematic in (undo puts one back)."""
+        var k = 0
+        while k < len(self.kin_mesh) and self.kin_mesh[k] < i:
+            k += 1
+        if k < len(self.kin_mesh) and self.kin_mesh[k] == i:
+            self.kin_local[k] = loc^
+            self.kin_at[k] = at
+            return
+        self.kin_mesh.insert(k, i)
+        self.kin_local.insert(k, loc^)
+        self.kin_at.insert(k, at)
+
+    def _drop_kin(mut self, i: Int):
+        var k = self._kin_index(i)
+        if k >= 0:
+            _ = self.kin_mesh.pop(k)
+            _ = self.kin_local.pop(k)
+            _ = self.kin_at.pop(k)
 
     def set_dynamic(mut self, id: BodyId) raises:
         """ROADMAP 17.68: hand a kinematic body back to the dynamics (a
@@ -4690,9 +4724,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var qy = r.rf()
         var qz = r.rf()
         var qw = r.rf()
-        sc.kin_mesh.append(bi)
-        sc.kin_local.append(loc^)
-        sc.kin_at.append(Pose6(kp, Quat(qx, qy, qz, qw)))
+        sc._put_kin(bi, loc^, Pose6(kp, Quat(qx, qy, qz, qw)))
     var nsf = r.ri()
     if nsf < 0 or nsf > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (surface count)")

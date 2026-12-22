@@ -77,6 +77,42 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
         w.write("BodyId(", self.slot, ",", self.gen, ")")
 
 
+@fieldwise_init
+struct BodyRow[B: Body6](Copyable, Movable):
+    """One body: its place in the per-body lists of `BodySet` (ROADMAP 17.43). Not here: `sleeping`, `sleep_timer` and
+    `island`, which belong to the whole island, the slot's generation, and `cscale`, which every step sets.
+    `test_body_image` fails when `BodySet` has a list that is neither here nor in that list of exceptions."""
+
+    var body: Self.B
+    var motion: Int
+    var restitution: Real
+    var can_sleep: Bool
+    var friction: Real
+    var friction_combine: Int
+    var restitution_combine: Int
+    var grav_on: Bool
+    var grav: Vec3
+    var frozen_motion: Int
+    var lin_damping: Real
+    var ang_damping: Real
+    var gravity_scale: Real
+    var locks: Int
+    var max_lin: Real
+    var max_ang: Real
+    var force: Vec3
+    var torque: Vec3
+    var sleep_lin: Real
+    var sleep_ang: Real
+    var report: Bool
+    var ccd_mode: UInt8
+    var static_friction: Real
+    var rolling: Real
+    var spinning: Real
+    var contact_hertz: Real
+    var contact_zeta: Real
+    var adhesion: Real
+
+
 struct BodySet[B: Body6](Movable, Deinitable, Sized):
     """Per-body SoA: `bodies`, `motion` (`MOTION_STATIC`/`MOTION_DYNAMIC`/
     `MOTION_REMOVED`), `sleeping`, `sleep_timer`, `island`, `restitution`,
@@ -366,6 +402,49 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.generation[slot] = g
         self.gen_hwm[slot] = g
         self.free.append(slot)
+
+    # ---------------------------------------------------------------- rows (undo, ROADMAP 17.43)
+
+    def row(self, i: Int) -> BodyRow[Self.B]:
+        return BodyRow[Self.B](
+            self.bodies[i].copy(), self.motion[i], self.restitution[i], self.can_sleep[i], self.friction[i],
+            self.friction_combine[i], self.restitution_combine[i], self.grav_on[i], self.grav[i],
+            self.frozen_motion[i], self.lin_damping[i], self.ang_damping[i], self.gravity_scale[i], self.locks[i],
+            self.max_lin[i], self.max_ang[i], self.force[i], self.torque[i], self.sleep_lin[i], self.sleep_ang[i],
+            self.report[i], self.ccd_mode[i], self.static_friction[i], self.rolling[i], self.spinning[i],
+            self.contact_hertz[i], self.contact_zeta[i], self.adhesion[i],
+        )
+
+    def set_row(mut self, i: Int, r: BodyRow[Self.B]):
+        """Make body `i` what `r` says. The scene-wide flags (`any_props`, ...) are the caller's."""
+        self.bodies[i] = r.body.copy()
+        self.motion[i] = r.motion
+        self.restitution[i] = r.restitution
+        self.can_sleep[i] = r.can_sleep
+        self.friction[i] = r.friction
+        self.friction_combine[i] = r.friction_combine
+        self.restitution_combine[i] = r.restitution_combine
+        self.grav_on[i] = r.grav_on
+        self.grav[i] = r.grav
+        self.frozen_motion[i] = r.frozen_motion
+        self.lin_damping[i] = r.lin_damping
+        self.ang_damping[i] = r.ang_damping
+        self.gravity_scale[i] = r.gravity_scale
+        self.locks[i] = r.locks
+        self.max_lin[i] = r.max_lin
+        self.max_ang[i] = r.max_ang
+        self.force[i] = r.force
+        self.torque[i] = r.torque
+        self.sleep_lin[i] = r.sleep_lin
+        self.sleep_ang[i] = r.sleep_ang
+        self.report[i] = r.report
+        self.ccd_mode[i] = r.ccd_mode
+        self.static_friction[i] = r.static_friction
+        self.rolling[i] = r.rolling
+        self.spinning[i] = r.spinning
+        self.contact_hertz[i] = r.contact_hertz
+        self.contact_zeta[i] = r.contact_zeta
+        self.adhesion[i] = r.adhesion
 
     def is_valid(self, id: BodyId) -> Bool:
         """False for an out-of-range slot, a stale generation, or a

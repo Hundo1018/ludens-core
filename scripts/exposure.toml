@@ -196,6 +196,7 @@
 "physics.adjoint" = { status = "pending", issue = 159 }
 "physics.artic_batch" = { status = "pending", issue = 159 }
 "physics.body_ref" = { status = "exposed" }
+"physics.body_image" = { status = "pending", issue = 159 }
 "physics.body_set" = { status = "exposed" }
 "physics.capture" = { status = "exposed" }
 "physics.ccd6" = { status = "exposed" }
