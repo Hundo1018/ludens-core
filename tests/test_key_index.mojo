@@ -28,10 +28,8 @@ def main() raises:
     for i in range(len(extreme)):
         ok = ok and ix.get(extreme[i], -1) == i
     s.check(ok, "extreme keys: 0, -1, the largest and smallest Int")
-    ix.put_first(0, 99)
-    s.eqi(ix.get(0, -1), 0, "put_first keeps the first value")
     ix.put(0, 99)
-    s.eqi(ix.get(0, -1), 99, "put replaces it")
+    s.eqi(ix.get(0, -1), 99, "put replaces the value a key holds")
     ix.reset(len(extreme))
     s.eqi(ix.get(0, -1), -1, "reset empties it")
 
@@ -44,16 +42,10 @@ def main() raises:
         var n = _below(rng, 3000) if step % 7 == 0 else _below(rng, 40)
         ix.reset(n)
         var d = Dict[Int, Int]()
-        var first = step % 2 == 0
         for i in range(n):
             var k = (_below(rng, 64) << 42) | (_below(rng, 64) << 21) | (_below(rng, 4) << 12)
-            if first:
-                ix.put_first(k, i)
-                if k not in d:
-                    d[k] = i
-            else:
-                ix.put(k, i)
-                d[k] = i
+            ix.put(k, i)
+            d[k] = i
         for _ in range(100):
             var k = (_below(rng, 64) << 42) | (_below(rng, 64) << 21) | (_below(rng, 4) << 12)
             looked += 1

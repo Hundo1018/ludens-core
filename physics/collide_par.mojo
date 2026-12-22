@@ -29,7 +29,7 @@ from collision.broadphase import BroadPhase, BoxProxy, Pair
 from geometry.aabb import AABB
 from .rigid6 import Body6
 from .body_set import BodySet
-from .contact6 import ContactConstraint, make_contact, KeyIndex, make_sensor_contact
+from .contact6 import ContactConstraint, KeyIndex, make_contact, make_sensor_contact
 
 comptime NARROW_PAR_MIN = 256
 """Fewest candidate pairs for which `_collect_pairs` fans out (64 box
@@ -44,7 +44,7 @@ struct _NarrowTask(Task):
     var col: Pointer[ColliderSet, MutUntrackedOrigin]
     var poses: Pointer[List[Pose3], MutUntrackedOrigin]
     var vels: Pointer[List[Vec3], MutUntrackedOrigin]
-    var spins: Pointer[List[Real], MutUntrackedOrigin]
+    var omegas: Pointer[List[Vec3], MutUntrackedOrigin]
     var ci: Pointer[ScratchList[Int], MutUntrackedOrigin]
     var cj: Pointer[ScratchList[Int], MutUntrackedOrigin]
     var outs: Pointer[List[ScratchList[RawContact]], MutUntrackedOrigin]
@@ -60,7 +60,7 @@ struct _NarrowTask(Task):
         mut col: ColliderSet,
         mut poses: List[Pose3],
         mut vels: List[Vec3],
-        mut spins: List[Real],
+        mut omegas: List[Vec3],
         mut ci: ScratchList[Int],
         mut cj: ScratchList[Int],
         mut outs: List[ScratchList[RawContact]],
@@ -74,7 +74,7 @@ struct _NarrowTask(Task):
         self.col = Pointer(to=col).unsafe_origin_cast[MutUntrackedOrigin]()
         self.poses = Pointer(to=poses).unsafe_origin_cast[MutUntrackedOrigin]()
         self.vels = Pointer(to=vels).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.spins = Pointer(to=spins).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.omegas = Pointer(to=omegas).unsafe_origin_cast[MutUntrackedOrigin]()
         self.ci = Pointer(to=ci).unsafe_origin_cast[MutUntrackedOrigin]()
         self.cj = Pointer(to=cj).unsafe_origin_cast[MutUntrackedOrigin]()
         self.outs = Pointer(to=outs).unsafe_origin_cast[MutUntrackedOrigin]()
@@ -98,7 +98,7 @@ struct _NarrowTask(Task):
             try_pair(
                 self.col[], i, j, self.poses[][i], self.poses[][j],
                 self.vels[][i], self.vels[][j], self.spec_dt, o, so, self.margin_base,
-                self.spins[][i], self.spins[][j],
+                self.omegas[][i], self.omegas[][j],
             )
             self.counts[][c] = len(o) - n0
             self.scounts[][c] = len(so) - s0
@@ -120,13 +120,13 @@ def narrow_parallel(
     mut scounts: List[Int],
     workers: Int,
     dispatch: Dispatch,
-    mut spins: List[Real],
+    mut omegas: List[Vec3],
 ):
     """`try_pair` over candidates (ci[c], cj[c]) in chunks, appended to
     `raws` / `sraws` in candidate order (bit-identical to the serial loop).
     `counts[c]` / `scounts[c]` (pre-sized to the candidate count) receive
     how many contacts candidate c produced. `colliders`, `poses`, `vels` and
-    `spins` (the |w| r part of each vel's length, 17.100) are only read."""
+    `omegas` (the |w| r part of each vel's length, 17.100) are only read."""
     var n = len(ci)
     if n == 0:
         return
@@ -137,7 +137,7 @@ def narrow_parallel(
     for _ in range(nchunk):
         outs.append(ScratchList[RawContact]())
         souts.append(ScratchList[RawContact]())
-    var task = _NarrowTask(colliders, poses, vels, spins, ci, cj, outs, souts, counts, scounts, chunk, spec_dt, margin_base)
+    var task = _NarrowTask(colliders, poses, vels, omegas, ci, cj, outs, souts, counts, scounts, chunk, spec_dt, margin_base)
     dispatch_for(dispatch, task, nchunk, workers)
     for k in range(nchunk):
         for c in range(len(outs[k])):

@@ -23,7 +23,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = "benchmarks/probes/alloc_probe.mojo"
 # scenes that must not allocate once warm, and the control that proves the counter counts
-ZERO = ("serial", "runtime-tower", "runtime-mixed")
+ZERO = ("serial", "runtime-tower", "runtime-mixed", "landing")
 
 SHIM = r"""
 #define _GNU_SOURCE

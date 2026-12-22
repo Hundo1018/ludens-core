@@ -49,6 +49,26 @@ def run(name: StringLiteral, cfg: SolverConfig) raises:
     mark(name)
 
 
+def run_landing(name: StringLiteral) raises:
+    """130 boxes at rest and 60 that land one after the other, one per step from step 45 on: the contact count reaches a new
+    maximum in every measured step. Memory that grows by exactly what is missing allocates in each of them; memory that
+    grows by a factor already has the room."""
+    var sc = pile(130)
+    sc.events_on = True
+    for k in range(60):
+        var t = DT * Real(45 + k)
+        var id = sc.add_sphere(QuatBody6.at_rest(Vec3(Real(k % 10) * 1.2 - 6, 0.2 + 4.9 * t * t, 10 + Real(k // 10) * 1.2, 0), Inertia3.sphere(1, 0.2)), 0.2, False)
+        sc.set_can_sleep(id, False)
+    for _ in range(WARM):
+        sc.step_soft(DT, G)
+    var before = len(sc.cache)
+    mark(name)
+    for _ in range(STEPS):
+        sc.step_soft(DT, G)
+    mark(name)
+    print("landing contacts", before, "->", len(sc.cache))
+
+
 def run_hulls(name: StringLiteral, mesh: Bool) raises:
     """40 cube-shaped hulls at rest on a box floor or on a 2-triangle mesh floor: shapes whose contact code still builds lists."""
     var sc = ContactScene6[QuatBody6]()
@@ -160,5 +180,6 @@ def main() raises:
     run("colored", col)
     run_runtime("runtime-tower", 300)
     run_mixed("runtime-mixed", 300)
+    run_landing("landing")
     run_hulls("hulls", False)
     run_hulls("hulls-on-mesh", True)

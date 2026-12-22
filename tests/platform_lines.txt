@@ -6,11 +6,13 @@
 # aarch64 and darwin-arm64 goldens (core 1e77d46); regenerate with
 #   python3 scripts/golden_tol.py skiplist tests/golden/test_stdout.txt <normalized arm64 run>
 # Add a line only for a platform difference, never to hide a regression.
+tests/test_active_edges.mojo	  heightfield # m cells, # m/s: vx without flags #  max|vy| #   with #  max|vy| #
 tests/test_active_edges.mojo	  speed #  n #  vx without flags #  with #  max|vy| with #
 tests/test_active_edges.mojo	  wall at x = #: final x #  vx #
 tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
 tests/test_bike.mojo	balanced at # m/s #  at # m/s #
 tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
+tests/test_ccd_gate.mojo	  #-body train at # m/s: crossed # | # bodies, CCD off: crossed # | largest speed # off #
 tests/test_cloth_air.mojo	after # s: sheet vy one-way #  two-way #  (terminal one-way # )
 tests/test_cloth_air_parts.mojo	  after # s, vertex # vy: ratio # EXPLICIT #  ratio # #
 tests/test_cloth_mesh.mojo	  clamped strip, free-end sag: soft bending #  stiff #
@@ -39,6 +41,7 @@ tests/test_fracture.mojo	  bricks: # fragments, asleep # of # on rigid bodies, i
 tests/test_fracture.mojo	  shards: # fragments, asleep # of # on rigid bodies, islands # , on crate # , on ledge # , lowest centre # , soft top moved # , crate sag # , max speed #
 tests/test_fracture.mojo	  shot: broke # bonds, thrown through # , left in line # , live bonds # of # , ball z #
 tests/test_fracture_save.mojo	after # more ticks: events # / # live welds # / #
+tests/test_fracture_save.mojo	saved at tick #: # bytes, # fracture events so far, # welds live
 tests/test_fsi.mojo	  density ratio # : launched at # m/s, after # s v = #  max |v| #  finite True
 tests/test_fsi_added_mass.mojo	  ratio # at # m/s, # s: plain max |v| # finite True ;  implicit: v # max |v| #
 tests/test_lbm27_poiseuille.mojo	  worst profile error / umax: tau # #  tau # #
@@ -47,6 +50,7 @@ tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in
 tests/test_lbm_tau_field.mojo	  two-layer channel: peak # at y # (centre # , zero shear y# # );  worst |u - analytic| #  = # of the peak
 tests/test_levelset_particles.mojo	  reseed every # steps: volume #  seed once #  particles # -> #
 tests/test_mac_multigrid.mojo	iterations over # steps: Jacobi PCG #  MGPCG #
+tests/test_mesh_two_sided.mojo	  room: left # largest |coordinate| #
 tests/test_multigrid.mojo	symmetry: <Mu, v> #  <u, Mv> #
 tests/test_multiphase.mojo	  t # s: oil - water mean height #   equal densities #
 tests/test_multiphase.mojo	mean pressure in the bottom two rows # Pa  (hydrostatic, both layers above them: # )
@@ -71,9 +75,11 @@ tests/test_serialize.mojo	  blob bytes: #
 tests/test_sim_cache.mojo	  cloth # points x # frames: cache # bytes vs raw # ( # % )  max error #
 tests/test_sim_cache_pack.mojo	  # mm plain # bytes (test_sim_cache records # on x## (no FMA) and # where the compiler contracts to FMA (aarch#)), version # ;  packed version #
 tests/test_skin_vectors.mojo	checksum DLB #  LBS #
+tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke True  bullet max x #  worst sink #  asleep again #
 tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
+tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm

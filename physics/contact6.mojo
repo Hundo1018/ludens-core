@@ -297,14 +297,6 @@ struct KeyIndex(Movable):
         self._key[s] = k
         self._val[s] = v
 
-    def put_first(mut self, k: Int, v: Int):
-        """Set `k` to `v` unless it already holds a value."""
-        var s = self._slot(k)
-        if self._stamp[s] != self._now:
-            self._stamp[s] = self._now
-            self._key[s] = k
-            self._val[s] = v
-
     def get(self, k: Int, default: Int) -> Int:
         if len(self._key) == 0:
             return default
@@ -351,12 +343,18 @@ def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUntrackedOrigin]):
 
 
 def cache_index(cache: List[ContactConstraint], mut idx: KeyIndex):
-    """First cache position of each (a, b, feat) key -- built once per frame
-    so the warm-start match is a lookup instead of a scan per new contact
-    (audit F22: that scan made collection O(pairs x cache))."""
+    """First cache position `c` of each (a, b, feat) key, as `2 c`, or
+    `2 c + 1` when the key occurs again later -- built once per frame so the
+    warm-start match is a lookup instead of a scan per new contact (audit
+    F22: that scan made collection O(pairs x cache)). The low bit bounds the
+    scan: a contact whose point count changed matches nothing, and used to
+    walk to the end of the cache to find that out (400 bodies in a 600 m/s
+    pile-up, 79519 cached contacts: one step took 19 s, ROADMAP 17.46)."""
     idx.reset(len(cache))
     for c in range(len(cache)):
-        idx.put_first(pack_key(cache[c].a, cache[c].b, cache[c].feat), c)
+        var k = pack_key(cache[c].a, cache[c].b, cache[c].feat)
+        var first = idx.get(k, -1)
+        idx.put(k, 2 * c if first < 0 else first | 1)
 
 
 def round_core[B: Body6](
@@ -546,8 +544,10 @@ def make_contact[B: Body6](
     if warm:
         # Start at the first entry with this key (`cache_index`); the scan
         # from there keeps the old first-match rule exactly, count included.
-        var start = cidx.get(pack_key(rc.a, rc.b, rc.feat), len(cache))
-        for c in range(start, len(cache)):
+        var at = cidx.get(pack_key(rc.a, rc.b, rc.feat), 2 * len(cache))
+        var start = at >> 1
+        var stop = len(cache) if at & 1 else min(start + 1, len(cache))
+        for c in range(start, stop):
             var old = cache[c]
             if (
                 old.a == rc.a

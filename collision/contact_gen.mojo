@@ -23,6 +23,8 @@ from diag.arena import ScratchList
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.gjk import ConvexPoly
+from geometry.quat import Quat
+from geometry.gjk_distance import convex_distance
 from geometry.aabb import AABB
 from .collider_set import (
     ColliderSet, Pose3, SHAPE_TRIMESH, SHAPE_HEIGHTFIELD, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_HULL,
@@ -32,6 +34,7 @@ from .broadphase import BroadPhase, BoxProxy, Pair
 from .manifold import ContactManifold, _seg_seg_closest, spread4
 from .trimesh import closest_point_on_triangle
 from .hull import hull_manifold
+from .world_query import desc_distance
 
 
 @always_inline
@@ -100,6 +103,137 @@ def speculative_margin(
     return base + (sqrt(dot(vel_a, vel_a)) + sqrt(dot(vel_b, vel_b))) * spec_dt
 
 
+@always_inline
+def reach_spin(omega: Vec3, half: Vec3) -> Real:
+    """`|w| r`: how fast a point of the shape can move by rotation, `r` the
+    length of its half extents."""
+    return sqrt(dot(omega, omega)) * sqrt(dot(half, half))
+
+
+def _linear_part(reach: Vec3, spin: Real) -> Vec3:
+    """The linear velocity inside a light-cone reach velocity (`reach` has the
+    linear direction and length |v| + spin, `physics.solver6._reach_vel`)."""
+    var l = sqrt(dot(reach, reach))
+    if l <= spin or l == 0:
+        return Vec3(0, 0, 0, 0)
+    return reach * ((l - spin) / l)
+
+
+@fieldwise_init
+struct StepMotion(Copyable, ImplicitlyCopyable, Movable):
+    """What one body does in a step: moves by `disp` and turns by the rotation
+    vector `rot` about its centre."""
+
+    var disp: Vec3
+    var rot: Vec3
+
+    def turn(self, t: Real) -> Quat:
+        """The rotation done after the fraction `t` of the step."""
+        var a = length(self.rot)
+        if a < 1e-9:
+            return Quat.identity()
+        return Quat.from_axis_angle(self.rot / a, a * t)
+
+    def pose(self, p: Pose3, t: Real) -> Pose3:
+        var out = p.copy()
+        out.position = p.position + self.disp * t
+        if dot(self.rot, self.rot) > 0:
+            var q = self.turn(t)
+            for k in range(3):
+                out.axes[k] = q.rotate(p.axes[k])
+        return out^
+
+    def closing(self, n: Vec3, r: Real) -> Real:
+        """The most any point within `r` of the centre moves along `n` (unit)
+        in a whole step: a point at p turns with rot x p, and
+        dot(rot x p, n) = dot(p, n x rot) (Mirtich's bound). A car yawing on
+        a floor does not close on the floor at all."""
+        return dot(self.disp, n) + length(cross(n, self.rot)) * r
+
+
+comptime _TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
+
+
+def _sweep_reaches(a: List[Vec3], ra: Real, centre: Vec3, m: StepMotion, tri: ConvexPoly[3], gap: Real) -> Bool:
+    """Whether the hull of points `a` grown by `ra` (a sphere: its centre; a
+    capsule: its two ends), moving by `m` about `centre`, comes within `gap` of
+    `tri` during the step (Mirtich's conservative advancement: each advance is
+    the distance over the largest closing speed along the closest-point
+    normal, so it never passes the first touch). True when unsure (iteration
+    cap)."""
+    var pts = a.copy()
+    var r2 = Real(0)
+    for k in range(len(pts)):
+        var d = pts[k] - centre
+        r2 = max(r2, dot(d, d))
+    var r = sqrt(r2) + ra
+    var t = Real(0)
+    for _ in range(24):
+        var cd = convex_distance(pts, ra, tri.points, 0)
+        if cd.overlap or cd.dist <= gap:
+            return True
+        var close = m.closing(cd.normal, r)
+        if close <= 0:
+            return False
+        t += (cd.dist - gap * 0.5) / close
+        if t >= 1:
+            return False
+        var q = m.turn(t)
+        for k in range(len(pts)):
+            pts[k] = centre + m.disp * t + q.rotate(a[k] - centre)
+    return True
+
+
+def _pair_reaches(
+    colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
+    mi: StepMotion, mj: StepMotion, gap: Real,
+) -> Bool:
+    """`_sweep_reaches` for two convex colliders that both move. A manifold's
+    normal is a face axis and its plane goes on past the face: two bodies
+    10 m apart whose paths miss each other were given contact points 10 m off
+    a 0.1 m body, and the lever arms drove a 100-body pile-up from 600 m/s to
+    9e10 m/s (ROADMAP 17.46). Shapes without an exact distance here count as
+    reaching."""
+    var di = colliders.desc(i)
+    var dj = colliders.desc(j)
+    if not (_has_distance(di.kind) and _has_distance(dj.kind)):
+        return True
+    var ri = length(colliders.half[i])
+    var rj = length(colliders.half[j])
+    var p = pose_i.copy()
+    var q = pose_j.copy()
+    var t = Real(0)
+    for _ in range(24):
+        var cd = desc_distance(colliders, di, p, dj, q)
+        if cd.overlap or cd.dist <= gap:
+            return True
+        var close = mi.closing(cd.normal, ri) + mj.closing(-cd.normal, rj)
+        if close <= 0:
+            return False
+        t += (cd.dist - gap * 0.5) / close
+        if t >= 1:
+            return False
+        p = mi.pose(pose_i, t)
+        q = mj.pose(pose_j, t)
+    return True
+
+
+def _has_distance(k: Int) -> Bool:
+    return k == SHAPE_BOX or k == SHAPE_SPHERE or k == SHAPE_CAPSULE or k == SHAPE_HULL
+
+
+def _face_axis_overlap(a: ConvexPoly[3], tri: ConvexPoly[3], face_n: Vec3) -> Real:
+    """How far convex `a` reaches past triangle `tri` along -`face_n` (the
+    triangle's outward normal): > 0 overlap, < 0 the gap along that axis."""
+    var amax = dot(a.points[0], -face_n)
+    for i in range(1, len(a.points)):
+        amax = max(amax, dot(a.points[i], -face_n))
+    var bmin = dot(tri.points[0], -face_n)
+    for i in range(1, len(tri.points)):
+        bmin = min(bmin, dot(tri.points[i], -face_n))
+    return amax - bmin
+
+
 def _near_segment(p: Vec3, a: Vec3, b: Vec3, tol: Real) -> Bool:
     var ab = b - a
     var l2 = dot(ab, ab)
@@ -111,7 +245,7 @@ def _near_segment(p: Vec3, a: Vec3, b: Vec3, tol: Real) -> Bool:
 
 
 def _fix_inactive_edge_normal(
-    mut m: ContactManifold[3], tri: ConvexPoly[3], face_n: Vec3, act: UInt8
+    mut m: ContactManifold[3], tri: ConvexPoly[3], face_n: Vec3, act: UInt8, body: Optional[ConvexPoly[3]] = None
 ):
     """Ghost-collision guard (ROADMAP 17.45, Jolt's active edges / Bullet's
     internal-edge utility): a body sliding over a flat seam between two
@@ -121,7 +255,14 @@ def _fix_inactive_edge_normal(
     manifold normal is not the face normal and none of its points lies on an
     ACTIVE edge (a real crease or a boundary) of this triangle, the face
     normal replaces it and each depth becomes its component along the face
-    normal."""
+    normal.
+
+    With `body` (a contact across a gap) the point asked about is the
+    triangle's closest point to the body instead. The manifold's points are
+    then those of a face that does not touch yet: a box at 8 m/s, 0.4 m short
+    of the next floor triangle, had one on the floor's border 1.75 m to its
+    side, kept the seam's edge normal and was thrown up at 0.85 m/s
+    (`test_active_edges`, ROADMAP 17.46)."""
     var want = -face_n  # manifold normals point body -> mesh
     var c = dot(m.normal, want)
     if c >= Real(0.9999):
@@ -131,8 +272,13 @@ def _fix_inactive_edge_normal(
     var v2 = tri.points[2]
     var scale = max(length(v1 - v0), max(length(v2 - v1), length(v0 - v2)))
     var tol = scale * Real(0.02)
-    for k in range(m.count):
-        var p = m.points[k]
+    var count = m.count
+    var near = m.points[0]
+    if body:
+        near = convex_distance(body.value().points, 0, tri.points, 0).pb
+        count = 1
+    for k in range(count):
+        var p = near if body else m.points[k]
         if (act & 1) and _near_segment(p, v0, v1, tol):
             return
         if (act & 2) and _near_segment(p, v1, v2, tol):
@@ -150,8 +296,9 @@ def sphere_triangle_manifold(
 ) -> ContactManifold[3]:
     """Analytic sphere vs one mesh triangle (ROADMAP 17.45): the closest point
     on the triangle, normal from the centre toward it (body -> mesh), depth
-    r - distance (negative within `margin`: speculative). Single-sided like
-    the rest of the mesh: a centre behind the triangle's plane is a miss."""
+    r - distance (negative within `margin`: speculative). A centre behind
+    the plane is a miss; `_facing` turns a triangle hit from its back round
+    before it gets here."""
     if dot(c - v0, face_n) < 0:
         return ContactManifold[3].miss()
     var q = closest_point_on_triangle(c, v0, v1, v2)
@@ -269,9 +416,82 @@ def _round_on_flat_seam(
     m.depths[0] = r - h
 
 
+comptime SIDE_FRONT = 0
+comptime SIDE_BACK = 1
+comptime SIDE_EDGE = 2
+
+
+def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_n: Vec3, c: Vec3) -> Int:
+    """Which side of triangle `t` of mesh `b` a body centred at `c` is on (ROADMAP 17.46, #273: a mesh blocks from both sides, and the side the
+    centre is on is the side the body is pushed to).
+
+    Being behind the PLANE is not enough: a ball on top of a closed box is
+    behind the plane of the side wall it is about to roll past. Its closest
+    point on that wall is then the convex edge the wall shares with the top,
+    so the top is what it meets (`SIDE_EDGE`). A heightfield is solid below:
+    always the front."""
+    if colliders.shape[b] != SHAPE_TRIMESH:
+        return SIDE_FRONT
+    var v0 = tri.points[0]
+    var v1 = tri.points[1]
+    var v2 = tri.points[2]
+    if dot(c - v0, face_n) >= 0:
+        return SIDE_FRONT
+    var convex = colliders.mesh_convex(b, t)
+    if convex == 0:
+        return SIDE_BACK
+    var q = closest_point_on_triangle(c, v0, v1, v2)
+    var tol = max(length(v1 - v0), max(length(v2 - v1), length(v0 - v2))) * Real(1e-5)
+    if (convex & 1) and _near_segment(q, v0, v1, tol):
+        return SIDE_EDGE
+    if (convex & 2) and _near_segment(q, v1, v2, tol):
+        return SIDE_EDGE
+    if (convex & 4) and _near_segment(q, v2, v0, tol):
+        return SIDE_EDGE
+    return SIDE_BACK
+
+
+def _facing(
+    colliders: ColliderSet, b: Int, t: Int, c: Vec3, mut tri: ConvexPoly[3], mut tf: List[Real]
+) -> Int:
+    """Turn triangle `t` (vertices, face normal) round when
+    the body centred at `c` is behind it, so everything after sees its front. Returns the
+    `SIDE_*` the body was on."""
+    var side = _mesh_side(colliders, b, t, tri, Vec3(tf[0], tf[1], tf[2], 0), c)
+    if side != SIDE_BACK:
+        return side
+    var v1 = tri.points[1]
+    tri.points[1] = tri.points[2]
+    tri.points[2] = v1
+    for k in range(3):
+        tf[k] = -tf[k]
+    return side
+
+
+def _active_facing(colliders: ColliderSet, b: Int, t: Int, side: Int) -> UInt8:
+    """Active-edge bits of triangle `t` as `_facing` left it. Asked for only
+    after a hit: a heightfield searches its grid for them."""
+    var act = colliders.mesh_active(b, t)
+    if side == SIDE_BACK:
+        # edges (01, 12, 20) of (v0, v2, v1) are the old (20, 12, 01)
+        act = (act & 2) | ((act & 1) << 2) | ((act & 4) >> 2)
+    return act
+
+
+def _pushes_in(side: Int, normal: Vec3, tf: List[Real]) -> Bool:
+    """A body over a convex edge (`SIDE_EDGE`) pushed back INTO this
+    triangle's solid side (`normal` points body -> mesh): the front of a
+    crate just past the edge of a closed box overlaps the side wall by
+    millimetres, the narrowphase takes that as the shortest way out, and the
+    crate lost 1 of 1.5 m/s and hopped (`test_mesh_two_sided`). The triangle
+    across the edge carries it."""
+    return side == SIDE_EDGE and normal[0] * tf[0] + normal[1] * tf[1] + normal[2] * tf[2] > Real(1e-3)
+
+
 def try_mesh_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, margin: Real, mut out: ScratchList[RawContact],
+    keep: Real = SPEC_BASE, move: Optional[StepMotion] = None,
 ):
     """Contact against static level geometry.
 
@@ -293,17 +513,20 @@ def try_mesh_pair(
         # 17.44: each child meets the triangles on its own; the child index
         # rides in feat's high bits (triangle index < 2^16 then)
         for k in range(colliders.kid_count(a)):
-            _mesh_pair_kid(colliders, a, colliders.kid(a, k), colliders.kid_pose(a, k, pa), b, margin, k << 16, out)
+            _mesh_pair_kid(colliders, a, colliders.kid(a, k), colliders.kid_pose(a, k, pa), b, margin, k << 16, out, keep, move, pa.position)
         return
-    _mesh_pair_kid(colliders, a, colliders.desc(a), pa, b, margin, 0, out)
+    _mesh_pair_kid(colliders, a, colliders.desc(a), pa, b, margin, 0, out, keep, move, pa.position)
 
 
 def _mesh_pair_kid(
     colliders: ColliderSet, a: Int, da: ShapeDesc, pa: Pose3, b: Int,
-    margin: Real, feat_hi: Int, mut out: ScratchList[RawContact],
+    margin: Real, feat_hi: Int, mut out: ScratchList[RawContact], keep: Real = SPEC_BASE,
+    move: Optional[StepMotion] = None, centre: Vec3 = Vec3(0, 0, 0, 0),
 ):
     """`try_mesh_pair` for one convex shape `da` at `pa` (a body's own shape,
-    or one child of a compound body `a`) against static mesh `b`."""
+    or one child of a compound body `a`) against static mesh `b`. `move` is
+    `a`'s motion relative to `b` over the step, turning about `centre` (none:
+    no sweep check)."""
 
     # The speculative margin is split half-and-half between the two shapes
     # everywhere else, and the full margin is subtracted from the depth
@@ -332,12 +555,13 @@ def _mesh_pair_kid(
             if len(tf) < 3:
                 continue
             var tri = colliders.mesh_tri(b, t)
+            var side = _facing(colliders, b, t, pa.position, tri, tf)
             var m = support_manifold(se, tri, margin)
-            if not m.hit:
+            if not m.hit or _pushes_in(side, m.normal, tf):
                 continue
             for k in range(m.count):
                 m.depths[k] -= margin
-            var act = colliders.mesh_active(b, t)
+            var act = _active_facing(colliders, b, t, side)
             if act != 7:
                 _fix_inactive_edge_normal(m, tri, Vec3(tf[0], tf[1], tf[2], 0), act)
             out.append(RawContact(a, b, feat_hi + t, m))
@@ -350,12 +574,16 @@ def _mesh_pair_kid(
         var r = da.half[0]
         var hl = da.half[1]
         var axis = pa.axes[1]
+        var core: List[Vec3] = [pa.position]
+        if ka == SHAPE_CAPSULE:
+            core = [pa.position - axis * hl, pa.position + axis * hl]
         for c in range(len(tris)):
             var t = tris[c]
             var tf = colliders.mesh_tri_faces(b, t)
             if len(tf) < 3:
                 continue
             var tri = colliders.mesh_tri(b, t)
+            var side = _facing(colliders, b, t, pa.position, tri, tf)
             var fnrm = Vec3(tf[0], tf[1], tf[2], 0)
             var m: ContactManifold[3]
             if ka == SHAPE_SPHERE:
@@ -365,9 +593,19 @@ def _mesh_pair_kid(
                     pa.position - axis * hl, pa.position + axis * hl, r, margin,
                     tri.points[0], tri.points[1], tri.points[2], fnrm,
                 )
-            if not m.hit:
+            if not m.hit or _pushes_in(side, m.normal, tf):
                 continue
-            var act = colliders.mesh_active(b, t)
+            # the plane at the closest point goes on past the triangle: a
+            # ball at 50 m/s stopped dead beside a mesh it passed at 5 cm
+            # (#294), so a far contact needs a path that touches
+            var deepest = m.depths[0]
+            for k in range(1, m.count):
+                deepest = max(deepest, m.depths[k])
+            if move and deepest < -keep and not _sweep_reaches(
+                core, r, centre, move.value(), tri, keep * _TOUCH_SHARE
+            ):
+                continue
+            var act = _active_facing(colliders, b, t, side)
             if act != 7:
                 if ka == SHAPE_SPHERE:
                     _round_on_flat_seam(m, tri, fnrm, act, pa.position, r)
@@ -377,8 +615,14 @@ def _mesh_pair_kid(
         return
 
     # a HULL body is not inflated (see `hull_manifold`): the whole margin goes
-    # to the narrowphase as its speculative distance instead
-    var a_is_hull = colliders.hull_is_bent_by_inflation_d(da)
+    # to the narrowphase as its speculative distance instead. Neither is a
+    # FAST box (the `ColliderSet.shape_pair` rule, `keep` the base margin):
+    # inflated by a 1 m margin, a 0.1 m box at 60 m/s met a lone triangle
+    # with contact points 1.12 m out and took 18 rad/s of spin from the
+    # first impulse (ROADMAP 17.46, #273).
+    var thin_a = min(da.half[0], min(da.half[1], da.half[2]))
+    var fast = margin * 0.5 > max(keep, keep * 0.5 + thin_a * 0.25)
+    var a_is_hull = fast or colliders.hull_is_bent_by_inflation_d(da)
     var reduce = colliders.reduce_mesh
     var rts = List[Int]()
     var rms = List[ContactManifold[3]]()
@@ -387,21 +631,57 @@ def _mesh_pair_kid(
     var spec = margin if a_is_hull else Real(0)
     var poly_a = colliders.as_hull_d(da, pa, zero if a_is_hull else wide, Real(0) if a_is_hull else mr)
     var faces_a = colliders.hull_faces_d(da, pa, zero if a_is_hull else wide, Real(0) if a_is_hull else mr)
+    # the shape's own middle: a hull's vertices need not surround its origin
+    var mid = Vec3(0, 0, 0, 0)
+    for k in range(len(poly_a.points)):
+        mid = mid + poly_a.points[k]
+    mid = mid / Real(max(len(poly_a.points), 1))
     for c in range(len(tris)):
         var t = tris[c]
         var tf = colliders.mesh_tri_faces(b, t)
         if len(tf) < 3:
             continue  # degenerate triangle: no normal, no contact
         var tri = colliders.mesh_tri(b, t)
+        var side = _facing(colliders, b, t, mid, tri, tf)
         var m = hull_manifold(poly_a, tri, faces_a, tf, spec)
-        if not m.hit:
+        if not m.hit or _pushes_in(side, m.normal, tf):
             continue
-        var act = colliders.mesh_active(b, t)
+        # the gap as the narrowphase saw it: `_fix_inactive_edge_normal` below
+        # may turn the depth of a triangle still ahead into 0
+        var deepest = m.depths[0]
+        for k in range(1, m.count):
+            deepest = max(deepest, m.depths[k])
+        if fast and move and deepest < -keep:
+            # A speculative contact farther than the base margin is kept
+            # only if this step's motion can reach the triangle. Its normal
+            # is the separating axis, which for a body passing OVER a
+            # feature can be a steep face's normal: a car at 52 m/s whose
+            # chassis floor was 0.19 m above a 0.1 m crack met the crack's
+            # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
+            # ROADMAP 17.46) -- the plane of a face is not the face.
+            if not _sweep_reaches(poly_a.points, 0, centre, move.value(), tri, keep * _TOUCH_SHARE):
+                continue
+        var act = _active_facing(colliders, b, t, side)
         var ghost = False
         if act != 7:
-            var n0 = m.normal
-            _fix_inactive_edge_normal(m, tri, Vec3(tf[0], tf[1], tf[2], 0), act)
-            ghost = dot(n0, m.normal) < Real(0.9999)
+            var face_n = Vec3(tf[0], tf[1], tf[2], 0)
+            # The face normal replaces the manifold's only where the body
+            # really lies against the face: along the face normal it may be
+            # no deeper than the manifold says plus a fraction of its own
+            # thickness (a box on a floor cut into triangles meets the next
+            # triangle edge-on, some centimetres ahead: that one lies
+            # against it). A car chassis 0.32 m
+            # above a 0.1 m crack met the top vertex of the crack's steep
+            # wall with the correct -y normal; the wall's face normal put in
+            # its place (with the -y depth) took 48 of 52 m/s in one step
+            # (`test_ccd_gate`, ROADMAP 17.46).
+            if _face_axis_overlap(poly_a, tri, face_n) <= max(deepest, Real(0)) + keep + thin_a * 0.5:
+                var n0 = m.normal
+                if fast and deepest < 0:
+                    _fix_inactive_edge_normal(m, tri, face_n, act, poly_a.copy())
+                else:
+                    _fix_inactive_edge_normal(m, tri, face_n, act)
+                ghost = dot(n0, m.normal) < Real(0.9999)
         if spec > 0:
             for k in range(m.count):
                 m.depths[k] += spec
@@ -476,7 +756,10 @@ def _reduce_coplanar(
                 first = k
             nsum = nsum + ms[k].normal * Real(ms[k].count)
             var tf = colliders.mesh_tri_faces(b, ts[k])
-            fsum = fsum - Vec3(tf[0], tf[1], tf[2], 0) * Real(ms[k].count)
+            var fk = Vec3(tf[0], tf[1], tf[2], 0)
+            if dot(fk, ms[k].normal) > 0:
+                fk = -fk  # met from behind (`_facing`)
+            fsum = fsum - fk * Real(ms[k].count)
             for q in range(ms[k].count):
                 pts.append(ms[k].points[q])
                 dep.append(ms[k].depths[q])
@@ -711,7 +994,7 @@ def try_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Real,
     mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact],
-    margin_base: Real = SPEC_BASE, spin_i: Real = 0, spin_j: Real = 0,
+    margin_base: Real = SPEC_BASE, omega_i: Vec3 = Vec3(0, 0, 0, 0), omega_j: Vec3 = Vec3(0, 0, 0, 0),
 ):
     """The per-pair body of the candidate enumeration: filtering, mesh vs
     non-mesh dispatch, sensor short-circuit, speculative manifold. Extracted
@@ -730,8 +1013,10 @@ def try_pair(
         return
     var margin = speculative_margin(vel_i, vel_j, spec_dt, margin_base)
     var infl = Vec3(margin * 0.5, margin * 0.5, margin * 0.5, 0)
-    # the rotational share of infl (`spin_*`: the |w| r already folded into
-    # vel_* by the light cone, 17.100); box pairs decide on the rest
+    # the rotational share of infl (the |w| r already folded into vel_* by
+    # the light cone, 17.100); box pairs decide on the rest
+    var spin_i = reach_spin(omega_i, colliders.half[i])
+    var spin_j = reach_spin(omega_j, colliders.half[j])
     var spin_infl = Real(0)
     if spec_dt > 0:
         spin_infl = (spin_i + spin_j) * spec_dt * 0.5
@@ -754,7 +1039,14 @@ def try_pair(
             # branch below: a trigger fires on actual overlap, not early.
             try_mesh_pair(colliders, i, j, pose_i, pose_j, 0, sensors)
         else:
-            try_mesh_pair(colliders, i, j, pose_i, pose_j, margin, out)
+            var lin = _linear_part(vel_i, spin_i) - _linear_part(vel_j, spin_j)
+            var mesh_is_i = _is_mesh(colliders.shape[i])
+            var move = StepMotion((-lin if mesh_is_i else lin) * spec_dt, (omega_j if mesh_is_i else omega_i) * spec_dt)
+            var mesh_turns = (spin_i if mesh_is_i else spin_j) > 0  # then every triangle counts as reached
+            try_mesh_pair(
+                colliders, i, j, pose_i, pose_j, margin, out, margin_base,
+                Optional[StepMotion](None) if mesh_turns else Optional(move),
+            )
         return
 
     if colliders.shape[i] == SHAPE_COMPOUND or colliders.shape[j] == SHAPE_COMPOUND:
@@ -777,5 +1069,17 @@ def try_pair(
     if m.hit and margin > 0:
         for k in range(m.count):
             m.depths[k] -= margin
+    if m.hit and margin > margin_base:
+        # A gap wider than the base margin is a contact of the motion alone:
+        # keep it only if this step's motion can close it (`_pair_reaches`).
+        var deepest = m.depths[0]
+        for k in range(1, m.count):
+            deepest = max(deepest, m.depths[k])
+        if deepest < -margin_base and not _pair_reaches(
+            colliders, i, j, pose_i, pose_j,
+            StepMotion(_linear_part(vel_i, spin_i) * spec_dt, omega_i * spec_dt),
+            StepMotion(_linear_part(vel_j, spin_j) * spec_dt, omega_j * spec_dt), margin_base * _TOUCH_SHARE,
+        ):
+            return
     if m.hit:
         out.append(RawContact(i, j, 0, m))

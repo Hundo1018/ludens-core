@@ -550,10 +550,10 @@ struct ColliderSet(Movable, Deinitable):
         centring a box on the body's position (17.0f / F3)."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         var m = TriMesh(verts, indices)
+        m.classify_edges(ACTIVE_ANGLE_DEFAULT, active=len(active) == 0)
         if len(active) > 0:
             m.set_active_edges(active)
         else:
-            m.set_active_angle(ACTIVE_ANGLE_DEFAULT)
             m.default_active = True
         var bb = m.bounds()
         var i = self.add(bb.half_extents(), at)
@@ -573,6 +573,7 @@ struct ColliderSet(Movable, Deinitable):
         var m = TriMesh(world_verts, self.meshes[mi].idx)
         m.set_active_edges(act)
         m.default_active = self.meshes[mi].default_active
+        m.convex = self.meshes[mi].convex.copy()
         m.material = self.meshes[mi].material.copy()
         self.world_aabb[i] = m.bounds()
         self.meshes[mi] = m^
@@ -632,6 +633,7 @@ struct ColliderSet(Movable, Deinitable):
                     # active flags, now on by default, were lost here)
                     m.set_active_edges(self.meshes[mi].active)
                     m.default_active = self.meshes[mi].default_active
+                    m.convex = self.meshes[mi].convex.copy()
                     m.material = self.meshes[mi].material.copy()
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
@@ -736,6 +738,10 @@ struct ColliderSet(Movable, Deinitable):
         if self.shape[i] == SHAPE_TRIMESH:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
+
+    def mesh_convex(self, i: Int, t: Int) -> UInt8:
+        """Convex-edge flags of trimesh triangle `t` (`TriMesh.convex`)."""
+        return self.meshes[self.mesh_id[i]].convex[t]
 
     def set_active_angle(mut self, i: Int, angle: Real) raises:
         """Active-edge guard of mesh / heightfield collider `i` (ROADMAP
@@ -901,6 +907,20 @@ struct ColliderSet(Movable, Deinitable):
         var ka = da.kind
         var kb = db.kind
         var m: ContactManifold[3]
+        # A FAST pair (the box-box rule below, for every kind): inflating a
+        # box or a box-like hull by the speculative margin moves its corners
+        # out by up to the relative travel per step (33 m at 2000 m/s), so
+        # the SAT axis and the contact points come from a body that is not
+        # there -- a capsule and a cube hull 8 cm apart got a z normal and a
+        # 0.21 m "depth" and never stopped closing (ROADMAP 17.46, #273).
+        # A fast pair keeps the real box / hull and passes the margin as the
+        # speculative distance; a round side may still grow by the whole
+        # margin (a ball offset is exact).
+        var thin_ab = min(min(da.half[0], min(da.half[1], da.half[2])), min(db.half[0], min(db.half[1], db.half[2])))
+        # (unlike box-box, the rotational share counts here: a capsule
+        # spinning at 2000 rad/s inflated a wall by 2.8 m and was pushed
+        # through it)
+        var fast = infl[0] > max(keep, keep * 0.5 + thin_ab * 0.25)
         if kb == SHAPE_ELLIPSOID:
             # ROADMAP 17.52: the largest kind, so always `b` here; computed
             # from the ellipsoid's side (exact shapes, the whole margin)
@@ -929,17 +949,25 @@ struct ColliderSet(Movable, Deinitable):
             )
         elif ka == SHAPE_BOX and kb == SHAPE_SPHERE:
             # sphere_box normal is sphere->box == b->a: flip once more
-            m = sphere_box_manifold(
-                pb.position, db.half[0] + mr,
-                pa.position, pa.axes, da.half + infl,
-            )
+            if fast:
+                m = sphere_box_manifold(pb.position, db.half[0] + mr + infl[0], pa.position, pa.axes, da.half)
+            else:
+                m = sphere_box_manifold(
+                    pb.position, db.half[0] + mr,
+                    pa.position, pa.axes, da.half + infl,
+                )
             m.normal = -m.normal
         elif ka == SHAPE_BOX and kb == SHAPE_CAPSULE:
-            m = capsule_box_manifold(
-                pb.position, pb.axes[1],
-                db.half[1], db.half[0] + mr,
-                pa.position, pa.axes, da.half + infl,
-            )
+            if fast:
+                m = capsule_box_manifold(
+                    pb.position, pb.axes[1], db.half[1], db.half[0] + mr + infl[0], pa.position, pa.axes, da.half,
+                )
+            else:
+                m = capsule_box_manifold(
+                    pb.position, pb.axes[1],
+                    db.half[1], db.half[0] + mr,
+                    pa.position, pa.axes, da.half + infl,
+                )
             m.normal = -m.normal
         elif ka == SHAPE_SPHERE and kb == SHAPE_SPHERE:
             m = sphere_sphere_manifold(
@@ -970,11 +998,11 @@ struct ColliderSet(Movable, Deinitable):
             var ma = mr
             var ib = infl
             var mb = mr
-            if self.hull_is_bent_by_inflation_d(da):
+            if fast or self.hull_is_bent_by_inflation_d(da):
                 ia = zero
                 ma = Real(0)
                 spec += infl[0]
-            if self.hull_is_bent_by_inflation_d(db):
+            if fast or self.hull_is_bent_by_inflation_d(db):
                 ib = zero
                 mb = Real(0)
                 spec += infl[0]
@@ -993,11 +1021,12 @@ struct ColliderSet(Movable, Deinitable):
             # an end cap on the box stays on the hull path.
             if ka == SHAPE_BOX and self.round_radius_d(db) > 0 and m.hit:
                 if abs(dot(m.normal, pb.axes[1])) < 0.5:
-                    m = capsule_box_manifold(
-                        pb.position, pb.axes[1],
-                        db.half[1], self.round_radius_d(db) + mr,
-                        pa.position, pa.axes, da.half + infl,
-                    )
+                    var ri = self.round_radius_d(db) + mr
+                    var bi = da.half + infl
+                    if fast:
+                        ri += infl[0]
+                        bi = da.half
+                    m = capsule_box_manifold(pb.position, pb.axes[1], db.half[1], ri, pa.position, pa.axes, bi)
                     m.normal = -m.normal
         elif ka == SHAPE_CAPSULE and kb == SHAPE_CAPSULE:
             m = capsule_capsule_manifold(
@@ -1058,8 +1087,42 @@ struct ColliderSet(Movable, Deinitable):
             r = margin_base * 0.5 + sqrt(dot(vel, vel)) * spec_dt
         return AABB[3].from_center(pose.position, wh + Vec3(r, r, r, 0))
 
+    def _mesh_crossing(self, i: Int, a: Vec3, b: Vec3) -> Tuple[Bool, Vec3, Vec3]:
+        """The first triangle of mesh `i` that the segment from `a` to `b` goes through: (found, point on it, unit
+        normal on the side of `a`). A segment that starts on a triangle does not cross that one."""
+        var lo = Vec3(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), 0)
+        var hi = Vec3(max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), 0)
+        var tris = List[Int]()
+        self.mesh_candidates(i, AABB[3](lo, hi), tris)
+        var best = Real(2)
+        var at = a
+        var n = Vec3(0, 1, 0, 0)
+        for c in range(len(tris)):
+            var tf = self.mesh_tri_faces(i, tris[c])
+            if len(tf) < 3:
+                continue
+            var tri = self.mesh_tri(i, tris[c])
+            if len(tri.points) < 3:
+                continue
+            var face_n = Vec3(tf[0], tf[1], tf[2], 0)
+            var da = dot(a - tri.points[0], face_n)
+            var db = dot(b - tri.points[0], face_n)
+            if not (da > 0 and db <= 0) and not (da < 0 and db >= 0):
+                continue
+            var u = da / (da - db)
+            if u >= best:
+                continue
+            var q = a + (b - a) * u
+            var off = q - closest_point_on_triangle(q, tri.points[0], tri.points[1], tri.points[2])
+            if dot(off, off) > 1e-8:
+                continue
+            best = u
+            at = q
+            n = face_n if da > 0 else -face_n
+        return (best <= 1, at, n)
+
     def soft_particle_contact(
-        self, i: Int, pose: Pose3, p: Vec3, r: Real
+        self, i: Int, pose: Pose3, p: Vec3, prev: Vec3, r: Real
     ) -> Tuple[Bool, Vec3, Vec3]:
         """Point-vs-shape closest point / signed distance for a soft-body
         particle of radius `r` centred at world point `p` against collider
@@ -1084,7 +1147,11 @@ struct ColliderSet(Movable, Deinitable):
         reuses the identical candidate/tri/tri_faces calls the rigid mesh
         path uses -- then closest-point-on-triangle over the candidates,
         nearest one wins. Degenerate (zero-area) triangles are skipped, the
-        same rule `try_mesh_pair` uses.
+        same rule `try_mesh_pair` uses. A TRIMESH blocks from both sides
+        (17.46, #273): the particle goes back to the side of `prev`, its
+        position before the substep (for a moving mesh: carried along with
+        it), whichever way the triangle is wound. A heightfield is solid
+        below. `prev` is not read for the other shapes.
 
         ELLIPSOID (17.52): GJK distance from the particle centre to the
         exact support mapping; EPA when the centre is inside."""
@@ -1171,6 +1238,22 @@ struct ColliderSet(Movable, Deinitable):
                 return (False, p, Vec3(0, 1, 0, 0))
             var dist = sqrt(best_d2)
             var n: Vec3
+            if k == SHAPE_TRIMESH:
+                # through a triangle since `prev`? No, when the way was shorter than the distance left.
+                var way = p - prev
+                if dot(way, way) >= best_d2:
+                    var x = self._mesh_crossing(i, prev, p)
+                    if x[0]:
+                        n = x[2]
+                        # flat neighbours: the closest point as found; at an angle: the plane that was crossed
+                        if abs(dot(n, best_n)) > 0.9999 and abs(dot(best_pt - x[1], n)) < 1e-4:
+                            return (True, best_pt + n * r, n)
+                        return (True, p + n * (r - dot(p - x[1], n)), n)
+                if dist > 1e-9:
+                    n = (p - best_pt) * (1 / dist)
+                else:
+                    n = best_n if dot(prev - best_pt, best_n) >= 0 else -best_n
+                return (True, best_pt + n * r, n)
             if dist > 1e-9:
                 n = (p - best_pt) * (1 / dist)
                 # `p - cp` points the wrong way when the particle has already
