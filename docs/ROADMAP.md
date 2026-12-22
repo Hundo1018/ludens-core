@@ -4813,6 +4813,18 @@
 - **16.3**([紀錄](ROADMAP_HISTORY.md#163-vec3-重構width-3-simd-被禁--完成2026-08-12分支-mojo-stable)):f64 化(17.8 大世界座標)會讓這次的 Vec3 / SIMD 寬度重構重做一遍,所以 17.8 排在 Wave C 末(出自 Phase 17 相依骨牌與 17.8 優勢區)
 
 ### 待辦與部分完成條目
+> **進度註(2026-12-22,切片 1:父子關係只有 `CHILD_OF` 一種)**:使用者 12-22 決定現在做宿主入口、介面先帶維度,不等 17.107 第 5 步。
+> `World` 內含 `RelationStore`(`World.rels`),加 `set_parent` / `clear_parent` / `parent_of` / `children` / `relate`;`CHILD_OF` 每個實體至多一個父,
+> 循環與失效 handle 會 raise 且世界不變。`World.despawn` 連帶子孫並清除所有相關的邊,`CommandBuffer.apply(w)`(不再另收關係表)、
+> `SetBuffer`、`EntityUndo.delete`(整棵子樹一步復原,邊與兄弟順序還原)、`Runtime.despawn`(子孫的剛體一起移除;其中有關節時先 raise,不移除任何東西)
+> 都走這條路徑;物件池的 `release` 清掉關係。`Parent` 元件移除;`Hierarchy.build` 改由邊建,線性時間、與產生順序無關。
+> `reparent` 另外標記子的 transform,否則 `propagate_dirty` 看不到換父。
+> `tests/test_hierarchy.mojo` 68/68:六個後端的連帶刪除;6000 次隨機操作對父陣列(sparse / archetype);3000 節點森林(父晚於子產生)與 300 次換父後,
+> full / dirty / motor 的世界矩陣與舊的 `Parent` 路徑逐位相同;20000 個子與 20000 層的鏈。`test_entity_undo` 25/25、`test_runtime_carry` 10/10。
+> `bench_transform`(1e3 / 4e3 / 1e4 節點的二元樹,ns / 節點):建順序 36 / 41 / 51(舊路徑同機 37 / 38 / 51);設父 417 / 510 / 738(舊的 `set(Parent)` 15–18,
+> 現在多了反向索引與循環檢查);刪整棵 222 / 281 / 540;一個根帶 1e4 個子,刪除共 2.4 ms。切片 2–5 未做。
+> 呼叫端(不相容變更):ludens-engine 沒有;ludens-playground 的 `ember/ember.mojo` 與 `ember/stage.mojo` 各有一個 `RelationStore` 欄位和一次
+> `cmd.apply(world, rels)`,移 core 釘選時同一批改成 `cmd.apply(world)` 並刪掉欄位。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
 > **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;選配的工具鏈升版金絲雀未做)。

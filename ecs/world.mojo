@@ -24,12 +24,16 @@ reading/writing the wrong entity's data, at zero cost in a release build.
 `try_get` is the raising counterpart for a call site where a stale handle is
 caller input to validate (ARCHITECTURE.md §2's "invalid input" row) rather than
 an engine-internal invariant to assert.
+
+Relations (ROADMAP 17.97): the world owns the `RelationStore` (`rels`), so an entity and its edges go together.
+`set_parent` is the only parent link; `despawn` takes the entity's descendants with it and leaves no edge behind.
 """
 
 from std.collections import Dict
 from .storage import StorageBackend, Filter
 from .entity import Entity
 from .component import ComponentType
+from .relations import RelationStore, CHILD_OF
 
 
 struct World[B: StorageBackend](Movable, Deinitable):
@@ -49,6 +53,8 @@ struct World[B: StorageBackend](Movable, Deinitable):
     # ROADMAP 17.77 resources: one reserved entity holds them as components.
     var res: Entity
     var has_res: Bool
+    # ROADMAP 17.97: edges between entities; read it directly, write through `relate` / `set_parent` / `despawn`.
+    var rels: RelationStore
 
     def __init__(out self):
         self.backend = Self.B()
@@ -61,12 +67,29 @@ struct World[B: StorageBackend](Movable, Deinitable):
         self.window = 8
         self.res = Entity(-1, -1)
         self.has_res = False
+        self.rels = RelationStore()
 
     # --- lifecycle ---
     def spawn(mut self) -> Entity:
         return self.backend.spawn()
 
     def despawn(mut self, e: Entity):
+        """Remove `e`, its descendants (`set_parent`) and every edge of theirs; children go before their parents. A dead
+        or stale handle does nothing."""
+        if self.rels.is_empty() or not self.backend.is_alive(e):
+            self._despawn_one(e)
+            return
+        try:
+            var gone = self.rels.subtree(e)
+            # edges from the top down: a cleared parent has no list left to search for each of its children
+            for i in range(len(gone)):
+                self.rels.clear_entity(gone[i])
+            for i in reversed(range(len(gone))):
+                self._despawn_one(gone[i])
+        except err:
+            debug_assert(False, "World.despawn: the relation indexes disagree")
+
+    def _despawn_one(mut self, e: Entity):
         if self.tracking and self.backend.is_alive(e):
             # a recycled id must not inherit its previous occupant's ticks
             for c in range(len(self.set_tick)):
@@ -85,6 +108,35 @@ struct World[B: StorageBackend](Movable, Deinitable):
 
     def entity_count(self) -> Int:
         return self.backend.entity_count()
+
+    # --- relations (ROADMAP 17.97) ---
+    def relate(mut self, rel: Int, src: Entity, dst: Entity) raises:
+        """Add the edge `(rel, src, dst)`. Raises for a dead handle, and for a `CHILD_OF` edge that closes a cycle."""
+        if not self.backend.is_alive(src) or not self.backend.is_alive(dst):
+            raise Error("World.relate: stale or dead entity handle")
+        self.rels.relate(rel, src, dst)
+
+    def unrelate(mut self, rel: Int, src: Entity, dst: Entity) raises:
+        self.rels.unrelate(rel, src, dst)
+
+    def set_parent(mut self, child: Entity, parent: Entity) raises:
+        """Make `child` a child of `parent`, replacing its parent. Raises, with nothing changed, for a dead handle or
+        when `parent` is `child` or one of its descendants."""
+        self.relate(CHILD_OF, child, parent)
+
+    def clear_parent(mut self, child: Entity) raises:
+        """Make `child` a root."""
+        var p = self.rels.parent_of(child)
+        if p.id >= 0:
+            self.rels.unrelate(CHILD_OF, child, p)
+
+    def parent_of(self, e: Entity) raises -> Entity:
+        """The parent, or `Entity(-1, -1)` for a root."""
+        return self.rels.parent_of(e)
+
+    def children(self, e: Entity) raises -> List[Entity]:
+        """In the order they were attached."""
+        return self.rels.sources(CHILD_OF, e)
 
     # --- components ---
     def set[C: ComponentType](mut self, e: Entity, var value: C):
