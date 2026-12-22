@@ -9,6 +9,7 @@
             when only the copied geometry is left.
   meshes    a triangle mesh that moves with its body comes back where it was and goes on moving.
   joints    a joint comes back with its limits, motor, spring and break thresholds; its impulses start at zero.
+  flags     each of 17 properties raises a scene-wide switch, which goes down again when nothing needs it any more.
   extreme   a taken slot, a handle never given out, a shape the scene has no data for and a joint on a dead body are
             refused with nothing changed; 100 removals and returns of a mesh do not make the scene larger.
 """
@@ -21,7 +22,7 @@ from geometry.sdf_grid import SdfGrid
 from geometry.vec import Real, Vec3
 from harness.columns import field_names, list_columns
 from harness.runner import Suite
-from physics.body_image import BodyImage, read_image, write_image
+from physics.body_image import BodyImage, FLAG_CONTACT_MODEL, read_flags, read_image, settle_flags, write_image
 from physics.body_set import BodyRow, BodySet
 from physics.joint_ext import JointExt, JointRow
 from physics.joints6 import JOINT_HINGE, Joint6
@@ -289,6 +290,19 @@ def test_mesh(mut s: Suite) raises:
     write_image(a, id, still)
     s.check(len(a.kin_mesh) == 0 and bytes_of(a) == before, "the image of a static mesh ends what set_kinematic began")
 
+    var whole = read_image(a, 1, True)
+    s.check(len(whole.placed) == 12 and len(still.placed) == 0, "its vertices are in the image only when asked for")
+    var moving = stage(4)
+    moving.set_kinematic(id)
+    moving.set_velocity(id, Vec3(0, 0.5, 0, 0), turn)
+    run(moving, 10)
+    s.check(moving.colliders.meshes[whole.shape.mesh_id].v != whole.placed, "made kinematic, the mesh moved")
+    write_image(moving, id, whole)
+    s.check(
+        moving.colliders.meshes[whole.shape.mesh_id].v == whole.placed and len(moving.kin_mesh) == 0,
+        "and that image puts it back",
+    )
+
     a.set_kinematic(id)
     a.set_velocity(id, Vec3(0, 0.5, 0, 0), turn)
     twin.set_kinematic(id)
@@ -338,6 +352,110 @@ def test_mesh(mut s: Suite) raises:
         a.bset.gen_hwm = a.bset.generation.copy()
         equal += Int(scene_to_bytes(a) == scene_to_bytes(twin))
     s.eqi(equal, 60, "a kinematic mesh: ticks equal to a scene that was left alone")
+
+
+def test_flags(mut s: Suite) raises:
+    """The scene-wide switches: up when the state to go back to has them up, down only when nothing needs them."""
+    var plain = Scene()
+    for i in range(3):
+        _ = plain.add(at(Vec3(Real(i), 1, 0, 0), Vec3(0.1, 0.1, 0.1, 0)), Vec3(0.1, 0.1, 0.1, 0), False)
+    var j = plain.add_joint(Joint6.hinge(0, 1, Vec3(0.5, 0, 0, 0), Vec3(-0.5, 0, 0, 0), Vec3(0, 0, 1, 0)))
+    s.eqi(read_flags(plain), 0, "a scene without properties has no flag up")
+    var up = 0
+    var stay = 0
+    var down = 0
+    var again = 0
+    for k in range(17):
+        var a = Scene()
+        for i in range(3):
+            _ = a.add(at(Vec3(Real(i), 1, 0, 0), Vec3(0.1, 0.1, 0.1, 0)), Vec3(0.1, 0.1, 0.1, 0), False)
+        _ = a.add_joint(plain.joints[j])
+        var id = a.bset.id_of(1)
+        var none = a.bset.row(1)
+        if k == 0:
+            a.set_damping(id, 0.5, 0)
+        elif k == 1:
+            a.set_damping(id, 0, 0.5)
+        elif k == 2:
+            a.set_gravity_scale(id, 0)
+        elif k == 3:
+            a.set_axis_locks(id, True, False, False, False, False, False)
+        elif k == 4:
+            a.set_max_velocity(id, 3, 0)
+        elif k == 5:
+            a.set_max_velocity(id, 0, 3)
+        elif k == 6:
+            a.add_force(id, Vec3(1, 0, 0, 0))
+        elif k == 7:
+            a.add_torque(id, Vec3(1, 0, 0, 0))
+        elif k == 8:
+            a.set_sleep_thresholds(id, 0, -1)
+        elif k == 9:
+            a.set_static_friction(1, 0)
+        elif k == 10:
+            a.set_rolling_resistance(1, 0.1)
+        elif k == 11:
+            a.set_spinning_resistance(1, 0.1)
+        elif k == 12:
+            a.set_contact_softness(1, 20, 1)
+        elif k == 13:
+            a.set_adhesion(1, 5)
+        elif k == 14:
+            a.set_contact_reporting(id, True)
+        elif k == 15:
+            a.set_ccd_mode(id, 2)
+        else:
+            a.set_joint_break(0, 10, Real.MAX)
+        var f = read_flags(a)
+        up += Int(f != 0)
+        settle_flags(a, 0)
+        stay += Int(read_flags(a) == f)
+        a.bset.set_row(1, none)
+        a.break_force[0] = Real.MAX
+        settle_flags(a, 0)
+        down += Int(read_flags(a) == 0)
+        settle_flags(a, f)
+        again += Int(read_flags(a) == f)
+    s.eqi(up, 17, "each property raises a flag")
+    s.eqi(stay, 17, "which stays up while a body or joint needs it")
+    s.eqi(down, 17, "goes down when none does")
+    s.eqi(again, 17, "and up again when asked")
+    plain.set_damping(plain.bset.id_of(2), 0.5, 0)
+    plain.set_load_stiffness(True)
+    plain.remove_body(plain.bset.id_of(2))
+    settle_flags(plain, 0)
+    s.eqi(read_flags(plain), FLAG_CONTACT_MODEL, "a removed body needs none; the load stiffness needs its own")
+
+
+def test_joint_rows(mut s: Suite) raises:
+    var a = stage(0)
+    for i in range(3):
+        _ = a.add_joint(Joint6.ball(0, 2 + i, Vec3(0, 1, 0, 0), Vec3(0, 0, 0, 0)))
+    var slots = List[Int]()
+    var rows = List[JointRow]()
+    for c in range(len(a.joints)):
+        slots.append(c)
+        rows.append(a.joint_row(c))
+    var before = bytes_of(a)
+    for c in range(len(a.joints)):
+        a.remove_joint(c)
+    a.any_break = False
+    a.set_joint_rows(slots, rows)
+    s.check(bytes_of(a) == before, "all joints of a scene put back in one call")
+    a.remove_joint(1)
+    a.remove_body(a.bset.id_of(3))
+    a.remove_joint(0)
+    before = bytes_of(a)
+    var refused = 0
+    try:
+        a.set_joint_rows(slots, rows)
+    except:
+        refused += 1
+    try:
+        a.set_joint_rows([0, 99], [rows[0], rows[0]])
+    except:
+        refused += 1
+    s.check(refused == 2 and bytes_of(a) == before, "one that cannot be put back: none is")
 
 
 def test_refused(mut s: Suite) raises:
@@ -392,5 +510,7 @@ def main() raises:
     test_rows(s)
     test_bodies(s)
     test_mesh(s)
+    test_flags(s)
+    test_joint_rows(s)
     test_refused(s)
     s.finish()

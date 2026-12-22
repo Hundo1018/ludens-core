@@ -103,7 +103,7 @@ from diag.log import LogRing, log
 from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
-from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
+from .rigid6 import Body6, QuatBody6, Inertia3, placed_vertices, Pose6
 from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_REMOVED
 from .material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
 from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
@@ -507,6 +507,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def restore_joint(mut self, c: Int, rec: Joint6) raises:
         """Put joint slot `c` back to `rec`, e.g. to undo `remove_joint` or to make a slot inert again. A live
         record needs both bodies alive. Accumulated impulses restart at zero, as for a joint just added."""
+        self._check_joint(c, rec)
+        self._put_joint(c, rec)
+        self._ensure_ext()
+
+    def _check_joint(self, c: Int, rec: Joint6) raises:
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.restore_joint: joint index out of range")
         if rec.kind != JOINT_BROKEN:
@@ -514,10 +519,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 raise Error("ContactScene6.restore_joint: body index out of range")
             if self.bset.is_removed(rec.a) or self.bset.is_removed(rec.b):
                 raise Error("ContactScene6.restore_joint: a body of the joint is not alive")
+
+    def _put_joint(mut self, c: Int, rec: Joint6):
         self.joints[c] = rec
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
-        self._ensure_ext()
 
     def joint_row(self, c: Int) raises -> JointRow:
         if c < 0 or c >= len(self.joints):
@@ -527,11 +533,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def set_joint_row(mut self, c: Int, r: JointRow) raises:
         """Put joint slot `c` back to `r` with its limits, motor, spring and break thresholds (`restore_joint` puts back
         the joint alone). A live joint needs both bodies alive; impulses restart at zero."""
-        self.restore_joint(c, r.joint)
-        self.jext[c] = r.ext.at_rest()
-        self.break_force[c] = r.break_force
-        self.break_torque[c] = r.break_torque
-        self.any_break = self.any_break or r.break_force < Real.MAX or r.break_torque < Real.MAX
+        self.set_joint_rows([c], [r])
+
+    def set_joint_rows(mut self, slots: List[Int], rows: List[JointRow]) raises:
+        """`set_joint_row` for `rows[k]` in slot `slots[k]`, every k; when one cannot be put back, none is."""
+        for k in range(len(slots)):
+            self._check_joint(slots[k], rows[k].joint)
+        for k in range(len(slots)):
+            ref r = rows[k]
+            self._put_joint(slots[k], r.joint)
+            self.jext[slots[k]] = r.ext.at_rest()
+            self.break_force[slots[k]] = r.break_force
+            self.break_torque[slots[k]] = r.break_torque
+            self.any_break = self.any_break or r.break_force < Real.MAX or r.break_torque < Real.MAX
         self._ensure_ext()
 
     def joint_is_plain(self, c: Int) -> Bool:
@@ -1264,13 +1278,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if pos[0] == at.pos[0] and pos[1] == at.pos[1] and pos[2] == at.pos[2] and rot.x == at.rot.x and rot.y == at.rot.y and rot.z == at.rot.z and rot.w == at.rot.w:
                 continue
             self.kin_at[k] = Pose6(pos, rot)
-            var w = List[Real](capacity=len(self.kin_local[k]))
-            for vtx in range(len(self.kin_local[k]) // 3):
-                var p = self.bset.bodies[i].act(Vec3(self.kin_local[k][3 * vtx], self.kin_local[k][3 * vtx + 1], self.kin_local[k][3 * vtx + 2], 0))
-                w.append(p[0])
-                w.append(p[1])
-                w.append(p[2])
-            self.colliders.move_trimesh(i, w)
+            self.colliders.move_trimesh(i, placed_vertices(self.bset.bodies[i], self.kin_local[k]))
 
     def set_velocity(mut self, id: BodyId, v: Vec3, w: Vec3) raises:
         """Directly set body `id`'s linear/angular velocity (world frame) --

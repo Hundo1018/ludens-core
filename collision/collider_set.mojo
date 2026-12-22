@@ -204,6 +204,14 @@ struct ShapeDesc(Copyable, ImplicitlyCopyable, Movable):
     var hid: Int
 
 
+def _same_hull(a: HullShape, b: HullShape) -> Bool:
+    return a.round_r == b.round_r and a.v == b.v
+
+
+def _same_quat(a: Quat, b: Quat) -> Bool:
+    return a.x == b.x and a.y == b.y and a.z == b.z and a.w == b.w
+
+
 @fieldwise_init
 struct ColliderRow(Copyable, ImplicitlyCopyable, Movable):
     """One collider: its place in every per-collider list of `ColliderSet` (ROADMAP 17.43). `hull_id` and `mesh_id` are
@@ -221,7 +229,9 @@ struct ColliderRow(Copyable, ImplicitlyCopyable, Movable):
 
     def same_geometry(self, o: Self) -> Bool:
         """The same row of the same table (of one set); True for two shapes that have no data of their own."""
-        return self.hull_id == o.hull_id and self.mesh_id == o.mesh_id
+        if self.hull_id < 0 and self.mesh_id < 0:
+            return o.hull_id < 0 and o.mesh_id < 0
+        return self.shape == o.shape and self.hull_id == o.hull_id and self.mesh_id == o.mesh_id
 
 
 struct Surface(Copyable, Defaultable, Equatable, Movable):
@@ -617,15 +627,18 @@ struct ColliderSet(Movable, Deinitable):
         """Replace mesh collider `i`'s vertices (same triangles, same
         active-edge flags) and its world AABB: a kinematic mesh re-placed
         at its body's pose (ROADMAP 17.45)."""
+        self.world_aabb[i] = self.place_mesh(self.mesh_id[i], world_verts)
+
+    def place_mesh(mut self, row: Int, world_verts: List[Real]) raises -> AABB[3]:
+        """`move_trimesh` for row `row` of `meshes`, whether or not a collider has it: returns the new bounds."""
         self.epoch += 1
-        var mi = self.mesh_id[i]
-        var act = self.meshes[mi].active.copy()
-        var m = TriMesh(world_verts, self.meshes[mi].idx)
-        m.set_active_edges(act)
-        m.default_active = self.meshes[mi].default_active
-        m.material = self.meshes[mi].material.copy()
-        self.world_aabb[i] = m.bounds()
-        self.meshes[mi] = m^
+        var m = TriMesh(world_verts, self.meshes[row].idx)
+        m.set_active_edges(self.meshes[row].active)
+        m.default_active = self.meshes[row].default_active
+        m.material = self.meshes[row].material.copy()
+        var bb = m.bounds()
+        self.meshes[row] = m^
+        return bb
 
     def add_heightfield(
         mut self, heights: List[Real], nx: Int, nz: Int,
@@ -825,6 +838,50 @@ struct ColliderSet(Movable, Deinitable):
                     self.kid_rot.append(src.kid_rot[k])
         return out
 
+    def same_data(self, r: ColliderRow, src: Self, o: ColliderRow) -> Bool:
+        """The vertices, triangles, heights or children behind `r` are the ones behind `o`, a row of `src`: a copy made by
+        `copy_geometry` is still what this set has. False when a table lacks the row, True for two shapes that are all in
+        their rows. What is computed from the rest (normals, trees, block bounds) is not compared."""
+        if r.shape != o.shape or not self.holds(r) or not src.holds(o):
+            return False
+        match r.shape:
+            case == SHAPE_HULL:
+                return _same_hull(self.hulls[r.hull_id], src.hulls[o.hull_id])
+            case == SHAPE_TRIMESH:
+                ref a = self.meshes[r.mesh_id]
+                ref b = src.meshes[o.mesh_id]
+                return (
+                    a.v == b.v and a.idx == b.idx and a.active == b.active and a.default_active == b.default_active
+                    and a.material == b.material
+                )
+            case == SHAPE_HEIGHTFIELD:
+                ref a = self.fields[r.mesh_id]
+                ref b = src.fields[o.mesh_id]
+                return (
+                    a.nx == b.nx and a.nz == b.nz and a.cell == b.cell and a.ox == b.ox and a.oz == b.oz
+                    and a.active_cos == b.active_cos and a.h == b.h and a.material == b.material
+                )
+            case == SHAPE_SDF:
+                ref a = self.sdfs[r.mesh_id]
+                ref b = src.sdfs[o.mesh_id]
+                return a.res == b.res and a.cell == b.cell and a.origin == b.origin and a.values == b.values
+            case == SHAPE_COMPOUND:
+                var n = self.comp_n[r.mesh_id]
+                if n != src.comp_n[o.mesh_id]:
+                    return False
+                for k in range(n):
+                    var i = self.comp_first[r.mesh_id] + k
+                    var j = src.comp_first[o.mesh_id] + k
+                    var a = self.kid_desc[i]
+                    var b = src.kid_desc[j]
+                    if a.kind != b.kind or a.half != b.half or (a.hid < 0) != (b.hid < 0):
+                        return False
+                    if a.hid >= 0 and not _same_hull(self.hulls[a.hid], src.hulls[b.hid]):
+                        return False
+                    if self.kid_pos[i] != src.kid_pos[j] or not _same_quat(self.kid_rot[i], src.kid_rot[j]):
+                        return False
+        return True
+
     def geometry_bytes(self) -> Int:
         """The size of the shapes' own tables, without the per-collider lists."""
         comptime R = size_of[Real]()
@@ -842,28 +899,35 @@ struct ColliderSet(Movable, Deinitable):
         return n + 2 * size_of[Int]() * len(self.comp_first)
 
     def surface(self, i: Int) -> Surface:
+        return self.surface_of(self.row(i))
+
+    def surface_of(self, r: ColliderRow) -> Surface:
+        """`surface` of the mesh or heightfield that `r` names, whether or not a collider still has it."""
         var out = Surface()
-        if self.shape[i] == SHAPE_TRIMESH:
-            ref m = self.meshes[self.mesh_id[i]]
+        if r.shape == SHAPE_TRIMESH:
+            ref m = self.meshes[r.mesh_id]
             out.active = m.active.copy()
             out.default_active = m.default_active
             out.material = m.material.copy()
-        elif self.shape[i] == SHAPE_HEIGHTFIELD:
-            ref f = self.fields[self.mesh_id[i]]
+        elif r.shape == SHAPE_HEIGHTFIELD:
+            ref f = self.fields[r.mesh_id]
             out.active_cos = f.active_cos
             out.material = f.material.copy()
         return out^
 
     def set_surface(mut self, i: Int, s: Surface):
-        """Put back what `surface` gave for the same mesh or heightfield."""
+        self.set_surface_of(self.row(i), s)
+
+    def set_surface_of(mut self, r: ColliderRow, s: Surface):
+        """Put back what `surface_of` gave for the same mesh or heightfield."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
-        if self.shape[i] == SHAPE_TRIMESH:
-            ref m = self.meshes[self.mesh_id[i]]
+        if r.shape == SHAPE_TRIMESH:
+            ref m = self.meshes[r.mesh_id]
             m.active = s.active.copy()
             m.default_active = s.default_active
             m.material = s.material.copy()
-        elif self.shape[i] == SHAPE_HEIGHTFIELD:
-            ref f = self.fields[self.mesh_id[i]]
+        elif r.shape == SHAPE_HEIGHTFIELD:
+            ref f = self.fields[r.mesh_id]
             f.active_cos = s.active_cos
             f.material = s.material.copy()
 

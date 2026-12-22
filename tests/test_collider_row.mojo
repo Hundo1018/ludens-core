@@ -6,7 +6,8 @@
   2. `row` / `set_row` are exact for all nine kinds of shape and invalidate the narrow phase's reuse cache.
   3. `copy_geometry` gives another set the same shape bit for bit: vertices, faces, tree, block bounds, edge flags,
      materials, children of a compound with their hulls. Changing the copy leaves the original alone, and back.
-  4. `surface` / `set_surface` hold what can be edited in place on a mesh or heightfield: edge flags and materials.
+  4. `same_data` finds one changed number in any table.
+  5. `surface` / `set_surface` hold what can be edited in place on a mesh or heightfield: edge flags and materials.
 """
 
 from collision.collider_set import (
@@ -251,6 +252,59 @@ def test_copies(mut s: Suite) raises:
     s.eqi(kept, KINDS, "the copies stay what they were")
 
 
+def test_same_data(mut s: Suite) raises:
+    var a = ColliderSet()
+    nine(a)
+    var shelf = ColliderSet()
+    others(shelf)
+    var rows = List[ColliderRow]()
+    var same = 0
+    for i in range(KINDS):
+        rows.append(shelf.copy_geometry(a, a.row(i)))
+        same += Int(a.same_data(a.row(i), shelf, rows[i]))
+    s.eqi(same, KINDS, "kinds whose copy has the same data as the original")
+    var n = ColliderSet()
+    var none = 0
+    for i in range(KINDS):
+        none += Int(n.same_data(a.row(i), shelf, rows[i]))
+    s.eqi(none, 4, "a set without the row has not (four kinds are all in the row)")
+    var other = rows[SHAPE_HULL]
+    other.hull_id = 0
+    s.check(not a.same_data(a.row(SHAPE_HULL), shelf, other), "another hull is another hull")
+    # one number changed in each table
+    var kept = 0
+    for k in range(12):
+        var b = ColliderSet()
+        nine(b)
+        if k == 0:
+            b.hulls[b.hull_id[SHAPE_HULL]].v[4] += 0.25
+        elif k == 1:
+            b.meshes[b.mesh_id[SHAPE_TRIMESH]].v[4] += 0.25
+        elif k == 2:
+            b.meshes[b.mesh_id[SHAPE_TRIMESH]].active[1] ^= 1
+        elif k == 3:
+            b.meshes[b.mesh_id[SHAPE_TRIMESH]].material[1] = 5
+        elif k == 4:
+            b.fields[b.mesh_id[SHAPE_HEIGHTFIELD]].h[40] += 0.25
+        elif k == 5:
+            b.fields[b.mesh_id[SHAPE_HEIGHTFIELD]].active_cos = 0.5
+        elif k == 6:
+            b.sdfs[b.mesh_id[SHAPE_SDF]].values[9] += 0.25
+        elif k == 7:
+            b.kid_pos[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2] = Vec3(7, 7, 7, 0)
+        elif k == 8:
+            b.hulls[b.kid_desc[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 1].hid].v[3] += 0.25
+        elif k == 9:
+            b.hulls[b.hull_id[SHAPE_HULL]].round_r += 0.25
+        elif k == 10:
+            b.kid_rot[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2].y += 0.25
+        else:
+            b.kid_desc[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2].half[2] += 0.25
+        for i in range(KINDS):
+            kept += Int(b.same_data(b.row(i), shelf, rows[i]))
+    s.eqi(kept, 12 * (KINDS - 1), "one number changed: that shape differs and no other")
+
+
 def test_surface(mut s: Suite) raises:
     var a = ColliderSet()
     nine(a)
@@ -269,6 +323,12 @@ def test_surface(mut s: Suite) raises:
         ok += Int(words(a, a.row(i)) == before and a.epoch != e)
     s.eqi(ok, 2, "surfaces put back exactly, with a new epoch")
     s.check(a.surface(SHAPE_BOX) == a.surface(SHAPE_HULL), "a shape without a surface has an empty one")
+    var r = a.row(SHAPE_TRIMESH)
+    var was = a.surface(SHAPE_TRIMESH)
+    _ = a.add(Vec3(1, 1, 1, 0), SHAPE_TRIMESH)
+    s.check(a.surface_of(r) == was and a.surface(SHAPE_TRIMESH) != was, "with another shape in the slot the row still finds it")
+    var f = a.row(SHAPE_HEIGHTFIELD)
+    s.check(r.same_geometry(r) and not r.same_geometry(f), "row 0 of the meshes is not row 0 of the heightfields")
 
 
 def main() raises:
@@ -276,5 +336,6 @@ def main() raises:
     test_columns(s)
     test_rows(s)
     test_copies(s)
+    test_same_data(s)
     test_surface(s)
     s.finish()
