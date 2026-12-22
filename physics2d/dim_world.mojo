@@ -41,6 +41,7 @@ from collision.manifold import (
     sphere_sphere_manifold,
     sphere_box_manifold,
 )
+from collision.material import combine, COMBINE_GEOMETRIC, COMBINE_MAX
 from .shape2d import (
     Poly2,
     Rot2,
@@ -263,6 +264,20 @@ def world_inv_i[D: Int](q: RotT[D], body: BT[D]) -> InvIT[D]:
         var r1 = e0 * (d[0] * e0[1]) + e1 * (d[1] * e1[1]) + e2 * (d[2] * e2[1])
         var r2 = e0 * (d[0] * e0[2]) + e1 * (d[1] * e1[2]) + e2 * (d[2] * e2[2])
         return rebind[InvIT[D]](Mat3x3.from_rows(r0, r1, r2))
+
+
+def inv_i_free[D: Int](ii: InvIT[D], free: BT[D]) -> InvIT[D]:
+    """The inverse inertia of a body that turns only about the axes where
+    `free` is 1."""
+    comptime if D == 2:
+        return rebind[InvIT[D]](rebind[Real](ii) * rebind[Real](free))
+    else:
+        var m = rebind[Mat3x3](ii)
+        var f = rebind[Vec3](free)
+        for r in range(3):
+            for c in range(3):
+                m.m[r * 3 + c] = m.m[r * 3 + c] * f[r] * f[c]
+        return rebind[InvIT[D]](m)
 
 
 def kinetic[D: Int](mass: Real, inertia: BT[D], q: RotT[D], v: VT[D], w: BT[D]) -> Float64:
@@ -620,6 +635,87 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable):
     var gen: UInt32
 
 
+comptime STICK_SPEED: Real = 0.01
+"""A contact point that slides slower than this (m/s) has the static
+friction of its pair, a faster one the kinetic (`ContactScene6`'s rule)."""
+
+
+struct Material(Copyable, Equatable, ImplicitlyCopyable, Movable):
+    """The surface of a body, the same numbers in every dimension: set with
+    `World.set_material`, kept when an entity changes dimension.
+
+    A pair's coefficients follow `collision.material.combine`: where the two
+    bodies' modes differ the higher one is used. `rolling` and `spinning`
+    are lengths in metres: a contact pressed with N resists turning about
+    its tangents with at most `rolling` x N and about its normal with at
+    most `spinning` x N (the larger value of the two bodies). In 2D there is
+    no turn about the normal, so `spinning` does nothing there."""
+
+    var friction: Real
+    var static_friction: Real  # < 0: the same as `friction`
+    var friction_combine: Int
+    var restitution: Real
+    var restitution_combine: Int
+    var rolling: Real
+    var spinning: Real
+
+    def __init__(
+        out self,
+        *,
+        friction: Real = 0.6,
+        static_friction: Real = -1,
+        friction_combine: Int = COMBINE_GEOMETRIC,
+        restitution: Real = 0,
+        restitution_combine: Int = COMBINE_MAX,
+        rolling: Real = 0,
+        spinning: Real = 0,
+    ):
+        self.friction = friction
+        self.static_friction = static_friction
+        self.friction_combine = friction_combine
+        self.restitution = restitution
+        self.restitution_combine = restitution_combine
+        self.rolling = rolling
+        self.spinning = spinning
+
+    def plain(self) -> Bool:
+        """Nothing beyond the friction and restitution numbers is set."""
+        return self == Material(friction=self.friction, restitution=self.restitution)
+
+    def valid(self) -> Bool:
+        var ok = isfinite(self.friction) and self.friction >= 0
+        ok = ok and isfinite(self.static_friction)
+        ok = ok and self.restitution >= 0 and self.restitution <= 1
+        ok = ok and isfinite(self.rolling) and self.rolling >= 0
+        ok = ok and isfinite(self.spinning) and self.spinning >= 0
+        ok = ok and self.friction_combine >= COMBINE_GEOMETRIC and self.friction_combine <= COMBINE_MAX
+        return ok and self.restitution_combine >= COMBINE_GEOMETRIC and self.restitution_combine <= COMBINE_MAX
+
+
+struct PairMaterial(Copyable, ImplicitlyCopyable, Movable):
+    """What a contact between two surfaces uses."""
+
+    var friction: Real
+    var static_friction: Real
+    var restitution: Real
+    var rolling: Real
+    var spinning: Real
+
+    def __init__(out self, a: Material, b: Material):
+        self.friction = combine(a.friction, b.friction, a.friction_combine, b.friction_combine)
+        self.static_friction = self.friction
+        if a.static_friction >= 0 or b.static_friction >= 0:
+            self.static_friction = combine(
+                a.static_friction if a.static_friction >= 0 else a.friction,
+                b.static_friction if b.static_friction >= 0 else b.friction,
+                a.friction_combine,
+                b.friction_combine,
+            )
+        self.restitution = combine(a.restitution, b.restitution, a.restitution_combine, b.restitution_combine)
+        self.rolling = max(a.rolling, b.rolling)
+        self.spinning = max(a.spinning, b.spinning)
+
+
 struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var ra: VT[Self.D]  # anchor relative to A's centre (world orientation at prepare)
     var rb: VT[Self.D]
@@ -631,9 +727,11 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var tangent_mass: TT[Self.D]
     var rel_vel: Real
     var id: UInt32  # feature id, D = 2
+    var stick: Bool  # it has the pair's static friction this tick
     var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`_old_points`)
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
+        self.stick = False
         self.on_a = VT[Self.D](0)
         self.ra = ra
         self.rb = rb
@@ -661,6 +759,12 @@ struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var friction: Real
     var restitution: Real
     var static_pair: Bool
+    # the rest is set only in a world with `_rich` surfaces
+    var static_friction: Real
+    var rolling: Real
+    var spinning: Real
+    var belt: VT[Self.D]  # surface velocity of B relative to A's
+    var turn: BT[Self.D]  # accumulated impulses of the rolling and spin rows
 
     def __init__(
         out self,
@@ -683,6 +787,11 @@ struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
         self.first = first
         self.count = count
         self.friction = friction
+        self.static_friction = friction
+        self.rolling = 0
+        self.spinning = 0
+        self.belt = VT[Self.D](0)
+        self.turn = BT[Self.D](0)
         self.restitution = restitution
         self.static_pair = static_pair
 
@@ -764,6 +873,16 @@ struct World[D: Int](Movable):
     var lin_damp: List[Real]
     var ang_damp: List[Real]
     var fixed_rot: List[Bool]
+    # surfaces and axis locks beyond friction and restitution. The two flags
+    # keep the plain step at the operations of `World2`
+    var _rich: Bool  # a body has a `set_material` or a surface velocity
+    var _locks: Bool  # a body has an axis lock
+    var _stirred: List[Int]  # bodies whose surface or locks changed since the last step
+    var _surface: List[Material]  # friction and restitution are read from their lists
+    var surface: List[Self.V]  # velocity of the body's surface over the body, body frame
+    var locked: List[Bool]
+    var free_lin: List[Self.V]  # 1 on the world axes the body may move along, 0 on the locked ones
+    var free_ang: List[Self.B]  # the same for turning about them
     var category: List[UInt32]
     var mask: List[UInt32]
     var force: List[Self.V]
@@ -832,6 +951,14 @@ struct World[D: Int](Movable):
         self.lin_damp = List[Real]()
         self.ang_damp = List[Real]()
         self.fixed_rot = List[Bool]()
+        self._rich = False
+        self._locks = False
+        self._stirred = List[Int]()
+        self._surface = List[Material]()
+        self.surface = List[Self.V]()
+        self.locked = List[Bool]()
+        self.free_lin = List[Self.V]()
+        self.free_ang = List[Self.B]()
         self.category = List[UInt32]()
         self.mask = List[UInt32]()
         self.force = List[Self.V]()
@@ -897,6 +1024,11 @@ struct World[D: Int](Movable):
             self.lin_damp.append(0)
             self.ang_damp.append(0)
             self.fixed_rot.append(False)
+            self._surface.append(Material())
+            self.surface.append(zero)
+            self.locked.append(False)
+            self.free_lin.append(Self.V(1))
+            self.free_ang.append(Self.B(1))
             self.category.append(0)
             self.mask.append(0)
             self.force.append(zero)
@@ -930,6 +1062,11 @@ struct World[D: Int](Movable):
         self.lin_damp[slot] = 0
         self.ang_damp[slot] = 0
         self.fixed_rot[slot] = False
+        self._surface[slot] = Material()
+        self.surface[slot] = zero
+        self.locked[slot] = False
+        self.free_lin[slot] = Self.V(1)
+        self.free_ang[slot] = Self.B(1)
         self.category[slot] = 1
         self.mask[slot] = 0xFFFFFFFF
         self.force[slot] = zero
@@ -951,7 +1088,115 @@ struct World[D: Int](Movable):
         else:
             self.inv_m[i] = 0
             self.inv_i_body[i] = Self.B(0)
+        self._place_inertia(i)
+
+    def _place_inertia(mut self, i: Int):
+        """The world inverse inertia at the body's present rotation; the rows
+        and columns of locked axes are 0."""
         self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
+        if self._locks and self.locked[i]:
+            self.inv_i[i] = inv_i_free[Self.D](self.inv_i[i], self.free_ang[i])
+
+    def _checked(self, id: BodyId, what: String) raises -> Int:
+        if not self.is_valid(id):
+            raise Error("World." + what + ": invalid or removed body")
+        return id.slot
+
+    def _material(self, i: Int) -> Material:
+        """The surface of body `i`, or of the tile grid for -1."""
+        if i < 0:
+            return Material(friction=self.tiles.friction, restitution=self.tiles.restitution)
+        var m = self._surface[i]
+        m.friction = self.friction[i]
+        m.restitution = self.restitution[i]
+        return m
+
+    def material(self, id: BodyId) raises -> Material:
+        return self._material(self._checked(id, "material"))
+
+    def set_material(mut self, id: BodyId, m: Material) raises:
+        var i = self._checked(id, "set_material")
+        if not m.valid():
+            raise Error("World.set_material: a coefficient is negative or not finite, restitution is above 1, or a combine mode is unknown")
+        self._surface[i] = m
+        self.friction[i] = m.friction
+        self.restitution[i] = m.restitution
+        self._rich = True
+        self._wake_near(i)
+
+    def set_surface_velocity(mut self, id: BodyId, v: Self.V) raises:
+        """The surface of the body moves at `v` over the body (a conveyor
+        belt), in the body's frame: friction pulls what touches it to that
+        speed. The part along a contact's normal does nothing."""
+        var i = self._checked(id, "set_surface_velocity")
+        if not vfinite[Self.D](v):
+            raise Error("World.set_surface_velocity: the velocity must be finite")
+        self.surface[i] = v
+        self._rich = True
+        self._wake_near(i)
+
+    def set_axis_locks(mut self, id: BodyId, lin: Self.V, ang: Self.B) raises:
+        """Locks a dynamic body's motion along (`lin`) and turning about
+        (`ang`) the world axes with a value other than 0; zeros free it.
+        Along a locked axis the body takes part in contacts as a static one."""
+        var i = self._checked(id, "set_axis_locks")
+        var fl = Self.V(0)
+        var fa = Self.B(0)
+        var any = False
+        comptime for k in range(Self.D):
+            fl[k] = 1 if lin[k] == 0 else 0
+            any = any or lin[k] != 0
+        comptime for k in range(Self.D * (Self.D - 1) // 2):
+            fa[k] = 1 if ang[k] == 0 else 0
+            any = any or ang[k] != 0
+        self._set_free(i, fl, fa, any)
+
+    def _set_free(mut self, i: Int, lin: Self.V, ang: Self.B, any: Bool):
+        self.free_lin[i] = lin
+        self.free_ang[i] = ang
+        self.locked[i] = any
+        if any:
+            self._locks = True
+            if self.motion[i] == MOTION_DYNAMIC:
+                self.v[i] = self.v[i] * lin
+                self.w[i] = self.w[i] * ang
+        self._place_inertia(i)
+        self._wake_near(i)
+
+    def _wake_near(mut self, i: Int):
+        """Wakes body `i` and the sleeping bodies its bounds touch."""
+        self._stirred.append(i)
+        self._wake(i)
+        var b = shape_bounds[Self.D](self.world_shape[i])
+        for j in range(len(self.alive)):
+            if j == i or not self.alive[j] or self.awake[j] or self.motion[j] != MOTION_DYNAMIC:
+                continue
+            var o = shape_bounds[Self.D](self.world_shape[j])
+            var apart = False
+            comptime for k in range(Self.D):
+                apart = apart or o[0][k] > b[1][k] + SPECULATIVE or o[1][k] < b[0][k] - SPECULATIVE
+            if not apart:
+                self._wake(j)
+
+    @always_inline
+    def _free_part(self, i: Int, j: Self.V) -> Self.V:
+        """The part of `j` along the axes body `i` may move along."""
+        if self._locks and self.locked[i]:
+            return j * self.free_lin[i]
+        return j
+
+    @always_inline
+    def _im_along(self, i: Int, im: Real, d: Self.V) -> Real:
+        """Inverse mass `im` of body `i` as seen along the unit vector `d`."""
+        if self._locks and i >= 0 and self.locked[i]:
+            return im * vdot[Self.D](d * self.free_lin[i], d)
+        return im
+
+    def _belt_velocity(self, i: Int) -> Self.V:
+        """The surface velocity of body `i` in world axes; 0 for the tiles."""
+        if i < 0:
+            return Self.V(0)
+        return rot_rotate[Self.D](self.q[i], self.surface[i])
 
     def _origin(self, i: Int) -> Self.V:
         return self.c[i] - rot_rotate[Self.D](self.q[i], self.local_center[i])
@@ -1129,9 +1374,16 @@ struct World[D: Int](Movable):
             self.points.append(
                 SolverPoint[Self.D](ra, rb, man_sep[Self.D](m, k) - vdot[Self.D](rb - ra, n), man_id[Self.D](m, k))
             )
-        self.contacts.append(
-            Contact[Self.D](a, b, cell, key, n, first, count, sqrt(fr_a * fr_b), max(re_a, re_b), static_pair)
-        )
+        var ct = Contact[Self.D](a, b, cell, key, n, first, count, sqrt(fr_a * fr_b), max(re_a, re_b), static_pair)
+        if self._rich:
+            var m = PairMaterial(self._material(a), self._material(b))
+            ct.friction = m.friction
+            ct.static_friction = m.static_friction
+            ct.restitution = m.restitution
+            ct.rolling = m.rolling
+            ct.spinning = m.spinning
+            ct.belt = self._belt_velocity(b) - self._belt_velocity(a)
+        self.contacts.append(ct)
 
     def _collide(mut self, dt: Real):
         swap(self.prev_contacts, self.contacts)
@@ -1355,14 +1607,18 @@ struct World[D: Int](Movable):
             var from_points = self._old_points(old, ct)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
-                var kn = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
+                var kn = self._im_along(a, ma, n) + self._im_along(b, mb, n) + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
                 sp.normal_mass = Real(1) / kn if kn > 0 else Real(0)
                 comptime for ti in range(Self.D - 1):
                     var t = tangent[Self.D](n, ti)
-                    var kt = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, t)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, t)) * sb
+                    var kt = self._im_along(a, ma, t) + self._im_along(b, mb, t) + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, t)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, t)) * sb
                     sp.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
                 var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
                 sp.rel_vel = vdot[Self.D](n, dv)
+                if ct.static_friction != ct.friction:
+                    var slide = dv + ct.belt
+                    slide = slide - n * vdot[Self.D](n, slide)
+                    sp.stick = vdot[Self.D](slide, slide) < STICK_SPEED * STICK_SPEED
                 if ct.restitution != 0 and sp.rel_vel <= -self.restitution_threshold:
                     self._impact = True
                 # The impulse of an impact is not a load that goes on: started
@@ -1452,33 +1708,109 @@ struct World[D: Int](Movable):
             var w = self.w[i] + ang_accel[Self.D](self.inv_i[i], self.torque[i], h)
             v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
+            if self._locks and self.locked[i]:
+                v = v * self.free_lin[i]
+                w = w * self.free_ang[i]
             self.v[i] = v
             self.w[i] = w
         if self._impact:
             self._take_energy()
 
     @always_inline
-    def _apply(mut self, a: Int, b: Int, ra: Self.V, rb: Self.V, j: Self.V):
+    def _apply[rich: Bool](mut self, a: Int, b: Int, ra: Self.V, rb: Self.V, j: Self.V):
         if a >= 0:
             var sa = self._cs(a)
-            self.v[a] = self.v[a] - j * (self.inv_m[a] * sa)
+            self.v[a] = self.v[a] - (self._free_part(a, j) if rich else j) * (self.inv_m[a] * sa)
             self.w[a] = self.w[a] - inv_i_apply[Self.D](self.inv_i[a], wedge[Self.D](ra, j)) * sa
         if b >= 0:
             var sb = self._cs(b)
-            self.v[b] = self.v[b] + j * (self.inv_m[b] * sb)
+            self.v[b] = self.v[b] + (self._free_part(b, j) if rich else j) * (self.inv_m[b] * sb)
             self.w[b] = self.w[b] + inv_i_apply[Self.D](self.inv_i[b], wedge[Self.D](rb, j)) * sb
 
+    def _apply_turn(mut self, a: Int, b: Int, j: Self.B):
+        if a >= 0:
+            self.w[a] = self.w[a] - inv_i_apply[Self.D](self.inv_i[a], j) * self._cs(a)
+        if b >= 0:
+            self.w[b] = self.w[b] + inv_i_apply[Self.D](self.inv_i[b], j) * self._cs(b)
+
+    def _solve_turn(mut self, k: Int):
+        """Rolling and spin resistance of contact `k`: angular impulses
+        against the pair's relative turn, about the tangents (3D: a disk) at
+        most `rolling` x the normal impulse, about the normal at most
+        `spinning` x it. Not carried over from the last substep: the rows
+        see the torque of the warm-started friction and take it whole."""
+        var ct = self.contacts[k]
+        var load: Real = 0
+        for p in range(ct.first, ct.first + ct.count):
+            load += self.points[p].normal_impulse
+        var rel = self._vel(ct.b)[1] - self._vel(ct.a)[1]
+        var sa = self._cs(ct.a) if ct.a >= 0 else Real(1)
+        var sb = self._cs(ct.b) if ct.b >= 0 else Real(1)
+        var ia = self._ii(ct.a)
+        var ib = self._ii(ct.b)
+        comptime if Self.D == 2:
+            var one = Self.B(1)
+            var kk = inv_i_quad[Self.D](ia, one) * sa + inv_i_quad[Self.D](ib, one) * sb
+            if not (kk > 0):
+                return
+            var cap = ct.rolling * load
+            var now = min(max(ct.turn - rel / kk, Self.B(-cap)), Self.B(cap))
+            self._apply_turn(ct.a, ct.b, now - ct.turn)
+            ct.turn = now
+        else:
+            var n = rebind[Vec3](ct.normal)
+            var tb = tangent_basis(n)
+            var had = rebind[Vec3](ct.turn)
+            var w = rebind[Vec3](rel)
+            var roll = Vec3(0, 0, 0, 0)
+            var spin: Real = 0
+            for ax in range(3):
+                var t = n if ax == 0 else (tb[0] if ax == 1 else tb[1])
+                var tt = rebind[Self.B](t)
+                var kk = inv_i_quad[Self.D](ia, tt) * sa + inv_i_quad[Self.D](ib, tt) * sb
+                var now = dot(had, t)
+                if kk > 0:
+                    now -= dot(w, t) / kk
+                if ax == 0:
+                    spin = min(max(now, -ct.spinning * load), ct.spinning * load)
+                else:
+                    roll = roll + t * now
+            var cap = ct.rolling * load
+            var m2 = dot(roll, roll)
+            if m2 > cap * cap:
+                roll = roll * (cap / sqrt(m2))
+            var now = roll + n * spin
+            self._apply_turn(ct.a, ct.b, rebind[Self.B](now - had))
+            ct.turn = rebind[Self.B](now)
+        self.contacts[k] = ct
+
     def _warm_start(mut self):
+        if self._rich or self._locks:
+            self._warm_start_rows[True]()
+        else:
+            self._warm_start_rows[False]()
+
+    def _warm_start_rows[rich: Bool](mut self):
         for k in range(len(self.contacts)):
+            if rich:
+                self.contacts[k].turn = Self.B(0)
             var ct = self.contacts[k]
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var j = ct.normal * sp.normal_impulse
                 comptime for ti in range(Self.D - 1):
                     j = j + tangent[Self.D](ct.normal, ti) * sp.tangent_impulse[ti]
-                self._apply(ct.a, ct.b, sp.ra, sp.rb, j)
+                self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, j)
 
     def _solve(mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
+        """A world without `_rich` surfaces and `_locks` runs the rows
+        compiled without them."""
+        if self._rich or self._locks:
+            self._solve_rows[True](inv_h, soft, static_soft, use_bias)
+        else:
+            self._solve_rows[False](inv_h, soft, static_soft, use_bias)
+
+    def _solve_rows[rich: Bool](mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var a = ct.a
@@ -1520,8 +1852,10 @@ struct World[D: Int](Movable):
                 imp = new_imp - sp.normal_impulse
                 sp.normal_impulse = new_imp
                 sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
-                self._apply(a, b, sp.ra, sp.rb, n * imp)
+                self._apply[rich](a, b, sp.ra, sp.rb, n * imp)
                 self.points[p] = sp
+            if rich and (ct.rolling > 0 or ct.spinning > 0):
+                self._solve_turn(k)
             comptime for ti in range(Self.D - 1):
                 var t = tangent[Self.D](n, ti)
                 for p in range(ct.first, ct.first + ct.count):
@@ -1530,12 +1864,14 @@ struct World[D: Int](Movable):
                     var vb = self._vel(b)
                     var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
                     var vt = vdot[Self.D](dv, t)
+                    if rich:
+                        vt += vdot[Self.D](ct.belt, t)
                     var imp = -sp.tangent_mass[ti] * vt
-                    var max_f = ct.friction * sp.normal_impulse
+                    var max_f = (ct.static_friction if rich and sp.stick else ct.friction) * sp.normal_impulse
                     var new_imp = min(max(sp.tangent_impulse[ti] + imp, -max_f), max_f)
                     imp = new_imp - sp.tangent_impulse[ti]
                     sp.tangent_impulse[ti] = new_imp
-                    self._apply(a, b, sp.ra, sp.rb, t * imp)
+                    self._apply[rich](a, b, sp.ra, sp.rb, t * imp)
                     self.points[p] = sp
 
     def _integrate_positions(mut self, h: Real):
@@ -1581,7 +1917,7 @@ struct World[D: Int](Movable):
                 var new_imp = max(sp.normal_impulse + imp, Real(0))
                 imp = new_imp - sp.normal_impulse
                 sp.normal_impulse = new_imp
-                self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
+                self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
                 self.points[p] = sp
         self._limit_rebound(v0, w0)
 
@@ -1758,6 +2094,7 @@ struct World[D: Int](Movable):
         return h
 
     def _finalize(mut self, dt: Real):
+        self._stirred.clear()
         var n = len(self.alive)
         # NaN guard: put the body back where the step started, at rest
         for i in range(n):
@@ -1782,7 +2119,7 @@ struct World[D: Int](Movable):
                     if after > before * (1 + REBOUND_SLACK):
                         self.w[i] = self.w[i] * Real(sqrt(before / after))
                 if self.motion[i] != MOTION_STATIC:
-                    self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
+                    self._place_inertia(i)
         if self.continuous:
             self._sweep()
         for i in range(n):

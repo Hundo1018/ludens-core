@@ -38,7 +38,7 @@ from geometry.vec import Real, Vec3, WorldType, dot, tangent_basis
 from geometry.quat import Quat
 from .rigid6 import QuatBody6, Inertia3
 from .contact6 import ContactConstraint, anchor_world
-from .material import combine
+from collision.material import combine
 from .solver_config import SolverConfig, FRICTION_PYRAMID
 from .solver6 import ContactScene6
 
