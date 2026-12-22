@@ -50,6 +50,7 @@ tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in
 tests/test_lbm_tau_field.mojo	  two-layer channel: peak # at y # (centre # , zero shear y# # );  worst |u - analytic| #  = # of the peak
 tests/test_levelset_particles.mojo	  reseed every # steps: volume #  seed once #  particles # -> #
 tests/test_mac_multigrid.mojo	iterations over # steps: Jacobi PCG #  MGPCG #
+tests/test_mesh_two_sided.mojo	  room: left # largest |coordinate| #
 tests/test_multigrid.mojo	symmetry: <Mu, v> #  <u, Mv> #
 tests/test_multiphase.mojo	  t # s: oil - water mean height #   equal densities #
 tests/test_multiphase.mojo	mean pressure in the bottom two rows # Pa  (hydrostatic, both layers above them: # )
