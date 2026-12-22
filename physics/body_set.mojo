@@ -28,10 +28,11 @@ overwriting a reused slot through `ColliderSet.add`'s `at` parameter.
 `physics/fracture.mojo` removes bodies through it.
 """
 
+from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from collision.manifold import Axes3
 from collision.collider_set import Pose3
-from .rigid6 import Body6
+from .rigid6 import Body6, Inertia3, Pose6
 from .material import COMBINE_AVERAGE, COMBINE_MAX
 
 # Motion type (replaces `statics: List[Bool]`, 54 references before this
@@ -313,35 +314,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.reuse_slot = -1
             self.bodies[slot] = b^
             self.motion[slot] = motion
-            self.sleeping[slot] = False
-            self.sleep_timer[slot] = 0
-            self.island[slot] = -1
-            self.restitution[slot] = 0
-            self.can_sleep[slot] = True
-            self.friction[slot] = -1
-            self.friction_combine[slot] = COMBINE_AVERAGE
-            self.restitution_combine[slot] = COMBINE_MAX
-            self.grav_on[slot] = False
-            self.grav[slot] = Vec3(0, 0, 0, 0)
-            self.frozen_motion[slot] = -1
-            self.lin_damping[slot] = 0
-            self.ang_damping[slot] = 0
-            self.gravity_scale[slot] = 1
-            self.locks[slot] = 0
-            self.max_lin[slot] = 0
-            self.max_ang[slot] = 0
-            self.force[slot] = Vec3(0, 0, 0, 0)
-            self.torque[slot] = Vec3(0, 0, 0, 0)
-            self.sleep_lin[slot] = -1
-            self.sleep_ang[slot] = -1
-            self.report[slot] = False
-            self.ccd_mode[slot] = 0
-            self.static_friction[slot] = -1
-            self.rolling[slot] = 0
-            self.spinning[slot] = 0
-            self.contact_hertz[slot] = 0
-            self.contact_zeta[slot] = 0
-            self.adhesion[slot] = 0
+            self._fresh(slot)
             if regen:
                 self.generation[slot] = self.reuse_gen
             return BodyId(slot, self.generation[slot])
@@ -381,6 +354,38 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.gen_hwm.append(self.gen_new)
         return BodyId(slot, self.gen_new)
 
+    def _fresh(mut self, slot: Int):
+        """What a new body starts with, apart from the body itself and its motion type."""
+        self.sleeping[slot] = False
+        self.sleep_timer[slot] = 0
+        self.island[slot] = -1
+        self.restitution[slot] = 0
+        self.can_sleep[slot] = True
+        self.friction[slot] = -1
+        self.friction_combine[slot] = COMBINE_AVERAGE
+        self.restitution_combine[slot] = COMBINE_MAX
+        self.grav_on[slot] = False
+        self.grav[slot] = Vec3(0, 0, 0, 0)
+        self.frozen_motion[slot] = -1
+        self.lin_damping[slot] = 0
+        self.ang_damping[slot] = 0
+        self.gravity_scale[slot] = 1
+        self.locks[slot] = 0
+        self.max_lin[slot] = 0
+        self.max_ang[slot] = 0
+        self.force[slot] = Vec3(0, 0, 0, 0)
+        self.torque[slot] = Vec3(0, 0, 0, 0)
+        self.sleep_lin[slot] = -1
+        self.sleep_ang[slot] = -1
+        self.report[slot] = False
+        self.ccd_mode[slot] = 0
+        self.static_friction[slot] = -1
+        self.rolling[slot] = 0
+        self.spinning[slot] = 0
+        self.contact_hertz[slot] = 0
+        self.contact_zeta[slot] = 0
+        self.adhesion[slot] = 0
+
     def remove(mut self, id: BodyId):
         """Tombstone the slot (`MOTION_REMOVED`) and bump its generation, so
         a `BodyId` captured before this call reads `is_valid() == False`
@@ -392,9 +397,11 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         debug_assert(self.is_valid(id), "BodySet.remove: stale BodyId")
         var slot = id.slot
         self.motion[slot] = MOTION_REMOVED
-        self.sleeping[slot] = False
-        self.sleep_timer[slot] = 0
-        self.island[slot] = -1
+        # nothing of the body stays, so a snapshot does not depend on what is gone (17.43)
+        self._fresh(slot)
+        self.bodies[slot].set_pose(Pose6(Vec3(0, 0, 0, 0), Quat.identity()))
+        self.bodies[slot].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        self.bodies[slot].set_inertia(Inertia3(1, 1, 1, 1))
         var g = self.generation[slot]
         if self.gen_hwm[slot] > g:
             g = self.gen_hwm[slot]

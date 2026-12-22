@@ -378,6 +378,18 @@ struct ColliderSet(Movable, Deinitable):
             self.sensor[i] = False
         return i
 
+    def clear_slot(mut self, i: Int):
+        """The body in slot `i` is gone: nothing of its collider stays in the row. No `epoch` bump, because no pair of a
+        removed body is looked up again before `add` takes the slot."""
+        self.shape[i] = SHAPE_BOX
+        self.half[i] = Vec3(0, 0, 0, 0)
+        self.hull_id[i] = -1
+        self.mesh_id[i] = -1
+        self.world_aabb[i] = AABB[3](Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        self.category[i] = 1
+        self.mask[i] = 0xFFFFFFFF
+        self.sensor[i] = False
+
     def add_ground_slab(
         mut self, top: Real, thickness: Real = 0.25, extent: Real = 1000
     ) -> Tuple[Int, Pose3]:

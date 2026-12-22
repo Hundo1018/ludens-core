@@ -9,14 +9,17 @@
   contact rules     a belt or an ice patch does not act on the next body in the slot; the index of another body's rule
                     does not change, and a freed index is used again.
   tiers             the tier of the body that left (17.85) is not the next one's.
+  free slots        the save does not carry what a removed body was: its shape, pose and properties are gone from it.
   extreme           200 add / remove cycles in one slot leave nothing behind; a rule on a removed body is refused.
 """
 
 from harness.runner import Suite
+from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from physics.rigid6 import QuatBody6, Inertia3
+from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import BodyId, ContactScene6
 from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION
+from physics.serialize import scene_to_bytes
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -126,6 +129,35 @@ def main() raises:
     for _ in range(30):
         t.step_soft(DT, G)
     s.check(t.bset.bodies[next.index()].position()[1] < 4.5, "a body in the slot of one that was held still falls")
+
+    # ---- free slots --------------------------------------------------------------
+    var used = ContactScene6[QuatBody6]()
+    var plain = ContactScene6[QuatBody6]()
+    for k in range(2):
+        ref sc = used if k == 0 else plain
+        _ = _box(sc, O, Vec3(9, 0.5, 9, 0), True)
+        sc.set_damping(sc.bset.id_of(0), 0.1, 0.1)  # one body keeps the property columns in the save
+        var big = List[Real]()
+        for i in range(300):
+            big.append(Real(i % 7))
+        var idx = List[Int]()
+        for i in range(98):
+            idx.extend([i, i + 1, i + 2])
+        var mesh = sc.add_trimesh(QuatBody6.at_rest(O, Inertia3.box(1, 1, 1, 1)), big, idx)
+        var hull = sc.add_hull(QuatBody6.at_rest(O, Inertia3.box(1, 1, 1, 1)), [1, 1, 1, -1, -1, 1, -1, 1, -1, 1, -1, -1], False)
+        if k == 0:
+            sc.set_kinematic(mesh)
+            sc.teleport(hull, Pose6(Vec3(1, 2, 3, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1)))
+            sc.set_velocity(hull, Vec3(1, 0, 0, 0), Vec3(0, 1, 0, 0))
+            sc.set_mass(hull, 7)
+            sc.set_damping(hull, 0.5, 0.5)
+            sc.set_filter(hull.index(), 4, 4)
+            sc.set_sensor(hull.index(), True)
+            sc.set_friction(hull.index(), 0.9)
+        sc.remove_body(mesh)
+        sc.remove_body(hull)
+    s.check(scene_to_bytes(used) == scene_to_bytes(plain), "the save is the same whatever the removed bodies were like")
+    s.check(len(scene_to_bytes(plain)) < 1200, "and without the vertices of a removed mesh")
 
     # ---- extremes ----------------------------------------------------------------
     var refused = False

@@ -932,18 +932,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         dangling joint would be a live out-of-bounds-meaning read, not just
         stale data. The caller removes/replaces the joint first.
 
-        `ColliderSet` keeps collider `i`'s shape data in place -- it has no
-        free list of its own (unlike `BodySet`), so a reused slot's `add*`
-        call OVERWRITES it via the `at` parameter (`ColliderSet.add`'s
-        docstring) rather than the two index spaces drifting apart. Until
-        that reuse happens, the stale row is simply never read again: every
-        candidate-pair loop in `_collect_pairs` now skips `is_removed`
-        bodies before touching `self.colliders` at that index."""
+        `ColliderSet` has no free list of its own (unlike `BodySet`): a reused slot's `add*` call overwrites collider
+        `i` via the `at` parameter (`ColliderSet.add`'s docstring). Until then the slot is blank, so a snapshot does not
+        carry the shape of a body that is gone (17.43), and every candidate-pair loop in `_collect_pairs` skips
+        `is_removed` bodies before touching `self.colliders` at that index. The vertices stay in the tables until the
+        scene is loaded."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
         self.bset.remove(id)
+        self.colliders.clear_slot(i)
         # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
         self._drop_kin(i)
         for ref r in self.rules:
