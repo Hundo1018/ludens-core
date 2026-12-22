@@ -1073,6 +1073,8 @@
 > **進度(2026-12-22,面接觸暖啟動)** 🔶:面接觸(3D 物體沿平面法向被 2D 實體撐住)沿用上一 tick 的法向與切向衝量(`MixedWorld._face_warm_start`,鍵為平面、兩個 slot、點編號,世代相同才沿用)。3D 方塊疊在靜止 2D 方塊上,最下面一塊陷入平面:1 層 0.81 → 0.07 mm、4 層 3.8 → 0.29 mm、10 層由 17 mm 並倒塌 → 0.70 mm 且站住。`tests/test_dim_face.mojo` 70 / 70(第 12–14 節),其餘六個維度測試檔不變。第 2 步還剩:跨維度與面接觸的寬相、平面移動與刪除、拒絕次數接 `diag.counters`、playground 場景確認。
 >
 > **進度(2026-12-22,3D-2D 接觸的寬相)** 🔶:每個平面的 2D 物體依外框下界排序,3D 物體只比外框在該軸碰得到的(`MixedWorld._bp_build` / `_bp_query`;`broadphase = False` 保留全比對)。`tests/test_dim_broad.mojo` 14 / 14:900 個實體三個平面、三組種子各 240 tick,開與關每個 tick 的雜湊與接觸數相同;五種邊界情形相同。檢視的 2D 物體數降到 2.1 %(5840 萬 → 121 萬),整步 6.3–7.0 ms → 3.6–3.8 ms。第 2 步還剩:平面移動與刪除、拒絕次數接 `diag.counters`、playground 場景確認。
+>
+> **進度(2026-12-22,拒絕次數進 `diag.counters`)** 🔶:被拒絕的降維 / 升維請求除了 `MixedWorld.refused`,也記在 3D 世界的計數器 `DIM_REQUEST_REFUSED`(`dim_request_refused`,id 26,`COUNT` 26 → 27)。`tests/test_dim_request.mojo` 32 / 32(第 6 節):四種拒絕各 250 次直接呼叫、升回被佔的位置 1 次、同一 tick 200 個排隊請求,計數器 = `refused` = 1201;已滿足的請求(`DIM_ALREADY`)不算;被拒絕的請求沒有改變任何實體的維度。第 2 步還剩:平面移動與刪除、playground 場景確認。
 > **不在 core**:繪製與編輯器的同一目標在 ludens-engine(其 AGENTS.md)。
 
 ---
