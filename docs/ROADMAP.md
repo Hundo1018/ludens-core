@@ -69,6 +69,16 @@
   `PoseHistory.reset`,`Runtime` 生成時呼叫;修正後 300 幀 418 次生成、405 次刪除，每個物體畫出的位置都在自己的路徑上(誤差 7.6e-6 m)。拿掉 `reset` 這兩項檢查會失敗。
   dt 抖動:2000 幀隨機 0–1/20 s,含 21 次 0.5 s 停頓(`max_steps` 截斷)與 65 個零長度幀:alpha 都在 [0, 1),等速物體畫出的位置不倒退，
   與「上一 tick + alpha × 一個 tick 的位移」差 3.1e-5 m。瞬移:之後 12 幀沒有任何一幀畫在新舊位置之間。
+- **2026-12-22 17.1 seam 補完(✅)**:`gameplay/character.mojo` 的 `CharacterControllerOf[S: CharacterSweep]`,`ShapeSweep`(真 shape sweep,`CharacterController` 別名照舊)與 `RaySweep`
+  (從形狀前緣表面取樣射線：膠囊 1 + 256 方向 + 32 × 5 圈，方塊每面 5 × 5;每個命中點再對移動中的膠囊 / 方塊算精確到達時間與法線，並在最早命中點周圍做兩層 5 × 5 加密)。
+  `tests/test_character_sweep.mojo` 64/64:同一個場景函式各建一份給兩個後端，20 組落點差 0–5.8 mm(平地、20° / 60° / 85° 坡、0.2 台階、0.6 方塊、牆、天花板跳、運動平台、三角網格、
+  heightfield、0.15 樓梯、V 形夾縫、20 m 墜落、30 m/s 撞 0.1 m 牆、方塊形狀圓角 0 / 0.02 / 0.05);400 條隨機掃掠射線從不早於真掃掠，遲到 p50 0、p95 1.7 mm、最差 0.50 m(擦邊),
+  漏掉 7 / 252;5 mm 小球在膠囊前方 40 個位置真掃掠全中、射線漏 35 個(已知限制，寫進測試)。推箱子不比箱子終點：線接觸的施力點是任意選擇，箱子翻滾後終點差 0.4 m,改比兩者都推動 ≥ 0.5 m。
+  第一版 64 方向、只取最早射線命中時，台階與樓梯不一致(樓梯差 4.0 m、0.2 台階 1.7 m),才改成上面的做法。
+  `bench_character_sweep`(兩次):每次 update 射線近似慢 10–26 倍(N = 0:2.6 vs 68–81 µs;N = 256:25–29 vs 301–437 µs),64 方向的粗設定也慢 10–14 倍，所以預設維持 shape sweep。
+  parity 測試找到並修正兩個錯誤:GJK 的四面體退化成平面時被當成「原點在內」,回報假重疊與 +y 預設法線——圓角方塊往下掃地板，301 處有 11 處法線朝下，方塊角色停在 x = 0.87
+  (issue #266,`geometry/gjk_distance.mojo`);方塊角色以圓角邊停在台階角上後，剩下不到 skin 的高度被台階規則拒絕而永遠卡住(`rise_to < skin` 改 `rise_to <= 0`)。
+  拿掉 GJK 修正 5 項檢查失敗，還原台階規則 1 項失敗。
 - **2026-12-08**:本節以下各項停在 2026-10-24。之後的決定與順序以[優先序的 2026-11-22 整理](#2026-11-22-整理取代下方各節的未竟部分)為準;
   交付方式改為 wasm64 預設(平台方向 C,2026-11-23),原生平台由 ludens-engine 的 wasm2c 外殼執行同一個模組(Linux 探針、Android),進度見 17.104。
 - **2026-11-01 階段規劃**:未竟事項總表、GPU 層順序(G0–G7,本機有 GPU 可實跑)、wasm 平台(17.89)、音訊 / 視訊選項(17.90 ⏸)
@@ -118,7 +128,7 @@
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 6 | 1 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 1 | 1 | 0 | 1 |
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 1 | 0 | 0 |
-| [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 9 | 2 | 1 | 1 |
+| [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 10 | 1 | 1 | 1 |
 | [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 5 | 2 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 18 | 4 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 6 | 5 | 0 | 4 |
@@ -3097,7 +3107,7 @@
 
 | 編號 | 條目 | 狀態 | Wave | 說明 |
 |---|---|:-:|:-:|---|
-| 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | 🔶 | A | `gameplay/character.mojo` 的 `CharacterController` 以 capsule sweep 做 move-and-slide,支援台階、斜坡上限、天花板、移動平台速度繼承、推擠動態剛體、擠出、蹲伏與 teleport;空地每次 update 約 3.5 µs,256 個障礙約 33 µs。 |
+| 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | ✅ | A | `gameplay/character.mojo` 的 `CharacterController` 以 capsule sweep 做 move-and-slide,支援台階、斜坡上限、天花板、移動平台速度繼承、推擠動態剛體、擠出、蹲伏與 teleport;空地每次 update 約 3.5 µs,256 個障礙約 33 µs。掃掠底層是 seam(`ShapeSweep` / `RaySweep`,`test_character_sweep` 20 組場景落點差 ≤ 5.8 mm)。 |
 | 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | 🔶 | B | `physics/joints6.mojo` 的 `AngularDrive`(Box2D v3 軟係數姿態驅動、`max_torque` 上限)與 `gameplay/ragdoll.mojo` 的 `Ragdoll`(逐骨遮罩部分布娃娃、follow / set_strength / hit / blend_world 起身過渡)已交付，有 `test_ragdoll` 13/13 與 `bench_ragdoll`。 |
 | 17.4 | [載具動力學](ROADMAP_HISTORY.md#174-載具動力學--wave-c) | ✅ | C | `gameplay/vehicle*.mojo` 提供以 impulse 驅動 ContactScene6 底盤的載具：懸吊、隱式 Pacejka 輪胎與摩擦橢圓、引擎 / 變速 / 三種差速、ABS / TC、Aero，以及 `WheelCast` seam(射線 / 球掃 / 膠囊掃)和 LBM 風洞 Cd 回饋，有 4 個測試檔和 `bench_vehicle`。 |
 | 17.5 | [破壞 / 破碎](ROADMAP_HISTORY.md#175-破壞--破碎--wave-c) | ✅ | C | 已交付凸多面體 / 凸分解 seam(Split / Cluster)/ Voronoi 預切與多平面執行期切割(geometry)、JOINT_WELD 和 `physics/fracture.mojo` 的 `FractureSet`(生成、鍵結、斷裂事件、碎片預算、執行期切割),並順帶修正不規則 hull 沉陷，有 5 個新測試檔和 `bench_fracture`。 |
@@ -3115,7 +3125,7 @@
 
 這些條目已完成並移到歷史檔,但各自記下了尚未做的部分:
 
-- **17.1**([紀錄](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a)):seam 對照:掃掠底層 raycast 近似 vs 真 shape-sweep 的 parity 測試(同場景落點一致)+ bench 尚未做
+- **17.1**([紀錄](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a)):~~seam 對照:掃掠底層 raycast 近似 vs 真 shape-sweep 的 parity 測試 + bench~~ ✅ 2026-12-22(`test_character_sweep` 64/64、`bench_character_sweep`;見「目前位置」2026-12-22)
 - **17.1**([紀錄](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a)):接 `gameplay.runtime`:目前由呼叫端每步呼叫 `update`(examples/21_runtime_character.mojo:54 仍是手動呼叫 `c.update(rt.scene, ...)`)
 - **17.2**([紀錄](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b)):~~驅動器序列化~~ ✅ 2026-10-13 隨 17.48 的快照 format 4(`AngularDrive` 全欄位含累積衝量)
 - **17.2**([紀錄](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b)):關節角度限制(膝單向)
@@ -5248,7 +5258,7 @@
 | 16.2 | [`InlineArray` 不再 `ImplicitlyCopyable`](ROADMAP_HISTORY.md#162-inlinearray-不再-implicitlycopyable---完成) | 工程、測試、效能與工具鏈 | ✅ |
 | 16.3 | [Vec3 重構(width-3 SIMD 被禁)](ROADMAP_HISTORY.md#163-vec3-重構width-3-simd-被禁--完成2026-08-12分支-mojo-stable) | 工程、測試、效能與工具鏈 | ✅ |
 | 17.0 | [架構前置(Wave A 之前必做;2026-09-27 架構審計)](ROADMAP_HISTORY.md#170-架構前置wave-a-之前必做2026-09-27-架構審計) | 工程、測試、效能與工具鏈 | ✅ |
-| 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | 角色、載具、破壞與 gameplay 物理 | 🔶 |
+| 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | 角色、載具、破壞與 gameplay 物理 | ✅ |
 | 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | 角色、載具、破壞與 gameplay 物理 | 🔶 |
 | 17.3 | [角色 IK](ROADMAP_HISTORY.md#173-角色-ik--wave-b) | 動畫與程序化 | 🔶 |
 | 17.4 | [載具動力學](ROADMAP_HISTORY.md#174-載具動力學--wave-c) | 角色、載具、破壞與 gameplay 物理 | ✅ |

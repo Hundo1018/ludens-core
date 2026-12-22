@@ -72,6 +72,7 @@ F_arch(W) ───F_arch(f)────▶  F_arch(W')
 | 熱傳導離散:有限差分格網 vs 線性四面體(17.61) | physics/thermal.mojo | 同一熱方程 dT/dt = α∇²T 的兩個離散;在 1D 半無限棒的 erfc 閉式解上 parity | `test_thermal`(兩者對 erf 0.014 / 0.025 K,互差 0.016 K) | `bench_thermal` |
 | 耦合排程:顯式交錯 vs 子步插值 vs Aitken 迭代(17.61) | physics/coupler.mojo | `Coupler[A, B]` 對任意兩個 `CoupledPart` 的三種排程;ratio 1 時插值 = 顯式逐位元相同,弱耦合三者一致,dt 減半時三者互差減半 | `test_coupler`(子步比 2–16 插值的能量誤差皆低於顯式;介面衝量不平衡隨 dt 下降) | `bench_coupler` |
 | 蒙皮方法 × 影響數:DLB / LBS × K(17.65) | geometry/skinning.mojo | 全骨同一剛體運動時 DLB = LBS = 該運動;K = 2 與 `skin_motor` 逐位相同;K = 1 = 該骨 motor;扭轉體積處分歧(量給出) | `test_skin_k` | `bench_skin_k` |
+| 角色控制器的掃掠底層:真 shape sweep(`ShapeSweep`)vs 射線近似(`RaySweep`)(17.1) | gameplay/character.mojo(`CharacterControllerOf[S: CharacterSweep]`) | 同一場景、同輸入下角色落點一致(射線近似以取樣誤差為界);射線命中從不早於真掃掠;小於射線間距的障礙只有真掃掠看得到 | `test_character_sweep`(20 組場景落點差 0–5.8 mm;400 條隨機掃掠遲到 p95 1.7 mm;5 mm 小球真掃掠 40/40、射線漏 35) | `bench_character_sweep` |
 | 角色本體後端:kinematic `Mover` vs `DynamicCharacter`(17.66) | gameplay/movement.mojo、gameplay/phys_character.mojo | 平地同輸入下穩態速度與煞停距離一致;外力響應(衝量、對腳下物體的反作用)只有動態後端有 | `test_phys_character`(煞停 0.58333 vs 0.583333 m) | `bench_phys_character` |
 | 浸沒體積:取樣積分 vs `polytope` 精確切割(17.74,延伸 17.28) | gameplay/watercraft.mojo、physics/fields.mojo | 同一「物體在水面下的體積與形心」;軸對齊盒上精確切割 = 閉式解,取樣誤差隨層數收斂 | `test_force_elements`(0.6 vs 0.6 m³) | `bench_force_elements` |
 | 點分佈取樣器:Poisson-disk / dart throwing / 抖動格(17.69) | procedural/scatter.mojo | 宣稱最小間距者皆滿足之(Poisson / dart ≥ r、抖動 0.25 ≥ 0.5 格);同 seed 逐位相同 | `test_pcg` | `bench_pcg` |
