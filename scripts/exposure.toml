@@ -59,6 +59,7 @@
 "ecs.query" = { status = "pending", issue = 159 }
 "ecs.reactive_backend" = { status = "pending", issue = 159 }
 "ecs.relations" = { status = "exposed" }
+"ecs.retired" = { status = "internal", reason = "實體編號的世代，只給六個 StorageBackend 用" }
 "ecs.schema" = { status = "pending", issue = 159 }
 "ecs.sparse_backend" = { status = "exposed" }
 "ecs.sparse_set" = { status = "pending", issue = 159 }

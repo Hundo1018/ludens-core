@@ -97,8 +97,9 @@ struct World[B: StorageBackend](Movable, Deinitable):
         self.backend.despawn(e)
 
     def respawn(mut self, e: Entity) -> Bool:
-        """Bring a despawned entity back with the same id and generation (undo of a delete). Only while its id has
-        not been reused by a later spawn; its components are not restored. False when it cannot be brought back."""
+        """Bring a despawned entity back with the same id and generation (undo of a delete). Only while its id is
+        free: an entity spawned on it since has to be despawned first (undo in order does that), and its handle stays
+        dead. Components are not restored. False when it cannot be brought back."""
         return self.backend.respawn(e)
 
     def is_alive(self, e: Entity) -> Bool:

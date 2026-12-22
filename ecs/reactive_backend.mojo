@@ -27,6 +27,7 @@ is mutation order — replaying a scenario yields a bit-identical event list
 from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .retired import Retired
 from .sparse_set import SparseSet
 from .storage import StorageBackend, Filter, SlotMask, resolve_filter, check_pack
 from std.sys import size_of
@@ -82,6 +83,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
     # handles stay dead. Gated per backend in `test_backend_parity`.
     var free_ids: List[Int]
     var gens: List[Int]
+    var retired: Retired
     var groups: type_of(alloc[List[_Group]](Layout[List[_Group]](count=1)).unsafe_leak())  # registry (heap)
     var observers: type_of(alloc[List[_Observer]](Layout[List[_Observer]](count=1)).unsafe_leak())  # push subscriptions
 
@@ -97,6 +99,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self.counter = 0
         self.free_ids = List[Int]()
         self.gens = List[Int]()
+        self.retired = Retired()
         self.groups = alloc[List[_Group]](Layout[List[_Group]](count=1)).unsafe_leak()
         self.groups.unsafe_write(List[_Group]())
         self.observers = alloc[List[_Observer]](Layout[List[_Observer]](count=1)).unsafe_leak()
@@ -220,21 +223,9 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self.alive.set(id, gen)
         return Entity(id, gen)  # no components yet -> matches no (nonzero) group
 
-    def _take_free(mut self, e: Entity) -> Bool:
-        """Is `e` exactly the occupant a `despawn` just retired: its id is on the free list and its generation was
-        bumped once past `e.gen`? Removes the id from the free list when so."""
-        if e.id < 0 or e.id >= len(self.gens) or self.gens[e.id] != e.gen + 1:
-            return False
-        for k in range(len(self.free_ids)):
-            if self.free_ids[k] == e.id:
-                _ = self.free_ids.pop(k)
-                self.gens[e.id] = e.gen
-                return True
-        return False
-
     def respawn(mut self, e: Entity) -> Bool:
-        """Bring a despawned entity back under the same id and generation (undo of a delete): only while its id has not been reused. Components are not restored. False when it cannot."""
-        if not self._take_free(e):
+        """Bring a despawned entity back under the same id and generation (undo of a delete): only while its id is free. Components are not restored. False when it cannot."""
+        if not self.retired.reclaim(self.gens, self.free_ids, e):
             return False
         self.alive.set(e.id, e.gen)
         return True
@@ -250,8 +241,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self._update_groups(e.id)  # mask now 0 -> drops from all groups
         self.alive.remove(e.id)
         self._ensure_gen(e.id)
-        self.gens[e.id] = e.gen + 1
-        self.free_ids.append(e.id)
+        self.retired.retire(self.gens, self.free_ids, e)
 
     def is_alive(self, e: Entity) -> Bool:
         return self.alive.contains(e.id) and self.alive.get(e.id) == e.gen

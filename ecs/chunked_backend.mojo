@@ -33,6 +33,7 @@ produce absurdly long pages.
 from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .retired import Retired
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
@@ -121,6 +122,7 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
     var n_live: Int
     var free_ids: List[Int]
     var gens: List[Int]
+    var retired: Retired
 
     def __init__(out self):
         check_pack[*Self.CTs]()
@@ -134,6 +136,7 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
         self.n_live = 0
         self.free_ids = List[Int]()
         self.gens = List[Int]()
+        self.retired = Retired()
 
     def __deinit__(deinit self):
         comptime for i in range(Self.N):
@@ -216,21 +219,9 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
         self._ensure_gen(id)
         return Entity(id, self.gens[id])
 
-    def _take_free(mut self, e: Entity) -> Bool:
-        """Is `e` exactly the occupant a `despawn` just retired: its id is on the free list and its generation was
-        bumped once past `e.gen`? Removes the id from the free list when so."""
-        if e.id < 0 or e.id >= len(self.gens) or self.gens[e.id] != e.gen + 1:
-            return False
-        for k in range(len(self.free_ids)):
-            if self.free_ids[k] == e.id:
-                _ = self.free_ids.pop(k)
-                self.gens[e.id] = e.gen
-                return True
-        return False
-
     def respawn(mut self, e: Entity) -> Bool:
-        """Bring a despawned entity back under the same id and generation (undo of a delete): only while its id has not been reused. Components are not restored. False when it cannot."""
-        if not self._take_free(e):
+        """Bring a despawned entity back under the same id and generation (undo of a delete): only while its id is free. Components are not restored. False when it cannot."""
+        if not self.retired.reclaim(self.gens, self.free_ids, e):
             return False
         self.live[e.id] = True
         self.n_live += 1
@@ -245,8 +236,7 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
             comptime T = Self.CTs[i]
             self._col[T]()[].put(e.id, Optional[T]())
         self._ensure_gen(e.id)
-        self.gens[e.id] = e.gen + 1
-        self.free_ids.append(e.id)
+        self.retired.retire(self.gens, self.free_ids, e)
 
     def is_alive(self, e: Entity) -> Bool:
         if e.id < 0 or e.id >= len(self.live) or not self.live[e.id]:
