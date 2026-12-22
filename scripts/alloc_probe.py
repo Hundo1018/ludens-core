@@ -32,8 +32,18 @@ SHIM = r"""
 #include <stddef.h>
 #include <stdatomic.h>
 #include <execinfo.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 static __thread int in_bt;
+static __thread int begun;
 static atomic_long n_alloc;
+/* Each worker thread of the Mojo runtime allocates its own state once, when it first gets a core. On a busy machine
+   that can be late enough to fall between two marks (3 of 60 runs); it is no step's allocation. */
+static int starting(void) {
+    if (begun) return 0;
+    begun = 1;
+    return syscall(SYS_gettid) != getpid();
+}
 /* call-site histogram for KGEN allocations (open addressing, racy but fine
    for a profile) */
 #define SITES 4096
@@ -104,7 +114,7 @@ void *memalign(size_t a, size_t n) {
 }
 void *malloc(size_t n) {
     if (!real_malloc) init();
-    atomic_fetch_add(&n_alloc, 1);
+    if (!starting()) atomic_fetch_add(&n_alloc, 1);
     return real_malloc(n);
 }
 void *calloc(size_t a, size_t b) {
