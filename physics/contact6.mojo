@@ -1535,7 +1535,7 @@ struct ContactRule(Copyable, ImplicitlyCopyable, Movable):
     `body` use coefficient `value` instead of the combined one."""
 
     var kind: Int
-    var body: Int
+    var body: Int  # -1 in a free entry of `ContactScene6.rules`
     var dir: Vec3
     var value: Real
 

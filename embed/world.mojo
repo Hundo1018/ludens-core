@@ -848,11 +848,6 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var ents = self.ents.kept(keep, ids)
         for k in range(len(keep)):
             out.entities[pack_entity(keep[k])] = pack_entity(Entity(k, ents.ecs.backend.gens[k]))
-        for rule in self.scene.rules:
-            if rule.body >= 0 and rule.body < len(pick.to) and pick.to[rule.body] >= 0:
-                var r = rule
-                r.body = pick.to[rule.body]
-                sc.rules.append(r)
         # a snapshot does not hold these, and they are not the level's
         sc.events_on = self.scene.events_on
         sc.track_loads = self.scene.track_loads

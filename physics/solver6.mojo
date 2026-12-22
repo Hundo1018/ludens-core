@@ -570,13 +570,43 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.break_torque[j] = torque
         self.any_break = True
 
+    def _check_rule(self, r: ContactRule, who: String) raises:
+        if r.body < 0 or r.body >= len(self.bset.bodies):
+            raise Error("ContactScene6." + who + ": body index out of range")
+        if self.bset.is_removed(r.body):
+            raise Error("ContactScene6." + who + ": the body has been removed")
+
     def add_contact_rule(mut self, r: ContactRule) raises -> Int:
         """Register a per-contact rule (one-way platform, conveyor, friction
-        override -- `physics.contact6.ContactRule`)."""
-        if r.body < 0 or r.body >= len(self.bset.bodies):
-            raise Error("ContactScene6.add_contact_rule: body index out of range")
+        override -- `physics.contact6.ContactRule`). Returns its index, which
+        stays the same until the rule or its body is removed; a later rule
+        then gets it."""
+        self._check_rule(r, "add_contact_rule")
+        for k in range(len(self.rules)):
+            if self.rules[k].body < 0:
+                self.rules[k] = r
+                return k
         self.rules.append(r)
         return len(self.rules) - 1
+
+    def set_contact_rule(mut self, k: Int, r: ContactRule) raises:
+        """Replace rule `k`, e.g. to change a belt's speed."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.set_contact_rule: no such rule")
+        self._check_rule(r, "set_contact_rule")
+        self.rules[k] = r
+
+    def remove_contact_rule(mut self, k: Int) raises:
+        """Drop rule `k`. The other rules keep their indices."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.remove_contact_rule: no such rule")
+        self.rules[k].body = -1
+        self._trim_rules()
+
+    def _trim_rules(mut self):
+        """No free index at the end of `rules`: the list is as long as the last rule in use."""
+        while len(self.rules) > 0 and self.rules[len(self.rules) - 1].body < 0:
+            self.rules.shrink(len(self.rules) - 1)
 
     def add_drive(mut self, d: AngularDrive) raises -> Int:
         """Register a soft angular motor between bodies `d.a` and `d.b`
@@ -884,6 +914,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var i = id.index()
         self.check_removable(id)
         self.bset.remove(id)
+        # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
+        for k in range(len(self.kin_mesh)):
+            if self.kin_mesh[k] == i:
+                _ = self.kin_mesh.pop(k)
+                _ = self.kin_local.pop(k)
+                _ = self.kin_at.pop(k)
+                break
+        for ref r in self.rules:
+            if r.body == i:
+                r.body = -1
+        self._trim_rules()
+        if i < len(self.tier_of):
+            self.tier_of[i] = 0
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
             if self.cache[c].a != i and self.cache[c].b != i:

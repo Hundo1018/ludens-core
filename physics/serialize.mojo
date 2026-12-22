@@ -30,7 +30,8 @@ token read instead of indexing past the end, and `read_state` range-checks
 every body/joint index it reads.
 """
 
-from geometry.vec import Real, Vec3, WorldType
+from geometry.vec import Real, Vec3, WorldType, dot
+from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION, RULE_ONE_WAY
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
@@ -40,7 +41,11 @@ from physics.state_io import StateWriter, StateReader
 comptime _VERSION = 7
 comptime _VERSION_HANDLES = 8
 comptime _VERSION_SCALES = 9
-"""Format 9 (ROADMAP 17.16) is format 7 followed by the handle block, which may be empty here, and the mass-scale block
+comptime _VERSION_RULES = 10
+"""Format 10 (ROADMAP 17.43) is format 7 followed by the handle block and the mass-scale block, each of which may be
+empty here, and the contact rules (`_write_rules`): written when the scene has a rule.
+
+Format 9 (ROADMAP 17.16) is format 7 followed by the handle block, which may be empty here, and the mass-scale block
 (`_write_scales`): written when some body's mass was scaled in the last step (`SolverConfig.max_mass_ratio`).
 
 Format 8 is format 7 followed by the handle block (`_write_handles`), written only when a body slot has been freed
@@ -224,10 +229,10 @@ def _write_scales[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, B
             out.wf(sc.bset.cscale[i])
 
 
-def _read_scales[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+def _read_scales[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
     var bodies = len(sc.bset.bodies)
     var n = r.ri()
-    if n < 1 or n > bodies:
+    if n < least or n > bodies:
         raise Error("physics.serialize: corrupt snapshot (mass-scale count)")
     sc.bset.cscale = List[Real](length=bodies, fill=1)
     var last = -1
@@ -240,28 +245,67 @@ def _read_scales[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6
         last = i
 
 
+def _write_rules[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """`ContactScene6.rules`: count, then per entry kind, body (-1 in a free one), direction, value. Free entries are
+    written so that a rule keeps its index."""
+    out.wi(len(sc.rules))
+    for ref r in sc.rules:
+        out.wi(r.kind)
+        out.wi(r.body)
+        out.wv(r.dir)
+        out.wf(r.value)
+
+
+def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+    var n = r.ri()
+    if n < 1:
+        raise Error("physics.serialize: corrupt snapshot (contact rule count)")
+    for k in range(n):
+        var kind = r.ri()
+        var body = r.ri()
+        var dir = r.rv()
+        var value = r.rf()
+        if kind != RULE_ONE_WAY and kind != RULE_CONVEYOR and kind != RULE_FRICTION:
+            raise Error("physics.serialize: corrupt snapshot (contact rule kind)")
+        if body < -1 or body >= len(sc.bset.bodies) or (body < 0 and k == n - 1) or (body >= 0 and sc.bset.is_removed(body)):
+            raise Error("physics.serialize: corrupt snapshot (contact rule body)")
+        if not (dot(dir, dir) < Real.MAX and abs(value) < Real.MAX):
+            raise Error("physics.serialize: corrupt snapshot (contact rule value)")
+        sc.rules.append(ContactRule(kind, body, dir, value))
+
+
 def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut w: W):
     """The version and everything after it, in the lowest format that holds the scene."""
-    var handles = _handles_differ(sc)
-    var scales = _scales_differ(sc)
-    w.wi(_VERSION_SCALES if scales else (_VERSION_HANDLES if handles else _VERSION))
+    var version = _VERSION
+    if _handles_differ(sc):
+        version = _VERSION_HANDLES
+    if _scales_differ(sc):
+        version = _VERSION_SCALES
+    if len(sc.rules) > 0:
+        version = _VERSION_RULES
+    w.wi(version)
     write_state(sc, w)
-    if handles or scales:
+    if version >= _VERSION_HANDLES:
         _write_handles(sc, w)
-    if scales:
+    if version >= _VERSION_SCALES:
         _write_scales(sc, w)
+    if version >= _VERSION_RULES:
+        _write_rules(sc, w)
 
 
 def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[QuatBody6, BP]:
     var version = r.ri()
-    if version < _VERSION or version > _VERSION_SCALES:
+    if version < _VERSION or version > _VERSION_RULES:
         raise Error("scene format version mismatch")
     var sc = ContactScene6[QuatBody6, BP]()
     read_state(sc, r)
+    # a block that only the version's own block brings along may be empty
     if version >= _VERSION_HANDLES:
-        _read_handles(sc, r, 0 if version == _VERSION_SCALES else 1)
-    if version == _VERSION_SCALES:
-        _read_scales(sc, r)
+        _read_handles(sc, r, 1 if version == _VERSION_HANDLES else 0)
+    if version >= _VERSION_SCALES:
+        _read_scales(sc, r, 1 if version == _VERSION_SCALES else 0)
+    if version >= _VERSION_RULES:
+        _read_rules(sc, r)
     return sc^
 
 
@@ -350,21 +394,25 @@ def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[3]](var data: List[UInt8]) 
 
 
 def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: List[Int]) raises -> ContactScene6[QuatBody6, BP]:
-    """A new scene with only the live bodies `slots`, body `slots[k]` in slot k, and the joints and drives between them:
-    what a snapshot of just those bodies loads as. It starts cold and awake (`StatePick`). Every slot, those not used yet
-    included, gets a generation that `sc` never gave out, so no `BodyId` of `sc` names a body of the new scene. Contact
-    rules, counters and logs are not in a snapshot and so not in the result."""
+    """A new scene with only the live bodies `slots`, body `slots[k]` in slot k, their contact rules, and the joints and
+    drives between them: what a snapshot of just those bodies loads as. It starts cold and awake (`StatePick`). Every
+    slot, those not used yet included, gets a generation that `sc` never gave out, so no `BodyId` of `sc` names a body of
+    the new scene. Counters and logs are not in a snapshot and so not in the result."""
     var gen = sc.bset.gen_new
     for i in range(len(sc.bset.generation)):
         gen = max(gen, sc.bset.generation[i], sc.bset.gen_hwm[i])
     if gen == UInt32.MAX:
         raise Error("keep_bodies: out of body generations")
     gen += 1
+    var pick = StatePick(sc, slots^)
     var w = BinWriter()
-    write_state_of(sc, StatePick(sc, slots^), w)
+    write_state_of(sc, pick, w)
     var r = BinReader(w.b.copy())
     var out = ContactScene6[QuatBody6, BP]()
     read_state(out, r)
+    for rule in sc.rules:
+        if rule.body >= 0 and pick.to[rule.body] >= 0:
+            _ = out.add_contact_rule(ContactRule(rule.kind, pick.to[rule.body], rule.dir, rule.value))
     for i in range(len(out.bset.generation)):
         out.bset.generation[i] = gen
         out.bset.gen_hwm[i] = gen

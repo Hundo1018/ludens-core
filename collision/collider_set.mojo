@@ -760,6 +760,7 @@ struct ColliderSet(Movable, Deinitable):
         17.45 / 17.19): seams flatter than `angle` radians stop producing
         edge normals; negative = every edge active (the behaviour before
         17.19 made `ACTIVE_ANGLE_DEFAULT` the default)."""
+        self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         match self.shape[i]:
             case == SHAPE_TRIMESH:
                 self.meshes[self.mesh_id[i]].set_active_angle(angle)
@@ -771,6 +772,7 @@ struct ColliderSet(Movable, Deinitable):
     def set_materials(mut self, i: Int, ids: List[Int]) raises:
         """Per-triangle surface material ids of mesh / heightfield collider
         `i` (ROADMAP 17.53); raises for any other kind."""
+        self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         match self.shape[i]:
             case == SHAPE_TRIMESH:
                 self.meshes[self.mesh_id[i]].set_materials(ids)
