@@ -1,5 +1,5 @@
 # Instruction count of benchmarks/probes/icount_probe.mojo under cachegrind, as CI
 # (ubuntu-24.04, apt valgrind) measured it; written by `pixi run icount -- --update`.
 # ROADMAP 17.83. The check fails outside count * (1 +- tolerance).
-count 265440822
+count 205592984
 tolerance 0.02

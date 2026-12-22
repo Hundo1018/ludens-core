@@ -695,6 +695,7 @@ struct FemImplicitOp(LinearOperator, Movable, Deinitable):
         self.rot = List[Real](capacity=9 * nt)
         self.dm_inv = List[Real](capacity=9 * nt)
         self.vol = List[Real](capacity=nt)
+        self.mass = List[Real](capacity=self.n)
         for ref t in body.tets:
             self.tet_idx.append(t.a)
             self.tet_idx.append(t.b)
@@ -716,7 +717,6 @@ struct FemImplicitOp(LinearOperator, Movable, Deinitable):
                     self.rot.append(r.get(i, j))
                     self.dm_inv.append(t.dm_inv.get(i, j))
             self.vol.append(t.vol)
-        self.mass = List[Real](capacity=self.n)
         for i in range(self.n):
             self.mass.append(
                 Real(0) if body.inv_m[i] == 0 else Real(1) / body.inv_m[i]

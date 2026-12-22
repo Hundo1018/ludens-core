@@ -8,9 +8,10 @@ Each check prints its own findings under its line. The checks:
 
   code-rules   AGENTS.md coding rules a script can check (scripts/code_rules.py)
   stale-refs   comments and docs that name code which does not exist (scripts/stale_refs.py)
+  late-field   constructors that make Mojo 1.3.0 destroy a field with no value yet (scripts/late_field_init.py)
   ruff         scripts/ and python/: the bug-finding rules in ruff.toml
   shellcheck   scripts/*.sh and .githooks/*
-  selftests    the selftests of code_rules and stale_refs
+  selftests    the selftests of code_rules, stale_refs and late_field_init
 
 pre-commit runs the checks that match the staged files (scripts/hooks.py); pre-push and CI run all of them.
 """
@@ -33,6 +34,7 @@ def shell_files() -> list[str]:
 CHECKS = {
     "code-rules": lambda: [PY, "scripts/code_rules.py"],
     "stale-refs": lambda: [PY, "scripts/stale_refs.py"],
+    "late-field": lambda: [PY, "scripts/late_field_init.py"],
     "ruff": lambda: ["ruff", "check", "--quiet", "--output-format", "concise", "scripts", "python"],
     "shellcheck": lambda: ["shellcheck", "-f", "gcc", *shell_files()],
     "selftests": lambda: None,
@@ -50,7 +52,7 @@ def run(argv: list[str]) -> tuple[bool, str]:
 def run_check(name: str) -> tuple[bool, str]:
     if name == "selftests":
         outs, ok = [], True
-        for s in ("scripts/code_rules.py", "scripts/stale_refs.py"):
+        for s in ("scripts/code_rules.py", "scripts/stale_refs.py", "scripts/late_field_init.py"):
             good, out = run([PY, s, "--selftest"])
             ok = ok and good
             if not good:
