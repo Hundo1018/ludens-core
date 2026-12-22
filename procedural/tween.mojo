@@ -3,7 +3,7 @@
 Penner's easing set (linear, plus ten families -- quad, cubic, quart, quint,
 sine, expo, circ, back, elastic, bounce -- each with in/out/in-out variants,
 31 curves total) selected by `kind: Int`, a COMPTIME bracket parameter on
-`ease[kind]`: the family/variant lookup happens at compile time (`comptime
+`ease[e]`: the family/variant lookup happens at compile time (`comptime
 if`), so `ease[EASE_QUAD_OUT](t)` compiles straight to the quad-out formula
 with no runtime branch at all -- the dispatch really is free, not just
 cheap. `ease_dyn(kind, t)` is the data-driven counterpart (kind decided at
@@ -60,58 +60,46 @@ from geometry.galie import geodesic2, geodesic3
 
 comptime PI: Real = 3.14159265358979323846
 
-# ---------------------------------------------------------------- easing ids
-comptime EASE_LINEAR = 0
-comptime EASE_QUAD_IN = 1
-comptime EASE_QUAD_OUT = 2
-comptime EASE_QUAD_INOUT = 3
-comptime EASE_CUBIC_IN = 4
-comptime EASE_CUBIC_OUT = 5
-comptime EASE_CUBIC_INOUT = 6
-comptime EASE_QUART_IN = 7
-comptime EASE_QUART_OUT = 8
-comptime EASE_QUART_INOUT = 9
-comptime EASE_QUINT_IN = 10
-comptime EASE_QUINT_OUT = 11
-comptime EASE_QUINT_INOUT = 12
-comptime EASE_SINE_IN = 13
-comptime EASE_SINE_OUT = 14
-comptime EASE_SINE_INOUT = 15
-comptime EASE_EXPO_IN = 16
-comptime EASE_EXPO_OUT = 17
-comptime EASE_EXPO_INOUT = 18
-comptime EASE_CIRC_IN = 19
-comptime EASE_CIRC_OUT = 20
-comptime EASE_CIRC_INOUT = 21
-comptime EASE_BACK_IN = 22
-comptime EASE_BACK_OUT = 23
-comptime EASE_BACK_INOUT = 24
-comptime EASE_ELASTIC_IN = 25
-comptime EASE_ELASTIC_OUT = 26
-comptime EASE_ELASTIC_INOUT = 27
-comptime EASE_BOUNCE_IN = 28
-comptime EASE_BOUNCE_OUT = 29
-comptime EASE_BOUNCE_INOUT = 30
-comptime EASE_COUNT = 31
-"""1 (linear) + 10 families x 3 (in/out/in-out)."""
+# ---------------------------------------------------------------- easing curves
+enum EaseCurve(Equatable, ImplicitlyCopyable, Writable):
+    """The curve family; `_ease_in` has one formula per case."""
 
-# family ids used by `_ease_in`, independent of the public `EASE_*` numbering
-comptime _FAM_QUAD = 0
-comptime _FAM_CUBIC = 1
-comptime _FAM_QUART = 2
-comptime _FAM_QUINT = 3
-comptime _FAM_SINE = 4
-comptime _FAM_EXPO = 5
-comptime _FAM_CIRC = 6
-comptime _FAM_BACK = 7
-comptime _FAM_ELASTIC = 8
-comptime _FAM_BOUNCE = 9
+    case linear
+    case quad
+    case cubic
+    case quart
+    case quint
+    case sine
+    case expo
+    case circ
+    case back
+    case elastic
+    case bounce
+
+
+enum EaseSide(Equatable, ImplicitlyCopyable, Writable):
+    """Where the curve is slow: at the start (ease-in), at the end (ease-out) or at both."""
+
+    case start
+    case end
+    case both
+
+
+@fieldwise_init
+struct Ease(Equatable, ImplicitlyCopyable, Writable):
+    """One easing: `Ease.linear`, or a curve and the side it eases, e.g. `Ease(.cubic, .end)`. 31 different ones: the
+    side changes nothing for the linear curve."""
+
+    var curve: EaseCurve
+    var side: EaseSide
+
+    comptime linear = Self(.linear, .start)
 
 
 def _bounce_out_raw(x0: Real) -> Real:
     """`easeOutBounce`, Penner's primitive for the bounce family (every other
     family instead defines "in" as the primitive -- bounce is the one
-    exception in the canonical set, so `_ease_in[_FAM_BOUNCE]` is written in
+    exception in the canonical set, so `_ease_in[.bounce]` is written in
     terms of THIS, flipped, rather than the other way around)."""
     comptime n1: Real = 7.5625
     comptime d1: Real = 2.75
@@ -129,80 +117,103 @@ def _bounce_out_raw(x0: Real) -> Real:
         return n1 * x * x + 0.984375
 
 
-def _ease_in[fam: Int](t: Real) -> Real:
-    """The one hand-written formula per family; `ease[kind]` derives out/
-    in-out from this. Domain `[0, 1]` (guaranteed by how `ease[kind]`
+def _ease_in[curve: EaseCurve](t: Real) -> Real:
+    """The one hand-written formula per family; `ease[e]` derives out/
+    in-out from this. Domain `[0, 1]` (guaranteed by how `ease[e]`
     composes calls to this function -- see module docstring)."""
-    comptime match fam:
-        case == _FAM_QUAD:
+    comptime match curve:
+        case .quad:
             return t * t
-        case == _FAM_CUBIC:
+        case .cubic:
             return t * t * t
-        case == _FAM_QUART:
+        case .quart:
             var t2 = t * t
             return t2 * t2
-        case == _FAM_QUINT:
+        case .quint:
             var t2 = t * t
             return t2 * t2 * t
-        case == _FAM_SINE:
+        case .sine:
             return 1 - cos(t * PI * 0.5)
-        case == _FAM_EXPO:
+        case .expo:
             if t <= 0:
                 return 0
             return pow(Real(2), 10 * t - 10)
-        case == _FAM_CIRC:
+        case .circ:
             return 1 - sqrt(1 - t * t)
-        case == _FAM_BACK:
+        case .back:
             comptime c1: Real = 1.70158
             comptime c3: Real = c1 + 1
             return c3 * t * t * t - c1 * t * t
-        case == _FAM_ELASTIC:
+        case .elastic:
             if t <= 0:
                 return 0
             elif t >= 1:
                 return 1
             comptime c4: Real = 2 * PI / 3
             return -pow(Real(2), 10 * t - 10) * sin((t * 10 - 10.75) * c4)
-        case _:  # _FAM_BOUNCE
+        case .linear:
+            return t
+        case .bounce:
             return 1 - _bounce_out_raw(1 - t)
 
 
-def ease[kind: Int](t: Real) -> Real:
-    """Comptime-dispatched easing: `kind` is a bracket parameter, so this
-    monomorphizes to exactly one family/variant's formula with no runtime
+def ease[e: Ease](t: Real) -> Real:
+    """Comptime-dispatched easing: `e` is a bracket parameter, so this
+    monomorphizes to exactly one curve/side's formula with no runtime
     branch. See module docstring for the out/in-out derivation."""
-    comptime if kind == EASE_LINEAR:
+    comptime if e.curve == EaseCurve.linear:
         return t
-    else:
-        comptime fam = (kind - 1) // 3
-        comptime variant = (kind - 1) % 3  # 0 = in, 1 = out, 2 = in-out
-        comptime match variant:
-            case 0:
-                return _ease_in[fam](t)
-            case 1:
-                return 1 - _ease_in[fam](1 - t)
-            case _:
-                if t < 0.5:
-                    return _ease_in[fam](2 * t) * 0.5
-                else:
-                    return 1 - _ease_in[fam](2 - 2 * t) * 0.5
+    comptime match e.side:
+        case .start:
+            return _ease_in[e.curve](t)
+        case .end:
+            return 1 - _ease_in[e.curve](1 - t)
+        case .both:
+            if t < 0.5:
+                return _ease_in[e.curve](2 * t) * 0.5
+            else:
+                return 1 - _ease_in[e.curve](2 - 2 * t) * 0.5
 
 
-def ease_dyn(kind: Int, t: Real) -> Real:
-    """Runtime-dispatched easing for a `kind` not known until runtime (e.g.
-    loaded from data). Built by unrolling `comptime for` into a chain of
-    plain `if`s, each calling the same `ease[k]` the comptime path uses --
-    the SAME formulas, the difference `bench_tween` measures is purely the
-    cost of the outer runtime branch. An out-of-range `kind` falls through
-    to identity (documented, not an error: this is a rendering/animation
-    value, not a public API boundary an invalid-input `raise` would guard --
-    see `docs/ARCHITECTURE.md` §2, "invalid input" is for a public entry
-    point, and a bad `kind` here is a content/data bug, not caller misuse of
-    this function's own contract)."""
-    comptime for k in range(EASE_COUNT):
-        if kind == k:
-            return ease[k](t)
-    return t
+@always_inline
+def _ease_side[curve: EaseCurve](side: EaseSide, t: Real) -> Real:
+    match side:
+        case .start:
+            return ease[Ease(curve, .start)](t)
+        case .end:
+            return ease[Ease(curve, .end)](t)
+        case .both:
+            return ease[Ease(curve, .both)](t)
+
+
+def ease_dyn(e: Ease, t: Real) -> Real:
+    """Runtime-dispatched easing for an easing not known until runtime (e.g.
+    loaded from data): two `match`es that end in the same `ease[e]` the
+    comptime path uses, so the difference `bench_tween` measures is purely
+    the cost of the runtime branches."""
+    match e.curve:
+        case .linear:
+            return t
+        case .quad:
+            return _ease_side[.quad](e.side, t)
+        case .cubic:
+            return _ease_side[.cubic](e.side, t)
+        case .quart:
+            return _ease_side[.quart](e.side, t)
+        case .quint:
+            return _ease_side[.quint](e.side, t)
+        case .sine:
+            return _ease_side[.sine](e.side, t)
+        case .expo:
+            return _ease_side[.expo](e.side, t)
+        case .circ:
+            return _ease_side[.circ](e.side, t)
+        case .back:
+            return _ease_side[.back](e.side, t)
+        case .elastic:
+            return _ease_side[.elastic](e.side, t)
+        case .bounce:
+            return _ease_side[.bounce](e.side, t)
 
 
 # ---------------------------------------------------------------- interpolants
@@ -262,7 +273,7 @@ struct GeodesicMotor2(Interpolator):
 
 
 # ---------------------------------------------------------------- Tween
-struct Tween[L: Interpolator, ease_kind: Int](Movable, Deinitable):
+struct Tween[L: Interpolator, ease_kind: Ease](Movable, Deinitable):
     """`start` -> `end` over `duration`, eased by `ease_kind`, interpolated by
     `L`. Stateful (`advance`/`done`/`reset`) for the common "drive it every
     frame" use; `value_at(t)` is the stateless counterpart for scrubbing or

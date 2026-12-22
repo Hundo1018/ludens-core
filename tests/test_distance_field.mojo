@@ -21,7 +21,7 @@
 from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
-from geometry.sdf3 import Sdf3, OP_SUBTRACT
+from geometry.sdf3 import Sdf3, Csg
 from geometry.sdf_grid import SdfGrid
 from geometry.distance_field import sphere_trace
 from physics.rigid6 import QuatBody6, Inertia3
@@ -75,7 +75,7 @@ def main() raises:
 
     # ---- CSG through a hole --------------------------------------------------
     var block = Sdf3.box(Vec3(0, 0, 0, 0), Vec3(1, 1, 1, 0))
-    var hollow = block.combined(OP_SUBTRACT, Sdf3.sphere(Vec3(0, 0, 0, 0), 0.6))
+    var hollow = block.combined(Csg.subtract, Sdf3.sphere(Vec3(0, 0, 0, 0), 0.6))
     var cg = SdfGrid.from_field(hollow, 61, Vec3(-1.5, -1.5, -1.5, 0), Real(3) / 60)
     # from inside the cavity toward +z: the cavity wall at z = 0.6
     var ca = sphere_trace(hollow, Vec3(0, 0, 0, 0), z, 5, 1e-5, 1.0)

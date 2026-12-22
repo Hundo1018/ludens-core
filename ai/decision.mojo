@@ -3,7 +3,7 @@
 Four ways to turn an agent's blackboard into the action it should run now:
 
 - `BtDecider`: a behavior tree; the decision is the first action leaf the
-  tick reaches (every action reports RUNNING, so the tree re-decides each
+  tick reaches (every action reports running, so the tree re-decides each
   tick; preemption follows the tree's reactive composites);
 - `FsmDecider`: a flat state machine (`procedural.fsm.StateMachine`) whose
   transitions are guarded by blackboard conditions; each tick the first
@@ -22,8 +22,8 @@ per-decision cost of each.
 
 from geometry.vec import Real
 from procedural.fsm import StateMachine
-from ai.blackboard import Blackboard
-from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, RUNNING
+from ai.blackboard import Blackboard, Cmp
+from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, BtStatus
 from ai.utility import UtilityAI
 from ai.planner import Goap, Op
 
@@ -42,10 +42,10 @@ struct _Recorder(BtHost):
     def __init__(out self):
         self.chosen = -1
 
-    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> Int:
+    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> BtStatus:
         if self.chosen < 0:
             self.chosen = action
-        return RUNNING
+        return .running
 
     def abort(mut self, agent: Int, action: Int, mut bb: Blackboard):
         pass
@@ -79,7 +79,7 @@ struct BtDecider(Decider):
 @fieldwise_init
 struct Cond(Copyable, ImplicitlyCopyable, Movable):
     var key: Int
-    var op: Int
+    var op: Cmp
     var value: Real
 
 

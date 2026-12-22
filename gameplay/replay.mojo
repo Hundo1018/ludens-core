@@ -123,7 +123,7 @@ def checksum(st: SimState) -> UInt64:
     for k in range(3):
         h = (h ^ UInt64(st.ctl.position[k].to_bits())) * 0x100000001B3
     for ref m in st.movers:
-        h = (h ^ UInt64(m.mode)) * 0x100000001B3
+        h = (h ^ UInt64(m.mode.code())) * 0x100000001B3
         for k in range(3):
             h = (h ^ UInt64(m.cc.position[k].to_bits())) * 0x100000001B3
             h = (h ^ UInt64(m.cc.velocity[k].to_bits())) * 0x100000001B3
@@ -175,15 +175,15 @@ def seek(rec: Recorder, until: Int, dt: Real, gravity: Vec3) raises -> SimState:
     return st^
 
 
-def first_divergence(rec: Recorder, dt: Real, gravity: Vec3) raises -> Int:
+def first_divergence(rec: Recorder, dt: Real, gravity: Vec3) raises -> Optional[Int]:
     """Re-run the whole recording; the first tick whose checksum differs
-    from the recorded one, or -1 if it reproduces."""
+    from the recorded one, None if it reproduces."""
     var st = restore(rec.snapshots[0])
     while st.tick < len(rec.inputs):
         sim_tick(st, rec.inputs[st.tick], dt, gravity)
         if checksum(st) != rec.sums[st.tick - 1]:
             return st.tick - 1
-    return -1
+    return None
 
 
 def ghost(rec: Recorder, dt: Real, gravity: Vec3) raises -> List[Vec3]:

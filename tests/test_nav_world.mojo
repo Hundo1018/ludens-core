@@ -98,8 +98,7 @@ def main() raises:
         var n = max(1, Int(ceil(dist3(a, b) / 0.25)))
         for k in range(n):
             var q = a + (b - a) * (Real(k) / Real(n))
-            var poly = mesh.find_poly(q)
-            if poly < 0:
+            guard case .some(poly) = mesh.find_poly(q) else:
                 continue
             var y_nav = mesh.height_at(poly, q)
             var h = world.ray_cast(_v(q[0], y_nav + 3, q[2]), DOWN, 10, ALL)
@@ -115,13 +114,13 @@ def main() raises:
 
     # a box dropped at a mid-ramp path sample rests on the navmesh height
     var mid = _v(15, 0, 5)
-    var y_mid = mesh.height_at(mesh.find_poly(_v(15, 1.25, 5)), mid)
+    var y_mid = mesh.height_at(mesh.find_poly(_v(15, 1.25, 5)).value(), mid)
     var bid = world.add(QuatBody6.at_rest(_v(15, y_mid + 1, 5), Inertia3.box(1, 0.2, 0.2, 0.2)), _v(0.2, 0.2, 0.2), False)
     for _ in range(240):
         world.step_soft(DT, G)
     var rest = world.bset.bodies[bid.index()].position()
     s.check(rest[0] > 13.5 and rest[0] < 15.5, "box stays near the drop point")
-    var y_under = mesh.height_at(mesh.find_poly(_v(rest[0], rest[1], rest[2])), rest)
+    var y_under = mesh.height_at(mesh.find_poly(_v(rest[0], rest[1], rest[2])).value(), rest)
     s.almost(Float64(rest[1] - 0.2), Float64(y_under), "box rests on the navmesh surface", tol=0.25)
 
     # random carve sequences == from-scratch rebuild after every step

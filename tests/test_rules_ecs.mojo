@@ -32,10 +32,7 @@ module restored, 12/12 again.
 """
 
 from harness.runner import Suite
-from gameplay.rules import (
-    FX, OP_ADD, OP_MUL, KIND_DURATION, KIND_PERIODIC, STACK_REFRESH,
-    Actor, Rules, EffectDef,
-)
+from gameplay.rules import FX, ModOp, EffectKind, Stacking, Actor, Rules, EffectDef
 from gameplay.rules_ecs import Life, Stat, Buff, Dot, spawn_actor, tick_once, speed, health, is_dead
 from ecs.entity import Entity
 from ecs.world import World
@@ -59,8 +56,8 @@ comptime CHECK_B = 301
 def reference() raises -> List[Int]:
     """Per actor: speed at CHECK_A, CHECK_C, CHECK_B, final health, dead (0 / 1)."""
     var r = Rules(HEALTH)
-    var buff = r.define(EffectDef(KIND_DURATION, 300, 0, SPEED, OP_MUL, 200, 0, 0, STACK_REFRESH, 1))
-    var dot = r.define(EffectDef(KIND_PERIODIC, 300, 30, HEALTH, OP_ADD, -10 * FX, 0, 0, STACK_REFRESH, 1))
+    var buff = r.define(EffectDef(.lasting(300), SPEED, .mul, 200, 0, 0, .refresh()))
+    var dot = r.define(EffectDef(.periodic(300, 30), HEALTH, .add, -10 * FX, 0, 0, .refresh()))
     var actors = List[Actor]()
     for _ in range(N):
         var a = Actor(3, 2)

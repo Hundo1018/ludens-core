@@ -45,11 +45,14 @@ from collision.world_query import ray_cast, Hit, QueryFilter
 comptime MSG_INPUTS: UInt8 = 1
 comptime MSG_SNAPSHOT: UInt8 = 2
 
-comptime INPUT_OK = 0
-comptime INPUT_BAD_PLAYER = 1
-comptime INPUT_TOO_OLD = 2
-comptime INPUT_TOO_FAR_AHEAD = 3
-comptime INPUT_CONFLICT = 4
+
+enum InputFault(Equatable, ImplicitlyCopyable, Writable):
+    """Why the server drops an input (`InputValidator.check`)."""
+
+    case bad_player
+    case too_old
+    case too_far_ahead
+    case conflict
 
 
 # ------------------------------------------------------------------ bytes
@@ -694,11 +697,14 @@ struct SnapshotServer[S: NetSim](NetPeer):
     def submit(mut self, inp: PlayerInput):
         pass  # the server has no player
 
-    def _find(self, t: Int) -> Int:
+    def _find(self, t: Int) -> Optional[Int]:
+        """Slot that still holds the snapshot of tick t."""
         if t < 0:
-            return -1
+            return None
         var slot = (t // self.interval) % len(self.sent_ticks)
-        return slot if self.sent_ticks[slot] == t else -1
+        if self.sent_ticks[slot] != t:
+            return None
+        return slot
 
     def outgoing(mut self, to_node: Int) -> List[UInt8]:
         var out = List[UInt8]()
@@ -712,15 +718,14 @@ struct SnapshotServer[S: NetSim](NetPeer):
             return out^
         self.sent_to[to_node] = self.newest_snapshot
         self.sent_at[to_node] = self.clock
-        var cur_slot = self._find(self.newest_snapshot)
-        var base_slot = self._find(self.client_ack[to_node])
+        var cur_slot = self._find(self.newest_snapshot).value()  # newest_snapshot >= 0 is always held
         put_int(out, self.newest_snapshot)
-        var base_tick = self.sent_ticks[base_slot] if base_slot >= 0 else -1
-        put_int(out, base_tick)
         var d: List[UInt8]
-        if base_slot >= 0:
+        if case .some(base_slot) = self._find(self.client_ack[to_node]):
+            put_int(out, self.sent_ticks[base_slot])
             d = delta_encode(self.sent_bytes[cur_slot], self.sent_bytes[base_slot])
         else:
+            put_int(out, -1)
             d = delta_encode(self.sent_bytes[cur_slot], List[UInt8]())
         for x in d:
             out.append(x)
@@ -735,8 +740,7 @@ struct SnapshotServer[S: NetSim](NetPeer):
         # a client acknowledges snapshots by echoing the tick in hash_tick
         self.client_ack[from_node] = max(self.client_ack[from_node], r.hash_tick)
         for inp in r.inputs:
-            var code = self.validator.check(inp, from_node, self.sim.tick(), self.log)
-            if code != INPUT_OK:
+            if self.validator.check(inp, from_node, self.sim.tick(), self.log):
                 self.rejected += 1
                 continue
             _ = self.log.put(inp)
@@ -799,11 +803,11 @@ struct SnapshotClient[S: NetSim](NetPeer):
         var last = len(self.log.have[self.node]) - 1
         return encode_inputs(self.node, self.log, self.node, self.input_ack + 1, last, -1, self.newest, 0)
 
-    def _slot_of(self, t: Int) -> Int:
+    def _slot_of(self, t: Int) -> Optional[Int]:
         for k in range(len(self.have)):
             if self.have[k] == t:
                 return k
-        return -1
+        return None
 
     def receive(mut self, from_node: Int, msg: List[UInt8]) raises:
         self.bytes_in += len(msg)
@@ -815,15 +819,13 @@ struct SnapshotClient[S: NetSim](NetPeer):
         if t < 0 or t <= self.newest:
             return  # nothing yet, or stale / reordered
         var base_tick = get_int(msg, pos)
-        var empty = List[UInt8]()
-        var bslot = self._slot_of(base_tick) if base_tick >= 0 else -1
-        if base_tick >= 0 and bslot < 0:
-            return  # base not held (lost); the server will rebase on our ack
         var full: List[UInt8]
-        if bslot >= 0:
+        if base_tick >= 0:
+            guard case .some(bslot) = self._slot_of(base_tick) else:
+                return  # base not held (lost); the server will rebase on our ack
             full = delta_decode(msg, pos, self.bytes[bslot])
         else:
-            full = delta_decode(msg, pos, empty)
+            full = delta_decode(msg, pos, List[UInt8]())
         var slot = t % len(self.have)
         self.have[slot] = t
         self.bytes[slot] = full.copy()
@@ -854,16 +856,16 @@ struct InputValidator(Copyable, Movable):
         self.max_age = max_age
         self.max_ahead = max_ahead
 
-    def check(self, inp: PlayerInput, sender: Int, now: Int, log: InputLog) -> Int:
+    def check(self, inp: PlayerInput, sender: Int, now: Int, log: InputLog) -> Optional[InputFault]:
         if inp.player < 0 or inp.player >= self.players or inp.player != sender:
-            return INPUT_BAD_PLAYER
+            return InputFault.bad_player
         if inp.tick < now - self.max_age or inp.tick < 0:
-            return INPUT_TOO_OLD
+            return InputFault.too_old
         if inp.tick > now + self.max_ahead:
-            return INPUT_TOO_FAR_AHEAD
+            return InputFault.too_far_ahead
         if log.has(inp.player, inp.tick) and not log.get(inp.player, inp.tick).same_action(inp):
-            return INPUT_CONFLICT
-        return INPUT_OK
+            return InputFault.conflict
+        return None
 
 
 def motion_plausible(p0: Vec3, p1: Vec3, ticks: Int, dt: Real, max_speed: Real, slack: Real = 1.2) -> Bool:

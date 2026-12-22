@@ -17,10 +17,10 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from procedural.anim import AnimClip
 from procedural.anim_events import EventTrack
-from procedural.anim_state import AnimGraph, AnimTransition, Cond, COND_GT, TRANS_FADE, TRANS_INERTIAL
-from procedural.tween import EASE_LINEAR
+from procedural.anim_state import AnimGraph, AnimTransition, Cond, AnimSwitch
+from procedural.tween import Ease
 from procedural.anim_compress import reduce_clip, clip_bytes
-from procedural.inertialize import Inertializer, INERT_MOTOR
+from procedural.inertialize import Inertializer, PoseSpace
 
 comptime BONES = 32
 comptime CHARS = 100
@@ -35,17 +35,17 @@ def _clip(phase: Real) raises -> AnimClip:
     return c^
 
 
-def _ns(mode: Int, share: Int, clips: List[AnimClip], motor: Bool = False) raises -> Int:
+def _ns(mode: AnimSwitch, share: Int, clips: List[AnimClip], motor: Bool = False) raises -> Int:
     var tracks = List[EventTrack]()
     var gs = List[AnimGraph]()
     for _ in range(CHARS):
         var g = AnimGraph(BONES, mode)
         if motor:
-            g.inert = Inertializer(BONES, INERT_MOTOR)
+            g.inert = Inertializer(BONES, PoseSpace.motor)
         var a = g.add_state(0)
         var b = g.add_state(1)
         var go = g.add_float(0)
-        g.add_transition(AnimTransition(a, b, [Cond(COND_GT, go, 0.5)], -1, 1e6, EASE_LINEAR, True))
+        g.add_transition(AnimTransition(a, b, [Cond.greater(go, 0.5)], -1, 1e6, Ease.linear, True))
         gs.append(g^)
     var pos = List[Real](length=3 * BONES, fill=0)
     var rot = List[Real](length=4 * BONES, fill=0)
@@ -70,9 +70,9 @@ def main() raises:
     print("| in transition | fade ns / character | inertial ns / character | fade ns / bone | inertial ns / bone | inertial, motor space ns / bone |")
     print("|---:|---:|---:|---:|---:|---:|")
     for share in [0, 50, 100]:
-        var f = _ns(TRANS_FADE, share, clips)
-        var i = _ns(TRANS_INERTIAL, share, clips)
-        var mi = _ns(TRANS_INERTIAL, share, clips, True)
+        var f = _ns(AnimSwitch.fade, share, clips)
+        var i = _ns(AnimSwitch.inertial, share, clips)
+        var mi = _ns(AnimSwitch.inertial, share, clips, True)
         print("|", share, "% |", f, "|", i, "|", f // BONES, "|", i // BONES, "|", mi // BONES, "|")
     print("")
     print("### Clip storage: uniform vs key-reduced (17.64)\n")

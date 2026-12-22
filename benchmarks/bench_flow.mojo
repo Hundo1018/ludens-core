@@ -15,14 +15,14 @@ Run with: `mojo run -I build benchmarks/bench_flow.mojo`.
 
 from std.benchmark import keep
 from scheduler.rng import Pcg32
-from gameplay.objectives import ObjectiveLog, DISPATCH_LINEAR, DISPATCH_INDEXED
-from gameplay.flow import FLAG_INT
+from gameplay.objectives import ObjectiveLog, ObjectiveDispatch
+from gameplay.flow import FlagKind
 from gameplay.inventory import Inventory
 from gameplay.checkpoint import GameFlow
 from harness.bench import BenchTable, now
 
 
-def run(mode: Int, n: Int) raises -> Int:
+def run(mode: ObjectiveDispatch, n: Int) raises -> Int:
     var log = ObjectiveLog(mode)
     var rng = Pcg32.seeded(5)
     for _ in range(n):
@@ -38,7 +38,7 @@ def run(mode: Int, n: Int) raises -> Int:
 def ckp(nf: Int) raises -> Tuple[Int, Int, Int]:
     var g = GameFlow(1)
     for i in range(nf):
-        _ = g.flags.declare("f" + String(i), FLAG_INT, i)
+        _ = g.flags.declare("f" + String(i), FlagKind.int, i)
     for i in range(nf // 10):
         _ = g.objectives.add(i % 64, 10, List[Int]())
     g.inventories.append(Inventory(64, [99, 99, 99]))
@@ -55,8 +55,8 @@ def main() raises:
     var t = BenchTable("Objective dispatch, 64 event types, 2000 events (17.72)")
     var ns: List[Int] = [100, 1000, 10000]
     for n in ns:
-        t.add("linear N=" + String(n), n, "event", run(DISPATCH_LINEAR, n), 2000)
-        t.add("indexed N=" + String(n), n, "event", run(DISPATCH_INDEXED, n), 2000)
+        t.add("linear N=" + String(n), n, "event", run(ObjectiveDispatch.linear, n), 2000)
+        t.add("indexed N=" + String(n), n, "event", run(ObjectiveDispatch.indexed, n), 2000)
     t.print_report()
     var c = BenchTable("Flow checkpoint to / from bytes (17.72)")
     var fs: List[Int] = [100, 1000, 10000, 100000]

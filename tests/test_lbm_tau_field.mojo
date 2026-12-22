@@ -15,7 +15,7 @@
 
 from harness.runner import Suite
 from geometry.vec import Real
-from fluid.lbm import Lbm, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 comptime N = 31
 comptime F: Real = 1e-6
@@ -27,8 +27,8 @@ def _nu(y: Real) -> Real:
 
 def main() raises:
     var s = Suite("lbm_tau_field")
-    var a = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
-    var b = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
+    var a = Lbm(6, 6, 6, 0.1, Boundary.periodic)
+    var b = Lbm(6, 6, 6, 0.1, Boundary.periodic)
     a.init_uniform(1, 0.01, 0.005, 0)
     b.init_uniform(1, 0.01, 0.005, 0)
     b.set_viscosity_field(List[Real](length=b.cells(), fill=0.1))
@@ -41,11 +41,11 @@ def main() raises:
     print("  uniform field vs plain lattice, 200 steps: worst population difference", worst)
     s.check(worst < 1e-6, "a uniform field is the plain lattice")
 
-    var ch = Lbm(4, N, 4, 0.1, BC_PERIODIC)
+    var ch = Lbm(4, N, 4, 0.1, Boundary.periodic)
     for z in range(4):
         for x in range(4):
-            ch.flag[ch.idx(x, 0, z)] = CELL_SOLID
-            ch.flag[ch.idx(x, N - 1, z)] = CELL_SOLID
+            ch.flag[ch.idx(x, 0, z)] = Cell.solid
+            ch.flag[ch.idx(x, N - 1, z)] = Cell.solid
     var nu = List[Real](length=ch.cells(), fill=0)
     for z in range(4):
         for y in range(N):

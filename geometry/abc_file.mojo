@@ -44,9 +44,28 @@ topology. The encoder produces bytes; files are the host's business.
 
 from .vec import Real
 
-comptime ABC_MESH = 0
-comptime ABC_POINTS = 1
-comptime ABC_CURVES = 2
+
+enum AbcKind(Equatable, ImplicitlyCopyable, Writable):
+    case mesh
+    case points
+    case curves
+
+    def schema(self) -> String:
+        match self:
+            case .mesh:
+                return "AbcGeom_PolyMesh_v1"
+            case .points:
+                return "AbcGeom_Points_v1"
+            case .curves:
+                return "AbcGeom_Curve_v2"
+
+    @staticmethod
+    def of_metadata(meta: String) -> Optional[Self]:
+        for kind in [Self.mesh, Self.points, Self.curves]:
+            if kind.schema() in meta:
+                return kind
+        return None
+
 
 comptime _POD_U8 = 1
 comptime _POD_I32 = 6
@@ -120,34 +139,26 @@ struct _Prop(Copyable, Movable):
 
 struct _Obj(Copyable, Movable):
     var name: String
-    var kind: Int
+    var kind: AbcKind
     var props: List[_Prop]
 
-    def __init__(out self, name: String, kind: Int):
+    def __init__(out self, name: String, kind: AbcKind):
         self.name = name
         self.kind = kind
         self.props = List[_Prop]()
         match kind:
-            case == ABC_MESH:
+            case .mesh:
                 self.props.append(_Prop("P", "geoScope=vtx;interpretation=point", True, _POD_F32, 3))
                 self.props.append(_Prop(".faceIndices", "", True, _POD_I32, 1))
                 self.props.append(_Prop(".faceCounts", "", True, _POD_I32, 1))
-            case == ABC_POINTS:
+            case .points:
                 self.props.append(_Prop("P", "geoScope=var;interpretation=point", True, _POD_F32, 3))
                 self.props.append(_Prop(".pointIds", "geoScope=var", True, _POD_U64, 1))
-            case _:
+            case .curves:
                 self.props.append(_Prop("P", "geoScope=vtx;interpretation=point", True, _POD_F32, 3))
                 self.props.append(_Prop("nVertices", "", True, _POD_I32, 1))
                 self.props.append(_Prop("curveBasisAndType", "", False, _POD_U8, 4))
         self.props.append(_Prop(".selfBnds", "interpretation=box", False, _POD_F64, 6))
-
-    def schema(self) -> String:
-        if self.kind == ABC_MESH:
-            return "AbcGeom_PolyMesh_v1"
-        if self.kind == ABC_POINTS:
-            return "AbcGeom_Points_v1"
-        return "AbcGeom_Curve_v2"
-
 
 struct _Ogawa(Movable):
     var b: List[UInt8]
@@ -306,7 +317,7 @@ struct AbcArchive(Movable):
         self.start = start
         self.objs = List[_Obj]()
 
-    def _add(mut self, name: String, kind: Int) raises -> Int:
+    def _add(mut self, name: String, kind: AbcKind) raises -> Int:
         if name.byte_length() == 0 or "/" in name:
             raise Error("AbcArchive: object names are non-empty and contain no '/'")
         for ref o in self.objs:
@@ -316,15 +327,15 @@ struct AbcArchive(Movable):
         return len(self.objs) - 1
 
     def add_mesh(mut self, name: String) raises -> Int:
-        return self._add(name, ABC_MESH)
+        return self._add(name, .mesh)
 
     def add_points(mut self, name: String) raises -> Int:
-        return self._add(name, ABC_POINTS)
+        return self._add(name, .points)
 
     def add_curves(mut self, name: String) raises -> Int:
-        return self._add(name, ABC_CURVES)
+        return self._add(name, .curves)
 
-    def _check(self, obj: Int, kind: Int, pos: List[Real]) raises:
+    def _check(self, obj: Int, kind: AbcKind, pos: List[Real]) raises:
         if obj < 0 or obj >= len(self.objs) or self.objs[obj].kind != kind:
             raise Error("AbcArchive: no object of that kind at this index")
         if len(pos) % 3 != 0:
@@ -334,7 +345,7 @@ struct AbcArchive(Movable):
         """One frame of a polygon mesh: positions (x, y, z per vertex), the
         vertex count of each face and the faces' vertex indices,
         counter-clockwise. The topology may differ from the last frame's."""
-        self._check(obj, ABC_MESH, pos)
+        self._check(obj, .mesh, pos)
         var nv = len(pos) // 3
         var total = 0
         for c in face_counts:
@@ -361,7 +372,7 @@ struct AbcArchive(Movable):
     def points_frame(mut self, obj: Int, pos: List[Real], ids: List[Int]) raises:
         """One frame of particles: positions and one id per particle (ids
         let a reader follow particles while the count changes)."""
-        self._check(obj, ABC_POINTS, pos)
+        self._check(obj, .points, pos)
         if len(ids) != len(pos) // 3:
             raise Error("AbcArchive.points_frame: one id per point")
         var b = List[UInt8](capacity=8 * len(ids))
@@ -377,7 +388,7 @@ struct AbcArchive(Movable):
     def curves_frame(mut self, obj: Int, pos: List[Real], counts: List[Int]) raises:
         """One frame of linear curves (strands): positions and the vertex
         count of each curve, curves stored one after another."""
-        self._check(obj, ABC_CURVES, pos)
+        self._check(obj, .curves, pos)
         var total = 0
         for c in counts:
             if c < 2:
@@ -410,7 +421,7 @@ struct AbcArchive(Movable):
                 max_frames = max(max_frames, len(p.samples))
             geom_kids.append(og.data(geom_headers))
             var top_headers = List[UInt8]()
-            var schema = o.schema()
+            var schema = o.kind.schema()
             _compound_header(top_headers, ".geom", "schema=" + schema + ";schemaBaseType=AbcGeom_GeomBase_v1")
             var top: List[UInt64] = [og.group(geom_kids), og.data(top_headers)]
             var hashes = List[UInt8](length=32, fill=0)
@@ -459,12 +470,12 @@ struct AbcObject(Copyable, Movable):
     kind has none."""
 
     var name: String
-    var kind: Int
+    var kind: AbcKind
     var pos: List[List[Float32]]
     var counts: List[List[Int]]
     var indices: List[List[Int]]
 
-    def __init__(out self, var name: String, kind: Int):
+    def __init__(out self, var name: String, kind: AbcKind):
         self.name = name^
         self.kind = kind
         self.pos = List[List[Float32]]()
@@ -637,14 +648,7 @@ def abc_read(d: List[UInt8]) raises -> List[AbcObject]:
         var ml = Int(_ru(hdr, at, 4))
         at += 4
         var meta = _rstr(hdr, at, ml)
-        var kind = -1
-        if "AbcGeom_PolyMesh_v1" in meta:
-            kind = ABC_MESH
-        elif "AbcGeom_Points_v1" in meta:
-            kind = ABC_POINTS
-        elif "AbcGeom_Curve_v2" in meta:
-            kind = ABC_CURVES
-        if kind < 0:
+        guard case .some(kind) = AbcKind.of_metadata(meta) else:
             raise Error("abc_read: object " + name + " is not a mesh, points or curves")
         out.append(AbcObject(name, kind))
         var obj = _rchildren(d, root_obj[1 + i])
@@ -663,11 +667,11 @@ def abc_read(d: List[UInt8]) raises -> List[AbcObject]:
         # property order and count per kind is the writer's
         var expect: List[String]
         match kind:
-            case == ABC_MESH:
+            case .mesh:
                 expect = ["P", ".faceIndices", ".faceCounts", ".selfBnds"]
-            case == ABC_POINTS:
+            case .points:
                 expect = ["P", ".pointIds", ".selfBnds"]
-            case _:
+            case .curves:
                 expect = ["P", "nVertices", "curveBasisAndType", ".selfBnds"]
         if len(names) != len(expect):
             raise Error("abc_read: object " + name + " has the wrong properties")
@@ -681,7 +685,7 @@ def abc_read(d: List[UInt8]) raises -> List[AbcObject]:
         for f in range(frames):
             out[i].pos.append(_rpoints(samples[0][f]))
             match kind:
-                case == ABC_MESH:
+                case .mesh:
                     var counts = _ru32s(samples[2][f])
                     var idx = _ru32s(samples[1][f])
                     # the writer stored each face clockwise; reverse each face back
@@ -693,12 +697,12 @@ def abc_read(d: List[UInt8]) raises -> List[AbcObject]:
                         at2 += c
                     out[i].counts.append(counts^)
                     out[i].indices.append(ccw^)
-                case == ABC_POINTS:
+                case .points:
                     var ids = List[Int]()
                     ref fb = samples[1][f]
                     for q in range(len(fb) // 8):
                         ids.append(Int(_ru(fb, 8 * q, 8)))
                     out[i].indices.append(ids^)
-                case _:
+                case .curves:
                     out[i].counts.append(_ru32s(samples[1][f]))
     return out^

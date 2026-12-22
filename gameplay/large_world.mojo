@@ -135,21 +135,24 @@ struct Rebaser[S: CoordStrategy](Movable):
         return p.to_local(self.origin)
 
 
-
 # ----------------------------------------------------------------- partition
 
-comptime SPEC_BOX = 0
-comptime SPEC_SPHERE = 1
 
-comptime EV_LOAD = 0
-comptime EV_UNLOAD = 1
+enum BodyShape(Equatable, ImplicitlyCopyable, Writable):
+    case box
+    case sphere
+
+
+enum CellChange(Equatable, ImplicitlyCopyable, Writable):
+    case loaded
+    case unloaded
 
 
 @fieldwise_init
 struct BodySpec(Copyable, ImplicitlyCopyable, Movable):
     """A body while its cell is not loaded: shape, mass, world pose, velocity."""
 
-    var kind: Int
+    var kind: BodyShape
     var half: Vec3  # box half extents; sphere radius in [0]
     var mass: Real
     var is_static: Bool
@@ -163,7 +166,7 @@ struct BodySpec(Copyable, ImplicitlyCopyable, Movable):
 struct CellEvent(Copyable, ImplicitlyCopyable, Movable):
     var tick: Int
     var cell: Int  # key
-    var kind: Int  # EV_LOAD / EV_UNLOAD
+    var kind: CellChange
     var bodies: Int
 
 
@@ -225,8 +228,6 @@ struct WorldPartition(Movable):
         enters the scene at the next `update` that finds its cell loaded."""
         if not (isfinite(spec.pos.x) and isfinite(spec.pos.y) and isfinite(spec.pos.z)):
             raise Error("WorldPartition.add: position must be finite")
-        if spec.kind != SPEC_BOX and spec.kind != SPEC_SPHERE:
-            raise Error("WorldPartition.add: kind must be SPEC_BOX or SPEC_SPHERE")
         if not spec.is_static and not (spec.mass > 0):
             raise Error("WorldPartition.add: dynamic body needs mass > 0")
         self.owner.append(self.cell_of(spec.pos))
@@ -244,13 +245,13 @@ struct WorldPartition(Movable):
         ref s = self.specs[i]
         var p = s.pos.to_local(origin)
         var b: QuatBody6
-        if s.kind == SPEC_BOX:
+        if s.kind == .box:
             b = QuatBody6.at_rest(p, Inertia3.box(s.mass if not s.is_static else 1, s.half[0], s.half[1], s.half[2]))
         else:
             b = QuatBody6.at_rest(p, Inertia3.sphere(s.mass if not s.is_static else 1, s.half[0]))
         b.set_pose(Pose6(p, s.rot))
         b.set_velocity(s.vel, s.omega)
-        var id = scene.add(b^, s.half, s.is_static) if s.kind == SPEC_BOX else scene.add_sphere(b^, s.half[0], s.is_static)
+        var id = scene.add(b^, s.half, s.is_static) if s.kind == .box else scene.add_sphere(b^, s.half[0], s.is_static)
         self.body_of[i] = id
         self.live[i] = True
 
@@ -299,7 +300,7 @@ struct WorldPartition(Movable):
                 if self.live[i] and self.owner[i] == k:
                     self._capture(scene, i, origin)
                     n += 1
-            self.events.append(CellEvent(tick, k, EV_UNLOAD, n))
+            self.events.append(CellEvent(tick, k, .unloaded, n))
         self.loaded = keep^
         # 4. load wanted cells not yet loaded
         for k in want:
@@ -310,7 +311,7 @@ struct WorldPartition(Movable):
                     if not self.live[i] and self.owner[i] == k:
                         self._spawn(scene, i, origin)
                         n += 1
-                self.events.append(CellEvent(tick, k, EV_LOAD, n))
+                self.events.append(CellEvent(tick, k, .loaded, n))
         # 5. a body that crossed into a loaded cell stays; one that moved into
         # an unloaded cell is captured with it (its owner is not loaded)
         for i in range(len(self.specs)):

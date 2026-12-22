@@ -3,12 +3,12 @@
 An achievement counts events of one kind up to a threshold and unlocks
 once; the unlock is written to an `Outbox` (kind `OUT_ACHIEVEMENT`, key =
 achievement id) for the host to forward to the platform. Progress and the
-unlocked bit live in `gameplay.flow.Flags` (one FLAG_INT per achievement,
+unlocked bit live in `gameplay.flow.Flags` (one int flag per achievement,
 -1 once unlocked), so they save, load and replay with the other flags.
 """
 
 from diag.outbox import Outbox
-from .flow import Flags, FLAG_INT
+from .flow import Flags, FlagKind
 
 comptime OUT_ACHIEVEMENT = 1
 
@@ -28,7 +28,7 @@ struct Achievements(Copyable, Movable):
             raise Error("Achievements.define: threshold >= 1")
         self.kinds.append(event_kind)
         self.thresholds.append(threshold)
-        self.flag.append(flags.declare("ach." + name, FLAG_INT, 0))
+        self.flag.append(flags.declare("ach." + name, FlagKind.int, 0))
         return len(self.kinds) - 1
 
     def unlocked(self, flags: Flags, id: Int) -> Bool:

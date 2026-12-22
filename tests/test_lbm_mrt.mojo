@@ -14,13 +14,13 @@
 from std.math import sin, tanh, pi, isfinite, log
 from harness.runner import Suite
 from geometry.vec import Real
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from fluid.d3q19 import equilibrium
 from fluid.lbm_mrt import Mrt, mrt_step
 
 
 def shear_layer(nu: Real, n: Int) -> Lbm:
-    var l = Lbm(n, n, 1, nu, BC_PERIODIC)
+    var l = Lbm(n, n, 1, nu, Boundary.periodic)
     for y in range(n):
         for x in range(n):
             var yy = Real(y) / Real(n)
@@ -41,8 +41,8 @@ def finite(l: Lbm) -> Bool:
 
 def main() raises:
     var s = Suite("lbm_mrt")
-    var a = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
-    var b = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
+    var a = Lbm(6, 6, 6, 0.1, Boundary.periodic)
+    var b = Lbm(6, 6, 6, 0.1, Boundary.periodic)
     a.init_uniform(1.0, 0.02, 0.01, 0)
     b.init_uniform(1.0, 0.02, 0.01, 0)
     a.force_x = 1e-5
@@ -59,7 +59,7 @@ def main() raises:
 
     comptime NY = 32
     var nu_in = Real(0.03)
-    var l = Lbm(4, NY, 4, nu_in, BC_PERIODIC)
+    var l = Lbm(4, NY, 4, nu_in, Boundary.periodic)
     var mr = Mrt(l)
     for z in range(4):
         for y in range(NY):

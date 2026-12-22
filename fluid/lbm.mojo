@@ -41,13 +41,43 @@ def _cross(a: Vec3, b: Vec3) -> Vec3:
     return Vec3(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], 0)
 
 
-comptime CELL_FLUID = 0
-comptime CELL_SOLID = 1
-comptime CELL_INLET = 2
-comptime CELL_OUTLET = 3
+enum Cell(Equatable, ImplicitlyCopyable, Writable):
+    """What an LBM cell holds. One byte each: `Lbm.flag` is read in every pass over the grid."""
 
-comptime BC_PERIODIC = 0
-comptime BC_TUNNEL = 1  # inlet at x=0, outlet at x=nx-1, periodic elsewhere
+    case fluid
+    case solid
+    case inlet
+    case outlet
+
+    def code(self) -> Int:
+        match self:
+            case .fluid:
+                return 0
+            case .solid:
+                return 1
+            case .inlet:
+                return 2
+            case .outlet:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .fluid
+            case 1:
+                return .solid
+            case 2:
+                return .inlet
+            case 3:
+                return .outlet
+            case _:
+                raise Error(String("Cell: no kind ", code))
+
+
+enum Boundary(Equatable, ImplicitlyCopyable, Writable):
+    case periodic
+    case tunnel  # inlet at x=0, outlet at x=nx-1, periodic elsewhere
 
 
 struct Lbm(Movable, Deinitable):
@@ -59,7 +89,7 @@ struct Lbm(Movable, Deinitable):
     var tau: Real
     var f: List[Real]  # [dir][cell]
     var g: List[Real]  # scratch for the streamed values
-    var flag: List[Int]
+    var flag: List[Cell]
     # The velocity set, materialised ONCE. `d3q19.cx` and friends build a list
     # on every call and `opposite` searches the set, which is fine for a test
     # asserting a property and catastrophic in a loop that runs 19 times per
@@ -92,7 +122,7 @@ struct Lbm(Movable, Deinitable):
     var fx: Real
     var fy: Real
     var fz: Real
-    var mode: Int
+    var mode: Boundary
     # ROADMAP 17.42: interpolated bounce-back needs the true wall position
     # of curved solids; spheres keep their exact geometry here.
     var sph_c: List[Vec3]
@@ -116,7 +146,7 @@ struct Lbm(Movable, Deinitable):
     var obj_p: List[Vec3]  # pending (un)cover impulse, reported at the next stream
 
     def __init__(
-        out self, nx: Int, ny: Int, nz: Int, nu: Real, mode: Int = BC_PERIODIC
+        out self, nx: Int, ny: Int, nz: Int, nu: Real, mode: Boundary = .periodic
     ):
         self.nx = nx
         self.ny = ny
@@ -167,9 +197,9 @@ struct Lbm(Movable, Deinitable):
         for _ in range(Q * n):
             self.f.append(0)
             self.g.append(0)
-        self.flag = List[Int](capacity=n)
+        self.flag = List[Cell](capacity=n)
         for _ in range(n):
-            self.flag.append(CELL_FLUID)
+            self.flag.append(.fluid)
 
     @always_inline
     def _feq(self, i: Int, rho: Real, ux: Real, uy: Real, uz: Real) -> Real:
@@ -228,7 +258,7 @@ struct Lbm(Movable, Deinitable):
         make a conservation check pass for the wrong reason."""
         var m = Real(0)
         for c in range(self.cells()):
-            if self.flag[c] == CELL_FLUID:
+            if self.flag[c] == .fluid:
                 m += self.density(c)
         return m
 
@@ -242,7 +272,7 @@ struct Lbm(Movable, Deinitable):
                         and Real(y) >= lo[1] and Real(y) <= hi[1]
                         and Real(z) >= lo[2] and Real(z) <= hi[2]
                     ):
-                        self.flag[self.idx(x, y, z)] = CELL_SOLID
+                        self.flag[self.idx(x, y, z)] = .solid
 
     def set_solid_sphere(mut self, cxx: Real, cyy: Real, czz: Real, r: Real):
         self.sph_c.append(Vec3(cxx, cyy, czz, 0))
@@ -254,7 +284,7 @@ struct Lbm(Movable, Deinitable):
                     var dy = Real(y) - cyy
                     var dz = Real(z) - czz
                     if dx * dx + dy * dy + dz * dz <= r * r:
-                        self.flag[self.idx(x, y, z)] = CELL_SOLID
+                        self.flag[self.idx(x, y, z)] = .solid
 
     def _enable_moving(mut self):
         if self.moving:
@@ -275,7 +305,7 @@ struct Lbm(Movable, Deinitable):
                 for x in range(self.nx):
                     if Real(x) >= lo[0] and Real(x) <= hi[0] and Real(y) >= lo[1] and Real(y) <= hi[1] and Real(z) >= lo[2] and Real(z) <= hi[2]:
                         var c = self.idx(x, y, z)
-                        if self.flag[c] == CELL_SOLID:
+                        if self.flag[c] == .solid:
                             self.wux[c] = u[0]
                             self.wuy[c] = u[1]
                             self.wuz[c] = u[2]
@@ -319,7 +349,7 @@ struct Lbm(Movable, Deinitable):
         # owned cells that fall outside: uncover. They were placed around
         # `prev`, so only that box is scanned (ascending cell order, as a
         # whole-grid sweep would visit them; 17.59)
-        var perx = self.mode != BC_TUNNEL
+        var perx = self.mode != .tunnel
         var px0 = self._lo(prev[0], r, self.nx, perx)
         var px1 = self._hi(prev[0], r, self.nx, perx) if not first else px0
         var py0 = self._lo(prev[1], r, self.ny, True)
@@ -334,7 +364,7 @@ struct Lbm(Movable, Deinitable):
                         continue
                     var d = Vec3(Real(x), Real(y), Real(z), 0) - c
                     if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > r * r:
-                        self.flag[cell] = CELL_FLUID
+                        self.flag[cell] = .fluid
                         self.owner[cell] = -1
                         var rho = Real(0)
                         var m = 0
@@ -343,7 +373,7 @@ struct Lbm(Movable, Deinitable):
                             var nyy = self._wrap(y + self.ey[i], self.ny)
                             var nzz = self._wrap(z + self.ez[i], self.nz)
                             var nb = self.idx(nxx, nyy, nzz)
-                            if self.flag[nb] == CELL_FLUID and self.owner[nb] == -1:
+                            if self.flag[nb] == .fluid and self.owner[nb] == -1:
                                 rho += self.density(nb)
                                 m += 1
                         rho = rho / Real(m) if m > 0 else Real(1)
@@ -364,10 +394,10 @@ struct Lbm(Movable, Deinitable):
                     if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > r * r:
                         continue
                     var cell = self.idx(self._wrap(x, self.nx), self._wrap(y, self.ny), self._wrap(z, self.nz))
-                    if self.flag[cell] == CELL_FLUID:
+                    if self.flag[cell] == .fluid:
                         if not first:
                             cover = cover - self.velocity(cell) * self.density(cell)
-                        self.flag[cell] = CELL_SOLID
+                        self.flag[cell] = .solid
                     elif self.owner[cell] != k:
                         continue  # another solid
                     self.owner[cell] = k
@@ -392,14 +422,14 @@ struct Lbm(Movable, Deinitable):
         var z = Vec3(0, 0, 0, 0)
         var zr = Vec3(0, 0, 0, 0)
         for c in range(n):
-            if self.flag[c] == CELL_SOLID:
+            if self.flag[c] == .solid:
                 continue
             var zc = c // (self.nx * self.ny)
             var yc = (c // self.nx) % self.ny
             var xc = c % self.nx
             for i in range(1, Q):
                 var src = self.idx(self._wrap(xc - self.ex[i], self.nx), self._wrap(yc - self.ey[i], self.ny), self._wrap(zc - self.ez[i], self.nz))
-                if self.flag[src] == CELL_SOLID and self.owner[src] == k:
+                if self.flag[src] == .solid and self.owner[src] == k:
                     var w6 = 6 * self.w[i]
                     var e = Vec3(Real(self.ex[i]), Real(self.ey[i]), Real(self.ez[i]), 0)
                     var p = Vec3(Real(xc), Real(yc), Real(zc), 0)
@@ -412,7 +442,7 @@ struct Lbm(Movable, Deinitable):
     def solid_count(self) -> Int:
         var n = 0
         for c in range(self.cells()):
-            if self.flag[c] == CELL_SOLID:
+            if self.flag[c] == .solid:
                 n += 1
         return n
 
@@ -467,7 +497,7 @@ struct Lbm(Movable, Deinitable):
                     var y = a if axis == 0 else (fixed if axis == 1 else bb)
                     var z = bb if axis != 2 else fixed
                     var c = self.idx(x, y, z)
-                    if self.flag[c] == CELL_SOLID:
+                    if self.flag[c] == .solid:
                         continue
                     var rho = self.density(c)
                     var u = self.velocity(c)
@@ -501,7 +531,7 @@ struct Lbm(Movable, Deinitable):
         var d = p - c
         var nn = Vec3(Real(self.nx), Real(self.ny), Real(self.nz), 0)
         for a in range(3):
-            if a == 0 and self.mode == BC_TUNNEL:
+            if a == 0 and self.mode == .tunnel:
                 continue
             if d[a] > 0.5 * nn[a] or d[a] < -0.5 * nn[a]:
                 d[a] = d[a] - nn[a] * floor(d[a] / nn[a] + 0.5)
@@ -533,7 +563,7 @@ struct Lbm(Movable, Deinitable):
         method: `collide` is untouched (test_lbm_tau_field)."""
         var n = self.cells()
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             var tc = self.tau_cell[c]
             var rho = Real(0)
@@ -571,7 +601,7 @@ struct Lbm(Movable, Deinitable):
         var wm = Real(1) / tm
         var n = self.cells()
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             var rho = Real(0)
             var ux = Real(0)
@@ -637,7 +667,7 @@ struct Lbm(Movable, Deinitable):
         var src = List[Real](length=Q, fill=0)
         var post = List[Real](length=Q, fill=0)
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             var rho = Real(0)
             var ux = Real(0)
@@ -680,7 +710,7 @@ struct Lbm(Movable, Deinitable):
         var inv_tau = Real(1) / self.tau
         var n = self.cells()
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             var rho = Real(0)
             var ux = Real(0)
@@ -777,7 +807,7 @@ struct Lbm(Movable, Deinitable):
             for y in range(self.ny):
                 for x in range(self.nx):
                     var c = self.idx(x, y, z)
-                    if self.flag[c] == CELL_SOLID:
+                    if self.flag[c] == .solid:
                         continue
                     for i in range(Q):
                         var sx = x - self.ex[i]
@@ -788,7 +818,7 @@ struct Lbm(Movable, Deinitable):
                             or sy < 0 or sy >= self.ny
                             or sz < 0 or sz >= self.nz
                         )
-                        if outside and self.mode == BC_TUNNEL and (
+                        if outside and self.mode == .tunnel and (
                             sx < 0 or sx >= self.nx
                         ):
                             # streamwise ends are handled after the sweep by
@@ -800,7 +830,7 @@ struct Lbm(Movable, Deinitable):
                         var wy = self._wrap(sy, self.ny)
                         var wz = self._wrap(sz, self.nz)
                         var src = self.idx(wx, wy, wz)
-                        if self.flag[src] == CELL_SOLID and self.interp:
+                        if self.flag[src] == .solid and self.interp:
                             # Bouzidi linear interpolated bounce-back: the
                             # wall sits a fraction q along the link, not at
                             # its middle. At q = 1/2 both branches reduce to
@@ -814,7 +844,7 @@ struct Lbm(Movable, Deinitable):
                                 var fz2 = self._wrap(z + self.ez[i], self.nz)
                                 if fx2 >= 0 and fx2 < self.nx:
                                     var cff = self.idx(fx2, fy2, fz2)
-                                    if self.flag[cff] != CELL_SOLID:
+                                    if self.flag[cff] != .solid:
                                         gi = 2 * q * fb + (1 - 2 * q) * self.f[self.opp[i] * n + cff]
                             else:
                                 gi = (1 / (2 * q)) * fb + ((2 * q - 1) / (2 * q)) * self.f[i * n + c]
@@ -822,7 +852,7 @@ struct Lbm(Movable, Deinitable):
                             self.fx -= Real(self.ex[i]) * (fb + gi)
                             self.fy -= Real(self.ey[i]) * (fb + gi)
                             self.fz -= Real(self.ez[i]) * (fb + gi)
-                        elif self.flag[src] == CELL_SOLID and self.moving and (self.owner[src] >= 0 or self.wux[src] != 0 or self.wuy[src] != 0 or self.wuz[src] != 0):
+                        elif self.flag[src] == .solid and self.moving and (self.owner[src] >= 0 or self.wux[src] != 0 or self.wuy[src] != 0 or self.wuz[src] != 0):
                             # Ladd 1994: the reflected population carries
                             # the wall's momentum, 2 w_i rho0 (c_i . u_w) / cs^2
                             var back = self.f[self.opp[i] * n + c]
@@ -839,7 +869,7 @@ struct Lbm(Movable, Deinitable):
                                 # the link's wall point: half way to the solid cell
                                 var lp = Vec3(Real(x) - 0.5 * Real(self.ex[i]), Real(y) - 0.5 * Real(self.ey[i]), Real(z) - 0.5 * Real(self.ez[i]), 0)
                                 self.obj_t[k] = self.obj_t[k] + _cross(self._arm(lp, self.obj_c[k]), df)
-                        elif self.flag[src] == CELL_SOLID:
+                        elif self.flag[src] == .solid:
                             var back = self.f[self.opp[i] * n + c]
                             self.g[i * n + c] = back
                             # Momentum exchange across this link. The fluid
@@ -872,13 +902,13 @@ struct Lbm(Movable, Deinitable):
         acting as a mass source. The outlet copies its upstream neighbour,
         which is the cheapest condition that lets a wake leave without
         reflecting."""
-        if self.mode != BC_TUNNEL:
+        if self.mode != .tunnel:
             return
         var n = self.cells()
         for z in range(self.nz):
             for y in range(self.ny):
                 var ci = self.idx(0, y, z)
-                if self.flag[ci] != CELL_SOLID:
+                if self.flag[ci] != .solid:
                     var rho = self.density(ci)
                     for i in range(Q):
                         self.f[i * n + ci] = self._feq(
@@ -886,7 +916,7 @@ struct Lbm(Movable, Deinitable):
                         )
                 var co = self.idx(self.nx - 1, y, z)
                 var cu = self.idx(self.nx - 2, y, z)
-                if self.flag[co] != CELL_SOLID:
+                if self.flag[co] != .solid:
                     for i in range(Q):
                         self.f[i * n + co] = self.f[i * n + cu]
 
@@ -952,7 +982,7 @@ struct Lbm(Movable, Deinitable):
         `test_vehicle_aero`'s drag digits."""
         var n = self.cells()
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             for i in range(1, Q):
                 var cf = Real(self.ey[i]) * self.force_y + Real(self.ez[i]) * self.force_z
@@ -976,7 +1006,7 @@ struct Lbm(Movable, Deinitable):
         mass. Solid cells drop theirs."""
         var n = self.cells()
         for c in range(n):
-            if self.flag[c] != CELL_FLUID:
+            if self.flag[c] != .fluid:
                 continue
             var fc = self.cell_force[c]
             if fc[0] == 0 and fc[1] == 0 and fc[2] == 0:

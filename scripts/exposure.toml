@@ -156,6 +156,7 @@
 "geometry.quat" = { status = "exposed" }
 "geometry.quickhull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.ray" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"geometry.ray_capsule" = { status = "internal", reason = "角色與命中判定共用的射線函式；宿主經由 gameplay 使用" }
 "geometry.sat" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.sdf" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.sdf3" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }

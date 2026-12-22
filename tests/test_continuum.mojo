@@ -25,7 +25,7 @@ from physics.serialize import BinWriter, BinReader
 from physics.fem import FemBody, make_beam
 from physics.mpm import MpmSolver
 from physics.pbf import PbfFluid
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from physics.rope import Rope
 from physics.softbody import SoftBody
 from physics.continuum import (
@@ -61,7 +61,7 @@ def _pbf() -> PbfContinuum:
 
 
 def _lbm() raises -> LbmContinuum:
-    var l = Lbm(6, 6, 6, Real(0.05), BC_PERIODIC)
+    var l = Lbm(6, 6, 6, Real(0.05), Boundary.periodic)
     l.init_uniform(1.0, 0.03, 0, 0)
     return LbmContinuum(l^, 0.001)
 
@@ -191,7 +191,7 @@ def main() raises:
     s.check(abs(u.steps_run - 1000) <= 1, "LBM: seconds -> lattice steps at the boundary (1000 +- 1)")
     var raised = 0
     try:
-        _ = LbmContinuum(Lbm(4, 4, 4, Real(0.05), BC_PERIODIC), 0)
+        _ = LbmContinuum(Lbm(4, 4, 4, Real(0.05), Boundary.periodic), 0)
     except:
         raised += 1
     var big = FemBody(young=5000.0, poisson=0.3)

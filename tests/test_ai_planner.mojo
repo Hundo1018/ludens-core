@@ -13,7 +13,7 @@ from harness.runner import Suite
 from geometry.vec import Real
 from ai.blackboard import Blackboard
 from ai.planner import Goap, Htn, Op
-from ai.utility import UtilityAI, Consideration, CURVE_LINEAR, CURVE_POLY, CURVE_LOGISTIC, CURVE_STEP, CURVE_STEP_BELOW
+from ai.utility import UtilityAI, Consideration
 
 comptime COLD: UInt64 = 1
 comptime HAS_AXE: UInt64 = 2
@@ -79,17 +79,17 @@ def main() raises:
     # utility curves
     var bb = Blackboard(2)
     bb.set(0, 0.25)
-    s.almost(Float64(Consideration(0, 0, 1, CURVE_LINEAR, 2, 0, 0.1, 0, 0).score(bb)), 0.6, "linear 2x + 0.1 at 0.25")
-    s.almost(Float64(Consideration(0, 0, 1, CURVE_POLY, 1, 2, 0, 0, 0).score(bb)), 0.0625, "x^2 at 0.25")
-    s.almost(Float64(Consideration(0, 0, 1, CURVE_LOGISTIC, 10, 1, 0, 0.25, 0).score(bb)), 0.5, "logistic midpoint")
-    s.almost(Float64(Consideration(0, 0, 1, CURVE_STEP, 0, 0, 0, 0.3, 0).score(bb)), 0.0, "step below threshold")
-    s.almost(Float64(Consideration(0, 0, 1, CURVE_STEP_BELOW, 0, 0, 0, 0.3, 0).score(bb)), 1.0, "step-below")
-    s.almost(Float64(Consideration(1, 0, 1, CURVE_LINEAR, 1, 0, 0, 0, 0.7).score(bb)), 0.7, "unset key scores `missing`")
+    s.almost(Float64(Consideration(0, 0, 1, .linear(2, 0.1)).score(bb)), 0.6, "linear 2x + 0.1 at 0.25")
+    s.almost(Float64(Consideration(0, 0, 1, .poly(1, 2, 0, 0)).score(bb)), 0.0625, "x^2 at 0.25")
+    s.almost(Float64(Consideration(0, 0, 1, .logistic(10, 1, 0, 0.25)).score(bb)), 0.5, "logistic midpoint")
+    s.almost(Float64(Consideration(0, 0, 1, .step(0.3)).score(bb)), 0.0, "step below threshold")
+    s.almost(Float64(Consideration(0, 0, 1, .step_below(0.3)).score(bb)), 1.0, "step-below")
+    s.almost(Float64(Consideration(1, 0, 1, .linear(1, 0), 0.7).score(bb)), 0.7, "unset key scores `missing`")
     var u = UtilityAI(momentum=0.2)
     var a = u.add_action(1)
     var b = u.add_action(1)
-    u.consider(a, Consideration(0, 0, 1, CURVE_LINEAR, 1, 0, 0, 0, 0))
-    u.consider(b, Consideration(0, 0, 1, CURVE_LINEAR, -1, 0, 1, 0, 0))
+    u.consider(a, Consideration(0, 0, 1, .linear(1, 0)))
+    u.consider(b, Consideration(0, 0, 1, .linear(-1, 1)))
     bb.set(0, 0.4)
     s.eqi(u.decide(0, bb), b, "x = 0.4: b (0.6) beats a (0.4)")
     bb.set(0, 0.55)

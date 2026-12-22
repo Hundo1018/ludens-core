@@ -18,9 +18,9 @@ from std.benchmark import keep
 from harness.bench import BenchTable, now
 from geometry.vec import Real
 from scheduler.rng import SplitMix64, Rng
-from ai.blackboard import Blackboard, CMP_TRUE, CMP_FALSE, CMP_LT, CMP_GE
-from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, RUNNING
-from ai.utility import UtilityAI, Consideration, CURVE_STEP, CURVE_STEP_BELOW
+from ai.blackboard import Blackboard, Cmp
+from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, BtStatus
+from ai.utility import UtilityAI, Consideration
 from ai.planner import Goap, Op
 from ai.decision import Decider, BtDecider, FsmDecider, UtilityDecider, GoapDecider, Cond, Fact, Goal
 from ai.steering import Flock, FlockParams
@@ -42,7 +42,7 @@ comptime SEARCH = 3
 comptime FLEE = 4
 
 
-def _c(key: Int, op: Int, v: Real = 0) -> Cond:
+def _c(key: Int, op: Cmp, v: Real = 0) -> Cond:
     return Cond(key, op, v)
 
 
@@ -51,22 +51,22 @@ def make_bt() raises -> BtDecider:
     var root = t.selector(reactive=True)
     var s1 = t.sequence(reactive=True)
     t.add_child(root, s1)
-    t.add_child(s1, t.condition(VIS, CMP_TRUE))
-    t.add_child(s1, t.condition(LOW, CMP_TRUE))
+    t.add_child(s1, t.condition(VIS, Cmp.is_true))
+    t.add_child(s1, t.condition(LOW, Cmp.is_true))
     t.add_child(s1, t.action(FLEE))
     var s2 = t.sequence(reactive=True)
     t.add_child(root, s2)
-    t.add_child(s2, t.condition(VIS, CMP_TRUE))
-    t.add_child(s2, t.condition(DIST, CMP_LT, 2))
+    t.add_child(s2, t.condition(VIS, Cmp.is_true))
+    t.add_child(s2, t.condition(DIST, Cmp.lt, 2))
     t.add_child(s2, t.action(ATTACK))
     var s3 = t.sequence(reactive=True)
     t.add_child(root, s3)
-    t.add_child(s3, t.condition(VIS, CMP_TRUE))
+    t.add_child(s3, t.condition(VIS, Cmp.is_true))
     t.add_child(s3, t.action(CHASE))
     var s4 = t.sequence(reactive=True)
     t.add_child(root, s4)
-    t.add_child(s4, t.condition(LKP, CMP_TRUE))
-    t.add_child(s4, t.condition(SEARCH_T, CMP_LT, 300))
+    t.add_child(s4, t.condition(LKP, Cmp.is_true))
+    t.add_child(s4, t.condition(SEARCH_T, Cmp.lt, 300))
     t.add_child(s4, t.action(SEARCH))
     t.add_child(root, t.action(PATROL))
     return BtDecider(t^)
@@ -79,12 +79,12 @@ def make_fsm() -> FsmDecider:
     var a = f.add_state(ATTACK)
     var s = f.add_state(SEARCH)
     var fl = f.add_state(FLEE)
-    f.add_transition(-1, fl, [_c(VIS, CMP_TRUE), _c(LOW, CMP_TRUE)])
-    f.add_transition(-1, a, [_c(VIS, CMP_TRUE), _c(LOW, CMP_FALSE), _c(DIST, CMP_LT, 2)])
-    f.add_transition(-1, c, [_c(VIS, CMP_TRUE), _c(LOW, CMP_FALSE), _c(DIST, CMP_GE, 2)])
-    f.add_transition(-1, s, [_c(VIS, CMP_FALSE), _c(LKP, CMP_TRUE), _c(SEARCH_T, CMP_LT, 300)])
-    f.add_transition(-1, p, [_c(VIS, CMP_FALSE), _c(LKP, CMP_FALSE)])
-    f.add_transition(-1, p, [_c(VIS, CMP_FALSE), _c(SEARCH_T, CMP_GE, 300)])
+    f.add_transition(-1, fl, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_true)])
+    f.add_transition(-1, a, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.lt, 2)])
+    f.add_transition(-1, c, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.ge, 2)])
+    f.add_transition(-1, s, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_true), _c(SEARCH_T, Cmp.lt, 300)])
+    f.add_transition(-1, p, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_false)])
+    f.add_transition(-1, p, [_c(VIS, Cmp.is_false), _c(SEARCH_T, Cmp.ge, 300)])
     return f^
 
 
@@ -95,23 +95,23 @@ def make_utility() -> UtilityDecider:
     var attack = u.add_action(4)
     var search = u.add_action(2)
     var flee = u.add_action(5)
-    u.consider(chase, Consideration(VIS, 0, 1, CURVE_STEP, 0, 0, 0, 0.5, 0))
-    u.consider(attack, Consideration(VIS, 0, 1, CURVE_STEP, 0, 0, 0, 0.5, 0))
-    u.consider(attack, Consideration(DIST, 0, 4, CURVE_STEP_BELOW, 0, 0, 0, 0.5, 0))
-    u.consider(search, Consideration(LKP, 0, 1, CURVE_STEP, 0, 0, 0, 0.5, 0))
-    u.consider(search, Consideration(SEARCH_T, 0, 600, CURVE_STEP_BELOW, 0, 0, 0, 0.5, 0))
-    u.consider(flee, Consideration(VIS, 0, 1, CURVE_STEP, 0, 0, 0, 0.5, 0))
-    u.consider(flee, Consideration(LOW, 0, 1, CURVE_STEP, 0, 0, 0, 0.5, 0))
+    u.consider(chase, Consideration(VIS, 0, 1, .step(0.5)))
+    u.consider(attack, Consideration(VIS, 0, 1, .step(0.5)))
+    u.consider(attack, Consideration(DIST, 0, 4, .step_below(0.5)))
+    u.consider(search, Consideration(LKP, 0, 1, .step(0.5)))
+    u.consider(search, Consideration(SEARCH_T, 0, 600, .step_below(0.5)))
+    u.consider(flee, Consideration(VIS, 0, 1, .step(0.5)))
+    u.consider(flee, Consideration(LOW, 0, 1, .step(0.5)))
     return UtilityDecider(u^)
 
 
 def make_goap() raises -> GoapDecider:
     var g = GoapDecider(Goap())
-    g.facts.append(Fact(0, _c(VIS, CMP_TRUE)))
-    g.facts.append(Fact(1, _c(DIST, CMP_LT, 2)))
-    g.facts.append(Fact(2, _c(LOW, CMP_TRUE)))
-    g.facts.append(Fact(3, _c(LKP, CMP_TRUE)))
-    g.facts.append(Fact(4, _c(SEARCH_T, CMP_LT, 300)))
+    g.facts.append(Fact(0, _c(VIS, Cmp.is_true)))
+    g.facts.append(Fact(1, _c(DIST, Cmp.lt, 2)))
+    g.facts.append(Fact(2, _c(LOW, Cmp.is_true)))
+    g.facts.append(Fact(3, _c(LKP, Cmp.is_true)))
+    g.facts.append(Fact(4, _c(SEARCH_T, Cmp.lt, 300)))
     g.add_op(Op(0, 0, 32, 32, 1), FLEE)
     g.add_op(Op(3, 3, 64, 64, 1), ATTACK)
     g.add_op(Op(3, 1, 2, 2, 1), CHASE)
@@ -155,9 +155,9 @@ struct _Rec(BtHost):
     def __init__(out self):
         self.hits = 0
 
-    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> Int:
+    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> BtStatus:
         self.hits += 1
-        return RUNNING
+        return BtStatus.running
 
     def abort(mut self, agent: Int, action: Int, mut bb: Blackboard):
         pass
@@ -203,7 +203,7 @@ def main() raises:
         for k in range(n):
             var sq = tree.sequence(reactive=True)
             tree.add_child(root, sq)
-            tree.add_child(sq, tree.condition(0, CMP_GE, Real(n - 1 - k)))
+            tree.add_child(sq, tree.condition(0, Cmp.ge, Real(n - 1 - k)))
             tree.add_child(sq, tree.action(k))
         var st = BtState(tree)
         var bb = Blackboard(1)

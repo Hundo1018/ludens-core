@@ -19,7 +19,7 @@
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.sparse_volume import SparseVolume, decode_volume, from_dense, to_dense
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Cell, Lbm, Boundary
 from scheduler.rng import SplitMix64
 
 comptime N = 64
@@ -55,7 +55,7 @@ def main() raises:
     var nb = decode_volume(neg.encode())
     s.check(nb.get(-5, -17, 3) == 2.5 and nb.get(40, -1, -9) == 7 and nb.get(0, 0, 0) == -1, "negative coordinates and background")
 
-    var l = Lbm(24, 24, 24, 0.1, BC_PERIODIC)
+    var l = Lbm(24, 24, 24, 0.1, Boundary.periodic)
     l.init_uniform(1, 0.02, 0, 0)
     var k = l.add_moving_sphere(Vec3(8, 12, 12, 0), 3, Vec3(0.02, 0, 0, 0), Vec3(0, 0, 0, 0))
     for step in range(40):
@@ -63,7 +63,7 @@ def main() raises:
         l.step()
     var rho = List[Real](length=l.cells(), fill=0)
     for c in range(l.cells()):
-        rho[c] = l.density(c) if l.flag[c] == 0 else Real(0)
+        rho[c] = l.density(c) if l.flag[c] == Cell.fluid else Real(0)
     var lv = from_dense(rho, 24, 24, 24, 0)
     var lb = decode_volume(lv.encode())
     var ld = to_dense(lb, 24, 24, 24)

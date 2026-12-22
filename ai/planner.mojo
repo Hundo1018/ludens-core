@@ -131,16 +131,16 @@ struct Goap(Movable):
         return out^
 
 
-comptime TASK_PRIMITIVE = 0
-comptime TASK_COMPOUND = 1
+union HtnTask(ImplicitlyCopyable):
+    case primitive(Op)
+    case compound()  # its methods are `Htn.methods[task]`
 
 
 struct Htn(Movable):
     """Tasks are ids; a primitive task maps to an `Op`; a compound task has
     methods (precondition mask / value + subtask list) tried in order."""
 
-    var kind: List[Int]
-    var op: List[Op]
+    var tasks: List[HtnTask]
     var methods: List[List[Int]]  # per compound task: method ids
     var m_mask: List[UInt64]
     var m_value: List[UInt64]
@@ -149,8 +149,7 @@ struct Htn(Movable):
     var last_steps: Int
 
     def __init__(out self, max_depth: Int = 256):
-        self.kind = List[Int]()
-        self.op = List[Op]()
+        self.tasks = List[HtnTask]()
         self.methods = List[List[Int]]()
         self.m_mask = List[UInt64]()
         self.m_value = List[UInt64]()
@@ -159,22 +158,20 @@ struct Htn(Movable):
         self.last_steps = 0
 
     def primitive(mut self, op: Op) -> Int:
-        self.kind.append(TASK_PRIMITIVE)
-        self.op.append(op)
+        self.tasks.append(.primitive(op))
         self.methods.append(List[Int]())
-        return len(self.kind) - 1
+        return len(self.tasks) - 1
 
     def compound(mut self) -> Int:
-        self.kind.append(TASK_COMPOUND)
-        self.op.append(Op(0, 0, 0, 0, 1))
+        self.tasks.append(.compound())
         self.methods.append(List[Int]())
-        return len(self.kind) - 1
+        return len(self.tasks) - 1
 
     def method(mut self, task: Int, pre_mask: UInt64, pre_value: UInt64, var subtasks: List[Int]) raises -> Int:
-        if self.kind[task] != TASK_COMPOUND:
+        guard case .compound() = self.tasks[task] else:
             raise Error("Htn.method: task is not compound")
         for t in subtasks:
-            if t < 0 or t >= len(self.kind):
+            if t < 0 or t >= len(self.tasks):
                 raise Error("Htn.method: unknown subtask")
         self.m_mask.append(pre_mask)
         self.m_value.append(pre_value)
@@ -205,11 +202,11 @@ struct Htn(Movable):
         var rest = List[Int]()
         for i in range(1, len(agenda)):
             rest.append(agenda[i])
-        if self.kind[t] == TASK_PRIMITIVE:
-            if not self.op[t].applicable(s):
+        if case .primitive(op) = self.tasks[t]:
+            if not op.applicable(s):
                 return False
             out.append(t)
-            if self._decompose(self.op[t].apply(s), rest, out):
+            if self._decompose(op.apply(s), rest, out):
                 return True
             _ = out.pop()
             return False

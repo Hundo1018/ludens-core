@@ -16,7 +16,7 @@
      2 % closer pushes it out. The dolly on a straight 24 m rail follows a
      target walking at 2 m/s on a parallel line, keeps on the rail, looks at
      it, and stops at the rail end when the target walks past.
-  3. Extreme: a bad mode, half-life 0, no targets, a zero direction and
+  3. Extreme: half-life 0, no targets, a zero direction and
      fov outside (0, pi) raise; dt = 0 and a NaN target change nothing.
 """
 
@@ -25,9 +25,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat
 from geometry.spline import CatmullRom
-from procedural.camera_math import (
-    CameraPose, Frustum, look_rotation, CamSpring, SPRING_SPLIT, SPRING_MOTOR, frame_targets, DollyRail,
-)
+from procedural.camera_math import CameraPose, Frustum, look_rotation, CamSpring, PoseSpace, frame_targets, DollyRail
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -41,8 +39,8 @@ def _angle(a: Quat, b: Quat) -> Real:
 
 def _gap(p0: Vec3, q0: Quat, pt: Vec3, qt: Quat) raises -> Tuple[Real, Real]:
     """Largest (position, rotation) difference between the two modes over 1 s."""
-    var a = CamSpring(SPRING_SPLIT, 0.2, p0, q0)
-    var b = CamSpring(SPRING_MOTOR, 0.2, p0, q0)
+    var a = CamSpring(PoseSpace.split, 0.2, p0, q0)
+    var b = CamSpring(PoseSpace.motor, 0.2, p0, q0)
     var dp = Real(0)
     var dq = Real(0)
     for _ in range(60):
@@ -64,7 +62,7 @@ def main() raises:
     print("  split vs motor, 1 s: pure translation gap", tr[0], "m", tr[1], "rad;  pure rotation gap", rt[0], "m", rt[1], "rad")
     s.check(tr[0] < 1e-4 and tr[1] < 1e-5 and rt[0] < 1e-4 and rt[1] < 1e-5, "pure translation and pure rotation: the two springs agree")
     var half_ok = True
-    for mode in [SPRING_SPLIT, SPRING_MOTOR]:
+    for mode in [PoseSpace.split, PoseSpace.motor]:
         var one = CamSpring(mode, 0.2, Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1))
         var two = CamSpring(mode, 0.2, Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1))
         var goal = Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1.2)
@@ -83,7 +81,7 @@ def main() raises:
     var q1 = look_rotation(-end, Vec3(0, 1, 0, 0))
     var closest = List[Real]()
     var final_d = List[Real]()
-    for mode in [SPRING_SPLIT, SPRING_MOTOR]:
+    for mode in [PoseSpace.split, PoseSpace.motor]:
         var c = CamSpring(mode, 0.2, start, q0)
         var lo = Real(1e9)
         for _ in range(120):
@@ -143,11 +141,7 @@ def main() raises:
     # ---- extremes --------------------------------------------------------------------------------------
     var raised = 0
     try:
-        _ = CamSpring(2, 0.2, Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1))
-    except:
-        raised += 1
-    try:
-        _ = CamSpring(SPRING_MOTOR, 0, Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1))
+        _ = CamSpring(PoseSpace.motor, 0, Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1))
     except:
         raised += 1
     var none = List[Vec3]()
@@ -164,8 +158,8 @@ def main() raises:
         _ = frame_targets(one, r1, d, 3.2, 1.0)
     except:
         raised += 1
-    s.check(raised == 5, "bad mode, half-life 0, no targets, zero direction, fov >= pi raise")
-    var c = CamSpring(SPRING_MOTOR, 0.2, Vec3(1, 2, 3, 0), y30)
+    s.check(raised == 4, "half-life 0, no targets, zero direction, fov >= pi raise")
+    var c = CamSpring(PoseSpace.motor, 0.2, Vec3(1, 2, 3, 0), y30)
     c.update(Vec3(9, 9, 9, 0), Quat(0, 0, 0, 1), 0)
     var nan = Real(0) / Real(0)
     c.update(Vec3(nan, 0, 0, 0), Quat(0, 0, 0, 1), DT)
