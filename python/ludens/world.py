@@ -255,6 +255,15 @@ class Entity:
         """The groups it is in, in the order it joined them."""
         return self.world._entity_list(C.lib.ld_entity_groups, self.handle)
 
+    @property
+    def persistent(self):
+        """Stays, with everything below it, when the level changes (`World.change_level`)."""
+        return self.world._check(C.lib.ld_entity_get_persistent(self.world._h, self.handle)) == 1
+
+    @persistent.setter
+    def persistent(self, on):
+        self.world._check(C.lib.ld_entity_set_persistent(self.world._h, self.handle, int(bool(on))))
+
 
 class Body:
     """A body handle. Comparable and hashable by handle value."""
@@ -693,6 +702,54 @@ class World:
     def entities_tagged(self, all_of):
         """The entities with every bit of `all_of` in their tags, in id order (ABI 0.10)."""
         return self._entity_list(C.lib.ld_world_entities_tagged, int(all_of))
+
+    def export_scene(self):
+        """The world as scene rows, a list of (path, text) (ABI 0.10). Raises `StateError` when it holds something a
+        scene cannot describe."""
+        n = self._check(C.lib.ld_world_scene_size(self._h))
+        buf = (c_uint8 * max(n, 1))()
+        n = self._check(C.lib.ld_world_export_scene(self._h, buf, n))
+        parts = bytes(buf[:n]).decode().split("\0")[:-1]
+        return [(parts[i], parts[i + 1]) for i in range(0, len(parts), 2)]
+
+    @staticmethod
+    def _scene(rows):
+        flat = [str(x) for row in rows for x in row]
+        if any("\0" in x for x in flat):
+            raise ArgumentError("scene rows must not contain NULs")
+        data = "".join(x + "\0" for x in flat).encode()
+        count = {k: int(v) for k, v in rows if k in ("entities.count", "bodies.count")}
+        return data, (c_int64 * max(1, *count.values()))() if count else (c_int64 * 1)()
+
+    def instantiate(self, rows, parent=None):
+        """Add a scene below `parent` (an `Entity`), in its frame. Returns its entities in the scene's order."""
+        data, out = self._scene(rows)
+        ph = C.LD_NO_ENTITY if parent is None else parent.handle
+        n = self._check(C.lib.ld_world_instantiate(self._h, data, len(data), ph, out, len(out)))
+        return [Entity(self, out[i]) for i in range(n)]
+
+    def change_level(self, rows):
+        """Remove everything that is not persistent and add the scene below a new root. Returns (root, entities).
+        Every `Entity`, `Body` and joint from before is stale: `kept` gives the new one."""
+        data, out = self._scene(rows)
+        root = c_int64(0)
+        n = self._check(C.lib.ld_world_change_level(self._h, data, len(data), byref(root), out, len(out)))
+        return Entity(self, root.value), [Entity(self, out[i]) for i in range(n)]
+
+    def clear_level(self):
+        """Remove everything that is not persistent."""
+        self._check(C.lib.ld_world_clear_level(self._h))
+
+    def kept(self, old):
+        """What an `Entity`, `Body` or joint index from before the last level change is now, or None if it went."""
+        if isinstance(old, Entity):
+            fn, h, make = C.lib.ld_world_kept_entity, old.handle, lambda x: Entity(self, x)
+        elif isinstance(old, Body):
+            fn, h, make = C.lib.ld_world_kept_body, old.handle, lambda x: Body(self, x)
+        else:
+            fn, h, make = C.lib.ld_world_kept_joint, int(old), int
+        to = fn(self._h, h)
+        return None if to == C.LD_ERR_STALE else make(self._check(to))
 
     def _entity_list(self, fn, arg):
         n = self._check(fn(self._h, arg, None, 0))

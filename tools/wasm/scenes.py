@@ -45,6 +45,15 @@ SIG = {
     "ld_world_add_water": (I64, [P, I32, I32, F, F, F, F, F, I32]),
     "ld_world_bubble_event_count": (I64, [P]),
     "ld_world_get_bubble_events": (I64, [P, P, I64]),
+    "ld_body_entity": (I64, [P, I64]),
+    "ld_entity_spawn": (I64, [P, I64, F, F, F, F, F, F, F, I32, I32]),
+    "ld_entity_set_parent": (I32, [P, I64, I64]),
+    "ld_entity_join": (I32, [P, I64, I64]),
+    "ld_entity_set_persistent": (I32, [P, I64, I32]),
+    "ld_joint_add_ball": (I64, [P, I64, I64, F, F, F, F, F, F]),
+    "ld_world_scene_size": (I64, [P]),
+    "ld_world_export_scene": (I64, [P, P, I64]),
+    "ld_world_change_level": (I64, [P, P, I64, P, P, I64]),
 }
 
 
@@ -251,8 +260,48 @@ def scene_water(be):
     return fnv(vals)
 
 
+def scene_levels(be):
+    """A -> B -> A, 300 ticks each, with a persistent player: two bodies on a joint and a mount (17.97)."""
+    def level(tilt):
+        w = new_world(be)
+        ground(be, w)
+        root = be.call("ld_entity_spawn", w, -1, 1.0, 0.5, 0.0, 0.0, tilt, 0.0, math.sqrt(1 - tilt * tilt), 3, -1)
+        for i in range(12):
+            b = be.call("ld_body_add_box", w, 1.0 + 0.3 * tilt * i, 0.5 + 1.02 * (i % 6), 2.0 * (i // 6), 0.5, 0.5, 0.5, 1.0, 0)
+            e = be.call("ld_body_entity", w, b)
+            assert be.call("ld_entity_set_parent", w, e, root) == 0 and be.call("ld_entity_join", w, e, root) == 0
+        n = be.call("ld_world_scene_size", w)
+        rows = be.buf(n)
+        assert be.call("ld_world_export_scene", w, rows.ptr, n) == n
+        be.call("ld_world_destroy", w)
+        return rows, n
+
+    levels = [level(0.0), level(0.4)]
+    w = new_world(be)
+    me = be.call("ld_body_add_box", w, 0.0, 6.0, 0.0, 0.4, 0.4, 0.4, 2.0, 0)
+    tail = be.call("ld_body_add_sphere", w, 0.0, 6.0, 1.0, 0.2, 1.0, 0)
+    player = be.call("ld_body_entity", w, me)
+    be.call("ld_entity_set_parent", w, be.call("ld_body_entity", w, tail), player)
+    be.call("ld_joint_add_ball", w, me, tail, 0.0, 0.0, 0.5, 0.0, 0.0, -0.5)
+    be.call("ld_entity_spawn", w, player, 0.0, 0.7, 0.0, 0.0, 0.6, 0.0, 0.8, 3, -1)
+    be.call("ld_entity_set_persistent", w, player, 1)
+    out = [levels[0][0].get(), levels[1][0].get()]
+    for k in (0, 1, 0):
+        rows, n = levels[k]
+        assert be.call("ld_world_change_level", w, rows.ptr, n, None, None, 0) == 14
+        for _ in range(30):
+            be.call("ld_world_step_ticks", w, 10)
+            st = world_state(be, w)
+            if st is None:
+                return None
+            out.append(st)
+    be.call("ld_world_destroy", w)
+    return fnv(*out)
+
+
 SCENES = [("raycast", scene_raycast), ("ccd", scene_ccd), ("saveload", scene_saveload),
-          ("nav", scene_nav), ("fracture", scene_fracture), ("events", scene_events), ("water", scene_water)]
+          ("nav", scene_nav), ("fracture", scene_fracture), ("events", scene_events), ("water", scene_water),
+          ("levels", scene_levels)]
 
 
 def main():

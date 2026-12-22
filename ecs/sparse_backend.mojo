@@ -32,6 +32,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
     # dead. Without this a reused id would silently resurrect stale handles —
     # the case `test_backend_parity` now checks on every backend.
     var free_ids: List[Int]
+    var gen_new: Int  # generation of an id that was never used
     var gens: List[Int]
 
     def __init__(out self):
@@ -45,6 +46,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
         self.alive = SparseSet[Int]()
         self.counter = 0
         self.free_ids = List[Int]()
+        self.gen_new = 0
         self.gens = List[Int]()
 
     def __deinit__(deinit self):
@@ -67,7 +69,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
     # --- lifecycle ---
     def _ensure_gen(mut self, id: Int):
         while len(self.gens) <= id:
-            self.gens.append(0)
+            self.gens.append(self.gen_new)
 
     def spawn(mut self) -> Entity:
         var id: Int

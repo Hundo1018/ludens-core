@@ -337,5 +337,25 @@ namespace Ludens
         public static extern long ld_entity_members(ld_world* w, long group, long* @out, long cap);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_entity_groups(ld_world* w, long e, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_set_persistent(ld_world* w, long e, int on);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_persistent(ld_world* w, long e);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_scene_size(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_export_scene(ld_world* w, byte* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_instantiate(ld_world* w, byte* rows, long n, long parent, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_change_level(ld_world* w, byte* rows, long n, long* out_root, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_clear_level(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_entity(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_body(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_joint(ld_world* w, long old);
     }
 }

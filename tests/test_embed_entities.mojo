@@ -351,15 +351,11 @@ def _others(mut s: Suite) raises:
     _ = export_scene(w)
     var m = w.spawn_entity(w.entity_of(a), Vec3(0, 0, 0, 0), ID)
     _ = m
-    var refused = False
-    try:
-        _ = export_scene(w)
-    except:
-        refused = True
-    s.check(refused, "scene v1 has no entity rows: exporting a world with groups is refused, not silently cut")
+    var doc = export_scene(w)
+    s.check(len(doc.entities) == len(doc.bodies) + 1 and doc.entities[len(doc.bodies)].parent == len(doc.bodies) - 1, "an exported scene lists the entities, also the one without a body")
     var log = UndoLog()
     log.begin("move")
-    refused = False
+    var refused = False
     try:
         log.touch(w, a)
     except:

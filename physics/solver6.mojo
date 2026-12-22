@@ -3709,7 +3709,46 @@ def _solve_islands_parallel[BB: Body6, PBP: BroadPhase](
     _ = len(times)  # keep `times` alive past the fan-out (untracked pointer)
 
 
+struct StatePick(Movable):
+    """The bodies and joints `write_state_of` writes, in the order it writes them. A picked scene starts cold: contacts,
+    their history, soft bodies and sleep are not in it, because what they were computed against may be gone."""
+
+    var slots: List[Int]
+    var to: List[Int]  # body slot -> its place in `slots`, -1 for one left out
+    var joints: List[Int]
+    var whole: Bool
+
+    def __init__[BP: BroadPhase](out self, sc: ContactScene6[QuatBody6, BP]):
+        """Everything, where it is."""
+        self.slots = List[Int](capacity=len(sc.bset.bodies))
+        for i in range(len(sc.bset.bodies)):
+            self.slots.append(i)
+        self.to = self.slots.copy()
+        self.joints = List[Int](capacity=len(sc.joints))
+        for j in range(len(sc.joints)):
+            self.joints.append(j)
+        self.whole = True
+
+    def __init__[BP: BroadPhase](out self, sc: ContactScene6[QuatBody6, BP], var slots: List[Int]):
+        """The live bodies `slots` and the unbroken joints between them."""
+        self.to = List[Int](length=len(sc.bset.bodies), fill=-1)
+        for k in range(len(slots)):
+            self.to[slots[k]] = k
+        self.joints = List[Int]()
+        for j in range(len(sc.joints)):
+            ref jt = sc.joints[j]
+            if jt.kind != JOINT_BROKEN and self.to[jt.a] >= 0 and self.to[jt.b] >= 0:
+                self.joints.append(j)
+        self.slots = slots^
+        self.whole = False
+
+
 def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """`write_state_of` for the whole scene."""
+    write_state_of(sc, StatePick(sc), out)
+
+
+def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], pick: StatePick, mut out: W):
     """Full snapshot of everything dynamical (audit F5/F20): rigid body
     state, the per-collider payload each shape kind needs to reconstruct
     (`ColliderSet`'s side tables), joints, soft bodies, the cross-frame
@@ -3727,8 +3766,8 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     public API already was before this commit. `out: StateWriter` decides
     HOW each field is encoded; this function decides only WHICH fields and
     in what order (`physics/state_io.mojo`'s docstring)."""
-    out.wi(len(sc.bset.bodies))
-    for i in range(len(sc.bset.bodies)):
+    out.wi(len(pick.slots))
+    for i in pick.slots:
         var b = sc.bset.bodies[i]
         out.wv(b.pos)
         out.wf(b.q.x)
@@ -3745,8 +3784,8 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         out.wi(1 if sc.bset.is_static(i) else 0)
         out.wi(sc.colliders.shape[i])
         out.wf(sc.bset.restitution[i])
-        out.wi(1 if sc.bset.sleeping[i] else 0)
-        out.wf(sc.bset.sleep_timer[i])
+        out.wi(1 if pick.whole and sc.bset.sleeping[i] else 0)
+        out.wf(sc.bset.sleep_timer[i] if pick.whole else 0)
         out.wi(Int(sc.colliders.category[i]))
         out.wi(Int(sc.colliders.mask[i]))
         out.wi(1 if sc.colliders.sensor[i] else 0)
@@ -3822,12 +3861,12 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
                         out.wi(len(kh.v))
                         for v in range(len(kh.v)):
                             out.wf(kh.v[v])
-    out.wi(len(sc.joints))
-    for j in range(len(sc.joints)):
+    out.wi(len(pick.joints))
+    for j in pick.joints:
         var jt = sc.joints[j]
         out.wi(jt.kind)
-        out.wi(jt.a)
-        out.wi(jt.b)
+        out.wi(pick.to[jt.a])
+        out.wi(pick.to[jt.b])
         out.wv(jt.la)
         out.wv(jt.lb)
         out.wf(jt.rest)
@@ -3836,8 +3875,9 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         out.wv(jt.acc)
         out.wv(jt.acc_ang)
         out.wf(jt.ratio)
-    out.wi(len(sc.softs))
-    for k in range(len(sc.softs)):
+    var n_soft = len(sc.softs) if pick.whole else 0
+    out.wi(n_soft)
+    for k in range(n_soft):
         out.wf(sc.softs[k].alpha)
         out.wf(sc.softs[k].radius)
         out.wf(sc.softs[k].damp)
@@ -3857,8 +3897,9 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
             out.wi(ed.b)
             out.wf(ed.rest)
             out.wf(ed.lam)
-    out.wi(len(sc.cache))
-    for c in range(len(sc.cache)):
+    var n_cache = len(sc.cache) if pick.whole else 0
+    out.wi(n_cache)
+    for c in range(n_cache):
         var pr = sc.cache[c]
         out.wi(pr.a)
         out.wi(pr.b)
@@ -3886,8 +3927,9 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     # F20: the event stream's own state, so a resumed scene's events
     # continue identically instead of restarting from an empty history.
     out.wi(1 if sc.events_on else 0)
-    out.wi(len(sc._prev_keys))
-    for k in range(len(sc._prev_keys)):
+    var n_keys = len(sc._prev_keys) if pick.whole else 0
+    out.wi(n_keys)
+    for k in range(n_keys):
         out.wi(sc._prev_keys[k])
     # ROADMAP 17.85: the tier phase clock, table and plan, so a resumed scene
     # solves the same islands on the same steps.
@@ -3897,17 +3939,23 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         out.wi(sc.tier_iters[t])
         out.wi(sc.tier_substeps[t])
         out.wi(sc.tier_period[t])
-    out.wi(len(sc.tier_of))
-    for i in range(len(sc.tier_of)):
-        out.wi(sc.tier_of[i])
+    var tiers = List[Int]()
+    for i in pick.slots:
+        if i < len(sc.tier_of):
+            tiers.append(sc.tier_of[i])
+        elif not pick.whole and len(sc.tier_of) > 0:
+            tiers.append(0)  # a missing entry is tier 0
+    out.wi(len(tiers))
+    for t in tiers:
+        out.wi(t)
     # ROADMAP 17.16: island labels. `wake` / `teleport` wake a body's whole
     # island by label; without them a restored scene read every label as
     # unknown and woke every sleeping body instead of one island, so a
     # rollback re-simulation diverged from the original run at the first
     # wake after a load.
-    out.wi(len(sc.bset.island))
-    for i in range(len(sc.bset.island)):
-        out.wi(sc.bset.island[i])
+    out.wi(len(pick.slots))
+    for i in pick.slots:
+        out.wi(sc.bset.island[i] if pick.whole else -1)
     # ROADMAP 17.48 (format 4): per-body parameters, plus the per-body
     # state earlier items added without a snapshot slot -- 17.29 gravity
     # override (`grav_on`, `grav`), 17.31 frozen motion type -- and 17.45's
@@ -3916,20 +3964,20 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     # never touched these grows by four tokens (netcode deltas included).
     out.wi(1 if sc.bset.any_grav else 0)
     if sc.bset.any_grav:
-        for i in range(len(sc.bset.bodies)):
+        for i in pick.slots:
             out.wi(1 if sc.bset.grav_on[i] else 0)
             out.wv(sc.bset.grav[i])
     var any_frozen = False
-    for i in range(len(sc.bset.bodies)):
+    for i in pick.slots:
         if sc.bset.frozen_motion[i] >= 0:
             any_frozen = True
     out.wi(1 if any_frozen else 0)
     if any_frozen:
-        for i in range(len(sc.bset.bodies)):
+        for i in pick.slots:
             out.wi(sc.bset.frozen_motion[i])
     out.wi(1 if sc.bset.any_props else 0)
     if sc.bset.any_props:
-        for i in range(len(sc.bset.bodies)):
+        for i in pick.slots:
             out.wf(sc.bset.lin_damping[i])
             out.wf(sc.bset.ang_damping[i])
             out.wf(sc.bset.gravity_scale[i])
@@ -3941,7 +3989,7 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
             out.wf(sc.bset.sleep_lin[i])
             out.wf(sc.bset.sleep_ang[i])
     var flagged = List[Int]()  # mesh bodies whose flags are not the default ones
-    for i in range(len(sc.bset.bodies)):
+    for i in pick.slots:
         if sc.colliders.shape[i] == SHAPE_TRIMESH:
             ref ms = sc.colliders.meshes[sc.colliders.mesh_id[i]]
             # 17.19: flags that add_trimesh computes on load are omitted
@@ -3950,21 +3998,25 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     out.wi(len(flagged))
     for k in range(len(flagged)):
         ref ms = sc.colliders.meshes[sc.colliders.mesh_id[flagged[k]]]
-        out.wi(flagged[k])
+        out.wi(pick.to[flagged[k]])
         for t in range(len(ms.active)):
             out.wi(Int(ms.active[t]))
     # 17.29 joint break thresholds (load peaks are per-step transients,
     # reset after every break check) and 17.2 angular drives.
     out.wi(1 if sc.any_break else 0)
     if sc.any_break:
-        for j in range(len(sc.joints)):
+        for j in pick.joints:
             out.wf(sc.break_force[j])
             out.wf(sc.break_torque[j])
-    out.wi(len(sc.drives))
+    var drives = List[Int]()
     for d in range(len(sc.drives)):
+        if pick.to[sc.drives[d].a] >= 0 and pick.to[sc.drives[d].b] >= 0:
+            drives.append(d)
+    out.wi(len(drives))
+    for d in drives:
         var dr = sc.drives[d]
-        out.wi(dr.a)
-        out.wi(dr.b)
+        out.wi(pick.to[dr.a])
+        out.wi(pick.to[dr.b])
         out.wf(dr.target.x)
         out.wf(dr.target.y)
         out.wf(dr.target.z)
@@ -3977,14 +4029,19 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     # (aligned with `_prev_keys`, written above).
     out.wi(1 if sc.bset.any_report else 0)
     if sc.bset.any_report:
-        for i in range(len(sc.bset.bodies)):
+        for i in pick.slots:
             out.wi(1 if sc.bset.report[i] else 0)
-    out.wi(len(sc._prev_peak))
-    for k in range(len(sc._prev_peak)):
+    var n_peak = len(sc._prev_peak) if pick.whole else 0
+    out.wi(n_peak)
+    for k in range(n_peak):
         out.wf(sc._prev_peak[k])
     # 17.47: joint exts (count 0 when no joint has one yet).
-    out.wi(len(sc.jext))
-    for c in range(len(sc.jext)):
+    var exts = List[Int]()  # `jext` covers the first joints only, so what is picked of it does too
+    for j in pick.joints:
+        if j < len(sc.jext):
+            exts.append(j)
+    out.wi(len(exts))
+    for c in exts:
         var ex = sc.jext[c]
         out.wi(1 if ex.lim_on else 0)
         out.wf(ex.lo)
@@ -4021,7 +4078,7 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     # softness, adhesion).
     out.wi(1 if sc.bset.any_contact_model else 0)
     if sc.bset.any_contact_model:
-        for i in range(len(sc.bset.bodies)):
+        for i in pick.slots:
             out.wf(sc.bset.static_friction[i])
             out.wf(sc.bset.rolling[i])
             out.wf(sc.bset.spinning[i])
@@ -4031,9 +4088,13 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     # format 5: 17.45 kinematic meshes (body-frame vertices and the pose
     # last placed at), heightfield active-edge angles, 17.53 per-triangle
     # materials and the material friction table.
-    out.wi(len(sc.kin_mesh))
+    var kin = List[Int]()
     for k in range(len(sc.kin_mesh)):
-        out.wi(sc.kin_mesh[k])
+        if pick.to[sc.kin_mesh[k]] >= 0:
+            kin.append(k)
+    out.wi(len(kin))
+    for k in kin:
+        out.wi(pick.to[sc.kin_mesh[k]])
         out.wi(len(sc.kin_local[k]))
         for v in range(len(sc.kin_local[k])):
             out.wf(sc.kin_local[k][v])
@@ -4043,7 +4104,7 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         out.wf(sc.kin_at[k].rot.z)
         out.wf(sc.kin_at[k].rot.w)
     var surf = List[Int]()
-    for i in range(len(sc.bset.bodies)):
+    for i in pick.slots:
         var kk = sc.colliders.shape[i]
         if kk == SHAPE_HEIGHTFIELD:
             ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
@@ -4056,7 +4117,7 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
     out.wi(len(surf))
     for k in range(len(surf)):
         var i = surf[k]
-        out.wi(i)
+        out.wi(pick.to[i])
         if sc.colliders.shape[i] == SHAPE_HEIGHTFIELD:
             ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
             out.wf(hf.active_cos)
@@ -4078,13 +4139,13 @@ def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]
         out.wf(sc.material_zeta[m])
     # 17.46 per-body CCD modes (non-default only)
     var nccd = 0
-    for i in range(len(sc.bset.bodies)):
+    for i in pick.slots:
         if sc.bset.ccd_mode[i] != 0:
             nccd += 1
     out.wi(nccd)
-    for i in range(len(sc.bset.bodies)):
+    for i in pick.slots:
         if sc.bset.ccd_mode[i] != 0:
-            out.wi(i)
+            out.wi(pick.to[i])
             out.wi(Int(sc.bset.ccd_mode[i]))
 
 

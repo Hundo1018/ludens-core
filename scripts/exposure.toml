@@ -95,11 +95,11 @@
 "gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
 "gameplay.large_world" = { status = "pending", issue = 159 }
-"gameplay.level_flow" = { status = "pending", issue = 159 }
+"gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
 "gameplay.movement" = { status = "pending", issue = 159 }
 "gameplay.netcode" = { status = "pending", issue = 159 }
-"gameplay.objectives" = { status = "pending", issue = 159 }
+"gameplay.objectives" = { status = "exposed" }
 "gameplay.phys_character" = { status = "pending", issue = 159 }
 "gameplay.projectile" = { status = "pending", issue = 159 }
 "gameplay.ragdoll" = { status = "pending", issue = 159 }

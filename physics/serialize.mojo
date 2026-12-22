@@ -32,7 +32,7 @@ every body/joint index it reads.
 
 from geometry.vec import Real, Vec3, WorldType
 from physics.rigid6 import QuatBody6
-from physics.solver6 import ContactScene6, write_state, read_state
+from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
 from physics.state_io import StateWriter, StateReader
@@ -151,14 +151,16 @@ def _handles_differ[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> Bool:
     for i in range(len(sc.bset.generation)):
         if sc.bset.generation[i] != 0 or sc.bset.gen_hwm[i] != 0:
             return True
-    return False
+    return sc.bset.gen_new != 0
 
 
 def _write_handles[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
     """Every slot whose generation is not that of a fresh slot: slot, generation, highest generation given out
     (`BodySet.gen_hwm`). Without it a `BodyId` held across a load went stale, and one of a removed body named the body
-    that took its slot."""
-    var n = 0
+    that took its slot. The generation a new slot starts with (`BodySet.gen_new`), when it is not 0, is the entry one
+    past the last slot."""
+    var fresh = Int(sc.bset.gen_new)
+    var n = 1 if fresh != 0 else 0
     for i in range(len(sc.bset.generation)):
         if sc.bset.generation[i] != 0 or sc.bset.gen_hwm[i] != 0:
             n += 1
@@ -168,22 +170,32 @@ def _write_handles[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
             out.wi(i)
             out.wi(Int(sc.bset.generation[i]))
             out.wi(Int(sc.bset.gen_hwm[i]))
+    if fresh != 0:
+        out.wi(len(sc.bset.generation))
+        out.wi(fresh)
+        out.wi(fresh)
 
 
 def _read_handles[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
     var n = r.ri()
-    if n < 1 or n > len(sc.bset.generation):
+    var slots = len(sc.bset.generation)
+    if n < 1 or n > slots + 1:
         raise Error("physics.serialize: corrupt snapshot (handle count)")
     var last = -1
     for _ in range(n):
         var i = r.ri()
         var g = r.ri()
         var hwm = r.ri()
-        if i <= last or i >= len(sc.bset.generation) or g < 0 or g > hwm or hwm < 1 or hwm > 0xFFFFFFFF:
+        if i <= last or i > slots or g < 0 or g > hwm or hwm < 1 or hwm > 0xFFFFFFFF:
             raise Error("physics.serialize: corrupt snapshot (body generation)")
+        last = i
+        if i == slots:
+            if g != hwm:
+                raise Error("physics.serialize: corrupt snapshot (generation of new slots)")
+            sc.bset.gen_new = UInt32(g)
+            continue
         sc.bset.generation[i] = UInt32(g)
         sc.bset.gen_hwm[i] = UInt32(hwm)
-        last = i
 
 
 def scene_to_string[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) raises -> String:
@@ -290,3 +302,26 @@ def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[3]](var data: List[UInt8]) 
     if version == _VERSION_HANDLES:
         _read_handles(sc, r)
     return sc^
+
+
+def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: List[Int]) raises -> ContactScene6[QuatBody6, BP]:
+    """A new scene with only the live bodies `slots`, body `slots[k]` in slot k, and the joints and drives between them:
+    what a snapshot of just those bodies loads as. It starts cold and awake (`StatePick`). Every slot, those not used yet
+    included, gets a generation that `sc` never gave out, so no `BodyId` of `sc` names a body of the new scene. Contact
+    rules, counters and logs are not in a snapshot and so not in the result."""
+    var gen = sc.bset.gen_new
+    for i in range(len(sc.bset.generation)):
+        gen = max(gen, sc.bset.generation[i], sc.bset.gen_hwm[i])
+    if gen == UInt32.MAX:
+        raise Error("keep_bodies: out of body generations")
+    gen += 1
+    var w = BinWriter()
+    write_state_of(sc, StatePick(sc, slots^), w)
+    var r = BinReader(w.b.copy())
+    var out = ContactScene6[QuatBody6, BP]()
+    read_state(out, r)
+    for i in range(len(out.bset.generation)):
+        out.bset.generation[i] = gen
+        out.bset.gen_hwm[i] = gen
+    out.bset.gen_new = gen
+    return out^

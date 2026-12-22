@@ -28,11 +28,11 @@ from geometry.quat import Quat
 from physics.body_set import BodyId
 from physics.rigid6 import Inertia3, Pose6, QuatBody6
 from physics.joints6 import JOINT_BROKEN, Joint6
-from physics.solver6 import ContactScene6
+from physics.solver6 import ContactScene6, StatePick
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
 from physics.solver_config import SolverConfig, UnitScale
-from physics.serialize import scene_to_bytes, scene_from_bytes
+from physics.serialize import keep_bodies, scene_to_bytes, scene_from_bytes
 from physics.capture import Capture
 from physics.fracture import FractureSet, EVENT_BOND_BROKEN
 from physics.flip import FlipWater2
@@ -49,8 +49,8 @@ from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
 from .entities import (
-    BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPose, EntityTags, EntityWalk, EV_SENT, NOWHERE, NO_ENTITY, check_dim,
-    pack_entity,
+    BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
+    NO_ENTITY, check_dim, pack_entity,
 )
 
 comptime ABI_MAJOR = 0
@@ -751,15 +751,130 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         return self.ents.ecs.entity_count()
 
     def has_groups(self) -> Bool:
-        """Is there anything beyond "one entity per body": an entity without a body, an edge, or a tag?"""
+        """Is there anything beyond "one entity per body": an entity without a body, an edge, a tag or a persistent mark?"""
         if not self.ents.ecs.rels.is_empty() or len(self.ents.ecs.query1[EntityTags]()) > 0:
+            return True
+        if len(self.ents.ecs.query1[EntityPersistent]()) > 0:
             return True
         return len(self.ents.ecs.query1[Transform]()) > 0
 
     def entity_linked(self, h: Int64) raises -> Bool:
-        """Has the entity of body `h` a parent, children, a group or a tag?"""
+        """Has the entity of body `h` a parent, children, a group, a tag or a persistent mark?"""
         var e = self.ents.slot_entity(self._id(h).index())
-        return e.id >= 0 and (e.id in self.ents.ecs.rels.touch or self.ents.tags(e) != 0)
+        return e.id >= 0 and (
+            e.id in self.ents.ecs.rels.touch or self.ents.tags(e) != 0 or self.ents.ecs.has[EntityPersistent](e)
+        )
+
+    # ------------------------------------------------------------ levels
+
+    def set_persistent(mut self, e: Int64, on: Bool) raises:
+        """Mark `e` to stay, with everything below it, when the level is cleared or replaced."""
+        var x = self._ent(e)
+        if on:
+            self.ents.ecs.set(x, EntityPersistent())
+        elif self.ents.ecs.has[EntityPersistent](x):
+            self.ents.ecs.remove[EntityPersistent](x)
+
+    def is_persistent(self, e: Int64) raises -> Bool:
+        """Is `e` or something above it marked?"""
+        var x = self._ent(e)
+        while x.id >= 0:
+            if self.ents.ecs.has[EntityPersistent](x):
+                return True
+            x = self.ents.ecs.parent_of(x)
+        return False
+
+    def clear_level(mut self) raises -> LevelMap:
+        """Remove everything that is not persistent: entities, bodies, joints, relations, soft bodies, the fractured
+        object, water. What stays is renumbered from 0 in a fixed order (marked entities in id order, each followed by
+        what is below it), wakes up and has no contacts, so the world is the one a new world gets from `load` of this
+        one's `save`. The tick, the clock and the host's settings stay. Every earlier handle is stale; the map gives the
+        new ones of what stayed. A marked entity below one that goes becomes a root where it is. Raises, with nothing
+        changed, when a welded fragment of the fractured object is to stay."""
+        self._sync_entities()
+        var tops = List[Entity]()
+        for e in self.ents.ecs.query1[EntityPersistent]():
+            var up = self.ents.ecs.parent_of(e)
+            if up.id < 0 or not self.is_persistent(pack_entity(up)):
+                tops.append(e)
+        var order = List[Int]()
+        for e in tops:
+            order.append(e.id)
+        sort(order)
+        var keep = List[Entity]()
+        for id in order:
+            keep.extend(self.ents.ecs.rels.subtree(Entity(id, self.ents.ecs.backend.gens[id])))
+        var slots = List[Int]()
+        var olds = List[BodyId]()
+        for e in keep:
+            var id = self.ents.body(e)
+            olds.append(id)
+            if id.slot < 0:
+                continue
+            slots.append(id.slot)
+            if self.fracture_on:
+                for f in range(len(self.fracture.bid)):
+                    if self.fracture.alive[f] and self.fracture.nbond[f] > 0 and self.fracture.bid[f] == id:
+                        raise Error("clear_level: a persistent body is a welded fragment of the fractured object")
+        for e in tops:
+            if self.ents.ecs.parent_of(e).id < 0:
+                continue
+            var p = self._pose(e)
+            self.ents.ecs.clear_parent(e)
+            if self.ents.body(e).slot < 0:
+                self.ents.set_local(e, p)
+            self._let_go(e)
+
+        var pick = StatePick(self.scene, slots.copy())
+        var sc = keep_bodies(self.scene, slots.copy())
+        var out = LevelMap()
+        out.joints = List[Int](length=len(self.scene.joints), fill=-1)
+        for k in range(len(pick.joints)):
+            out.joints[pick.joints[k]] = k
+        var ids = List[BodyId]()
+        var user = List[UInt64](length=len(slots), fill=0)
+        var material = List[UInt32](length=len(slots), fill=0)
+        var gens = List[UInt32](length=len(slots), fill=sc.bset.gen_new)
+        for old in olds:
+            if old.slot < 0:
+                ids.append(old)
+                continue
+            var k = pick.to[old.index()]
+            var now = sc.bset.id_of(k)
+            ids.append(now)
+            out.bodies[pack_body(old)] = pack_body(now)
+            user[k] = self.get_user(pack_body(old))
+            material[k] = self._material_of(old.index())
+        var ents = self.ents.kept(keep, ids)
+        for k in range(len(keep)):
+            out.entities[pack_entity(keep[k])] = pack_entity(Entity(k, ents.ecs.backend.gens[k]))
+        for rule in self.scene.rules:
+            if rule.body >= 0 and rule.body < len(pick.to) and pick.to[rule.body] >= 0:
+                var r = rule
+                r.body = pick.to[rule.body]
+                sc.rules.append(r)
+        # a snapshot does not hold these, and they are not the level's
+        sc.events_on = self.scene.events_on
+        sc.track_loads = self.scene.track_loads
+        swap(sc.counters, self.scene.counters)
+        swap(sc.log, self.scene.log)
+        self.scene = sc^
+        self.ents = ents^
+        self.user = user^
+        self.user_gen = gens.copy()
+        self.material = material^
+        self.material_gen = gens^
+        self.fracture = FractureSet(Real(1000), 0)
+        self.frac_params = List[Float64]()
+        self.fracture_on = False
+        self.water = FlipWater2(2, 2, Real(1))
+        self.diffuse = DiffuseParticles(UInt64(1), 1)
+        self.water_on = False
+        self.frame_events.clear()
+        self.frame_fracture.clear()
+        self.frame_bubbles.clear()
+        self.tick_events.clear()
+        return out^
 
     # ------------------------------------------------------------ tags and groups
 

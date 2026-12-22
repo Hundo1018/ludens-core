@@ -4711,7 +4711,7 @@
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 5:換關卡(切片 1–4 於 2026-12-22 完成)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;未做的是 17.12 剩下的凸殼與網格場景列、能力開放順序 B 的其餘各項。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4761,7 +4761,12 @@
 > 64 個標籤位元與 `MEMBER_OF` 群組;存檔、讀檔、雜湊都帶。C-ABI 0.10 加 10 個函式(綁定 112 個),Python `Entity.subscribe` / `send` / `tags` / `join`。
 > `test_entity_events` 47/47、`test_capi` 124/124、`test_python_binding` 16/16、`test_save_coverage` 25/25(新 3 項);`RelationStore.clear_entities` 與逐一清除在
 > 200 個隨機圖上結果相同(`test_relations` 20/20)。一萬個事件、目標以上 1 層:0.92–0.95 ms;8 層:11.0–11.1 ms。刪除一萬個同群組的實體 4.1–4.5 ms。
-> **未做**:換關卡(設計筆記的工作切片 5)。
+> **進度註(2026-12-22,切片 5:換關卡)**:`EmbedWorld.set_persistent` / `clear_level`、`embed/levels.mojo` 的 `instantiate` / `change_level` / `load_level`
+> (接 `LevelDirector`);場景帶實體列(父子、標籤、群組、常駐)。換完的世界與重新建立的世界逐位相同,回傳新舊 handle 對照表。C-ABI 0.10 加 10 個函式
+> (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 71/71(A → B → A,每次之後 300 tick
+> 每 tick 雜湊相同;隨機關卡 12 次)、`test_capi` 129/129(C 與 Mojo 雜湊相同)、`test_python_binding` 16/16、wasm gate 新場景 `levels` 原生等於 wasm64。
+> 替換 1000 / 10000 個剛體的關卡 2.2 / 24.4 ms(同場景一個 tick 8.3 / 89 ms)。
+> **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

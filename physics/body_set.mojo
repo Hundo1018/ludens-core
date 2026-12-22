@@ -179,6 +179,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # The highest generation a slot has ever had. `remove` always moves a slot past it, so rewinding a slot's
     # generation for an undo can never hand a later body a generation an older handle already holds.
     var gen_hwm: List[UInt32]
+    var gen_new: UInt32  # generation of a slot that never held a body; above 0 once the bodies were renumbered (`keep_bodies`)
 
     def __init__(out self):
         self.bodies = List[Self.B]()
@@ -228,6 +229,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.reuse_slot = -1
         self.reuse_gen = 0
         self.gen_hwm = List[UInt32]()
+        self.gen_new = 0
 
     def __len__(self) -> Int:
         return len(self.bodies)
@@ -339,9 +341,9 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.contact_hertz.append(0)
         self.contact_zeta.append(0)
         self.adhesion.append(0)
-        self.generation.append(0)
-        self.gen_hwm.append(0)
-        return BodyId(slot, 0)
+        self.generation.append(self.gen_new)
+        self.gen_hwm.append(self.gen_new)
+        return BodyId(slot, self.gen_new)
 
     def remove(mut self, id: BodyId):
         """Tombstone the slot (`MOTION_REMOVED`) and bump its generation, so

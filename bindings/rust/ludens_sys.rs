@@ -233,4 +233,14 @@ extern "C" {
     pub fn ld_entity_leave(w: *mut ld_world, e: ld_entity, group: ld_entity) -> i32;
     pub fn ld_entity_members(w: *mut ld_world, group: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
     pub fn ld_entity_groups(w: *mut ld_world, e: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_set_persistent(w: *mut ld_world, e: ld_entity, on: i32) -> i32;
+    pub fn ld_entity_get_persistent(w: *mut ld_world, e: ld_entity) -> i32;
+    pub fn ld_world_scene_size(w: *mut ld_world) -> i64;
+    pub fn ld_world_export_scene(w: *mut ld_world, out: *mut core::ffi::c_char, cap: i64) -> i64;
+    pub fn ld_world_instantiate(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, parent: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_change_level(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, out_root: *mut ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_clear_level(w: *mut ld_world) -> i32;
+    pub fn ld_world_kept_entity(w: *mut ld_world, old: ld_entity) -> i64;
+    pub fn ld_world_kept_body(w: *mut ld_world, old: ld_body) -> i64;
+    pub fn ld_world_kept_joint(w: *mut ld_world, old: i64) -> i64;
 }

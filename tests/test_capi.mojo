@@ -27,6 +27,8 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
+from embed.levels import change_level, instantiate
+from embed.scene_io import export_scene
 from embed.world import (
     EmbedWorld,
     ABI_MAJOR,
@@ -172,6 +174,35 @@ def native_abi10() raises -> UInt64:
     w.set_velocity(cart, _v(1, 0, 0), _v(0, 0, 0))
     for _ in range(60):
         w.physics_tick()
+    return w.hash()
+
+
+def native_level() raises -> UInt64:
+    """The level block of tests/capi/host.c against EmbedWorld."""
+    var a = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = a.add_box(_v(0, -0.5, 0), _v(20, 0.5, 20), 0, True)
+    var b = a.add_box(_v(3, 0.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    var r = a.spawn_entity(NO_ENTITY, _v(1, 0, 0), Quat.identity())
+    a.set_entity_parent(a.entity_of(b), r)
+    a.set_entity_tags(r, 6)
+    var doc = export_scene(a)
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = instantiate(w, doc)
+    var me = w.add_box(_v(0, 0.9, 0), _v(0.4, 0.4, 0.4), 2, False)
+    var tail = w.add_sphere(_v(0, 0.5, 1), 0.2, 1, False)
+    w.set_entity_parent(w.entity_of(tail), w.entity_of(me))
+    _ = w.add_ball_joint(me, tail, _v(0, 0, 0.5), _v(0, 0.4, -0.5))
+    var mount = w.spawn_entity(w.entity_of(me), _v(0, 1, 0), Quat.identity())
+    w.set_persistent(w.entity_of(me), True)
+    for _ in range(30):
+        w.physics_tick()
+    var got = change_level(w, doc)
+    w.send_event(got.kept.entities[mount], 7, 0)
+    for _ in range(60):
+        w.physics_tick()
+        var walk = w.entity_events(0)  # as the C library does: a sent event is gone once it was handed out
+        while w.next_event(walk):
+            pass
     return w.hash()
 
 
@@ -420,6 +451,18 @@ def main() raises:
             and get(kv, "abi10_groups", 4) == "1" and get(kv, "abi10_groups", 6) == "0" and get(kv, "abi10_groups", 8) == "1"
             and Int(get(kv, "abi10_groups", 10)) == LD_ERR_STALE and Int(get(kv, "abi10_groups", 11)) == LD_ERR_STALE,
             "0.10: groups")
+    var hl = String(bi.str(bi.int(get(kv, "abi10_level", 0), 16)))
+    s.check(hl == String(native_level()), "0.10: level A -> A with a persistent player, 60 ticks: C host hash == native (" + hl + ")")
+    s.check(get(kv, "abi10_level", 2) == "3" and get(kv, "abi10_level", 3) == "3" and Int(get(kv, "abi10_level", 5)) == LD_ERR_BUFFER
+            and get(kv, "abi10_level", 7) == "1" and get(kv, "abi10_level", 9) == "0" and get(kv, "abi10_level", 10) == "0" and get(kv, "abi10_level", 11) == "1",
+            "0.10: a scene is exported, instantiated and loaded as a level; the persistent mark is set and read")
+    s.check(get(kv, "abi10_level", 13) == "1" and Int(get(kv, "abi10_level", 15)) == LD_ERR_ARG and Int(get(kv, "abi10_level", 16)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi10_level", 17)) == LD_ERR_STALE, "0.10: cut rows, a short buffer and an unknown parent change nothing")
+    s.check(get(kv, "abi10_kept", 1) == "1" and get(kv, "abi10_kept", 3) == "1" and get(kv, "abi10_kept", 5) == "0"
+            and Int(get(kv, "abi10_kept", 7)) == LD_ERR_STALE and Int(get(kv, "abi10_kept", 8)) == LD_ERR_STALE and get(kv, "abi10_kept", 10) == "0"
+            and get(kv, "abi10_kept", 11) == "0" and get(kv, "abi10_kept", 13) == "1" and get(kv, "abi10_kept", 15) == "m7",
+            "0.10: old handles map to new ones or are stale, and a subscription goes along with its entity")
+    s.check(get(kv, "abi10_clear", 0) == "0" and get(kv, "abi10_clear", 2) == "2" and get(kv, "abi10_clear", 4) == "0", "0.10: clearing the level leaves the player")
     s.check(get(kv, "abi10_despawn", 1) == "1" and get(kv, "abi10_despawn", 3) == "0" and get(kv, "abi10_despawn", 5) == "0"
             and get(kv, "abi10_despawn", 6) == "0" and get(kv, "abi10_despawn", 7) == "1" and get(kv, "abi10_despawn", 9) == "0"
             and Int(get(kv, "abi10_despawn", 11)) == LD_ERR_STALE and Int(get(kv, "abi10_despawn", 13)) == LD_ERR_HANDLE,

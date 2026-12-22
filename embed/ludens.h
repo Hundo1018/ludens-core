@@ -332,6 +332,26 @@ int32_t ld_entity_leave(ld_world* w, ld_entity e, ld_entity group);
 int64_t ld_entity_members(ld_world* w, ld_entity group, ld_entity* out, int64_t cap);
 int64_t ld_entity_groups(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
 
+/* Levels. A scene is rows of text, path NUL value NUL ..., as ld_world_export_scene writes them (LD_ERR_STATE when the
+ * world holds something a scene cannot describe; ld_world_last_error says what). ld_world_instantiate adds a scene below
+ * `parent` (or LD_NO_ENTITY), in its frame; ld_world_change_level removes everything that is not persistent and adds the
+ * scene below a new root. Both return the number of entities added and, unless `out` is NULL, their handles in the
+ * scene's order. A bad scene is LD_ERR_ARG; any error leaves the world as it was.
+ * An entity marked persistent stays, with everything below it, through ld_world_change_level and ld_world_clear_level.
+ * Afterwards EVERY earlier handle and joint index is stale: ld_world_kept_* give the new one, or LD_ERR_STALE for what
+ * went, until the next change or load. Entity subscriptions go along with entities that stay. The world's gravity, step
+ * and solver settings are kept; the scene's material rows are applied. Not from a callback. */
+int32_t ld_entity_set_persistent(ld_world* w, ld_entity e, int32_t on);
+int32_t ld_entity_get_persistent(ld_world* w, ld_entity e);
+int64_t ld_world_scene_size(ld_world* w);
+int64_t ld_world_export_scene(ld_world* w, char* out, int64_t cap);
+int64_t ld_world_instantiate(ld_world* w, const char* rows, int64_t n, ld_entity parent, ld_entity* out, int64_t cap);
+int64_t ld_world_change_level(ld_world* w, const char* rows, int64_t n, ld_entity* out_root, ld_entity* out, int64_t cap);
+int32_t ld_world_clear_level(ld_world* w);
+int64_t ld_world_kept_entity(ld_world* w, ld_entity old);
+int64_t ld_world_kept_body(ld_world* w, ld_body old);
+int64_t ld_world_kept_joint(ld_world* w, int64_t old);
+
 #ifdef __cplusplus
 }
 #endif

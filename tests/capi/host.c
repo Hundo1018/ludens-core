@@ -662,6 +662,60 @@ int main(void) {
         ld_world_destroy(e10);
     }
 
+    /* 0.10 levels: a persistent player with a ball on a joint and a mount goes A -> B */
+    {
+        ld_world *la = NULL, *lw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &la);
+        ld_body_add_box(la, 0, -0.5f, 0, 20, 0.5f, 20, 0, 1);
+        ld_body lb = ld_body_add_box(la, 3, 0.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        ld_entity lr = ld_entity_spawn(la, LD_NO_ENTITY, 1, 0, 0, 0, 0, 0, 1, 3, -1);
+        ld_entity_set_parent(la, ld_body_entity(la, lb), lr);
+        ld_entity_set_tags(la, lr, 6);
+        static char rows[65536];
+        int64_t rn = ld_world_scene_size(la);
+        int64_t rshort = ld_world_export_scene(la, rows, rn - 1);
+        int64_t rw = ld_world_export_scene(la, rows, sizeof rows);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &lw);
+        ld_entity sp[8];
+        int64_t ni = ld_world_instantiate(lw, rows, rn, LD_NO_ENTITY, sp, 8);
+        ld_body me = ld_body_add_box(lw, 0, 0.9f, 0, 0.4f, 0.4f, 0.4f, 2, 0);
+        ld_body tail = ld_body_add_sphere(lw, 0, 0.5f, 1, 0.2f, 1, 0);
+        ld_entity mee = ld_body_entity(lw, me);
+        ld_entity_set_parent(lw, ld_body_entity(lw, tail), mee);
+        int64_t jt = ld_joint_add_ball(lw, me, tail, 0, 0, 0.5f, 0, 0.4f, -0.5f);
+        ld_entity mnt = ld_entity_spawn(lw, mee, 0, 1, 0, 0, 0, 0, 1, 3, -1);
+        int32_t p0 = ld_entity_get_persistent(lw, mee), ps = ld_entity_set_persistent(lw, mee, 1), p1 = ld_entity_get_persistent(lw, mee);
+        memset(&elog, 0, sizeof elog);
+        ld_world_subscribe_entity(lw, mnt, 1 << LD_EVENT_SENT, on_entity, (void*)"m");
+        ld_world_subscribe_entity(lw, sp[0], 1 << LD_EVENT_SENT, on_entity, (void*)"old");
+        ld_world_step_ticks(lw, 30);
+        uint64_t before = 0, after = 0;
+        ld_world_hash(lw, &before);
+        int64_t e1 = ld_world_change_level(lw, rows, rn - 1, NULL, NULL, 0);
+        int64_t e2 = ld_world_change_level(lw, rows, rn, NULL, sp, 1);
+        int64_t e3 = ld_world_instantiate(lw, rows, rn, 12345, NULL, 0);
+        ld_world_hash(lw, &after);
+        ld_entity lroot = 0, oldsp = sp[1];
+        int64_t nc = ld_world_change_level(lw, rows, rn, &lroot, sp, 8);
+        ld_entity mnt2 = ld_world_kept_entity(lw, mnt);
+        ld_entity up = 0;
+        ld_entity_get_parent(lw, mnt2, &up);
+        ld_entity_send_event(lw, mnt2, 7, 0);
+        ld_world_step_ticks(lw, 60);
+        uint64_t lh = 0;
+        ld_world_hash(lw, &lh);
+        printf("abi10_level %016llx n %lld %lld short %lld wrote %d persist %d %d %d same %d err %lld %lld %lld\n", (unsigned long long)lh,
+               (long long)ni, (long long)nc, (long long)rshort, rw == rn, p0, ps, p1, before == after, (long long)e1, (long long)e2, (long long)e3);
+        printf("abi10_kept parent %d body %d joint %lld gone %lld %lld old %d %d tags %d events %s\n",
+               up == ld_world_kept_entity(lw, mee), ld_body_alive(lw, ld_world_kept_body(lw, me)), (long long)ld_world_kept_joint(lw, jt),
+               (long long)ld_world_kept_entity(lw, oldsp), (long long)ld_world_kept_joint(lw, 99), ld_body_alive(lw, me), ld_entity_alive(lw, mee),
+               (int)ld_world_entities_tagged(lw, 6, NULL, 0), elog.text);
+        int32_t cl = ld_world_clear_level(lw);
+        printf("abi10_clear %d left %lld root %d\n", cl, (long long)ld_world_body_count(lw), ld_entity_alive(lw, lroot));
+        ld_world_destroy(la);
+        ld_world_destroy(lw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

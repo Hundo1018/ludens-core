@@ -44,6 +44,19 @@ struct EntityEvent(Copyable, ImplicitlyCopyable, Movable):
     var value: Int64  # contact: its place in the frame's contact list, where the impulse is; sent: the host's
 
 
+struct LevelMap(Copyable, Movable):
+    """What `clear_level` renumbered: old handle -> new handle of every entity, body and joint that stayed."""
+
+    var entities: Dict[Int64, Int64]
+    var bodies: Dict[Int64, Int64]
+    var joints: List[Int]  # by old index; -1 for a joint that went
+
+    def __init__(out self):
+        self.entities = Dict[Int64, Int64]()
+        self.bodies = Dict[Int64, Int64]()
+        self.joints = List[Int]()
+
+
 struct EntityWalk(Movable):
     """The deliveries of one tick's events, handed out one at a time by `EmbedWorldOf.next_event`: `ev` reaches `at`."""
 
@@ -76,6 +89,13 @@ struct EntityTags(ComponentType):
 
 
 @fieldwise_init
+struct EntityPersistent(ComponentType):
+    """The entity and everything below it stay when the level is replaced (slice 5)."""
+
+    comptime ID: Int = 6
+
+
+@fieldwise_init
 struct EntityDim(ComponentType):
     """The dimension an entity lives in and the plane it is on (-1 for a 3D entity)."""
 
@@ -99,8 +119,10 @@ struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
     var pos: Vec3
     var rot: Quat
 
+    @no_inline
     def then(self, local: Self) -> Self:
-        """The world pose of something at `local` in this frame."""
+        """The world pose of something at `local` in this frame. Not inlined: with fused multiply-add (arm, macOS) each
+        inlined copy may round differently, and "has it moved" compares results of different callers bit for bit."""
         return Self(self.pos + self.rot.rotate(local.pos), self.rot * local.rot)
 
     def same(self, o: Self) -> Bool:
@@ -165,7 +187,7 @@ struct FollowPlan(Movable):
 
 
 struct EntityLayer(Movable):
-    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim, BodyLocal, EntityTags]
+    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim, BodyLocal, EntityTags, EntityPersistent]
     var on: Bool
     var ecs: World[Self.Backend]
     var of_slot: List[Entity]  # body slot -> its entity, Entity(-1, -1) for none
@@ -311,7 +333,9 @@ struct EntityLayer(Movable):
         var n = self.ecs.backend.counter
         if n != self.ecs.entity_count() or not self.ecs.rels.is_empty():
             return False
-        if len(self.sent) > 0 or len(self.ecs.query1[EntityTags]()) > 0:
+        if len(self.sent) > 0 or len(self.ecs.query1[EntityTags]()) > 0 or self.ecs.backend.gen_new != 0:
+            return False
+        if len(self.ecs.query1[EntityPersistent]()) > 0:
             return False
         var k = 0
         for slot in range(len(bset.bodies)):
@@ -326,6 +350,54 @@ struct EntityLayer(Movable):
             k += 1
         return k >= n
 
+    def kept(self, keep: List[Entity], ids: List[BodyId]) raises -> Self:
+        """A new layer with only the live entities `keep`, entity `keep[k]` with id k and, unless `ids[k].slot` is -1, the
+        body `ids[k]`; parents come before their children. Relations and events not taken yet stay when both ends do, in
+        the same order. Every id, those not used yet included, gets a generation this layer never gave out."""
+        var gen = self.ecs.backend.gen_new
+        for g in self.ecs.backend.gens:
+            gen = max(gen, g)
+        gen += 1
+        if gen >= 1 << 31:
+            raise Error("the level: out of entity generations")
+        var out = Self()
+        out.on = True
+        out.ecs.backend.gen_new = gen
+        var to = Dict[Int, Int]()
+        for k in range(len(keep)):
+            var e = keep[k]
+            to[e.id] = k
+            var d = self.ecs.get[EntityDim](e)
+            var x = out.spawn(d.dim, d.plane)
+            out.set_tags(x, self.tags(e))
+            if self.ecs.has[EntityPersistent](e):
+                out.ecs.set(x, EntityPersistent())
+            if ids[k].slot >= 0:
+                out.link(x, ids[k])
+                if self.ecs.has[BodyLocal](e):
+                    out.ecs.set(x, self.ecs.get[BodyLocal](e))
+            else:
+                var t = self.ecs.get[Transform](e)
+                out.set_local(x, EntityPose(t.translation, t.rotation))
+        var edges = List[EdgeAt]()
+        for g in self.ecs.rels.edges():
+            if g.src.id not in to or g.dst.id not in to:
+                continue
+            # its place among the targets that stay
+            var at = 0
+            for t in self.ecs.rels.targets(g.rel, g.src):
+                if t.id == g.dst.id:
+                    break
+                if t.id in to:
+                    at += 1
+            edges.append(EdgeAt(g.rel, Entity(to[g.src.id], gen), Entity(to[g.dst.id], gen), at, -1))
+        out.ecs.rels.restore(edges)
+        for v in self.sent:
+            var e = self.unpack(v.target)
+            if e.id in to and self.ecs.is_alive(e):
+                out.sent.append(EntityEvent(pack_entity(Entity(to[e.id], gen)), NO_ENTITY, EV_SENT, v.code, v.value))
+        return out^
+
     # ------------------------------------------------------------------ bytes
 
     def to_words(self, bset: BodySet[QuatBody6]) -> List[UInt64]:
@@ -334,6 +406,7 @@ struct EntityLayer(Movable):
         var out = List[UInt64]()
         ref be = self.ecs.backend
         out.append(0)  # planes: they belong to the level (17.107); a 3D world has none
+        out.append(UInt64(be.gen_new))
         out.append(UInt64(len(be.gens)))
         for g in be.gens:
             out.append(UInt64(g))
@@ -347,6 +420,7 @@ struct EntityLayer(Movable):
             var d = self.ecs.get[EntityDim](e)
             out.append(UInt64(d.dim))
             out.append(UInt64(d.plane + 1))
+            out.append(UInt64(1 if self.ecs.has[EntityPersistent](e) else 0))
             out.append(self.tags(e))
             var b = self.body(e)
             out.append(UInt64(b.slot + 1))  # 0: no body, a local pose follows
@@ -384,6 +458,7 @@ struct EntityLayer(Movable):
         var r = _Reader(w)
         if r.count(0) != 0:
             raise Error("load: the level has planes, which this world cannot hold yet (ROADMAP 17.107)")
+        var fresh = r.below(1 << 31)
         var n = r.count(1)
         var gens = List[Int]()
         for _ in range(n):
@@ -396,6 +471,7 @@ struct EntityLayer(Movable):
         var carried = List[Entity]()
         var moved = List[Bool]()
         out.ecs.backend.restore_ids(gens^, free^)
+        out.ecs.backend.gen_new = fresh
         for id in range(n):
             var e = Entity(id, ids[id])
             if not out.ecs.is_alive(e):
@@ -404,6 +480,8 @@ struct EntityLayer(Movable):
             var plane = r.below(1 << 31) - 1
             check_dim(dim, plane, "load")
             out.ecs.set(e, EntityDim(dim, plane))
+            if r.below(2) == 1:
+                out.ecs.set(e, EntityPersistent())
             out.set_tags(e, r.word())
             var slot = r.below(len(bset.bodies) + 1) - 1
             if slot >= 0:

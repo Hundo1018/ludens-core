@@ -30,7 +30,9 @@ from scheduler.build_opts import SERIAL_ONLY
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
-from embed.entities import EntityWalk, NO_ENTITY
+from embed.entities import EntityWalk, LevelMap, NO_ENTITY
+from embed.levels import LevelChange, change_level, instantiate
+from embed.scene_io import SceneDoc, SceneField, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
     EmbedWorld,
     TickEvent,
@@ -108,6 +110,7 @@ struct _CWorld(Movable):
     var esub_sweep: Int  # entries of `esub_at` at which those of dead entities are dropped
     var walk: EntityWalk
     var eev: List[Int64]
+    var kept: LevelMap  # old -> new handles of the last level change
 
     def __init__(out self, var w: EmbedWorld):
         self.magic = _WORLD_MAGIC
@@ -122,6 +125,7 @@ struct _CWorld(Movable):
         self.esub_sweep = 64
         self.walk = EntityWalk()
         self.eev = List[Int64](length=_ENTITY_EVENT_WORDS, fill=0)
+        self.kept = LevelMap()
 
 
 struct _CNav(Movable):
@@ -1060,6 +1064,7 @@ def ld_world_load(h: Optional[Handle], data: Optional[U8Ptr], n: Int64) abi("C")
             d[unsafe_offset=i] = src[unsafe_offset=i]
     try:
         p[].w.load(blob)
+        p[].kept = LevelMap()
         return Int32(LD_OK)
     except e:
         return Int32(_fail(p, LD_ERR_FORMAT, String(e)))
@@ -2195,3 +2200,212 @@ def ld_entity_groups(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr], cap: 
         return _write_handles(p, p[].w.entity_groups(e), dst, cap, "ld_entity_groups")
     except err:
         return Int64(_ent_err(p, e, err))
+
+
+# ------------------------------------------- 0.10: levels (17.97, step 5)
+
+
+@export
+def ld_entity_set_persistent(h: Optional[Handle], e: Int64, on: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_persistent(e, on != 0)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_get_persistent(h: Optional[Handle], e: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        return Int32(1 if p[].w.is_persistent(e) else 0)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+def _scene_bytes(p: WPtr) raises -> List[UInt8]:
+    """The scene of a world as rows: path, NUL, text, NUL, ..."""
+    var out = List[UInt8]()
+    for f in scene_to_fields(export_scene(p[].w)):
+        for s in [f.path, f.text]:
+            for c in s.as_bytes():
+                out.append(c)
+            out.append(0)
+    return out^
+
+
+def _scene_doc(rows: Optional[U8Ptr], n: Int64) raises -> SceneDoc:
+    if n < 0 or (n > 0 and not rows):
+        raise Error("scene: bad buffer")
+    var parts = List[String]()
+    var cur = List[UInt8]()
+    for i in range(Int(n)):
+        var c = rows.value()[unsafe_offset=i]
+        if c == 0:
+            parts.append(String(unsafe_from_utf8=cur))
+            cur = List[UInt8]()
+        else:
+            cur.append(c)
+    if len(cur) > 0 or len(parts) % 2 != 0:
+        raise Error("scene: the rows end in the middle of one")
+    var fields = List[SceneField]()
+    for i in range(0, len(parts), 2):
+        fields.append(SceneField(parts[i], parts[i + 1]))
+    var doc = scene_from_fields(fields)
+    validate_scene(doc)
+    return doc^
+
+
+def _put_spawned(hs: List[Int64], dst: Optional[I64Ptr]) -> Int64:
+    if dst:
+        for i in range(len(hs)):
+            dst.value()[unsafe_offset=i] = hs[i]
+    return Int64(len(hs))
+
+
+def _spawn_count(doc: SceneDoc) -> Int:
+    return len(doc.entities) if len(doc.entities) > 0 else len(doc.bodies)
+
+
+def _take_kept(p: WPtr, var kept: LevelMap):
+    """After a level change: subscriptions go along with the entities that stayed, the others end."""
+    var at = Dict[Int64, List[Int]]()
+    for item in p[].esub_at.items():
+        if item.key == NO_ENTITY:
+            at[NO_ENTITY] = item.value.copy()
+            continue
+        var to = kept.entities.get(item.key, NO_ENTITY)
+        if to != NO_ENTITY:
+            at[to] = item.value.copy()
+        else:
+            for i in item.value:
+                p[].esubs[i].active = False
+    p[].esub_at = at^
+    p[].kept = kept^
+
+
+@export
+def ld_world_scene_size(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return Int64(len(_scene_bytes(p)))
+    except e:
+        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+
+
+@export
+def ld_world_export_scene(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        var b = _scene_bytes(p)
+        if not buf or Int(cap) < len(b):
+            return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_export_scene: capacity below ld_world_scene_size"))
+        for i in range(len(b)):
+            buf.value()[unsafe_offset=i] = b[i]
+        return Int64(len(b))
+    except e:
+        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+
+
+@export
+def ld_world_instantiate(
+    h: Optional[Handle], rows: Optional[U8Ptr], n: Int64, parent: Int64, dst: Optional[I64Ptr], cap: Int64
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if parent != NO_ENTITY and not p[].w.entity_alive(parent):
+        return Int64(_fail(p, LD_ERR_STALE, "stale or unknown entity handle"))
+    try:
+        var doc = _scene_doc(rows, n)
+        if dst and Int(cap) < _spawn_count(doc):
+            return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_instantiate: capacity below the number of entities in the scene"))
+        return _put_spawned(instantiate(p[].w, doc, parent), dst)
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_change_level(
+    h: Optional[Handle], rows: Optional[U8Ptr], n: Int64, out_root: Optional[I64Ptr], dst: Optional[I64Ptr], cap: Int64
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if p[].in_step:
+        return Int64(_fail(p, LD_ERR_STATE, "ld_world_change_level: called from a callback"))
+    var code = LD_ERR_ARG
+    try:
+        var doc = _scene_doc(rows, n)
+        if dst and Int(cap) < _spawn_count(doc):
+            return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_change_level: capacity below the number of entities in the scene"))
+        code = LD_ERR_STATE
+        var got = change_level(p[].w, doc)
+        if out_root:
+            out_root.value()[] = got.root
+        var count = _put_spawned(got.spawned, dst)
+        _take_kept(p, got.kept.copy())
+        return count
+    except e:
+        return Int64(_fail(p, code, String(e)))
+
+
+@export
+def ld_world_clear_level(h: Optional[Handle]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if p[].in_step:
+        return Int32(_fail(p, LD_ERR_STATE, "ld_world_clear_level: called from a callback"))
+    try:
+        _take_kept(p, p[].w.clear_level())
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_STATE, String(e)))
+
+
+@export
+def ld_world_kept_entity(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var to = p[].kept.entities.get(old, NO_ENTITY)
+    return to if to != NO_ENTITY else Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_entity: it did not stay in the last level change"))
+
+
+@export
+def ld_world_kept_body(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var to = p[].kept.bodies.get(old, Int64(-1))
+    return to if to >= 0 else Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_body: it did not stay in the last level change"))
+
+
+@export
+def ld_world_kept_joint(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if old < 0 or Int(old) >= len(p[].kept.joints) or p[].kept.joints[Int(old)] < 0:
+        return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_joint: it did not stay in the last level change"))
+    return Int64(p[].kept.joints[Int(old)])

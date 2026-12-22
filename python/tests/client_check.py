@@ -501,6 +501,31 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as jw:
     check(raises(ludens.ArgumentError, lambda: jw.add_distance_joint(ja, jb, (0, 0, 0), (0, 0, 0), -1)) is not None,
           "a negative rest length raises ArgumentError")
 
+# ---------------------------------------- 0.10: levels
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:
+    la.add_box((0, -0.5, 0), (20, 0.5, 20), mass=0, static=True)
+    lr = la.spawn_entity((1, 0, 0))
+    la.add_box((3, 0.5, 0), (0.5, 0.5, 0.5), mass=1).entity.parent = lr
+    rows = la.export_scene()
+    first = lw.instantiate(rows)
+    me = lw.add_box((0, 0.9, 0), (0.4, 0.4, 0.4), mass=2)
+    tail = lw.add_sphere((0, 0.5, 1), 0.2, mass=1)
+    tail.entity.parent = me.entity
+    jt = lw.add_ball_joint(me, tail, (0, 0, 0.5), (0, 0.4, -0.5))
+    me.entity.persistent = True
+    mee = me.entity
+    lw.step_ticks(30)
+    y = me.state().pos[1]
+    root, spawned = lw.change_level(rows)
+    check(len(first) == len(spawned) == 3 and root.children() != [] and lw.kept(first[0]) is None, "a level comes in, the old one is gone")
+    check(lw.kept(me).state().pos[1] == y and lw.kept(mee).persistent and lw.kept(jt) == 0 and lw.kept(5) is None and not mee.alive,
+          "the player stays under new handles")
+    h = lw.hash()
+    check(raises(ludens.ArgumentError, lambda: lw.change_level(rows[:-1])) is not None and lw.hash() == h, "a bad scene changes nothing")
+    check(la.export_scene() == rows and lw.step_ticks(10) == 10, "rows of the same world are the same")
+    lw.clear_level()
+    check(len(lw.entities()) == 2, "clear_level leaves the player")
+
 # ---------------------------------------- 0.9 (17.97): queries, hull, mesh, heightfield, joint ext
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as qw:
     qw.add_box((0, -0.5, 0), (20, 0.5, 20), mass=0, static=True)
