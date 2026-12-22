@@ -108,7 +108,7 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
 - `match` 比對具名常數要寫 `case == NAME:`;裸 `case NAME:` 是綁定新變數、會比對任何值。同一算式改成 `match` 可能使最後幾位捨入不同
   (`physics/mass_props.mojo` 為此保留 `if/elif`),所以改寫後要看 gate golden。`Defaultable` 結構若沒有手寫 `__init__`,會由欄位逐一預設建構,
   欄位型別必須都是 `Defaultable`。函式可以當結構體參數或欄位(Mojo 1.3 起;1.2.0 編不過存放它的結構體)。
-- `__init__` 裡，有解構函式的欄位要在「會寫入 `self` 的巢狀迴圈」之前給第一個值：Mojo 1.3.0 會對還沒給值的欄位執行解構(記憶體錯誤，可能沒有任何訊息)。`pixi run lint` 的 `late-field` 檢查(`scripts/late_field_init.py`)會列出違反的建構函式;1.4 開發版已修好。
+- `__init__` 裡，有解構函式的欄位要在任何巢狀迴圈(迴圈裡還有迴圈)之前給第一個值：Mojo 1.3.0 會對還沒給值的欄位執行解構(記憶體錯誤，可能沒有任何訊息)。`pixi run lint` 的 `late-field` 檢查(`scripts/late_field_init.py`)會列出違反的建構函式;1.4 開發版已修好。
 - 被恢復的數值失敗要有測試:強制注入失敗,斷言模擬繼續且 counter 有變動。
 - GPU:每個 process 只用一個 `DeviceContext`(共用 context 的 `*_run_ctx` driver),多個 context 會 hang。
 

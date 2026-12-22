@@ -79,6 +79,18 @@ struct VolumeNav(Movable):
         self.nx = Int(ceil((hi[0] - lo[0]) / vs))
         self.ny = Int(ceil((hi[1] - lo[1]) / vs))
         self.nz = Int(ceil((hi[2] - lo[2]) / vs))
+        # before the loops: scripts/late_field_init.py
+        self.blocked = List[Bool]()
+        self.n_x = List[Int]()
+        self.n_y = List[Int]()
+        self.n_z = List[Int]()
+        self.n_size = List[Int]()
+        self.n_child = List[Int]()
+        self.n_free = List[Bool]()
+        self.n_leaf = List[Int]()
+        self.g_node = List[Int]()
+        self.g_start = List[Int]()
+        self.g_adj = List[Int]()
         var n = self.nx * self.ny * self.nz
         var occ = List[Bool](length=n, fill=False)
         if len(tris) > 0:
@@ -99,16 +111,6 @@ struct VolumeNav(Movable):
         self.size = 1
         while self.size < max(self.nx, max(self.ny, self.nz)):
             self.size *= 2
-        self.n_x = List[Int]()
-        self.n_y = List[Int]()
-        self.n_z = List[Int]()
-        self.n_size = List[Int]()
-        self.n_child = List[Int]()
-        self.n_free = List[Bool]()
-        self.n_leaf = List[Int]()
-        self.g_node = List[Int]()
-        self.g_start = List[Int]()
-        self.g_adj = List[Int]()
         self._build_tree()
         self._build_graph()
 

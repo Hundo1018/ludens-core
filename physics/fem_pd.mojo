@@ -56,6 +56,7 @@ struct FemPd(Movable):
         self.n = body.node_count()
         self.iters = iters
         self.mass = List[Real](length=self.n, fill=0)
+        self.chol = SparseCholesky()  # before the loops: scripts/late_field_init.py
         var rows = List[Int]()
         var cols = List[Int]()
         var vals = List[Real]()
@@ -85,7 +86,6 @@ struct FemPd(Movable):
                     cols.append(nodes[b])
                     vals.append(w * (g[a][0] * g[b][0] + g[a][1] * g[b][1] + g[a][2] * g[b][2]))
         var m = CsrMatrix.from_triplets(self.n, rows, cols, vals)
-        self.chol = SparseCholesky()
         self.chol.factor(m, rcm_order(m))
 
     def step(mut self, mut body: FemBody, gravity: Vec3):

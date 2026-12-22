@@ -127,8 +127,10 @@ struct MeshCloth(ContinuumSolver):
             if a < 0 or b < 0 or c < 0 or a >= n or b >= n or c >= n:
                 raise Error("MeshCloth: triangle index out of range")
             var area = 0.5 * _len(cross(self.x[b] - self.x[a], self.x[c] - self.x[a]))
-            for k in [a, b, c]:
-                mass[k] += area * density / 3
+            var third = area * density / 3
+            mass[a] += third  # not a loop over [a, b, c]: scripts/late_field_init.py
+            mass[b] += third
+            mass[c] += third
         self.w = List[Real](capacity=n)
         for i in range(n):
             self.w.append(1 / mass[i] if mass[i] > 0 else 0)
