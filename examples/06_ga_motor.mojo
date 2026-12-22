@@ -15,7 +15,6 @@ Run:
 
 from ecs.world import World
 from ecs.sparse_backend import SparseSetBackend
-from ecs.transform import Parent
 from ecs.motor_transform import MotorTransform, propagate_motor
 from ecs.hierarchy import Hierarchy
 from geometry.vec import Vec3
@@ -30,7 +29,7 @@ def _p(label: String, v: Vec3):
     print(label, "(", v[0], ",", v[1], ",", v[2], ")")
 
 
-def main():
+def main() raises:
     # --- 1. screw dynamics: spin about z while climbing it (a helix) ---
     print("== screw motion: ω=2rad/s about z, v=0.5/s along z ==")
     var body = ScrewBody.at_rest(Vec3(1, 0, 0, 0))
@@ -52,16 +51,16 @@ def main():
 
     # --- 3. a bone chain in the ECS, propagated by motor composition ---
     print("== 3-bone chain via propagate_motor ==")
-    var w = World[SparseSetBackend[MotorTransform, Parent]]()
+    var w = World[SparseSetBackend[MotorTransform]]()
     var bend = Quat.from_axis_angle(Vec3(0, 0, 1, 0), 0.5236)  # 30° per joint
     var root = w.spawn()
     w.set(root, MotorTransform.from_quat_translation(Quat.identity(), Vec3(0, 0, 0, 0)))
     var upper = w.spawn()
     w.set(upper, MotorTransform.from_quat_translation(bend, Vec3(1, 0, 0, 0)))
-    w.set(upper, Parent(root.id))
+    w.set_parent(upper, root)
     var lower = w.spawn()
     w.set(lower, MotorTransform.from_quat_translation(bend, Vec3(1, 0, 0, 0)))
-    w.set(lower, Parent(upper.id))
+    w.set_parent(lower, upper)
 
     var h = Hierarchy.build_for[MotorTransform](w)
     propagate_motor(w, h)

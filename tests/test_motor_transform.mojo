@@ -10,9 +10,10 @@ forms (pure translation, pure rotation vs `Quat`, helix step-invariance)."""
 
 from harness.runner import Suite
 from scheduler.rng import SplitMix64, Rng
+from ecs.entity import Entity
 from ecs.world import World
 from ecs.sparse_backend import SparseSetBackend
-from ecs.transform import Transform, Parent
+from ecs.transform import Transform
 from ecs.transform_systems import propagate_full
 from ecs.motor_transform import MotorTransform, propagate_motor
 from ecs.hierarchy import Hierarchy
@@ -35,13 +36,14 @@ def main() raises:
     var rng = SplitMix64.seeded(11)
 
     # ---------- hierarchy parity: matrix path vs motor path ----------
-    comptime WM = World[SparseSetBackend[Transform, Parent]]
-    comptime WG = World[SparseSetBackend[MotorTransform, Parent]]
+    comptime WM = World[SparseSetBackend[Transform]]
+    comptime WG = World[SparseSetBackend[MotorTransform]]
     var wm = WM()
     var wg = WG()
 
     var parents = [-1, 0, 0, 1, 1, 2, 2]  # 7-node tree by spawn order
-    var ids = List[Int]()
+    var ems = List[Entity]()
+    var egs = List[Entity]()
     for k in range(7):
         var axis = normalize(
             Vec3(
@@ -64,10 +66,11 @@ def main() raises:
         wm.set(em, Transform.at(t).with_rotation(q))
         var eg = wg.spawn()
         wg.set(eg, MotorTransform.from_quat_translation(q, t))
-        ids.append(em.id)
+        ems.append(em)
+        egs.append(eg)
         if parents[k] >= 0:
-            wm.set(em, Parent(ids[parents[k]]))
-            wg.set(eg, Parent(ids[parents[k]]))
+            wm.set_parent(em, ems[parents[k]])
+            wg.set_parent(eg, egs[parents[k]])
 
     var hm = Hierarchy.build(wm)
     var hg = Hierarchy.build_for[MotorTransform](wg)
