@@ -78,7 +78,7 @@ def main() raises:
     _ = sc.add(QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 30, 1, 30)), Vec3(30, 1, 30, 0), True)
     var ia = sc.add(QuatBody6.at_rest(Vec3(0, 2, 0, 0), Inertia3.box(2, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
     var ib = sc.add(QuatBody6.at_rest(Vec3(0.5, 2, 0, 0), Inertia3.box(2, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
-    var j = sc.add_joint(Joint6.weld(ia.index(), ib.index(), Vec3(0.25, 0, 0, 0), Vec3(-0.25, 0, 0, 0), Quat.identity()))
+    _ = sc.add_joint(Joint6.weld(ia.index(), ib.index(), Vec3(0.25, 0, 0, 0), Vec3(-0.25, 0, 0, 0), Quat.identity()))
     for _ in range(240):
         sc.step_soft(DT, G)
     var pa = sc.bset.bodies[ia.index()].position()

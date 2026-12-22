@@ -192,7 +192,7 @@ struct ParallelCsr(LinearOperator, Movable, Deinitable):
         if nb <= 1:
             self.m.apply(x, out)
             return
-        var op = out.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin]()
+        var op = out.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         var mp = Pointer(to=self.m)
         var xp = Pointer(to=x)
 

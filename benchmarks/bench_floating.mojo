@@ -215,9 +215,6 @@ def _gimbal() raises:
         f.base_rot = Quat.from_axis_angle(Vec3(0, 1, 0, 0), rad)
         f.chain.q[0] = 0.3
         f.chain.qd[0] = 0.2
-        var tf = List[Real]()
-        tf.append(0)
-        var af = f.dynamics(tf, Vec3(0, 0, 0, 0))
         # same unit torque, applied about the world outer axis
         var bw = Real(0)
         var h = f.mass_matrix()
