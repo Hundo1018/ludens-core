@@ -117,7 +117,7 @@ def _material_ids(ids: List[Int], ntri: Int, who: String) raises -> List[UInt16]
     return out^
 
 
-struct TriMesh(Movable, Deinitable):
+struct TriMesh(Copyable, Movable, Deinitable):
     """A static triangle soup with a BVH midphase.
 
     Normals are stored per triangle rather than recomputed per query. They are
@@ -312,7 +312,7 @@ struct TriMesh(Movable, Deinitable):
 comptime _HB = 16  # heightfield bounds-summary block size (corners)
 
 
-struct HeightField(Movable, Deinitable):
+struct HeightField(Copyable, Movable, Deinitable):
     """A regular grid of heights, triangulated implicitly.
 
     `h[iz * nx + ix]` is the height at grid corner (ix, iz); the cell between
