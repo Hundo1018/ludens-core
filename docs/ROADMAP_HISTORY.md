@@ -1725,6 +1725,17 @@ undo 歷史 UI、play-in-editor 的外殼。依架構分離定律,若要做,以�
 > - 交付「接 `chain`/`floating` + `anim`」與實作不符：進度註說明改建在 `ContactScene6` 最大座標關節上，chain 前置非必要。
 > - AngularDrive 是姿態驅動 + max_torque，不是速度馬達(9.1 狀態校正 2026-10-09);關節限制 / 馬達 / cone-twist 等最大座標關節缺口移至 17.47。
 
+> **進度(2026-12-22,稽核後補做「純 PD vs 逆動力學前饋」)**:
+> - `gameplay/ragdoll.mojo`:trait `JointFeed`,實作 `NoFeed`(即原本的 `follow`)與 `InverseDynamicsFeed`;`Ragdoll.follow_with(sc, anim_world, dt, gravity, feed)`。
+>   前饋以骨頭**目前的姿勢**加動畫的角加速度做 Newton-Euler,力矩加在關節兩端;驅動另依動畫的關節角速度提前目標,抵掉阻尼造成的落後。前饋與驅動合計不超過 `max_torque * strength`。
+>   做法參考 SIMBICON(預測力矩讓回授增益可以低)與機器人的 computed torque / PD 加前饋。
+> - **為什麼用目前的姿勢**:先試過用動畫姿勢計算,2 Hz 驅動追 1 Hz 擺動時誤差從 85.7° 變成 126.9°;改用目前姿勢後是 26.6°(兩者都還有相鄰骨頭互撞),關掉互撞是 2.7°。
+> - **追蹤誤差**(4 秒均方根,髖與膝各擺 30°、骨盆左右 0.3 m,上限 400 N·m,`collide_connected=False`),純 PD → 加前饋:
+>   8 Hz 驅動:靜止 3.81° → 0.02°、0.5 Hz 10.2° → 0.17°、1 Hz 93.8° → 1.7°、2 Hz 64.8° → 3.2°;20 Hz 驅動 2 Hz 84.0° → 3.1°;4 Hz 驅動 2 Hz 67.8° → 6.1°。
+> - **測試** `test_ragdoll_feed` 39/39(x86-64 與有 FMA 的目標):力矩對解析值、逐位 parity、極端(目標瞬間跳 90° 以上配 8 / 60 / 240 Hz、0.1 g 的小腿、每步切換前饋、換動畫後 `reset`)、模擬根節點不加力矩。注入 7 種錯誤都被抓到。質量剛好 0 的骨頭由剛體建立時拒絕。
+> - **成本** `bench_ragdoll`:16 與 128 條腿時每幀多 3–9%(三次執行)。
+> - **限制**:所需力矩超過上限時兩者都跟不上,前饋不保證比較好(上限 400、4 Hz 擺動:69° 對 141°;上限 4000 時前饋是 20°)。模擬的根節點沒有外力支撐,該布娃娃只得到速度領先、沒有力矩;站立平衡屬 17.66(已決議不排)。前饋記著前兩步的動畫,不在場景快照內,回捲時由呼叫端一起複製(`Copyable`)。
+
 ### 17.3 角色 IK — Wave B
 > **現況**:`experiments/exp_autodiff.mojo` 的 AD-IK probe(未接線);`physics/chain.mojo`
 > 的 `point_jacobian`(robotics 用,非 gameplay)。

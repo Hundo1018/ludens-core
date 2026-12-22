@@ -2893,16 +2893,25 @@ the same legs simulated with joints only; it is a fraction of the frame, not
 a multiple, because a drive is three scalar rows per joint while the contact
 and joint work around it is unchanged.
 
+The rows with a feed add `InverseDynamicsFeed`: one pass out and one back over
+the bones per frame, outside the solver. On the same swinging leg it takes the
+tracking error of 8 Hz drives from 10.2 to 0.17 degrees at 0.5 Hz and from 65
+to 3.2 at 2 Hz (`tests/test_ragdoll_feed.mojo` checks both variants on the same
+animation).
+
 ### Active ragdoll: N three-bone legs per frame, drives vs joints only
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| legs with drives | 1 | frame | 33472.53 | 0.03 | 2.01 |
-| legs, joints only | 1 | frame | 23631.53 | 0.04 | 1.42 |
-| legs with drives | 16 | frame | 582163.83 | 0.00 | 34.93 |
-| legs, joints only | 16 | frame | 548154.92 | 0.00 | 32.89 |
-| legs with drives | 128 | frame | 9475122.63 | 0.00 | 568.51 |
-| legs, joints only | 128 | frame | 7491728.82 | 0.00 | 449.50 |
+| legs with drives and feed | 1 | frame | 21998.13 | 0.05 | 1.32 |
+| legs with drives | 1 | frame | 19900.48 | 0.05 | 1.19 |
+| legs, joints only | 1 | frame | 16396.10 | 0.06 | 0.98 |
+| legs with drives and feed | 16 | frame | 355190.23 | 0.00 | 21.31 |
+| legs with drives | 16 | frame | 325318.10 | 0.00 | 19.52 |
+| legs, joints only | 16 | frame | 273280.12 | 0.00 | 16.40 |
+| legs with drives and feed | 128 | frame | 4707217.23 | 0.00 | 282.43 |
+| legs with drives | 128 | frame | 4546332.08 | 0.00 | 272.78 |
+| legs, joints only | 128 | frame | 4048259.25 | 0.00 | 242.90 |
 
 
 ## Physics — contact rules and breakable joints (17.26 / 17.29)
