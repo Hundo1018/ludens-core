@@ -3949,6 +3949,8 @@
 > **進度註(2026-10-14)**:`Runtime.advance_budgeted(frame_dt, budget: SimBudget)`:每個固定 tick 前由 budget 設 `cfg.iters` / `cfg.substeps`,tick 的牆鐘時間回饋給
 > `SimBudget.update`(超過目標 110 % 先減迭代再減子步,低於 70 % 依序恢復)。`tests/test_runtime_budget.mojo` 4/4:200 箱、1 ns 預算降到 1 × 1(每幀平均 4736 → 1274 µs),
 > 10 s 預算維持 4 × 4 且與 `advance` 逐位相同,步驟進行中呼叫 raise。commit adfa2fc。
+> **修正(2026-12-22,#277)**:測試原本比較兩段牆鐘平均,macOS 共用機器上 1691 對 1692 µs 而隨機失敗。改成不看時鐘:每 tick 把預算選的迭代與子步手動寫進另一個 `Runtime`
+> 的 `cfg`,兩者逐位相同,且與預設設定的結果不同(5/5)。降低設定省多少以 cachegrind 量:同場景堆疊穩定後 20 個 tick,2 × 4 每 tick 21.7 M 指令,1 × 1 為 12.9 M(59.6 %)。
 > ECS:`StorageBackend.storage_bytes` / `World.storage_bytes`(長度 × 元素大小,下界;不含容量餘裕與變更日誌),六後端各自實作,`SparseSet.bytes`。
 > `tests/test_ecs_bytes.mojo` 13/13:1000 個實體(A 16 bytes、半數另有 B 8 bytes,payload 20000 bytes)—— sparse-set / reactive 80576、archetype 92408、bitset 48384、
 > naive 49000、chunked 49960 bytes;2000 個實體在六後端皆為 2.00 倍(archetype 1.9998);sparse-set 全部 despawn 後 80576 → 40576(稀疏索引保留)。
