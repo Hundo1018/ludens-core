@@ -4,6 +4,8 @@ N boxes resting on one floor (N contacts, 120 warm-up steps, then 30 timed).
 The accumulation runs every step: the substep-sum estimator adds each
 pair's impulses after every substep's relax sweep, the last-substep one only
 after the last. Events on adds the payload fill (one dict lookup per event).
+The 100,000-contact rows run 7 rounds; "for 100 boxes" reports only the pairs of
+100 flagged boxes (`set_contact_reporting`).
 """
 
 from std.math import sqrt
@@ -33,17 +35,41 @@ def _scene(n: Int, events: Bool) raises -> ContactScene6[QuatBody6]:
     return sc^
 
 
-def _run(n: Int, events: Bool, est: Int) raises -> Int:
-    var sc = _scene(n, events)
+def _cfg(est: Int) -> SolverConfig:
     var cfg = SolverConfig()
     cfg.impulse_estimator = est
     cfg.broadphase = True
+    return cfg^
+
+
+def _run(n: Int, events: Bool, est: Int) raises -> Int:
+    var sc = _scene(n, events)
+    var cfg = _cfg(est)
     for _ in range(120):
         sc.step(DT, G, cfg)
     var t0 = Int(perf_counter_ns())
     for _ in range(STEPS):
         sc.step(DT, G, cfg)
     return Int(perf_counter_ns()) - t0
+
+
+def _versus(
+    name: String, mut sa: ContactScene6[QuatBody6], ca: SolverConfig, mut sb: ContactScene6[QuatBody6], cb: SolverConfig,
+    n: Int, warm: Int, rounds: Int,
+) raises:
+    """One row: both scenes stepped in turn in one process (17.83 `measure_ab`)."""
+    for _ in range(warm):
+        sa.step(DT, G, ca)
+        sb.step(DT, G, cb)
+
+    def a() {mut sa, imm ca}:
+        sa.step(DT, G, ca)
+
+    def b() {mut sb, imm cb}:
+        sb.step(DT, G, cb)
+
+    var r = measure_ab(a, b, rounds=rounds)
+    print("|", name, "|", n, "|", r.a_ns, "|", r.b_ns, "|", r.ratio(), "|", r.ratio_lo, "-", r.ratio_hi, "|", r.resolved(), "|")
 
 
 def main() raises:
@@ -54,29 +80,20 @@ def main() raises:
         t.add("substep sum, events on", n, "step", _run(n, True, IMPULSE_SUBSTEP_SUM), STEPS)
     t.print_report()
 
-    # Interleaved A/B in one process (17.83 `measure_ab`): the sum estimator
-    # does three more accumulation passes per step than the last-substep one,
-    # so the ratio bounds what the always-on report costs.
+    # The sum estimator does three more accumulation passes per step than the
+    # last-substep one; events on adds the payload of every contact.
+    print("### Interleaved A / B\n")
+    print("| A vs B | N | A ns/step | B ns/step | B / A | per-round range | resolved |")
+    print("|---|---:|---:|---:|---:|---|---|")
+    var last = _cfg(IMPULSE_LAST_SUBSTEP)
+    var total = _cfg(IMPULSE_SUBSTEP_SUM)
     var sa = _scene(1024, False)
     var sb = _scene(1024, False)
-    var ca = SolverConfig()
-    ca.broadphase = True
-    ca.impulse_estimator = IMPULSE_LAST_SUBSTEP
-    var cb = SolverConfig()
-    cb.broadphase = True
-    cb.impulse_estimator = IMPULSE_SUBSTEP_SUM
-    for _ in range(120):
-        sa.step(DT, G, ca)
-        sb.step(DT, G, cb)
-
-    def a() {mut sa, imm ca}:
-        sa.step(DT, G, ca)
-
-    def b() {mut sb, imm cb}:
-        sb.step(DT, G, cb)
-
-    var r = measure_ab(a, b, rounds=21)
-    print("### Substep sum vs last substep, N = 1024, interleaved (21 rounds)\n")
-    print("| A (last substep) ns/step | B (substep sum) ns/step | B / A | per-round range | resolved |")
-    print("|---:|---:|---:|---|---|")
-    print("|", r.a_ns, "|", r.b_ns, "|", r.ratio(), "|", r.ratio_lo, "-", r.ratio_hi, "|", r.resolved(), "|")
+    _versus("last substep vs substep sum", sa, last, sb, total, 1024, 120, 21)
+    comptime N = 100_000
+    var off = _scene(N, False)
+    var on = _scene(N, True)
+    _versus("events off vs on", off, total, on, total, N, 5, 7)
+    for i in range(100):
+        on.set_contact_reporting(on.bset.id_of(1 + i * (N // 100)), True)
+    _versus("events off vs on for 100 boxes", off, total, on, total, N, 2, 7)

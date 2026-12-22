@@ -21,7 +21,7 @@
   - 17.3:只有 two-bone vs FABRIK;Jacobian-AD IK 未做(整理註承認),「可微 IK」優勢未交付;test_ik 無 foot-lock 滑步檢查;遺留待辦只列角度限制與質心平衡,AD-IK 無追蹤。
   - 17.7:test_interpolation 21 與 test_system_render 5 只測端點、螺旋、clamp/外推、瞬移、60/144 Hz 單球;沒有父子階層、CCD、族群變動或 dt 抖動的檢查;遺留待辦無 17.7 條目。
   - 17.19:1:1e4 與瞬移有測;單 island 只到 1000 箱(test_solver_stress:24,232,249);零質量、退化接觸無測試;ROADMAP 17.19 段無遺留項追蹤這三項。
-  - 17.49:段內自承「未做:FractureSet 以 payload 決定斷裂;1e5 接觸的回報開銷」(bench_impact_report 只到 N=1024);ROADMAP 遺留待辦清單沒有 17.49 條目,也沒有 open issue。
+  - 17.49:段內自承「未做:FractureSet 以 payload 決定斷裂;1e5 接觸的回報開銷」(bench_impact_report 只到 N=1024);ROADMAP 遺留待辦清單沒有 17.49 條目,也沒有 open issue。 **12-22 補齊,改回 ✅。**
   - 17.79:量到每步配置 2465 → 49 次,段內寫「未追到 0」;AllocStats 型別不存在(grep 零命中),「穩態零配置 == 0」沒有變成測試;FrameArena 仍無引擎使用者;狀態仍標 ✅,遺留待辦無此項。
   - 3.3:test_relations 19/19 只對寫死的期望值斷言,沒有與手寫 join 的對照;遺留待辦無此項。
   - 7.1:test_sah 5/5 只有 region 與 raycast parity,沒有 self-pair 集合 parity;bench_sah 只有 build 與 raycast,沒有訪問節點數與 overlap 列;遺留待辦未列。
@@ -121,7 +121,7 @@
 | 子系統 | 範圍 | ✅ | 🔶 | ⬜ | ⏸ / 不排 |
 |---|---|--:|--:|--:|--:|
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
-| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 23 | 4 | 1 | 0 |
+| [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 24 | 3 | 1 | 0 |
 | [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 14 | 1 | 0 | 0 |
 | [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 11 | 0 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
@@ -392,7 +392,7 @@
 | 17.44 | [複合形狀](#1744-複合形狀--wave-b) | ✅ | B | 一 body 多形狀、質量性質聚合、配對分派、廣域 / 中域、快照 / 槽位 |
 | 17.47 | [關節庫補完(最大座標)](#1747-關節庫補完最大座標--wave-b承-91) | ✅ | B | 限制、馬達、彈簧、新種類、`collide_connected` 開關 |
 | 17.48 | [剛體參數 API](#1748-剛體參數-api--wave-a) | ✅ | A | 質量性質、阻尼、`gravity_scale`、軸鎖、速度上限、持續力 / 力矩累加器 |
-| 17.49 | [力回報 / 衝擊事件](#1749-力回報--衝擊事件--wave-a) | 🔶 | A | 接觸事件 payload、整步衝量估計器、查詢 API、逐 body 事件旗標 |
+| 17.49 | [力回報 / 衝擊事件](#1749-力回報--衝擊事件--wave-a) | ✅ | A | 接觸事件 payload、整步衝量估計器、查詢 API、逐 body 事件旗標 |
 | 17.50 | [接觸模型變體](#1750-接觸模型變體--wave-b) | ✅ | B | 橢圓摩擦錐、滾動 / 扭轉摩擦、靜 / 動摩擦、逐材質 / 逐 body 接觸柔度、塊求解、黏附 / 吸附(CPU ✅;GPU 對齊屬第 7 層) |
 | 17.99 | [接觸求解器:快取子步內不變的量(位元不變)](#1799-接觸求解器快取子步內不變的量位元不變) | ✅ | B | 錨點、法向 / 切向分母與切向基底每次姿態改變算一次,由放鬆 sweep 與下一子步的 warm start、偏置 sweep 共用;golden 逐段不變;1000 箱 4 × 4 原生 −24 %、wasm64 −23 % |
 | 17.100 | [接觸求解器的遊戲規模效能(改變結果)](#17100-接觸求解器的遊戲規模效能改變結果) | ✅ | B | 世界逆慣量矩陣、預先算好的有效質量、著色 SIMD、預設迭代數、增量 broadphase、平行與循序的結果;每項附前後的成本表與穩定性比較,golden 只在改變它的 PR 重新產生 |
@@ -753,7 +753,7 @@
 
 #### 17.49 力回報 / 衝擊事件 — Wave A
 
-> **狀態**:✅ 完成(2026-10-13)。GPU 解算器路徑不產生 payload(第 7 層);以 payload 驅動 `FractureSet` 斷裂門檻未接。
+> **狀態**:✅ 完成(2026-10-13;12-22 補齊破碎門檻、雙方圖層 / 材質、1e5 接觸的成本)。GPU 解算器路徑不產生 payload(第 7 層)。
 > **現況**:`ContactEvent` 只有 `(a, b, feat, kind)`(`collision/contact_events.mojo:19-31`):知道誰碰誰、began / stay / ended,沒有衝量、接觸點、法向、相對速度。`_emit_events` 對鍵排序後做差分(`physics/solver6.mojo:905-927`),`Runtime` 再轉進 `Channel`(`gameplay/runtime.mojo:84`)。
 > 求解器內有資料但沒有出口:`ContactConstraint` 帶逐點累積法向 / 摩擦衝量 `acc / acc_t1 / acc_t2`、接近速度 `vn0`、恢復衝量 `racc`(`physics/contact6.mojo:41-54`),步末存進 `self.cache`(`physics/solver6.mojo:1368`)只為下一幀 warm start。`cache` 是公開欄位(`physics/solver6.mojo:139`),測試會直接讀它的接觸集合(如 `tests/test_sleep_api.mojo:80`),所以末子步的逐點衝量技術上讀得到,但那是 warm-start 內部狀態、沒有語意契約,不算 API。`acc` 是**單一子步**的累積量 —— 每個子步先 warm start 再被 `isc·acc` 項衰減(`physics/contact6.mojo:383`),不是整步總和;恢復衝量 `racc` 另計。
 > 關節:`Joint6.acc / acc_ang` 在子步內累積,17.29 為斷裂**改取子步峰值**(`sample_loads`,`physics/joints6.mojo:372-383`),而且只在設了門檻(`any_break`)時才取樣,沒有公開讀取;17.29 進度已量到「只看最後一個子步會漏掉衝擊」(ROADMAP §17.29)。grep `contact_impulse|impulse_of|joint_force|joint_load|total_impulse|net_force|contact_force|reaction_force|body_contacts|contacts_of`(`physics collision gameplay`)命中的全是 "touching" 之類的字面,**零個**真實 API。
@@ -789,7 +789,15 @@
 >   箱子壓在 4 三角形網格中心頂點,4 個逐三角形事件衝量和 0.16333303(m g dt = 0.16333334)。`test_runtime_params` 經 `Runtime` 通道讀到 4.163334。
 > - **bench** `bench_impact_report`(已入報告範本):N = 256 / 1024 靜置接觸,各列差異小於重跑雜訊;N = 1024 交錯 A/B 加總 vs 末子步比 1.003
 >   (每輪 0.92–1.12,未分辨)—— 預設開啟加總的成本量不出來。`docs/CATEGORY.md` 加一列 seam。
-> - **未做**:payload 帶雙方材質 / 圖層(呼叫端可用 body 索引自查);`FractureSet` 以 payload 決定斷裂;1e5 接觸的回報開銷;GPU 路徑(第 7 層)。
+> - **未做**:GPU 路徑(第 7 層)。
+> **進度(2026-12-22,稽核後補做)**:
+> - **破碎由撞擊決定**:`FractureSet.break_by_impacts(sc, events, rule)`。`ImpactRule`:`toughness`(N·s/m²)、`radius` 內全額、到 `reach` 線性降為 0、
+>   `min_approach` 以下不算撞擊(靜置的重量每步也有衝量 m g dt)。同一步的多個撞擊相加;只影響被撞的那一座結構(以接縫相連的碎片;地面不算相連)。
+>   做法參考 NVIDIA Blast `ExtImpactSettings`(衝量換算傷害、半徑與遞減、最低門檻)與 Unreal Chaos(衝量超過連接的上限就斷)。原本由焊接受力決定的斷裂不變,兩者可並用。
+> - **payload 雙方圖層與材質**:`layer_a / layer_b`(`ColliderSet.category`)、`material_a / material_b`(被碰到的三角形的材質,沒有就 -1);ENDED 與 sensor 也有。
+> - **測試** `test_impact_fracture` 31/31:99 / 101 N·s 對 100 N·s 的接縫、距離遞減、兩個撞擊相加、NaN、門檻不合理時拒絕;40 塊的牆 2 m/s 的 1 kg 球不斷,
+>   20 kg 20 m/s 斷 82 條,100 kg 50 m/s 斷 127 條(60 Hz)/ 122 條(240 Hz);10 t 靜置 2 秒不斷;相距 1 cm 的另一座結構不斷。注入 6 種錯誤都被抓到。
+> - **1e5 個靜置接觸的回報成本**(`bench_impact_report` 交錯量測 7 輪):關 1.027 s/步、開 0.999 s/步,每輪比值 0.973–1.069,量不出差別;只回報 100 個物體時 0.917–1.007。
 
 #### 17.50 接觸模型變體 — Wave B
 
@@ -5309,7 +5317,7 @@
 | 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 碰撞形狀、寬窄相與世界查詢 | 🔶 |
 | 17.47 | [關節庫補完(最大座標)](#1747-關節庫補完最大座標--wave-b承-91) | 剛體動力學、接觸與關節 | ✅ |
 | 17.48 | [剛體參數 API](#1748-剛體參數-api--wave-a) | 剛體動力學、接觸與關節 | ✅ |
-| 17.49 | [力回報 / 衝擊事件](#1749-力回報--衝擊事件--wave-a) | 剛體動力學、接觸與關節 | 🔶 |
+| 17.49 | [力回報 / 衝擊事件](#1749-力回報--衝擊事件--wave-a) | 剛體動力學、接觸與關節 | ✅ |
 | 17.50 | [接觸模型變體](#1750-接觸模型變體--wave-b) | 剛體動力學、接觸與關節 | ✅ |
 | 17.51 | [縮座標完整化](#1751-縮座標完整化--wave-b承-91) | 縮座標關節體與致動 | ✅ |
 | 17.52 | [形狀種類](#1752-形狀種類--wave-b承接-138-的剩餘部分) | 碰撞形狀、寬窄相與世界查詢 | ✅ |

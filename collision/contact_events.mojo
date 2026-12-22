@@ -40,6 +40,11 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
     var approach: Real  # normal approach speed at contact prep (m/s, >= 0)
     var peak: Real  # largest per-step `impulse` since the contact began
     var tvel: Vec3  # relative velocity of b against a at `point`, normal part removed (m/s; 17.90)
+    # who touched whom, as of this step, sensors and ENDED included
+    var layer_a: UInt32  # `ColliderSet.category` of a and of b
+    var layer_b: UInt32
+    var material_a: Int  # surface material id of the touched triangle of a (`ColliderSet.material`); -1 for none
+    var material_b: Int
 
     def __init__(out self, a: Int, b: Int, feat: Int, kind: Int):
         """A key-only event; the payload starts at zero."""
@@ -54,6 +59,10 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
         self.approach = 0
         self.peak = 0
         self.tvel = Vec3(0, 0, 0, 0)
+        self.layer_a = 0
+        self.layer_b = 0
+        self.material_a = -1
+        self.material_b = -1
 
 
 def pack_key(a: Int, b: Int, feat: Int) -> Int:
