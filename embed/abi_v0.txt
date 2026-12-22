@@ -136,6 +136,7 @@ int64_t ld_entity_children(ld_world* w, ld_entity e, ld_entity* out, int64_t cap
 int32_t ld_entity_get_body(ld_world* w, ld_entity e, ld_body* out);
 int32_t ld_entity_get_pose(ld_world* w, ld_entity e, int32_t space, float* out_pose7);
 int32_t ld_entity_set_local_pose(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_teleport(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
 int32_t ld_entity_get_dim(ld_world* w, ld_entity e, int32_t* out_dim, int32_t* out_plane);
 int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
 int32_t ld_entity_request_raise(ld_world* w, ld_entity e);

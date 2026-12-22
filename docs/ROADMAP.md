@@ -4711,7 +4711,7 @@
 
 #### 17.97 宿主入口:實體、ChildOf 階層、換關卡與能力開放
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 3–5:座標規則、事件冒泡與群組、換關卡(切片 1、2 於 2026-12-22 完成)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 4–5:事件冒泡與群組、換關卡(切片 1–3 於 2026-12-22 完成)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4752,7 +4752,12 @@
 > `test_save_coverage` 加 `entity` 一項。一萬個剛體每 tick 20.80 → 21.29 ms(每剛體一個實體)/ 21.85 ms(全掛一個根);沒用實體的世界存檔位元組不變。
 > 修正既有錯誤:快照沒存剛體世代編號、已刪除的格位載入後不再重用,使 handle 在載入後失效或指到別的剛體(快照格式 8,只在刪過剛體時使用;
 > `test_snapshot_handles` 12/12)。
-> **未做**:座標規則、事件冒泡與群組、換關卡(設計筆記的工作切片 3–5)。
+> **進度註(2026-12-22,切片 3:座標規則)**:靜態與運動學剛體跟著會動的父走(父動時子成為運動學剛體並帶速度,父停時速度歸零);動態子維持世界座標。
+> 新函式 `EmbedWorld.teleport_entity`、`ld_entity_teleport`(C-ABI 0.10,綁定 102 個函式)、Python `Entity.teleport`。高度場與 SDF 不能跟著走,拒絕並記入
+> `error`。`test_entity_follow` 46/46(關掉跟隨時 20 項失敗);用到 `EmbedWorld` 或碰撞過濾的 27 個測試檔全部通過,`test_capi` 119/119(C 與 Mojo 同場景雜湊相同)、
+> `test_python_binding` 16/16。每 tick 成本(55 tick 取最小,跑 3 次):一萬個子剛體,父靜止 2.1–2.5 ms、沒用實體 2.2–3.6 ms;父每 tick 移動 9.5–11.6 ms、
+> 宿主自己逐一設定運動學姿態 8.3–10.2 ms。
+> **未做**:事件冒泡與群組、換關卡(設計筆記的工作切片 4–5)。
 
 ## 工程、測試、效能與工具鏈
 

@@ -9,13 +9,14 @@ Bodies added later, by whatever path, are taken in by the next call that needs t
 uses no entities pays nothing, and its saves and hashes are the ones from before.
 
 An entity with a body has no pose of its own: the solver's is read. An entity without one keeps a local pose (`Transform`,
-scale 1). World poses are composed when asked for, so they cannot be out of date.
+scale 1). World poses are composed when asked for, so they cannot be out of date. A static or kinematic body with a
+parent also keeps its place in the parent's frame (`BodyLocal`, slice 3); `EmbedWorld` moves it there every tick.
 
 `dim` and `plane` follow docs/design/17.107-dimension-param.md, construction step 5: every entity carries them, and until
 `World[D]` is behind `EmbedWorld` the only dimension is 3 and the only plane is -1.
 """
 
-from std.math import isfinite
+from std.math import isfinite, nan
 from ecs.component import ComponentType
 from ecs.entity import Entity
 from ecs.relations import EdgeAt
@@ -41,6 +42,16 @@ struct EntityDim(ComponentType):
 
 
 @fieldwise_init
+struct BodyLocal(ComponentType):
+    """Where a static or kinematic body is in its parent's frame."""
+
+    comptime ID: Int = 4
+    var local: EntityPose
+    var at: EntityPose  # the world pose `local` gave when the body was last placed: another one now means it has to move
+    var fixed: Bool  # static before it was carried, and static again when let go
+
+
+@fieldwise_init
 struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
     var pos: Vec3
     var rot: Quat
@@ -49,23 +60,76 @@ struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
         """The world pose of something at `local` in this frame."""
         return Self(self.pos + self.rot.rotate(local.pos), self.rot * local.rot)
 
+    def same(self, o: Self) -> Bool:
+        """Bit for bit (a NaN is never the same)."""
+        return (
+            self.pos[0] == o.pos[0] and self.pos[1] == o.pos[1] and self.pos[2] == o.pos[2]
+            and self.rot.x == o.rot.x and self.rot.y == o.rot.y and self.rot.z == o.rot.z and self.rot.w == o.rot.w
+        )
+
+    def finite(self) -> Bool:
+        return (
+            isfinite(self.pos[0]) and isfinite(self.pos[1]) and isfinite(self.pos[2])
+            and isfinite(self.rot.x) and isfinite(self.rot.y) and isfinite(self.rot.z) and isfinite(self.rot.w)
+        )
+
     def local_of(self, world: Self) -> Self:
         """`world` seen from this frame (the inverse of `then`)."""
         var inv = self.rot.conjugate()
         return Self(inv.rotate(world.pos - self.pos), inv * world.rot)
 
 
+comptime NOWHERE = EntityPose(Vec3(nan[DType.float32](), 0, 0, 0), Quat(0, 0, 0, 1))
+"""No body was ever placed here: the same as no pose, itself included."""
+
+
+def _put_pose(mut out: List[UInt64], p: EntityPose):
+    for v in [p.pos[0], p.pos[1], p.pos[2], p.rot.x, p.rot.y, p.rot.z, p.rot.w]:
+        out.append(UInt64(Float64(v).to_bits()))
+
+
 def pack_entity(e: Entity) -> Int64:
     return Int64(e.id) | (Int64(e.gen) << 32)
 
 
+struct FollowPlan(Movable):
+    """The carried bodies and everything above them, parents first, in arrays: derived from the layer, never saved."""
+
+    var ok: Bool  # still what the layer says
+    var quiet: Bool  # nothing here moved in the last tick, and nothing was changed since
+    var ent: List[Entity]
+    var up: List[Int]  # index of the parent here, -1 for the top of a chain
+    var slot: List[Int]  # body slot, -1 for an entity without one
+    var carried: List[Bool]  # follows `up`; otherwise a body is where the solver has it
+    var local: List[EntityPose]
+    var at: List[EntityPose]  # `BodyLocal.at` of a carried body
+    var pose: List[EntityPose]  # scratch of `EmbedWorld._place`
+    var base: List[Int]  # the body slot the chain hangs on, -1 for none
+    var index: Dict[Int, Int]  # entity id -> index, for entities without a body
+
+    def __init__(out self):
+        self.ok = False
+        self.quiet = False
+        self.ent = List[Entity]()
+        self.up = List[Int]()
+        self.slot = List[Int]()
+        self.carried = List[Bool]()
+        self.local = List[EntityPose]()
+        self.at = List[EntityPose]()
+        self.pose = List[EntityPose]()
+        self.base = List[Int]()
+        self.index = Dict[Int, Int]()
+
+
 struct EntityLayer(Movable):
-    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim]
+    comptime Backend = SparseSetBackend[Transform, RigidBodyRef, EntityDim, BodyLocal]
     var on: Bool
     var ecs: World[Self.Backend]
     var of_slot: List[Entity]  # body slot -> its entity, Entity(-1, -1) for none
+    var plan: FollowPlan
 
     def __init__(out self):
+        self.plan = FollowPlan()
         self.on = False
         self.ecs = World[Self.Backend]()
         self.of_slot = List[Entity]()
@@ -107,6 +171,84 @@ struct EntityLayer(Movable):
 
     def set_local(mut self, e: Entity, p: EntityPose):
         self.ecs.set(e, Transform.at(p.pos).with_rotation(p.rot))
+        if self.plan.ok:
+            var k = self.plan.index.get(e.id, -1)
+            if k >= 0:
+                self.plan.local[k] = p
+                self.plan.quiet = False
+
+    def set_carried(mut self, e: Entity, b: BodyLocal):
+        self.ecs.set(e, b)
+        self.plan.ok = False
+
+    def make_plan(mut self) raises:
+        var out = FollowPlan()
+        var n = len(self.ecs.backend.gens)
+        var where = List[Int](length=n, fill=-1)
+        for e in self.ecs.query1[BodyLocal]():
+            var chain = List[Entity]()
+            var x = e
+            while x.id >= 0 and where[x.id] < 0:
+                chain.append(x)
+                if self.ecs.has[RigidBodyRef](x) and not self.ecs.has[BodyLocal](x):
+                    break  # what is above a body the solver moves does not matter
+                x = self.ecs.parent_of(x)
+            for k in reversed(range(len(chain))):
+                var c = chain[k]
+                var i = len(out.ent)
+                where[c.id] = i
+                var s = self.body(c).slot
+                var hangs = self.ecs.has[BodyLocal](c)
+                var up = -1
+                if s < 0 or hangs:
+                    var p = self.ecs.parent_of(c)
+                    up = where[p.id] if p.id >= 0 else -1
+                out.ent.append(c)
+                out.up.append(up)
+                out.slot.append(s)
+                out.carried.append(hangs)
+                out.pose.append(NOWHERE)
+                if hangs:
+                    var b = self.ecs.get[BodyLocal](c)
+                    out.local.append(b.local)
+                    out.at.append(b.at)
+                else:
+                    out.at.append(NOWHERE)
+                    if s < 0:
+                        var t = self.ecs.get[Transform](c)
+                        out.local.append(EntityPose(t.translation, t.rotation))
+                        out.index[c.id] = i
+                    else:
+                        out.local.append(NOWHERE)
+                out.base.append(out.base[up] if up >= 0 else (s if not hangs else -1))
+        out.ok = True
+        self.plan = out^
+
+    def world_pose(self, e: Entity, bset: BodySet[QuatBody6]) -> EntityPose:
+        """Where the local poses put `e`: from the nearest ancestor (or `e` itself) whose pose is only the solver's, or
+        the root, down. For a carried body this is where it belongs, which is where it is except between a change of
+        a pose above it and the next tick."""
+        var chain = List[EntityPose]()
+        var at = e
+        try:
+            while at.id >= 0:
+                if self.ecs.has[BodyLocal](at):
+                    chain.append(self.ecs.get[BodyLocal](at).local)
+                else:
+                    var id = self.body(at)
+                    if id.slot >= 0:
+                        ref b = bset.bodies[id.index()]
+                        chain.append(EntityPose(b.position(), b.rotation()))
+                        break
+                    var t = self.ecs.get[Transform](at)
+                    chain.append(EntityPose(t.translation, t.rotation))
+                at = self.ecs.parent_of(at)
+        except:
+            debug_assert(False, "EntityLayer: the relation indexes disagree")
+        var p = chain[len(chain) - 1]
+        for i in reversed(range(len(chain) - 1)):
+            p = p.then(chain[i])
+        return p
 
     def is_plain(self, bset: BodySet[QuatBody6]) -> Bool:
         """Would a fresh layer, made from these bodies alone, hold the same entities? Then nothing needs saving."""
@@ -130,7 +272,7 @@ struct EntityLayer(Movable):
 
     # ------------------------------------------------------------------ bytes
 
-    def to_words(self) -> List[UInt64]:
+    def to_words(self, bset: BodySet[QuatBody6]) -> List[UInt64]:
         """The layer as 64-bit words: planes of the level (none yet), ids and generations, free list, one record per live
         entity in id order, edges."""
         var out = List[UInt64]()
@@ -153,10 +295,16 @@ struct EntityLayer(Movable):
             out.append(UInt64(b.slot + 1))  # 0: no body, a local pose follows
             if b.slot >= 0:
                 out.append(UInt64(b.gen))
+                if not self.ecs.has[BodyLocal](e):
+                    out.append(0)
+                    continue
+                var h = self.ecs.get[BodyLocal](e)
+                # 1: carried, + 2: static when let go, + 4: its parent has moved since it was placed
+                out.append(UInt64(1 + (2 if h.fixed else 0) + (0 if self.world_pose(e, bset).same(h.at) else 4)))
+                _put_pose(out, h.local)
                 continue
             var t = self.ecs.get[Transform](e)
-            for v in [t.translation[0], t.translation[1], t.translation[2], t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w]:
-                out.append(UInt64(Float64(v).to_bits()))
+            _put_pose(out, EntityPose(t.translation, t.rotation))
         var edges = self.ecs.rels.edges()
         out.append(UInt64(len(edges)))
         for g in edges:
@@ -183,6 +331,8 @@ struct EntityLayer(Movable):
         for _ in range(nf):
             free.append(r.below(n))
         var ids = gens.copy()
+        var carried = List[Entity]()
+        var moved = List[Bool]()
         out.ecs.backend.restore_ids(gens^, free^)
         for id in range(n):
             var e = Entity(id, ids[id])
@@ -197,14 +347,17 @@ struct EntityLayer(Movable):
                 if out.slot_entity(slot).id >= 0:
                     raise Error("load: two entities have the same body")
                 out.link(e, BodyId(slot, UInt32(r.below(1 << 32))))
+                var kind = r.below(8)
+                if kind == 0:
+                    continue
+                if kind & 1 == 0:
+                    raise Error("load: entity part has a value out of range")
+                carried.append(e)
+                moved.append(kind & 4 != 0)
+                var p = r.pose()
+                out.ecs.set(e, BodyLocal(p, NOWHERE, kind & 2 != 0))
                 continue
-            var v = List[Real]()
-            for _ in range(7):
-                v.append(r.real())
-            var q = Quat(v[3], v[4], v[5], v[6])
-            if not (abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 1e-3):
-                raise Error("load: an entity's rotation is not a unit quaternion")
-            out.set_local(e, EntityPose(Vec3(v[0], v[1], v[2], 0), q))
+            out.set_local(e, r.pose())
         var m = r.count(4)
         var edges = List[EdgeAt]()
         for _ in range(m):
@@ -220,6 +373,13 @@ struct EntityLayer(Movable):
         out.ecs.rels.restore(edges)
         if r.at != len(w):
             raise Error("load: entity part length mismatch")
+        for k in range(len(carried)):
+            if out.ecs.parent_of(carried[k]).id < 0:
+                raise Error("load: a carried body has no parent")
+            if not moved[k]:
+                var h = out.ecs.get[BodyLocal](carried[k])
+                h.at = out.world_pose(carried[k], bset)
+                out.ecs.set(carried[k], h)
         return out^
 
 
@@ -256,6 +416,15 @@ struct _Reader(Movable):
         """A number of records; what is left must be able to hold them (so a damaged count allocates nothing)."""
         var left = len(self.w) - self.at
         return self.below(left // max(words_each, 1) + 1)
+
+    def pose(mut self) raises -> EntityPose:
+        var v = List[Real]()
+        for _ in range(7):
+            v.append(self.real())
+        var q = Quat(v[3], v[4], v[5], v[6])
+        if not (abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 1e-3):
+            raise Error("load: an entity's rotation is not a unit quaternion")
+        return EntityPose(Vec3(v[0], v[1], v[2], 0), q)
 
     def real(mut self) raises -> Real:
         var bits = self.word()

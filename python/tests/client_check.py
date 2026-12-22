@@ -203,6 +203,14 @@ with ludens.World(dt=1.0 / 60.0, gravity=(0, -9.8, 0)) as w:
     level.set_local_pose((0, 3, 0))
     check(level.pose()[0] == (0, 3, 0), "an entity without a body is placed with set_local_pose")
 
+    deck = w.add_box((12, 5, 0), (0.5, 0.1, 0.5), mass=0, static=True)
+    deck.entity.parent = level
+    level.set_local_pose((0, 4, 0))
+    w.step_ticks(1)
+    check(math.dist(deck.state().pos, (12, 6, 0)) < 1e-5, "a static body follows the entity it hangs on")
+    level.teleport((0, 3, -50))
+    check(math.dist(deck.state().pos, (12, 5, -50)) < 1e-5, "and is teleported with it")
+
     def loop():
         cart.entity.parent = turret
 

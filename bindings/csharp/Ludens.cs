@@ -293,6 +293,8 @@ namespace Ludens
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ld_entity_set_local_pose(ld_world* w, long e, float px, float py, float pz, float qx, float qy, float qz, float qw);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_teleport(ld_world* w, long e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ld_entity_get_dim(ld_world* w, long e, int* out_dim, int* out_plane);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ld_entity_request_lower(ld_world* w, long e, int plane);

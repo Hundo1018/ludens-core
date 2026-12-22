@@ -266,8 +266,10 @@ int32_t ld_joint_set_break(ld_world* w, int64_t joint, float force, float torque
 /* ---- 0.10 (ROADMAP 17.97): entities. Every body is an entity (ld_body_entity); ld_entity_spawn adds one without a body
  * (a group, a mount point, a level root). A child is placed in its parent's frame and follows it; despawning an entity
  * or removing its body takes everything below it, with the bodies. An entity without a body keeps its local pose when
- * its parent changes; a body keeps its world pose, which is the solver's (ld_entity_set_local_pose refuses it: use
- * ld_body_teleport). dim is 3 with plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world,
+ * its parent changes; a body keeps its world pose. From then on a static or kinematic body follows its parent: each tick
+ * it moves to its place in the parent's frame, and the two do not collide. ld_entity_set_local_pose changes that place
+ * (reached in the next tick, pushing what is in the way) and refuses dynamic bodies, which the solver moves;
+ * ld_entity_teleport puts an entity and the static and kinematic bodies below it at a world pose at once. dim is 3 with plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world,
  * dim 2 -> LD_ERR_ARG and ld_entity_request_lower refuses. The two requests return an LD_DIM_* code. Handles are not
  * ld_body handles; they survive save and load. ld_entity_children and ld_world_get_entities only count with out ==
  * NULL; a cap below the count -> LD_ERR_BUFFER. out_pose7 = position xyz, rotation xyzw. */
@@ -291,6 +293,7 @@ int64_t ld_entity_children(ld_world* w, ld_entity e, ld_entity* out, int64_t cap
 int32_t ld_entity_get_body(ld_world* w, ld_entity e, ld_body* out);
 int32_t ld_entity_get_pose(ld_world* w, ld_entity e, int32_t space, float* out_pose7);
 int32_t ld_entity_set_local_pose(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_teleport(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
 int32_t ld_entity_get_dim(ld_world* w, ld_entity e, int32_t* out_dim, int32_t* out_plane);
 int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
 int32_t ld_entity_request_raise(ld_world* w, ld_entity e);

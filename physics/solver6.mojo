@@ -1159,6 +1159,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.island[i] = -1
         self.bset.sleep_mixed = True  # #180
 
+    def set_static(mut self, id: BodyId) raises:
+        """Stop a kinematic body for good where it is: static, velocity 0 (ROADMAP 17.97, a static body that was carried
+        by a moving one and is let go). Raises for an invalid id or a body that is not kinematic."""
+        if not self.bset.is_valid(id):
+            raise Error("ContactScene6.set_static: invalid BodyId")
+        var i = id.index()
+        if not self.bset.is_kinematic(i):
+            raise Error("ContactScene6.set_static: body is not kinematic")
+        self.bset.bodies[i].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        self.bset.motion[i] = MOTION_STATIC
+
     def _refresh_kinematic_meshes(mut self) raises:
         """Re-place each kinematic mesh at its body's current pose (vertices,
         BVH, world AABB; active-edge flags kept). Runs before a step (a pose

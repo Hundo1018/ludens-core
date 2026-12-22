@@ -188,8 +188,13 @@ class Entity:
         return self._pose(C.LD_SPACE_LOCAL)
 
     def set_local_pose(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
-        """Place an entity without a body; a body is placed with `Body.teleport`."""
+        """Place an entity without a body, or a static or kinematic body with a parent, in the parent's frame. Bodies
+        get there in the next tick, moving. A dynamic body is placed with `Body.teleport`."""
         self.world._check(C.lib.ld_entity_set_local_pose(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
+
+    def teleport(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Put it at a world pose at once, with the static and kinematic bodies below it."""
+        self.world._check(C.lib.ld_entity_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
 
     @property
     def dim(self):

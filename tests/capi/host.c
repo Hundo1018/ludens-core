@@ -554,6 +554,22 @@ int main(void) {
                ld_entity_get_pose(e10, turret, LD_SPACE_WORLD, NULL));
         uint64_t h10c = 0;
         ld_world_hash(e10, &h10c);
+        /* a static deck on a kinematic post follows it, and goes with the level when that is teleported */
+        {
+            ld_body post = ld_body_add_box(l10, 0.0f, 5.0f, 5.0f, 0.2f, 0.2f, 0.2f, 0.0f, 1);
+            ld_body deck = ld_body_add_box(l10, 2.0f, 5.0f, 5.0f, 0.5f, 0.1f, 0.5f, 0.0f, 1);
+            ld_body_set_kinematic(l10, post);
+            ld_entity pe = ld_body_entity(l10, post), de = ld_body_entity(l10, deck);
+            int32_t r1 = ld_entity_set_parent(l10, de, pe), r2 = ld_entity_set_parent(l10, pe, level);
+            float a[13], b[13];
+            ld_entity_set_local_pose(l10, pe, -10.0f, 6.0f, 5.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+            ld_world_step_ticks(l10, 1);
+            ld_body_get_state(l10, deck, a);
+            int32_t r3 = ld_entity_teleport(l10, level, 10.0f, 0.0f, -40.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+            ld_body_get_state(l10, deck, b);
+            printf("abi10_follow %d %d %d moved %.4f %.4f teleported %.4f stale %d\n", r1, r2, r3, a[1], a[8], b[2],
+                   ld_entity_teleport(l10, 12345, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f));
+        }
         int32_t dsp = ld_entity_despawn(e10, ce);
         printf("abi10_despawn same %d rc %d alive %d %d %d body %d again %d null %d\n", h10c == h10, dsp,
                ld_entity_alive(e10, mount), ld_entity_alive(e10, turret), ld_entity_alive(e10, xe), ld_body_alive(e10, cart),

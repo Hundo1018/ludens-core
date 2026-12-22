@@ -1925,6 +1925,21 @@ def ld_entity_set_local_pose(
 
 
 @export
+def ld_entity_teleport(
+    h: Optional[Handle], e: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.teleport_entity(e, _v(px, py, pz), _q(qx, qy, qz, qw))
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
 def ld_entity_get_dim(h: Optional[Handle], e: Int64, out_dim: Optional[I32Ptr], out_plane: Optional[I32Ptr]) abi("C") -> Int32:
     """Either output may be null."""
     var o = _world(h)

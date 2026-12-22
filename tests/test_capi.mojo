@@ -398,6 +398,10 @@ def main() raises:
             and Int(get(kv, "abi10_err", 3)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 4)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 5)) == LD_ERR_ARG
             and Int(get(kv, "abi10_err", 6)) == LD_ERR_STALE and Int(get(kv, "abi10_err", 7)) == LD_ERR_ARG,
             "0.10 errors: cycle, dim 2, zero quaternion, local pose of a body, unknown space, null output -> ARG; unknown parent or entity -> STALE")
+    s.check(get(kv, "abi10_follow", 0) == "0" and get(kv, "abi10_follow", 1) == "0" and get(kv, "abi10_follow", 2) == "0"
+            and abs(Float64(get(kv, "abi10_follow", 4)) - 6.0) < 1e-3 and abs(Float64(get(kv, "abi10_follow", 5)) - 60.0) < 0.01
+            and abs(Float64(get(kv, "abi10_follow", 7)) + 35.0) < 1e-3 and Int(get(kv, "abi10_follow", 9)) == LD_ERR_STALE,
+            "0.10: a static deck reaches its parent's new place in one tick, moving, and goes with a teleported root")
     s.check(get(kv, "abi10_despawn", 1) == "1" and get(kv, "abi10_despawn", 3) == "0" and get(kv, "abi10_despawn", 5) == "0"
             and get(kv, "abi10_despawn", 6) == "0" and get(kv, "abi10_despawn", 7) == "1" and get(kv, "abi10_despawn", 9) == "0"
             and Int(get(kv, "abi10_despawn", 11)) == LD_ERR_STALE and Int(get(kv, "abi10_despawn", 13)) == LD_ERR_HANDLE,

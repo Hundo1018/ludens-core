@@ -202,6 +202,7 @@ PROTOTYPES = {
     "ld_entity_get_body": (c_int32, [_W, c_int64, POINTER(c_int64)]),
     "ld_entity_get_pose": (c_int32, [_W, c_int64, c_int32, POINTER(_F)]),
     "ld_entity_set_local_pose": (c_int32, [_W, c_int64, _F, _F, _F, _F, _F, _F, _F]),
+    "ld_entity_teleport": (c_int32, [_W, c_int64, _F, _F, _F, _F, _F, _F, _F]),
     "ld_entity_get_dim": (c_int32, [_W, c_int64, POINTER(c_int32), POINTER(c_int32)]),
     "ld_entity_request_lower": (c_int32, [_W, c_int64, c_int32]),
     "ld_entity_request_raise": (c_int32, [_W, c_int64]),

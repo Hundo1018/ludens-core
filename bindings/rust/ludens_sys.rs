@@ -203,6 +203,7 @@ extern "C" {
     pub fn ld_entity_get_body(w: *mut ld_world, e: ld_entity, out: *mut ld_body) -> i32;
     pub fn ld_entity_get_pose(w: *mut ld_world, e: ld_entity, space: i32, out_pose7: *mut f32) -> i32;
     pub fn ld_entity_set_local_pose(w: *mut ld_world, e: ld_entity, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32) -> i32;
+    pub fn ld_entity_teleport(w: *mut ld_world, e: ld_entity, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32) -> i32;
     pub fn ld_entity_get_dim(w: *mut ld_world, e: ld_entity, out_dim: *mut i32, out_plane: *mut i32) -> i32;
     pub fn ld_entity_request_lower(w: *mut ld_world, e: ld_entity, plane: i32) -> i32;
     pub fn ld_entity_request_raise(w: *mut ld_world, e: ld_entity) -> i32;
