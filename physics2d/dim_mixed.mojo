@@ -78,9 +78,14 @@ as a slab would: each contact point of a box becomes two, at the ends of the
 line through it along the normal that is inside the box, so a 3D box on a 2D
 floor is not tipped out of the plane by what stands on it.
 
-Not done yet for these cross-dimension contacts: a broadphase (every crossing 3D body is tested against
-every 2D body), restitution, and sleep (bodies touching across dimensions
-are kept awake).
+Broadphase: each plane's 2D bodies are sorted by the low end of their
+bounds along the plane's first axis, and a 3D body is tested against those
+whose bounds reach its own along that axis, in slot order
+(`MixedWorld.broadphase = False` tests every 2D body; same contacts,
+`tests/test_dim_broad.mojo`).
+
+Not done yet for these cross-dimension contacts: restitution, and sleep
+(bodies touching across dimensions are kept awake).
 """
 
 from std.math import sqrt
@@ -575,6 +580,13 @@ struct MixedWorld(Movable):
     var prev_cross_points: List[_CrossPoint]
     var prev_cross_index: Dict[Int, Int]  # `_cross_key` -> index in prev_cross
     var prev_faces: List[_Face]  # last tick's, for warm starting
+    var broadphase: Bool  # False: every 3D body against every 2D body of the plane (same contacts, for comparison)
+    var pair_tests: Int  # 2D bodies looked at by the last step's 3D-2D collide
+    var bp_order: List[List[Int]]  # per plane: live 2D slots by (bounds min x, slot)
+    var bp_lo: List[List[Real]]  # per plane, per slot: bounds min and max along the plane's first axis
+    var bp_hi: List[List[Real]]
+    var bp_width: List[Real]  # per plane: the widest bounds
+    var bp_speed: List[Real]  # per plane: the fastest 2D body
     var prev_face_index: Dict[Int, Int]  # `_face_key` -> index in prev_faces
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
@@ -595,6 +607,13 @@ struct MixedWorld(Movable):
         self.prev_cross_points = List[_CrossPoint]()
         self.prev_cross_index = Dict[Int, Int]()
         self.prev_faces = List[_Face]()
+        self.broadphase = True
+        self.pair_tests = 0
+        self.bp_order = List[List[Int]]()
+        self.bp_lo = List[List[Real]]()
+        self.bp_hi = List[List[Real]]()
+        self.bp_width = List[Real]()
+        self.bp_speed = List[Real]()
         self.prev_face_index = Dict[Int, Int]()
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
@@ -842,6 +861,98 @@ struct MixedWorld(Movable):
         """3D-2D contacts found by the last `step`, all planes."""
         return len(self.cross)
 
+    def _bp_build(mut self):
+        """Sorts each plane's live 2D bodies by the low end of their bounds
+        along the plane's first axis (`World._sort_order`'s insertion sort:
+        near O(n) from one tick to the next)."""
+        while len(self.bp_order) < len(self.planes):
+            self.bp_order.append(List[Int]())
+            self.bp_lo.append(List[Real]())
+            self.bp_hi.append(List[Real]())
+            self.bp_width.append(0)
+            self.bp_speed.append(0)
+        self.pair_tests = 0
+        if not self.broadphase:
+            return
+        for pk in range(len(self.planes)):
+            var n = len(self.w2s[pk].alive)
+            var listed = List[Bool](length=n, fill=False)
+            var order = List[Int](capacity=n)
+            for k in range(len(self.bp_order[pk])):
+                var j = self.bp_order[pk][k]
+                if j < n and self.w2s[pk].alive[j]:
+                    order.append(j)
+                    listed[j] = True
+            for j in range(n):
+                if self.w2s[pk].alive[j] and not listed[j]:
+                    order.append(j)
+            self.bp_lo[pk].resize(n, 0)
+            self.bp_hi[pk].resize(n, 0)
+            var width: Real = 0
+            var speed: Real = 0
+            for k in range(len(order)):
+                var j = order[k]
+                var ob = self.w2s[pk].world_shape[j].bounds()
+                self.bp_lo[pk][j] = ob[0][0]
+                self.bp_hi[pk][j] = ob[1][0]
+                width = max(width, ob[1][0] - ob[0][0])
+                speed = max(speed, len2(self.w2s[pk].v[j]))
+            for k in range(1, len(order)):
+                var key = order[k]
+                var kx = self.bp_lo[pk][key]
+                var q = k - 1
+                while q >= 0:
+                    var o = order[q]
+                    var ox = self.bp_lo[pk][o]
+                    if ox < kx or (ox == kx and o < key):
+                        break
+                    order[q + 1] = o
+                    q -= 1
+                order[q + 1] = key
+            self.bp_order[pk] = order^
+            self.bp_width[pk] = width
+            self.bp_speed[pk] = speed
+
+    def _bp_query(mut self, pk: Int, x0: Real, x1: Real, mut out: List[Int]):
+        """The live 2D slots of plane pk whose bounds reach into [x0, x1]
+        along the plane's first axis, in slot order; every live slot when
+        the broadphase is off."""
+        out.clear()
+        if not self.broadphase:
+            for j in range(len(self.w2s[pk].alive)):
+                if self.w2s[pk].alive[j]:
+                    out.append(j)
+            self.pair_tests += len(out)
+            return
+        var n = len(self.bp_order[pk])
+        # the first position whose low end is past x1
+        var a = 0
+        var b = n
+        while a < b:
+            var mid = (a + b) // 2
+            if self.bp_lo[pk][self.bp_order[pk][mid]] > x1:
+                b = mid
+            else:
+                a = mid + 1
+        var k = a - 1
+        var stop = x0 - self.bp_width[pk]
+        while k >= 0:
+            var j = self.bp_order[pk][k]
+            if self.bp_lo[pk][j] < stop:
+                break
+            if self.bp_hi[pk][j] >= x0:
+                out.append(j)
+            k -= 1
+        # slot order: the order the full loop visits them in
+        for i in range(1, len(out)):
+            var key = out[i]
+            var q = i - 1
+            while q >= 0 and out[q] > key:
+                out[q + 1] = out[q]
+                q -= 1
+            out[q + 1] = key
+        self.pair_tests += len(out)
+
     def _cross_collide(mut self, dt: Real):
         self.prev_cross = self.cross.copy()
         self.prev_cross_points = self.cross_points.copy()
@@ -851,6 +962,7 @@ struct MixedWorld(Movable):
             self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
         self.cross.clear()
         self.cross_points.clear()
+        var near = List[Int]()
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
             for i in range(len(self.w3.alive)):
@@ -874,9 +986,11 @@ struct MixedWorld(Movable):
                 var sb = placed.bounds()
                 var pv = pl.dir_to_plane(self.w3.v[i])
                 var va = Vec2(pv[0], pv[1])
-                for j in range(len(self.w2s[pk].alive)):
-                    if not self.w2s[pk].alive[j]:
-                        continue
+                # no 2D body's own margin is larger than this one
+                var reach2 = (SPECULATIVE + (self.bp_speed[pk] + len2(va)) * dt) * Real(1.001) + Real(1e-5)
+                self._bp_query(pk, sb[0][0] - reach2, sb[1][0] + reach2, near)
+                for nk in range(len(near)):
+                    var j = near[nk]
                     var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
                     if not a_dyn and not b_dyn:
                         continue
@@ -984,6 +1098,7 @@ struct MixedWorld(Movable):
         reaching it this tick)."""
         var n3 = len(self.w3.alive)
         var held = List[Bool](length=n3, fill=False)
+        var near = List[Int]()
         var old = List[Int]()
         self.prev_faces = self.faces.copy()
         self.prev_face_index.clear()
@@ -1017,9 +1132,9 @@ struct MixedWorld(Movable):
                         continue
                     var q3 = pl.to_plane(self.w3.c[i] + r)
                     var probe = Poly2.circle(Vec2(q3[0], q3[1]), Real(0.5) * LINEAR_SLOP)
-                    for j in range(len(self.w2s[pk].alive)):
-                        if not self.w2s[pk].alive[j]:
-                            continue
+                    self._bp_query(pk, q3[0], q3[0], near)
+                    for nk in range(len(near)):
+                        var j = near[nk]
                         var ob = self.w2s[pk].world_shape[j].bounds()
                         if q3[0] < ob[0][0] or q3[0] > ob[1][0] or q3[1] < ob[0][1] or q3[1] > ob[1][1]:
                             continue
@@ -1034,9 +1149,9 @@ struct MixedWorld(Movable):
                 # body's own points that lie under the box hold it
                 var box = self.w3.world_shape[i]
                 var reach = _reach(self.w3.shape[i])
-                for j in range(len(self.w2s[pk].alive)):
-                    if not self.w2s[pk].alive[j]:
-                        continue
+                self._bp_query(pk, pc[0] - reach, pc[0] + reach, near)
+                for nk in range(len(near)):
+                    var j = near[nk]
                     var ws = self.w2s[pk].world_shape[j]
                     var ob = ws.bounds()
                     if pc[0] + reach < ob[0][0] or pc[0] - reach > ob[1][0] or pc[1] + reach < ob[0][1] or pc[1] - reach > ob[1][1]:
@@ -1356,6 +1471,7 @@ struct MixedWorld(Movable):
         # `_collide` makes no contacts for a body that is asleep (a 2D plate
         # woken after it had no contact with its floor for that tick and was
         # pushed 2 cm into it)
+        self._bp_build()
         self._cross_collide(dt)
         self._face_collide(dt)
         self.w3._collide(dt)

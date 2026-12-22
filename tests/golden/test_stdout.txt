@@ -2282,6 +2282,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   platform drift 5.1498413e-05
   crate moved 6.655398
 [PASS] character2d - 27 / 27 checks
+--- tests/test_dim_broad.mojo ---
+[PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
