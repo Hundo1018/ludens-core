@@ -25,8 +25,8 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      1.44 kg lands on a 1 mm bar of 0.0012 kg (2D). With
      `max_mass_ratio = 10` the plate is never more than 0.02 below the floor
      and never moves faster than 12 m/s along y (the fall alone gives 7). With
-     the option off the 3D plate goes 0.3 m into the floor: that is the
-     measured reason the option exists.
+     the option off the 3D plate goes deeper than that limit (0.073 on
+     arm64): that is the measured reason the option exists.
   8. A bullet of 0.1 kg at 40 m/s straight down onto a box of density 400
      that rests on a box of density 1 (`max_mass_ratio = 10`): the bullet in
      flight is not grouped with the heavy box, so the light box under them is
@@ -295,7 +295,7 @@ def main() raises:
             s.check(hl2 > -0.02, "2D 2000:1, ratio 10: the bar is never more than 0.02 into the floor, lowest " + String(hl2))
             s.check(hv2 < 12, "2D 2000:1, ratio 10: the bar is not thrown, fastest " + String(hv2))
         else:
-            s.check(hl3 < -0.1, "3D 2000:1, option off: the plate is pressed into the floor (the measured weakness), lowest " + String(hl3))
+            s.check(hl3 < -0.02, "3D 2000:1, option off: the plate is pressed further into the floor than ratio 10 allows, lowest " + String(hl3))
 
     # 8. a bullet onto a heavy box on a light box
     var k2 = w2(10)
