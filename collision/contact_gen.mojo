@@ -22,6 +22,7 @@ controller can call it without ever importing physics.
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.gjk import ConvexPoly
+from geometry.quat import Quat
 from geometry.gjk_distance import convex_distance
 from geometry.aabb import AABB
 from .collider_set import (
@@ -101,6 +102,13 @@ def speculative_margin(
     return base + (sqrt(dot(vel_a, vel_a)) + sqrt(dot(vel_b, vel_b))) * spec_dt
 
 
+@always_inline
+def reach_spin(omega: Vec3, half: Vec3) -> Real:
+    """`|w| r`: how fast a point of the shape can move by rotation, `r` the
+    length of its half extents."""
+    return sqrt(dot(omega, omega)) * sqrt(dot(half, half))
+
+
 def _linear_part(reach: Vec3, spin: Real) -> Vec3:
     """The linear velocity inside a light-cone reach velocity (`reach` has the
     linear direction and length |v| + spin, `physics.solver6._reach_vel`)."""
@@ -110,56 +118,98 @@ def _linear_part(reach: Vec3, spin: Real) -> Vec3:
     return reach * ((l - spin) / l)
 
 
-def _sweep_reaches(a: ConvexPoly[3], tri: ConvexPoly[3], disp: Vec3, turn: Real, gap: Real) -> Bool:
-    """Whether convex `a`, moved by `disp` over the step while no point of it
-    turns by more than `turn`, comes within `gap` of `tri` (Mirtich's
-    conservative advancement: each advance is the distance over the largest
-    closing speed along the closest-point normal, so it never passes the
-    first touch). True when unsure (iteration cap)."""
+@fieldwise_init
+struct StepMotion(Copyable, ImplicitlyCopyable, Movable):
+    """What one body does in a step: moves by `disp` and turns by the rotation
+    vector `rot` about its centre."""
+
+    var disp: Vec3
+    var rot: Vec3
+
+    def turn(self, t: Real) -> Quat:
+        """The rotation done after the fraction `t` of the step."""
+        var a = length(self.rot)
+        if a < 1e-9:
+            return Quat.identity()
+        return Quat.from_axis_angle(self.rot / a, a * t)
+
+    def pose(self, p: Pose3, t: Real) -> Pose3:
+        var out = p.copy()
+        out.position = p.position + self.disp * t
+        if dot(self.rot, self.rot) > 0:
+            var q = self.turn(t)
+            for k in range(3):
+                out.axes[k] = q.rotate(p.axes[k])
+        return out^
+
+    def closing(self, n: Vec3, r: Real) -> Real:
+        """The most any point within `r` of the centre moves along `n` (unit)
+        in a whole step: a point at p turns with rot x p, and
+        dot(rot x p, n) = dot(p, n x rot) (Mirtich's bound). A car yawing on
+        a floor does not close on the floor at all."""
+        return dot(self.disp, n) + length(cross(n, self.rot)) * r
+
+
+def _sweep_reaches(a: ConvexPoly[3], centre: Vec3, m: StepMotion, tri: ConvexPoly[3], gap: Real) -> Bool:
+    """Whether convex `a`, moving by `m` about `centre`, comes within `gap` of
+    `tri` during the step (Mirtich's conservative advancement: each advance is
+    the distance over the largest closing speed along the closest-point
+    normal, so it never passes the first touch). True when unsure (iteration
+    cap)."""
     var pts = a.points.copy()
+    var r2 = Real(0)
+    for k in range(len(pts)):
+        var d = pts[k] - centre
+        r2 = max(r2, dot(d, d))
+    var r = sqrt(r2)
     var t = Real(0)
     for _ in range(24):
         var cd = convex_distance(pts, 0, tri.points, 0)
         if cd.overlap or cd.dist <= gap:
             return True
-        var close = dot(disp, cd.normal) + turn
+        var close = m.closing(cd.normal, r)
         if close <= 0:
             return False
         t += (cd.dist - gap * 0.5) / close
         if t >= 1:
             return False
+        var q = m.turn(t)
         for k in range(len(pts)):
-            pts[k] = a.points[k] + disp * t
+            pts[k] = centre + m.disp * t + q.rotate(a.points[k] - centre)
     return True
 
 
 def _pair_reaches(
     colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
-    disp: Vec3, turn: Real, gap: Real,
+    mi: StepMotion, mj: StepMotion, gap: Real,
 ) -> Bool:
-    """`_sweep_reaches` for two convex colliders, `i` moving by `disp`
-    relative to `j`. A manifold's normal is a face axis and its plane goes on
-    past the face: two bodies 10 m apart whose paths miss each other were
-    given contact points 10 m off a 0.1 m body, and the lever arms drove a
-    100-body pile-up from 600 m/s to 9e10 m/s (ROADMAP 17.46). Shapes without
-    an exact distance here count as reaching."""
+    """`_sweep_reaches` for two convex colliders that both move. A manifold's
+    normal is a face axis and its plane goes on past the face: two bodies
+    10 m apart whose paths miss each other were given contact points 10 m off
+    a 0.1 m body, and the lever arms drove a 100-body pile-up from 600 m/s to
+    9e10 m/s (ROADMAP 17.46). Shapes without an exact distance here count as
+    reaching."""
     var di = colliders.desc(i)
     var dj = colliders.desc(j)
     if not (_has_distance(di.kind) and _has_distance(dj.kind)):
         return True
+    var ri = length(colliders.half[i])
+    var rj = length(colliders.half[j])
     var p = pose_i.copy()
+    var q = pose_j.copy()
     var t = Real(0)
     for _ in range(24):
-        var cd = desc_distance(colliders, di, p, dj, pose_j)
+        var cd = desc_distance(colliders, di, p, dj, q)
         if cd.overlap or cd.dist <= gap:
             return True
-        var close = dot(disp, cd.normal) + turn
+        var close = mi.closing(cd.normal, ri) + mj.closing(-cd.normal, rj)
         if close <= 0:
             return False
         t += (cd.dist - gap * 0.5) / close
         if t >= 1:
             return False
-        p.position = pose_i.position + disp * t
+        p = mi.pose(pose_i, t)
+        q = mj.pose(pose_j, t)
     return True
 
 
@@ -190,7 +240,7 @@ def _near_segment(p: Vec3, a: Vec3, b: Vec3, tol: Real) -> Bool:
 
 
 def _fix_inactive_edge_normal(
-    mut m: ContactManifold[3], tri: ConvexPoly[3], face_n: Vec3, act: UInt8
+    mut m: ContactManifold[3], tri: ConvexPoly[3], face_n: Vec3, act: UInt8, body: Optional[ConvexPoly[3]] = None
 ):
     """Ghost-collision guard (ROADMAP 17.45, Jolt's active edges / Bullet's
     internal-edge utility): a body sliding over a flat seam between two
@@ -200,7 +250,14 @@ def _fix_inactive_edge_normal(
     manifold normal is not the face normal and none of its points lies on an
     ACTIVE edge (a real crease or a boundary) of this triangle, the face
     normal replaces it and each depth becomes its component along the face
-    normal."""
+    normal.
+
+    With `body` (a contact across a gap) the point asked about is the
+    triangle's closest point to the body instead. The manifold's points are
+    then those of a face that does not touch yet: a box at 8 m/s, 0.4 m short
+    of the next floor triangle, had one on the floor's border 1.75 m to its
+    side, kept the seam's edge normal and was thrown up at 0.85 m/s
+    (`test_active_edges`, ROADMAP 17.46)."""
     var want = -face_n  # manifold normals point body -> mesh
     var c = dot(m.normal, want)
     if c >= Real(0.9999):
@@ -210,8 +267,13 @@ def _fix_inactive_edge_normal(
     var v2 = tri.points[2]
     var scale = max(length(v1 - v0), max(length(v2 - v1), length(v0 - v2)))
     var tol = scale * Real(0.02)
-    for k in range(m.count):
-        var p = m.points[k]
+    var count = m.count
+    var near = m.points[0]
+    if body:
+        near = convex_distance(body.value().points, 0, tri.points, 0).pb
+        count = 1
+    for k in range(count):
+        var p = near if body else m.points[k]
         if (act & 1) and _near_segment(p, v0, v1, tol):
             return
         if (act & 2) and _near_segment(p, v1, v2, tol):
@@ -351,7 +413,7 @@ def _round_on_flat_seam(
 def try_mesh_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, margin: Real, mut out: List[RawContact],
-    keep: Real = SPEC_BASE, disp: Vec3 = Vec3(0, 0, 0, 0), turn: Real = -1,
+    keep: Real = SPEC_BASE, move: Optional[StepMotion] = None,
 ):
     """Contact against static level geometry.
 
@@ -363,32 +425,30 @@ def try_mesh_pair(
     var a = i  # the dynamic body
     var b = j  # the static mesh
     var pa = pose_i.copy()
-    var d = disp
     if _is_mesh(colliders.shape[i]):
         a = j
         b = i
         pa = pose_j.copy()
-        d = -disp
     if _is_mesh(colliders.shape[a]) or colliders.shape[a] == SHAPE_SDF:
         return  # mesh vs mesh / SDF: two static bodies, nothing to resolve
     if colliders.shape[a] == SHAPE_COMPOUND:
         # 17.44: each child meets the triangles on its own; the child index
         # rides in feat's high bits (triangle index < 2^16 then)
         for k in range(colliders.kid_count(a)):
-            _mesh_pair_kid(colliders, a, colliders.kid(a, k), colliders.kid_pose(a, k, pa), b, margin, k << 16, out, keep, d, turn)
+            _mesh_pair_kid(colliders, a, colliders.kid(a, k), colliders.kid_pose(a, k, pa), b, margin, k << 16, out, keep, move, pa.position)
         return
-    _mesh_pair_kid(colliders, a, colliders.desc(a), pa, b, margin, 0, out, keep, d, turn)
+    _mesh_pair_kid(colliders, a, colliders.desc(a), pa, b, margin, 0, out, keep, move, pa.position)
 
 
 def _mesh_pair_kid(
     colliders: ColliderSet, a: Int, da: ShapeDesc, pa: Pose3, b: Int,
     margin: Real, feat_hi: Int, mut out: List[RawContact], keep: Real = SPEC_BASE,
-    disp: Vec3 = Vec3(0, 0, 0, 0), turn: Real = -1,
+    move: Optional[StepMotion] = None, centre: Vec3 = Vec3(0, 0, 0, 0),
 ):
     """`try_mesh_pair` for one convex shape `da` at `pa` (a body's own shape,
-    or one child of a compound body `a`) against static mesh `b`. `disp` is
-    `a`'s displacement relative to `b` over the step and `turn` the most any
-    point of `a` moves by rotation in it (< 0: unknown, no sweep check)."""
+    or one child of a compound body `a`) against static mesh `b`. `move` is
+    `a`'s motion relative to `b` over the step, turning about `centre` (none:
+    no sweep check)."""
 
     # The speculative margin is split half-and-half between the two shapes
     # everywhere else, and the full margin is subtracted from the depth
@@ -487,31 +547,12 @@ def _mesh_pair_kid(
         var m = hull_manifold(poly_a, tri, faces_a, tf, spec)
         if not m.hit:
             continue
-        var act = colliders.mesh_active(b, t)
-        var ghost = False
-        if act != 7:
-            var face_n = Vec3(tf[0], tf[1], tf[2], 0)
-            # The face normal replaces the manifold's only where the body
-            # really lies against the face: its overlap along the face
-            # normal must match the manifold's depth. A car chassis 0.32 m
-            # above a 0.1 m crack met the top vertex of the crack's steep
-            # wall with the correct -y normal; the wall's face normal put in
-            # its place (with the -y depth) took 48 of 52 m/s in one step
-            # (`test_ccd_gate`, ROADMAP 17.46).
-            var deepest = m.depths[0]
-            for k in range(1, m.count):
-                deepest = max(deepest, m.depths[k])
-            if _face_axis_overlap(poly_a, tri, face_n) <= deepest + keep:
-                var n0 = m.normal
-                _fix_inactive_edge_normal(m, tri, face_n, act)
-                ghost = dot(n0, m.normal) < Real(0.9999)
-        if spec > 0:
-            for k in range(m.count):
-                m.depths[k] += spec
-        if margin > 0:
-            for k in range(m.count):
-                m.depths[k] -= margin
-        if fast and turn >= 0:
+        # the gap as the narrowphase saw it: `_fix_inactive_edge_normal` below
+        # may turn the depth of a triangle still ahead into 0
+        var deepest = m.depths[0]
+        for k in range(1, m.count):
+            deepest = max(deepest, m.depths[k])
+        if fast and move and deepest < -keep:
             # A speculative contact farther than the base margin is kept
             # only if this step's motion can reach the triangle. Its normal
             # is the separating axis, which for a body passing OVER a
@@ -519,11 +560,35 @@ def _mesh_pair_kid(
             # chassis floor was 0.19 m above a 0.1 m crack met the crack's
             # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
             # ROADMAP 17.46) -- the plane of a face is not the face.
-            var deepest = m.depths[0]
-            for k in range(1, m.count):
-                deepest = max(deepest, m.depths[k])
-            if deepest < -keep and not _sweep_reaches(poly_a, tri, disp, turn, keep):
+            if not _sweep_reaches(poly_a, centre, move.value(), tri, keep):
                 continue
+        var act = colliders.mesh_active(b, t)
+        var ghost = False
+        if act != 7:
+            var face_n = Vec3(tf[0], tf[1], tf[2], 0)
+            # The face normal replaces the manifold's only where the body
+            # really lies against the face: along the face normal it may be
+            # no deeper than the manifold says plus a fraction of its own
+            # thickness (a box on a floor cut into triangles meets the next
+            # triangle edge-on, some centimetres ahead: that one lies
+            # against it). A car chassis 0.32 m
+            # above a 0.1 m crack met the top vertex of the crack's steep
+            # wall with the correct -y normal; the wall's face normal put in
+            # its place (with the -y depth) took 48 of 52 m/s in one step
+            # (`test_ccd_gate`, ROADMAP 17.46).
+            if _face_axis_overlap(poly_a, tri, face_n) <= max(deepest, Real(0)) + keep + thin_a * 0.5:
+                var n0 = m.normal
+                if fast and deepest < 0:
+                    _fix_inactive_edge_normal(m, tri, face_n, act, poly_a.copy())
+                else:
+                    _fix_inactive_edge_normal(m, tri, face_n, act)
+                ghost = dot(n0, m.normal) < Real(0.9999)
+        if spec > 0:
+            for k in range(m.count):
+                m.depths[k] += spec
+        if margin > 0:
+            for k in range(m.count):
+                m.depths[k] -= margin
         if reduce:
             rts.append(t)
             rghost.append(ghost)
@@ -827,7 +892,7 @@ def try_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Real,
     mut out: List[RawContact], mut sensors: List[RawContact],
-    margin_base: Real = SPEC_BASE, spin_i: Real = 0, spin_j: Real = 0,
+    margin_base: Real = SPEC_BASE, omega_i: Vec3 = Vec3(0, 0, 0, 0), omega_j: Vec3 = Vec3(0, 0, 0, 0),
 ):
     """The per-pair body of the candidate enumeration: filtering, mesh vs
     non-mesh dispatch, sensor short-circuit, speculative manifold. Extracted
@@ -846,8 +911,10 @@ def try_pair(
         return
     var margin = speculative_margin(vel_i, vel_j, spec_dt, margin_base)
     var infl = Vec3(margin * 0.5, margin * 0.5, margin * 0.5, 0)
-    # the rotational share of infl (`spin_*`: the |w| r already folded into
-    # vel_* by the light cone, 17.100); box pairs decide on the rest
+    # the rotational share of infl (the |w| r already folded into vel_* by
+    # the light cone, 17.100); box pairs decide on the rest
+    var spin_i = reach_spin(omega_i, colliders.half[i])
+    var spin_j = reach_spin(omega_j, colliders.half[j])
     var spin_infl = Real(0)
     if spec_dt > 0:
         spin_infl = (spin_i + spin_j) * spec_dt * 0.5
@@ -871,9 +938,12 @@ def try_pair(
             try_mesh_pair(colliders, i, j, pose_i, pose_j, 0, sensors)
         else:
             var lin = _linear_part(vel_i, spin_i) - _linear_part(vel_j, spin_j)
+            var mesh_is_i = _is_mesh(colliders.shape[i])
+            var move = StepMotion((-lin if mesh_is_i else lin) * spec_dt, (omega_j if mesh_is_i else omega_i) * spec_dt)
+            var mesh_turns = (spin_i if mesh_is_i else spin_j) > 0  # then every triangle counts as reached
             try_mesh_pair(
                 colliders, i, j, pose_i, pose_j, margin, out, margin_base,
-                lin * spec_dt, (spin_i + spin_j) * spec_dt,
+                Optional[StepMotion](None) if mesh_turns else Optional(move),
             )
         return
 
@@ -905,8 +975,8 @@ def try_pair(
             deepest = max(deepest, m.depths[k])
         if deepest < -margin_base and not _pair_reaches(
             colliders, i, j, pose_i, pose_j,
-            (_linear_part(vel_i, spin_i) - _linear_part(vel_j, spin_j)) * spec_dt,
-            (spin_i + spin_j) * spec_dt, margin_base,
+            StepMotion(_linear_part(vel_i, spin_i) * spec_dt, omega_i * spec_dt),
+            StepMotion(_linear_part(vel_j, spin_j) * spec_dt, omega_j * spec_dt), margin_base,
         ):
             return
     if m.hit:
