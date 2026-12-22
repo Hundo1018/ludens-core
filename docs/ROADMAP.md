@@ -31,7 +31,7 @@
   - 17.16:test_netcode 與 gameplay/netcode.mojo grep ccd/spawn/despawn/remove_body 零命中;只驗到 island sleep。遺留待辦只列 interest/authority/插值/時鐘漂移,沒有 CCD 與族群變動。
   - 17.34:FrameArena 在引擎套件零使用者(只在 diag/arena.mojo、diag/counters.mojo 註解、test_diag_arena、bench_diag);ROADMAP 17.75 現況自己寫「17.34 標 ✅ 但引擎內沒有任何使用者」;接線轉給 17.79,17.79 也沒做。
   - 17.43:段內「狀態」仍寫 🔶 部分完成,與 2026-11-22 的 ✅ 整理註互相矛盾;地形 / 凸殼 / 網格的 undo 說「隨 17.97 切片做」,但 17.97 段內沒有任何 undo 項;遺留待辦寫「bench 列未進 BENCHMARK_REPORT.md」已過時(報告已有 Undo and redo (17.43))。
-  - 17.46:test_ccd_shapes / test_ccd6 只有 hull/橢球/複合子彈、旋轉板、1e4 m/s、對撞、起始接觸、SDF、島平行、逐 body 模式;車輛裂縫、碎片 hull、NaN、多面取最早、1e3 鏈都沒有測試;段內寫「待辦:無」。
+  - 17.46:test_ccd_shapes / test_ccd6 只有 hull/橢球/複合子彈、旋轉板、1e4 m/s、對撞、起始接觸、SDF、島平行、逐 body 模式;車輛裂縫、碎片 hull、NaN、多面取最早、1e3 鏈都沒有測試;段內寫「待辦:無」。(2026-12-22 補齊,見該條)
   - 17.53:只有 QueryIndex(BVH)== linear 的 parity;DBVH/grid/tree 後端沒有;SceneQuery 改為「保留、兩者不接」,不是題目給的兩個選項之一,CATEGORY 仍把 SceneQuery 列為 seam。
   - 17.75:FrameArena.from_block 存在,但 _collect_pairs 等求解器暫存沒有改走它(引擎內零使用者);17.75 把它推給 17.79,17.79 未做。
   - 17.84:examples/22_diffsolver_sysid.mojo 仍只辨識球的 μ,沒有盒堆可微子集;狀態 ✅ 未提此項,只在 17.20 遺留待辦有「盒 / 膠囊外擴」;接觸梯度偏差「尚未修正」。
@@ -59,7 +59,7 @@
   2026-12-15(issue #263):肢體鏈的「每 1 s 窗峰值不高於前一窗」在 aarch64 / darwin-arm64 失敗。實測這個值是混沌交換的雜訊：起始轉速擾動 0–0.08 rad/s 的 9 組，相鄰兩窗的峰值差在 x86-64 為 -1.6e-4 到 +1.1e-3,在 skylake 為 -1.3e-4 到 +1.3e-3(以尺度為單位);第一窗之後沒有任何一窗的峰值超過前面的最高峰值(每組、兩種建置都是 -4.5 %),50 s 平均能量下降 0.24 %,沒有注入能量。所以檢查改成「不創新高」,也就是注入能量時會出現的情形。讓限制衝量放大 2.2 倍時，仍有 6 項檢查失敗。動到測試檔的 PR 也改為會跑 portability。
 - **2026-12-14 補做(第五批,9.2 改回 ✅)**:`tests/test_floating_ragdoll.mojo` 15/15(x86-64 與 skylake 兩種建置都過),與 solver6 最大座標布娃娃交叉驗證。同一個九物體布娃娃(20 kg 軀幹、兩段手臂與兩段腿、八個軸向分別沿 x/y/z 的 hinge)各建一份:`FloatingChain`(軀幹為 6-DOF 自由根、四肢為縮座標樹,每幀 40 子步)與 `ContactScene6` + `Joint6.hinge`(4 子步 × 2 迭代),拋出後跑 2 s,關節加正弦力矩(最大座標以作用/反作用力矩對加在兩個物體上)。三種拋法:A 不旋轉加驅動(關節擺到 1.58 rad)、B 慢速翻滾加小驅動、C 快速翻滾不驅動。量到(兩種建置取大者):質心離拋物線 最大座標 1.3–2.2e-5 m、縮座標 2.4e-5 / 8.3e-4 / 6.5e-3 m(縮座標是一階 Euler,1/2400 s);繞質心角動量漂移 6e-5–2.6e-3;兩邊角動量差 1.1e-4–3.5e-3;A、B 每個關節角差 ≤ 0.057 rad、軀幹姿態差 ≤ 0.016 rad,A 改 16 子步時關節角差 0.055 → 0.046(差距是軟約束的步長誤差);C 的關節角是混沌的(差到 4.9 rad),只比守恆量。變異測試:不加反作用力矩時 4 項失敗;縮座標連桿慣量 × 1.1 時 2 項失敗(關節角差 0.099、角動量差 3.1e-3)。限制:交叉驗證用 `max_mass_ratio = 0`。預設 10 時軀幹對前臂 13:1 會被縮放，最大座標不再守恆動量(A:質心 2.4 mm、角動量 8 %;C:3 cm、6.8 %),不縮放但關節高速轉動(轉到 11 rad)時 4 子步也流失 26 % 角動量(64 子步 0.6 %);兩者記在 core #253(playground Frontier 的擊倒布娃娃經 `EmbedRagdoll` 用預設設定)。
 - **2026-12-14 補做(第六批,13.1 改回 ✅)**:`tests/test_inverse_dynamics.mojo` 第 5 節，新增 4 項有限差分對照，全檔 11/11(x86-64 與 skylake;原有 7 項)。對照值由 Euler-Lagrange 方程式算:τ = H q̈ + (dH/dt) q̇ − ½ q̇ᵀ(∂H/∂q)q̇ + ∂V/∂q,∂H/∂q 與 ∂V/∂q 都用中心差分(eps = 1e-2),只用 `mass_matrix`(CRBA)與正向運動學，和 `inverse_dynamics` 的 Newton-Euler 遞迴沒有共用算式。2 節鏈、8 節鏈、分支樹、森林各 10 組隨機狀態，最大相對誤差 |ID − FD| / (|τ| + 1):f32 為 1.3e-4 / 5.1e-4 / 2.3e-4 / 1.7e-4(skylake 6.5e-5 / 5.4e-4 / 2.3e-4 / 1.6e-4),界線 1e-3;f64 建置 eps 1e-2 時 3.7e-5–1.6e-4,eps 1e-4 時 3.7e-9–1.6e-8,隨 eps² 下降(差分截斷誤差，不是模型差異)。把 ½ ∂T/∂q 項改成 0.45 時四項全失敗(2.4e-2–2.8e-1)。往返 τ → q̈ → τ:原交付物寫「逐位一致」,浮點經稠密求解不可能逐位相同;實測 f32 最大 8.5e-4(8 節)、f64 1.6e-12,測試照舊用容差。n 掃描的 bench 列是既有的 `bench_chain`(ID 對稠密反解)。
-- **2026-12-14 補做(第七批,17.19 部分,仍 🔶)**:`tests/test_solver_extreme.mojo` 8/8(x86-64 與 skylake):退化接觸——同一中心建立的兩顆球分開到 0.5994 m(2r = 0.6)、球建在方塊中心被推出(中心距 1.003 m)、立方體剛好立在邊上與角上(停在 0.7108 / 0.8730 m 並睡著,不陷入地板)、邊上偏 0.01 rad 時倒成面著地(0.4997 m)、零厚度板(half y = 0)在地板上撐住方塊;零質量——`Inertia3.validated`、`set_mass`、`set_inertia`(質量 0 與主慣量 0)四處都拒絕;1e-6 kg 箱在 1 kg 箱下(1:1e6,預設 `max_mass_ratio`)兩者都不陷入地板(0.2469 / 0.7438 m),設 0 時重箱穿過輕箱(同 test_solver_stress 的 1:1000 限制)。未完成:1e4 體單一 island。25×25×16 緊密方塊(間隙 2 mm)5 s 不睡、最大速度漲到 6.9 m/s,最小重現是 2×2×16 共 64 箱 6 s 內倒塌(間隙 2 cm 不倒;改子步、迭代、質量比、接觸邊距都一樣),記在 core #256;1e4 箱每步 1.6–1.8 s,修好後放 stress tier(夜間)。
+- **2026-12-14 補做(第七批,17.19 部分,仍 🔶)**:`tests/test_solver_extreme.mojo` 8/8(x86-64 與 skylake):退化接觸——同一中心建立的兩顆球分開到 0.5994 m(2r = 0.6)、球建在方塊中心被推出(中心距 1.003 m)、立方體剛好立在邊上與角上(停在 0.7108 / 0.8730 m 並睡著,不陷入地板)、邊上偏 0.01 rad 時倒成面著地(0.4997 m)、零厚度板(half y = 0)在地板上撐住方塊;零質量——`Inertia3.validated`、`set_mass`、`set_inertia`(質量 0 與主慣量 0)四處都拒絕;1e-6 kg 箱在 1 kg 箱下(1:1e6,預設 `max_mass_ratio`)兩者都不陷入地板(0.2469 / 0.7438 m),設 0 時重箱穿過輕箱(同 test_solver_stress 的 1:1000 限制)。未完成:1e4 體單一 island。25×25×16 緊密方塊(間隙 2 mm)5 s 不睡、最大速度漲到 6.9 m/s,最小重現是 2×2×16 共 64 箱 6 s 內倒塌(間隙 2 cm 不倒;改子步、迭代、質量比、接觸邊距都一樣),記在 core #256;1e4 箱每步 1.6–1.8 s,修好後放 stress tier(夜間)。另一個未完成項(2026-12-22):24 塊凸包碎片的場景掃 64 組投放偏移 × x86-64 / skylake 共 128 組,有 2–3 組留下一塊沒碰到軟體方塊的碎片持續以 0.02–0.18 m/s 晃動、不睡,記在 core #282。
 - **2026-12-14 補做(第八批,17.53 改回 ✅)**:`SceneQuery` 選「作為 `world_query` 的候選預篩後端」並補上四索引(加 DBVH 共五個)結果集相等的 parity。`collision/world_query.mojo` 的 `QueryIndexOf[S: SceneQuery]` 收任何後端(`BruteForceQuery`、`BvhQuery`、新的 `DbvhQuery`(包 broadphase 的 `DbvhBroadPhase`)、`GridQuery`、`TreeQuery`),`SceneQuery` 加 `ray_candidates`;`QueryIndex` 是 `QueryIndexOf[BvhQuery[3]]` 的別名,原建構子改為 `query_index(cs, poses, sah, lbvh)`(呼叫端:`ContactScene6.query_index`、`test_query_ext`、`bench_query_ext`)。`test_query_ext` 32/32:300 個碰撞器上 400 條射線，五個後端的 `ray_cast_indexed` 與線性掃描逐位相同(命中、物體、t、點、法向),200 個區域查詢的候選集合與暴力法相同;把 grid 的射線候選盒縮成 0.1 倍時 33 條射線不同而失敗(縮成 0.5 倍抓不到：命中多在 30 m 內)。`bench_query_ext` 新表(N = 4096、1024 條 16 m 射線、7 次中位數,建置 / 射線 ms):暴力 0.15 / 8.6、BVH 3.3 / 0.81、DBVH 18.3 / 6.9、hash grid 1.9 / 16.4、loose tree 0.75 / 2.5。grid 與 tree 的射線候選取射線 AABB 內所有格，成本隨該盒體積增加，長射線要用 BVH(預設)。同一次執行預設 `QueryIndex` 列 3.68 → 4.08 ms(+11 %),同表其他列快了 5–60 %,屬容器內散佈。CATEGORY 的 `SceneQuery` 列補上 DBVH 與預篩用途。
 - **2026-12-14 補做(第九批,17.7 改回 ✅)**:`tests/test_interp_runtime.mojo` 17/17(system tier),補上原驗收的整合與極端情境。
   父子階層:20 rad/s、3 m/s 螺旋運動的父物體，剛性子物體用自己的歷史插值，與「插值後的父物體 × 固定相對姿態」比:motor geodesic 4.3e-6 m、DQ nlerp 2.8e-6 m、
@@ -122,7 +122,7 @@
 |---|---|--:|--:|--:|--:|
 | [幾何代數與數值基礎](#幾何代數與數值基礎) | geometry、numerics、AD 係數場、exact predicates | 2 | 0 | 0 | 0 |
 | [剛體動力學、接觸與關節](#剛體動力學接觸與關節) | physics:solver6、接觸、最大座標關節、islands / sleeping、材質;physics2d | 23 | 4 | 1 | 0 |
-| [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 14 | 1 | 0 | 0 |
+| [碰撞形狀、寬窄相與世界查詢](#碰撞形狀寬窄相與世界查詢) | collision、spatial | 15 | 0 | 0 | 0 |
 | [縮座標關節體與致動](#縮座標關節體與致動) | chain(ABA / RNEA)、致動器、腱、感測器、統一約束 | 11 | 0 | 0 | 0 |
 | [軟體、布料、連續體與流體](#軟體布料連續體與流體) | softbody、cloth、FEM / MPM / SPH / PBF、LBM、繩索 | 16 | 0 | 5 | 2 |
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 6 | 1 | 1 | 0 |
@@ -1106,7 +1106,7 @@
 | 17.13 | [世界查詢完整度](ROADMAP_HISTORY.md#1713-世界查詢完整度--wave-a) | ✅ | A | `collision/world_query.mojo` 對真實 collider 幾何提供有號距離、ray / sphere / capsule cast、overlap、capsule penetration、batched raycast 與 QueryFilter,`test_world_query` 30/30、`bench_world_query` 已量測。 |
 | 17.30 | [地形(HeightField)執行期變形](ROADMAP_HISTORY.md#1730-地形heightfield執行期變形--wave-b) | ✅ | B | HeightField 支援 set_height / deform(圓盤挖填)與 16×16 區塊 min/max 摘要增量重算 bounds,ColliderSet / ContactScene6.deform_heightfield 更新 AABB 並喚醒受影響的睡眠體,1024² 地形每次編輯 11.7 µs vs 全表重掃 2.87 ms。 |
 | 17.45 | [網格碰撞品質](#1745-網格碰撞品質--wave-a資產前處理) | ✅ | A | 烘焙管線、內部邊 / ghost collision 修正、球 / 膠囊對三角形的解析 manifold、mesh → SDF、網格本地位姿、kinematic 網格 |
-| 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 🔶 | B | 形狀覆蓋、通用凸對凸 TOI、角向 CCD、逐 body 旗標與啟用策略、配對枚舉、與 island 平行 / colored 相容 |
+| 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | ✅ | B | 形狀覆蓋、通用凸對凸 TOI、角向 CCD、逐 body 旗標與啟用策略、配對枚舉、與 island 平行 / colored 相容 |
 | 17.52 | [形狀種類](#1752-形狀種類--wave-b承接-138-的剩餘部分) | ✅ | B | SDF 作為 solver 形狀、取樣式 SDF(體素 / 格點場 + 三線性內插 + 解析梯度)、橢球、圓柱、support-mapping 凸形入口 |
 | 17.53 | [查詢擴充](#1753-查詢擴充--wave-a承接-1713-的待辦) | ✅ | A | 一般凸形掃掠 / 重疊、距離 / 最近點對、多重命中與提前結束、命中中繼資料、單面網格選項、ray 對 mesh / heightfield 的遍歷 |
 | 17.54 | [CPU 碰撞管線](#1754-cpu-碰撞管線--wave-b多執行緒) | ✅ | B | 先量再平行、narrowphase 平行、broadphase 平行、make_contact / 暖啟動比對、CCD 掃描、注入式 fan-out 介面 |
@@ -1220,6 +1220,19 @@
 > (靜止體仍有微小速度而建 BVH,N = 128 多 23 %;待以位移門檻跳過)。
 > **發現**:細長板以 36 rad/s 旋轉撞細柱、不開 CCD 時角速度升到 253 rad/s(單一盒板亦同,非複合專屬)。推出速度有上限(`max_push_speed` 4 m/s),
 > 不是無界的偏置;是旋轉穿隧的後果 —— 板掃過柱的中面後接觸法向翻轉,每一步都把它往前推,4 m/s 上限的推力乘上長力臂累積成轉速。CCD 開時不發生(上表)。
+> **補做(2026-12-22,#273、#271)**:原驗收裡沒有測試的情境補在 `tests/test_ccd_gate.mojo`(21/21)。寫測試時找到並修正五個問題:
+> 1. 路徑不相遇的兩個物體也會建投機接觸(面法向的平面延伸到面以外),接觸點離 0.1 m 的物體 10 m 遠,100 體列車由 600 m/s 爆到 9e10 m/s。
+>    現在間隙大於基本邊距的投機接觸,只在這一步的相對移動碰得到時才保留(`contact_gen._pair_reaches`、`_sweep_reaches`,沿步內的平移與旋轉做保守推進);最大速度不再超過 600 m/s。
+>    第一版只把旋轉當純量上界,CI 抓到自轉木板(`test_light_cone`)漏接;改成逐次轉動實際姿態後,木板與列車都過。
+> 2. 高速方塊 / 凸包以放大的盒子求接觸,接觸點偏出 1.12 m;改用真實形狀加投機距離。
+> 3. 不活躍邊的法向修正(17.45)套用在沒有貼著該面的物體:52 m/s 的車過 0.1 m 深裂縫剩 4 m/s。修正後 1 秒後 45.38 m/s,同一段路沒有裂縫為 44.54 m/s。
+>    貼著該面的判斷容許半寬的 0.5 倍,前方尚未碰到的三角形以最近點判斷是否在活躍邊上(`test_active_edges` 8 m/s 滑過 0.5 m 網格不減速)。
+> 4. 已經壓進靜態牆的物體會被後方物體逐步推過去;CCD 另外掃質心的小球(最小半寬的 0.25 倍,Box2D v3 的做法,`ccd6._core_fraction`)。
+> 5. 接觸點數改變的接觸會把上一步的接觸快取掃到底:400 體的單步 19.4 s → 0.63 s(`contact6.cache_index`)。
+> 量測:0.05 m 牆、600 m/s 列車 9 組(100 / 300 / 1000 體,不同間距與偏移)開 CCD 穿過 0 體,關 CCD 的 100 體對照 11–18 體;
+> `test_ccd_shapes` 的凸殼子彈在 60 m/s 不開 CCD 也停住,對照組改用 1500–3000 m/s(不開穿到 4.19、開停在 -0.160);
+> 200 m/s、134 rad/s 的 12 塊碎片 0 / 5 塊;一步內三道牆停在第一道;NaN 速度隔離 1 次、旁邊的子彈照常停住。
+> 剛體自轉的發散另見 #271。三角網格的背面是否要擋(慢速、深度重疊時)另在 #273,不屬本條驗收。
 
 > **現況**:CCD 是全域開關 `SolverConfig.ccd`(`physics/solver_config.mojo:57`),開啟才跑第二階段 `ccd_advance`(`physics/solver6.mojo:1333-1334`);第一階段的 speculative margin 在 `step` 中恆開(`physics/solver6.mojo:1233` 以 `dt` 當 `spec_dt`,`collision/contact_gen.mojo:72-77`)。
 > `ccd_advance` 只做盒對盒的 swept-SAT:任一方是 hull / trimesh / heightfield 就整對略過(`physics/ccd6.mojo:55-57,75-77`,檔頭 `:33-45` 自述);球與膠囊以保守盒掃,「只會過早夾、不會錯夾」(`:33-37`);旋轉被忽略,只做線性掃掠(`collision/toi.mojo:18-20`);配對迴圈是 i 對全部 j 的 O(n²)(`physics/ccd6.mojo:61`)。
@@ -5306,7 +5319,7 @@
 | 17.43 | [Undo / redo 交易層(編輯器前置)](#1743-undo--redo-交易層編輯器前置) | ECS、排程、執行期與診斷 | 🔶 |
 | 17.44 | [複合形狀](#1744-複合形狀--wave-b) | 剛體動力學、接觸與關節 | ✅ |
 | 17.45 | [網格碰撞品質](#1745-網格碰撞品質--wave-a資產前處理) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
-| 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 碰撞形狀、寬窄相與世界查詢 | 🔶 |
+| 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 17.47 | [關節庫補完(最大座標)](#1747-關節庫補完最大座標--wave-b承-91) | 剛體動力學、接觸與關節 | ✅ |
 | 17.48 | [剛體參數 API](#1748-剛體參數-api--wave-a) | 剛體動力學、接觸與關節 | ✅ |
 | 17.49 | [力回報 / 衝擊事件](#1749-力回報--衝擊事件--wave-a) | 剛體動力學、接觸與關節 | 🔶 |
