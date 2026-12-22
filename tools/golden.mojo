@@ -65,11 +65,14 @@ def _unit_after_digit(line: String, unit: String) -> Bool:
 
 
 def _ratio_after_digit(line: String) -> Bool:
-    """`1.5x` / `12x ` style ratios (a digit, then `x`, then no letter)."""
+    """`1.5x` / `12x ` style ratios (a digit, then `x`, then no letter). The `0x` of a hexadecimal number is not one."""
     var bytes = line.as_bytes()
     var n = len(bytes)
     for i in range(1, n):
         if bytes[i] == 120 and _is_digit(bytes[i - 1]):
+            var hex_prefix = bytes[i - 1] == 48 and (i < 2 or not (_is_digit(bytes[i - 2]) or bytes[i - 2] == 46)) and i + 1 < n and _is_digit(bytes[i + 1])
+            if hex_prefix:
+                continue
             if i + 1 >= n or not _is_letter(bytes[i + 1]):
                 return True
     return False
@@ -281,6 +284,8 @@ def selftest() -> Bool:
         "  [FAIL] [device] gpu_artic - device == host",
         "[FAIL] [device] gpu_artic - 1 of 2 device checks failed",
         "  device vs host: 0 pairs differ",
+        "  scene hash 0x4337b44f4a728cad",
+        "  scene hash 0xa221380a7277041e",
     ]
     for i in range(len(kept)):
         if keep(kept[i]):
@@ -297,6 +302,8 @@ def selftest() -> Bool:
         "  build 250 µs",
         "  2.5 seconds total",
         "  wheel 1.5x faster",
+        "  a ratio of 10x, and 2.0x",
+        "  idle 0x",
         "  1.2 Mops/s",
         "✨ Pixi task (arch): bash scripts/arch.sh check",
         "arch check: OK (146 modules, 687 edges)",
