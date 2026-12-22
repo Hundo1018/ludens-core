@@ -79,7 +79,7 @@ struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
         return Self(inv.rotate(world.pos - self.pos), inv * world.rot)
 
 
-comptime NOWHERE = EntityPose(Vec3(nan[DType.float32](), 0, 0, 0), Quat(0, 0, 0, 1))
+comptime NOWHERE = EntityPose(Vec3(nan[Real.dtype](), 0, 0, 0), Quat(0, 0, 0, 1))
 """No body was ever placed here: the same as no pose, itself included."""
 
 
