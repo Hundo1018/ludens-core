@@ -492,7 +492,7 @@ lattice: 50 / 50  ring: 12
 --- tests/test_dense.mojo ---
 [PASS] dense - 21 / 21 checks
 --- tests/test_diag_arena.mojo ---
-[PASS] diag_arena - 19 / 19 checks
+[PASS] diag_arena - 29 / 29 checks
 --- tests/test_diag_draw.mojo ---
 [PASS] diag_draw - 17 / 17 checks
 --- tests/test_diag_invariant.mojo ---
@@ -2328,3 +2328,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 frames, 418 spawns, 405 removes: furthest drawn outside its own path 7.6293945e-06
   2000 jittered frames ( 21 0.5 s stalls, 65 zero-length): drawn vs tick-minus-(1-alpha) error 3.0517578e-05
 [PASS] interp_runtime - 17 / 17 checks
+--- tests/test_key_index.mojo ---
+[PASS] key_index - 9 / 9 checks
+--- tests/test_scratch_block.mojo ---
+[PASS] scratch_block - 52 / 52 checks

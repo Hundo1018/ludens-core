@@ -19,6 +19,7 @@ pairs were sensor overlaps -- so 17.13 scene queries and the 17.1 character
 controller can call it without ever importing physics.
 """
 
+from diag.arena import ScratchList
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.gjk import ConvexPoly
@@ -270,7 +271,7 @@ def _round_on_flat_seam(
 
 def try_mesh_pair(
     colliders: ColliderSet, i: Int, j: Int,
-    pose_i: Pose3, pose_j: Pose3, margin: Real, mut out: List[RawContact],
+    pose_i: Pose3, pose_j: Pose3, margin: Real, mut out: ScratchList[RawContact],
 ):
     """Contact against static level geometry.
 
@@ -299,7 +300,7 @@ def try_mesh_pair(
 
 def _mesh_pair_kid(
     colliders: ColliderSet, a: Int, da: ShapeDesc, pa: Pose3, b: Int,
-    margin: Real, feat_hi: Int, mut out: List[RawContact],
+    margin: Real, feat_hi: Int, mut out: ScratchList[RawContact],
 ):
     """`try_mesh_pair` for one convex shape `da` at `pa` (a body's own shape,
     or one child of a compound body `a`) against static mesh `b`."""
@@ -420,7 +421,7 @@ def _mesh_pair_kid(
 def _reduce_coplanar(
     colliders: ColliderSet, a: Int, b: Int, feat_hi: Int,
     ts: List[Int], ms: List[ContactManifold[3]], ghost: List[Bool],
-    mut out: List[RawContact],
+    mut out: ScratchList[RawContact],
 ):
     """ROADMAP 17.19 contact reduction: the triangle manifolds of one convex
     shape against a mesh fall into groups of equal normal (dot > 0.9995) and
@@ -595,7 +596,7 @@ def _sdf_samples(colliders: ColliderSet, d: ShapeDesc, pose: Pose3) -> Tuple[Lis
 
 def try_sdf_pair(
     colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
-    margin: Real, mut out: List[RawContact],
+    margin: Real, mut out: ScratchList[RawContact],
 ):
     """Convex collider vs static SDF (ROADMAP 17.52): every sample point of
     the convex side (`_sdf_samples`) closer to the grid's surface than its
@@ -620,7 +621,7 @@ def try_sdf_pair(
 
 def _sdf_pair_kid(
     colliders: ColliderSet, i: Int, j: Int, si: Int, dd: ShapeDesc, dpose: Pose3,
-    margin: Real, feat: Int, mut out: List[RawContact],
+    margin: Real, feat: Int, mut out: ScratchList[RawContact],
 ):
     """`try_sdf_pair` for one convex shape `dd` at `dpose` (a body's own
     shape or a compound child) against SDF collider `si`."""
@@ -676,7 +677,7 @@ def _sdf_pair_kid(
 
 def try_compound_pair(
     colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
-    margin: Real, mut out: List[RawContact], margin_base: Real = SPEC_BASE,
+    margin: Real, mut out: ScratchList[RawContact], margin_base: Real = SPEC_BASE,
     spin_infl: Real = 0,
 ):
     """A compound (ROADMAP 17.44) against a convex collider or another
@@ -709,7 +710,7 @@ def try_compound_pair(
 def try_pair(
     colliders: ColliderSet, i: Int, j: Int,
     pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Real,
-    mut out: List[RawContact], mut sensors: List[RawContact],
+    mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact],
     margin_base: Real = SPEC_BASE, spin_i: Real = 0, spin_j: Real = 0,
 ):
     """The per-pair body of the candidate enumeration: filtering, mesh vs

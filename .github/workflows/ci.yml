@@ -124,6 +124,11 @@ jobs:
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y --no-install-recommends valgrind > /dev/null
           pixi run icount -- --check
+      # Memory allocations per step of a warm scene (ROADMAP 17.79): 0 for boxes on the serial path and for two
+      # `Runtime` scenes. An exact count, so it does not depend on the runner. About 1 minute, on one shard only.
+      - name: steady-state allocation gate (17.79)
+        if: matrix.shard == 1
+        run: pixi run alloc-probe -- --check
       - name: upload shard log, file times and new outputs
         if: always()
         uses: actions/upload-artifact@v4
