@@ -51,6 +51,7 @@
 "ecs.component" = { status = "exposed" }
 "ecs.entity" = { status = "exposed" }
 "ecs.entity_undo" = { status = "pending", issue = 159 }
+"ecs.field_diff" = { status = "pending", issue = 159 }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
 "ecs.motor_transform" = { status = "pending", issue = 159 }
