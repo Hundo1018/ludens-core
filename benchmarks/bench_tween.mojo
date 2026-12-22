@@ -1,21 +1,11 @@
 """Easing dispatch cost (comptime vs runtime) and `Tween[T]` per-frame
 update cost across `Real`, `Vec3` and PGA `Motor3` (screw interpolation).
 
-Table 1 is the headline: `ease[e](t)` (`e` a COMPTIME bracket
-parameter -- monomorphizes to one family's formula, zero dispatch branches)
-against `ease_dyn(e, t)` (`e` a RUNTIME `Ease`, resolved through the
-`comptime for`-generated if-chain in `procedural/tween.mojo`) for the SAME
-easing, so the delta is dispatch cost alone, not formula cost. Two kinds are
-included -- `Ease(.quad, .start)` and
-`Ease(.bounce, .both)` -- to check whether the
-runtime chain's cost depends on chain position. The measured (runtime -
-comptime) DELTA comes out close to the same ~22ns for both ids (see
-`scripts/benchmark_report.md.in` for the numbers) despite id 30 needing up
-to 30 comparisons against a linear scan and id 1 needing at most two --
-which reads as the compiler lowering the dense 0..30 equality chain to a
-jump table rather than a linear scan. A comptime-for-generated if-chain is
-not free at runtime, but its cost does not grow with the id picked, which is
-a better finding than the position-dependence this table set out to show.
+Table 1: `ease[e](t)` (`e` a COMPTIME parameter, no branch) against
+`ease_dyn(e, t)` (`e` a run-time `Ease`, picked by a `match` on the curve and
+one on the side) for the SAME easing, so the delta is dispatch cost alone.
+`Ease(.quad, .start)` and `Ease(.bounce, .both)` are an early and the last
+case of the `match`.
 
 Table 2 is `Tween[T].value()` per tween per frame, N = 1e3..1e5, across the
 three interpolants the design note names: `lerp_real`, `lerp_vec3`, and

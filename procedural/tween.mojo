@@ -2,14 +2,11 @@
 
 Penner's easing set (linear, plus ten families -- quad, cubic, quart, quint,
 sine, expo, circ, back, elastic, bounce -- each with in/out/in-out variants,
-31 curves total) selected by `kind: Int`, a COMPTIME bracket parameter on
-`ease[e]`: the family/variant lookup happens at compile time (`comptime
-if`), so `ease[EASE_QUAD_OUT](t)` compiles straight to the quad-out formula
-with no runtime branch at all -- the dispatch really is free, not just
-cheap. `ease_dyn(kind, t)` is the data-driven counterpart (kind decided at
-runtime, e.g. loaded from an asset) built from the SAME `ease[k]` bodies via
-a `comptime for`-generated if-chain; `bench_tween.mojo` measures the two
-side by side.
+31 curves total) named by `Ease(curve, side)`. `ease[e](t)` takes it as a
+COMPTIME parameter and compiles to the one formula with no branch.
+`ease_dyn(e, t)` takes it at run time (e.g. loaded from an asset) and picks
+the same formula with a `match` on the curve and one on the side;
+`bench_tween.mojo` measures the two side by side.
 
 Every "out" and "in-out" variant is DERIVED from its family's "in" formula
 by the standard construction (`_ease_in` is the only formula hand-written
@@ -175,8 +172,10 @@ def ease[e: Ease](t: Real) -> Real:
                 return 1 - _ease_in[e.curve](2 - 2 * t) * 0.5
 
 
-@always_inline
+@no_inline
 def _ease_side[curve: EaseCurve](side: EaseSide, t: Real) -> Real:
+    """Not inlined: inside `ease_dyn` LLVM computes the polynomials of every curve before it branches (258 instead of
+    145 instructions per call over the 31 easings, Mojo 1.3.0)."""
     match side:
         case .start:
             return ease[Ease(curve, .start)](t)
