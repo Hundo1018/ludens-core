@@ -2369,4 +2369,4 @@ hierarchy script archetype cycles refused 471 entities removed 405
   random pile: 58587 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 47 / 47 checks
 --- tests/test_levels.mojo ---
-[PASS] levels - 71 / 71 checks
+[PASS] levels - 72 / 72 checks

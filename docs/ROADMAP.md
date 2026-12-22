@@ -4763,7 +4763,7 @@
 > 200 個隨機圖上結果相同(`test_relations` 20/20)。一萬個事件、目標以上 1 層:0.92–0.95 ms;8 層:11.0–11.1 ms。刪除一萬個同群組的實體 4.1–4.5 ms。
 > **進度註(2026-12-22,切片 5:換關卡)**:`EmbedWorld.set_persistent` / `clear_level`、`embed/levels.mojo` 的 `instantiate` / `change_level` / `load_level`
 > (接 `LevelDirector`);場景帶實體列(父子、標籤、群組、常駐)。換完的世界與重新建立的世界逐位相同,回傳新舊 handle 對照表。C-ABI 0.10 加 10 個函式
-> (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 71/71(A → B → A,每次之後 300 tick
+> (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 72/72(A → B → A,每次之後 300 tick
 > 每 tick 雜湊相同;隨機關卡 12 次)、`test_capi` 129/129(C 與 Mojo 雜湊相同)、`test_python_binding` 16/16、wasm gate 新場景 `levels` 原生等於 wasm64。
 > 替換 1000 / 10000 個剛體的關卡 2.2 / 24.4 ms(同場景一個 tick 8.3 / 89 ms)。
 > **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。

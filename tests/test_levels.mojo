@@ -23,6 +23,7 @@ from gameplay.objectives import ObjectiveLog
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3, length
 from harness.runner import Suite
+from physics.contact6 import ContactRule, RULE_FRICTION
 from physics.joints6 import JOINT_BROKEN
 from scheduler.rng import SplitMix64, range_f, range_i
 
@@ -214,6 +215,8 @@ def test_what_stays(mut s: Suite) raises:
     w.add_to_group(ball, level[0])  # a group that goes
     w.send_event(ball, 3, 4)
     w.send_event(level[1], 5, 6)
+    w.scene.rules.append(ContactRule(RULE_FRICTION, unpack_body(w.body_of(ball)).index(), O, 0.25))
+    w.scene.rules.append(ContactRule(RULE_FRICTION, 0, O, 0.75))  # the level's floor
     var olds = w.entities()
     var old_bodies = w.bodies()
     var before = w.state(w.body_of(pack))
@@ -235,6 +238,8 @@ def test_what_stays(mut s: Suite) raises:
     var after = w.state(w.body_of(p))
     s.check(length(after.pos - before.pos) == 0 and length(after.vel - before.vel) == 0 and length(after.omega - before.omega) == 0, "pose and velocity stay")
     s.check(w.body_of(p) == map.bodies[w_body(olds, old_bodies, pack, map.bodies, w.body_of(p))], "body handles map to the entity's body")
+    s.check(len(w.scene.rules) == 1 and w.scene.rules[0].body == unpack_body(w.body_of(map.entities[ball])).index() and w.scene.rules[0].value == 0.25,
+            "a contact rule of a body that stays goes with it, one of the level goes")
     s.check(w.get_user(w.body_of(p)) == 77 and w.get_material(w.body_of(map.entities[ball])) == 5, "host data stays")
     s.check(w.entity_tags(map.entities[mount]) == 9 and w.entity_parent(map.entities[ball]) == map.entities[mount], "tags and parents stay")
     var g = w.entity_groups(map.entities[ball])
