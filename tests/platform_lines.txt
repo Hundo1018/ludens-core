@@ -79,5 +79,6 @@ tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  h
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
+tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm

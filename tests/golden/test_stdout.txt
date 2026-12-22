@@ -2068,9 +2068,9 @@ first mode T1 0.9441842 ;  rope 0.9636574 ;  strand ftl_damping 0.5 0.7913368  0
 [PASS] terrain_deform - 11 / 11 checks
 --- tests/test_terrain_stream.mojo ---
 loaded cells 12  colliders 12
-box rests at y 0.70043486  bottom 0.45043486  terrain there 0.448987
+box rests at y 0.5290828  bottom 0.27908278  surface there 0.26696396
 after moving 1 km: removed 12 of 12  now 11 colliders, 11 loaded
-[PASS] terrain_stream - 5 / 5 checks
+[PASS] terrain_stream - 6 / 6 checks
 --- tests/test_tetmesh.mojo ---
   faceted sphere volume 0.5088204  (4/3 pi r^3 = 0.5235988 )
   sphere at 8 cells: nodes 447  tets 1350  volume 0.52734596 vs 0.5088204  error 0.036408782
