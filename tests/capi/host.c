@@ -486,6 +486,82 @@ int main(void) {
         ld_world_destroy(q9);
     }
 
+    /* -- 0.10 (17.97): entities: a cart with a mount and a turret, a level root, dimension, errors (native_abi10) */
+    {
+        ld_world* e10 = NULL;
+        ld_world_create(1.0 / 60.0, 0.0f, -9.8f, 0.0f, &e10);
+        ld_body_add_box(e10, 0.0f, -0.5f, 0.0f, 20.0f, 0.5f, 20.0f, 0.0f, 1);
+        ld_body cart = ld_body_add_box(e10, 0.0f, 0.5f, 0.0f, 1.0f, 0.25f, 0.5f, 5.0f, 0);
+        ld_body crate = ld_body_add_box(e10, 4.0f, 0.5f, 0.0f, 0.5f, 0.5f, 0.5f, 1.0f, 0);
+        ld_entity ce = ld_body_entity(e10, cart), xe = ld_body_entity(e10, crate);
+        float s45 = 0.70710678f;
+        ld_entity level = ld_entity_spawn(e10, LD_NO_ENTITY, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 3, -1);
+        ld_entity mount = ld_entity_spawn(e10, ce, 0.0f, 0.5f, 0.0f, 0.0f, s45, 0.0f, s45, 3, -1);
+        ld_entity turret = ld_entity_spawn(e10, mount, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 3, -1);
+        int32_t sp1 = ld_entity_set_parent(e10, xe, level);
+        ld_body_set_velocity(e10, cart, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        ld_world_step_ticks(e10, 60);
+        uint64_t h10 = 0;
+        ld_world_hash(e10, &h10);
+        float cp[13], wp[7], lp[7];
+        ld_body_get_state(e10, cart, cp);
+        int32_t gw = ld_entity_get_pose(e10, turret, LD_SPACE_WORLD, wp);
+        int32_t gl = ld_entity_get_pose(e10, turret, LD_SPACE_LOCAL, lp);
+        /* the mount turns +x into -z: the turret is 1 m along -z from the mount */
+        printf("abi10 %llx %d get %d %d turret %.4f %.4f %.4f local %.4f\n", (unsigned long long)h10, sp1, gw, gl,
+               wp[0] - cp[0], wp[1] - cp[1], wp[2] - cp[2], lp[0]);
+        ld_entity up = 0, kids[8], all[8];
+        ld_body eb = 0;
+        int32_t dim = 0, plane = 0;
+        ld_entity_get_parent(e10, turret, &up);
+        int parent_ok = up == mount;
+        ld_entity_get_parent(e10, level, &up);
+        parent_ok += up == LD_NO_ENTITY;
+        int64_t nk = ld_entity_children(e10, level, NULL, 0);
+        int64_t nk2 = ld_entity_children(e10, level, kids, 8);
+        int64_t nks = ld_entity_children(e10, level, kids + 1, 0);
+        int kid_ok = kids[0] == xe;
+        ld_entity_get_body(e10, xe, &eb);
+        int body_ok = eb == crate;
+        ld_entity_get_body(e10, mount, &eb);
+        body_ok += eb == -1;
+        ld_entity_get_dim(e10, ce, &dim, &plane);
+        int64_t cnt = ld_world_entity_count(e10);
+        int64_t nall = ld_world_get_entities(e10, all, 8);
+        printf("abi10_tree parent %d kids %lld %lld %lld %d body %d dim %d %d count %lld %lld lower %d raise %d\n", parent_ok,
+               (long long)nk, (long long)nk2, (long long)nks, kid_ok, body_ok, dim, plane, (long long)cnt, (long long)nall,
+               ld_entity_request_lower(e10, ce, -1), ld_entity_request_raise(e10, ce));
+        /* save, load into another world: the handles still name the same things */
+        int64_t sz = ld_world_save_size(e10);
+        uint8_t* blob = (uint8_t*)malloc((size_t)sz);
+        ld_world_save(e10, blob, sz);
+        ld_world* l10 = NULL;
+        ld_world_create(1.0 / 60.0, 0.0f, -9.8f, 0.0f, &l10);
+        int32_t ldr = ld_world_load(l10, blob, sz);
+        free(blob);
+        uint64_t h10b = 0;
+        ld_world_hash(l10, &h10b);
+        up = 0;
+        ld_entity_get_parent(l10, turret, &up);
+        printf("abi10_load %d same %d parent %d\n", ldr, h10b == h10, up == mount);
+        /* errors change nothing; despawning the cart takes the mount, the turret and the body */
+        printf("abi10_err %d %lld %lld %lld %d %d %d %d\n", ld_entity_set_parent(e10, ce, turret),
+               (long long)ld_entity_spawn(e10, LD_NO_ENTITY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2, 0),
+               (long long)ld_entity_spawn(e10, 12345, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 3, -1),
+               (long long)ld_entity_spawn(e10, LD_NO_ENTITY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 3, -1),
+               ld_entity_set_local_pose(e10, ce, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f),
+               ld_entity_get_pose(e10, turret, 7, wp), ld_entity_get_pose(e10, 12345, LD_SPACE_WORLD, wp),
+               ld_entity_get_pose(e10, turret, LD_SPACE_WORLD, NULL));
+        uint64_t h10c = 0;
+        ld_world_hash(e10, &h10c);
+        int32_t dsp = ld_entity_despawn(e10, ce);
+        printf("abi10_despawn same %d rc %d alive %d %d %d body %d again %d null %d\n", h10c == h10, dsp,
+               ld_entity_alive(e10, mount), ld_entity_alive(e10, turret), ld_entity_alive(e10, xe), ld_body_alive(e10, cart),
+               ld_entity_despawn(e10, ce), ld_entity_alive(NULL, ce));
+        ld_world_destroy(l10);
+        ld_world_destroy(e10);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

@@ -24,6 +24,13 @@ BEGAN = C.LD_EVENT_BEGAN
 STAY = C.LD_EVENT_STAY
 ENDED = C.LD_EVENT_ENDED
 
+DIM_OK = C.LD_DIM_OK
+DIM_ALREADY = C.LD_DIM_ALREADY
+DIM_REFUSED_OVERLAP = C.LD_DIM_REFUSED_OVERLAP
+DIM_REFUSED_OCCUPIED = C.LD_DIM_REFUSED_OCCUPIED
+DIM_REFUSED_NATIVE = C.LD_DIM_REFUSED_NATIVE
+DIM_REFUSED_INVALID = C.LD_DIM_REFUSED_INVALID
+
 
 class LudensError(Exception):
     code = 0
@@ -92,6 +99,12 @@ def _bh(b):
     return int(b.handle) if isinstance(b, Body) else int(b)
 
 
+def _quat(r):
+    if len(r) != 4:
+        raise ArgumentError("rot must be a quaternion x, y, z, w")
+    return tuple(map(float, r))
+
+
 def _f3(v, name):
     try:
         x, y, z = v
@@ -102,6 +115,104 @@ def _f3(v, name):
 
 _get_state = C.lib.ld_body_get_state
 _STATE13 = struct.Struct("13f")
+
+
+class Entity:
+    """An entity of a world (ABI 0.10): a body (`Body.entity`) or a place without one (`World.spawn_entity`): a group, a
+    mount point, a level root. A child is placed in its parent's frame and follows it."""
+
+    __slots__ = ("world", "handle")
+
+    def __init__(self, world, handle):
+        self.world = world
+        self.handle = handle
+
+    def __eq__(self, other):
+        return isinstance(other, Entity) and other.world is self.world and other.handle == self.handle
+
+    def __hash__(self):
+        return hash(self.handle)
+
+    def __repr__(self):
+        return "Entity(id=%d, gen=%d)" % (self.handle & 0xFFFFFFFF, self.handle >> 32)
+
+    def _get(self, fn, ctype):
+        out = ctype(0)
+        self.world._check(fn(self.world._h, self.handle, byref(out)))
+        return out.value
+
+    @property
+    def alive(self):
+        return self.world._check(C.lib.ld_entity_alive(self.world._h, self.handle)) == 1
+
+    def despawn(self):
+        """Remove the entity and everything below it, with their bodies."""
+        self.world._check(C.lib.ld_entity_despawn(self.world._h, self.handle))
+
+    @property
+    def parent(self):
+        """The parent `Entity`, or None. Set it to move the entity: one without a body keeps its local pose, a body its
+        world pose."""
+        h = self._get(C.lib.ld_entity_get_parent, c_int64)
+        return None if h == C.LD_NO_ENTITY else Entity(self.world, h)
+
+    @parent.setter
+    def parent(self, other):
+        h = C.LD_NO_ENTITY if other is None else other.handle
+        self.world._check(C.lib.ld_entity_set_parent(self.world._h, self.handle, h))
+
+    def children(self):
+        """In the order they were attached."""
+        w = self.world
+        n = w._check(C.lib.ld_entity_children(w._h, self.handle, None, 0))
+        out = (c_int64 * max(n, 1))()
+        n = w._check(C.lib.ld_entity_children(w._h, self.handle, out, n))
+        return [Entity(w, out[i]) for i in range(n)]
+
+    @property
+    def body(self):
+        h = self._get(C.lib.ld_entity_get_body, c_int64)
+        return None if h < 0 else Body(self.world, h)
+
+    def _pose(self, space):
+        out = (c_float * 7)()
+        self.world._check(C.lib.ld_entity_get_pose(self.world._h, self.handle, space, out))
+        return tuple(out[:3]), tuple(out[3:])
+
+    def pose(self):
+        """(position xyz, rotation xyzw) in the world."""
+        return self._pose(C.LD_SPACE_WORLD)
+
+    def local_pose(self):
+        """(position xyz, rotation xyzw) in the parent's frame."""
+        return self._pose(C.LD_SPACE_LOCAL)
+
+    def set_local_pose(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Place an entity without a body; a body is placed with `Body.teleport`."""
+        self.world._check(C.lib.ld_entity_set_local_pose(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
+
+    @property
+    def dim(self):
+        """2 or 3."""
+        out = c_int32(0)
+        self.world._check(C.lib.ld_entity_get_dim(self.world._h, self.handle, byref(out), None))
+        return out.value
+
+    @property
+    def plane(self):
+        """Index of the plane a 2D entity is on, None for a 3D one."""
+        out = c_int32(0)
+        self.world._check(C.lib.ld_entity_get_dim(self.world._h, self.handle, None, byref(out)))
+        return None if out.value < 0 else out.value
+
+    def request_lower(self, plane=-1):
+        """Ask for the entity's shadow on a plane (-1: the default one). A `DIM_*` code; refused until the 2D world is
+        behind `World`."""
+        return self.world._check(C.lib.ld_entity_request_lower(self.world._h, self.handle, int(plane)))
+
+    def request_raise(self):
+        """Ask for the entity's 3D shape back. A `DIM_*` code."""
+        return self.world._check(C.lib.ld_entity_request_raise(self.world._h, self.handle))
 
 
 class Body:
@@ -126,6 +237,11 @@ class Body:
     def alive(self):
         return self.world._check(C.lib.ld_body_alive(self.world._h, self.handle)) == 1
 
+    @property
+    def entity(self):
+        """The `Entity` this body is (ABI 0.10)."""
+        return Entity(self.world, self.world._check(C.lib.ld_body_entity(self.world._h, self.handle)))
+
     def state(self):
         w = self.world
         out = w._st
@@ -142,9 +258,7 @@ class Body:
         self.world._check(C.lib.ld_body_apply_impulse(self.world._h, self.handle, *_f3(j, "impulse")))
 
     def teleport(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
-        if len(rot) != 4:
-            raise ArgumentError("rot must be a quaternion x, y, z, w")
-        self.world._check(C.lib.ld_body_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *map(float, rot)))
+        self.world._check(C.lib.ld_body_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
 
     def remove(self):
         self.world._check(C.lib.ld_body_remove(self.world._h, self.handle))
@@ -313,6 +427,19 @@ class World:
 
     def set_joint_break(self, joint, force, torque):
         self._check(C.lib.ld_joint_set_break(self._h, int(joint), float(force), float(torque)))
+
+    def spawn_entity(self, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0, 1.0), parent=None, dim=3, plane=None):
+        """An `Entity` without a body, placed in the frame of `parent` (an `Entity`) or in the world (ABI 0.10)."""
+        ph = C.LD_NO_ENTITY if parent is None else parent.handle
+        h = C.lib.ld_entity_spawn(self._h, ph, *_f3(pos, "pos"), *_quat(rot), int(dim), -1 if plane is None else int(plane))
+        return Entity(self, self._check(h))
+
+    def entities(self):
+        """Every entity, bodies included, in id order (ABI 0.10)."""
+        n = self._check(C.lib.ld_world_entity_count(self._h))
+        out = (c_int64 * max(n, 1))()
+        n = self._check(C.lib.ld_world_get_entities(self._h, out, n))
+        return [Entity(self, out[i]) for i in range(n)]
 
     def add_hull(self, pos, verts, mass=1.0, static=False):
         """A convex body from the hull of verts (around pos); its origin is the hull's centre of mass (ABI 0.9)."""

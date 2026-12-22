@@ -100,6 +100,27 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
         self.alive.set(e.id, e.gen)
         return True
 
+    def restore_ids(mut self, var gens: List[Int], var free_ids: List[Int]) raises:
+        """Put back the id allocator of a saved world (`gens`, `free_ids`): ids not on the free list are alive, without
+        components. Later spawns then give the handles the saved world would have given. Only on a backend that never
+        spawned; raises for a free id that is out of range or listed twice, and for a negative generation."""
+        if self.counter != 0:
+            raise Error("restore_ids: the backend has entities already")
+        var is_free = List[Bool](length=len(gens), fill=False)
+        for id in free_ids:
+            if id < 0 or id >= len(gens) or is_free[id]:
+                raise Error("restore_ids: bad free list")
+            is_free[id] = True
+        for g in gens:
+            if g < 0:
+                raise Error("restore_ids: bad generation")
+        for id in range(len(gens)):
+            if not is_free[id]:
+                self.alive.set(id, gens[id])
+        self.counter = len(gens)
+        self.gens = gens^
+        self.free_ids = free_ids^
+
     def despawn(mut self, e: Entity):
         if not self.is_alive(e):
             return

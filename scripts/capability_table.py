@@ -43,6 +43,8 @@ CAPS = [
      r'"material_friction"', r"SceneMaterial", r"set_material_friction|physics\.material"),
     ("剛體", "碰撞層", ["physics/solver6.mojo"], r"def set_layer", r"ld_body_set_layer", r'"layer"', r"category", r"set_layer"),
     ("剛體", "連續碰撞(CCD)", ["physics/ccd6.mojo"], r"def set_ccd", r"ld_body_set_ccd", None, r"ccd_mode", r"ccd"),
+    ("實體", "實體 / 父子階層", ["ecs/world.mojo", "ecs/relations.mojo"], r"def spawn_entity", r"ld_entity_spawn", r'"entity"',
+     r"entity\.", r"spawn_entity"),
     ("關節", "球 / 距離 / 鉸鏈 / 焊接", ["physics/joints6.mojo"], r"def add_ball_joint", r"ld_joint_add_(ball|hinge)", r'"joint"',
      r"SceneJoint", r"add_ball_joint|add_hinge_joint"),
     ("關節", "限制 / 馬達 / 彈簧 / 滑軌 / cone-twist", ["physics/joint_ext.mojo"], r"def (set_joint_limit|set_joint_motor|add_slider)",

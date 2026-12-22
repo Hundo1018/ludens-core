@@ -20,6 +20,9 @@ makes that possible. Transactions nest (only the outermost counts), consecutive 
 `merge_key` on the same bodies merge into one step (a drag is one undo), a new commit ends the redo chain, and the
 oldest steps are dropped past `max_steps`.
 
+It keeps no entity state (ROADMAP 17.97): touching a body whose entity has a parent or children raises, and a body brought
+back by an undo is a new entity.
+
 What it covers is what `scene_io` covers: box and sphere bodies, their pose, velocity, properties, collision layer,
 host material and user data. It restores authored state; the solver's runtime state (sleeping, warm-start caches) is
 the solver's to rebuild. `SnapshotUndo` is the other implementation of the same contract: one deterministic snapshot
@@ -216,6 +219,8 @@ struct UndoLog(Movable):
             raise Error("UndoLog.touch: no open transaction")
         if self.cur.find(h) >= 0:
             return
+        if world.entity_linked(h):
+            raise Error("UndoLog.touch: the body's entity has a parent or children, which this log does not keep; use SnapshotUndo")
         self._capture_flags(world)
         self.cur.add(BodyRec(h, True, True, body_record(world, h), SceneBody.empty()))
 

@@ -24,7 +24,9 @@ them: the boundary is the deliverable).
 from std.python import Python, PythonObject
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
+from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
+from embed.entities import NO_ENTITY
 from embed.world import (
     EmbedWorld,
     ABI_MAJOR,
@@ -150,6 +152,25 @@ def native_abi9() raises -> UInt64:
     var bj = w.add_ball_joint(hook, load, _v(0, -0.5, 0), _v(0, 0.5, 0))
     w.set_joint_break(bj, 100, 100)
     for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_abi10() raises -> UInt64:
+    """The 0.10 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = w.add_box(_v(0, -0.5, 0), _v(20, 0.5, 20), 0, True)
+    var cart = w.add_box(_v(0, 0.5, 0), _v(1, 0.25, 0.5), 5, False)
+    var crate = w.add_box(_v(4, 0.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    var ce = w.entity_of(cart)
+    var xe = w.entity_of(crate)
+    var s45 = Real(0.70710678)
+    var level = w.spawn_entity(NO_ENTITY, _v(10, 0, 0), Quat.identity())
+    var mount = w.spawn_entity(ce, _v(0, 0.5, 0), Quat(0, s45, 0, s45))
+    _ = w.spawn_entity(mount, _v(1, 0, 0), Quat.identity())
+    w.set_entity_parent(xe, level)
+    w.set_velocity(cart, _v(1, 0, 0), _v(0, 0, 0))
+    for _ in range(60):
         w.physics_tick()
     return w.hash()
 
@@ -356,6 +377,31 @@ def main() raises:
             "0.9 errors: flat hull, index past the vertices, nx below 2, unknown joint, zero quaternion, negative radius -> LD_ERR_ARG ("
             + get(kv, "abi9_err", 0) + " " + get(kv, "abi9_err", 1) + " " + get(kv, "abi9_err", 2) + " " + get(kv, "abi9_err", 3) + " "
             + get(kv, "abi9_err", 4) + " " + get(kv, "abi9_err", 5) + ")")
+
+    # 0.10 (17.97): entities from C
+    var h10 = String(bi.str(bi.int(get(kv, "abi10", 0), 16)))
+    s.check(h10 == String(native_abi10()), "0.10: a cart with a mount and a turret, a crate under a level root: C host hash == native (" + h10 + ")")
+    s.check(get(kv, "abi10", 1) == "0" and get(kv, "abi10", 3) == "0" and get(kv, "abi10", 4) == "0", "0.10: set_parent and get_pose return LD_OK")
+    s.check(abs(Float64(get(kv, "abi10", 6))) < 2e-3 and abs(Float64(get(kv, "abi10", 7)) - 0.5) < 2e-3
+            and abs(Float64(get(kv, "abi10", 8)) + 1.0) < 2e-3 and get(kv, "abi10", 10) == "1.0000",
+            "0.10: the turret rides the cart, 0.5 m up and 1 m along the mount's x ("
+            + get(kv, "abi10", 6) + " " + get(kv, "abi10", 7) + " " + get(kv, "abi10", 8) + ")")
+    s.check(get(kv, "abi10_tree", 1) == "2" and get(kv, "abi10_tree", 3) == "1" and get(kv, "abi10_tree", 4) == "1"
+            and Int(get(kv, "abi10_tree", 5)) == LD_ERR_BUFFER and get(kv, "abi10_tree", 6) == "1" and get(kv, "abi10_tree", 8) == "2",
+            "0.10: parent, children (count, fill, short buffer) and body of an entity")
+    s.check(get(kv, "abi10_tree", 10) == "3" and get(kv, "abi10_tree", 11) == "-1" and get(kv, "abi10_tree", 13) == "6" and get(kv, "abi10_tree", 14) == "6"
+            and get(kv, "abi10_tree", 16) == "5" and get(kv, "abi10_tree", 18) == "1",
+            "0.10: 3 bodies and 3 plain entities, all 3D with plane -1; lowering is refused (5), raising a 3D entity is already done (1)")
+    s.check(get(kv, "abi10_load", 0) == "0" and get(kv, "abi10_load", 2) == "1" and get(kv, "abi10_load", 4) == "1",
+            "0.10: a load gives the same hash and the same parent under the same handles")
+    s.check(Int(get(kv, "abi10_err", 0)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 1)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 2)) == LD_ERR_STALE
+            and Int(get(kv, "abi10_err", 3)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 4)) == LD_ERR_ARG and Int(get(kv, "abi10_err", 5)) == LD_ERR_ARG
+            and Int(get(kv, "abi10_err", 6)) == LD_ERR_STALE and Int(get(kv, "abi10_err", 7)) == LD_ERR_ARG,
+            "0.10 errors: cycle, dim 2, zero quaternion, local pose of a body, unknown space, null output -> ARG; unknown parent or entity -> STALE")
+    s.check(get(kv, "abi10_despawn", 1) == "1" and get(kv, "abi10_despawn", 3) == "0" and get(kv, "abi10_despawn", 5) == "0"
+            and get(kv, "abi10_despawn", 6) == "0" and get(kv, "abi10_despawn", 7) == "1" and get(kv, "abi10_despawn", 9) == "0"
+            and Int(get(kv, "abi10_despawn", 11)) == LD_ERR_STALE and Int(get(kv, "abi10_despawn", 13)) == LD_ERR_HANDLE,
+            "0.10: the refused calls changed nothing; despawning the cart removes its body, mount and turret, not the crate")
 
     # --- navigation parity
     var vs = List[Vec3]()

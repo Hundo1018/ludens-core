@@ -16,6 +16,12 @@ toolchain.
 from ._capi import library_path
 from .world import (
     BEGAN,
+    DIM_ALREADY,
+    DIM_OK,
+    DIM_REFUSED_INVALID,
+    DIM_REFUSED_NATIVE,
+    DIM_REFUSED_OCCUPIED,
+    DIM_REFUSED_OVERLAP,
     ENDED,
     POST,
     PRE,
@@ -26,6 +32,7 @@ from .world import (
     BufferTooSmallError,
     CallbackError,
     ContactEvent,
+    Entity,
     FormatError,
     TransferError,
     HandleError,

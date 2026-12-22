@@ -11,6 +11,8 @@ excluded item starts being carried (so the list is shrunk) and when a carried it
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
+from geometry.quat import Quat
+from embed.entities import NO_ENTITY
 from embed.world import EmbedWorld, save_excludes
 
 comptime K_VELOCITY = 0
@@ -27,17 +29,18 @@ comptime K_JOINT = 10
 comptime K_HULL = 11
 comptime K_TRIMESH = 12
 comptime K_HEIGHTFIELD = 13
-comptime K_JLIMITS = 14  # from here on both worlds have the same hinge; only its ext differs
-comptime K_JMOTOR = 15
-comptime K_JSPRING = 16
-comptime K_JBREAK = 17
-comptime K_COUNT = 18
+comptime K_ENTITY = 14
+comptime K_JLIMITS = 15  # from here on both worlds have the same hinge; only its ext differs
+comptime K_JMOTOR = 16
+comptime K_JSPRING = 17
+comptime K_JBREAK = 18
+comptime K_COUNT = 19
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
-                               "joint_limits", "joint_motor", "joint_spring", "joint_break"]
+                               "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break"]
     return names[k]
 
 
@@ -91,6 +94,9 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_HEIGHTFIELD:
         var hts: List[Real] = [0.0, 0.2, 0.0, 0.2, 0.6, 0.2, 0.0, 0.2, 0.0]
         _ = w.add_heightfield(hts, 3, 3, 1.0, 0.0, -1.0)  # a bump under the sphere
+    elif k == K_ENTITY:
+        var group = w.spawn_entity(NO_ENTITY, Vec3(1, 2, 3, 0), Quat.identity())
+        w.set_entity_parent(w.entity_of(hs[2]), group)
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:
@@ -143,6 +149,9 @@ def main() raises:
             restored = c.get_material(c.bodies()[2]) == 7
         elif k == K_USER:
             restored = c.get_user(c.bodies()[2]) == 4242
+        elif k == K_ENTITY:
+            var up = c.entity_parent(c.entity_of(c.bodies()[2]))
+            restored = up != NO_ENTITY and up == a.entity_parent(a.entity_of(a.bodies()[2])) and c.entity_pose(up).pos[2] == 3
         else:
             _run(a, 90)
             _run(c, 90)

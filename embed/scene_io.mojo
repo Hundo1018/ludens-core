@@ -257,6 +257,8 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
         raise Error("export_scene: the world has a water tank (not representable in scene v1)")
     if len(world.scene.softs) > 0:
         raise Error("export_scene: the world has soft bodies (not representable in scene v1)")
+    if world.has_groups():
+        raise Error("export_scene: the world has entities without a body or parent links (not representable in scene v1)")
     if len(world.scene.rules) > 0:
         raise Error("export_scene: the world has contact rules (not representable in scene v1)")
 

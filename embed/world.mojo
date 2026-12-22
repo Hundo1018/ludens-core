@@ -17,7 +17,7 @@ C layer (`capi.mojo`), because a callback re-enters the API through the
 handle and must not run while a Mojo reference to the world is held.
 
 `save` / `load` round-trip the whole simulation state (tick, accumulator,
-scene via `physics.serialize.scene_to_bytes`) exactly; `hash` is FNV-1a over
+scene via `physics.serialize.scene_to_bytes`, entities) exactly; `hash` is FNV-1a over
 that blob, so two hosts that agree on `hash` agree on every body bit.
 """
 
@@ -44,9 +44,13 @@ from collision.collider_set import CompoundSpec
 from physics.joint_ext import MOTOR_NONE, MOTOR_VELOCITY, MOTOR_POSITION
 from physics.mass_props import hull_mass
 from collision.contact_events import ContactEvent
+from ecs.entity import Entity
+from ecs.transform import Transform
+from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
+from .entities import EntityDim, EntityLayer, EntityPose, NO_ENTITY, check_dim, pack_entity
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 9
+comptime ABI_MINOR = 10
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -69,6 +73,7 @@ comptime EVENT_ENDED = 2
 
 comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
+comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
 comptime _FNV_OFFSET = UInt64(0xCBF29CE484222325)
@@ -258,6 +263,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var user_gen: List[UInt32]
     var material: List[UInt32]  # 17.90 host material id per body slot (0 = none)
     var material_gen: List[UInt32]
+    var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
 
     def __init__(out self, dt: Float64, gravity: Vec3, max_steps: Int = 8) raises:
         if not (dt > 0) or not isfinite(dt):
@@ -293,6 +299,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.user_gen = List[UInt32]()
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
+        self.ents = EntityLayer()
 
     # ------------------------------------------------------------ settings
 
@@ -555,7 +562,233 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         return unpack_body(h)
 
     def remove(mut self, h: Int64) raises:
-        self.scene.remove_body(self._id(h))
+        """Remove a body, and its entity with everything below it (`despawn_entity`). Raises, with nothing changed, while
+        a joint or a drive holds the body."""
+        var id = self._id(h)
+        var e = self.ents.slot_entity(id.index())
+        if e.id < 0:
+            self.scene.remove_body(id)
+            return
+        self.scene.check_removable(id)
+        self._despawn_tree(e)
+
+    # ------------------------------------------------------ entities (17.97)
+
+    def _sync_entities(mut self):
+        """One entity per live body: entities whose body is gone go (with what is below them), bodies without an entity
+        get one, in slot order. Turns the layer on."""
+        self.ents.on = True
+        for slot in range(len(self.ents.of_slot)):
+            var e = self.ents.of_slot[slot]
+            if e.id < 0 or self.scene.bset.is_valid(self.ents.body(e)):
+                continue
+            try:
+                self._despawn_tree(e)
+            except err:
+                # something below holds a body that cannot be removed: only this entity goes, its children become roots
+                self.error = String(err)
+                self.ents.unlink(slot)
+                try:
+                    for c in self.ents.ecs.children(e):
+                        self.ents.ecs.clear_parent(c)
+                except:
+                    debug_assert(False, "EmbedWorld: the relation indexes disagree")
+                self.ents.ecs.despawn(e)
+        for slot in range(len(self.scene.bset.bodies)):
+            if not self.scene.bset.is_removed(slot) and self.ents.slot_entity(slot).id < 0:
+                self.ents.adopt(self.scene.bset.id_of(slot))
+
+    def _despawn_tree(mut self, e: Entity) raises:
+        """Remove `e` and its descendants with their bodies and every joint of those bodies. Raises before the first
+        change when a drive or the fractured object holds one of the bodies."""
+        var gone = self.ents.ecs.rels.subtree(e)
+        var ids = List[BodyId]()
+        var hit = List[Bool](length=len(self.scene.bset.bodies), fill=False)
+        for x in gone:
+            var id = self.ents.body(x)
+            if id.slot >= 0 and self.scene.bset.is_valid(id):
+                ids.append(id)
+                hit[id.index()] = True
+        if len(ids) > 0:
+            for d in self.scene.drives:
+                if hit[d.a] or hit[d.b]:
+                    raise Error("despawn: a body below this entity is held by a drive; remove the drive first")
+            if self.fracture_on:
+                for f in range(len(self.fracture.bid)):
+                    if self.fracture.alive[f] and self.fracture.nbond[f] > 0 and hit[self.fracture.bid[f].index()]:
+                        raise Error("despawn: a body below this entity is a welded fragment of the fractured object")
+            for j in range(len(self.scene.joints)):
+                ref jt = self.scene.joints[j]
+                if jt.kind != JOINT_BROKEN and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
+                    self.scene.remove_joint(j)
+            for id in ids:
+                self.scene.remove_body(id)
+        for x in gone:
+            var id = self.ents.body(x)
+            if id.slot >= 0:
+                self.ents.unlink(id.index())
+        self.ents.ecs.despawn(e)
+
+    def _ent(self, h: Int64) raises -> Entity:
+        if not self.entity_alive(h):
+            raise Error("stale or unknown entity handle")
+        return self.ents.unpack(h)
+
+    def entity_alive(self, h: Int64) -> Bool:
+        """False for a despawned entity, and as soon as its body or that of an ancestor was removed."""
+        var e = self.ents.unpack(h)
+        if not self.ents.ecs.is_alive(e):
+            return False
+        try:
+            while e.id >= 0:
+                var id = self.ents.body(e)
+                if id.slot >= 0 and not self.scene.bset.is_valid(id):
+                    return False
+                e = self.ents.ecs.parent_of(e)
+        except:
+            debug_assert(False, "EmbedWorld: the relation indexes disagree")
+        return True
+
+    def entity_of(mut self, h: Int64) raises -> Int64:
+        """The entity of body `h`. Every body is one; the first call makes them."""
+        var slot = self._id(h).index()
+        var e = self.ents.slot_entity(slot)
+        if e.id < 0 or self.ents.body(e).gen != self.scene.bset.id_of(slot).gen:
+            self._sync_entities()
+            e = self.ents.slot_entity(slot)
+        return pack_entity(e)
+
+    def body_of(self, e: Int64) raises -> Int64:
+        """The body of entity `e`, or -1 for one without a body."""
+        var id = self.ents.body(self._ent(e))
+        return pack_body(id) if id.slot >= 0 else Int64(-1)
+
+    def spawn_entity(mut self, parent: Int64, pos: Vec3, rot: Quat, dim: Int = 3, plane: Int = -1) raises -> Int64:
+        """An entity without a body (a group, a mount point, a level root) at `pos`, `rot` in `parent`'s frame, or in the
+        world for `NO_ENTITY`. `dim` 2 raises until the 2D world is behind EmbedWorld (ROADMAP 17.107 step 5)."""
+        check_dim(dim, plane, "spawn_entity")
+        var p = self._local("spawn_entity", pos, rot)
+        if parent != NO_ENTITY:
+            _ = self._ent(parent)
+        self._sync_entities()
+        var up = self._ent(parent) if parent != NO_ENTITY else Entity(-1, -1)
+        var e = self.ents.spawn(dim, plane)
+        self.ents.set_local(e, p)
+        if up.id >= 0:
+            self.ents.ecs.set_parent(e, up)
+        return pack_entity(e)
+
+    def _local(self, what: String, pos: Vec3, rot: Quat) raises -> EntityPose:
+        if not _finite3(pos) or not isfinite(rot.x) or not isfinite(rot.y) or not isfinite(rot.z) or not isfinite(rot.w):
+            raise Error(what + ": the pose must be finite")
+        return EntityPose(Vec3(pos[0], pos[1], pos[2], 0), self._unit(rot, what))
+
+    def despawn_entity(mut self, e: Int64) raises:
+        """Remove an entity and everything below it, with their bodies and the joints of those bodies. Raises, with
+        nothing changed, when a drive or an unbroken weld of the fractured object holds one of the bodies."""
+        self._despawn_tree(self._ent(e))
+
+    def set_entity_parent(mut self, child: Int64, parent: Int64) raises:
+        """Attach `child` under `parent`, or make it a root (`NO_ENTITY`). An entity without a body keeps its local pose
+        and so moves in the world; a body keeps its world pose. Raises, with nothing changed, for a cycle."""
+        var c = self._ent(child)
+        if parent == NO_ENTITY:
+            self.ents.ecs.clear_parent(c)
+        else:
+            self.ents.ecs.set_parent(c, self._ent(parent))
+
+    def entity_parent(self, e: Int64) raises -> Int64:
+        var p = self.ents.ecs.parent_of(self._ent(e))
+        return pack_entity(p) if p.id >= 0 else NO_ENTITY
+
+    def entity_children(self, e: Int64) raises -> List[Int64]:
+        """In the order they were attached."""
+        var out = List[Int64]()
+        for c in self.ents.ecs.children(self._ent(e)):
+            var h = pack_entity(c)
+            if self.entity_alive(h):
+                out.append(h)
+        return out^
+
+    def entities(mut self) -> List[Int64]:
+        """Every entity, in id order."""
+        self._sync_entities()
+        var out = List[Int64]()
+        ref be = self.ents.ecs.backend
+        for id in range(len(be.gens)):
+            var e = Entity(id, be.gens[id])
+            if be.is_alive(e):
+                out.append(pack_entity(e))
+        return out^
+
+    def entity_count(mut self) -> Int:
+        self._sync_entities()
+        return self.ents.ecs.entity_count()
+
+    def has_groups(self) -> Bool:
+        """Is there anything beyond "one entity per body": an entity without a body, or an edge?"""
+        if not self.ents.ecs.rels.is_empty():
+            return True
+        return len(self.ents.ecs.query1[Transform]()) > 0
+
+    def entity_linked(self, h: Int64) raises -> Bool:
+        """Has the entity of body `h` a parent or children?"""
+        var e = self.ents.slot_entity(self._id(h).index())
+        return e.id >= 0 and e.id in self.ents.ecs.rels.touch
+
+    def _pose(self, e: Entity) raises -> EntityPose:
+        """World pose: from the nearest ancestor with a body, or the root, down to `e`."""
+        var chain = List[EntityPose]()
+        var at = e
+        while at.id >= 0:
+            var id = self.ents.body(at)
+            if id.slot >= 0:
+                ref b = self.scene.bset.bodies[id.index()]
+                chain.append(EntityPose(b.position(), b.rotation()))
+                break
+            var t = self.ents.ecs.get[Transform](at)
+            chain.append(EntityPose(t.translation, t.rotation))
+            at = self.ents.ecs.parent_of(at)
+        var p = chain[len(chain) - 1]
+        for i in reversed(range(len(chain) - 1)):
+            p = p.then(chain[i])
+        return p
+
+    def entity_pose(self, e: Int64) raises -> EntityPose:
+        """The pose in the world. A body's is the solver's."""
+        return self._pose(self._ent(e))
+
+    def entity_local_pose(self, e: Int64) raises -> EntityPose:
+        """The pose in the parent's frame: as set for an entity without a body, derived for a body."""
+        var x = self._ent(e)
+        if self.ents.body(x).slot < 0:
+            var t = self.ents.ecs.get[Transform](x)
+            return EntityPose(t.translation, t.rotation)
+        var p = self.ents.ecs.parent_of(x)
+        return self._pose(p).local_of(self._pose(x)) if p.id >= 0 else self._pose(x)
+
+    def set_entity_local_pose(mut self, e: Int64, pos: Vec3, rot: Quat) raises:
+        """Place an entity without a body in its parent's frame. A body is placed with `teleport`."""
+        var x = self._ent(e)
+        if self.ents.body(x).slot >= 0:
+            raise Error("set_entity_local_pose: the entity has a body, whose pose is the solver's; use teleport")
+        self.ents.set_local(x, self._local("set_entity_local_pose", pos, rot))
+
+    def entity_dim(self, e: Int64) raises -> Int:
+        return self.ents.ecs.get[EntityDim](self._ent(e)).dim
+
+    def entity_plane(self, e: Int64) raises -> Int:
+        """The plane a 2D entity is on, -1 for a 3D one."""
+        return self.ents.ecs.get[EntityDim](self._ent(e)).plane
+
+    def request_lower(self, e: Int64, plane: Int = -1) -> Int:
+        """Ask for the entity's shadow on a plane (`MixedWorld.request_lower`; -1: the default plane). A `DIM_*` code;
+        this world has no planes yet, so always `DIM_REFUSED_INVALID` (ROADMAP 17.107 step 5)."""
+        return DIM_REFUSED_INVALID
+
+    def request_raise(self, e: Int64) -> Int:
+        """Ask for the entity's 3D shape back (`MixedWorld.request_raise`). A `DIM_*` code."""
+        return DIM_ALREADY if self.entity_alive(e) else DIM_REFUSED_INVALID
 
     # ------------------------------------------------- host mapping (17.78)
 
@@ -845,6 +1078,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def physics_tick(mut self):
         """One fixed tick of the scene; collects its contact events."""
+        if self.ents.on:
+            self._sync_entities()
         self.scene.step(Real(self.dt), self.gravity, self.cfg)
         self.tick_events.clear()
         for e in self.scene.events:
@@ -932,6 +1167,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 _put(out, UInt64(i))
                 _put(out, UInt64(self.user_gen[i]))
                 _put(out, self.user[i])
+        # 17.97: entities, unless one per body in slot order is all there is
+        if not self.ents.is_plain(self.scene.bset):
+            var words = self.ents.to_words()
+            _put(out, UInt64(_ENT_MAGIC))
+            _put(out, UInt64(len(words)))
+            for w in words:
+                _put(out, w)
         # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
@@ -979,8 +1221,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user = List[UInt64]()
         var user_gen = List[UInt32]()
         var frac_at = -1
-        # trailers, each optional, in the order save writes them: user data, water marker, fracture
+        # trailers, each optional, in the order save writes them: user data, entities, water marker, fracture
         var stage = 0
+        var ent_words = List[UInt64]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
             if magic == UInt64(_USER_MAGIC) and stage < 1:
@@ -999,6 +1242,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                         user_gen.append(0)
                     user[i] = u
                     user_gen[i] = g
+            elif magic == UInt64(_ENT_MAGIC) and stage < 2:
+                stage = 2
+                var m = _get(data, pos)
+                if m == 0 or m > UInt64((len(data) - pos) // 8):
+                    raise Error("load: entity part length mismatch")
+                for _ in range(Int(m)):
+                    ent_words.append(_get(data, pos))
             elif magic == UInt64(_WATER_MAGIC):
                 raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
@@ -1007,6 +1257,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 raise Error("load: unknown trailer")
         var sc = scene_from_bytes[Self.BP](body^)
         sc.events_on = True
+        var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
             var params = List[Float64]()
@@ -1047,6 +1298,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.frac_params = List[Float64]()
             self.fracture_on = False
         self.scene = sc^
+        self.ents = ents^
         self.tick = tick
         self.acc = acc
         self.user = user^

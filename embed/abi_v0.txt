@@ -116,3 +116,28 @@ int32_t ld_joint_set_limits(ld_world* w, int64_t joint, float lo, float hi);
 int32_t ld_joint_set_motor(ld_world* w, int64_t joint, int32_t mode, float target, float max_force, float hertz, float zeta);
 int32_t ld_joint_set_spring(ld_world* w, int64_t joint, float hertz, float zeta, float rest);
 int32_t ld_joint_set_break(ld_world* w, int64_t joint, float force, float torque);
+typedef int64_t ld_entity;
+#define LD_NO_ENTITY (-1)
+#define LD_SPACE_WORLD 0
+#define LD_SPACE_LOCAL 1
+#define LD_DIM_OK 0
+#define LD_DIM_ALREADY 1
+#define LD_DIM_REFUSED_OVERLAP 2
+#define LD_DIM_REFUSED_OCCUPIED 3
+#define LD_DIM_REFUSED_NATIVE 4
+#define LD_DIM_REFUSED_INVALID 5
+ld_entity ld_body_entity(ld_world* w, ld_body b);
+ld_entity ld_entity_spawn(ld_world* w, ld_entity parent, float px, float py, float pz, float qx, float qy, float qz, float qw, int32_t dim, int32_t plane);
+int32_t ld_entity_despawn(ld_world* w, ld_entity e);
+int32_t ld_entity_alive(ld_world* w, ld_entity e);
+int32_t ld_entity_set_parent(ld_world* w, ld_entity e, ld_entity parent);
+int32_t ld_entity_get_parent(ld_world* w, ld_entity e, ld_entity* out);
+int64_t ld_entity_children(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
+int32_t ld_entity_get_body(ld_world* w, ld_entity e, ld_body* out);
+int32_t ld_entity_get_pose(ld_world* w, ld_entity e, int32_t space, float* out_pose7);
+int32_t ld_entity_set_local_pose(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_get_dim(ld_world* w, ld_entity e, int32_t* out_dim, int32_t* out_plane);
+int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
+int32_t ld_entity_request_raise(ld_world* w, ld_entity e);
+int64_t ld_world_entity_count(ld_world* w);
+int64_t ld_world_get_entities(ld_world* w, ld_entity* out, int64_t cap);

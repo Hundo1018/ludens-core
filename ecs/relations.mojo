@@ -184,6 +184,72 @@ struct RelationStore(Movable, Deinitable):
                 out.append(RelPair(src, entry.value[i]))
         return out^
 
+    # ------------------------------------------------------------------ saving
+
+    def edges(self) -> List[EdgeAt]:
+        """Every edge, ordered by relation, then target id, then place in the target's source list: the same list for
+        two stores with the same edges in the same order, whatever happened before. `restore` takes it back."""
+        var keys = List[Int]()
+        for k in self.rev.keys():
+            keys.append(k)
+        sort(keys)
+        var out = List[EdgeAt]()
+        try:
+            for k in keys:
+                var rel = k // _SHIFT
+                var dst = self.known[k % _SHIFT]
+                ref srcs = self.rev[k]
+                for i in range(len(srcs)):
+                    out.append(EdgeAt(rel, srcs[i], dst, _place(self.fwd[_pack(rel, srcs[i].id)], dst.id), i))
+        except err:
+            debug_assert(False, "RelationStore.edges: the relation indexes disagree")
+        return out^
+
+    def restore(mut self, edges: List[EdgeAt]) raises:
+        """Fill an empty store from `edges()`. Raises for a list that `edges` cannot give: an edge twice, a source with
+        two parents, a `CHILD_OF` cycle, places that do not fit. The store is then unusable; drop it."""
+        if not self.is_empty():
+            raise Error("RelationStore.restore: the store is not empty")
+        for e in edges:
+            if e.rel < 0 or e.rel >= _SHIFT // 4:
+                raise Error("RelationStore.restore: bad relation id")
+            self._insert(EdgeAt(e.rel, e.src, e.dst, -1, -1))
+        # places in the target lists: a permutation of what is there, or the list is refused
+        var filled = Dict[Int, Int]()
+        for e in edges:
+            var k = _pack(e.rel, e.src.id)
+            var n = len(self.fwd[k])
+            if n == 1 and e.fwd_at == 0:
+                continue
+            if e.rel == CHILD_OF:
+                raise Error("RelationStore.restore: an entity has two parents")
+            if e.fwd_at < 0 or e.fwd_at >= n:
+                raise Error("RelationStore.restore: bad place in a target list")
+            self.fwd[k][e.fwd_at] = e.dst
+            filled[k] = n
+        for k in filled.keys():
+            ref ts = self.fwd[k]
+            var ids = List[Int]()
+            for t in ts:
+                ids.append(t.id)
+            sort(ids)
+            for i in range(1, len(ids)):
+                if ids[i] == ids[i - 1]:
+                    raise Error("RelationStore.restore: an edge or a place is listed twice")
+        # every child is reached from a root, or its ancestors are a cycle
+        var children = 0
+        var reached = 0
+        var roots = Dict[Int, Bool]()
+        for e in edges:
+            if e.rel != CHILD_OF:
+                continue
+            children += 1
+            if self.parent_of(e.dst).id < 0 and e.dst.id not in roots:
+                roots[e.dst.id] = True
+                reached += len(self.subtree(e.dst)) - 1
+        if reached != children:
+            raise Error("RelationStore.restore: CHILD_OF has a cycle")
+
     # ------------------------------------------------------------------ the tree of CHILD_OF
 
     def parent_of(self, e: Entity) raises -> Entity:

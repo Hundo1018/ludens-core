@@ -1,4 +1,4 @@
-/* ludens-core embedding API (ROADMAP 12.1), ABI v0.9.
+/* ludens-core embedding API (ROADMAP 12.1), ABI v0.10.
  *
  * Build the library with `pixi run capi` -> build/libludens.so.
  * Contract (docs/design/12.1-embedding.md):
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 9
+#define LD_ABI_MINOR 10
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -262,6 +262,40 @@ int32_t ld_joint_set_limits(ld_world* w, int64_t joint, float lo, float hi);
 int32_t ld_joint_set_motor(ld_world* w, int64_t joint, int32_t mode, float target, float max_force, float hertz, float zeta);
 int32_t ld_joint_set_spring(ld_world* w, int64_t joint, float hertz, float zeta, float rest);
 int32_t ld_joint_set_break(ld_world* w, int64_t joint, float force, float torque);
+
+/* ---- 0.10 (ROADMAP 17.97): entities. Every body is an entity (ld_body_entity); ld_entity_spawn adds one without a body
+ * (a group, a mount point, a level root). A child is placed in its parent's frame and follows it; despawning an entity
+ * or removing its body takes everything below it, with the bodies. An entity without a body keeps its local pose when
+ * its parent changes; a body keeps its world pose, which is the solver's (ld_entity_set_local_pose refuses it: use
+ * ld_body_teleport). dim is 3 with plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world,
+ * dim 2 -> LD_ERR_ARG and ld_entity_request_lower refuses. The two requests return an LD_DIM_* code. Handles are not
+ * ld_body handles; they survive save and load. ld_entity_children and ld_world_get_entities only count with out ==
+ * NULL; a cap below the count -> LD_ERR_BUFFER. out_pose7 = position xyz, rotation xyzw. */
+typedef int64_t ld_entity; /* id | generation << 32; never negative */
+#define LD_NO_ENTITY (-1)
+#define LD_SPACE_WORLD 0
+#define LD_SPACE_LOCAL 1
+#define LD_DIM_OK 0
+#define LD_DIM_ALREADY 1          /* already in that dimension */
+#define LD_DIM_REFUSED_OVERLAP 2  /* lower: the shadow overlaps something on the plane */
+#define LD_DIM_REFUSED_OCCUPIED 3 /* raise: the place in 3D is taken */
+#define LD_DIM_REFUSED_NATIVE 4   /* raise: made in 2D, there is no 3D shape to go back to */
+#define LD_DIM_REFUSED_INVALID 5  /* no such entity or plane */
+ld_entity ld_body_entity(ld_world* w, ld_body b);
+ld_entity ld_entity_spawn(ld_world* w, ld_entity parent, float px, float py, float pz, float qx, float qy, float qz, float qw, int32_t dim, int32_t plane);
+int32_t ld_entity_despawn(ld_world* w, ld_entity e);
+int32_t ld_entity_alive(ld_world* w, ld_entity e);
+int32_t ld_entity_set_parent(ld_world* w, ld_entity e, ld_entity parent);
+int32_t ld_entity_get_parent(ld_world* w, ld_entity e, ld_entity* out);
+int64_t ld_entity_children(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
+int32_t ld_entity_get_body(ld_world* w, ld_entity e, ld_body* out);
+int32_t ld_entity_get_pose(ld_world* w, ld_entity e, int32_t space, float* out_pose7);
+int32_t ld_entity_set_local_pose(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_get_dim(ld_world* w, ld_entity e, int32_t* out_dim, int32_t* out_plane);
+int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
+int32_t ld_entity_request_raise(ld_world* w, ld_entity e);
+int64_t ld_world_entity_count(ld_world* w);
+int64_t ld_world_get_entities(ld_world* w, ld_entity* out, int64_t cap);
 
 #ifdef __cplusplus
 }

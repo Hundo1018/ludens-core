@@ -30,6 +30,7 @@ from scheduler.build_opts import SERIAL_ONLY
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
+from embed.entities import NO_ENTITY
 from embed.world import (
     EmbedWorld,
     TickEvent,
@@ -1570,7 +1571,7 @@ def _write_handles(p: WPtr, hs: List[Int64], dst: Optional[I64Ptr], cap: Int64, 
     if not dst:
         return Int64(len(hs))
     if Int(cap) < len(hs):
-        return Int64(_fail(p, LD_ERR_BUFFER, what + ": capacity below the number of bodies found"))
+        return Int64(_fail(p, LD_ERR_BUFFER, what + ": capacity below the number of handles found"))
     for i in range(len(hs)):
         dst.value()[unsafe_offset=i] = hs[i]
     return Int64(len(hs))
@@ -1772,3 +1773,204 @@ def ld_joint_set_break(h: Optional[Handle], j: Int64, force: Float32, torque: Fl
         return Int32(LD_OK)
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+# ------------------------------------------- 0.10: entities (17.97, step 2)
+
+
+def _ent_err(p: WPtr, e: Int64, err: Error) -> Int:
+    return _fail(p, LD_ERR_ARG if p[].w.entity_alive(e) else LD_ERR_STALE, String(err))
+
+
+@export
+def ld_body_entity(h: Optional[Handle], b: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.entity_of(b)
+    except e:
+        return Int64(_body_err(p, b, e))
+
+
+@export
+def ld_entity_spawn(
+    h: Optional[Handle], parent: Int64, px: Float32, py: Float32, pz: Float32,
+    qx: Float32, qy: Float32, qz: Float32, qw: Float32, dim: Int32, plane: Int32,
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.spawn_entity(parent, _v(px, py, pz), _q(qx, qy, qz, qw), Int(dim), Int(plane))
+    except e:
+        if parent == NO_ENTITY:
+            return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_ent_err(p, parent, e))
+
+
+@export
+def ld_entity_despawn(h: Optional[Handle], e: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.despawn_entity(e)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_fail(p, LD_ERR_STATE if p[].w.entity_alive(e) else LD_ERR_STALE, String(err)))
+
+
+@export
+def ld_entity_alive(h: Optional[Handle], e: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    return Int32(1) if o.value()[].w.entity_alive(e) else Int32(0)
+
+
+@export
+def ld_entity_set_parent(h: Optional[Handle], e: Int64, parent: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_entity_parent(e, parent)
+        return Int32(LD_OK)
+    except err:
+        var stale_parent = parent != NO_ENTITY and not p[].w.entity_alive(parent)
+        return Int32(_ent_err(p, parent if stale_parent else e, err))
+
+
+@export
+def ld_entity_get_parent(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_entity_get_parent: out is null"))
+    try:
+        dst.value()[] = p[].w.entity_parent(e)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_children(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return _write_handles(p, p[].w.entity_children(e), dst, cap, "ld_entity_children")
+    except err:
+        return Int64(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_get_body(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_entity_get_body: out is null"))
+    try:
+        dst.value()[] = p[].w.body_of(e)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_get_pose(h: Optional[Handle], e: Int64, space: Int32, dst: Optional[F32Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst or space < 0 or space > 1:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_entity_get_pose: out is null, or space is not LD_SPACE_WORLD / LD_SPACE_LOCAL"))
+    try:
+        var t = p[].w.entity_pose(e) if space == 0 else p[].w.entity_local_pose(e)
+        var d = dst.value()
+        for k in range(3):
+            d[unsafe_offset=k] = Float32(t.pos[k])
+        d[unsafe_offset=3] = Float32(t.rot.x)
+        d[unsafe_offset=4] = Float32(t.rot.y)
+        d[unsafe_offset=5] = Float32(t.rot.z)
+        d[unsafe_offset=6] = Float32(t.rot.w)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_set_local_pose(
+    h: Optional[Handle], e: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_entity_local_pose(e, _v(px, py, pz), _q(qx, qy, qz, qw))
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_get_dim(h: Optional[Handle], e: Int64, out_dim: Optional[I32Ptr], out_plane: Optional[I32Ptr]) abi("C") -> Int32:
+    """Either output may be null."""
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        var dim = p[].w.entity_dim(e)
+        var plane = p[].w.entity_plane(e)
+        if case .Some(d) = out_dim:
+            d[] = Int32(dim)
+        if case .Some(d) = out_plane:
+            d[] = Int32(plane)
+        return Int32(LD_OK)
+    except err:
+        return Int32(_ent_err(p, e, err))
+
+
+@export
+def ld_entity_request_lower(h: Optional[Handle], e: Int64, plane: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    return Int32(o.value()[].w.request_lower(e, Int(plane)))
+
+
+@export
+def ld_entity_request_raise(h: Optional[Handle], e: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    return Int32(o.value()[].w.request_raise(e))
+
+
+@export
+def ld_world_entity_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(o.value()[].w.entity_count())
+
+
+@export
+def ld_world_get_entities(h: Optional[Handle], dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    return _write_handles(p, p[].w.entities(), dst, cap, "ld_world_get_entities")
