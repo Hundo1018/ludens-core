@@ -25,7 +25,7 @@ from geometry.epa import epa3
 from geometry.support import SupportEllipsoid, SupportCylinder, SupportCapsule, SupportBox
 from .hull import HullShape, hull_manifold
 from geometry.sdf_grid import SdfGrid
-from .trimesh import TriMesh, HeightField, closest_point_on_triangle
+from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, TriMesh
 from .manifold import (
     ContactManifold,
     Axes3,
@@ -743,6 +743,24 @@ struct ColliderSet(Movable, Deinitable):
         self.world_aabb[i] = bb
         self.half[i] = bb.half_extents()
         return edited
+
+    def write_heights(mut self, i: Int, blocks: List[Int], was: List[Real], to: List[Real]):
+        """Set the corners of heightfield collider `i` at which `to` differs from `was`, both as
+        `HeightField.read_block` gives `blocks` one after the other, and refresh its box."""
+        self.epoch += 1
+        ref f = self.fields[self.mesh_id[i]]
+        var h = List[Real](capacity=BLOCK_CORNERS)
+        for k in range(len(blocks)):
+            h.clear()
+            f.read_block(blocks[k], h)
+            for c in range(BLOCK_CORNERS):
+                var x = k * BLOCK_CORNERS + c
+                if was[x].to_bits() != to[x].to_bits():
+                    h[c] = to[x]
+            f.write_block(blocks[k], h)
+        var bb = f.bounds_blocks()
+        self.world_aabb[i] = bb
+        self.half[i] = bb.half_extents()
 
     def set_filter(mut self, i: Int, category: UInt32, mask: UInt32):
         """Which layer collider `i` is on, and which layers it collides with.

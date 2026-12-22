@@ -272,6 +272,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var material: List[UInt32]  # 17.90 host material id per body slot (0 = none)
     var material_gen: List[UInt32]
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
+    var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
     def __init__(out self, dt: Float64, gravity: Vec3, max_steps: Int = 8) raises:
         if not (dt > 0) or not isfinite(dt):
@@ -308,6 +309,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
         self.ents = EntityLayer()
+        self.loads = 0
 
     # ------------------------------------------------------------ settings
 
@@ -869,6 +871,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.frame_fracture.clear()
         self.frame_bubbles.clear()
         self.tick_events.clear()
+        self.loads += 1
         return out^
 
     # ------------------------------------------------------------ tags and groups
@@ -1793,6 +1796,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.frame_fracture.clear()
         self.frame_bubbles.clear()
         self.tick_events.clear()
+        self.loads += 1
 
     def hash(self) -> UInt64:
         """FNV-1a of `save()`, plus, while a water tank is on, its particles and diffuse particles (which save does not

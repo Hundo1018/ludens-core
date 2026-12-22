@@ -34,7 +34,7 @@
 "collision.pipeline" = { status = "pending", issue = 159 }
 "collision.queries" = { status = "pending", issue = 159 }
 "collision.toi" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
-"collision.trimesh" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.trimesh" = { status = "exposed" }
 "collision.world_query" = { status = "exposed" }
 "diag.arena" = { status = "pending", issue = 159 }
 "diag.counters" = { status = "exposed" }
@@ -51,7 +51,7 @@
 "ecs.component" = { status = "exposed" }
 "ecs.entity" = { status = "exposed" }
 "ecs.entity_undo" = { status = "pending", issue = 159 }
-"ecs.field_diff" = { status = "pending", issue = 159 }
+"ecs.field_diff" = { status = "exposed" }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
 "ecs.motor_transform" = { status = "pending", issue = 159 }
@@ -61,7 +61,7 @@
 "ecs.reactive_backend" = { status = "pending", issue = 159 }
 "ecs.relations" = { status = "exposed" }
 "ecs.retired" = { status = "internal", reason = "實體編號的世代，只給六個 StorageBackend 用" }
-"ecs.schema" = { status = "pending", issue = 159 }
+"ecs.schema" = { status = "exposed" }
 "ecs.sparse_backend" = { status = "exposed" }
 "ecs.sparse_set" = { status = "pending", issue = 159 }
 "ecs.storage" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -196,7 +196,7 @@
 "physics.adjoint" = { status = "pending", issue = 159 }
 "physics.artic_batch" = { status = "pending", issue = 159 }
 "physics.body_ref" = { status = "exposed" }
-"physics.body_image" = { status = "pending", issue = 159 }
+"physics.body_image" = { status = "exposed" }
 "physics.body_set" = { status = "exposed" }
 "physics.capture" = { status = "exposed" }
 "physics.ccd6" = { status = "exposed" }
@@ -211,7 +211,7 @@
 "physics.collide_par" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.combustion" = { status = "pending", issue = 159 }
 "physics.constraints" = { status = "pending", issue = 159 }
-"physics.contact6" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"physics.contact6" = { status = "exposed" }
 "physics.continuum" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.cosserat_rod" = { status = "pending", issue = 159 }
 "physics.coupler" = { status = "pending", issue = 159 }
