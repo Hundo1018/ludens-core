@@ -2401,3 +2401,10 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   room: left 0 largest |coordinate| 1.3993843
   one triangle from behind at 60 m/s: largest x -0.110308446
 [PASS] mesh_two_sided - 46 / 46 checks
+--- tests/test_soft_two_sided.mojo ---
+  cube on a box: mesh 0.73278767  collider 0.7327877
+  cube over the edge: mesh y -5.205671  collider y -5.1656876
+  cube on the sheet's open edge: centre 4.940189 -9.461968  other winding 4.9402022 -9.461996
+  platform rising at 1.0 m/s: gap to the cube after 1 s 0.03333336
+  platform rising at 6.0 m/s: gap to the cube after 1 s 0.0333333
+[PASS] soft_two_sided - 39 / 39 checks
