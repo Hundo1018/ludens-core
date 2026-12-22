@@ -298,9 +298,9 @@ struct VolumeNav(Movable):
                 step[ax] = -1
                 tdel[ax] = -vs / d[ax]
                 tmax[ax] = (self.bmin[ax] + Real(Int(cur[ax])) * vs - a[ax]) / d[ax]
-        var guard = 3 * (self.nx + self.ny + self.nz) + 8
-        while (cur[0] != vb[0] or cur[1] != vb[1] or cur[2] != vb[2]) and guard > 0:
-            guard -= 1
+        var steps_left = 3 * (self.nx + self.ny + self.nz) + 8
+        while (cur[0] != vb[0] or cur[1] != vb[1] or cur[2] != vb[2]) and steps_left > 0:
+            steps_left -= 1
             var t = min(tmax[0], min(tmax[1], tmax[2]))
             if t > 1:
                 break

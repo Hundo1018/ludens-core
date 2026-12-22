@@ -391,26 +391,26 @@ struct _FracTask[B: Body6](Task):
     writes only its own `frac` slot, so any schedule gives the serial
     result bit for bit."""
 
-    var bset: Pointer[BodySet[Self.B], MutUntrackedOrigin]
-    var col: Pointer[ColliderSet, ImmUntrackedOrigin]
-    var bvh: Pointer[BVH[3], ImmUntrackedOrigin]
-    var boxes: Pointer[List[AABB[3]], ImmUntrackedOrigin]
-    var box_of: Pointer[List[Int], ImmUntrackedOrigin]
-    var fl: Pointer[List[Int], ImmUntrackedOrigin]
-    var frac: Pointer[List[Real], MutUntrackedOrigin]
+    var bset: Pointer[BodySet[Self.B], MutUnsafeUntrackedOrigin]
+    var col: Pointer[ColliderSet, ImmUnsafeUntrackedOrigin]
+    var bvh: Pointer[BVH[3], ImmUnsafeUntrackedOrigin]
+    var boxes: Pointer[List[AABB[3]], ImmUnsafeUntrackedOrigin]
+    var box_of: Pointer[List[Int], ImmUnsafeUntrackedOrigin]
+    var fl: Pointer[List[Int], ImmUnsafeUntrackedOrigin]
+    var frac: Pointer[List[Real], MutUnsafeUntrackedOrigin]
     var h: Real
 
     def __init__(
         out self, mut bset: BodySet[Self.B], col: ColliderSet, bvh: BVH[3], boxes: List[AABB[3]],
         box_of: List[Int], fl: List[Int], mut frac: List[Real], h: Real,
     ):
-        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.col = Pointer(to=col).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.bvh = Pointer(to=bvh).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.boxes = Pointer(to=boxes).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.box_of = Pointer(to=box_of).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.fl = Pointer(to=fl).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.frac = Pointer(to=frac).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.col = Pointer(to=col).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.bvh = Pointer(to=bvh).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.boxes = Pointer(to=boxes).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.box_of = Pointer(to=box_of).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.fl = Pointer(to=fl).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.frac = Pointer(to=frac).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.h = h
 
     def run(self, k: Int):

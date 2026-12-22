@@ -1,6 +1,5 @@
 # expect: ok
 # mode: shlib
-from std.memory import UnsafePointer
 
 trait Backend(Movable, Defaultable, Deinitable):
     def size(self) -> Int: ...

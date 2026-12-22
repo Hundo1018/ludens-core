@@ -696,7 +696,7 @@ struct _ColorTask(Task):
     """One colour of cloth constraints, in chunks of 256 (no two share a
     vertex, so chunks write disjoint vertices and multipliers)."""
 
-    var cloth: Pointer[MeshCloth, MutUntrackedOrigin]
+    var cloth: Pointer[MeshCloth, MutUnsafeUntrackedOrigin]
     var lo: Int
     var hi: Int
     var bend: Bool
@@ -704,7 +704,7 @@ struct _ColorTask(Task):
     var alpha: Real
 
     def __init__(out self, mut cloth: MeshCloth, lo: Int, hi: Int, bend: Bool, h: Real, alpha: Real):
-        self.cloth = Pointer(to=cloth).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.cloth = Pointer(to=cloth).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.lo = lo
         self.hi = hi
         self.bend = bend

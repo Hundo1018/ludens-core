@@ -43,7 +43,7 @@ def _eliminate(mut a: List[Real], mut b: List[Real], n: Int) -> Real:
     """Forward elimination with partial pivoting, in place. Returns the
     smallest pivot magnitude seen (0 for `n == 0` is never reported: an empty
     system has no pivot, and the return is then the largest finite `Real`)."""
-    var smallest = Real.MAX
+    var smallest = Real.max
     for col in range(n):
         var piv = col
         var best = abs(a[col * n + col])

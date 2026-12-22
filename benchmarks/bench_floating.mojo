@@ -91,7 +91,7 @@ def _cost(mut t: BenchTable, n: Int) raises:
     var tau = List[Real]()
     for _ in range(n):
         tau.append(0.1)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -111,7 +111,7 @@ def _cost(mut t: BenchTable, n: Int) raises:
         tau2.append(0)
     for i in range(n):
         tau2[6 + i] = 0.1
-    var best2 = Int.MAX
+    var best2 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -138,7 +138,7 @@ def _breakdown(mut t: BenchTable, n: Int) raises:
         f.chain.qd[i] = 0.3 - Real(i) * 0.05
     var d = f.dof()
 
-    var b1 = Int.MAX
+    var b1 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -150,7 +150,7 @@ def _breakdown(mut t: BenchTable, n: Int) raises:
     t.add("assemble H by CRBA", n, "call", b1, ITERS)
 
     f.use_crba = False
-    var b0 = Int.MAX
+    var b0 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -162,7 +162,7 @@ def _breakdown(mut t: BenchTable, n: Int) raises:
     t.add("assemble H by unit accelerations", n, "call", b0, ITERS)
     f.use_crba = True
 
-    var b2 = Int.MAX
+    var b2 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -173,7 +173,7 @@ def _breakdown(mut t: BenchTable, n: Int) raises:
             b2 = dt
     t.add("bias (one RNEA sweep)", n, "call", b2, ITERS)
 
-    var b3 = Int.MAX
+    var b3 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):

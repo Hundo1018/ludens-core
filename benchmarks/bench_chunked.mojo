@@ -53,7 +53,7 @@ struct Vel(ComponentType):
 
 
 def bench_growth[B: StorageBackend](mut t: BenchTable, name: String, n: Int) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var w = World[B]()
@@ -75,7 +75,7 @@ def bench_iterate[B: StorageBackend](mut t: BenchTable, name: String, n: Int, fr
         p.x += v.dx
         p.y += v.dy
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(frames):
@@ -87,7 +87,7 @@ def bench_iterate[B: StorageBackend](mut t: BenchTable, name: String, n: Int, fr
 
 
 def bench_churn[B: StorageBackend](mut t: BenchTable, name: String, n: Int, frames: Int) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var w = World[B]()
         var ents = List[Entity]()

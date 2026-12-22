@@ -425,10 +425,8 @@ def selftest() -> Bool:
 
 
 def _read(path: String) raises -> List[String]:
-    var f = open(path, "r")
-    var text = f.read()
-    f.close()
-    return _lines(text)
+    with open(path, "r") as f:
+        return _lines(f.read())
 
 
 def main() raises:

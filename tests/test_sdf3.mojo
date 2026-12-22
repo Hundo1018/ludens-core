@@ -67,6 +67,8 @@ def main() raises:
                     f = cap
                 case 3:
                     f = pl
+                case _:
+                    pass
             if abs(f.distance(p)) < 0.05:
                 continue  # skip the surface band, where CD is noisiest
             var e = abs(length(f.gradient(p)) - 1.0)

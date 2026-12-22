@@ -337,7 +337,7 @@ struct Tape(Movable, Deinitable):
 # Pointer is non-nullable in this nightly, and a stack address carries
 # its own origin — the alloc-derived alias (the ecs backends' Slot idiom) plus
 # Optional models "constant, no tape".
-comptime TapePtr = type_of(alloc[Tape](Layout[Tape](count=1)).unsafe_leak())
+comptime TapePtr = type_of(alloc[Tape](Layout[Tape](length=1)).unsafe_leak())
 
 
 @fieldwise_init
@@ -493,7 +493,7 @@ struct DualTape(Movable, Deinitable):
         return adj^
 
 
-comptime DualTapePtr = type_of(alloc[DualTape](Layout[DualTape](count=1)).unsafe_leak())
+comptime DualTapePtr = type_of(alloc[DualTape](Layout[DualTape](length=1)).unsafe_leak())
 
 
 @fieldwise_init
@@ -637,7 +637,7 @@ struct BatchTape[W: Int](Movable, Deinitable):
         return adj^
 
 
-comptime BatchTapePtr[W: Int] = type_of(alloc[BatchTape[W]](Layout[BatchTape[W]](count=1)).unsafe_leak())
+comptime BatchTapePtr[W: Int] = type_of(alloc[BatchTape[W]](Layout[BatchTape[W]](length=1)).unsafe_leak())
 
 
 @fieldwise_init

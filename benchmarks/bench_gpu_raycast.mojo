@@ -73,7 +73,7 @@ def _cpu_row(mut t: BenchTable, items: List[BoxProxy[3]], rays: List[Ray[3]]) ra
     for i in range(len(items)):
         boxes.append(items[i].box)
         prox.append(items[i].proxy)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var bvh = BVH[3]()
@@ -92,7 +92,7 @@ def _gpu_row[NR: Int](
     mut t: BenchTable, mut ctx: DeviceContext,
     items: List[BoxProxy[3]], rays: List[Ray[3]],
 ) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var gp = List[Int]()

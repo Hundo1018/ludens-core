@@ -49,8 +49,8 @@ def _rows(mut t: BenchTable, n: Int) raises:
     for i in range(n):
         vals.append(Transform.at(Vec3(Real(i), 1, 2, 0)))
 
-    var bw = Int.MAX
-    var br = Int.MAX
+    var bw = Int.max
+    var br = Int.max
     var nbytes = 0
     for _ in range(REPS):
         var blob = List[UInt8]()
@@ -69,8 +69,8 @@ def _rows(mut t: BenchTable, n: Int) raises:
     t.add("schema write (" + String(nbytes // n) + " B/value)", n, "value", bw, n)
     t.add("schema read", n, "value", br, n)
 
-    var cw = Int.MAX
-    var cr = Int.MAX
+    var cw = Int.max
+    var cr = Int.max
     var cbytes = 0
     for _ in range(REPS):
         var blob = List[UInt8]()
@@ -87,8 +87,8 @@ def _rows(mut t: BenchTable, n: Int) raises:
     t.add("schema batch write (" + String(cbytes // n) + " B/value)", n, "value", cw, n)
     t.add("schema batch read", n, "value", cr, n)
 
-    var hw = Int.MAX
-    var hr = Int.MAX
+    var hw = Int.max
+    var hr = Int.max
     for _ in range(REPS):
         var buf = List[Float32]()
         var t0 = Int(perf_counter_ns())

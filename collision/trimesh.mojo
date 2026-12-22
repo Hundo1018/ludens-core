@@ -378,8 +378,8 @@ struct HeightField(Movable, Deinitable):
                 self._refresh_block(bx, bz)
 
     def _refresh_block(mut self, bx: Int, bz: Int):
-        var lo = Real.MAX
-        var hi = -Real.MAX
+        var lo = Real.max
+        var hi = -Real.max
         for iz in range(bz * _HB, min((bz + 1) * _HB, self.nz)):
             for ix in range(bx * _HB, min((bx + 1) * _HB, self.nx)):
                 var y = self.h[iz * self.nx + ix]

@@ -975,7 +975,7 @@ struct World2(Movable):
             elif db and self.motion[ct.a] == MOTION_KINEMATIC and self.sleep_time[ct.a] == 0:
                 self.sleep_time[ct.b] = 0
         # an island sleeps when every body in it has been slow long enough
-        var min_sleep = List[Real](length=n, fill=Real.MAX)
+        var min_sleep = List[Real](length=n, fill=Real.max)
         for i in range(n):
             if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
                 var r = self._find(i)

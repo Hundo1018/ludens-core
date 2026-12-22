@@ -492,9 +492,9 @@ struct NavMesh(Movable):
         var pz = a[2]
         var rx = b[0] - a[0]
         var rz = b[2] - a[2]
-        var guard = 4 * (self.field.width + self.field.depth) + 16
-        while guard > 0 and (abs(rx) > Real(1e-7) or abs(rz) > Real(1e-7)):
-            guard -= 1
+        var steps_left = 4 * (self.field.width + self.field.depth) + 16
+        while steps_left > 0 and (abs(rx) > Real(1e-7) or abs(rz) > Real(1e-7)):
+            steps_left -= 1
             var x0 = bx + Real(self.field.cx[s]) * cs
             var z0 = bz + Real(self.field.cz[s]) * cs
             var tx = Real(2)
@@ -606,9 +606,9 @@ struct NavMesh(Movable):
         if dz != 0:
             var nzb = Real(z + 1) if dz > 0 else Real(z)
             tmz = (nzb - fz) * cs / dz
-        var guard = 4 * (self.field.width + self.field.depth) + 8
-        while (x != ex or z != ez) and guard > 0:
-            guard -= 1
+        var steps_left = 4 * (self.field.width + self.field.depth) + 8
+        while (x != ex or z != ez) and steps_left > 0:
+            steps_left -= 1
             if abs(tmx - tmz) <= Real(1e-6):
                 # exactly through a grid corner: the segment touches the two
                 # orthogonal cells at one point only, so either route will do
@@ -640,7 +640,7 @@ struct NavMesh(Movable):
                     return False
                 z += stz
                 tmz += tdz
-        return guard > 0
+        return steps_left > 0
 
     # ---------------------------------------------------------------- edits
 

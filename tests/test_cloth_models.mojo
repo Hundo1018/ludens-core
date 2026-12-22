@@ -194,6 +194,8 @@ def _colored_hang(mode: Int, model: Int) raises -> MeshCloth:
             c.set_colored(True, 4, Dispatch.parallel())
         case 3:
             c.set_colored(True, 4, Dispatch.reverse())
+        case _:
+            pass
     for _ in range(90):
         c.advance(DT, G)
     return c^

@@ -26,7 +26,7 @@ def measure[F: def () -> None](body: F, warmup: Int = 3, reps: Int = 20) -> Int:
     numbers. Callers divide by the op count for ns/op."""
     for _ in range(warmup):
         body()
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(reps):
         var t0 = now()
         body()
@@ -46,7 +46,8 @@ def _fmt2(x: Float64) -> String:
     var frac = scaled % 100
     var fs = String(frac)
     if frac < 10:
-        fs = "0" + fs
+        var padded = "0" + fs
+        fs = padded^
     var sign = "-" if neg else ""
     return sign + String(whole) + "." + fs
 
@@ -151,9 +152,9 @@ def measure_ab[FA: def () -> None, FB: def () -> None](
     for _ in range(warmup):
         a()
         b()
-    var best_a = Int.MAX
-    var best_b = Int.MAX
-    var lo = Float64.MAX
+    var best_a = Int.max
+    var best_b = Int.max
+    var lo = Float64.max
     var hi = Float64(0)
     var b_slower = 0
     for r in range(rounds):

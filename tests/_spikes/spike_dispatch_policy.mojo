@@ -35,7 +35,7 @@ struct Parallel(DispatchPolicy):
 
 
 def square_sum[D: DispatchPolicy](n: Int) -> Int:
-    var arena = alloc[Int](Layout[Int](count=n)).unsafe_leak()
+    var arena = alloc[Int](Layout[Int](length=n)).unsafe_leak()
 
     def worker(i: Int) {imm arena}:
         arena[unsafe_offset=i] = i * i  # disjoint slot: worker i touches only arena[i]

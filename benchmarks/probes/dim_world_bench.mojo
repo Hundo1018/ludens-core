@@ -152,8 +152,8 @@ def bench() raises:
     print("| N | program | fall (0-299) ms/tick | settled (300-599) ms/tick | awake | hash after 600 |")
     print("|---:|---|---:|---:|---:|---|")
     for n in [100, 500, 2000]:
-        var best_a = [Int.MAX, Int.MAX]
-        var best_b = [Int.MAX, Int.MAX]
+        var best_a = [Int.max, Int.max]
+        var best_b = [Int.max, Int.max]
         var ha: UInt64 = 0
         var hb: UInt64 = 0
         var awake_a = 0
@@ -195,8 +195,8 @@ def bench() raises:
         print("|", n, "| World[2] |", ms(best_b[0], 300), "|", ms(best_b[1], 300), "|", awake_b, "|", hex(hb), "|")
         print("|", n, "| World[2] / World2 |", Float64(best_b[0]) / Float64(best_a[0]), "|", Float64(best_b[1]) / Float64(best_a[1]), "| | ", "same" if ha == hb else "DIFFERENT", "|")
     for n in [100, 500, 2000]:
-        var best_a = [Int.MAX, Int.MAX]
-        var best_b = [Int.MAX, Int.MAX]
+        var best_a = [Int.max, Int.max]
+        var best_b = [Int.max, Int.max]
         var hb: UInt64 = 0
         var awake_b = 0
         var contacts_b = 0

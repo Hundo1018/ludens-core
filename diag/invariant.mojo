@@ -46,9 +46,9 @@ knowing before the solver-wiring step reaches for it (the module was first
 called `assert.mojo`; `assert` is reserved by `comptime assert`, so every
 importer had to write `` from diag.`assert` import ... `` -- hence the name):
 
-  * `Float32.MAX` (and presumably `Float64.MAX`) is `inf` on this toolchain,
+  * `Float32.max` (and presumably `Float64.max`) is `inf` on this toolchain,
     NOT the largest finite representable value like most languages' `MAX` --
-    confirmed with a bare `print(Float32.MAX)`. Don't use it as a "largest
+    confirmed with a bare `print(Float32.max)`. Don't use it as a "largest
     finite value" test fixture; use an explicit large-but-finite literal
     (e.g. `Float32(3.0e38)`) instead.
 """

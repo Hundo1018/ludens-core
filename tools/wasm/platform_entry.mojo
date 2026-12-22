@@ -38,7 +38,7 @@ comptime GAME_BODIES = 100
 @export
 def pp_world_new() abi("C") -> Optional[Handle]:
     """A world with gravity, nothing in it; the handle as a scalar."""
-    var slot = alloc[Handle](Layout[Handle](count=1)).unsafe_leak()
+    var slot = alloc[Handle](Layout[Handle](length=1)).unsafe_leak()
     if ld_world_create(1.0 / 60.0, 0, -9.81, 0, rebind[HandlePtr](slot)) != 0:
         return None
     var w: Optional[Handle] = slot[]
@@ -48,7 +48,7 @@ def pp_world_new() abi("C") -> Optional[Handle]:
 
 @export
 def pp_world_hash(w: Optional[Handle]) abi("C") -> UInt64:
-    var out = alloc[UInt64](Layout[UInt64](count=1)).unsafe_leak()
+    var out = alloc[UInt64](Layout[UInt64](length=1)).unsafe_leak()
     out[] = 0
     _ = ld_world_hash(w, rebind[U64Ptr](out))
     var h = out[]
