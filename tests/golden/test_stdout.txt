@@ -19,7 +19,7 @@ channel: on True  re-cast while channelling 3  cancel True False  uncancelled en
   speed 2  n 400  vx without flags -0.00020050061  with 2.0  max|vy| with 1.3790093e-05
   speed 8  n 80  vx without flags 1.0772616  with 8.0  max|vy| with 0.0014615969
   speed 8  n 400  vx without flags -0.35785434  with 8.0  max|vy| with 9.027857e-05
-  wall at x = 10: final x 9.749992  vx 2.3662707e-05
+  wall at x = 10: final x 9.7499895  vx 1.1679156e-06
   default flags, 400 quads, 8 m/s: vx 8.0  max|vy| 9.027857e-05
   heightfield 0.5 m cells, 8 m/s: vx without flags 0.9646144  max|vy| 2.4790745   with 8.0  max|vy| 0.00040524476
   heightfield with a 0.1 slope along z (crossing x at 4 m/s): final x -1.9999487  vx 4.0
@@ -2385,6 +2385,19 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   debris: 12 fragments; crossed the wall with CCD 0 , without 5
   NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.125
   three walls 0.3 m apart at 2 m a step: largest x with CCD -0.125 , without -0.125
-  one-triangle wall: largest x with CCD -0.0993 , without -0.0993
+  one-triangle wall: largest x with CCD -0.1 , without -0.1
   1000-body train at 600 m/s: crossed 0 | 100 bodies, CCD off: crossed 14 | largest speed 600.0 off 600.0
 [PASS] ccd_gate - 21 / 21 checks
+--- tests/test_mesh_two_sided.mojo ---
+  fast, box lowest centre 0.19987252
+  fast, sphere lowest centre 0.2
+  fast, capsule lowest centre 0.15889181
+  fast, hull lowest centre 0.19987252
+  fast, ellipsoid lowest centre 0.19999996
+  fast, compound lowest centre 0.19846551
+  off the edge, box x after 0.75 s, mesh 1.1309155 box collider 1.1287652 highest 0.6999527
+  off the edge, sphere x after 0.75 s, mesh 1.125002 box collider 1.1257883 highest 0.6999917
+  off the edge, capsule x after 0.75 s, mesh 1.125002 box collider 1.1264507 highest 0.6999917
+  room: left 0 largest |coordinate| 1.3993843
+  one triangle from behind at 60 m/s: largest x -0.110308446
+[PASS] mesh_two_sided - 46 / 46 checks
