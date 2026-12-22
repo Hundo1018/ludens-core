@@ -1424,7 +1424,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
 --- tests/test_ops.mojo ---
   sampling 1 in 4 over 10000 records: kept 2496
   telemetry on: records 12300   scene identical to telemetry off: True
-  black box: 21721 bytes (snapshot 21348 , inputs 50 )  replay to tick 150 identical: True
+  black box: 21729 bytes (snapshot 21348 , inputs 50 )  replay to tick 150 identical: True
 [PASS] ops - 11 / 11 checks
 --- tests/test_par_spmv.mojo ---
 CG n 16384 : serial 154 iterations, parallel 154
