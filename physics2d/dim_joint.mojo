@@ -34,7 +34,7 @@ rotations exact for any angle.
 """
 
 from std.math import sqrt, isfinite, atan2
-from geometry.vec import WorldType, Real, Vec3, PadW, dot, cross
+from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross
 from geometry.quat import Quat
 from .shape2d import Rot2, PI
 from .dim_math import (
@@ -141,6 +141,19 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
     def impulse(self) -> Real:
         """All of them along +q."""
         return self._lo - self._hi + self._motor + self._spring
+
+    def flipped(self) -> Self:
+        """The same drive seen along -q. Twice gives the same bits."""
+        var d = self
+        d.lo = -self.hi
+        d.hi = -self.lo
+        d.speed = -self.speed
+        d.rest = -self.rest
+        d._lo = self._hi
+        d._hi = self._lo
+        d._motor = -self._motor
+        d._spring = -self._spring
+        return d
 
     def forget(mut self):
         self._lo = 0
@@ -368,6 +381,7 @@ struct Joint[D: Int](Copyable, Movable):
     var turn: Int
     var la: Self.V  # origins, from the centres of mass in the body frames
     var lb: Self.V
+    var off: Real  # LINK_LENGTH on a plane: the part of the distance along the plane's normal
     var link_rot: Self.R  # in a: x is the link axis
     var turn_a: Self.R  # turn frames: x is the turn axis; they agree at angle 0
     var turn_b: Self.R
@@ -385,10 +399,34 @@ struct Joint[D: Int](Copyable, Movable):
     var total: Self.V
     var total_turn: Self.B
 
-    def __init__(out self, d: JointDef[Self.D], a: Int, b: Int, ba: Self.Body, bb: Self.Body):
+    def __init__(out self):
+        """A weld of nothing; the fields are to be set."""
         self.alive = True
         self.gen = 0
         self.active = False
+        self.a = -1
+        self.b = -1
+        self.link = LINK_POINT
+        self.turn = TURN_LOCKED
+        self.la = Self.V(0)
+        self.lb = Self.V(0)
+        self.off = 0
+        self.link_rot = rot_identity[Self.D]()
+        self.turn_a = rot_identity[Self.D]()
+        self.turn_b = rot_identity[Self.D]()
+        self.travel = AxisDrive()
+        self.angle = AxisDrive()
+        self.collide = False
+        self.break_force = Real.MAX
+        self.break_torque = Real.MAX
+        self.last_angle = 0
+        self.held = Self.V(0)
+        self.held_turn = Self.B(0)
+        self.total = Self.V(0)
+        self.total_turn = Self.B(0)
+
+    def __init__(out self, d: JointDef[Self.D], a: Int, b: Int, ba: Self.Body, bb: Self.Body):
+        self = Self()
         self.a = a
         self.b = b
         self.link = d.link
@@ -399,7 +437,6 @@ struct Joint[D: Int](Copyable, Movable):
         var other = d.at_b if d.link == LINK_LENGTH else d.at
         self.la = rot_rotate[Self.D](ia, d.at - ba.c)
         self.lb = rot_rotate[Self.D](ib, other - bb.c)
-        self.link_rot = rot_identity[Self.D]()
         if d.link == LINK_AXIS:
             self.link_rot = rot_mul[Self.D](ia, rot_onto[Self.D](d.link_axis * (1 / vlen[Self.D](d.link_axis))))
         var frame = rot_identity[Self.D]()
@@ -413,11 +450,6 @@ struct Joint[D: Int](Copyable, Movable):
         self.collide = d.collide
         self.break_force = d.break_force
         self.break_torque = d.break_torque
-        self.last_angle = 0
-        self.held = Self.V(0)
-        self.held_turn = Self.B(0)
-        self.total = Self.V(0)
-        self.total_turn = Self.B(0)
 
     def forget(mut self):
         """Drops the impulses kept for the warm start."""
@@ -446,6 +478,9 @@ struct Joint[D: Int](Copyable, Movable):
             ra = ra + gap
         elif self.link == LINK_LENGTH:
             q = vlen[Self.D](gap)
+            if self.off != 0:
+                # the axis is then shorter than 1: the part of the force that is in the plane
+                q = sqrt(q * q + self.off * self.off)
             axis = gap * (1 / q) if q > 1e-6 else unit_axis[Self.D](0)
         var spin = Self.B(0)
         var turn = rot_mul[Self.D](a.q, self.turn_a)
@@ -609,3 +644,95 @@ struct Joint[D: Int](Copyable, Movable):
                     self.held[i] += j
                     a.push(f.ra, n * -j)
                     b.push(f.rb, n * j)
+
+
+comptime ON_PLANE: Real = 0.01
+"""How far (sine of the angle) an axis may be from the plane's normal, or
+from the plane, and still be taken to be on it."""
+
+
+def joint_down(j: Joint[3], pa: Vec3, qa: Quat, pb: Vec3, qb: Quat, u: Vec3, v: Vec3, n: Vec3) -> Tuple[Joint[2], Real]:
+    """A 3D joint as two bodies on the plane (u, v, n) have it. `pa` and `qa`
+    are the centre and orientation of a in the plane's frame, `pb` and `qb`
+    those of b; their 2D bodies stand at angle 0. On the plane the bodies
+    keep their heights and turn only about n, and the 2D joint allows exactly
+    those of these poses that the 3D joint allows.
+
+      hinge axis along n       a hinge; else no turn is possible: locked
+      slider axis in the plane a slider; else no travel is possible: a point
+      length                   the length, with the heights' part of it fixed
+
+    Returns the joint, its bodies not set, and the sign that takes the 3D
+    angle to the 2D one (an axis along -n turns the other way)."""
+    var d = Joint[2]()
+    d.collide = j.collide
+    d.break_force = j.break_force
+    d.break_torque = j.break_torque
+    var sign: Real = 1
+
+    # the link
+    var oa = qa.rotate(j.la)
+    var ob = qb.rotate(j.lb)
+    d.la = Vec2(oa[0], oa[1])
+    d.lb = Vec2(ob[0], ob[1])
+    var held = Vec3(dot(j.held, u), dot(j.held, v), dot(j.held, n), 0)
+    if j.link == LINK_LENGTH:
+        d.link = LINK_LENGTH
+        d.travel = j.travel
+        d.off = (pb[2] + ob[2]) - (pa[2] + oa[2])
+    elif j.link == LINK_AXIS:
+        var frame = qa * j.link_rot
+        var ax = frame.rotate(Vec3(1, 0, 0, 0))
+        held = frame.rotate(j.held)
+        if abs(ax[2]) < ON_PLANE:
+            d.link = LINK_AXIS
+            d.link_rot = rot_onto[2](Vec2(ax[0], ax[1]) * (1 / sqrt(ax[0] * ax[0] + ax[1] * ax[1])))
+            d.travel = j.travel
+            d.held[1] = vdot[2](Vec2(held[0], held[1]), d.link_rot.rotate(Vec2(0, 1)))
+        else:
+            d.la = Vec2(pb[0] + ob[0] - pa[0], pb[1] + ob[1] - pa[1])
+            held = held + ax * j.travel.impulse()
+    if d.link == LINK_POINT:
+        d.held = Vec2(held[0], held[1])
+
+    # the turn
+    var fa = qa * j.turn_a
+    var r = (qb * j.turn_b) * fa.conjugate()
+    var about_n = Real(2) * atan2(r.z, r.w)
+    if j.turn == TURN_FREE:
+        d.turn = TURN_AXIS
+    elif j.turn == TURN_LOCKED:
+        d.turn_b = Rot2.from_angle(about_n)
+        d.held_turn = BT[2](dot(j.held_turn, n))
+    else:
+        var ax = fa.rotate(Vec3(1, 0, 0, 0))
+        if sqrt(ax[0] * ax[0] + ax[1] * ax[1]) < ON_PLANE:
+            d.turn = TURN_AXIS
+            d.turn_b = Rot2.from_angle(about_n)
+            sign = 1 if ax[2] > 0 else -1
+            d.angle = j.angle if ax[2] > 0 else j.angle.flipped()
+            d.last_angle = sign * j.last_angle
+        else:
+            d.held_turn = BT[2](fa.rotate(j.held_turn)[2] + ax[2] * j.angle.impulse())
+    return (d^, sign)
+
+
+def joint_up(full: Joint[3], start: Joint[2], now: Joint[2], sign: Real, u: Vec3, v: Vec3, n: Vec3) -> Joint[3]:
+    """The 3D joint `full` after its time on a plane as `start` became
+    `now`: drives as they are now, the angle with its turns, and the kept
+    impulses. What did not change comes back with its bits."""
+    var j = full.copy()
+    if full.turn == TURN_AXIS and now.turn == TURN_AXIS:
+        j.angle = now.angle if sign > 0 else now.angle.flipped()
+        j.last_angle = sign * now.last_angle
+    if full.link != LINK_POINT and now.link == full.link:
+        j.travel = now.travel
+    if now.held[0] != start.held[0] or now.held[1] != start.held[1]:
+        j.held = Vec3(0, 0, 0, 0)
+        if full.link == LINK_POINT:
+            j.held = u * now.held[0] + v * now.held[1] + n * dot(full.held, n)
+    if rebind[Real](now.held_turn) != rebind[Real](start.held_turn):
+        j.held_turn = Vec3(0, 0, 0, 0)
+        if full.turn == TURN_LOCKED:
+            j.held_turn = n * rebind[Real](now.held_turn)
+    return j^
