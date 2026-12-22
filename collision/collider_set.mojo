@@ -1087,8 +1087,42 @@ struct ColliderSet(Movable, Deinitable):
             r = margin_base * 0.5 + sqrt(dot(vel, vel)) * spec_dt
         return AABB[3].from_center(pose.position, wh + Vec3(r, r, r, 0))
 
+    def _mesh_crossing(self, i: Int, a: Vec3, b: Vec3) -> Tuple[Bool, Vec3, Vec3]:
+        """The first triangle of mesh `i` that the segment from `a` to `b` goes through: (found, point on it, unit
+        normal on the side of `a`). A segment that starts on a triangle does not cross that one."""
+        var lo = Vec3(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), 0)
+        var hi = Vec3(max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), 0)
+        var tris = List[Int]()
+        self.mesh_candidates(i, AABB[3](lo, hi), tris)
+        var best = Real(2)
+        var at = a
+        var n = Vec3(0, 1, 0, 0)
+        for c in range(len(tris)):
+            var tf = self.mesh_tri_faces(i, tris[c])
+            if len(tf) < 3:
+                continue
+            var tri = self.mesh_tri(i, tris[c])
+            if len(tri.points) < 3:
+                continue
+            var face_n = Vec3(tf[0], tf[1], tf[2], 0)
+            var da = dot(a - tri.points[0], face_n)
+            var db = dot(b - tri.points[0], face_n)
+            if not (da > 0 and db <= 0) and not (da < 0 and db >= 0):
+                continue
+            var u = da / (da - db)
+            if u >= best:
+                continue
+            var q = a + (b - a) * u
+            var off = q - closest_point_on_triangle(q, tri.points[0], tri.points[1], tri.points[2])
+            if dot(off, off) > 1e-8:
+                continue
+            best = u
+            at = q
+            n = face_n if da > 0 else -face_n
+        return (best <= 1, at, n)
+
     def soft_particle_contact(
-        self, i: Int, pose: Pose3, p: Vec3, r: Real
+        self, i: Int, pose: Pose3, p: Vec3, prev: Vec3, r: Real
     ) -> Tuple[Bool, Vec3, Vec3]:
         """Point-vs-shape closest point / signed distance for a soft-body
         particle of radius `r` centred at world point `p` against collider
@@ -1113,7 +1147,11 @@ struct ColliderSet(Movable, Deinitable):
         reuses the identical candidate/tri/tri_faces calls the rigid mesh
         path uses -- then closest-point-on-triangle over the candidates,
         nearest one wins. Degenerate (zero-area) triangles are skipped, the
-        same rule `try_mesh_pair` uses.
+        same rule `try_mesh_pair` uses. A TRIMESH blocks from both sides
+        (17.46, #273): the particle goes back to the side of `prev`, its
+        position before the substep (for a moving mesh: carried along with
+        it), whichever way the triangle is wound. A heightfield is solid
+        below. `prev` is not read for the other shapes.
 
         ELLIPSOID (17.52): GJK distance from the particle centre to the
         exact support mapping; EPA when the centre is inside."""
@@ -1200,6 +1238,22 @@ struct ColliderSet(Movable, Deinitable):
                 return (False, p, Vec3(0, 1, 0, 0))
             var dist = sqrt(best_d2)
             var n: Vec3
+            if k == SHAPE_TRIMESH:
+                # through a triangle since `prev`? No, when the way was shorter than the distance left.
+                var way = p - prev
+                if dot(way, way) >= best_d2:
+                    var x = self._mesh_crossing(i, prev, p)
+                    if x[0]:
+                        n = x[2]
+                        # flat neighbours: the closest point as found; at an angle: the plane that was crossed
+                        if abs(dot(n, best_n)) > 0.9999 and abs(dot(best_pt - x[1], n)) < 1e-4:
+                            return (True, best_pt + n * r, n)
+                        return (True, p + n * (r - dot(p - x[1], n)), n)
+                if dist > 1e-9:
+                    n = (p - best_pt) * (1 / dist)
+                else:
+                    n = best_n if dot(prev - best_pt, best_n) >= 0 else -best_n
+                return (True, best_pt + n * r, n)
             if dist > 1e-9:
                 n = (p - best_pt) * (1 / dist)
                 # `p - cp` points the wrong way when the particle has already
