@@ -297,8 +297,10 @@
 "procedural.anim_state" = { status = "pending", issue = 159 }
 "procedural.camera_math" = { status = "pending", issue = 159 }
 "procedural.delaunay" = { status = "pending", issue = 159 }
+"procedural.foot_lock" = { status = "pending", issue = 159 }
 "procedural.fsm" = { status = "pending", issue = 159 }
 "procedural.ik" = { status = "pending", issue = 159 }
+"procedural.ik_ad" = { status = "pending", issue = 159 }
 "procedural.ik_pose" = { status = "pending", issue = 159 }
 "procedural.inertialize" = { status = "pending", issue = 159 }
 "procedural.spring" = { status = "pending", issue = 159 }

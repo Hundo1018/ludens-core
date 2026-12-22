@@ -2874,15 +2874,31 @@ target; the closed form is more than an order of magnitude cheaper and
 needs no tolerance, which is why legs and arms use it and FABRIK is kept for
 chains longer than two segments (tails, spines, multi-effector bodies).
 
-### IK: analytic two-bone vs FABRIK; FABRIK vs chain length
+The Jacobian solver (damped least squares, its Jacobian from automatic
+differentiation) needs about six iterations at any length where FABRIK's grow,
+but each costs a 3 x 3 solve and a pass per four turns, so it stays about two to
+three times slower than FABRIK from 4 to 64 joints: there is no length at which
+it wins on time. It serves as an independent check on the closed form and its
+gradients; those cost about ten to fifteen closed-form solves.
+
+### IK: analytic two-bone, FABRIK and Jacobian solver; the last two vs chain length
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| two-bone analytic | 3 | solve | 23.00 | 43.48 | 0.05 |
-| two-bone by FABRIK (4 iters avg) | 3 | solve | 455.83 | 2.19 | 0.91 |
-| FABRIK chain (17 iters avg) | 4 | solve | 1599.42 | 0.63 | 0.32 |
-| FABRIK chain (13 iters avg) | 16 | solve | 7450.32 | 0.13 | 1.49 |
-| FABRIK chain (38 iters avg) | 64 | solve | 85155.83 | 0.01 | 17.03 |
+| two-bone analytic | 3 | solve | 34.00 | 29.41 | 0.07 |
+| two-bone by FABRIK (4 iters avg) | 3 | solve | 376.24 | 2.66 | 0.75 |
+| two-bone by Jacobian (3 iters avg) | 3 | solve | 1385.93 | 0.72 | 2.77 |
+| two-bone analytic with its 8 gradients | 3 | solve | 329.73 | 3.03 | 0.66 |
+| FABRIK chain (17 iters avg) | 4 | solve | 1519.73 | 0.66 | 0.30 |
+| Jacobian chain (4 iters avg) | 4 | solve | 2860.17 | 0.35 | 0.57 |
+| FABRIK chain (9 iters avg) | 8 | solve | 2171.80 | 0.46 | 0.43 |
+| Jacobian chain (6 iters avg) | 8 | solve | 6009.42 | 0.17 | 1.20 |
+| FABRIK chain (13 iters avg) | 16 | solve | 6306.88 | 0.16 | 1.26 |
+| Jacobian chain (6 iters avg) | 16 | solve | 15104.61 | 0.07 | 3.02 |
+| FABRIK chain (22 iters avg) | 32 | solve | 21134.16 | 0.05 | 4.23 |
+| Jacobian chain (6 iters avg) | 32 | solve | 49732.41 | 0.02 | 9.95 |
+| FABRIK chain (38 iters avg) | 64 | solve | 74087.35 | 0.01 | 14.82 |
+| Jacobian chain (6 iters avg) | 64 | solve | 187029.84 | 0.01 | 37.41 |
 
 
 ## Physics — active ragdoll drives (17.2)
