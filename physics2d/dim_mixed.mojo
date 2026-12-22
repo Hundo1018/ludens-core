@@ -1978,8 +1978,11 @@ struct MixedWorld(Movable):
             roll = roll * (cap / sqrt(m2))
         var now = roll + n * spin
         var j = now - had
-        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(j) * sa
-        self.w2s[pk].w[b] = self.w2s[pk].w[b] + ib * dot(j, pn)
+        # an infinite limit times no inverse mass is NaN (`World._apply`)
+        if self.w3.inv_m[a] > 0:
+            self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(j) * sa
+        if self.w2s[pk].inv_m[b] > 0:
+            self.w2s[pk].w[b] = self.w2s[pk].w[b] + ib * dot(j, pn)
         return now
 
     def _cross_collide(mut self, dt: Real):
@@ -2479,16 +2482,19 @@ struct MixedWorld(Movable):
     @always_inline
     def _cross_apply(mut self, pk: Int, a: Int, b: Int, ra: Vec2, rb: Vec2, ha: Real, j: Vec2):
         """Impulse -j on the 3D body at height `ha` above its centre, +j on
-        the 2D body, both in the plane."""
+        the 2D body, both in the plane; none on a body without an inverse
+        mass (`World._apply`)."""
         var pl = self.planes[pk]
-        var sa = self.w3._cs(a)
-        var sb = self.w2s[pk]._cs(b)
-        var ma = self.w3.inv_m[a] * sa
-        self.w3.v[a] = self.w3.v[a] - self.w3._free_part(a, pl.u * j[0] + pl.v * j[1]) * ma
-        var r3 = pl.u * ra[0] + pl.v * ra[1] + pl.n * ha
-        self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(cross(r3, pl.u * j[0] + pl.v * j[1]) * sa)
-        self.w2s[pk].v[b] = self.w2s[pk].v[b] + self.w2s[pk]._free_part(b, j) * (self.w2s[pk].inv_m[b] * sb)
-        self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
+        if self.w3.inv_m[a] > 0:
+            var sa = self.w3._cs(a)
+            var ma = self.w3.inv_m[a] * sa
+            self.w3.v[a] = self.w3.v[a] - self.w3._free_part(a, pl.u * j[0] + pl.v * j[1]) * ma
+            var r3 = pl.u * ra[0] + pl.v * ra[1] + pl.n * ha
+            self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(cross(r3, pl.u * j[0] + pl.v * j[1]) * sa)
+        if self.w2s[pk].inv_m[b] > 0:
+            var sb = self.w2s[pk]._cs(b)
+            self.w2s[pk].v[b] = self.w2s[pk].v[b] + self.w2s[pk]._free_part(b, j) * (self.w2s[pk].inv_m[b] * sb)
+            self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
 
     def _cross_warm_start(mut self):
         for k in range(len(self.cross)):

@@ -328,6 +328,7 @@
 "scheduler.workstealing" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "spatial.bvh" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "spatial.cell_sort" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"spatial.dyn_tree" = { status = "internal", reason = "World[D] 靜態與睡著物體的樹,經由 World[D] 使用" }
 "spatial.gpu_lbvh" = { status = "pending", issue = 159 }
 "spatial.hash_grid" = { status = "pending", issue = 159 }
 "spatial.oct_tree" = { status = "pending", issue = 159 }

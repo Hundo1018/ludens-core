@@ -1767,10 +1767,16 @@ The per-feature benches above stop at a few thousand bodies. These scenes are th
 Gauss-Seidel chain 30 contacts deep), a 20-row pyramid, 10 000 boxes piled in a walled pit (one island the
 island-parallel path cannot split), and 5 000 resting boxes all woken in the same tick. Times are per tick with
 p50 / p99 / max, so one slow tick shows. The scale table runs the ECS movement system at 1e4 / 1e5 / 1e6 entities
-and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free: every tick still rebuilds the
-broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
+and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free in `solver6`: every tick still rebuilds
+the broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
 the step's instructions, inclusive (the recursive BVH functions overlap, so the rows do not add up): pair collection
 78 %, BVH queries 35 %, BVH rebuild 26 %, narrowphase `try_pair` 21 %, `make_contact` 14 %, contact sweeps 10 %.
+
+The wake storm and the layer also run in `World[3]` and `World[2]` of `physics2d` (the solver over the dimension,
+17.107). There static and sleeping bodies wait in two trees and a tick computes only the others (17.103), so what a
+sleeping body costs is one comparison of its pose with the pose its shape was made for. The target was 5 % of the
+awake row. The max of the asleep rows is the first tick after all fell asleep, which puts them into the tree.
+`World[2]` stacks its rows on floors of their own, 3 m apart.
 
 @bench benchmarks/bench_stress.mojo
 

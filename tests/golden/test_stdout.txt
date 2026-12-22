@@ -551,6 +551,8 @@ lattice: 50 / 50  ring: 12
   box minus sphere, from the cavity centre: analytic t 0.6  grid t 0.59999406
   box on the plane SDF: hand-filled y 0.24972454  from_field(Sdf3.plane) y 0.24972454
 [PASS] distance_field - 8 / 8 checks
+--- tests/test_dyn_tree.mojo ---
+[PASS] dyn_tree - 64 / 64 checks
 --- tests/test_ecs_bytes.mojo ---
   sparse-set: empty 0  1000 entities 80576 bytes ( 80 per entity )  2000: 161152  ratio 2.0
   archetype: empty 8  1000 entities 92408 bytes ( 92 per entity )  2000: 184792  ratio 1.9998268398268397
@@ -2308,6 +2310,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_crowd - 14 / 14 checks
 --- tests/test_dim_plane_move.mojo ---
 [PASS] dim_plane_move - 44 / 44 checks
+--- tests/test_dim_rest.mojo ---
+[PASS] dim_rest - 144 / 144 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
