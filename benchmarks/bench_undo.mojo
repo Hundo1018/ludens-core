@@ -187,14 +187,8 @@ struct Cost(Copyable):
     var bytes: Int
 
 
-def state(mut w: EmbedWorld) -> UInt64:
-    """The hash of the world without how often each body slot was used, which an undo cannot give back."""
-    w.scene.bset.gen_hwm = w.scene.bset.generation.copy()
-    return w.hash()
-
-
 def cost[L: EditLog, E: Edit](var log: L, mut w: EmbedWorld, e: E) raises -> Cost:
-    var was = state(w)
+    var was = w.hash()
     var a = List[Int]()
     var b = List[Int]()
     var c = List[Int]()
@@ -218,7 +212,7 @@ def cost[L: EditLog, E: Edit](var log: L, mut w: EmbedWorld, e: E) raises -> Cos
         a.append(Int(t1 - t0))
         b.append(Int(t3 - t2))
         c.append(Int(t4 - t3))
-    if state(w) != was:
+    if w.hash() != was:
         raise Error("bench_undo: the undo did not bring the world back")
     return Cost(median(a), median(b), median(c), bytes)
 

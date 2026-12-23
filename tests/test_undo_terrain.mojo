@@ -44,8 +44,7 @@ def world(nx: Int, nz: Int) raises -> Tuple[EmbedWorld, Int64]:
 
 
 def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
-    """The save without what an undo cannot give back: how often each slot was used, and the impulses of the last step."""
-    w.scene.bset.gen_hwm = w.scene.bset.generation.copy()
+    """The save without what an undo cannot give back: the impulses of the last step."""
     w.scene.cache.clear()
     return w.save()
 

@@ -125,8 +125,7 @@ def run(mut sc: Scene, n: Int):
 
 
 def bytes_of(mut sc: Scene) raises -> List[UInt8]:
-    """The snapshot without what a return cannot give back: how often the slot was used, and the last contact impulses."""
-    sc.bset.gen_hwm = sc.bset.generation.copy()
+    """The snapshot without what a return cannot give back: the last contact impulses."""
     sc.cache.clear()
     return scene_to_bytes(sc)
 
@@ -258,6 +257,9 @@ def test_bodies(mut s: Suite) raises:
         write_image(a, id, im)
         rest.put(a)
         s.check(a.bset.is_valid(id) and not a.bset.is_valid(other), labels[k] + ": the old handle is valid again")
+        # the one trace of the other body: the generation it had stays used
+        s.check(other.slot == id.slot and a.bset.gen_hwm[1] == other.gen, labels[k] + ": the handle in between is not given out again")
+        a.bset.gen_hwm[1] = id.gen
         s.check(bytes_of(a) == before and bytes_of(twin) == before, labels[k] + ": the scene is as it was")
         # the same with nothing left but the copy
         var b = scene_from_bytes(before.copy())
@@ -272,8 +274,6 @@ def test_bodies(mut s: Suite) raises:
             run(b, 1)
             run(twin, 1)
             var want = scene_to_bytes(twin)
-            a.bset.gen_hwm = a.bset.generation.copy()
-            b.bset.gen_hwm = b.bset.generation.copy()
             equal += Int(scene_to_bytes(a) == want and scene_to_bytes(b) == want)
         s.eqi(equal, 120, labels[k] + ": ticks equal to a scene that was left alone")
 
@@ -349,7 +349,6 @@ def test_mesh(mut s: Suite) raises:
     for _ in range(60):
         run(a, 1)
         run(twin, 1)
-        a.bset.gen_hwm = a.bset.generation.copy()
         equal += Int(scene_to_bytes(a) == scene_to_bytes(twin))
     s.eqi(equal, 60, "a kinematic mesh: ticks equal to a scene that was left alone")
 

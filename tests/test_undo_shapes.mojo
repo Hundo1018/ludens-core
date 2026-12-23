@@ -103,9 +103,8 @@ def run(mut w: EmbedWorld, n: Int):
 
 
 def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
-    """The save without what an undo cannot give back: how often each slot was used, and the impulses of the last step."""
+    """The save without what an undo cannot give back: the impulses of the last step."""
     ref sc = w.scene
-    sc.bset.gen_hwm = sc.bset.generation.copy()
     sc.cache.clear()
     for c in range(len(sc.joints)):
         sc.joints[c].acc = O
@@ -119,8 +118,6 @@ def equal_ticks(mut a: EmbedWorld, mut b: EmbedWorld, n: Int) raises -> Int:
     for _ in range(n):
         run(a, 1)
         run(b, 1)
-        a.scene.bset.gen_hwm = a.scene.bset.generation.copy()
-        b.scene.bset.gen_hwm = b.scene.bset.generation.copy()
         out += Int(a.save() == b.save())
     return out
 
@@ -420,6 +417,9 @@ def test_nested(mut s: Suite) raises:
     move(a, hs[4], 6)
     log.abort(a)
     s.eqi(log.depth, 1, "an inner abort leaves the outer transaction open")
+    # the body that was made in there had slot 1 for a while
+    s.eqi(Int(a.scene.bset.gen_hwm[1]), Int(unpack_body(hs[1]).gen) + 1, "the handle it gave out stays used")
+    a.scene.bset.gen_hwm[1] = unpack_body(hs[1]).gen
     s.check(bytes_of(a) == middle, "and takes back what was done since the inner begin, no more")
     log.commit(a)
     s.eqi(log.steps(), 1, "the outer transaction is a step")

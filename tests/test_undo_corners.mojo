@@ -52,11 +52,13 @@ def run(mut w: EmbedWorld, n: Int):
         w.physics_tick()
 
 
-def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
-    """The save without what an undo cannot give back: how often each slot was used, and the impulses of the last step."""
+def bytes_of(mut w: EmbedWorld, lent: Int = -1) raises -> List[UInt8]:
+    """The save without what an undo cannot give back: the impulses of the last step, and that another body had slot
+    `lent` in between (its generation stays used)."""
     ref sc = w.scene
     var used = sc.bset.gen_hwm.copy()
-    sc.bset.gen_hwm = sc.bset.generation.copy()
+    if lent >= 0:
+        sc.bset.gen_hwm[lent] = sc.bset.generation[lent]
     sc.cache.clear()
     for c in range(len(sc.joints)):
         sc.joints[c].acc = O
@@ -67,11 +69,11 @@ def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
     return out^
 
 
-def back_and_forth(mut log: UndoLog, mut w: EmbedWorld, before: List[UInt8], after: List[UInt8]) raises -> Bool:
+def back_and_forth(mut log: UndoLog, mut w: EmbedWorld, before: List[UInt8], after: List[UInt8], lent: Int = -1) raises -> Bool:
     """Undo, redo and undo the latest step; the world is each time the one recorded there."""
-    var good = log.undo(w) and bytes_of(w) == before
-    good = log.redo(w) and bytes_of(w) == after and good
-    return log.undo(w) and bytes_of(w) == before and good
+    var good = log.undo(w) and bytes_of(w, lent) == before
+    good = log.redo(w) and bytes_of(w, lent) == after and good
+    return log.undo(w) and bytes_of(w, lent) == before and good
 
 
 def refused(mut log: UndoLog, mut w: EmbedWorld) raises -> Bool:
@@ -200,9 +202,11 @@ def test_inner(mut s: Suite) raises:
     log.commit(w)
     log.commit(w)
     var after = bytes_of(w)
-    s.check(unpack_body(b).slot == unpack_body(a).slot, "a jointed body is replaced by a new one in its slot")
-    s.check(back_and_forth(log, w, before, after), "...in an inner transaction: undone, redone, undone")
+    var slot = unpack_body(a).slot
+    s.check(unpack_body(b).slot == slot, "a jointed body is replaced by a new one in its slot")
+    s.check(back_and_forth(log, w, before, after, lent=slot), "...in an inner transaction: undone, redone, undone")
 
+    before = bytes_of(w)
     log.begin(w, "outer")
     log.begin(w, "inner")
     log.touch_joint(w, j)

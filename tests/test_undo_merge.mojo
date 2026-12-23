@@ -48,10 +48,8 @@ def run(mut w: EmbedWorld, n: Int):
 
 
 def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
-    """The save without what an undo cannot give back: how often each slot was used, and the impulses of the last step."""
+    """The save without what an undo cannot give back: the impulses of the last step."""
     ref sc = w.scene
-    var used = sc.bset.gen_hwm.copy()
-    sc.bset.gen_hwm = sc.bset.generation.copy()
     sc.cache.clear()
     for c in range(len(sc.joints)):
         sc.joints[c].acc = O
@@ -59,9 +57,7 @@ def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
         sc.jext[c] = sc.jext[c].at_rest()
     for d in range(len(sc.drives)):
         sc.drives[d].acc = O
-    var out = w.save()
-    sc.bset.gen_hwm = used^
-    return out^
+    return w.save()
 
 
 def back_and_forth(mut log: UndoLog, mut w: EmbedWorld, before: List[UInt8], after: List[UInt8]) raises -> Bool:

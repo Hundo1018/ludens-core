@@ -67,6 +67,33 @@ def main() raises:
     x.remove(b)
     s.check(_box(u, 0) == _box(x, 0), "after a load the next reuse gives the handle the unsaved world gives")
 
+    # remove then put back: the world is the one before the remove, byte for byte, however often; a generation counts as
+    # used only once a body was given it
+    var z = EmbedWorld(1.0 / 60.0, Vec3(0, -9.81, 0, 0))
+    var zs = List[Int64]()
+    for k in range(5):
+        zs.append(_box(z, Real(k) * 2))
+    z.remove(zs[2])
+    zs[2] = _box(z, 4)  # slot 2 on its second life, the others on their first
+    var before = z.save()
+    var equal = True
+    for k in range(50):
+        var h = zs[k % 5]
+        z.remove(h)
+        if k % 3 == 0:
+            z = _reload(z)  # loaded while the slot is empty: its generation is one above the highest given out
+        z.reserve_slot(h)
+        equal = equal and _box(z, Real(k % 5) * 2) == h and z.save() == before
+    s.check(equal, "50 removes put back, every third loaded while empty: the same snapshot each time")
+    z.remove(zs[2])
+    var later = _box(z, 4)
+    s.check(later != zs[2] and not z.is_alive(zs[2]), "after them a new body in the slot does not get the old handle")
+    z.remove(later)
+    z.reserve_slot(zs[2])
+    s.check(_box(z, 4) == zs[2] and z.save() != before, "a slot that did give out a newer handle keeps that")
+    z.remove(zs[2])
+    s.check(_box(z, 4) == later + (Int64(1) << 32), "and the next body gets the generation after the newest one")
+
     # the scene's own two encodings
     var sc = ContactScene6[QuatBody6]()
     var one = sc.add_sphere(QuatBody6.at_rest(Vec3(0, 1, 0, 0), Inertia3.sphere(1, 0.5)), 0.5, False)
@@ -88,4 +115,17 @@ def main() raises:
         except:
             refused += 1
     s.check(len(bytes) > len(plain) and refused == len(bytes) - len(plain), "a snapshot cut inside the generations is refused")
+
+    # an empty slot whose next generation is not the one after the highest it gave out: a later body would get the handle
+    # of an earlier one
+    sc.remove_body(two)
+    s.check(sc.bset.generation[0] == 2 and sc.bset.gen_hwm[0] == 1, "two bodies were in the slot; it waits with the third generation")
+    var third = scene_from_bytes(scene_to_bytes(sc))
+    s.check(third.bset.generation[0] == 2 and third.bset.gen_hwm[0] == 1, "and still does after a load")
+    sc.bset.gen_hwm[0] = 5
+    try:
+        _ = scene_from_bytes(scene_to_bytes(sc))
+        s.check(False, "an empty slot that would give out an old generation is refused")
+    except e:
+        s.check("empty slot" in String(e), "an empty slot that would give out an old generation is refused")
     s.finish()

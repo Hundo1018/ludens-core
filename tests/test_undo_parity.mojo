@@ -492,8 +492,8 @@ def is_below(mut w: EmbedWorld, e: Int64, top: Int64) raises -> Bool:
 
 
 struct View(Copyable, Equatable, Movable):
-    """A world without what an undo cannot give back: how often each free slot was used, the slots of joints that were made
-    after the last one that is there, the impulses of the last step."""
+    """A world without what an undo cannot give back: how often other bodies had each slot in between, the slots of joints
+    that were made after the last one that is there, the impulses of the last step."""
 
     var scene: List[UInt8]
     var rest: List[UInt64]  # entities, the host's values

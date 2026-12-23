@@ -170,9 +170,9 @@ def _handles_differ[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> Bool:
 
 def _write_handles[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
     """Every slot whose generation is not that of a fresh slot: slot, generation, highest generation given out
-    (`BodySet.gen_hwm`). Without it a `BodyId` held across a load went stale, and one of a removed body named the body
-    that took its slot. The generation a new slot starts with (`BodySet.gen_new`), when it is not 0, is the entry one
-    past the last slot."""
+    (`BodySet.gen_hwm`), the one an empty slot waits with counted in: for an empty slot both numbers are the same.
+    Without it a `BodyId` held across a load went stale, and one of a removed body named the body that took its slot. The
+    generation a new slot starts with (`BodySet.gen_new`), when it is not 0, is the entry one past the last slot."""
     var fresh = Int(sc.bset.gen_new)
     var n = 1 if fresh != 0 else 0
     for i in range(len(sc.bset.generation)):
@@ -183,7 +183,7 @@ def _write_handles[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         if sc.bset.generation[i] != 0 or sc.bset.gen_hwm[i] != 0:
             out.wi(i)
             out.wi(Int(sc.bset.generation[i]))
-            out.wi(Int(sc.bset.gen_hwm[i]))
+            out.wi(Int(max(sc.bset.generation[i], sc.bset.gen_hwm[i])))
     if fresh != 0:
         out.wi(len(sc.bset.generation))
         out.wi(fresh)
@@ -209,6 +209,10 @@ def _read_handles[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody
             sc.bset.gen_new = UInt32(g)
             continue
         sc.bset.generation[i] = UInt32(g)
+        if sc.bset.is_removed(i):
+            if g != hwm:
+                raise Error("physics.serialize: corrupt snapshot (generation of an empty slot)")
+            hwm -= 1
         sc.bset.gen_hwm[i] = UInt32(hwm)
 
 

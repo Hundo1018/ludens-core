@@ -60,9 +60,8 @@ def level() raises -> EmbedWorld:
 
 
 def bytes_of(mut w: EmbedWorld) raises -> List[UInt8]:
-    """The save without what an undo cannot give back: how often each slot was used, and the impulses of the last step."""
+    """The save without what an undo cannot give back: the impulses of the last step."""
     ref sc = w.scene
-    sc.bset.gen_hwm = sc.bset.generation.copy()
     sc.cache.clear()
     for c in range(len(sc.joints)):
         sc.joints[c].acc = O

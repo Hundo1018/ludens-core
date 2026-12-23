@@ -266,8 +266,9 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # generation (undo of a remove restores the body's old BodyId). -1 = none.
     var reuse_slot: Int
     var reuse_gen: UInt32
-    # The highest generation a slot has ever had. `remove` always moves a slot past it, so rewinding a slot's
-    # generation for an undo can never hand a later body a generation an older handle already holds.
+    # The highest generation a slot has given to a body. `remove` always moves a slot past it, so rewinding a slot's
+    # generation for an undo can never hand a later body a generation an older handle already holds. The one an empty
+    # slot waits with counts from the moment `push` gives it out: a body removed and put back leaves no trace here.
     var gen_hwm: List[UInt32]
     var gen_new: UInt32  # generation of a slot that never held a body; above 0 once the bodies were renumbered (`keep_bodies`)
 
@@ -370,6 +371,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self._fresh(slot)
             if regen:
                 self.generation[slot] = self.reuse_gen
+            self.gen_hwm[slot] = max(self.gen_hwm[slot], self.generation[slot])
             return BodyId(slot, self.generation[slot])
         var slot = len(self.bodies)
         self.bodies.append(b^)
@@ -455,12 +457,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.bodies[slot].set_pose(Pose6(Vec3(0, 0, 0, 0), Quat.identity()))
         self.bodies[slot].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
         self.bodies[slot].set_inertia(Inertia3(1, 1, 1, 1))
-        var g = self.generation[slot]
-        if self.gen_hwm[slot] > g:
-            g = self.gen_hwm[slot]
-        g += 1
-        self.generation[slot] = g
-        self.gen_hwm[slot] = g
+        self.generation[slot] = max(self.generation[slot], self.gen_hwm[slot]) + 1
         self.free.append(slot)
 
     # ---------------------------------------------------------------- rows (undo, ROADMAP 17.43)
