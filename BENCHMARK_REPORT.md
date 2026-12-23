@@ -3836,38 +3836,63 @@ The per-feature benches above stop at a few thousand bodies. These scenes are th
 Gauss-Seidel chain 30 contacts deep), a 20-row pyramid, 10 000 boxes piled in a walled pit (one island the
 island-parallel path cannot split), and 5 000 resting boxes all woken in the same tick. Times are per tick with
 p50 / p99 / max, so one slow tick shows. The scale table runs the ECS movement system at 1e4 / 1e5 / 1e6 entities
-and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free: every tick still rebuilds the
-broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
+and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free in `solver6`: every tick still rebuilds
+the broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
 the step's instructions, inclusive (the recursive BVH functions overlap, so the rows do not add up): pair collection
 78 %, BVH queries 35 %, BVH rebuild 26 %, narrowphase `try_pair` 21 %, `make_contact` 14 %, contact sweeps 10 %.
+
+The wake storm and the layer also run in `World[3]` and `World[2]` of `physics2d` (the solver over the dimension,
+17.107). There static and sleeping bodies wait in two trees and a tick computes only the others (17.103), so what a
+sleeping body costs is one comparison of its pose with the pose its shape was made for. The target was 5 % of the
+awake row. The max of the asleep rows is the first tick after all fell asleep, which still indexes the contacts of
+the last awake tick (0.6 of its 0.9 ms with 10 000 bodies); bodies go into the tree in the tick that they fall asleep in.
+`World[2]` stacks its rows on floors of their own, 3 m apart.
 
 ### Physics stress (ms per tick; 4 substeps x 4 iterations, broadphase on)
 
 | scene | dynamic bodies | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| tower 30 | 30 | 120 | 0.418976 | 0.652727 | 0.740339 | top y 29.24393 (rest 29.5), islands 1 |
-| pyramid 20 rows | 210 | 120 | 1.085799 | 14.086953 | 14.212627 | islands 1, awake 0 |
-| pit 10000 | 10000 | 20 | 896.690357 | 1358.021392 | 1358.021392 | after 120 ticks: islands 7, pairs 52011, awake 10000 |
-| wake storm 5000: all asleep | 5000 | 30 | 13.186699 | 15.344573 | 15.344573 | asleep after 30 ticks |
-| wake storm 5000: the waking tick | 5000 | 1 | 61.305231 | 61.305231 | 61.305231 | awake 5000 |
-| wake storm 5000: next 30 ticks | 5000 | 30 | 21.094713 | 65.394789 | 65.394789 |  |
+| tower 30 | 30 | 120 | 0.384578 | 0.507945 | 0.655805 | top y 29.244047 (rest 29.5), islands 1 |
+| pyramid 20 rows | 210 | 120 | 6.755365 | 10.796349 | 11.61906 | islands 1, awake 0 |
+| pit 10000 | 10000 | 20 | 742.66929 | 886.241234 | 886.241234 | after 120 ticks: islands 2, pairs 50427, awake 10000 |
+| wake storm 5000: all asleep | 5000 | 30 | 10.183285 | 11.447031 | 11.447031 | asleep after 30 ticks |
+| wake storm 5000: the waking tick | 5000 | 1 | 54.304277 | 54.304277 | 54.304277 | awake 5000 |
+| wake storm 5000: next 30 ticks | 5000 | 30 | 10.538591 | 61.435032 | 61.435032 |  |
+| `World[3]` wake storm 5000: all asleep | 5000 | 30 | 0.113103 | 0.821875 | 0.821875 | asleep after 30 ticks |
+| `World[3]` wake storm 5000: the waking tick | 5000 | 1 | 30.30922 | 30.30922 | 30.30922 | awake 5000 |
+| `World[3]` wake storm 5000: next 30 ticks | 5000 | 30 | 3.081137 | 3.826784 | 3.826784 |  |
+| `World[2]` wake storm 5000: all asleep | 5000 | 30 | 0.074779 | 0.194932 | 0.194932 | asleep after 30 ticks |
+| `World[2]` wake storm 5000: the waking tick | 5000 | 1 | 7.08285 | 7.08285 | 7.08285 | awake 5000 |
+| `World[2]` wake storm 5000: next 30 ticks | 5000 | 30 | 2.096294 | 2.313661 | 2.313661 |  |
 
 ### Scale (ms per tick / frame)
 
 | case | entities | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| ecs sparse-set | 10000 | 20 | 0.321453 | 0.347669 | 0.347669 | spawn 71.1713 ns / entity, update 32.1453 ns / entity |
-| ecs archetype (SoA views) | 10000 | 20 | 0.007008 | 0.007672 | 0.007672 | spawn 232.8281 ns / entity, update 0.7008 ns / entity |
-| ecs sparse-set | 100000 | 20 | 3.573404 | 3.781305 | 3.781305 | spawn 64.18889 ns / entity, update 35.73404 ns / entity |
-| ecs archetype (SoA views) | 100000 | 20 | 0.072033 | 0.093311 | 0.093311 | spawn 241.74039 ns / entity, update 0.72033 ns / entity |
-| ecs sparse-set | 1000000 | 20 | 38.825989 | 47.318121 | 47.318121 | spawn 86.935984 ns / entity, update 38.825989 ns / entity |
-| ecs archetype (SoA views) | 1000000 | 20 | 1.095831 | 1.787734 | 1.787734 | spawn 265.072175 ns / entity, update 1.095831 ns / entity |
-| layer 10000: awake | 10000 | 10 | 168.228789 | 194.01366 | 194.01366 | per body 16822.8789 ns |
-| layer 10000: asleep | 10000 | 10 | 30.946434 | 31.746819 | 31.746819 | asleep after 30 ticks, per body 3094.6434 ns |
-| layer 30000: awake | 30000 | 10 | 451.594645 | 552.337736 | 552.337736 | per body 15053.154833333334 ns |
-| layer 30000: asleep | 30000 | 10 | 104.389959 | 105.411747 | 105.411747 | asleep after 30 ticks, per body 3479.6653 ns |
-| layer 100000: awake | 100000 | 10 | 1690.89473 | 2164.685963 | 2164.685963 | per body 16908.9473 ns |
-| layer 100000: asleep | 100000 | 10 | 395.60197 | 480.853346 | 480.853346 | asleep after 30 ticks, per body 3956.0197 ns |
+| ecs sparse-set | 10000 | 20 | 0.24837 | 0.311853 | 0.311853 | spawn 65.9742 ns / entity, update 24.837 ns / entity |
+| ecs archetype (SoA views) | 10000 | 20 | 0.00485 | 0.006038 | 0.006038 | spawn 186.0943 ns / entity, update 0.485 ns / entity |
+| ecs sparse-set | 100000 | 20 | 2.780419 | 5.267711 | 5.267711 | spawn 52.93755 ns / entity, update 27.80419 ns / entity |
+| ecs archetype (SoA views) | 100000 | 20 | 0.048389 | 0.08555 | 0.08555 | spawn 197.14537 ns / entity, update 0.48389 ns / entity |
+| ecs sparse-set | 1000000 | 20 | 33.311308 | 43.477823 | 43.477823 | spawn 77.821672 ns / entity, update 33.311308 ns / entity |
+| ecs archetype (SoA views) | 1000000 | 20 | 0.802701 | 1.544747 | 1.544747 | spawn 212.537281 ns / entity, update 0.802701 ns / entity |
+| layer 10000: awake | 10000 | 10 | 78.608674 | 153.495603 | 153.495603 | per body 7860.8674 ns |
+| layer 10000: asleep | 10000 | 10 | 23.465548 | 28.395294 | 28.395294 | asleep after 30 ticks, per body 2346.5548 ns |
+| `World[3]` layer 10000: awake | 10000 | 10 | 50.337387 | 55.7335 | 55.7335 | per body 5033.7387 ns |
+| `World[3]` layer 10000: asleep | 10000 | 10 | 0.245794 | 1.493845 | 1.493845 | asleep after 30 ticks, per body 24.5794 ns, 0.48829312494905625 % of awake |
+| `World[2]` layer 10000: awake | 10000 | 10 | 21.124671 | 25.433887 | 25.433887 | per body 2112.4671 ns |
+| `World[2]` layer 10000: asleep | 10000 | 10 | 0.151213 | 1.08027 | 1.08027 | asleep after 30 ticks, per body 15.1213 ns, 0.7158123314677894 % of awake |
+| layer 30000: awake | 30000 | 10 | 395.033264 | 984.829655 | 984.829655 | per body 13167.775466666666 ns |
+| layer 30000: asleep | 30000 | 10 | 65.175335 | 70.084143 | 70.084143 | asleep after 30 ticks, per body 2172.511166666667 ns |
+| `World[3]` layer 30000: awake | 30000 | 10 | 203.57265 | 292.597045 | 292.597045 | per body 6785.755 ns |
+| `World[3]` layer 30000: asleep | 30000 | 10 | 0.798727 | 5.452989 | 5.452989 | asleep after 30 ticks, per body 26.624233333333333 ns, 0.3923547686784054 % of awake |
+| `World[2]` layer 30000: awake | 30000 | 10 | 76.757468 | 90.33533 | 90.33533 | per body 2558.582266666667 ns |
+| `World[2]` layer 30000: asleep | 30000 | 10 | 0.695995 | 2.97542 | 2.97542 | asleep after 30 ticks, per body 23.199833333333334 ns, 0.9067456472118127 % of awake |
+| layer 100000: awake | 100000 | 10 | 1437.18869 | 4075.99853 | 4075.99853 | per body 14371.8869 ns |
+| layer 100000: asleep | 100000 | 10 | 257.362199 | 285.801755 | 285.801755 | asleep after 30 ticks, per body 2573.6219899999996 ns |
+| `World[3]` layer 100000: awake | 100000 | 10 | 849.217276 | 938.817477 | 938.817477 | per body 8492.17276 ns |
+| `World[3]` layer 100000: asleep | 100000 | 10 | 2.219396 | 12.807765 | 12.807765 | asleep after 30 ticks, per body 22.19396 ns, 0.26134607275700317 % of awake |
+| `World[2]` layer 100000: awake | 100000 | 10 | 306.082324 | 390.730581 | 390.730581 | per body 3060.82324 ns |
+| `World[2]` layer 100000: asleep | 100000 | 10 | 2.123224 | 13.200132 | 13.200132 | asleep after 30 ticks, per body 21.23224 ns, 0.6936774303896097 % of awake |
 
 ### Parallel narrowphase and contact prep (17.54)
 
@@ -3907,7 +3932,7 @@ platform's motion into the dynamic boxes riding it. A static body's velocity
 is never read at all. This table pins N=16..1024 dynamic boxes on one wide
 platform and times a full `step_soft` with the platform STATIC vs KINEMATIC
 (velocity held constant) — the delta is exactly that one extra
-`velocity_at` read per contact point, at solver scale; `physics.material
+`velocity_at` read per contact point, at solver scale; `collision.material
 .combine`'s per-pair dispatch (next section) runs identically either way, so
 it does not show up in this delta.
 
@@ -3981,7 +4006,7 @@ noted here as the honest scaling ceiling.
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
 Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
-function (`physics.material.combine`, PhysX's "the higher-priority mode of
+function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
 This table runs the exact same N=1024-contact scene with all four modes set
@@ -3998,10 +4023,10 @@ doesn't move the needle at solver scale.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| AVERAGE | 1024 | step | 12084101.78 | 0.00 | 725.05 |
-| MIN | 1024 | step | 14558385.37 | 0.00 | 873.50 |
-| MULTIPLY | 1024 | step | 12876827.62 | 0.00 | 772.61 |
-| MAX | 1024 | step | 13466900.32 | 0.00 | 808.01 |
+| AVERAGE | 1024 | step | 5907508.68 | 0.00 | 354.45 |
+| MIN | 1024 | step | 4858044.92 | 0.00 | 291.48 |
+| MULTIPLY | 1024 | step | 5777009.75 | 0.00 | 346.62 |
+| MAX | 1024 | step | 4965850.40 | 0.00 | 297.95 |
 
 
 ## Physics — per-body parameters (ROADMAP 17.48)

@@ -1767,10 +1767,17 @@ The per-feature benches above stop at a few thousand bodies. These scenes are th
 Gauss-Seidel chain 30 contacts deep), a 20-row pyramid, 10 000 boxes piled in a walled pit (one island the
 island-parallel path cannot split), and 5 000 resting boxes all woken in the same tick. Times are per tick with
 p50 / p99 / max, so one slow tick shows. The scale table runs the ECS movement system at 1e4 / 1e5 / 1e6 entities
-and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free: every tick still rebuilds the
-broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
+and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free in `solver6`: every tick still rebuilds
+the broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
 the step's instructions, inclusive (the recursive BVH functions overlap, so the rows do not add up): pair collection
 78 %, BVH queries 35 %, BVH rebuild 26 %, narrowphase `try_pair` 21 %, `make_contact` 14 %, contact sweeps 10 %.
+
+The wake storm and the layer also run in `World[3]` and `World[2]` of `physics2d` (the solver over the dimension,
+17.107). There static and sleeping bodies wait in two trees and a tick computes only the others (17.103), so what a
+sleeping body costs is one comparison of its pose with the pose its shape was made for. The target was 5 % of the
+awake row. The max of the asleep rows is the first tick after all fell asleep, which still indexes the contacts of
+the last awake tick (0.6 of its 0.9 ms with 10 000 bodies); bodies go into the tree in the tick that they fall asleep in.
+`World[2]` stacks its rows on floors of their own, 3 m apart.
 
 @bench benchmarks/bench_stress.mojo
 
@@ -1795,7 +1802,7 @@ platform's motion into the dynamic boxes riding it. A static body's velocity
 is never read at all. This table pins N=16..1024 dynamic boxes on one wide
 platform and times a full `step_soft` with the platform STATIC vs KINEMATIC
 (velocity held constant) — the delta is exactly that one extra
-`velocity_at` read per contact point, at solver scale; `physics.material
+`velocity_at` read per contact point, at solver scale; `collision.material
 .combine`'s per-pair dispatch (next section) runs identically either way, so
 it does not show up in this delta.
 
@@ -1841,7 +1848,7 @@ noted here as the honest scaling ceiling.
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
 Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
-function (`physics.material.combine`, PhysX's "the higher-priority mode of
+function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
 This table runs the exact same N=1024-contact scene with all four modes set

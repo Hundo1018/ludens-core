@@ -26,7 +26,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.ccd6 import CCD_AUTO
-from physics.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import COMBINE_AVERAGE, COMBINE_MAX
 from physics.joint_ext import MOTOR_NONE, MOTOR_POSITION, MOTOR_VELOCITY
 from physics.joints6 import JOINT_BALL, JOINT_BROKEN, JOINT_DISTANCE, JOINT_HINGE, JOINT_WELD, Joint6
 from physics.rigid6 import Inertia3

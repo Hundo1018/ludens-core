@@ -22,7 +22,7 @@ from collision.contact_events import pack_key
 from collision.collider_set import ColliderSet, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_ELLIPSOID, SHAPE_COMPOUND, SHAPE_TRIMESH, SHAPE_HEIGHTFIELD, SHAPE_SDF
 from .rigid6 import Body6, InvInertiaW
 from .body_set import BodySet
-from .material import combine
+from collision.material import combine
 
 comptime _BETA: Real = 0.2  # Baumgarte position-correction gain
 comptime _SLOP: Real = 0.005  # allowed penetration

@@ -552,6 +552,10 @@ lattice: 50 / 50  ring: 12
   box minus sphere, from the cavity centre: analytic t 0.6  grid t 0.59999406
   box on the plane SDF: hand-filled y 0.24972449  from_field(Sdf3.plane) y 0.24972449
 [PASS] distance_field - 8 / 8 checks
+--- tests/test_dyn_tree.mojo ---
+[PASS] dyn_tree - 64 / 64 checks
+--- tests/test_touch_log.mojo ---
+[PASS] touch_log - 18 / 18 checks
 --- tests/test_ecs_bytes.mojo ---
   sparse-set: empty 0  1000 entities 80576 bytes ( 80 per entity )  2000: 161152  ratio 2.0
   archetype: empty 8  1000 entities 92408 bytes ( 92 per entity )  2000: 184792  ratio 1.9998268398268397
@@ -2285,22 +2289,42 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
+--- tests/test_dim_body_calls.mojo ---
+[PASS] dim_body_calls - 197 / 197 checks
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
-[PASS] dim_cross - 78 / 78 checks
+[PASS] dim_cross - 126 / 126 checks
+--- tests/test_dim_energy.mojo ---
+[PASS] dim_energy - 43 / 43 checks
+--- tests/test_dim_events.mojo ---
+[PASS] dim_events - 89 / 89 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 51 / 51 checks
+[PASS] dim_extreme - 59 / 59 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
+--- tests/test_dim_joint.mojo ---
+[PASS] dim_joint - 141 / 141 checks
+--- tests/test_dim_joint_group.mojo ---
+[PASS] dim_joint_group - 270 / 270 checks
+--- tests/test_dim_joint_kinds.mojo ---
+[PASS] dim_joint_kinds - 94 / 94 checks
+--- tests/test_dim_material.mojo ---
+[PASS] dim_material - 103 / 103 checks
 --- tests/test_dim_crowd.mojo ---
 [PASS] dim_crowd - 14 / 14 checks
 --- tests/test_dim_plane_move.mojo ---
 [PASS] dim_plane_move - 44 / 44 checks
+--- tests/test_dim_rest.mojo ---
+[PASS] dim_rest - 148 / 148 checks
+--- tests/test_dim_sleep.mojo ---
+[PASS] dim_sleep - 413 / 413 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
+--- tests/test_dim_sweep.mojo ---
+[PASS] dim_sweep - 28 / 28 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355608 max y 2.7642245

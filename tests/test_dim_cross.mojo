@@ -43,6 +43,11 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
      and the plate stays out of the floor. A light fast 3D sphere that hits
      a 2D box 100 times its mass is not made heavier: the in-plane momentum
      of the pair is kept.
+  9. Stacks of 2 or 4 3D cubes on 0 to 2 2D boxes, cut by the plane at three
+     heights and turned 0, 0.002, 0.3 or 0.785 rad about the vertical: in
+     10 s no cube moves 8 mm along the normal and none sinks 3 cm. Before the
+     contact's ends were taken from inside the section and each end had its
+     own separation, they moved 5 mm to 14 cm or fell over.
 """
 
 from std.math import sqrt
@@ -95,6 +100,25 @@ def on_plate(density: Real, drop: Real) raises -> MixedWorld:
     _ = w.add_2d(Poly2.box(1.0, 0.005), Vec2(0, 0.005), Rot2.identity(), MOTION_DYNAMIC)
     _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5 + drop, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, density)
     return w^
+
+
+def _stack_drift(z: Real, n2: Int, n3: Int, yaw: Real) raises -> Vec2:
+    """n3 3D cubes on n2 2D boxes on a 2D floor for 10 s: the largest drift of
+    a cube along the plane's normal, and the largest sink below its place."""
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    for i in range(n2):
+        _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, Real(i) + 0.5), Rot2.identity(), MOTION_DYNAMIC)
+    for i in range(n3):
+        _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(n2 + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), MOTION_DYNAMIC, 4)
+    var drift: Real = 0
+    var sink: Real = 0
+    for _ in range(600):
+        w.step(DT)
+        for i in range(n3):
+            drift = max(drift, abs(w.w3.c[i][2] - z))
+            sink = max(sink, Real(n2 + i) + 0.5 - w.w3.c[i][1])
+    return Vec2(drift, sink)
 
 
 def main() raises:
@@ -331,4 +355,21 @@ def main() raises:
     # row does not keep momentum exactly (measured 3e-5 of it per tick)
     s.check(abs(bp - bp0) < 1e-2 * abs(bp0), "in-plane momentum within 1 % one second later")
     s.check(bw.w2s[0].v[0][0] > 0 and bw.w2s[0].v[0][0] < 2 * bp0 / bm2 + 0.01, "the box gets at most the speed of an elastic hit")
+
+    # 9. stacks do not shear apart along the normal, wherever the plane cuts
+    # them and however they are turned about the vertical (worst measured
+    # 6.5 mm, reached in the first seconds; the same stacks in `World[3]`
+    # shift by up to 39 mm)
+    for yaw in [Real(0), Real(0.002), Real(0.3), Real(0.7853982)]:
+        for n2 in range(3):
+            for n3 in [2, 4]:
+                var worst: Real = 0
+                var low: Real = 0
+                for z in [Real(0), Real(0.1), Real(0.3)]:
+                    var got = _stack_drift(z, n2, n3, yaw)
+                    worst = max(worst, got[0])
+                    low = max(low, got[1])
+                var what = String(n3) + " 3D cubes on " + String(n2) + " 2D boxes, yaw " + String(yaw)
+                s.check(worst < 0.008, what + ": no cube drifts 8 mm along the normal in 10 s, worst " + String(worst))
+                s.check(low < 0.03, what + ": the stack stands, lowest by " + String(low))
     s.finish()
