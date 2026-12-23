@@ -2339,6 +2339,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   20 kg at 20 m/s: seams broken 81
   seams broken: 60 Hz 110  240 Hz 100
 [PASS] impact_fracture - 31 / 31 checks
+--- tests/test_ragdoll_feed.mojo ---
+[PASS] ragdoll_feed - 39 / 39 checks
 --- tests/test_relations_join.mojo ---
 relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 5461
 [PASS] relations_join - 7 / 7 checks

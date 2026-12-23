@@ -374,6 +374,7 @@ O(island size) 或常數(最後一段倍率略高於線性,讀作單次呼叫量
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
+| 布娃娃驅動的前饋:`NoFeed`(純 PD)vs `InverseDynamicsFeed` | gameplay/ragdoll.mojo(`JointFeed`) | 同一段動畫、同一組驅動,差別只在加到關節兩端的力矩(大小相等、方向相反)與速度領先量;`NoFeed` 是恆等 | `test_ragdoll_feed`(`NoFeed` == `follow` 逐位;上限為 0 時兩者逐位相同;九種擺動 × 剛性下誤差至少小 5 倍;力矩對解析值) | `bench_ragdoll`(驅動 vs 驅動 + 前饋) |
 | 關節驅動:無驅動 vs `AngularDrive`(強度 0..1) | physics/joints6.mojo、physics/solver6.mojo、gameplay/ragdoll.mojo | 驅動器是疊加在關節約束上的軟態射;力矩上限為 0 時為恆等(零衝量),逐骨權重 0/1 在姿態混合上是投影 | `test_ragdoll`(零上限 == 無驅動逐位;混合權重 0 == 動畫、1 == 物理) | `bench_ragdoll`(N 條腿,驅動 vs 僅關節) |
 
 ### 2.12 接觸修改與關節斷裂(Phase 17.26 / 17.29,2026-09-29)

@@ -17,7 +17,7 @@
 - **2026-12-14 狀態校正(第二批)**:逐條對 ROADMAP_HISTORY.md 的原始 gate 與 main 上的程式、測試、bench 後,下列條目由 ✅ 改為 🔶(查核結果 `scope-audit/results/roadmap-a.jsonl`、`roadmap-b.jsonl`):
   - 9.1:test_joints_ext 18 checks 有限制、馬達、彈簧、滑軌、cone-twist、rope,但沒有任何能量檢查;grep energy 只命中縮座標的 test_joints_lib;17.47 交付欄同樣列「能量不注入」;遺留待辦未列。
   - 13.1:測試以容差 1e-3 / 1e-2 比往返(非逐位),沒有有限差分對照;整理註已指出缺 FD,但遺留待辦沒有 13.1 條目,無追蹤。
-  - 17.2:交付的 parity 是「零上限驅動 == 無驅動」,沒有 ID 前饋變體;ragdoll/joints6 grep feedforward/inverse_dynamics 零命中;遺留待辦只列角度限制、起身姿態匹配、PD 積分項;唯一提到前饋的 17.66 已改「不排」。
+  - 17.2:交付的 parity 是「零上限驅動 == 無驅動」,沒有 ID 前饋變體;ragdoll/joints6 grep feedforward/inverse_dynamics 零命中;遺留待辦只列角度限制、起身姿態匹配、PD 積分項;唯一提到前饋的 17.66 已改「不排」。 **12-22 補齊,改回 ✅。**
   - 17.3:只有 two-bone vs FABRIK;Jacobian-AD IK 未做(整理註承認),「可微 IK」優勢未交付;test_ik 無 foot-lock 滑步檢查;遺留待辦只列角度限制與質心平衡,AD-IK 無追蹤。
   - 17.7:test_interpolation 21 與 test_system_render 5 只測端點、螺旋、clamp/外推、瞬移、60/144 Hz 單球;沒有父子階層、CCD、族群變動或 dt 抖動的檢查;遺留待辦無 17.7 條目。
   - 17.19:1:1e4 與瞬移有測;單 island 只到 1000 箱(test_solver_stress:24,232,249);零質量、退化接觸無測試;ROADMAP 17.19 段無遺留項追蹤這三項。
@@ -128,7 +128,7 @@
 | [可微模擬、批次世界與數值深化](#可微模擬批次世界與數值深化) | diffsim、diffsolver、tape、批次、稀疏線代 | 6 | 1 | 1 | 0 |
 | [GPU 計算](#gpu-計算) | GPU kernels 與單一 device context | 1 | 1 | 0 | 1 |
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 11 | 1 | 0 | 0 |
-| [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 10 | 1 | 1 | 1 |
+| [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 11 | 0 | 1 | 1 |
 | [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 1 | 1 | 0 |
 | [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 20 | 2 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 7 | 4 | 0 | 4 |
@@ -3147,7 +3147,7 @@
 | 編號 | 條目 | 狀態 | Wave | 說明 |
 |---|---|:-:|:-:|---|
 | 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | ✅ | A | `gameplay/character.mojo` 的 `CharacterController` 以 capsule sweep 做 move-and-slide,支援台階、斜坡上限、天花板、移動平台速度繼承、推擠動態剛體、擠出、蹲伏與 teleport;空地每次 update 約 3.5 µs,256 個障礙約 33 µs。掃掠底層是 seam(`ShapeSweep` / `RaySweep`,`test_character_sweep` 20 組場景落點差 ≤ 5.8 mm)。 |
-| 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | 🔶 | B | `physics/joints6.mojo` 的 `AngularDrive`(Box2D v3 軟係數姿態驅動、`max_torque` 上限)與 `gameplay/ragdoll.mojo` 的 `Ragdoll`(逐骨遮罩部分布娃娃、follow / set_strength / hit / blend_world 起身過渡)已交付，有 `test_ragdoll` 13/13 與 `bench_ragdoll`。 |
+| 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | ✅ | B | `physics/joints6.mojo` 的 `AngularDrive`(Box2D v3 軟係數姿態驅動、`max_torque` 上限)與 `gameplay/ragdoll.mojo` 的 `Ragdoll`(逐骨遮罩部分布娃娃、follow / set_strength / hit / blend_world 起身過渡)已交付，有 `test_ragdoll` 與 `bench_ragdoll`。12-22 加逆動力學前饋 `InverseDynamicsFeed`(`Ragdoll.follow_with`;`test_ragdoll_feed` 39/39)。 |
 | 17.4 | [載具動力學](ROADMAP_HISTORY.md#174-載具動力學--wave-c) | ✅ | C | `gameplay/vehicle*.mojo` 提供以 impulse 驅動 ContactScene6 底盤的載具：懸吊、隱式 Pacejka 輪胎與摩擦橢圓、引擎 / 變速 / 三種差速、ABS / TC、Aero，以及 `WheelCast` seam(射線 / 球掃 / 膠囊掃)和 LBM 風洞 Cd 回饋，有 4 個測試檔和 `bench_vehicle`。 |
 | 17.5 | [破壞 / 破碎](ROADMAP_HISTORY.md#175-破壞--破碎--wave-c) | ✅ | C | 已交付凸多面體 / 凸分解 seam(Split / Cluster)/ Voronoi 預切與多平面執行期切割(geometry)、JOINT_WELD 和 `physics/fracture.mojo` 的 `FractureSet`(生成、鍵結、斷裂事件、碎片預算、執行期切割),並順帶修正不規則 hull 沉陷，有 5 個新測試檔和 `bench_fracture`。 |
 | 17.7 | [固定步 ↔ 繪製率解耦的狀態插值](ROADMAP_HISTORY.md#177-固定步--繪製率解耦的狀態插值--wave-a) | ✅ | A | `gameplay/interpolation.mojo` 提供每 body 前一 / 當前 tick 姿態環 `PoseHistory`(含 `mark_teleport`)與插值子 seam `LerpNlerp` / `DqNlerp` / `MotorGeodesic`,`Runtime.render_pose` 依 `loop.alpha` 取繪製姿態,經 test_interpolation 21/21、test_system_render 5/5 與 bench_interpolation 驗證。 |
@@ -5352,7 +5352,7 @@
 | 16.3 | [Vec3 重構(width-3 SIMD 被禁)](ROADMAP_HISTORY.md#163-vec3-重構width-3-simd-被禁--完成2026-08-12分支-mojo-stable) | 工程、測試、效能與工具鏈 | ✅ |
 | 17.0 | [架構前置(Wave A 之前必做;2026-09-27 架構審計)](ROADMAP_HISTORY.md#170-架構前置wave-a-之前必做2026-09-27-架構審計) | 工程、測試、效能與工具鏈 | ✅ |
 | 17.1 | [Kinematic 角色控制器](ROADMAP_HISTORY.md#171-kinematic-角色控制器--wave-a) | 角色、載具、破壞與 gameplay 物理 | ✅ |
-| 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | 角色、載具、破壞與 gameplay 物理 | 🔶 |
+| 17.2 | [主動布娃娃 / 物理動畫](ROADMAP_HISTORY.md#172-主動布娃娃--物理動畫--wave-b) | 角色、載具、破壞與 gameplay 物理 | ✅ |
 | 17.3 | [角色 IK](ROADMAP_HISTORY.md#173-角色-ik--wave-b) | 動畫與程序化 | 🔶 |
 | 17.4 | [載具動力學](ROADMAP_HISTORY.md#174-載具動力學--wave-c) | 角色、載具、破壞與 gameplay 物理 | ✅ |
 | 17.5 | [破壞 / 破碎](ROADMAP_HISTORY.md#175-破壞--破碎--wave-c) | 角色、載具、破壞與 gameplay 物理 | ✅ |
