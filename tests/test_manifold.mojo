@@ -1,13 +1,15 @@
 # tier: component
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3
+from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.aabb import AABB2, AABB3
 from geometry.shape import Polygon
 from geometry.sat import sat_collide
 from geometry.obb import OBB, obb_collide
 from geometry.gjk import ConvexPoly
 from geometry.epa import gjk_collide, epa_witness3
-from std.math import cos, sin
+from std.math import cos, sin, sqrt
+from std.random import seed, random_float64
+from geometry.quat import Quat
 from collision.narrowphase import AABBNarrowPhase
 from collision.manifold import (
     ContactManifold,
@@ -31,6 +33,47 @@ def _cube(cx: Float32, cy: Float32, cz: Float32, h: Float32) -> ConvexPoly[3]:
     p.add(Vec3(cx + h, cy + h, cz + h, 0))
     p.add(Vec3(cx - h, cy + h, cz + h, 0))
     return p^
+
+
+def _axes(q: Quat) -> Axes3:
+    var out = Axes3(fill=Vec3(0, 0, 0, 0))
+    out[0] = q.rotate(Vec3(1, 0, 0, 0))
+    out[1] = q.rotate(Vec3(0, 1, 0, 0))
+    out[2] = q.rotate(Vec3(0, 0, 1, 0))
+    return out^
+
+
+def _closest_by_search(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> Tuple[Vec3, Vec3]:
+    """Closest points of two segments by scanning the first one three times,
+    each scan ten steps around the best point of the last one."""
+    var best_s = Float64(0.5)
+    var span = Float64(0.5)
+    var out = (a0, b0)
+    for _ in range(4):
+        var best = Float64(1e30)
+        var mid = best_s
+        for k in range(-200, 201):
+            var s = min(max(mid + span * Float64(k) / 200, 0), 1)
+            var p = a0 + (a1 - a0) * Real(s)
+            var e = b1 - b0
+            var t = min(max(dot(p - b0, e) / dot(e, e), 0), 1)
+            var q = b0 + e * t
+            var d = Float64(dot(p - q, p - q))
+            if d < best:
+                best = d
+                best_s = s
+                out = (p, q)
+        span = span / 20
+    return out
+
+
+def _edge_along(c: Vec3, ax: Axes3, h: Vec3, j: Int, n: Vec3) -> Tuple[Vec3, Vec3]:
+    """The box edge along axis `j` that lies furthest along `n`."""
+    var p = c
+    for k in range(3):
+        if k != j:
+            p = p + ax[k] * (h[k] if dot(ax[k], n) > 0 else -h[k])
+    return (p - ax[j] * h[j], p + ax[j] * h[j])
 
 
 def main() raises:
@@ -266,5 +309,88 @@ def main() raises:
     for i in range(min(zb.count, bb.count)):
         same = same and zb.depths[i] == bb.depths[i] and zb.points[i][0] == bb.points[i][0]
     s.check(same, "spec 0 is bit-identical to no spec")
+
+    # Edge on edge (#325): the one contact point lies where the two edges
+    # cross. Two beams, 4 m long, each turned 45 degrees about its length so
+    # an edge is up, the upper one moved sideways along both lengths.
+    var qa = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.78539816)
+    var qb = (Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1.57079633) * qa).normalized()
+    var beam = Vec3(2, 0.1, 0.1, 0)
+    var up = Real(0.2828427) - 0.002
+    for k in range(7):
+        var x = Real(0.3) * Real(k)
+        var eb = box_box_manifold(
+            Vec3(0, 0, 0, 0), _axes(qa), beam, Vec3(x, up, -0.5 * x, 0), _axes(qb), beam,
+        )
+        s.check(eb.hit and eb.count == 1 and eb.normal[1] > 0.9999, "crossed beams: one point, normal up")
+        s.almost(Float64(eb.points[0][0]), Float64(x), "crossed beams: point at the crossing (x)", 1e-4)
+        s.almost(Float64(eb.points[0][1]), Float64(up * 0.5), "crossed beams: point between the edges (y)", 1e-4)
+        s.almost(Float64(eb.points[0][2]), 0, "crossed beams: point at the crossing (z)", 1e-4)
+        s.almost(Float64(eb.depths[0]), 0.002, "crossed beams: depth", 1e-5)
+
+    # With a speculative margin the depth is the real one plus the margin,
+    # also between two edges: 5 mm apart, 2 cm of margin. Two boxes grown by
+    # 1 cm each have their edges 1.41 cm further out, not 1 cm.
+    for gap in [Real(0.005), Real(-0.002)]:
+        var sb = box_box_manifold(
+            Vec3(0, 0, 0, 0), _axes(qa), beam, Vec3(0.3, 0.2828427 + gap, 0, 0), _axes(qb), beam, 0.01,
+        )
+        s.check(sb.hit and sb.count == 1 and sb.normal[1] > 0.9999, "crossed beams with a margin: one point, normal up")
+        s.almost(Float64(sb.depths[0]), 0.02 - Float64(gap), "crossed beams with a margin: real depth + margin", 1e-5)
+    s.check(not box_box_manifold(
+        Vec3(0, 0, 0, 0), _axes(qa), beam, Vec3(0.3, 0.2828427 + 0.021, 0, 0), _axes(qb), beam, 0.01,
+    ).hit, "crossed beams further apart than the margin: no contact")
+
+    # The same for random boxes: whenever the normal is that of an edge pair,
+    # the point is halfway between the closest points of those two edges.
+    seed(325)
+    var pairs = 0
+    var worst = Float64(0)
+    var tries = 0
+    while pairs < 1000 and tries < 200000:
+        tries += 1
+        var r = Array[Float64, 14](fill=0)
+        for i in range(14):
+            r[i] = random_float64(-1, 1)
+        var q1 = Quat(Real(r[0]), Real(r[1]), Real(r[2]), Real(r[3]))
+        var q2 = Quat(Real(r[4]), Real(r[5]), Real(r[6]), Real(r[7]))
+        if q1.x * q1.x + q1.y * q1.y + q1.z * q1.z + q1.w * q1.w < 0.01 or q2.x * q2.x + q2.y * q2.y + q2.z * q2.z + q2.w * q2.w < 0.01:
+            continue
+        var a1 = _axes(q1.normalized())
+        var a2 = _axes(q2.normalized())
+        var h1 = Vec3(0.55 + 0.45 * Real(r[8]), 0.55 + 0.45 * Real(r[9]), 0.4, 0)
+        var h2 = Vec3(0.3, 0.55 + 0.45 * Real(r[10]), 0.6, 0)
+        var c2 = Vec3(Real(r[11]), Real(r[12]), Real(r[13]), 0) * 1.6
+        var m = box_box_manifold(Vec3(0, 0, 0, 0), a1, h1, c2, a2, h2)
+        if not m.hit or m.count != 1:
+            continue
+        # which edge pair has this normal (a corner on a face has one point
+        # as well, with that face's normal)
+        var face = False
+        for i in range(3):
+            face = face or abs(dot(a1[i], m.normal)) > 0.9999 or abs(dot(a2[i], m.normal)) > 0.9999
+        if face:
+            continue
+        var ja = -1
+        var jb = -1
+        for i in range(3):
+            for j in range(3):
+                var l = cross(a1[i], a2[j])
+                var ll = dot(l, l)
+                if ll > 0.03 and abs(dot(l, m.normal)) > 0.99999 * sqrt(ll):
+                    ja = i
+                    jb = j
+        if ja < 0:
+            continue
+        var e1 = _edge_along(Vec3(0, 0, 0, 0), a1, h1, ja, m.normal)
+        var e2 = _edge_along(c2, a2, h2, jb, -m.normal)
+        var w = _closest_by_search(e1[0], e1[1], e2[0], e2[1])
+        var off = m.points[0] - (w[0] + w[1]) * 0.5
+        worst = max(worst, sqrt(Float64(dot(off, off))))
+        pairs += 1
+    s.eqi(pairs, 1000, "random boxes: 1000 edge contacts found")
+    s.check(worst < 1e-3, "random boxes: every edge contact is halfway between the two edges' closest points")
+    if worst >= 1e-3:
+        print("  worst distance of an edge contact from the closest points:", worst, "m")
 
     s.finish()

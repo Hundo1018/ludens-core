@@ -99,4 +99,26 @@ def main() raises:
     var w300 = _len(sq300.bset.bodies[1].omega)
     s.check(w300 < 0.01, "quat: resting omega bounded")
 
+    # A beam laid across another one (#325). Each is 4 m long and turned 45
+    # degrees about its length, so they touch edge on edge in one point, above
+    # the upper beam's centre of mass axis: nothing turns it, and it stays
+    # where it was put. With the contact point at the ends of the edges it
+    # turned at 2.3 rad/s and fell past the lower one within half a second.
+    var beams = ContactScene6[QuatBody6]()
+    var on_edge = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.78539816)
+    var beam = Vec3(2, 0.1, 0.1, 0)
+    var lower = QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 2, 0.1, 0.1))
+    lower.q = on_edge
+    var upper = QuatBody6.at_rest(Vec3(0, 0.2828427 + 0.05, 0, 0), Inertia3.box(1, 2, 0.1, 0.1))
+    upper.q = (Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1.57079633) * on_edge).normalized()
+    _ = beams.add(lower^, beam, True)
+    var top = beams.add(upper^, beam, False)
+    beams.set_can_sleep(top, False)
+    var fastest = Float64(0)
+    for _ in range(60):
+        beams.step_soft(DT, G)
+        fastest = max(fastest, _len(beams.bset.bodies[1].omega_world()))
+    s.almost(Float64(beams.bset.bodies[1].position()[1]), 0.2828, "crossed beams: the upper one rests on the lower one", 5e-3)
+    s.check(fastest < 0.05, "crossed beams: the upper one does not turn")
+
     s.finish()
