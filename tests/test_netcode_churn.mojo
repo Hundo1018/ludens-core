@@ -24,7 +24,7 @@ from gameplay.netcode import (
 )
 
 comptime NP = 3
-comptime CRATES = 8
+comptime CRATES = 14
 comptime T = 240
 comptime DT: Real = 1.0 / 60.0
 comptime FIRE: UInt8 = 2
@@ -312,6 +312,7 @@ def main() raises:
     run_offline(base, log, T)
     var want = base.hash()
     s.check(base.fired > 60 and base.broken > 10 and base.most > 30, "the script fires, destroys and respawns")
+    s.check(base.broken < base.fired, "a crate goes only when a bullet touches it")
     s.check(len(base.scene.bset.bodies) < base.fired, "slots are used again")
     s.eqi(base.through, 0, "no bullet gets through a 5 cm wall at 6.7 m per tick")
     var loose = RangeSim(False)

@@ -2400,6 +2400,6 @@ hierarchy script archetype cycles refused 471 entities removed 405
 --- tests/test_embed_entities.mojo ---
 [PASS] embed_entities - 67 / 67 checks
 --- tests/test_netcode_churn.mojo ---
-[PASS] netcode_churn - 38 / 38 checks
+[PASS] netcode_churn - 39 / 39 checks
 --- tests/test_snapshot_scales.mojo ---
 [PASS] snapshot_scales - 11 / 11 checks
