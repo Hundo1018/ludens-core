@@ -14,7 +14,8 @@ Scale, to see whether cost stays proportional to the entity count:
   * physics: one layer of N resting boxes, awake (first ticks) and asleep (steady state), N up to 1e5.
 The wake storm and the layer also run in `physics2d`'s `World[3]` and `World[2]` (the solver over the dimension,
 17.107), which leaves bodies at rest alone (17.103). With D = 2 the layer is side rows on a floor each, so the
-coordinates stay as small as in 3D.
+coordinates stay as small as in 3D. `MixedWorld`, where 3D and 2D bodies meet, gets N boxes in columns of 4, 3D and 2D
+in turn, on 10 planes: every contact between boxes is one across the dimensions.
 
     pixi run mojo run -I build benchmarks/bench_stress.mojo [quick]
 
@@ -28,7 +29,8 @@ from geometry.vec import Vec2, Vec3, Real
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics2d.dim_world import World as DimWorld, Shape3, VT, ShapeT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity
-from physics2d.shape2d import Poly2
+from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
+from physics2d.shape2d import Poly2, Rot2
 from ecs.world import World
 from ecs.sparse_backend import SparseSetBackend
 from ecs.archetype import ArchetypeBackend
@@ -276,6 +278,49 @@ def dim_layer[D: Int](n: Int, awake_ticks: Int) raises:
          + String(100 * down / up) + " % of awake")
 
 
+def mixed_columns(n: Int, awake_ticks: Int) raises:
+    """Columns of 4 unit boxes, 3D and 2D in turn, `n // 40` of them on each of 10 planes."""
+    var w = MixedWorld(_v(0, -9.81, 0))
+    var per = n // 40
+    var ids = List[EntityId]()
+    for p in range(10):
+        var z = Real(p) * 3
+        if p > 0:
+            _ = w.add_plane(Plane3.xy(z))
+        _ = w.add_2d(Poly2.box(Real(per) * 0.75 + 2, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC, 1, p)
+        for c in range(per):
+            var x = (Real(c) - Real(per - 1) * 0.5) * 1.5
+            for h in range(4):
+                var y = 0.5 + Real(h)
+                if (h + c) % 2 == 0:
+                    ids.append(w.add_3d(Shape3.box(0.5, 0.5, 0.5), _v(x, y, z), rot_identity[3](), MOTION_DYNAMIC))
+                else:
+                    ids.append(w.add_2d(Poly2.box(0.5, 0.5), Vec2(x, y), Rot2.identity(), MOTION_DYNAMIC, 1, p))
+    var xs = List[Int]()
+    for _ in range(awake_ticks):
+        var t = now()
+        w.step(DT)
+        xs.append(now() - t)
+    var up = _pct(xs.copy(), 0.5)
+    _row("`MixedWorld` columns " + String(n) + ": awake", n, xs, "per body " + String(up * 1e6 / Float64(n)) + " ns")
+    var ticks = awake_ticks
+    var awake = n
+    while awake > 0 and ticks < 600:
+        w.step(DT)
+        ticks += 1
+        awake = 0
+        for k in range(len(ids)):
+            awake += Int(not w.is_sleeping(ids[k]))
+    var ys = List[Int]()
+    for _ in range(10):
+        var t = now()
+        w.step(DT)
+        ys.append(now() - t)
+    var down = _pct(ys.copy(), 0.5)
+    _row("`MixedWorld` columns " + String(n) + ": asleep", n, ys, String(awake) + " awake after " + String(ticks) + " ticks, per body "
+         + String(down * 1e6 / Float64(n)) + " ns, " + String(100 * down / up) + " % of awake")
+
+
 def ecs_sparse(n: Int, frames: Int):
     var w = World[SparseSetBackend[Pos2, Vel2]]()
     var t0 = now()
@@ -336,3 +381,4 @@ def main() raises:
         layer(n, 10)
         dim_layer[3](n, 10)
         dim_layer[2](n, 10)
+    mixed_columns(10000, 10)

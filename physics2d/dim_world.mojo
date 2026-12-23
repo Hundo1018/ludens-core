@@ -36,7 +36,7 @@ into or through static geometry.
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
 replacement for `solver6` yet: no gyroscopic term, spheres and boxes only.
 Its manifold points have no feature ids; warm starting matches them by
-position (`_old_points`).
+position (`match_points`).
 """
 
 from std.math import sqrt, isfinite
@@ -277,7 +277,7 @@ def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
 # stopped when its core, the shape less this part of its inner radius, touches
 # (Jolt's `mLinearCastMaxPenetration`). So a body that slides along a floor or
 # over tile seams, touching it all the time, is not held.
-comptime MATCH_DISTANCE: Real = 0.02  # metres (`_old_points`)
+comptime MATCH_DISTANCE: Real = 0.02  # metres (`match_points`)
 comptime MANIFOLD_MAX = 8  # no manifold has more points than this
 comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`_limit_rebound`)
 comptime SWEEP_INSET: Real = 0.25
@@ -557,7 +557,45 @@ struct PairMaterial(Copyable, ImplicitlyCopyable, Movable):
         self.spinning = max(a.spinning, b.spinning)
 
 
-struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
+trait Anchored(Copyable):
+    """A contact point that `match_points` can find again in the next tick."""
+
+    def anchor(self) -> Vec3:
+        """Where it is on body A, in A's body frame."""
+        ...
+
+
+def match_points[T: Anchored](
+    now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int
+) -> SIMD[DType.int32, MANIFOLD_MAX]:
+    """For each of the points `now[first:first + count]` of a manifold, the
+    index in `was` of last tick's point whose impulses it starts from, -1 for
+    none: the nearest on body A within `MATCH_DISTANCE`, and for a point
+    without one the nearest that no other point took. The second rule is for
+    a manifold that keeps 4 of 8 corners (a box turned 45 degrees on another)
+    and keeps the other 4 the next tick: without it the pair lost its whole
+    load at every change and slid."""
+    var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
+    var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
+    for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
+        for k in range(count):
+            if out[k] >= 0:
+                continue
+            var near = limit
+            for q in range(was_first, was_first + was_count):
+                if taken[q - was_first]:
+                    continue
+                var d = was[q].anchor() - now[first + k].anchor()
+                var d2 = dot(d, d)
+                if d2 < near:
+                    near = d2
+                    out[k] = Int32(q)
+            if out[k] >= 0:
+                taken[Int(out[k]) - was_first] = True
+    return out
+
+
+struct SolverPoint[D: Int](Anchored, Copyable, ImplicitlyCopyable, Movable):
     var ra: VT[Self.D]  # anchor relative to A's centre (world orientation at prepare)
     var rb: VT[Self.D]
     var adjusted_sep: Real
@@ -571,7 +609,7 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var stick: Bool  # it has the pair's static friction this tick
     var total: Real  # normal impulse of the tick so far, all substeps (events only)
     var total_t: TT[Self.D]
-    var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`_old_points`)
+    var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`match_points`)
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
         self.stick = False
@@ -588,6 +626,10 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
         self.tangent_mass = TT[Self.D](0)
         self.rel_vel = 0
         self.id = id
+
+    @always_inline
+    def anchor(self) -> Vec3:
+        return as_vec3[Self.D](self.on_a)
 
 
 struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
@@ -820,6 +862,7 @@ struct World[D: Int](Movable):
     var _prev: List[Int]
     var _zones: List[Int]  # sensors at rest
     var _places: List[_Place[Self.D]]  # what sleeps there has to wake in this step
+    var _outside: Bool  # bodies of another world sleep: they may rest on one of this world (`MixedWorld`)
     var _nudged: List[Int]  # sleeping bodies whose pose or velocity was written from outside
     var _dozed: List[Int]  # bodies the last step put to sleep
     var _last_gravity: Self.V
@@ -935,6 +978,7 @@ struct World[D: Int](Movable):
         self._prev = List[Int]()
         self._zones = List[Int]()
         self._places = List[_Place[Self.D]]()
+        self._outside = False
         self._nudged = List[Int]()
         self._dozed = List[Int]()
         self._last_gravity = gravity
@@ -2011,7 +2055,7 @@ struct World[D: Int](Movable):
         return vfinite[Self.D](self.c[i]) and rot_finite[Self.D](self.q[i])
 
     def _note_place(mut self, i: Int):
-        if len(self._sleepers) > 0 and not self.sensor[i]:
+        if (len(self._sleepers) > 0 or self._outside) and not self.sensor[i]:
             self._places.append(_Place[Self.D](i, self.world_shape[i]))
 
     def _resting(mut self, tree: Int, box: AABB[Self.D], mut out: List[Int]):
@@ -2070,6 +2114,16 @@ struct World[D: Int](Movable):
             return
         var near = List[Int]()
         var were = len(self._active)
+        self._rouse_noted(dt, near)
+        var k = 0
+        while k < len(self._active):
+            self._look_around(self._active[k], dt, near)  # those that rise look around too
+            k += 1
+        if len(self._active) > were:
+            sort(self._active)
+
+    def _rouse_noted(mut self, dt: Real, mut near: List[Int]):
+        """Wakes the islands that `_settle` noted."""
         for k in range(len(self._nudged)):
             self._rise(self._nudged[k], dt)
         for k in range(len(self._places)):
@@ -2077,20 +2131,18 @@ struct World[D: Int](Movable):
             self._sleepers_at(p.shape, p.body, True, near)
             for q in range(len(near)):
                 self._rise(near[q], dt)
-        var k = 0
-        while k < len(self._active):
-            var i = self._active[k]
-            k += 1
-            if self.sensor[i]:
+
+    def _look_around(mut self, i: Int, dt: Real, mut near: List[Int]):
+        """Wakes the islands that active body `i` touches or reaches within
+        this tick."""
+        if self.sensor[i]:
+            return
+        self._resting(AT_SLEEP, self._box(i), near)
+        for q in range(len(near)):
+            var j = near[q]
+            if self.awake[j] or self.sensor[j] or not self._pair_ok(i, j) or not self._reaches(min(i, j), max(i, j), dt):
                 continue
-            self._resting(AT_SLEEP, self._box(i), near)
-            for q in range(len(near)):
-                var j = near[q]
-                if self.awake[j] or self.sensor[j] or not self._pair_ok(i, j) or not self._reaches(min(i, j), max(i, j), dt):
-                    continue
-                self._rise(j, dt)  # it looks around too
-        if len(self._active) > were:
-            sort(self._active)
+            self._rise(j, dt)
 
     def _reaches(self, a: Int, b: Int, dt: Real) -> Bool:
         """Do two bodies touch now, or within this tick? (A body at 40 m/s
@@ -2361,6 +2413,13 @@ struct World[D: Int](Movable):
         self.contacts.append(ct)
 
     def _collide(mut self, dt: Real):
+        self._begin_collide(dt)
+        self._rouse(dt)
+        self._sort_order()
+        self._find_pairs(dt)
+
+    def _begin_collide(mut self, dt: Real):
+        """Puts last tick's contacts aside and parts the bodies."""
         swap(self.prev_contacts, self.contacts)
         swap(self.prev_points, self.points)
         self.contacts.clear()
@@ -2371,9 +2430,6 @@ struct World[D: Int](Movable):
             self.prev_index[self.prev_contacts[k].key] = k
         self.pair_tests = 0
         self._settle(dt)
-        self._rouse(dt)
-        self._sort_order()
-        self._find_pairs(dt)
 
     def _wake_all(mut self):
         for i in range(len(self.alive)):
@@ -2560,14 +2616,9 @@ struct World[D: Int](Movable):
     @always_inline
     def _old_points(self, old: Int, ct: Contact[Self.D]) -> SIMD[DType.int32, MANIFOLD_MAX]:
         """For each point of `ct`, last tick's point (of `prev_contacts[old]`)
-        whose impulses it starts from, -1 for none.
-
-        2D: the one with its feature id. 3D manifold points carry no ids and
-        change places, so: the nearest on body A within `MATCH_DISTANCE`, and
-        for a point without one the nearest that no other point took. The
-        second rule is for a manifold that keeps 4 of 8 corners (a box turned
-        45 degrees on another) and keeps the other 4 the next tick: without
-        it the pair lost its whole load at every change and slid."""
+        whose impulses it starts from, -1 for none. 2D: the one with its
+        feature id. 3D manifold points carry no ids and change places:
+        `match_points`."""
         var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
         if old < 0:
             return out
@@ -2578,22 +2629,7 @@ struct World[D: Int](Movable):
                     if self.prev_points[q].id == self.points[ct.first + k].id:
                         out[k] = Int32(q)
         else:
-            var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
-            for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
-                for k in range(ct.count):
-                    if out[k] >= 0:
-                        continue
-                    var near = limit
-                    for q in range(oc.first, oc.first + oc.count):
-                        if taken[q - oc.first]:
-                            continue
-                        var d = self.prev_points[q].on_a - self.points[ct.first + k].on_a
-                        var d2 = vdot[Self.D](d, d)
-                        if d2 < near:
-                            near = d2
-                            out[k] = Int32(q)
-                    if out[k] >= 0:
-                        taken[Int(out[k]) - oc.first] = True
+            out = match_points(self.points, ct.first, ct.count, self.prev_points, oc.first, oc.count)
         return out
 
     def _kinetic(self, i: Int) -> Float64:
@@ -3023,6 +3059,12 @@ struct World[D: Int](Movable):
         return h
 
     def _finalize(mut self, dt: Real):
+        self._end_motion(dt)
+        self._fall_asleep(self._quiet_times())
+
+    def _end_motion(mut self, dt: Real):
+        """After the substeps: poses that are not finite, the sweep, forces,
+        the time each body has been quiet, and the islands."""
         self._stirred.clear()
         var n = len(self.alive)
         # NaN guard: put the body back where the step started, at rest
@@ -3106,18 +3148,25 @@ struct World[D: Int](Movable):
                 self.sleep_time[a] = 0
             elif self.motion[b] == MOTION_DYNAMIC and self._moves(a):
                 self.sleep_time[b] = 0
-        # an island sleeps when every body in it has been slow long enough
-        var min_sleep = List[Real](length=n, fill=Real.MAX)
+
+    def _quiet_times(mut self) -> List[Real]:
+        """Per root of an island (`_find`): how long all of it has been quiet."""
+        var out = List[Real](length=len(self.alive), fill=Real.MAX)
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == MOTION_DYNAMIC:
                 var r = self._find(i)
-                min_sleep[r] = min(min_sleep[r], self.sleep_time[i])
+                out[r] = min(out[r], self.sleep_time[i])
+        return out^
+
+    def _fall_asleep(mut self, quiet: List[Real]):
+        """The islands that have been `quiet` long enough fall asleep; the
+        shapes of the others follow their bodies."""
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == MOTION_DYNAMIC:
                 var r = self._find(i)
-                if min_sleep[r] >= self.time_to_sleep:
+                if quiet[r] >= self.time_to_sleep:
                     self.awake[i] = False
                     self.island[i] = (self.step_count << 32) + r
                     self.v[i] = Self.V(0)
