@@ -2338,6 +2338,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_sleep_mixed - 276 / 276 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
+--- tests/test_dim_plate.mojo ---
+[PASS] dim_plate - 63 / 63 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---

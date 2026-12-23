@@ -564,9 +564,9 @@ trait Anchored(Copyable):
         ...
 
 
-def match_points[T: Anchored](
+def match_points[T: Anchored, cap: Int = MANIFOLD_MAX](
     now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int
-) -> SIMD[DType.int32, MANIFOLD_MAX]:
+) -> SIMD[DType.int32, cap]:
     """For each of the points `now[first:first + count]` of a manifold, the
     index in `was` of last tick's point whose impulses it starts from, -1 for
     none: the nearest on body A within `MATCH_DISTANCE`, and for a point
@@ -574,8 +574,8 @@ def match_points[T: Anchored](
     a manifold that keeps 4 of 8 corners (a box turned 45 degrees on another)
     and keeps the other 4 the next tick: without it the pair lost its whole
     load at every change and slid."""
-    var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
-    var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
+    var out = SIMD[DType.int32, cap](-1)
+    var taken = SIMD[DType.bool, cap](fill=False)
     for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
         for k in range(count):
             if out[k] >= 0:
