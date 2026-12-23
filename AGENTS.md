@@ -122,7 +122,7 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
 - 行為不變的重構必須讓 golden 各段完全不變;新增測試檔會新增段落,確認後用 `--update-golden` 記錄。
 - golden 只有一份(x86-64,`tests/golden/test_stdout.txt`),x86-64 逐位元比對。linux-aarch64 / darwin-arm64 每晚以容差比對同一份
   (`scripts/golden_tol.py`;因 FMA 超出容差的行列在 `tests/platform_lines.txt`,只比文字);PR 上只在改 `pixi.toml` / `pixi.lock`
-  或加 `portability` label 時跑。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
+  或加 `portability` label 時跑,且只跑 linux-aarch64;macOS 只在每晚與手動觸發時跑(GitHub 的 macOS 機器常排不到)。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
 - 測試骨架:
 
 ```mojo

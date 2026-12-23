@@ -245,7 +245,7 @@
 "physics.mac_levelset_particles" = { status = "pending", issue = 159 }
 "physics.mac_levelset_particles3" = { status = "pending", issue = 159 }
 "physics.mass_props" = { status = "exposed" }
-"physics.material" = { status = "exposed" }
+"collision.material" = { status = "exposed" }
 "physics.mpm" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.mpm_melt" = { status = "pending", issue = 159 }
 "physics.mpm_rigid" = { status = "pending", issue = 159 }
@@ -284,6 +284,8 @@
 "physics.vbd_cloth" = { status = "pending", issue = 159 }
 "physics.water" = { status = "pending", issue = 159 }
 "physics2d.dim_mixed" = { status = "pending", issue = 194 }
+"physics2d.dim_joint" = { status = "pending", issue = 194 }
+"physics2d.dim_math" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
@@ -327,6 +329,7 @@
 "scheduler.workstealing" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "spatial.bvh" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "spatial.cell_sort" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"spatial.dyn_tree" = { status = "internal", reason = "World[D] 靜態與睡著物體的樹,經由 World[D] 使用" }
 "spatial.gpu_lbvh" = { status = "pending", issue = 159 }
 "spatial.hash_grid" = { status = "pending", issue = 159 }
 "spatial.oct_tree" = { status = "pending", issue = 159 }

@@ -31,7 +31,7 @@ from embed.scene_io import (
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.ccd6 import CCD_BULLET
-from physics.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import COMBINE_AVERAGE, COMBINE_MAX
 
 comptime DT = 1.0 / 60.0
 

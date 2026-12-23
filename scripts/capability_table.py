@@ -39,7 +39,7 @@ CAPS = [
     ("剛體", "三角網格 / 高度場", ["collision/trimesh.mojo"], r"def add_(mesh|heightfield)",
      r"ld_body_add_(trimesh|heightfield)", r'"trimesh"|"heightfield"', None, r"heightfield|trimesh"),
     ("剛體", "運動學", ["physics/solver6.mojo"], r"def set_kinematic", r"ld_body_set_kinematic", r'"kinematic"', r"kinematic", r"set_kinematic"),
-    ("剛體", "材質(摩擦、柔度)", ["physics/material.mojo"], r"def set_material_friction", r"ld_material_set_friction",
+    ("剛體", "材質(摩擦、柔度)", ["collision/material.mojo"], r"def set_material_friction", r"ld_material_set_friction",
      r'"material_friction"', r"SceneMaterial", r"set_material_friction|physics\.material"),
     ("剛體", "碰撞層", ["physics/solver6.mojo"], r"def set_layer", r"ld_body_set_layer", r'"layer"', r"category", r"set_layer"),
     ("剛體", "連續碰撞(CCD)", ["physics/ccd6.mojo"], r"def set_ccd", r"ld_body_set_ccd", None, r"ccd_mode", r"ccd"),

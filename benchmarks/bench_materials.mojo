@@ -1,6 +1,6 @@
 """ROADMAP 17.23: combine-mode dispatch cost.
 
-`_solve_pair` computes each pair's combined friction via `physics.material
+`_solve_pair` computes each pair's combined friction via `collision.material
 .combine` ONCE per pair per substep (not once per contact point) -- a cheap
 small-int `if`/`elif` over comptime constants, not a virtual call or a
 table lookup. This bench runs a solver step over N=1024 simultaneous
@@ -15,7 +15,7 @@ from harness.bench import BenchTable
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from physics.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
+from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)

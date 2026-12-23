@@ -14,6 +14,7 @@ tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
 tests/test_bike.mojo	balanced at # m/s #  at # m/s #
 tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
 tests/test_ccd_gate.mojo	  #-body train at # m/s: crossed # | # bodies, CCD off: crossed # | largest speed # off #
+tests/test_ccd_gate.mojo	  debris: # fragments; crossed the wall with CCD # , without #
 tests/test_cloth_air.mojo	after # s: sheet vy one-way #  two-way #  (terminal one-way # )
 tests/test_cloth_air_parts.mojo	  after # s, vertex # vy: ratio # EXPLICIT #  ratio # #
 tests/test_cloth_mesh.mojo	  clamped strip, free-end sag: soft bending #  stiff #
