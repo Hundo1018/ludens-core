@@ -1317,12 +1317,30 @@ propagated by pure motor composition (`test_motor_transform` parity);
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| full | 4000 | move-all | 62.80 | 15.92 | 7.54 |
-| dirty | 4000 | move-all | 73.45 | 13.61 | 8.81 |
-| full | 4000 | move-leaves | 57.62 | 17.36 | 6.91 |
-| dirty | 4000 | move-leaves | 55.98 | 17.86 | 6.72 |
-| motor | 4000 | move-all | 54.28 | 18.42 | 6.51 |
-| motor | 4000 | move-leaves | 56.64 | 17.65 | 6.80 |
+| full | 4000 | move-all | 49.52 | 20.19 | 5.94 |
+| dirty | 4000 | move-all | 54.76 | 18.26 | 6.57 |
+| full | 4000 | move-leaves | 48.01 | 20.83 | 5.76 |
+| dirty | 4000 | move-leaves | 38.56 | 25.93 | 4.63 |
+| motor | 4000 | move-all | 40.12 | 24.92 | 4.81 |
+| motor | 4000 | move-leaves | 43.00 | 23.25 | 5.16 |
+| ChildOf | 1000 | attach, binary tree | 424.74 | 2.35 | 2.12 |
+| ChildOf | 1000 | build order, binary tree | 40.99 | 24.39 | 0.20 |
+| ChildOf | 1000 | despawn tree, binary tree | 234.09 | 4.27 | 1.17 |
+| ChildOf | 1000 | attach, one root | 182.09 | 5.49 | 0.91 |
+| ChildOf | 1000 | build order, one root | 28.39 | 35.22 | 0.14 |
+| ChildOf | 1000 | despawn tree, one root | 141.09 | 7.09 | 0.71 |
+| ChildOf | 4000 | attach, binary tree | 521.01 | 1.92 | 10.42 |
+| ChildOf | 4000 | build order, binary tree | 36.50 | 27.40 | 0.73 |
+| ChildOf | 4000 | despawn tree, binary tree | 267.92 | 3.73 | 5.36 |
+| ChildOf | 4000 | attach, one root | 225.01 | 4.44 | 4.50 |
+| ChildOf | 4000 | build order, one root | 39.07 | 25.60 | 0.78 |
+| ChildOf | 4000 | despawn tree, one root | 155.57 | 6.43 | 3.11 |
+| ChildOf | 10000 | attach, binary tree | 660.28 | 1.51 | 33.01 |
+| ChildOf | 10000 | build order, binary tree | 48.90 | 20.45 | 2.44 |
+| ChildOf | 10000 | despawn tree, binary tree | 405.72 | 2.46 | 20.29 |
+| ChildOf | 10000 | attach, one root | 253.20 | 3.95 | 12.66 |
+| ChildOf | 10000 | build order, one root | 51.84 | 19.29 | 2.59 |
+| ChildOf | 10000 | despawn tree, one root | 222.60 | 4.49 | 11.13 |
 
 
 ## Foundation — PRNG throughput (xorshift vs pcg vs splitmix)
@@ -1614,12 +1632,12 @@ builds on one chart.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| QuatBody6 (world Newton-Euler) | 1 | step | 95.37 | 10.48 | 9.54 |
-| ScrewBody6 (motor Lie-Poisson) | 1 | step | 121.66 | 8.22 | 12.17 |
-| EulerSpin | 1 | spin step | 74.33 | 13.45 | 7.43 |
-| Rk2Spin | 1 | spin step | 75.59 | 13.23 | 7.56 |
-| MidpointSpin (implicit) | 1 | spin step | 103.00 | 9.71 | 10.30 |
-| LgvciSpin (variational) | 1 | spin step | 286.84 | 3.49 | 28.68 |
+| QuatBody6 (world Newton-Euler) | 1 | step | 175.12 | 5.71 | 17.51 |
+| ScrewBody6 (motor Lie-Poisson) | 1 | step | 216.24 | 4.62 | 21.62 |
+| EulerSpin | 1 | spin step | 75.54 | 13.24 | 7.55 |
+| Rk2Spin | 1 | spin step | 75.58 | 13.23 | 7.56 |
+| MidpointSpin (implicit) | 1 | spin step | 105.01 | 9.52 | 10.50 |
+| LgvciSpin (variational) | 1 | spin step | 195.28 | 5.12 | 19.53 |
 
 
 ### Dzhanibekov drift after 1e5 steps (dt=0.001)
@@ -1629,7 +1647,7 @@ builds on one chart.
 | EulerSpin | 0.06397381863608276 | 0.0314921891348483 |
 | Rk2Spin | 2.0727378482687797e-05 | 1.0551631225874658e-05 |
 | MidpointSpin (implicit) | 3.007080816153085e-05 | 1.3370769339493549e-05 |
-| LgvciSpin (variational) | 0.0001364999899047259 | 4.5589490639708075e-05 |
+| LgvciSpin (variational) | 0.00011491344547454041 | 3.3024189332708787e-05 |
 
 ### Dzhanibekov drift curve to 1e6 steps (dt=0.001): |E/E0 - 1| and |L/L0 - 1|
 
@@ -1643,15 +1661,15 @@ builds on one chart.
 | 500 | 1.1813531777260522e-06 | 1.1813531777260522e-06 | 1.1813531777260522e-06 | 1.1813531777260522e-06 | 4.832808195853744e-07 | 4.832808195853744e-07 | 4.832808195853744e-07 | 4.832808195853744e-07 |
 | 1000 | 9.665616909071417e-06 | 9.665616909071417e-06 | 9.665616909071417e-06 | 9.665616909071417e-06 | 4.671714588511122e-06 | 4.671714588511122e-06 | 4.671714588511122e-06 | 4.671714588511122e-06 |
 | 2000 | 1.385405090292835e-05 | 1.3209676442471618e-05 | 2.598976991108337e-05 | 1.8257276384048282e-06 | 6.765931473085018e-06 | 6.524291063181309e-06 | 1.288748852013022e-05 | 8.054680324942609e-07 |
-| 5000 | 0.004082971373879474 | 1.5250195567695357e-05 | 3.436663789901928e-05 | 4.725412711126253e-06 | 0.0020396866987102413 | 7.974133521715387e-06 | 1.755920310864134e-05 | 3.2218721299770436e-06 |
-| 10000 | 0.004193266802386297 | 1.868685935746406e-05 | 3.468882512924765e-05 | 1.4820612593835492e-05 | 0.0020949418057401026 | 9.504522783476688e-06 | 1.7720296715095785e-05 | 6.443744259954087e-06 |
-| 20000 | 0.01260009820266772 | 1.9331233818142834e-05 | 3.554799107674533e-05 | 2.727851883221888e-05 | 0.006281200811074195 | 9.58506958670391e-06 | 1.8364671141135602e-05 | 9.021241964113358e-06 |
-| 50000 | 0.029771281433123242 | 1.0739574343388014e-05 | 2.760070606266929e-05 | 5.8208492941247414e-05 | 0.01477695543071511 | 5.154995408096497e-06 | 1.4256784175215031e-05 | 1.804248392800467e-05 |
-| 100000 | 0.06397381863608276 | 2.0727378482687797e-05 | 3.007080816153085e-05 | 0.0001364999899047259 | 0.0314921891348483 | 1.0551631225874658e-05 | 1.3370769339493549e-05 | 4.5589490639708075e-05 |
-| 200000 | 0.13744346151086906 | 1.686113171905923e-05 | 6.765931836349992e-06 | 0.00030038589438530217 | 0.06651079786280345 | 8.86014835743687e-06 | 3.866246556016861e-06 | 0.00010197225291497247 |
-| 500000 | 0.403472920592876 | 6.336348862601149e-06 | 1.943862956155229e-05 | 0.0009111454872952063 | 0.18468262384755652 | 3.382965736542509e-06 | 8.135227128391875e-06 | 0.00032122065136275246 |
-| 1000000 | 1.2741480403069114 | 2.0297795509049976e-05 | 3.3292680464702684e-06 | 0.0019713562664771533 | 0.5080265694907073 | 1.0873818438783545e-05 | 1.0068350406289284e-05 | 0.0006991462522136782 |
-| max over all steps (E) | 1.2741480403069114 | 3.94142378403739e-05 | 5.44496419210283e-05 | 0.0019783369898003222 | | | | |
+| 5000 | 0.004082971373879474 | 1.5250195567695357e-05 | 3.436663789901928e-05 | 3.3292680464702684e-06 | 0.0020396866987102413 | 7.974133521715387e-06 | 1.755920310864134e-05 | 2.899684917068157e-06 |
+| 10000 | 0.004193266802386297 | 1.868685935746406e-05 | 3.468882512924765e-05 | 1.589457002815209e-05 | 0.0020949418057401026 | 9.504522783476688e-06 | 1.7720296715095785e-05 | 6.685384669857797e-06 |
+| 20000 | 0.01260009820266772 | 1.9331233818142834e-05 | 3.554799107674533e-05 | 2.480841673335732e-05 | 0.006281200811074195 | 9.58506958670391e-06 | 1.8364671141135602e-05 | 8.215773931619097e-06 |
+| 50000 | 0.029771281433123242 | 1.0739574343388014e-05 | 2.760070606266929e-05 | 4.2528714399914236e-05 | 0.01477695543071511 | 5.154995408096497e-06 | 1.4256784175215031e-05 | 9.182335570567801e-06 |
+| 100000 | 0.06397381863608276 | 2.0727378482687797e-05 | 3.007080816153085e-05 | 0.00011491344547454041 | 0.0314921891348483 | 1.0551631225874658e-05 | 1.3370769339493549e-05 | 3.3024189332708787e-05 |
+| 200000 | 0.13744346151086906 | 1.686113171905923e-05 | 6.765931836349992e-06 | 0.0002556018693733453 | 0.06651079786280345 | 8.86014835743687e-06 | 3.866246556016861e-06 | 7.845258636596242e-05 |
+| 500000 | 0.403472920592876 | 6.336348862601149e-06 | 1.943862956155229e-05 | 0.0006603764263766188 | 0.18468262384755652 | 3.382965736542509e-06 | 8.135227128391875e-06 | 0.00019258740657179807 |
+| 1000000 | 1.2741480403069114 | 2.0297795509049976e-05 | 3.3292680464702684e-06 | 0.001386693839221742 | 0.5080265694907073 | 1.0873818438783545e-05 | 1.0068350406289284e-05 | 0.0004016063610066123 |
+| max over all steps (E) | 1.2741480403069114 | 3.94142378403739e-05 | 5.44496419210283e-05 | 0.001403232783710573 | | | | |
 
 ## Physics — GPU XPBD cloth (CPU vs GPU scaling)
 
@@ -2993,31 +3011,31 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| flat | 200000 | query | 0.00 | 1941747.57 | 0.00 |
-| gerstner 4 waves, Q = 0 | 200000 | query | 537.25 | 1.86 | 107.45 |
-| gerstner 4 waves, Q = 0.6 | 200000 | query | 535.92 | 1.87 | 107.18 |
-| shallow-water grid 128^2 (sample) | 200000 | query | 7.55 | 132.37 | 1.51 |
-| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 29.76 | 33.61 | 5.95 |
-| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 119545.84 | 0.01 | 23.91 |
-| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 338.08 | 2.96 | 6.76 |
-| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 644444.55 | 0.00 | 12.89 |
+| flat | 200000 | query | 0.00 | 3703703.70 | 0.00 |
+| gerstner 4 waves, Q = 0 | 200000 | query | 534.11 | 1.87 | 106.82 |
+| gerstner 4 waves, Q = 0.6 | 200000 | query | 536.23 | 1.86 | 107.25 |
+| shallow-water grid 128^2 (sample) | 200000 | query | 6.57 | 152.30 | 1.31 |
+| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 37.80 | 26.46 | 7.56 |
+| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 115094.97 | 0.01 | 23.02 |
+| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 326.41 | 3.06 | 6.53 |
+| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 593885.60 | 0.00 | 11.88 |
 
 
 ### FFT ocean update (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 71380.65 | 0.01 | 1.43 |
-| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 317886.45 | 0.00 | 6.36 |
-| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 1142734.00 | 0.00 | 22.85 |
+| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 58695.50 | 0.02 | 1.17 |
+| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 352256.55 | 0.00 | 7.05 |
+| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 1061595.30 | 0.00 | 21.23 |
 
 
 ### Shallow-water step and float_body (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.72 | 211.83 | 7.73 |
-| float_body 4^3 samples on the 4-wave sea | 1 | body | 43794.30 | 0.02 | 87.59 |
+| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.71 | 212.28 | 7.72 |
+| float_body 4^3 samples on the 4-wave sea | 1 | body | 42444.07 | 0.02 | 84.89 |
 
 
 
@@ -3025,9 +3043,9 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| isotropic splat | 7208 | particle | 3081.60 | 0.32 | 22.21 |
-| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 25136.31 | 0.04 | 181.18 |
-| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 1017.35 | 0.98 | 379.73 |
+| isotropic splat | 7208 | particle | 2870.45 | 0.35 | 20.69 |
+| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 16024.83 | 0.06 | 115.51 |
+| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 721.95 | 1.39 | 269.46 |
 
 
 
@@ -3041,36 +3059,36 @@ cost grows with resolution because the PCG iteration count does.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 1486.49 | 0.67 | 76.11 |
-| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 553.17 | 1.81 | 28.32 |
-| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 309.51 | 3.23 | 15.85 |
-| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 2476.70 | 0.40 | 507.23 |
-| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 673.73 | 1.48 | 137.98 |
-| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 345.31 | 2.90 | 70.72 |
+| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 1300.52 | 0.77 | 66.59 |
+| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 619.84 | 1.61 | 31.74 |
+| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 326.12 | 3.07 | 16.70 |
+| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 2271.40 | 0.44 | 465.18 |
+| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 591.81 | 1.69 | 121.20 |
+| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 263.38 | 3.80 | 53.94 |
 
 
 ### FLIP water: FLIP 0.95 vs APIC transfers (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 652.32 | 1.53 | 26.09 |
-| dam break 80 x 24, APIC | 800 | particle-step | 625.45 | 1.60 | 25.02 |
-| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 681.94 | 1.47 | 47.14 |
-| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1682.75 | 0.59 | 67.31 |
+| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 515.41 | 1.94 | 20.62 |
+| dam break 80 x 24, APIC | 800 | particle-step | 538.61 | 1.86 | 21.54 |
+| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 668.40 | 1.50 | 46.20 |
+| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1448.10 | 0.69 | 57.92 |
 
 
 ### Rope per frame: XPBD rope vs distance-joint link chain; rope collision on/off
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| XPBD rope (8 substeps x 8 iters) | 16 | frame | 31725.43 | 0.03 | 0.95 |
-| distance-joint link chain (8 x 8) | 16 | frame | 231652.03 | 0.00 | 6.95 |
-| XPBD rope (8 substeps x 8 iters) | 64 | frame | 113463.77 | 0.01 | 3.40 |
-| distance-joint link chain (8 x 8) | 64 | frame | 1113832.60 | 0.00 | 33.41 |
-| XPBD rope (8 substeps x 8 iters) | 256 | frame | 475875.53 | 0.00 | 14.28 |
-| distance-joint link chain (8 x 8) | 256 | frame | 5055804.30 | 0.00 | 151.67 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 29227.17 | 0.03 | 0.88 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 126328.60 | 0.01 | 3.79 |
+| XPBD rope (8 substeps x 8 iters) | 16 | frame | 24272.57 | 0.04 | 0.73 |
+| distance-joint link chain (8 x 8) | 16 | frame | 153253.30 | 0.01 | 4.60 |
+| XPBD rope (8 substeps x 8 iters) | 64 | frame | 98625.73 | 0.01 | 2.96 |
+| distance-joint link chain (8 x 8) | 64 | frame | 709130.07 | 0.00 | 21.27 |
+| XPBD rope (8 substeps x 8 iters) | 256 | frame | 413549.60 | 0.00 | 12.41 |
+| distance-joint link chain (8 x 8) | 256 | frame | 3120708.33 | 0.00 | 93.62 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 21035.17 | 0.05 | 0.63 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 82892.20 | 0.01 | 2.49 |
 
 
 ## Physics — hair strands and Hill muscles (17.57)
@@ -3118,26 +3136,26 @@ rows to its travel limit, the cone-twist a swing row to its twist limit.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ball (no ext pass), iters 4 | 64 | step | 699190.37 | 0.00 | 41.95 |
-| hinge + limit, iters 4 | 64 | step | 1429179.68 | 0.00 | 85.75 |
-| cone-twist + cone + twist, iters 4 | 64 | step | 1454603.12 | 0.00 | 87.28 |
-| slider + travel, iters 4 | 64 | step | 1577982.82 | 0.00 | 94.68 |
-| ball (no ext pass), iters 8 | 64 | step | 755948.93 | 0.00 | 45.36 |
-| hinge + limit, iters 8 | 64 | step | 1584656.23 | 0.00 | 95.08 |
-| cone-twist + cone + twist, iters 8 | 64 | step | 1570229.43 | 0.00 | 94.21 |
-| slider + travel, iters 8 | 64 | step | 1611833.80 | 0.00 | 96.71 |
+| ball (no ext pass), iters 4 | 64 | step | 498622.47 | 0.00 | 29.92 |
+| hinge + limit, iters 4 | 64 | step | 1028946.70 | 0.00 | 61.74 |
+| cone-twist + cone + twist, iters 4 | 64 | step | 1031791.50 | 0.00 | 61.91 |
+| slider + travel, iters 4 | 64 | step | 1035434.32 | 0.00 | 62.13 |
+| ball (no ext pass), iters 8 | 64 | step | 763577.70 | 0.00 | 45.81 |
+| hinge + limit, iters 8 | 64 | step | 1571260.07 | 0.00 | 94.28 |
+| cone-twist + cone + twist, iters 8 | 64 | step | 1690920.85 | 0.00 | 101.46 |
+| slider + travel, iters 8 | 64 | step | 1616471.72 | 0.00 | 96.99 |
 
 
 ### Crater edit + bounds refresh: block summary vs full rescan
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| crater + block-summary bounds | 4096 | edit | 1815.15 | 0.55 | 0.36 |
-| crater + full-rescan bounds | 4096 | edit | 10999.49 | 0.09 | 2.20 |
-| crater + block-summary bounds | 65536 | edit | 3068.14 | 0.33 | 0.61 |
-| crater + full-rescan bounds | 65536 | edit | 154699.23 | 0.01 | 30.94 |
-| crater + block-summary bounds | 1048576 | edit | 18769.24 | 0.05 | 3.75 |
-| crater + full-rescan bounds | 1048576 | edit | 2480889.42 | 0.00 | 496.18 |
+| crater + block-summary bounds | 4096 | edit | 1458.15 | 0.69 | 0.29 |
+| crater + full-rescan bounds | 4096 | edit | 10187.44 | 0.10 | 2.04 |
+| crater + block-summary bounds | 65536 | edit | 2340.79 | 0.43 | 0.47 |
+| crater + full-rescan bounds | 65536 | edit | 144737.05 | 0.01 | 28.95 |
+| crater + block-summary bounds | 1048576 | edit | 12959.33 | 0.08 | 2.59 |
+| crater + full-rescan bounds | 1048576 | edit | 2277760.29 | 0.00 | 455.55 |
 
 
 ## Physics — LOD, budget and deterministic replay (17.31 / 17.39)
@@ -3154,29 +3172,29 @@ as a full re-run bit for bit; the snapshot interval sets the seek latency.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 97339.38 | 0.01 | 11.68 |
-| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 101808.75 | 0.01 | 12.22 |
-| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 144823.23 | 0.01 | 17.38 |
-| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 155079.58 | 0.01 | 18.61 |
-| crates, all awake | 256 | frame | 1969311.83 | 0.00 | 59.08 |
-| crates, half frozen | 256 | frame | 1315712.83 | 0.00 | 39.47 |
-| crates, all awake | 1024 | frame | 12226334.80 | 0.00 | 366.79 |
-| crates, half frozen | 1024 | frame | 7022655.47 | 0.00 | 210.68 |
+| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 81828.52 | 0.01 | 9.82 |
+| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 91629.88 | 0.01 | 11.00 |
+| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 112162.88 | 0.01 | 13.46 |
+| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 155468.60 | 0.01 | 18.66 |
+| crates, all awake | 256 | frame | 1890699.90 | 0.00 | 56.72 |
+| crates, half frozen | 256 | frame | 946770.90 | 0.00 | 28.40 |
+| crates, all awake | 1024 | frame | 8242585.13 | 0.00 | 247.28 |
+| crates, half frozen | 1024 | frame | 3905984.80 | 0.00 | 117.18 |
 
 
 ### Replay: seek to tick 590 of 600 -- full re-run vs nearest snapshot
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| record 600 ticks, snapshot every 600 | 600 | tick | 39612.26 | 0.03 | 23.77 |
-| seek via snapshots (interval 600) | 600 | seek | 21079694.00 | 0.00 | 21.08 |
-| record 600 ticks, snapshot every 120 | 600 | tick | 35932.82 | 0.03 | 21.56 |
-| seek via snapshots (interval 120) | 600 | seek | 3492588.00 | 0.00 | 3.49 |
-| record 600 ticks, snapshot every 30 | 600 | tick | 38331.35 | 0.03 | 23.00 |
-| seek via snapshots (interval 30) | 600 | seek | 692582.00 | 0.00 | 0.69 |
-| record 600 ticks, snapshot every 10 | 600 | tick | 42874.82 | 0.02 | 25.72 |
-| seek via snapshots (interval 10) | 600 | seek | 152628.00 | 0.01 | 0.15 |
-| full re-run from tick 0 | 600 | seek | 33958838.00 | 0.00 | 33.96 |
+| record 600 ticks, snapshot every 600 | 600 | tick | 47986.67 | 0.02 | 28.79 |
+| seek via snapshots (interval 600) | 600 | seek | 20193199.00 | 0.00 | 20.19 |
+| record 600 ticks, snapshot every 120 | 600 | tick | 35385.32 | 0.03 | 21.23 |
+| seek via snapshots (interval 120) | 600 | seek | 3381881.00 | 0.00 | 3.38 |
+| record 600 ticks, snapshot every 30 | 600 | tick | 36614.60 | 0.03 | 21.97 |
+| seek via snapshots (interval 30) | 600 | seek | 650817.00 | 0.00 | 0.65 |
+| record 600 ticks, snapshot every 10 | 600 | tick | 39778.63 | 0.03 | 23.87 |
+| seek via snapshots (interval 10) | 600 | seek | 122974.00 | 0.01 | 0.12 |
+| full re-run from tick 0 | 600 | seek | 20863207.00 | 0.00 | 20.86 |
 
 
 ## Gameplay — save games vs snapshots (17.40)
@@ -4046,24 +4064,24 @@ Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 412759.68 | 0.00 | 123.83 |
-| locked, settled (ticks 300-599) | 100 | step | 159651.62 | 0.01 | 47.90 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 4319642.12 | 0.00 | 1295.89 |
-| locked, settled (ticks 300-599) | 500 | step | 5203821.81 | 0.00 | 1561.15 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 29194862.66 | 0.00 | 8758.46 |
-| locked, settled (ticks 300-599) | 2000 | step | 38667520.11 | 0.00 | 11600.26 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 328946.10 | 0.00 | 98.68 |
+| locked, settled (ticks 300-599) | 100 | step | 152165.90 | 0.01 | 45.65 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 3490835.69 | 0.00 | 1047.25 |
+| locked, settled (ticks 300-599) | 500 | step | 3959427.46 | 0.00 | 1187.83 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 22133608.43 | 0.00 | 6640.08 |
+| locked, settled (ticks 300-599) | 2000 | step | 23301824.29 | 0.00 | 6990.55 |
 
 
 ### 2D world on the same scene (17.106)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 136771.04 | 0.01 | 41.03 |
-| World2, settled (ticks 300-599), 1 awake | 100 | step | 20373.15 | 0.05 | 6.11 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 1240597.20 | 0.00 | 372.18 |
-| World2, settled (ticks 300-599), 491 awake | 500 | step | 945553.48 | 0.00 | 283.67 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 5526723.37 | 0.00 | 1658.02 |
-| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 4760767.48 | 0.00 | 1428.23 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 83168.09 | 0.01 | 24.95 |
+| World2, settled (ticks 300-599), 1 awake | 100 | step | 12350.77 | 0.08 | 3.71 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 706746.80 | 0.00 | 212.02 |
+| World2, settled (ticks 300-599), 491 awake | 500 | step | 853143.23 | 0.00 | 255.94 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 3587251.44 | 0.00 | 1076.18 |
+| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 4646143.79 | 0.00 | 1393.84 |
 
 
 ## Physics — step-impulse report (ROADMAP 17.49)

@@ -7,7 +7,8 @@ energy. `SpinIntegrator` is the swap seam; the pose always advances by the
 closed-form motor exponential (`galie.exp_screw3`), what varies is the ω
 update:
 
-  * `EulerSpin`    — semi-implicit forward Euler (matches `ScrewBody6.step`).
+  * `EulerSpin`    — explicit forward Euler (the bodies' ω update before
+    ROADMAP 17.46; it gains energy and diverges once |ω| dt nears 1).
   * `Rk2Spin`      — explicit midpoint (RK2): O(dt²) local energy error.
   * `MidpointSpin` — IMPLICIT midpoint via fixed-point iteration: symplectic
     flavor, near-conserves energy and momentum over long runs.
@@ -17,19 +18,20 @@ update:
     Π = Iω the body momentum), then `Π' = Fᵀ·Π`, `R' = R·F`. Because the
     scheme derives from a DISCRETE variational principle, the body momentum
     is transported by an exact rotation — world angular momentum is conserved
-    to roundoff (not just to O(dtⁿ)) and energy oscillates boundedly.
+    to roundoff (not just to O(dtⁿ)) and energy oscillates boundedly. Its ω
+    update (`rigid6.lgvci_rate`) is what `QuatBody6` / `ScrewBody6` use
+    since ROADMAP 17.46.
 
 Gates: `tests/test_integrator6.mojo` (cross parity + conservation ordering),
 `benchmarks/bench_rigid6.mojo` (cost + drift tables).
 """
 
 from std.math import sqrt
-from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3, cross
 from geometry.motor import Motor3
 from geometry.galie import exp_screw3
 from .screw import screw_velocity
-from .rigid6 import Inertia3
+from .rigid6 import Inertia3, lgvci_rate
 
 
 def _torque_free(wb: Vec3, inertia: Inertia3) -> Vec3:
@@ -85,50 +87,6 @@ struct MidpointSpin(SpinIntegrator, Movable, Deinitable):
         return (_advance(pose, wh, dt), w2)
 
 
-comptime _Rows3 = Array[Vec3, 3]
-
-
-def _rodrigues(f: Vec3) -> _Rows3:
-    """Rotation matrix rows of exp(f̂): R = 1 + a·f̂ + b·f̂² (series-guarded)."""
-    var t2 = f[0] * f[0] + f[1] * f[1] + f[2] * f[2]
-    var a = 1 - t2 / 6  # series fallback for tiny angles
-    var b = 0.5 - t2 / 24
-    if t2 > 1e-8:
-        var t = sqrt(t2)
-        a = sin(t) / t
-        b = (1 - cos(t)) / t2
-    var r = _Rows3(fill=Vec3(0, 0, 0, 0))
-    r[0] = Vec3(
-        1 + b * (-f[1] * f[1] - f[2] * f[2]),
-        -a * f[2] + b * f[0] * f[1],
-        a * f[1] + b * f[0] * f[2],
-        0,
-    )
-    r[1] = Vec3(
-        a * f[2] + b * f[0] * f[1],
-        1 + b * (-f[0] * f[0] - f[2] * f[2]),
-        -a * f[0] + b * f[1] * f[2],
-        0,
-    )
-    r[2] = Vec3(
-        -a * f[1] + b * f[0] * f[2],
-        a * f[0] + b * f[1] * f[2],
-        1 + b * (-f[0] * f[0] - f[1] * f[1]),
-        0,
-    )
-    return r^
-
-
-def _ax_fjd(r: _Rows3, jd: Vec3) -> Vec3:
-    """Axial vector of `F·J_d − (F·J_d)ᵀ` for diagonal J_d (M_ij = F_ij·jd_j)."""
-    return Vec3(
-        r[2][1] * jd[1] - r[1][2] * jd[2],
-        r[0][2] * jd[2] - r[2][0] * jd[0],
-        r[1][0] * jd[0] - r[0][1] * jd[1],
-        0,
-    )
-
-
 struct LgvciSpin(SpinIntegrator, Movable, Deinitable):
     """Moser–Veselov DMV step. The implicit equation is solved by fixed point
     on the rotation vector: `ax(F(f)·J_d − J_d·F(f)ᵀ) = I·f + O(|f|²)`, so
@@ -139,27 +97,9 @@ struct LgvciSpin(SpinIntegrator, Movable, Deinitable):
     def step(
         pose: Motor3, wb: Vec3, inertia: Inertia3, dt: Real
     ) -> Tuple[Motor3, Vec3]:
-        # J_d from the principal moments: I = tr(J_d)·1 − J_d.
-        var jd = Vec3(
-            (-inertia.ix + inertia.iy + inertia.iz) * 0.5,
-            (inertia.ix - inertia.iy + inertia.iz) * 0.5,
-            (inertia.ix + inertia.iy - inertia.iz) * 0.5,
-            0,
-        )
-        var pi = inertia.apply(wb)
-        var g = pi * dt  # h·Π
-        var f = wb * dt
-        for _ in range(5):
-            f = f + inertia.apply_inv(g - _ax_fjd(_rodrigues(f), jd))
-        var r = _rodrigues(f)
-        # Π' = Fᵀ·Π — an exact rotation of the body momentum.
-        var pi2 = Vec3(
-            r[0][0] * pi[0] + r[1][0] * pi[1] + r[2][0] * pi[2],
-            r[0][1] * pi[0] + r[1][1] * pi[1] + r[2][1] * pi[2],
-            r[0][2] * pi[0] + r[1][2] * pi[1] + r[2][2] * pi[2],
-            0,
-        )
-        var w2 = inertia.apply_inv(pi2)
+        var r = lgvci_rate(wb, inertia, dt)
+        var f = r[0]
+        var w2 = r[1]
         var pose2 = (
             pose * exp_screw3(screw_velocity(f, Vec3(0, 0, 0, 0)).scaled(1))
         ).normalized()
