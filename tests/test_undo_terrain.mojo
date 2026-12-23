@@ -234,7 +234,7 @@ def test_whole(mut s: Suite) raises:
     log.commit(w)
     after = bytes_of(w)
     s.check(log.undo(w) and not w.is_alive(made), "a field made and dug in one transaction goes")
-    s.check(log.redo(w) and w.is_alive(made), "and comes back dug")
+    s.check(log.redo(w) and w.is_alive(made) and bytes_of(w) == after, "and comes back dug")
     ref cs = w.scene.colliders
     ref f = cs.fields[cs.mesh_id[unpack_body(made).index()]]
     s.check(f.height_at(5, 5) < -0.5 and f.height_at(10, 5) < -0.5, "in both places")

@@ -3927,9 +3927,11 @@
 > - **作法**:兩邊都存在的東西只記有變的欄位(`ecs/field_diff.mojo` 以 17.11 的 schema 比對位元組),新增 / 刪除 / 換形狀才存整列與幾何。交易開始時記下誰在睡與整個場景的規則、材質、馬達,提交時只留有變的。
 >   所以「改摩擦 → 模擬 → 復原」只還原摩擦,物體不會跳回當時的位置(之前會)。`touch_entity` 連同下面的實體、物體、關節;父子與群組不必指名(`RelationStore.watch`);`touch_terrain` 記圓碰到的 16×16 樣本區塊。
 >   `max_bytes` 上限;內層 `abort` 只退內層(之前整筆交易都退)。`History[B, *Cs]`(`embed/history.mojo`)把物體與宿主元件放進同一個歷史。`EntityUndo` 改記欄位差分,並能復原新增與中止交易。
-> - **測試**:LIST_TESTS
+> - **測試**(檢查數):`test_undo` 52、`test_undo_shapes` 89、`test_undo_scene` 47、`test_undo_terrain` 39、`test_undo_joints` 18、`test_undo_corners` 60、`test_undo_merge` 40、`test_undo_entities` 353、
+>   `test_undo_history` 71、`test_undo_parity` 2、`test_relations_watch` 22、`test_field_diff` 18、`test_entity_undo` 25、`test_entity_change_undo` 27、`test_ecs_respawn` 12;途中修錯的測試:`test_slot_reuse` 19、`test_snapshot_rules` 23、
+>   `test_collider_row` 24、`test_body_image` 72、`test_epa` 12、`test_cylinder` 11、`test_entity_follow` 54。
 > - **比對**:`tests/test_undo_parity.mojo` 以 69 種編輯打亂順序組成 24 份腳本,每次編輯後與來回每個還原點,`UndoLog`、`SnapshotUndo` 與當時記錄的世界相同;清掉暖啟動後再跑 120 tick 仍相同。
-> - **測試抓不抓得到錯**:MUTANTS
+> - **測試抓不抓得到錯**:在新程式裡故意改壞 199 處(拿掉一行、少記一欄、把比較反過來、還原時少做一步),198 處各使至少一項測試失敗;剩下 1 處改壞後行為相同,因為那一行是多餘的,已刪。
 > - **量測**(`bench_undo`,4 核容器、Mojo 1.3、7 次中位數,µs):1e5 個物體改一欄,`UndoLog` 編輯 347、復原 3.5、318 bytes;`SnapshotUndo` 64 664、49 188、36 MB。全部移動:108 822 / 12 005 / 8.2 MB 對 76 790 / 52 435 / 36 MB。
 >   刪除一個 20 000 三角形的網格 3.4 MB(快照 4.6 MB,但時間是 37 倍);1025² 地形挖半徑 8:17 / 13 µs、9 172 bytes(快照 9 106 / 11 087 µs、8.8 MB)。歷史深度 10 → 1e5 步,每步時間不變(編輯 2.9 µs、復原 0.27 µs)。
 >   改之前的 `UndoLog` 用同樣方法重量是 40 / 238 µs、512 bytes:復原快 68 倍,編輯慢 8.6 倍,因為現在要記誰在睡(每個物體 3.5 ns)。

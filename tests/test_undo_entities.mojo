@@ -925,7 +925,7 @@ def test_layer(mut s: Suite) raises:
     """The entities of a world exist from the first call that needs them."""
     var w = world()
     var a = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
-    var b = w.add_box(Vec3(3, 2, 0, 0), ONE, 1, False)
+    _ = w.add_box(Vec3(3, 2, 0, 0), ONE, 1, False)
     var before = w.save()
     var log = UndoLog()
     log.begin(w, "tags")
@@ -937,7 +937,7 @@ def test_layer(mut s: Suite) raises:
 
     var v = world()
     a = v.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
-    b = v.add_box(Vec3(3, 2, 0, 0), ONE, 1, False)
+    var b = v.add_box(Vec3(3, 2, 0, 0), ONE, 1, False)
     var vlog = UndoLog()
     vlog.begin(v, "delete a")
     vlog.touch(v, a)
