@@ -105,7 +105,7 @@ struct RigidBodyRef(ComponentType):
     stale-handle contract `ecs.entity.Entity` already gives every other
     component."""
 
-    comptime ID: Int = 2  # after ecs.transform's Transform=0 / Parent=1
+    comptime ID: Int = 2  # Transform is 0; 1 is free
     var id: BodyId
 
 
@@ -316,13 +316,21 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         entity (`World.despawn`). A `RigidBodyRef`-less entity (never
         spawned through `spawn_body`/`spawn_sphere`) just despawns from the
         world -- not every entity a gameplay `World` holds need be a rigid
-        body."""
+        body. Descendants (`World.set_parent`) go with it, bodies included;
+        a joint on any of those bodies raises before anything is removed."""
         if self.in_flight:
             raise Error("Runtime: scene changed while a step is in flight (begin_advance without finish)")
-        if self.world.has[RigidBodyRef](e):
-            var r = self.world.get[RigidBodyRef](e)
-            if self.scene.bset.is_valid(r.id):
-                self.scene.remove_body(r.id)
+        if not self.world.is_alive(e):
+            return
+        var bodies = List[BodyId]()
+        for x in self.world.rels.subtree(e):
+            if self.world.has[RigidBodyRef](x):
+                var id = self.world.get[RigidBodyRef](x).id
+                if self.scene.bset.is_valid(id):
+                    self.scene.check_removable(id)
+                    bodies.append(id)
+        for id in reversed(bodies):  # children first, like the entities
+            self.scene.remove_body(id)
         self.world.despawn(e)
 
     def carry_to(mut self, e: Entity, mut dst: Self) raises -> Entity:
@@ -335,9 +343,12 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         leave this runtime. Returns the entity in `dst`. Other components
         on `e` are the caller's to move (a world's component set is its
         own). Raises for an entity that is not a live rigid body here, for
-        static bodies and for other collider kinds."""
+        static bodies, for other collider kinds and for an entity with
+        children, which would be deleted with it."""
         if not self.world.is_alive(e) or not self.world.has[RigidBodyRef](e):
             raise Error("Runtime.carry_to: not a live rigid-body entity of this runtime")
+        if len(self.world.children(e)) > 0:
+            raise Error("Runtime.carry_to: the entity has children")
         var id = self.body_of(e)
         var i = id.index()
         if self.scene.bset.is_static(i):

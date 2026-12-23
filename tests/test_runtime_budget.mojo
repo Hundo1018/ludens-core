@@ -9,12 +9,14 @@
      4 substeps x 2 iterations (17.100 item 4).
   2. Integration: with the huge budget `advance_budgeted` moves the bodies
      exactly as `advance` does (same config every tick); with the tiny one
-     the mean step time over the last 30 ticks is below the first 5 ticks'
-     (printed: the cost the budget bought back).
+     they move exactly as under `advance` with the budget's iterations and
+     substeps written into `cfg` by hand each tick, and not as under the
+     default: the reduced config is the one the solver ran. No check reads
+     the clock (#277: 1691 against 1692 us on a shared macOS runner); what
+     the reduction buys is an instruction count, in the ROADMAP.
   3. Extreme: `advance_budgeted` during an in-flight step raises.
 """
 
-from std.time import perf_counter_ns
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from ecs.sparse_backend import SparseSetBackend
@@ -36,24 +38,44 @@ def _setup(mut rt: Rt):
         _ = rt.spawn_body(QuatBody6.at_rest(Vec3(x, y, z, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
 
 
+def _same(a: Rt, b: Rt) -> Bool:
+    for i in range(len(a.scene.bset.bodies)):
+        var p = a.scene.bset.bodies[i].pos
+        var q = b.scene.bset.bodies[i].pos
+        if p[0] != q[0] or p[1] != q[1] or p[2] != q[2]:
+            return False
+    return True
+
+
 def main() raises:
     var s = Suite("runtime_budget")
     var tight = Rt(DT, Vec3(0, -9.8, 0, 0))
     _setup(tight)
     var tb = SimBudget(1)
-    var first = 0
-    var last = 0
+    var by_hand = Rt(DT, Vec3(0, -9.8, 0, 0))
+    _setup(by_hand)
+    var full = Rt(DT, Vec3(0, -9.8, 0, 0))
+    _setup(full)
+    var follows = True
+    var steps = 0
+    var floor_at = -1
     for f in range(60):
-        var t0 = Int(perf_counter_ns())
+        var it = tb.iters
+        var sub = tb.substeps
         _ = tight.advance_budgeted(Float64(DT), tb)
-        var dt_ns = Int(perf_counter_ns()) - t0
-        if f < 5:
-            first += dt_ns
-        elif f >= 30:
-            last += dt_ns
-    print("  1 ns budget: iters", tb.iters, "substeps", tb.substeps, " runtime cfg", tight.cfg.iters, "x", tight.cfg.substeps, " mean frame us first 5", first // 5000, " last 30", last // 30000)
+        by_hand.cfg.iters = it
+        by_hand.cfg.substeps = sub
+        _ = by_hand.advance(Float64(DT))
+        _ = full.advance(Float64(DT))
+        follows = follows and _same(tight, by_hand)
+        if tb.iters != it or tb.substeps != sub:
+            steps += 1
+        elif floor_at < 0:
+            floor_at = f
+    print("  1 ns budget: iters", tb.iters, "substeps", tb.substeps, " runtime cfg", tight.cfg.iters, "x", tight.cfg.substeps, " reductions", steps, " at the floor from tick", floor_at)
     s.check(tb.iters == 1 and tb.substeps == 1 and tight.cfg.iters == 1 and tight.cfg.substeps == 1, "an unreachable budget walks down to 1 iteration x 1 substep")
-    s.check(last // 30 < first // 5, "the reduced solver steps faster than the first ticks")
+    s.check(follows, "every tick runs the config the budget chose, bit for bit")
+    s.check(not _same(tight, full), "and that is not the default config's result")
 
     var loose = Rt(DT, Vec3(0, -9.8, 0, 0))
     _setup(loose)
@@ -63,12 +85,7 @@ def main() raises:
     for _ in range(60):
         _ = loose.advance_budgeted(Float64(DT), lb)
         _ = plain.advance(Float64(DT))
-    var same = True
-    for b in range(len(loose.scene.bset.bodies)):
-        var p = loose.scene.bset.bodies[b].pos
-        var q = plain.scene.bset.bodies[b].pos
-        if p[0] != q[0] or p[1] != q[1] or p[2] != q[2]:
-            same = False
+    var same = _same(loose, plain)
     s.check(lb.iters == 2 and lb.substeps == 4 and same, "a generous budget keeps the 4 x 2 default and matches advance bit for bit")
 
     var h = plain.begin_advance(Float64(DT))

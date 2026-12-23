@@ -89,7 +89,7 @@ Not done yet for these cross-dimension contacts: restitution, and sleep
 (bodies touching across dimensions are kept awake).
 """
 
-from std.math import sqrt
+from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize
 from geometry.quat import Quat
 from diag.counters import DIM_REQUEST_REFUSED
@@ -114,7 +114,8 @@ comptime DIM_ALREADY = 1  # already in the requested dimension; nothing done
 comptime DIM_REFUSED_OVERLAP = 2  # lower: the shadow overlaps a body on the plane
 comptime DIM_REFUSED_OCCUPIED = 3  # raise_up: the place in 3D is taken
 comptime DIM_REFUSED_NATIVE_2D = 4  # raise_up: the entity was made in 2D
-comptime DIM_REFUSED_INVALID = 5  # no such entity
+comptime DIM_REFUSED_INVALID = 5  # no such entity or plane
+comptime DIM_REFUSED_IN_USE = 6  # remove_plane: the default plane, or entities made in 2D are on it
 
 comptime _HULL_EPS: Real = 1e-6
 
@@ -261,6 +262,29 @@ def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real:
     var e1 = q.rotate(Vec3(0, 1, 0, 0))
     var e2 = q.rotate(Vec3(0, 0, 1, 0))
     return inertia_body[0] * e0[2] * e0[2] + inertia_body[1] * e1[2] * e1[2] + inertia_body[2] * e2[2] * e2[2]
+
+
+@fieldwise_init
+struct _Pose3(Copyable, ImplicitlyCopyable, Movable):
+    var pos: Vec3
+    var q: Quat
+    var vel: Vec3
+    var ang: Vec3
+
+
+@fieldwise_init
+struct _Moved(Copyable, Movable):
+    """One 2D entity of a plane at the plane's new place (`move_plane`)."""
+
+    var entity: Int
+    var lowered: Bool  # lowered from 3D: a new shadow; else made in 2D: the centre is projected
+    var shape: Poly2  # lowered: the new shadow, own frame
+    var placed: Poly2  # in the new plane's coordinates
+    var pos: Vec2
+    var vel: Vec2
+    var is_static: Bool
+    var p3: _Pose3
+    var q_rel: Quat
 
 
 @fieldwise_init
@@ -582,6 +606,7 @@ struct MixedWorld(Movable):
     var prev_cross_points: List[_CrossPoint]
     var prev_cross_index: Dict[Int, Int]  # `_cross_key` -> index in prev_cross
     var prev_faces: List[_Face]  # last tick's, for warm starting
+    var plane_alive: List[Bool]  # False once `remove_plane` took the plane; indices are not reused
     var broadphase: Bool  # False: every 3D body against every 2D body of the plane (same contacts, for comparison)
     var pair_tests: Int  # 2D bodies looked at by the last step's 3D-2D collide
     var bp_order: List[List[Int]]  # per plane: live 2D slots by (bounds min x, slot)
@@ -609,6 +634,7 @@ struct MixedWorld(Movable):
         self.prev_cross_points = List[_CrossPoint]()
         self.prev_cross_index = Dict[Int, Int]()
         self.prev_faces = List[_Face]()
+        self.plane_alive = List[Bool]()
         self.broadphase = True
         self.pair_tests = 0
         self.bp_order = List[List[Int]]()
@@ -628,10 +654,14 @@ struct MixedWorld(Movable):
         in-plane components (row 13). 2D entities of different planes do not
         touch each other. Returns the plane's index."""
         self.planes.append(plane)
+        self.plane_alive.append(True)
         var w2 = World[2](Vec2(dot(self.gravity, plane.u), dot(self.gravity, plane.v)))
         w2.max_mass_ratio = MIXED_MASS_RATIO
         self.w2s.append(w2^)
         return len(self.planes) - 1
+
+    def _plane_ok(self, plane: Int) -> Bool:
+        return plane >= 0 and plane < len(self.planes) and self.plane_alive[plane]
 
     def plane_count(self) -> Int:
         return len(self.planes)
@@ -645,7 +675,7 @@ struct MixedWorld(Movable):
         """Make `plane` the default, e.g. the plane the camera looks at
         (`Plane3.from_view`). Entities already 2D stay on their plane.
         False, and nothing changes, when the plane does not exist."""
-        if plane < 0 or plane >= len(self.planes):
+        if not self._plane_ok(plane):
             return False
         self.default = plane
         return True
@@ -663,7 +693,7 @@ struct MixedWorld(Movable):
     ) raises -> EntityId:
         """An entity made on a plane (plane coordinates). It cannot be
         raised to 3D."""
-        if plane < 0 or plane >= len(self.planes):
+        if not self._plane_ok(plane):
             raise Error("MixedWorld.add_2d: no such plane")
         var b = self.w2s[plane].add_body(shape, pos, rot, motion, density)
         var e = _Entity(2, b)
@@ -698,7 +728,7 @@ struct MixedWorld(Movable):
         """3D -> 2D: replace the body by its shadow on plane `on` (the
         default plane when negative)."""
         var plane = on if on >= 0 else self.default
-        if id.index < 0 or id.index >= len(self.entities) or plane < 0 or plane >= len(self.planes):
+        if id.index < 0 or id.index >= len(self.entities) or not self._plane_ok(plane):
             return self._refuse(DIM_REFUSED_INVALID)
         var e = self.entities[id.index]
         if e.dim == 2:
@@ -748,10 +778,14 @@ struct MixedWorld(Movable):
         """Does a 2D shape in plane coordinates penetrate the cross-section
         of a 3D body passing through that plane (slot `ignore` excepted)?
         Those cross-sections are on the plane too (row 5)."""
-        var pl = self.planes[plane]
+        return self._overlaps_section_on(self.planes[plane], placed, ignore, False)
+
+    def _overlaps_section_on(self, pl: Plane3, placed: Poly2, ignore: Int, dynamic_only: Bool) raises -> Bool:
         var pb = placed.bounds()
         for i in range(len(self.w3.alive)):
             if not self.w3.alive[i] or i == ignore:
+                continue
+            if dynamic_only and self.w3.motion[i] != MOTION_DYNAMIC:
                 continue
             var pc = pl.to_plane(self.w3.c[i])
             var reach = _reach(self.w3.shape[i])
@@ -768,16 +802,9 @@ struct MixedWorld(Movable):
                     return True
         return False
 
-    def raise_up(mut self, id: EntityId) raises -> Int:
-        """2D -> 3D for an entity that was lowered: the original shape and
-        what was stored, turned by the angle it turned on the plane."""
-        if id.index < 0 or id.index >= len(self.entities):
-            return self._refuse(DIM_REFUSED_INVALID)
-        var e = self.entities[id.index]
-        if e.dim == 3:
-            return DIM_ALREADY
-        if e.native == 2:
-            return self._refuse(DIM_REFUSED_NATIVE_2D)
+    def _pose3(self, e: _Entity) -> _Pose3:
+        """Where an entity lowered from 3D is in the world now: what
+        `raise_up` gives it back."""
         var pl = self.planes[e.plane]
         var i = e.body.slot
         var c2 = self.w2s[e.plane].c[i]
@@ -807,6 +834,24 @@ struct MixedWorld(Movable):
         var ang = e.w3
         if turned or wn != e.w2:
             ang = pl.dir_from_plane(wx, wy, wn)
+        return _Pose3(pos, q, vel, ang)
+
+    def raise_up(mut self, id: EntityId) raises -> Int:
+        """2D -> 3D for an entity that was lowered: the original shape and
+        what was stored, turned by the angle it turned on the plane."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return self._refuse(DIM_REFUSED_INVALID)
+        var e = self.entities[id.index]
+        if e.dim == 3:
+            return DIM_ALREADY
+        if e.native == 2:
+            return self._refuse(DIM_REFUSED_NATIVE_2D)
+        var i = e.body.slot
+        var p3 = self._pose3(e)
+        var pos = p3.pos
+        var q = p3.q
+        var vel = p3.vel
+        var ang = p3.ang
         var placed = shape_place[3](e.shape, pos, q)
         if self.w3.overlaps(placed):
             return self._refuse(DIM_REFUSED_OCCUPIED)
@@ -817,6 +862,174 @@ struct MixedWorld(Movable):
         e.body = b
         e.dim = 3
         self.entities[id.index] = e
+        return DIM_OK
+
+    def move_plane(mut self, plane: Int, to: Plane3) raises -> Int:
+        """Puts plane `plane` at `to` (another origin, another direction, or
+        both). Its entities stay where they are in the world and are
+        projected onto the new place: an entity lowered from 3D gets the
+        shadow of its 3D shape there (and is raised later to where it is in
+        the world, not to where the plane went), an entity made in 2D keeps
+        its shape and angle and its centre is projected. If two of them
+        would then overlap, or one would overlap a moving 3D body's section
+        of the new plane, the move is refused and nothing changes. Sliding
+        the origin within the plane only renumbers coordinates and is never
+        refused."""
+        if not self._plane_ok(plane):
+            return self._refuse(DIM_REFUSED_INVALID)
+        for k in range(3):
+            if not (isfinite(to.origin[k]) and isfinite(to.u[k]) and isfinite(to.v[k]) and isfinite(to.n[k])):
+                return self._refuse(DIM_REFUSED_INVALID)
+        var old = self.planes[plane]
+        var same_set = dot(to.origin - old.origin, old.n) == 0
+        for k in range(3):
+            if to.u[k] != old.u[k] or to.v[k] != old.v[k] or to.n[k] != old.n[k]:
+                same_set = False
+        if same_set:
+            # the same plane with another origin: every coordinate shifts by one vector, nothing else changes
+            var d3 = to.to_plane(old.origin)
+            var d = Vec2(d3[0], d3[1])
+            for ei in range(len(self.entities)):
+                var e = self.entities[ei]
+                if e.dim != 2 or e.plane != plane:
+                    continue
+                var j = e.body.slot
+                var unmoved = self.w2s[plane].c[j][0] == e.c2[0] and self.w2s[plane].c[j][1] == e.c2[1]
+                self.w2s[plane].c[j] = self.w2s[plane].c[j] + d
+                self.w2s[plane].c0[j] = self.w2s[plane].c[j]
+                self.w2s[plane]._refresh_shape(j)
+                if e.native == 3 and unmoved:
+                    e.c2 = self.w2s[plane].c[j]  # still "not moved by the 2D step": raised with its old bits
+                    self.entities[ei] = e
+            self.planes[plane] = to
+            return DIM_OK
+        var moved = List[_Moved]()
+        for ei in range(len(self.entities)):
+            var e = self.entities[ei]
+            if e.dim != 2 or e.plane != plane:
+                continue
+            var j = e.body.slot
+            var is_static = self.w2s[plane].motion[j] == MOTION_STATIC
+            if e.native == 3:
+                var p3 = self._pose3(e)
+                var pc = to.to_plane(p3.pos)
+                var q_rel = to.rel(p3.q)
+                var shadow = shadow_of(e.shape, q_rel)
+                var pos = Vec2(pc[0], pc[1])
+                var pv = to.dir_to_plane(p3.vel)
+                moved.append(_Moved(ei, True, shadow, shape_place[2](shadow, pos, Rot2.identity()), pos, Vec2(pv[0], pv[1]), is_static, p3, q_rel))
+            else:
+                var c = self.w2s[plane].c[j]
+                var v = self.w2s[plane].v[j]
+                var pc = to.to_plane(old.from_plane(c[0], c[1], 0))
+                var pv = to.dir_to_plane(old.dir_from_plane(v[0], v[1], 0))
+                var pos = Vec2(pc[0], pc[1])
+                var origin = pos - self.w2s[plane].q[j].rotate(self.w2s[plane].local_center[j])
+                moved.append(
+                    _Moved(
+                        ei,
+                        False,
+                        self.w2s[plane].shape[j],
+                        shape_place[2](self.w2s[plane].shape[j], origin, self.w2s[plane].q[j]),
+                        pos,
+                        Vec2(pv[0], pv[1]),
+                        is_static,
+                        _Pose3(Vec3(0, 0, 0, 0), Quat.identity(), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0)),
+                        Quat.identity(),
+                    )
+                )
+        if not same_set:
+            for a in range(len(moved)):
+                var ba = moved[a].placed.bounds()
+                if not moved[a].is_static and self._overlaps_section_on(to, moved[a].placed, -1, True):
+                    return self._refuse(DIM_REFUSED_OVERLAP)
+                for b in range(a + 1, len(moved)):
+                    if moved[a].is_static and moved[b].is_static:
+                        continue
+                    var bb = moved[b].placed.bounds()
+                    if bb[0][0] > ba[1][0] or bb[1][0] < ba[0][0] or bb[0][1] > ba[1][1] or bb[1][1] < ba[0][1]:
+                        continue
+                    var m = collide(moved[a].placed, moved[b].placed, Real(0))
+                    for k in range(m.count):
+                        if m.point(k).separation < -LINEAR_SLOP:
+                            return self._refuse(DIM_REFUSED_OVERLAP)
+        # commit: lowered entities get a new body (their shadow changed), the others move in place
+        for k in range(len(moved)):
+            if moved[k].lowered:
+                self.w2s[plane].remove_body(self.entities[moved[k].entity].body)
+        for k in range(len(moved)):
+            var mv = moved[k].copy()
+            var e = self.entities[mv.entity]
+            if mv.lowered:
+                var pc = to.to_plane(mv.p3.pos)
+                var pv = to.dir_to_plane(mv.p3.vel)
+                var pw = to.dir_to_plane(mv.p3.ang)
+                e.z = pc[2]
+                e.q_rel = mv.q_rel
+                e.vz = pv[2]
+                e.wx = pw[0]
+                e.wy = pw[1]
+                e.c3 = mv.p3.pos
+                e.q = mv.p3.q
+                e.v3 = mv.p3.vel
+                e.w3 = mv.p3.ang
+                e.c2 = mv.pos
+                e.v2 = mv.vel
+                e.w2 = pw[2]
+                var nb = self.w2s[plane].add_body_mass(mv.shape, mv.pos, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, mv.q_rel))
+                self.w2s[plane].set_velocity(nb, e.v2, e.w2)
+                e.body = nb
+                self.entities[mv.entity] = e
+            else:
+                var j = e.body.slot
+                self.w2s[plane].c[j] = mv.pos
+                self.w2s[plane].c0[j] = mv.pos
+                self.w2s[plane].v[j] = mv.vel
+                self.w2s[plane]._refresh_shape(j)
+                if not same_set and not mv.is_static:
+                    self.w2s[plane]._wake(j)
+        self.planes[plane] = to
+        self.w2s[plane].gravity = Vec2(dot(self.gravity, to.u), dot(self.gravity, to.v))
+        if not same_set:
+            # last tick's 3D-2D contacts were found on the old plane
+            self.cross.clear()
+            self.cross_points.clear()
+            self.faces.clear()
+            for i in range(len(self.w3.alive)):
+                if self.w3.alive[i] and self.w3.motion[i] == MOTION_DYNAMIC:
+                    self.w3._wake(i)
+        return DIM_OK
+
+    def remove_plane(mut self, plane: Int) raises -> Int:
+        """Takes plane `plane` away. Its entities lowered from 3D are raised
+        first; if the place of one of them is taken nothing changes
+        (`DIM_REFUSED_OCCUPIED`). The default plane and a plane with entities
+        made in 2D on it are refused (`DIM_REFUSED_IN_USE`): move or change
+        the default, or remove those entities, first. The index is not used
+        again."""
+        if not self._plane_ok(plane):
+            return self._refuse(DIM_REFUSED_INVALID)
+        if plane == self.default:
+            return self._refuse(DIM_REFUSED_IN_USE)
+        var on = List[Int]()
+        for ei in range(len(self.entities)):
+            var e = self.entities[ei]
+            if e.dim != 2 or e.plane != plane:
+                continue
+            if e.native == 2:
+                return self._refuse(DIM_REFUSED_IN_USE)
+            var p3 = self._pose3(e)
+            if self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
+                return self._refuse(DIM_REFUSED_OCCUPIED)
+            on.append(ei)
+        for k in range(len(on)):
+            var r = self.raise_up(EntityId(on[k]))
+            if r != DIM_OK:
+                # two of them would overlap each other in 3D: put back what was raised
+                for b in range(k):
+                    _ = self.lower(EntityId(on[b]), plane)
+                return r
+        self.plane_alive[plane] = False
         return DIM_OK
 
     def request_lower(mut self, id: EntityId, on: Int = -1):

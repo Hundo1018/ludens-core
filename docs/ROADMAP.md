@@ -1085,6 +1085,8 @@
 > **進度(2026-12-22,3D-2D 接觸的寬相)** 🔶:每個平面的 2D 物體依外框下界排序,3D 物體只比外框在該軸碰得到的(`MixedWorld._bp_build` / `_bp_query`;`broadphase = False` 保留全比對)。`tests/test_dim_broad.mojo` 14 / 14:900 個實體三個平面、三組種子各 240 tick,開與關每個 tick 的雜湊與接觸數相同;五種邊界情形相同。檢視的 2D 物體數降到 2.1 %(5840 萬 → 121 萬),整步 6.3–7.0 ms → 3.6–3.8 ms。第 2 步還剩:平面移動與刪除、拒絕次數接 `diag.counters`、playground 場景確認。
 >
 > **進度(2026-12-22,拒絕次數進 `diag.counters`)** 🔶:被拒絕的降維 / 升維請求除了 `MixedWorld.refused`,也記在 3D 世界的計數器 `DIM_REQUEST_REFUSED`(`dim_request_refused`,id 26,`COUNT` 26 → 27)。`tests/test_dim_request.mojo` 32 / 32(第 6 節):四種拒絕各 250 次直接呼叫、升回被佔的位置 1 次、同一 tick 200 個排隊請求,計數器 = `refused` = 1201;已滿足的請求(`DIM_ALREADY`)不算;被拒絕的請求沒有改變任何實體的維度。第 2 步還剩:平面移動與刪除、playground 場景確認。
+>
+> **進度(2026-12-22,平面移動、轉向與刪除)** 🔶:`MixedWorld.move_plane` / `remove_plane`。使用者在決策卡選定實體留在世界原位、重新投影到新平面。降維來的實體用存著的 3D 形狀重新取影子,原生 2D 實體只投影中心與速度;同一平面只換原點時走平移(600 次後最差 6.2e-6 m,重建的做法 7.7 mm);新位置有重疊就整次拒絕且沒有實體改變;刪除平面時降維來的升回 3D,有原生 2D 實體或 3D 位置被佔則拒絕(`DIM_REFUSED_IN_USE` = 6)。`tests/test_dim_plane_move.mojo` 44 / 44。量到:300 個擠在一起的實體,24 次 0.5° 轉向只接受 3 次。第 2 步還剩:playground 場景確認。
 > **不在 core**:繪製與編輯器的同一目標在 ludens-engine(其 AGENTS.md)。
 
 ---
@@ -3974,6 +3976,8 @@
 > **進度註(2026-10-14)**:`Runtime.advance_budgeted(frame_dt, budget: SimBudget)`:每個固定 tick 前由 budget 設 `cfg.iters` / `cfg.substeps`,tick 的牆鐘時間回饋給
 > `SimBudget.update`(超過目標 110 % 先減迭代再減子步,低於 70 % 依序恢復)。`tests/test_runtime_budget.mojo` 4/4:200 箱、1 ns 預算降到 1 × 1(每幀平均 4736 → 1274 µs),
 > 10 s 預算維持 4 × 4 且與 `advance` 逐位相同,步驟進行中呼叫 raise。commit adfa2fc。
+> **修正(2026-12-22,#277)**:測試原本比較兩段牆鐘平均,macOS 共用機器上 1691 對 1692 µs 而隨機失敗。改成不看時鐘:每 tick 把預算選的迭代與子步手動寫進另一個 `Runtime`
+> 的 `cfg`,兩者逐位相同,且與預設設定的結果不同(5/5)。降低設定省多少以 cachegrind 量:同場景堆疊穩定後 20 個 tick,2 × 4 每 tick 21.7 M 指令,1 × 1 為 12.9 M(59.6 %)。
 > ECS:`StorageBackend.storage_bytes` / `World.storage_bytes`(長度 × 元素大小,下界;不含容量餘裕與變更日誌),六後端各自實作,`SparseSet.bytes`。
 > `tests/test_ecs_bytes.mojo` 13/13:1000 個實體(A 16 bytes、半數另有 B 8 bytes,payload 20000 bytes)—— sparse-set / reactive 80576、archetype 92408、bitset 48384、
 > naive 49000、chunked 49960 bytes;2000 個實體在六後端皆為 2.00 倍(archetype 1.9998);sparse-set 全部 despawn 後 80576 → 40576(稀疏索引保留)。
@@ -4837,6 +4841,18 @@
 - **16.3**([紀錄](ROADMAP_HISTORY.md#163-vec3-重構width-3-simd-被禁--完成2026-08-12分支-mojo-stable)):f64 化(17.8 大世界座標)會讓這次的 Vec3 / SIMD 寬度重構重做一遍,所以 17.8 排在 Wave C 末(出自 Phase 17 相依骨牌與 17.8 優勢區)
 
 ### 待辦與部分完成條目
+> **進度註(2026-12-22,切片 1:父子關係只有 `CHILD_OF` 一種)**:使用者 12-22 決定現在做宿主入口、介面先帶維度,不等 17.107 第 5 步。
+> `World` 內含 `RelationStore`(`World.rels`),加 `set_parent` / `clear_parent` / `parent_of` / `children` / `relate`;`CHILD_OF` 每個實體至多一個父,
+> 循環與失效 handle 會 raise 且世界不變。`World.despawn` 連帶子孫並清除所有相關的邊,`CommandBuffer.apply(w)`(不再另收關係表)、
+> `SetBuffer`、`EntityUndo.delete`(整棵子樹一步復原,邊與兄弟順序還原)、`Runtime.despawn`(子孫的剛體一起移除;其中有關節時先 raise,不移除任何東西)
+> 都走這條路徑;物件池的 `release` 清掉關係。`Parent` 元件移除;`Hierarchy.build` 改由邊建,線性時間、與產生順序無關。
+> `reparent` 另外標記子的 transform,否則 `propagate_dirty` 看不到換父。
+> `tests/test_hierarchy.mojo` 68/68:六個後端的連帶刪除;6000 次隨機操作對父陣列(sparse / archetype);3000 節點森林(父晚於子產生)與 300 次換父後,
+> full / dirty / motor 的世界矩陣與舊的 `Parent` 路徑逐位相同;20000 個子與 20000 層的鏈。`test_entity_undo` 25/25、`test_runtime_carry` 10/10。
+> `bench_transform`(1e3 / 4e3 / 1e4 節點的二元樹,ns / 節點):建順序 36 / 41 / 51(舊路徑同機 37 / 38 / 51);設父 417 / 510 / 738(舊的 `set(Parent)` 15–18,
+> 現在多了反向索引與循環檢查);刪整棵 222 / 281 / 540;一個根帶 1e4 個子,刪除共 2.4 ms。切片 2–5 未做。
+> 呼叫端(不相容變更):ludens-engine 沒有;ludens-playground 的 `ember/ember.mojo` 與 `ember/stage.mojo` 各有一個 `RelationStore` 欄位和一次
+> `cmd.apply(world, rels)`,移 core 釘選時同一批改成 `cmd.apply(world)` 並刪掉欄位。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
 > **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;選配的工具鏈升版金絲雀未做)。
