@@ -2558,6 +2558,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var k = pack_key(ev.a, ev.b, ev.feat)
             var pi = self._peaks.get(k, -1)
             var before = self._prev_peak[pi] if pi >= 0 else Real(0)
+            ev.layer_a = self.colliders.category[ev.a]
+            ev.layer_b = self.colliders.category[ev.b]
+            ev.material_a = self.colliders.material(ev.a, ev.feat & 0xFFFF)
+            ev.material_b = self.colliders.material(ev.b, ev.feat & 0xFFFF)
             if ev.kind == EV_ENDED:
                 ev.peak = before
                 continue

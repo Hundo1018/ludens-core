@@ -4079,25 +4079,29 @@ the run-to-run spread, and the interleaved A/B at N = 1024 puts the three
 extra accumulation passes of the sum estimator at a ratio of 1.003, not
 resolved (per-round 0.92 - 1.12). `test_impact_report` shows why the sum is
 the default: on a 5 m/s impact it reads 5.1633 N s (m v + m g dt exactly),
-the last-substep estimate 0.1633.
+the last-substep estimate 0.1633. At 100,000 resting contacts (2026-12-22)
+events on against off is not resolved either (per-round 0.97 - 1.07 of a
+1.0 s step).
 
 ### Step-impulse report (17.49): resting boxes, N contacts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| substep sum, events off | 256 | step | 5695172.73 | 0.00 | 170.86 |
-| last substep, events off | 256 | step | 7479302.87 | 0.00 | 224.38 |
-| substep sum, events on | 256 | step | 5522676.53 | 0.00 | 165.68 |
-| substep sum, events off | 1024 | step | 28235646.73 | 0.00 | 847.07 |
-| last substep, events off | 1024 | step | 24385999.50 | 0.00 | 731.58 |
-| substep sum, events on | 1024 | step | 27688161.93 | 0.00 | 830.64 |
+| substep sum, events off | 256 | step | 3014586.20 | 0.00 | 90.44 |
+| last substep, events off | 256 | step | 2020308.00 | 0.00 | 60.61 |
+| substep sum, events on | 256 | step | 2042509.17 | 0.00 | 61.28 |
+| substep sum, events off | 1024 | step | 8492090.87 | 0.00 | 254.76 |
+| last substep, events off | 1024 | step | 6743824.50 | 0.00 | 202.31 |
+| substep sum, events on | 1024 | step | 7317757.47 | 0.00 | 219.53 |
 
 
-### Substep sum vs last substep, N = 1024, interleaved (21 rounds)
+### Interleaved A / B
 
-| A (last substep) ns/step | B (substep sum) ns/step | B / A | per-round range | resolved |
-|---:|---:|---:|---|---|
-| 19402719 | 20502533 | 1.0566834988436415 | 0.8968211011234514 - 1.2920154622979483 | False |
+| A vs B | N | A ns/step | B ns/step | B / A | per-round range | resolved |
+|---|---:|---:|---:|---:|---|---|
+| last substep vs substep sum | 1024 | 7162701 | 7261127 | 1.0137414642884017 | 0.9902324692411152 - 1.0720154991647193 | False |
+| events off vs on | 100000 | 1140440521 | 1171241424 | 1.0270078995202592 | 0.9948415949546681 - 1.0426846916639856 | False |
+| events off vs on for 100 boxes | 100000 | 1066368108 | 986177517 | 0.9248002726278082 | 0.8828411683596957 - 1.3402076248303965 | False |
 ## Collision — BVH build heuristic (median-split vs binned SAH)
 
 `test_sah` proves the two builds answer every query identically. Binned SAH

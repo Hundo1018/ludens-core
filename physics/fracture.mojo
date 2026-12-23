@@ -19,6 +19,9 @@ sweep as anything else. Nothing here is a parallel physics path.
     sleeps as a whole and wakes as a whole; a shattered one becomes many small
     islands that sleep one by one -- no fracture-specific sleep logic exists
     or is needed.
+  * IMPACTS. A weld only feels what the solver passes through it; a hard, short
+    hit is spread over the substeps and the structure. `break_by_impacts` reads
+    the hit itself from the contact events (17.49) and breaks the bonds near it.
   * BUDGET. `enforce_budget` removes FREE fragments (no live bond) beyond
     `max_free`, sleeping ones and small ones first, counting each removal in
     `diag.counters.FRAGMENT_EVICTED`.
@@ -31,7 +34,7 @@ Fragment shapes are stored BODY-LOCAL (centroid at the origin), the same frame
 the hull collider uses, so the stored polytope and the collider can never drift.
 """
 
-from std.math import sqrt
+from std.math import isfinite, sqrt
 from std.collections import Dict
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
@@ -41,6 +44,7 @@ from geometry.mat3 import Mat3x3, sym_eigen3
 from geometry.fracture_cut import FragmentSet, cut_by_planes
 from collision.broadphase import BroadPhase
 from collision.collider_set import CompoundSpec
+from collision.contact_events import ContactEvent, EV_ENDED
 from diag.counters import FRAGMENT_EVICTED
 from .rigid6 import QuatBody6, Inertia3
 from .mass_props import quat_from_mat
@@ -77,6 +81,27 @@ struct FractureEvent(Copyable, ImplicitlyCopyable, Movable):
     var bond: Int
     var frag_a: Int
     var frag_b: Int
+
+
+@fieldwise_init
+struct ImpactRule(Copyable, ImplicitlyCopyable, Movable):
+    """What a hit does to the bonds around it. A bond breaks when the impulse that reaches it in one step is at least
+    `toughness * seam area`. A hit reaches the bonds of the structure it landed on: in full up to `radius` from the
+    contact point (to the centre of the seam), falling linearly to nothing at `reach`. Touches that approached slower
+    than `min_approach` (m/s) are not hits, so what only rests on a structure never breaks it."""
+
+    var toughness: Real  # N s / m^2
+    var radius: Real  # m
+    var reach: Real  # m, >= radius
+    var min_approach: Real  # m/s
+
+    def share(self, d: Real) -> Real:
+        """The part of a hit's impulse that a bond at distance `d` takes."""
+        if d <= self.radius:
+            return 1
+        if d >= self.reach:
+            return 0
+        return (self.reach - d) / (self.reach - self.radius)
 
 
 def _v3(x: Float64, y: Float64, z: Float64) -> Vec3:
@@ -604,6 +629,73 @@ struct FractureSet(Movable):
                 self.nbond[self.bond_b[b]] -= 1
             self.events.append(FractureEvent(EVENT_BOND_BROKEN, b, self.bond_a[b], self.bond_b[b]))
         return len(self.events)
+
+    def break_by_impacts[BP: BroadPhase](
+        mut self, mut sc: ContactScene6[QuatBody6, BP], events: List[ContactEvent], rule: ImpactRule
+    ) raises -> Int:
+        """Break the bonds that the hits among `events` overload (`ImpactRule`); `poll` then reports them. `events` is
+        what one step produced: `sc.events`, or what a reader of the event channel got. Hits of the same step add up, so
+        a slab that lands on many triangles counts once as a whole. Call it after the step and before `poll`. Returns
+        the number of bonds broken."""
+        if not (rule.toughness > 0) or not (rule.radius >= 0) or not (rule.reach >= rule.radius) or not (rule.min_approach >= 0):
+            raise Error("FractureSet.break_by_impacts: toughness must be > 0, radius >= 0, reach >= radius, min_approach >= 0")
+        var hits = List[Int]()
+        for k in range(len(events)):
+            ref ev = events[k]
+            if ev.kind != EV_ENDED and ev.impulse > 0 and isfinite(ev.impulse) and ev.approach >= rule.min_approach:
+                hits.append(k)
+        if len(hits) == 0:
+            return 0
+        var frag = Dict[Int, Int]()  # body -> bonded fragment
+        for f in range(len(self.body)):
+            if self.alive[f] and self.nbond[f] > 0 and sc.bset.is_valid(self.bid[f]):
+                frag[self.body[f]] = f
+        var group = self._structures()
+        var got = List[Real](length=len(self.bond_live), fill=0)
+        for k in hits:
+            ref ev = events[k]
+            var fa = frag.get(ev.a, -1)
+            var fb = frag.get(ev.b, -1)
+            var ga = group[fa] if fa >= 0 else -1
+            var gb = group[fb] if fb >= 0 else -1
+            if ga < 0 and gb < 0:
+                continue
+            for b in range(len(self.bond_live)):
+                if not self.bond_live[b] or sc.joints[self.bond_joint[b]].kind == JOINT_BROKEN:
+                    continue
+                var g = group[max(self.bond_a[b], self.bond_b[b])]
+                if g != ga and g != gb:
+                    continue
+                ref j = sc.joints[self.bond_joint[b]]
+                got[b] += ev.impulse * rule.share(length(sc.bset.bodies[j.b].act(j.lb) - ev.point))
+        var broken = 0
+        for b in range(len(got)):
+            if got[b] > 0 and got[b] >= rule.toughness * Real(self.bond_area[b]):
+                sc.remove_joint(self.bond_joint[b])
+                broken += 1
+        return broken
+
+    def _structures(self) -> List[Int]:
+        """For each fragment, the lowest fragment that live bonds connect it to. The ground does not connect: two walls
+        on one floor are two structures."""
+        var up = List[Int](capacity=len(self.body))
+        for f in range(len(self.body)):
+            up.append(f)
+        for b in range(len(self.bond_live)):
+            if not self.bond_live[b] or self.bond_a[b] < 0 or self.bond_b[b] < 0:
+                continue
+            var x = self.bond_a[b]
+            var y = self.bond_b[b]
+            while up[x] != x:
+                up[x] = up[up[x]]
+                x = up[x]
+            while up[y] != y:
+                up[y] = up[up[y]]
+                y = up[y]
+            up[max(x, y)] = min(x, y)
+        for f in range(len(up)):
+            up[f] = up[up[f]]
+        return up^
 
     # -------------------------------------------------------------- budget
     def _release_joints[BP: BroadPhase](
