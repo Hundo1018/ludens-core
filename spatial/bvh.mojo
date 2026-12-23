@@ -6,6 +6,7 @@ self-pair queries (all overlapping proxy pairs) — the basis of the BVH
 broadphase. Nodes live in a flat `List`; children are referenced by index.
 """
 
+from std.sys import size_of
 from geometry.vec import WorldType, Real, lane_min, lane_max, PadW
 from geometry.aabb import AABB
 from geometry.ray import Ray, RayHit, ray_aabb
@@ -41,6 +42,9 @@ struct BVH[dim: Int](Copyable, Defaultable, Movable):
     def clear(mut self):
         self.nodes.clear()
         self.root = -1
+
+    def bytes(self) -> Int:
+        return len(self.nodes) * size_of[_Node[Self.dim]]()
 
     def build(
         mut self,

@@ -94,7 +94,7 @@ def do_edit(k: Int, mut w: EmbedWorld, mut hs: List[Int64]) raises:
 
 
 def log_edit(k: Int, mut w: EmbedWorld, mut log: UndoLog, mut hs: List[Int64]) raises:
-    log.begin("step " + String(k))
+    log.begin(w, "step " + String(k))
     for h in touched(k, hs):
         log.touch(w, h)
     do_edit(k, w, hs)
@@ -104,7 +104,7 @@ def log_edit(k: Int, mut w: EmbedWorld, mut log: UndoLog, mut hs: List[Int64]) r
 
 
 def snap_edit(k: Int, mut w: EmbedWorld, mut log: SnapshotUndo, mut hs: List[Int64]) raises:
-    log.begin(w)
+    log.begin(w, "step " + String(k))
     do_edit(k, w, hs)
     log.commit(w)
 
@@ -178,11 +178,11 @@ def main() raises:
     var wi = build(hi)
     var ilog = UndoLog()
     var victim = hi[2]
-    ilog.begin("remove")
+    ilog.begin(wi, "remove")
     ilog.touch(wi, victim)
     wi.remove(victim)
     ilog.commit(wi)
-    ilog.begin("add")
+    ilog.begin(wi, "add")
     var newcomer = wi.add_box(Vec3(3.0, 1.0, 0.0, 0.0), Vec3(0.4, 0.4, 0.4, 0.0), 1.0, False)
     ilog.created(wi, newcomer)
     ilog.commit(wi)
@@ -201,7 +201,7 @@ def main() raises:
     var mlog = UndoLog()
     var start = rows(wm)
     for i in range(5):
-        mlog.begin("drag", 7)
+        mlog.begin(wm, "drag", 7)
         mlog.touch(wm, hm[1])
         wm.teleport(hm[1], Vec3(Real(i) * 0.5, 2.0, 0.0, 0.0), wm.state(hm[1]).rot)
         mlog.commit(wm)
@@ -213,12 +213,12 @@ def main() raises:
     var hn = List[Int64]()
     var wn = build(hn)
     var orig = body_record(wn, hn[1])
-    back.begin("drag", 9)
+    back.begin(wn, "drag", 9)
     back.touch(wn, hn[1])
     wn.teleport(hn[1], Vec3(1.0, 4.0, 0.0, 0.0), orig.rot)
     back.commit(wn)
     s.eqi(back.steps(), 1, "a drag away from the start is a step")
-    back.begin("drag", 9)
+    back.begin(wn, "drag", 9)
     back.touch(wn, hn[1])
     wn.teleport(hn[1], orig.pos, orig.rot)
     back.commit(wn)
@@ -228,7 +228,7 @@ def main() raises:
     var wab = build(ha2)
     var alog = UndoLog()
     var before_abort = rows(wab)
-    alog.begin("oops")
+    alog.begin(wab, "oops")
     alog.touch(wab, ha2[1])
     alog.touch(wab, ha2[2])
     wab.teleport(ha2[1], Vec3(9.0, 9.0, 9.0, 0.0), wab.state(ha2[1]).rot)
@@ -239,9 +239,9 @@ def main() raises:
     var hnest = List[Int64]()
     var wnest = build(hnest)
     var nlog = UndoLog()
-    nlog.begin("outer")
+    nlog.begin(wnest, "outer")
     nlog.touch(wnest, hnest[1])
-    nlog.begin("inner")
+    nlog.begin(wnest, "inner")
     nlog.touch(wnest, hnest[2])
     wnest.teleport(hnest[1], Vec3(2.0, 2.0, 0.0, 0.0), wnest.state(hnest[1]).rot)
     wnest.teleport(hnest[2], Vec3(-2.0, 2.0, 0.0, 0.0), wnest.state(hnest[2]).rot)
@@ -270,9 +270,9 @@ def main() raises:
     var he = List[Int64]()
     var we = build(he)
     var elog = UndoLog()
-    elog.begin("nothing")
+    elog.begin(we, "nothing")
     elog.commit(we)
-    elog.begin("touch only")
+    elog.begin(we, "touch only")
     elog.touch(we, he[1])
     elog.commit(we)
     s.eqi(elog.steps(), 0, "a transaction that changed nothing leaves no step")
@@ -287,7 +287,7 @@ def main() raises:
         elog.commit(we)
     except:
         raised += 1
-    elog.begin("open")
+    elog.begin(we, "open")
     try:
         _ = elog.undo(we)
     except:
@@ -314,7 +314,7 @@ def main() raises:
             _ = wsnap.add_box(Vec3(Real(i % 100) * 1.2, Real(i // 10000) * 1.2, Real((i // 100) % 100) * 1.2, 0.0), Vec3(0.5, 0.5, 0.5, 0.0), 1.0, False)
         var first = wsnap.bodies()[n // 2]
         var snap_log = SnapshotUndo()
-        snap_log.begin(wsnap)
+        snap_log.begin(wsnap, "move")
         wsnap.teleport(first, Vec3(5.0, 50.0, 5.0, 0.0), wsnap.state(first).rot)
         snap_log.commit(wsnap)
         s.check(snap_log.bytes() > 100 * rec_bytes, "a snapshot step at " + String(n) + " bodies is over 100x one body's records")

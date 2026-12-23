@@ -214,7 +214,13 @@ struct EntityLayer(Movable):
         return BodyId(-1, 0)
 
     def slot_entity(self, slot: Int) -> Entity:
+        """The entity last linked to body slot `slot`. That body may be gone, and another one in its place (`entity_of`)."""
         return self.of_slot[slot] if slot < len(self.of_slot) else Entity(-1, -1)
+
+    def entity_of(self, id: BodyId) -> Entity:
+        """The entity of body `id`, `Entity(-1, -1)` when it has none yet."""
+        var e = self.slot_entity(id.index())
+        return e if e.id >= 0 and self.body(e).gen == id.gen else Entity(-1, -1)
 
     def spawn(mut self, dim: Int, plane: Int) -> Entity:
         var e = self.ecs.spawn()
@@ -256,6 +262,11 @@ struct EntityLayer(Movable):
     def set_carried(mut self, e: Entity, b: BodyLocal):
         self.ecs.set(e, b)
         self.plan.ok = False
+
+    def follows(self, e: Entity, bset: BodySet[QuatBody6]) -> Bool:
+        """Whether the body of `e` goes where its parent goes. One that was made dynamic through the scene does not, also
+        before the world takes note of that (`EmbedWorld._make_plan`)."""
+        return self.ecs.has[BodyLocal](e) and not bset.is_dynamic(self.body(e).index())
 
     def make_plan(mut self) raises:
         var out = FollowPlan()
@@ -308,7 +319,7 @@ struct EntityLayer(Movable):
         var at = e
         try:
             while at.id >= 0:
-                if self.ecs.has[BodyLocal](at):
+                if self.follows(at, bset):
                     chain.append(self.ecs.get[BodyLocal](at).local)
                 else:
                     var id = self.body(at)
@@ -342,7 +353,7 @@ struct EntityLayer(Movable):
             return False
         if self._live_events() > 0 or len(self.ecs.query1[EntityTags]()) > 0 or self.ecs.backend.gen_new != 0:
             return False
-        if len(self.ecs.query1[EntityPersistent]()) > 0:
+        if len(self.ecs.query1[EntityPersistent]()) > 0 or len(self.ecs.backend.retired.next) > 0:
             return False
         var k = 0
         for slot in range(len(bset.bodies)):
@@ -363,6 +374,8 @@ struct EntityLayer(Movable):
         the same order. Every id, those not used yet included, gets a generation this layer never gave out."""
         var gen = self.ecs.backend.gen_new
         for g in self.ecs.backend.gens:
+            gen = max(gen, g)
+        for g in self.ecs.backend.retired.next.values():
             gen = max(gen, g)
         gen += 1
         if gen >= 1 << 31:
@@ -409,7 +422,8 @@ struct EntityLayer(Movable):
 
     def to_words(self, bset: BodySet[QuatBody6]) -> List[UInt64]:
         """The layer as 64-bit words: planes of the level (none yet), ids and generations, free list, one record per live
-        entity in id order, edges, events sent and not taken yet."""
+        entity in id order, edges, events sent and not taken yet, and, when there are any, the ids whose entity came back
+        (undo) after a later one had them, with the generation to go on from."""
         var out = List[UInt64]()
         ref be = self.ecs.backend
         out.append(0)  # planes: they belong to the level (17.107); a 3D world has none
@@ -433,7 +447,7 @@ struct EntityLayer(Movable):
             out.append(UInt64(b.slot + 1))  # 0: no body, a local pose follows
             if b.slot >= 0:
                 out.append(UInt64(b.gen))
-                if not self.ecs.has[BodyLocal](e):
+                if not self.follows(e, bset):
                     out.append(0)
                     continue
                 var h = self.ecs.get[BodyLocal](e)
@@ -457,6 +471,12 @@ struct EntityLayer(Movable):
             out.append(UInt64(v.target))
             out.append(UInt64(v.code))
             out.append(UInt64(v.value))
+        var later = be.retired.ids()
+        if len(later) > 0:
+            out.append(UInt64(len(later)))
+            for id in later:
+                out.append(UInt64(id))
+                out.append(UInt64(be.retired.next.get(id, 0)))
         return out^
 
     @staticmethod
@@ -528,6 +548,16 @@ struct EntityLayer(Movable):
             var code = Int64(r.word())
             var value = Int64(r.word())
             out.sent.append(EntityEvent(target, NO_ENTITY, EV_SENT, code, value))
+        if r.at != len(w):
+            var last = -1
+            for _ in range(r.count(2)):
+                var id = r.below(n)
+                if id <= last:
+                    raise Error("load: entity part has a value out of range")
+                last = id
+                out.ecs.backend.restore_next(id, r.below(1 << 31))
+            if last < 0:
+                raise Error("load: entity part length mismatch")
         if r.at != len(w):
             raise Error("load: entity part length mismatch")
         for k in range(len(carried)):

@@ -117,7 +117,7 @@ def _material_ids(ids: List[Int], ntri: Int, who: String) raises -> List[UInt16]
     return out^
 
 
-struct TriMesh(Movable, Deinitable):
+struct TriMesh(Copyable, Movable, Deinitable):
     """A static triangle soup with a BVH midphase.
 
     Normals are stored per triangle rather than recomputed per query. They are
@@ -357,10 +357,11 @@ struct TriMesh(Movable, Deinitable):
         return AABB[3](lo, hi)
 
 
-comptime _HB = 16  # heightfield bounds-summary block size (corners)
+comptime BLOCK_SIDE = 16  # corners along one side of a heightfield's block (bounds summary, undo)
+comptime BLOCK_CORNERS = BLOCK_SIDE * BLOCK_SIDE
 
 
-struct HeightField(Movable, Deinitable):
+struct HeightField(Copyable, Movable, Deinitable):
     """A regular grid of heights, triangulated implicitly.
 
     `h[iz * nx + ix]` is the height at grid corner (ix, iz); the cell between
@@ -381,7 +382,7 @@ struct HeightField(Movable, Deinitable):
     var cell: Real
     var ox: Real  # world x of grid corner (0, 0)
     var oz: Real
-    # ROADMAP 17.30: min/max height of each _HB x _HB block of corners, so a
+    # ROADMAP 17.30: min/max height of each BLOCK_SIDE x BLOCK_SIDE block of corners, so a
     # local edit re-derives the field's vertical bounds from the touched
     # blocks plus the block table instead of rescanning every height.
     var bmin: List[Real]
@@ -415,8 +416,8 @@ struct HeightField(Movable, Deinitable):
         self.cell = cell
         self.ox = ox
         self.oz = oz
-        self.nbx = (nx + _HB - 1) // _HB
-        self.nbz = (nz + _HB - 1) // _HB
+        self.nbx = (nx + BLOCK_SIDE - 1) // BLOCK_SIDE
+        self.nbz = (nz + BLOCK_SIDE - 1) // BLOCK_SIDE
         self.active_cos = 2
         self.material = List[UInt16]()
         self.bmin = List[Real](length=self.nbx * self.nbz, fill=0)
@@ -428,8 +429,8 @@ struct HeightField(Movable, Deinitable):
     def _refresh_block(mut self, bx: Int, bz: Int):
         var lo = Real.max
         var hi = -Real.max
-        for iz in range(bz * _HB, min((bz + 1) * _HB, self.nz)):
-            for ix in range(bx * _HB, min((bx + 1) * _HB, self.nx)):
+        for iz in range(bz * BLOCK_SIDE, min((bz + 1) * BLOCK_SIDE, self.nz)):
+            for ix in range(bx * BLOCK_SIDE, min((bx + 1) * BLOCK_SIDE, self.nx)):
                 var y = self.h[iz * self.nx + ix]
                 lo = min(lo, y)
                 hi = max(hi, y)
@@ -444,7 +445,48 @@ struct HeightField(Movable, Deinitable):
         if ix < 0 or iz < 0 or ix >= self.nx or iz >= self.nz:
             return
         self.h[iz * self.nx + ix] = y
-        self._refresh_block(ix // _HB, iz // _HB)
+        self._refresh_block(ix // BLOCK_SIDE, iz // BLOCK_SIDE)
+
+    def _corners_in(self, cx: Real, cz: Real, radius: Real) -> Tuple[Int, Int, Int, Int]:
+        """The first and last ix and iz a disc can reach; a last below its first when it misses the field."""
+        return (
+            max(Int((cx - radius - self.ox) / self.cell), 0),
+            min(Int((cx + radius - self.ox) / self.cell) + 1, self.nx - 1),
+            max(Int((cz - radius - self.oz) / self.cell), 0),
+            min(Int((cz + radius - self.oz) / self.cell) + 1, self.nz - 1),
+        )
+
+    def blocks_in(self, cx: Real, cz: Real, radius: Real) -> List[Int]:
+        """The blocks of 16 x 16 corners that `deform` with these arguments can change."""
+        var out = List[Int]()
+        if radius <= 0 or self.nx == 0 or self.nz == 0:
+            return out^
+        var ix0, ix1, iz0, iz1 = self._corners_in(cx, cz, radius)
+        for bz in range(iz0 // BLOCK_SIDE, iz1 // BLOCK_SIDE + 1):
+            for bx in range(ix0 // BLOCK_SIDE, ix1 // BLOCK_SIDE + 1):
+                out.append(bz * self.nbx + bx)
+        return out^
+
+    def block_corners(self, b: Int) -> Tuple[Int, Int, Int, Int]:
+        """Block `b`: its first ix and the one after its last, the same for iz."""
+        var ix = b % self.nbx * BLOCK_SIDE
+        var iz = b // self.nbx * BLOCK_SIDE
+        return (ix, min(ix + BLOCK_SIDE, self.nx), iz, min(iz + BLOCK_SIDE, self.nz))
+
+    def read_block(self, b: Int, mut out: List[Real]):
+        """Append the `BLOCK_CORNERS` heights of block `b`, row by row; 0 where a block at the border has no corner."""
+        var ix0, ix1, iz0, iz1 = self.block_corners(b)
+        for iz in range(iz0, iz0 + BLOCK_SIDE):
+            for ix in range(ix0, ix0 + BLOCK_SIDE):
+                out.append(self.h[iz * self.nx + ix] if ix < ix1 and iz < iz1 else 0)
+
+    def write_block(mut self, b: Int, h: List[Real], at: Int = 0):
+        """Set the heights of block `b` from `h[at:]`, laid out as `read_block` does."""
+        var ix0, ix1, iz0, iz1 = self.block_corners(b)
+        for iz in range(iz0, iz1):
+            for ix in range(ix0, ix1):
+                self.h[iz * self.nx + ix] = h[at + (iz - iz0) * BLOCK_SIDE + ix - ix0]
+        self._refresh_block(b % self.nbx, b // self.nbx)
 
     def deform(mut self, cx: Real, cz: Real, radius: Real, delta: Real) -> Int:
         """Raise (delta > 0) or dig (delta < 0) a smooth disc of `radius`
@@ -453,10 +495,7 @@ struct HeightField(Movable, Deinitable):
         only the blocks they sit in are re-summarised."""
         if radius <= 0 or self.nx == 0 or self.nz == 0:
             return 0
-        var ix0 = max(Int((cx - radius - self.ox) / self.cell), 0)
-        var ix1 = min(Int((cx + radius - self.ox) / self.cell) + 1, self.nx - 1)
-        var iz0 = max(Int((cz - radius - self.oz) / self.cell), 0)
-        var iz1 = min(Int((cz + radius - self.oz) / self.cell) + 1, self.nz - 1)
+        var ix0, ix1, iz0, iz1 = self._corners_in(cx, cz, radius)
         var edited = 0
         for iz in range(iz0, iz1 + 1):
             for ix in range(ix0, ix1 + 1):
@@ -467,8 +506,8 @@ struct HeightField(Movable, Deinitable):
                     self.h[iz * self.nx + ix] += delta * (1 - d2 / (radius * radius))
                     edited += 1
         if edited > 0:
-            for bz in range(iz0 // _HB, iz1 // _HB + 1):
-                for bx in range(ix0 // _HB, ix1 // _HB + 1):
+            for bz in range(iz0 // BLOCK_SIDE, iz1 // BLOCK_SIDE + 1):
+                for bx in range(ix0 // BLOCK_SIDE, ix1 // BLOCK_SIDE + 1):
                     self._refresh_block(bx, bz)
         return edited
 

@@ -272,6 +272,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var material: List[UInt32]  # 17.90 host material id per body slot (0 = none)
     var material_gen: List[UInt32]
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
+    var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
     def __init__(out self, dt: Float64, gravity: Vec3, max_steps: Int = 8) raises:
         if not (dt > 0) or not isfinite(dt):
@@ -308,6 +309,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
         self.ents = EntityLayer()
+        self.loads = 0
 
     # ------------------------------------------------------------ settings
 
@@ -425,15 +427,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = unpack_body(h)
         if not self.scene.bset.is_valid(id):
             raise Error("set_kinematic: the handle is not a live body")
-        self.scene.set_kinematic(id)
         var e = self._carried_slot(id)
+        self.scene.set_kinematic(id)
         if e.id >= 0:  # its own choice now, so it stays kinematic when let go
             var b = self.ents.ecs.get[BodyLocal](e)
             b.fixed = False
             self.ents.set_carried(e, b)
         else:
-            e = self.ents.slot_entity(id.index())
-            if e.id >= 0 and self.ents.body(e).gen == id.gen:
+            e = self.ents.entity_of(id)
+            if e.id >= 0:
+                if self.ents.ecs.has[BodyLocal](e):  # from before it was made dynamic
+                    self.ents.ecs.remove[BodyLocal](e)
                 self._hold(e)
 
     def set_material_friction(mut self, material: Int, mu: Real) raises:
@@ -582,7 +586,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Remove a body, and its entity with everything below it (`despawn_entity`). Raises, with nothing changed, while
         a joint or a drive holds the body."""
         var id = self._id(h)
-        var e = self.ents.slot_entity(id.index())
+        var e = self.ents.entity_of(id)
         if e.id < 0:
             self.scene.remove_body(id)
             return
@@ -671,12 +675,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def entity_of(mut self, h: Int64) raises -> Int64:
         """The entity of body `h`. Every body is one; the first call makes them."""
-        var slot = self._id(h).index()
-        var e = self.ents.slot_entity(slot)
-        if e.id < 0 or self.ents.body(e).gen != self.scene.bset.id_of(slot).gen:
+        var id = self._id(h)
+        if self.ents.entity_of(id).id < 0:
             self._sync_entities()
-            e = self.ents.slot_entity(slot)
-        return pack_entity(e)
+        return pack_entity(self.ents.entity_of(id))
 
     def body_of(self, e: Int64) raises -> Int64:
         """The body of entity `e`, or -1 for one without a body."""
@@ -760,7 +762,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def entity_linked(self, h: Int64) raises -> Bool:
         """Has the entity of body `h` a parent, children, a group, a tag or a persistent mark?"""
-        var e = self.ents.slot_entity(self._id(h).index())
+        var e = self.ents.entity_of(self._id(h))
         return e.id >= 0 and (
             e.id in self.ents.ecs.rels.touch or self.ents.tags(e) != 0 or self.ents.ecs.has[EntityPersistent](e)
         )
@@ -848,11 +850,6 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var ents = self.ents.kept(keep, ids)
         for k in range(len(keep)):
             out.entities[pack_entity(keep[k])] = pack_entity(Entity(k, ents.ecs.backend.gens[k]))
-        for rule in self.scene.rules:
-            if rule.body >= 0 and rule.body < len(pick.to) and pick.to[rule.body] >= 0:
-                var r = rule
-                r.body = pick.to[rule.body]
-                sc.rules.append(r)
         # a snapshot does not hold these, and they are not the level's
         sc.events_on = self.scene.events_on
         sc.track_loads = self.scene.track_loads
@@ -874,6 +871,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.frame_fracture.clear()
         self.frame_bubbles.clear()
         self.tick_events.clear()
+        self.loads += 1
         return out^
 
     # ------------------------------------------------------------ tags and groups
@@ -961,7 +959,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = unpack_body(h)
         if not self.scene.bset.is_valid(id):
             return NO_ENTITY
-        return pack_entity(self.ents.slot_entity(id.index()))
+        return pack_entity(self.ents.entity_of(id))
 
     def next_event(self, mut walk: EntityWalk) -> Bool:
         """Move to the next delivery; False when there is none. An event starts at its target and climbs to the root, then
@@ -1020,7 +1018,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if self.ents.body(x).slot < 0:
             var t = self.ents.ecs.get[Transform](x)
             return EntityPose(t.translation, t.rotation)
-        if self.ents.ecs.has[BodyLocal](x):
+        if self.ents.follows(x, self.scene.bset):
             return self.ents.ecs.get[BodyLocal](x).local
         var p = self.ents.ecs.parent_of(x)
         return self._pose(p).local_of(self._pose(x)) if p.id >= 0 else self._pose(x)
@@ -1031,7 +1029,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         body, or one without a parent, is placed with `teleport`."""
         var x = self._ent(e)
         if self.ents.body(x).slot >= 0:
-            if not self.ents.ecs.has[BodyLocal](x):
+            if not self.ents.follows(x, self.scene.bset):
                 raise Error("set_entity_local_pose: the entity has a body, whose pose is the solver's; use teleport")
             var b = self.ents.ecs.get[BodyLocal](x)
             b.local = self._local("set_entity_local_pose", pos, rot)
@@ -1057,10 +1055,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def _carried_slot(self, id: BodyId) -> Entity:
         """The entity of body `id` if it follows a parent, else `Entity(-1, -1)`."""
-        var e = self.ents.slot_entity(id.index())
-        if e.id >= 0 and self.ents.body(e).gen == id.gen and self.ents.ecs.has[BodyLocal](e):
-            return e
-        return Entity(-1, -1)
+        var e = self.ents.entity_of(id)
+        return e if e.id >= 0 and self.ents.follows(e, self.scene.bset) else Entity(-1, -1)
 
     def _hold(mut self, e: Entity) raises:
         """Remember where the body of `e` is in its parent's frame, if it has a parent and is not dynamic."""
@@ -1119,7 +1115,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 if id.slot < 0:
                     var t = self.ents.ecs.get[Transform](c)
                     q = p.then(EntityPose(t.translation, t.rotation))
-                elif not self.ents.ecs.has[BodyLocal](c) or not self.scene.bset.is_valid(id) or self.scene.bset.is_dynamic(id.index()):
+                elif not self.ents.follows(c, self.scene.bset) or not self.scene.bset.is_valid(id):
                     continue
                 else:
                     var b = self.ents.ecs.get[BodyLocal](c)
@@ -1146,8 +1142,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         along."""
         if not self.ents.on:
             return
-        var e = self.ents.slot_entity(id.index())
-        if e.id < 0 or self.ents.body(e).gen != id.gen or e.id not in self.ents.ecs.rels.touch:
+        var e = self.ents.entity_of(id)
+        if e.id < 0 or e.id not in self.ents.ecs.rels.touch:
             return
         if self.ents.ecs.has[BodyLocal](e):
             self._hold(e)
@@ -1166,16 +1162,56 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             else:
                 p.pose[k] = p.pose[p.up[k]].then(p.local[k]) if p.up[k] >= 0 else p.local[k]
 
+    def _make_plan(mut self) raises:
+        for e in self.ents.ecs.query1[BodyLocal]():
+            if self.scene.bset.is_dynamic(self.ents.body(e).index()):
+                self.ents.ecs.remove[BodyLocal](e)  # made dynamic through the scene: the solver's from now on
+        self.ents.make_plan()
+
+    def _put_carried(mut self, moved: List[Int], stay: Dict[Int, Bool]) raises:
+        """Put the carried bodies that are, or are below, the entities with the ids `moved` where they belong, at once
+        (undo). Those in `stay` are left where they are."""
+        if len(moved) == 0 or len(self.ents.ecs.query1[BodyLocal]()) == 0:
+            return
+        self._make_plan()
+        self._place(False)
+        var here = Dict[Int, Bool]()
+        for id in moved:
+            here[id] = True
+        var hit = List[Bool](length=len(self.ents.plan.ent), fill=False)
+        var ids = List[BodyId]()
+        var to = List[Pose6]()
+        for k in range(len(hit)):
+            var up = self.ents.plan.up[k]
+            hit[k] = self.ents.plan.ent[k].id in here or (up >= 0 and hit[up])
+            var i = self.ents.plan.slot[k]
+            if not hit[k] or not self.ents.plan.carried[k] or self.scene.bset.frozen_motion[i]:
+                continue
+            if self.ents.plan.ent[k].id in stay:
+                continue
+            var q = self.ents.plan.pose[k]
+            ref b = self.scene.bset.bodies[i]
+            if not EntityPose(b.position(), b.rotation()).same(q):
+                var s = self.scene.colliders.shape[i]
+                if not q.finite() or ((s == SHAPE_TRIMESH or s == SHAPE_HEIGHTFIELD or s == SHAPE_SDF) and not self._can_move(i)):
+                    continue
+                ids.append(self.scene.bset.id_of(i))
+                to.append(Pose6(q.pos, q.rot))
+            var e = self.ents.plan.ent[k]
+            var h = self.ents.ecs.get[BodyLocal](e)
+            h.at = q
+            self.ents.set_carried(e, h)
+        if len(ids) > 0:
+            self.scene.teleport_many(ids, to)
+            self.scene._refresh_kinematic_meshes()
+
     def _follow(mut self) raises:
         """Before the solver step: give every carried body the velocity that takes it, within this tick, to where its
         parent is going (a kinematic target: contacts see the motion). A static one becomes kinematic when it first has
         to move, so a level that stands still stays static; one whose parents all stand still costs a look at its
         motion type."""
         if not self.ents.plan.ok:
-            for e in self.ents.ecs.query1[BodyLocal]():
-                if self.scene.bset.is_dynamic(self.ents.body(e).index()):
-                    self.ents.ecs.remove[BodyLocal](e)  # made dynamic through the scene: the solver's from now on
-            self.ents.make_plan()
+            self._make_plan()
         var n = len(self.ents.plan.ent)
         var still = self.ents.plan.quiet
         for k in range(n):
@@ -1429,7 +1465,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if not self.ents.on or self.ents.ecs.rels.is_empty():
             return
         for k in range(len(ids)):
-            var e = self.ents.slot_entity(ids[k].index())
+            var e = self.ents.entity_of(ids[k])
             if e.id >= 0 and e.id in self.ents.ecs.rels.touch:
                 self.scene.teleport(ids[k], poses[k].copy())  # an earlier one may have carried it along
                 self._teleported(ids[k])
@@ -1798,6 +1834,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.frame_fracture.clear()
         self.frame_bubbles.clear()
         self.tick_events.clear()
+        self.loads += 1
 
     def hash(self) -> UInt64:
         """FNV-1a of `save()`, plus, while a water tank is on, its particles and diffuse particles (which save does not

@@ -311,6 +311,19 @@ trait Body6(Copyable, Movable, Deinitable):
     def add_velocity(mut self, dv: Vec3, dw: Vec3): ...
 
 
+@no_inline
+def placed_vertices[B: Body6](b: B, local: List[Real]) -> List[Real]:
+    """`local`, flat points in the body's frame, in the world. Not inlined: an undo compares what two callers got bit for
+    bit, and with fused multiply-add each inlined copy may round differently (ROADMAP 17.43)."""
+    var out = List[Real](capacity=len(local))
+    for k in range(len(local) // 3):
+        var p = b.act(Vec3(local[3 * k], local[3 * k + 1], local[3 * k + 2], 0))
+        out.append(p[0])
+        out.append(p[1])
+        out.append(p[2])
+    return out^
+
+
 @fieldwise_init
 struct QuatBody6(
     Body6, Copyable, ImplicitlyCopyable, Movable, Deinitable
