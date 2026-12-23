@@ -53,7 +53,7 @@ along the normal, whatever the two masses. With no 2D body under those
 points the 3D body goes on through the plane. A box wider than the 2D body
 is held by the 2D shape's own points under it (`_marks`). Friction acts in
 the plane between the two: on both, or on the 3D body alone when the 2D
-body is static or asleep.
+body is static.
 
 Across the plane: a 3D body that reaches farther than `FACE_DEPTH` past the
 plane (it went through where nothing stopped it, or it was put there) meets
@@ -80,11 +80,22 @@ as a slab would: each contact point of a box becomes two, at the ends of the
 line through it along the normal that is inside the box, so a 3D box on a 2D
 floor is not tipped out of the plane by what stands on it.
 
-Broadphase: each plane's 2D bodies are sorted by the low end of their
-bounds along the plane's first axis, and a 3D body is tested against those
-whose bounds reach its own along that axis, in slot order
-(`MixedWorld.broadphase = False` tests every 2D body; same contacts,
-`tests/test_dim_broad.mojo`).
+Broadphase: a moving 3D body looks for 2D bodies in each plane's tree of
+static bodies and among its moving ones, which are sorted by the low end of
+their bounds along the plane's first axis; a moving 2D body looks for 3D
+bodies in the 3D world's tree of static ones. A pair of which neither side
+moves is not looked at. (`MixedWorld.broadphase = False` tests every pair;
+same contacts, `tests/test_dim_broad.mojo`.)
+
+Sleep: what touches across the dimensions is one group, which falls asleep
+in one tick and wakes as one, as in `World`. `step` first parts every
+world's bodies into moving ones and those at rest, then wakes across all
+worlds until no more wake (`_rouse`), and only then looks for contacts.
+Each pair at rest across the dimensions is kept as a `_Tie` with its last
+impulses: the pair wakes when one side is gone, was put elsewhere or holds
+differently, and `net_contact_force` and `events` go on reporting it. `wake`,
+`is_sleeping`, `set_can_sleep` and `set_sleep_thresholds` take an entity of
+either dimension (`tests/test_dim_sleep_mixed.mojo`).
 
 Materials (`dim_world.Material`: static friction, combine modes, rolling and
 spinning resistance), surface velocity and axis locks work in these rows as
@@ -111,13 +122,13 @@ others, unless a joint or their collision filters let them pass each other.
 A joint made in 2D stays 2D: its entities are not raised, and its plane does
 not turn, while it is there.
 
-Not done yet for these cross-dimension contacts: restitution, and sleep
-(bodies touching across dimensions are kept awake).
+Not done yet for these cross-dimension contacts: restitution.
 """
 
 from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize, tangent_basis
 from geometry.quat import Quat
+from geometry.aabb import AABB
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
@@ -134,6 +145,9 @@ from .dim_world import (
     SHAPE3_SPHERE,
     MOTION_DYNAMIC,
     MOTION_STATIC,
+    AT_STATIC,
+    AT_SLEEP,
+    ISLAND_GAP,
     Material,
     PairMaterial,
     STICK_SPEED,
@@ -754,7 +768,7 @@ struct _Face(Copyable, ImplicitlyCopyable, Movable):
     var belt: Vec2  # surface velocity of the 2D body relative to the 3D body's, plane axes
     var stick: Bool
     var turn: Vec3  # accumulated impulses of the rolling and spin rows, world axes
-    var held_still: Bool  # the 2D body is static or asleep: it takes no friction impulse
+    var held_still: Bool  # the 2D body does not move: it takes no friction impulse
     var tangent_impulse: Vec2  # along the plane's u and v
     var tangent_mass: Vec2
     var id: Int  # which point of the pair: a vertex of the 3D shape, or FACE_MARK + a mark of the 2D shape
@@ -865,6 +879,93 @@ def _cross_key(plane: Int, a: Int, b: Int) -> Int:
     return (plane << 48) | (a << 24) | b
 
 
+# how a 3D body meets a plane in a tick (`_Slice.how`)
+comptime MEETS_NOT = 0
+comptime MEETS_ACROSS = 1  # with its cross-section (`_Cross`)
+comptime MEETS_FACE = 2  # with its lowest points (`_Face`)
+
+
+@fieldwise_init
+struct _Slice(Copyable, ImplicitlyCopyable, Movable):
+    """3D body `a` as `plane` sees it in this tick."""
+
+    var plane: Int
+    var a: Int
+    var how: Int  # MEETS_*
+    var centre: Vec3  # of the body, plane coordinates
+    var side: Real  # 1: its centre is above the plane, -1: below
+    var toward: Vec3  # the plane's normal on that side, world axes
+    var placed: Poly2  # MEETS_ACROSS: the cross-section, plane coordinates
+    var v: Vec2  # and the body's velocity in the plane
+
+
+@fieldwise_init
+struct _Tie(Copyable, ImplicitlyCopyable, Movable):
+    """3D body `a` and 2D body `b` of `plane` rest against each other. One of
+    them may be static. When one is not as it was any more, the other wakes."""
+
+    var plane: Int
+    var a: Int
+    var b: Int
+    var gen_a: UInt32
+    var gen_b: UInt32
+
+
+def _entry(box: Shape3, start: Vec3, along: Vec3) -> Real:
+    """How far along the unit vector `along` a line enters the placed box; it
+    starts at `start` from the box's centre. `Real.MAX` when it misses."""
+    var t_in: Real = -1e30
+    var t_out: Real = 1e30
+    for ax in range(3):
+        var axis = box.a0 if ax == 0 else (box.a1 if ax == 1 else box.a2)
+        var o = dot(start, axis)
+        var d = dot(along, axis)
+        if abs(d) < 1e-9:
+            if abs(o) > box.h[ax]:
+                return Real.MAX
+            continue
+        var t0 = (-box.h[ax] - o) / d
+        var t1 = (box.h[ax] - o) / d
+        t_in = max(t_in, min(t0, t1))
+        t_out = min(t_out, max(t0, t1))
+    return t_in if t_in <= t_out else Real.MAX
+
+
+def _resting_near[D: Int](w: World[D], broadphase: Bool, tree: Int, box: AABB[D], mut out: List[Int]) -> Int:
+    """Appends the static or the sleeping bodies of `w` whose bounds overlap
+    `box`. Returns how many nodes or bodies it looked at."""
+    if not broadphase:
+        for j in range(len(w.alive)):
+            if w._at[j] == tree and box.overlaps(w._box(j)):
+                out.append(j)
+        return len(w.alive)
+    if tree == AT_STATIC:
+        return w._statics.query_region(box, out)
+    return w._sleepers.query_region(box, out)
+
+
+def _changed[D: Int](w: World[D]) -> List[Bool]:
+    """Marks the bodies that were put elsewhere since the last step, or hold
+    others differently now. Empty when there is none."""
+    var out = List[Bool]()
+    if len(w._places) + len(w._stirred) == 0:
+        return out^
+    out.resize(len(w.alive), False)
+    for k in range(len(w._places)):
+        out[w._places[k].body] = True
+    for k in range(len(w._stirred)):
+        out[w._stirred[k]] = True
+    return out^
+
+
+def _find_root(mut parent: List[Int], i: Int) -> Int:
+    var r = i
+    while parent[r] != r:
+        parent[r] = parent[parent[r]]
+        r = parent[r]
+    return r
+
+
 def _living_pairs[D: Int](w: World[D], mut out: List[Tuple[Int, Int]]):
     for k in range(len(w.joints)):
         if w.joints[k].alive:
@@ -895,12 +996,12 @@ struct MixedWorld(Movable):
     var prev_faces: List[_Face]  # last tick's, for warm starting
     var plane_alive: List[Bool]  # False once `remove_plane` took the plane; indices are not reused
     var broadphase: Bool  # False: every 3D body against every 2D body of the plane (same contacts, for comparison)
-    var pair_tests: Int  # 2D bodies looked at by the last step's 3D-2D collide
-    var bp_order: List[List[Int]]  # per plane: live 2D slots by (bounds min x, slot)
-    var bp_lo: List[List[Real]]  # per plane, per slot: bounds min and max along the plane's first axis
-    var bp_hi: List[List[Real]]
-    var bp_width: List[Real]  # per plane: the widest bounds
-    var bp_speed: List[Real]  # per plane: the fastest 2D body
+    var pair_tests: Int  # tree nodes and bodies the last step looked at to find 3D-2D pairs
+    var ties: List[_Tie]  # 3D and 2D bodies at rest against each other
+    var _tied: Bool  # the lists below are those of `ties`
+    var _tie_first3: List[Int]  # per 3D body, and per plane and 2D body: its first entry in `_tie_next`, -1 for none
+    var _tie_first2: List[List[Int]]
+    var _tie_next: List[Int]
     var prev_face_index: Dict[Int, Int]  # `_face_key` -> index in prev_faces
     var joint_records: List[_JointRecord]
     var _free_records: List[Int]
@@ -933,11 +1034,11 @@ struct MixedWorld(Movable):
         self.plane_alive = List[Bool]()
         self.broadphase = True
         self.pair_tests = 0
-        self.bp_order = List[List[Int]]()
-        self.bp_lo = List[List[Real]]()
-        self.bp_hi = List[List[Real]]()
-        self.bp_width = List[Real]()
-        self.bp_speed = List[Real]()
+        self.ties = List[_Tie]()
+        self._tied = False
+        self._tie_first3 = List[Int]()
+        self._tie_first2 = List[List[Int]]()
+        self._tie_next = List[Int]()
         self.prev_face_index = Dict[Int, Int]()
         self.joint_records = List[_JointRecord]()
         self._free_records = List[Int]()
@@ -1745,15 +1846,29 @@ struct MixedWorld(Movable):
                     self.w2s[plane]._wake(j)
         self._put_joints_down(records, plane, on, slots)
         self.w2s[plane].gravity = Vec2(dot(self.gravity, to.u), dot(self.gravity, to.v))
-        if not same_set:
-            # last tick's 3D-2D contacts were found on the old plane
-            self.cross.clear()
-            self.cross_points.clear()
-            self.faces.clear()
-            for i in range(len(self.w3.alive)):
-                if self.w3.alive[i] and self.w3.motion[i] == MOTION_DYNAMIC:
-                    self.w3._wake(i)
+        self._forget_contacts(plane)
         return DIM_OK
+
+    def _forget_contacts(mut self, plane: Int):
+        """Drops last tick's 3D-2D contacts of `plane`, which goes elsewhere.
+        The 3D bodies that had one are not at rest any more; those asleep on a
+        body of the plane have a tie, which the next step breaks."""
+        var kept = 0
+        for k in range(len(self.cross)):
+            if self.cross[k].plane == plane:
+                self.w3._wake(self.cross[k].a)
+            else:
+                self.cross[kept] = self.cross[k]
+                kept += 1
+        self.cross.shrink(kept)
+        kept = 0
+        for k in range(len(self.faces)):
+            if self.faces[k].plane == plane:
+                self.w3._wake(self.faces[k].a)
+            else:
+                self.faces[kept] = self.faces[k]
+                kept += 1
+        self.faces.shrink(kept)
 
     def remove_plane(mut self, plane: Int) raises -> Int:
         """Takes plane `plane` away. Its entities lowered from 3D are raised
@@ -1844,101 +1959,599 @@ struct MixedWorld(Movable):
         """3D-2D contacts found by the last `step`, all planes."""
         return len(self.cross)
 
-    def _bp_build(mut self):
-        """Sorts each plane's live 2D bodies by the low end of their bounds
-        along the plane's first axis (`World._sort_order`'s insertion sort:
-        near O(n) from one tick to the next)."""
-        while len(self.bp_order) < len(self.planes):
-            self.bp_order.append(List[Int]())
-            self.bp_lo.append(List[Real]())
-            self.bp_hi.append(List[Real]())
-            self.bp_width.append(0)
-            self.bp_speed.append(0)
-        self.pair_tests = 0
-        if not self.broadphase:
-            return
-        for pk in range(len(self.planes)):
-            var n = len(self.w2s[pk].alive)
-            var listed = List[Bool](length=n, fill=False)
-            var order = List[Int](capacity=n)
-            for k in range(len(self.bp_order[pk])):
-                var j = self.bp_order[pk][k]
-                if j < n and self.w2s[pk].alive[j]:
-                    order.append(j)
-                    listed[j] = True
-            for j in range(n):
-                if self.w2s[pk].alive[j] and not listed[j]:
-                    order.append(j)
-            self.bp_lo[pk].resize(n, 0)
-            self.bp_hi[pk].resize(n, 0)
-            var width: Real = 0
-            var speed: Real = 0
-            for k in range(len(order)):
-                var j = order[k]
-                var ob = self.w2s[pk].world_shape[j].bounds()
-                self.bp_lo[pk][j] = ob[0][0]
-                self.bp_hi[pk][j] = ob[1][0]
-                width = max(width, ob[1][0] - ob[0][0])
-                speed = max(speed, len2(self.w2s[pk].v[j]))
-            for k in range(1, len(order)):
-                var key = order[k]
-                var kx = self.bp_lo[pk][key]
-                var q = k - 1
-                while q >= 0:
-                    var o = order[q]
-                    var ox = self.bp_lo[pk][o]
-                    if ox < kx or (ox == kx and o < key):
-                        break
-                    order[q + 1] = o
-                    q -= 1
-                order[q + 1] = key
-            self.bp_order[pk] = order^
-            self.bp_width[pk] = width
-            self.bp_speed[pk] = speed
-
-    def _bp_query(mut self, pk: Int, x0: Real, x1: Real, mut out: List[Int]):
-        """The live 2D slots of plane pk whose bounds reach into [x0, x1]
-        along the plane's first axis, in slot order; every live slot when
-        the broadphase is off."""
-        out.clear()
-        if not self.broadphase:
-            for j in range(len(self.w2s[pk].alive)):
-                if self.w2s[pk].alive[j]:
-                    out.append(j)
-            self.pair_tests += len(out)
-            return
-        var n = len(self.bp_order[pk])
-        # the first position whose low end is past x1
-        var a = 0
-        var b = n
-        while a < b:
-            var mid = (a + b) // 2
-            if self.bp_lo[pk][self.bp_order[pk][mid]] > x1:
-                b = mid
-            else:
-                a = mid + 1
-        var k = a - 1
-        var stop = x0 - self.bp_width[pk]
-        while k >= 0:
-            var j = self.bp_order[pk][k]
-            if self.bp_lo[pk][j] < stop:
-                break
-            if self.bp_hi[pk][j] >= x0:
-                out.append(j)
-            k -= 1
-        # slot order: the order the full loop visits them in
-        for i in range(1, len(out)):
-            var key = out[i]
-            var q = i - 1
-            while q >= 0 and out[q] > key:
-                out[q + 1] = out[q]
-                q -= 1
-            out[q + 1] = key
-        self.pair_tests += len(out)
+    # ------------------------------------------------------------------
+    # which 3D and 2D bodies meet
 
     def _filter_ok(self, pk: Int, i: Int, j: Int) -> Bool:
         """The collision filter between 3D body i and 2D body j."""
         return (self.w3.category[i] & self.w2s[pk].mask[j]) != 0 and (self.w2s[pk].category[j] & self.w3.mask[i]) != 0
+
+    def _slice(self, pk: Int, i: Int, dt: Real) -> _Slice:
+        """How 3D body i meets plane pk in this tick."""
+        var pl = self.planes[pk]
+        var pc = pl.to_plane(self.w3.c[i])
+        var side: Real = 1 if pc[2] > 0 else -1
+        var out = _Slice(pk, i, MEETS_NOT, pc, side, pl.n * side, Poly2(), Vec2(0, 0))
+        var zone = self.w3.sensor[i]
+        var far = abs(pc[2])
+        var reach = _reach(self.w3.shape[i])
+        var ext = _extent(self.w3.world_shape[i], pl.n)
+        if far < reach and (zone or ext - far >= FACE_DEPTH):
+            var section: Poly2
+            try:
+                section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
+            except:
+                return out
+            if section.count > 0:
+                out.how = MEETS_ACROSS
+                out.placed = shape_place[2](section, Vec2(pc[0], pc[1]), Rot2.identity())
+                var pv = pl.dir_to_plane(self.w3.v[i])
+                out.v = Vec2(pv[0], pv[1])
+            return out
+        if zone or self.w3.motion[i] != MOTION_DYNAMIC or pc[2] == 0 or far - ext <= -FACE_DEPTH:
+            return out
+        # no point of it can be nearer than this at the end of the tick
+        var w = self.w3.w[i]
+        var down = dot(self.w3.v[i], out.toward) - sqrt(dot(w, w)) * reach
+        if far - ext + min(down, Real(0)) * dt <= SPECULATIVE + Real(1e-3):
+            out.how = MEETS_FACE
+        return out
+
+    def _footprint(self, s: _Slice, fast: Real, dt: Real) -> AABB[2]:
+        """Where in its plane a 2D body no faster than `fast` has to be for
+        the 3D body of `s` to meet it in this tick."""
+        if s.how == MEETS_FACE:
+            var r = _reach(self.w3.shape[s.a])
+            return AABB[2](Vec2(s.centre[0] - r, s.centre[1] - r), Vec2(s.centre[0] + r, s.centre[1] + r))
+        var b = s.placed.bounds()
+        var m = (SPECULATIVE + (fast + len2(s.v)) * dt) * Real(1.001) + Real(1e-5)
+        return AABB[2](b[0] - m, b[1] + m)
+
+    def _around(self, pk: Int, j: Int, dt: Real) -> AABB[3]:
+        """The box in space of all that 2D body j can meet in this tick."""
+        var pl = self.planes[pk]
+        var b = self.w2s[pk].world_shape[j].bounds()
+        var m = (SPECULATIVE + len2(self.w2s[pk].v[j]) * dt) * Real(1.001) + Real(1e-5)
+        var mid = (b[0] + b[1]) * Real(0.5)
+        var half = (b[1] - b[0]) * Real(0.5) + m
+        var c = pl.from_plane(mid[0], mid[1], 0)
+        var h = Vec3(0, 0, 0, 0)
+        for k in range(3):
+            h[k] = abs(pl.u[k]) * half[0] + abs(pl.v[k]) * half[1] + abs(pl.n[k]) * SPECULATIVE
+        return AABB[3](c - h, c + h)
+
+    def _moving_near(mut self, pk: Int, box: AABB[2], wide: Real, mut out: List[Int]):
+        """Appends the 2D bodies of plane pk that this step computes and whose
+        bounds, at most `wide` along the first axis, meet `box`."""
+        # the first position in the sweep's order that begins after the box
+        var a = 0
+        var b = len(self.w2s[pk].order)
+        while a < b:
+            var mid = (a + b) // 2
+            if self.w2s[pk].lo[self.w2s[pk].order[mid]][0] > box.max[0]:
+                b = mid
+            else:
+                a = mid + 1
+        var k = a - 1
+        while k >= 0:
+            var j = self.w2s[pk].order[k]
+            if self.w2s[pk].lo[j][0] < box.min[0] - wide:
+                break
+            self.pair_tests += 1
+            if box.overlaps(self.w2s[pk]._box(j)):
+                out.append(j)
+            k -= 1
+
+    def _over(self, s: _Slice, r: Vec3, ws: Poly2) -> Bool:
+        """Is the point at `r` from the 3D body's centre over 2D shape `ws`?"""
+        var p = self.planes[s.plane].to_plane(self.w3.c[s.a] + r)
+        var ob = ws.bounds()
+        if p[0] < ob[0][0] or p[0] > ob[1][0] or p[1] < ob[0][1] or p[1] > ob[1][1]:
+            return False
+        return distance(Poly2.circle(Vec2(p[0], p[1]), Real(0.5) * LINEAR_SLOP), ws).overlap
+
+    def _soon(self, s: _Slice, r: Vec3, height: Real, dt: Real) -> Real:
+        """The height above the plane at the end of the tick of the point at
+        `r` from the 3D body's centre, if it comes down; else its `height`."""
+        return height + min(dot(self.w3.v[s.a] + cross(self.w3.w[s.a], r), s.toward), Real(0)) * dt
+
+    def _reaches(self, s: _Slice, j: Int, dt: Real, within: Real) -> Bool:
+        """Is the 3D body of `s` closer than `within` to 2D body j, now or
+        within this tick? (`World._reaches` between the dimensions.)"""
+        var ws = self.w2s[s.plane].world_shape[j]
+        if s.how == MEETS_ACROSS:
+            var dv = self.w2s[s.plane].v[j] - s.v
+            var m = collide(s.placed, ws, SPECULATIVE + len2(dv) * dt)
+            var closing = min(dot2(m.normal, dv), Real(0)) * dt
+            for k in range(m.count):
+                if m.point(k).separation + closing < within:
+                    return True
+            return False
+        var box = self.w3.world_shape[s.a]
+        var pts = _face_points(box, s.toward)
+        for k in range(len(pts)):
+            var height = s.side * s.centre[2] + dot(pts[k], s.toward)
+            if self._soon(s, pts[k], height, dt) < within and self._over(s, pts[k], ws):
+                return True
+        if box.kind == SHAPE3_SPHERE:
+            return False
+        var marks = _marks(ws)
+        for k in range(len(marks)):
+            var start = self.planes[s.plane].from_plane(marks[k][0], marks[k][1], 0) - box.c
+            var height = _entry(box, start, s.toward)
+            if height > -FACE_DEPTH and height < Real.MAX and self._soon(s, start + s.toward * height, height, dt) < within:
+                return True
+        return False
+
+    # -- bodies at rest: who wakes whom across the dimensions
+
+    def _begin_rouse(mut self):
+        """Before the worlds part their bodies: each is told whether a body
+        that sleeps in another one may rest on one of its own."""
+        var flat = False
+        for pk in range(len(self.w2s)):
+            flat = flat or len(self.w2s[pk]._sleepers) > 0
+            self.w2s[pk]._outside = len(self.w3._sleepers) > 0
+        self.w3._outside = flat
+
+    def _rouse(mut self, dt: Real):
+        """`World._rouse` for all worlds at once: wakes what was written to,
+        what lost or got a support, and what an active body touches or reaches
+        within this tick, in either dimension, until no more wakes. Contacts
+        are looked for only then: a 2D plate that woke later had none with its
+        floor in that tick and was pushed 2 cm into it."""
+        var np = len(self.planes)
+        var asleep = len(self.w3._sleepers) + len(self.w3._nudged)
+        for pk in range(np):
+            asleep += len(self.w2s[pk]._sleepers) + len(self.w2s[pk]._nudged)
+        if asleep == 0:
+            self.ties.clear()
+            self._tied = False
+            return
+        var near = List[Int]()
+        var were3 = len(self.w3._active)
+        var were2 = List[Int](capacity=np)
+        for pk in range(np):
+            were2.append(len(self.w2s[pk]._active))
+        self.w3._rouse_noted(dt, near)
+        for pk in range(np):
+            self.w2s[pk]._rouse_noted(dt, near)
+        var changed = self._break_ties(dt)
+        self._rouse_beside(dt)
+        var k3 = 0
+        var k2 = List[Int](length=np, fill=0)
+        var again = True
+        while again:
+            again = False
+            while k3 < len(self.w3._active):
+                var i = self.w3._active[k3]
+                if k3 >= were3:
+                    self._pull(-1, i, dt)
+                if len(self.w3._sleepers) > 0:
+                    self.w3._look_around(i, dt, near)
+                for pk in range(np):
+                    self._wake_under(pk, i, dt, LINEAR_SLOP)
+                k3 += 1
+                again = True
+            for pk in range(np):
+                while k2[pk] < len(self.w2s[pk]._active):
+                    var j = self.w2s[pk]._active[k2[pk]]
+                    if k2[pk] >= were2[pk]:
+                        self._pull(pk, j, dt)
+                    if len(self.w2s[pk]._sleepers) > 0:
+                        self.w2s[pk]._look_around(j, dt, near)
+                    self._wake_over(pk, j, dt, LINEAR_SLOP)
+                    k2[pk] += 1
+                    again = True
+        if len(self.w3._active) > were3:
+            changed = True
+            sort(self.w3._active)
+        for pk in range(np):
+            if len(self.w2s[pk]._active) > were2[pk]:
+                changed = True
+                sort(self.w2s[pk]._active)
+        if changed:
+            var kept = 0
+            for k in range(len(self.ties)):
+                if self._at_rest(self.ties[k]):
+                    self.ties[kept] = self.ties[k]
+                    kept += 1
+            self.ties.shrink(kept)
+            self._tied = False
+
+    def _at_rest(self, t: _Tie) -> Bool:
+        """Are both bodies still there, and not moving?"""
+        if not self.w3.alive[t.a] or self.w3.gen[t.a] != t.gen_a or self.w3._moves(t.a):
+            return False
+        return self.w2s[t.plane].alive[t.b] and self.w2s[t.plane].gen[t.b] == t.gen_b and not self.w2s[t.plane]._moves(t.b)
+
+    def _break_ties(mut self, dt: Real) -> Bool:
+        """Wakes both sides of the ties of which one side is gone, moves, was
+        put elsewhere or holds differently now. Were there any?"""
+        if len(self.ties) == 0:
+            return False
+        # a dynamic body that was changed is awake; the others are listed
+        var new3 = _changed(self.w3)
+        var new2 = List[List[Bool]](capacity=len(self.w2s))
+        for pk in range(len(self.w2s)):
+            new2.append(_changed(self.w2s[pk]))
+        var broken = False
+        for k in range(len(self.ties)):
+            var t = self.ties[k]
+            if self._at_rest(t) and not (len(new3) > 0 and new3[t.a]) and not (len(new2[t.plane]) > 0 and new2[t.plane][t.b]):
+                continue
+            broken = True
+            self._rise_3d(t, dt)
+            self._rise_2d(t, dt)
+        return broken
+
+    def _rise_3d(mut self, t: _Tie, dt: Real):
+        if self.w3.alive[t.a] and self.w3.gen[t.a] == t.gen_a and self.w3._asleep(t.a):
+            self.w3._rise(t.a, dt)
+
+    def _rise_2d(mut self, t: _Tie, dt: Real):
+        if self.w2s[t.plane].alive[t.b] and self.w2s[t.plane].gen[t.b] == t.gen_b and self.w2s[t.plane]._asleep(t.b):
+            self.w2s[t.plane]._rise(t.b, dt)
+
+    def _index_ties(mut self):
+        """Lists each body's ties: entry 2 k is tie k in the list of its 3D
+        body, 2 k + 1 in that of its 2D body."""
+        self._tied = True
+        self._tie_first3 = List[Int](length=len(self.w3.alive), fill=-1)
+        self._tie_first2.clear()
+        for pk in range(len(self.w2s)):
+            self._tie_first2.append(List[Int](length=len(self.w2s[pk].alive), fill=-1))
+        self._tie_next = List[Int](length=2 * len(self.ties), fill=-1)
+        for k in range(len(self.ties)):
+            var t = self.ties[k]
+            self._tie_next[2 * k] = self._tie_first3[t.a]
+            self._tie_first3[t.a] = 2 * k
+            self._tie_next[2 * k + 1] = self._tie_first2[t.plane][t.b]
+            self._tie_first2[t.plane][t.b] = 2 * k + 1
+
+    def _first_tie(mut self, world: Int, i: Int) -> Int:
+        """The first entry of body i of the 3D world (`world` -1) or of a
+        plane in the lists of `_index_ties`; -1 when it has no ties."""
+        if len(self.ties) == 0:
+            return -1
+        if not self._tied:
+            self._index_ties()
+        if world < 0:
+            return self._tie_first3[i] if i < len(self._tie_first3) else -1
+        return self._tie_first2[world][i] if world < len(self._tie_first2) and i < len(self._tie_first2[world]) else -1
+
+    def _pull(mut self, world: Int, i: Int, dt: Real):
+        """Body i woke in this step: so does what it rests with in the other
+        dimension."""
+        var e = self._first_tie(world, i)
+        while e >= 0:
+            var t = self.ties[e // 2]
+            if world < 0:
+                self._rise_2d(t, dt)
+            else:
+                self._rise_3d(t, dt)
+            e = self._tie_next[e]
+
+    def _rouse_beside(mut self, dt: Real):
+        """Wakes what touches the place that a static body of the other
+        dimension came to, or one that holds differently now. What touched the
+        place it left has a tie."""
+        for k in range(len(self.w3._places) + len(self.w3._stirred)):
+            var c = k - len(self.w3._places)
+            var i = self.w3._stirred[c] if c >= 0 else self.w3._places[k].body
+            if not self.w3.alive[i] or self.w3.motion[i] == MOTION_DYNAMIC:
+                continue
+            for pk in range(len(self.w2s)):
+                self._wake_under(pk, i, dt, SPECULATIVE)
+        for pk in range(len(self.w2s)):
+            for k in range(len(self.w2s[pk]._places) + len(self.w2s[pk]._stirred)):
+                var c = k - len(self.w2s[pk]._places)
+                var j = self.w2s[pk]._stirred[c] if c >= 0 else self.w2s[pk]._places[k].body
+                if self.w2s[pk].alive[j] and self.w2s[pk].motion[j] != MOTION_DYNAMIC:
+                    self._wake_over(pk, j, dt, SPECULATIVE)
+
+    def _wake_under(mut self, pk: Int, i: Int, dt: Real, within: Real):
+        """Wakes the 2D bodies of plane pk that 3D body i is `within` reach of."""
+        if len(self.w2s[pk]._sleepers) == 0 or self.w3.sensor[i] or self.w3.lo[i][0] > self.w3.hi[i][0]:
+            return
+        var s = self._slice(pk, i, dt)
+        if s.how == MEETS_NOT:
+            return
+        var near = List[Int]()
+        self.pair_tests += _resting_near(self.w2s[pk], self.broadphase, AT_SLEEP, self._footprint(s, 0, dt), near)
+        for k in range(len(near)):
+            var j = near[k]
+            if self.w2s[pk].awake[j] or self.w2s[pk].sensor[j] or not self._filter_ok(pk, i, j):
+                continue
+            if self._reaches(s, j, dt, within):
+                self.w2s[pk]._rise(j, dt)
+
+    def _wake_over(mut self, pk: Int, j: Int, dt: Real, within: Real):
+        """Wakes the 3D bodies that 2D body j of plane pk is `within` reach of."""
+        if len(self.w3._sleepers) == 0 or self.w2s[pk].sensor[j] or self.w2s[pk].lo[j][0] > self.w2s[pk].hi[j][0]:
+            return
+        var near = List[Int]()
+        self.pair_tests += _resting_near(self.w3, self.broadphase, AT_SLEEP, self._around(pk, j, dt), near)
+        for k in range(len(near)):
+            var i = near[k]
+            if self.w3.awake[i] or self.w3.sensor[i] or not self._filter_ok(pk, i, j):
+                continue
+            var s = self._slice(pk, i, dt)
+            if s.how != MEETS_NOT and self._reaches(s, j, dt, within):
+                self.w3._rise(i, dt)
+
+    def _fall_asleep(mut self):
+        """Every world's islands fall asleep, or not: those that touch across
+        the dimensions as one, when the last of them has been quiet long
+        enough. What rests together from now on gets a tie."""
+        var np = len(self.planes)
+        var met = List[_Tie]()
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var touching = False
+            for p in range(ct.first, ct.first + ct.count):
+                ref sp = self.cross_points[p]
+                if sp.normal_impulse > 0 or sp.adjusted_sep + dot2(sp.rb - sp.ra, ct.normal) < ISLAND_GAP:
+                    touching = True
+                    break
+            if touching:
+                met.append(_Tie(ct.plane, ct.a, ct.b, ct.gen_a, ct.gen_b))
+        for k in range(len(self.faces)):
+            ref f = self.faces[k]
+            if not (f.normal_impulse > 0 or f.sep < ISLAND_GAP):
+                continue
+            var n = len(met)
+            if n == 0 or met[n - 1].plane != f.plane or met[n - 1].a != f.a or met[n - 1].b != f.b:
+                met.append(_Tie(f.plane, f.a, f.b, f.gen_a, f.gen_b))
+        # what a moving platform carries is not quiet
+        for k in range(len(met)):
+            var t = met[k]
+            if self.w2s[t.plane].motion[t.b] != MOTION_DYNAMIC:
+                if self.w2s[t.plane]._moves(t.b):
+                    self.w3.sleep_time[t.a] = 0
+            elif self.w3.motion[t.a] != MOTION_DYNAMIC and self.w3._moves(t.a):
+                self.w2s[t.plane].sleep_time[t.b] = 0
+        var quiet3 = self.w3._quiet_times()
+        var quiet2 = List[List[Real]](capacity=np)
+        for pk in range(np):
+            quiet2.append(self.w2s[pk]._quiet_times())
+        if len(met) > 0:
+            self._share_quiet(met, quiet3, quiet2)
+        self.w3._fall_asleep(quiet3)
+        for pk in range(np):
+            self.w2s[pk]._fall_asleep(quiet2[pk])
+        for k in range(len(met)):
+            if self._at_rest(met[k]):
+                self.ties.append(met[k])
+                self._tied = False
+
+    def _share_quiet(mut self, met: List[_Tie], mut quiet3: List[Real], mut quiet2: List[List[Real]]):
+        """Joins the islands that touch across the dimensions; where one of
+        them has not been quiet long enough, by its own world's time, none has."""
+        var np = len(self.planes)
+        var base = List[Int](capacity=np)
+        var total = len(self.w3.alive)
+        for pk in range(np):
+            base.append(total)
+            total += len(self.w2s[pk].alive)
+        var group = List[Int](capacity=total)
+        for k in range(total):
+            group.append(k)
+        for k in range(len(met)):
+            var t = met[k]
+            if self.w3.motion[t.a] == MOTION_DYNAMIC and self.w2s[t.plane].motion[t.b] == MOTION_DYNAMIC:
+                var x = _find_root(group, self.w3._find(t.a))
+                var y = _find_root(group, base[t.plane] + self.w2s[t.plane]._find(t.b))
+                group[max(x, y)] = min(x, y)
+        var restless = List[Bool](length=total, fill=False)
+        for turn in range(2):
+            for k in range(len(self.w3._active)):
+                var i = self.w3._active[k]
+                if self.w3.motion[i] != MOTION_DYNAMIC or self.w3._find(i) != i:
+                    continue
+                var g = _find_root(group, i)
+                if turn == 0:
+                    restless[g] = restless[g] or not (quiet3[i] >= self.w3.time_to_sleep)
+                elif restless[g]:
+                    quiet3[i] = -1
+            for pk in range(np):
+                for k in range(len(self.w2s[pk]._active)):
+                    var j = self.w2s[pk]._active[k]
+                    if self.w2s[pk].motion[j] != MOTION_DYNAMIC or self.w2s[pk]._find(j) != j:
+                        continue
+                    var g = _find_root(group, base[pk] + j)
+                    if turn == 0:
+                        restless[g] = restless[g] or not (quiet2[pk][j] >= self.w2s[pk].time_to_sleep)
+                    elif restless[g]:
+                        quiet2[pk][j] = -1
+
+    def _wake_group(mut self, world: Int, i: Int):
+        """Wakes body i of the 3D world (`world` -1) or of a plane, with all
+        that rests with it in any dimension."""
+        if (self.w3.motion[i] if world < 0 else self.w2s[world].motion[i]) != MOTION_DYNAMIC:
+            return
+        var worlds = List[Int]()
+        var slots = List[Int]()
+        worlds.append(world)
+        slots.append(i)
+        var k = 0
+        while k < len(slots):
+            var wk = worlds[k]
+            var first = slots[k]
+            k += 1
+            if k > 1 and not (self.w3._asleep(first) if wk < 0 else self.w2s[wk]._asleep(first)):
+                continue
+            # its island sleeps as a ring
+            var m = first
+            while True:
+                var e = self._first_tie(wk, m)
+                while e >= 0:
+                    var t = self.ties[e // 2]
+                    if wk < 0 and self.w2s[t.plane].alive[t.b] and self.w2s[t.plane].gen[t.b] == t.gen_b:
+                        worlds.append(t.plane)
+                        slots.append(t.b)
+                    elif wk >= 0 and self.w3.alive[t.a] and self.w3.gen[t.a] == t.gen_a:
+                        worlds.append(-1)
+                        slots.append(t.a)
+                    e = self._tie_next[e]
+                m = self.w3._next[m] if wk < 0 else self.w2s[wk]._next[m]
+                if m == first:
+                    break
+            if wk < 0:
+                self.w3._wake(first)
+            else:
+                self.w2s[wk]._wake(first)
+
+    def _home(self, id: EntityId, what: String) raises -> Int:
+        """The world of the entity's body: -1 for `w3`, else its plane."""
+        if id.index < 0 or id.index >= len(self.entities):
+            raise Error("MixedWorld." + what + ": no such entity")
+        var e = self.entities[id.index]
+        if not (self.w3.is_valid(e.body) if e.dim == 3 else self.w2s[e.plane].is_valid(e.body)):
+            raise Error("MixedWorld." + what + ": the entity's body was removed")
+        return -1 if e.dim == 3 else e.plane
+
+    def wake(mut self, id: EntityId) raises:
+        """Wakes the entity with all that rests with it, of either dimension;
+        an awake one starts its `time_to_sleep` anew."""
+        self._wake_group(self._home(id, "wake"), self.entities[id.index].body.slot)
+
+    def is_sleeping(self, id: EntityId) raises -> Bool:
+        """Only a dynamic entity sleeps."""
+        var at = self._home(id, "is_sleeping")
+        var i = self.entities[id.index].body.slot
+        return self.w3._asleep(i) if at < 0 else self.w2s[at]._asleep(i)
+
+    def set_can_sleep(mut self, id: EntityId, on: Bool) raises:
+        """Off: neither the entity nor what it touches falls asleep, whatever
+        its dimension is from now on."""
+        var at = self._home(id, "set_can_sleep")
+        var i = self.entities[id.index].body.slot
+        if at < 0:
+            self.w3.can_sleep[i] = on
+        else:
+            self.w2s[at].can_sleep[i] = on
+        if not on:
+            self._wake_group(at, i)
+
+    def set_sleep_thresholds(mut self, id: EntityId, lin: Real, ang: Real) raises:
+        """`World.set_sleep_thresholds`, kept when the dimension changes."""
+        var at = self._home(id, "set_sleep_thresholds")
+        if at < 0:
+            self.w3.set_sleep_thresholds(self.entities[id.index].body, lin, ang)
+        else:
+            self.w2s[at].set_sleep_thresholds(self.entities[id.index].body, lin, ang)
+
+    # -- contacts
+
+    def _collide_across(mut self, dt: Real):
+        """This tick's contacts between the 3D world and every plane, in the
+        order plane, 3D slot, 2D slot, and the sensor overlaps between them.
+        Only pairs of which one side moves are looked at: those of the moving
+        3D bodies with all of the plane, and those of its moving 2D bodies with
+        the 3D bodies at rest."""
+        swap(self.prev_cross, self.cross)
+        swap(self.prev_cross_points, self.cross_points)
+        swap(self.prev_faces, self.faces)
+        self.cross.clear()
+        self.cross_points.clear()
+        self.faces.clear()
+        self._sensed.clear()
+        self.prev_cross_index.clear()
+        for k in range(len(self.prev_cross)):
+            var pc = self.prev_cross[k]
+            self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
+        self.prev_face_index.clear()
+        for k in range(len(self.prev_faces)):
+            var of = self.prev_faces[k]
+            self.prev_face_index[_face_key(of.plane, of.a, of.b, of.id)] = k
+        # the 3D bodies that have to see all of a plane: also the sensors at
+        # rest, whose overlaps with bodies at rest go on
+        var seers = self.w3._active.copy()
+        if self.events_on:
+            for k in range(len(self.w3._zones)):
+                if not self.w3._moves(self.w3._zones[k]):
+                    seers.append(self.w3._zones[k])
+            sort(seers)
+        for pk in range(len(self.planes)):
+            if self.broadphase:
+                self._collide_plane(pk, seers, dt)
+                continue
+            var all = List[Int]()
+            for j in range(len(self.w2s[pk].alive)):
+                if self.w2s[pk].alive[j]:
+                    all.append(j)
+            for i in range(len(self.w3.alive)):
+                if self.w3.alive[i]:
+                    self.pair_tests += len(all)
+                    self._meet_plane(self._slice(pk, i, dt), all, dt)
+
+    def _collide_plane(mut self, pk: Int, seers: List[Int], dt: Real):
+        var sensing = self.events_on and (self.w3._sensors or self.w2s[pk]._sensors)
+        var moving = len(self.w2s[pk].order)
+        if moving + len(self.w2s[pk]._statics) == 0 and not (sensing and len(self.w2s[pk]._sleepers) > 0):
+            return
+        var wide: Real = 0
+        var fast: Real = 0
+        var near = List[Int]()
+        # (3D body at rest, moving 2D body or 2D sensor)
+        var pairs = List[Int]()
+        for k in range(moving + (len(self.w2s[pk]._zones) if sensing else 0)):
+            var j = self.w2s[pk].order[k] if k < moving else self.w2s[pk]._zones[k - moving]
+            var span = self.w2s[pk].hi[j][0] - self.w2s[pk].lo[j][0]
+            if span < 0 or (k >= moving and self.w2s[pk]._moves(j)):
+                continue
+            if k < moving:
+                wide = max(wide, span)
+                fast = max(fast, len2(self.w2s[pk].v[j]))
+            var box = self._around(pk, j, dt)
+            near.clear()
+            self.pair_tests += _resting_near(self.w3, True, AT_STATIC, box, near)
+            if sensing and (self.w2s[pk].sensor[j] or self.w3._sensors):
+                self.pair_tests += _resting_near(self.w3, True, AT_SLEEP, box, near)
+            for q in range(len(near)):
+                pairs.append((near[q] << 32) | j)
+        sort(pairs)
+        var p = 0
+        var c = 0
+        while p < len(pairs) or c < len(seers):
+            var i = pairs[p] >> 32 if p < len(pairs) else Int.MAX
+            var sees = c < len(seers) and seers[c] <= i
+            if sees:
+                i = seers[c]
+                c += 1
+            near.clear()
+            while p < len(pairs) and pairs[p] >> 32 == i:
+                near.append(pairs[p] & 0xFFFFFFFF)
+                p += 1
+            if self.w3.lo[i][0] > self.w3.hi[i][0]:
+                continue
+            var s = self._slice(pk, i, dt)
+            if s.how == MEETS_NOT:
+                continue
+            if sees:
+                var box = self._footprint(s, fast, dt)
+                near.clear()
+                self._moving_near(pk, box, wide, near)
+                self.pair_tests += _resting_near(self.w2s[pk], True, AT_STATIC, box, near)
+                if sensing and (self.w3.sensor[i] or self.w2s[pk]._sensors):
+                    self.pair_tests += _resting_near(self.w2s[pk], True, AT_SLEEP, box, near)
+                sort(near)
+            self._meet_plane(s, near, dt)
+
+    def _meet_plane(mut self, s: _Slice, near: List[Int], dt: Real):
+        if s.how == MEETS_ACROSS:
+            self._cross_rows(s, near, dt)
+        elif s.how == MEETS_FACE:
+            self._face_rows(s, near, dt)
+
+    def _sleeps_through(self, s: _Slice, j: Int) -> Bool:
+        """One of the two sleeps: the other is near, but `_rouse` saw that it
+        does not touch it in this tick. Or both rest."""
+        var pk = s.plane
+        if self.w3._asleep(s.a) or self.w2s[pk]._asleep(j):
+            return True
+        return not self.w3._moves(s.a) and not self.w2s[pk]._moves(j)
 
     def _belt(self, pk: Int, i: Int, j: Int) -> Vec2:
         """Surface velocity of 2D body j relative to 3D body i's, in plane pk."""
@@ -1946,27 +2559,6 @@ struct MixedWorld(Movable):
             return Vec2(0, 0)
         var a = self.planes[pk].dir_to_plane(self.w3._belt_velocity(i))
         return self.w2s[pk]._belt_velocity(j) - Vec2(a[0], a[1])
-
-    def _wake_stirred(mut self):
-        """A surface or lock that changed on one side of a 3D-2D contact
-        wakes the body on the other side."""
-        var any = len(self.w3._stirred) > 0
-        for pk in range(len(self.w2s)):
-            any = any or len(self.w2s[pk]._stirred) > 0
-        if not any:
-            return
-        for k in range(len(self.cross) + len(self.faces)):
-            var c = k < len(self.cross)
-            var f = k - len(self.cross)
-            var pk = self.cross[k].plane if c else self.faces[f].plane
-            var a = self.cross[k].a if c else self.faces[f].a
-            var b = self.cross[k].b if c else self.faces[f].b
-            for m in range(len(self.w3._stirred)):
-                if self.w3._stirred[m] == a and self.w2s[pk].alive[b]:
-                    self.w2s[pk]._wake(b)
-            for m in range(len(self.w2s[pk]._stirred)):
-                if self.w2s[pk]._stirred[m] == b and self.w3.alive[a]:
-                    self.w3._wake(a)
 
     def _turn_rows(
         mut self, pk: Int, a: Int, b: Int, held: Bool, sa: Real, sb: Real, n: Vec3, mat: PairMaterial, load: Real, had: Vec3
@@ -2004,161 +2596,107 @@ struct MixedWorld(Movable):
             self.w2s[pk].w[b] = self.w2s[pk].w[b] + ib * dot(j, pn)
         return now
 
-    def _cross_collide(mut self, dt: Real):
-        self.prev_cross = self.cross.copy()
-        self.prev_cross_points = self.cross_points.copy()
-        self.prev_cross_index.clear()
-        for k in range(len(self.prev_cross)):
-            var pc = self.prev_cross[k]
-            self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
-        self.cross.clear()
-        self.cross_points.clear()
-        self._sensed.clear()
-        var near = List[Int]()
-        for pk in range(len(self.planes)):
-            var pl = self.planes[pk]
-            for i in range(len(self.w3.alive)):
-                if not self.w3.alive[i]:
-                    continue
-                var pc = pl.to_plane(self.w3.c[i])
-                if abs(pc[2]) >= _reach(self.w3.shape[i]):
-                    continue  # does not cross the plane
-                var zone = self.w3.sensor[i]
-                if not zone and _extent(self.w3.world_shape[i], pl.n) - abs(pc[2]) < FACE_DEPTH:
-                    continue  # at the plane's face: `_face_collide`
-                var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
-                var section: Poly2
-                try:
-                    section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
-                except:
-                    continue
-                if section.count == 0:
-                    continue
-                var centre = Vec2(pc[0], pc[1])
-                var placed = shape_place[2](section, centre, Rot2.identity())
-                var sb = placed.bounds()
-                var pv = pl.dir_to_plane(self.w3.v[i])
-                var va = Vec2(pv[0], pv[1])
-                # no 2D body's own margin is larger than this one
-                var reach2 = (SPECULATIVE + (self.bp_speed[pk] + len2(va)) * dt) * Real(1.001) + Real(1e-5)
-                self._bp_query(pk, sb[0][0] - reach2, sb[1][0] + reach2, near)
-                for nk in range(len(near)):
-                    var j = near[nk]
-                    if not self._filter_ok(pk, i, j):
-                        continue
-                    if zone or self.w2s[pk].sensor[j]:
-                        var still = self.w3.motion[i] == MOTION_STATIC and self.w2s[pk].motion[j] == MOTION_STATIC
-                        if self.events_on and not still and collide(placed, self.w2s[pk].world_shape[j], Real(0)).count > 0:
-                            self._sensed.append(Touch(i, j, pk, sensor=True))
-                        continue
-                    var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
-                    if not a_dyn and not b_dyn:
-                        continue
-                    var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - va) * dt
-                    var ob = self.w2s[pk].world_shape[j].bounds()
-                    if ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec:
-                        continue
-                    var m = collide(placed, self.w2s[pk].world_shape[j], spec)
-                    if m.count == 0:
-                        continue
-                    # touching, or reaching the other body within this tick:
-                    # a sleeping body is then woken (`World._collide` has the
-                    # same rule). Without it a box falling on a sleeping 2D
-                    # plate met the floor under the plate first.
-                    var closing = min(dot2(m.normal, self.w2s[pk].v[j] - va), Real(0)) * dt
-                    var touching = False
-                    for k in range(m.count):
-                        if m.point(k).separation + closing < LINEAR_SLOP:
-                            touching = True
-                    if touching:
-                        self.w3._wake(i)
-                        self.w2s[pk]._wake(j)
-                    elif (a_dyn and not self.w3.awake[i]) or (b_dyn and not self.w2s[pk].awake[j]):
-                        continue
-                    var first = len(self.cross_points)
-                    var npts = 0
-                    var none = Vec3(0, 0, 0, 0)
-                    var mid2 = Vec2(0, 0)  # a point well inside the cross-section
-                    for k in range(placed.count):
-                        mid2 = mid2 + placed.vert(k) * (Real(1) / Real(placed.count))
-                    for k in range(m.count):
-                        var cp = m.point(k)
-                        var ra = cp.point - centre
-                        var rb = cp.point - self.w2s[pk].c[j]
-                        var adj = cp.separation - dot2(rb - ra, m.normal)
-                        # The 2D body holds the 3D body over the 3D body's
-                        # whole width along the normal, as a slab would: the
-                        # point becomes two, at the ends of the line through
-                        # it along the normal that is inside the 3D body. The
-                        # line is taken a tenth of the way to the middle of
-                        # the section: a corner of the section lies on the
-                        # box's side face, where a yaw of 0.001 cut the line
-                        # in half or missed the box, and the ends jumped every
-                        # tick. A sphere, or a line shorter than
-                        # 2 LINEAR_SLOP, keeps one point at the centre's
-                        # height (in-plane force and torque about the normal
-                        # only).
-                        var on_a = cp.point - m.normal * (cp.separation * Real(0.5))
-                        var inside = on_a + (mid2 - on_a) * Real(0.1)
-                        var ch = _chord(self.w3.world_shape[i], pl.from_plane(inside[0], inside[1], 0), pl.n)
-                        if ch[1] - ch[0] > Real(2) * LINEAR_SLOP:
-                            # The separation was measured in the plane. Where
-                            # the 3D body leans, its surface is nearer to the
-                            # slab at one end than at the other: without that
-                            # nothing pushed a lean back, and stacks slid
-                            # apart along the normal (up to 16 mm in 10 s).
-                            var out = pl.u * m.normal[0] + pl.v * m.normal[1]
-                            var at = pl.from_plane(inside[0], inside[1], 0)
-                            var mid = _chord(self.w3.world_shape[i], at, out)[1]
-                            for end in range(2):
-                                var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
-                                var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
-                                var nearer = there - mid
-                                self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - pc[2], False, 0, 0, 0))
-                            npts += 2
-                        else:
-                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, 0, False, 0, 0, 0))
-                            npts += 1
-                    self.cross.append(
-                        _Cross(
-                            pk,
-                            i,
-                            j,
-                            m.normal,
-                            first,
-                            npts,
-                            PairMaterial(self.w3._material(i), self.w2s[pk]._material(j)),
-                            self._belt(pk, i, j),
-                            Vec3(0, 0, 0, 0),
-                            not (a_dyn and b_dyn),
-                            self.w3.gen[i],
-                            self.w2s[pk].gen[j],
-                            1,
-                            1,
-                        )
-                    )
-
-    def _face_add(mut self, pk: Int, i: Int, j: Int, r: Vec3, toward: Vec3, sep: Real, id: Int):
-        """Records 3D body i held by 2D body j of plane pk at offset r, and
-        wakes whichever of the two must not sleep through it."""
+    def _cross_rows(mut self, s: _Slice, near: List[Int], dt: Real):
+        """The contacts of a 3D body's cross-section with those of the 2D
+        bodies `near` that it touches or can reach within this tick."""
+        var pk = s.plane
+        var i = s.a
         var pl = self.planes[pk]
-        var q3 = pl.to_plane(self.w3.c[i] + r)
-        # a moving support keeps what it carries awake
-        if self.w2s[pk]._moves(j):
-            self.w3._wake(i)
-        # a body sliding on a sleeping 2D body wakes it: friction will drag it
-        if self.w2s[pk]._asleep(j) and self.w3.awake[i]:
-            var pv = pl.dir_to_plane(self.w3.v[i] + cross(self.w3.w[i], r))
-            var tol = self.w2s[pk].lin_sleep_tol
-            if pv[0] * pv[0] + pv[1] * pv[1] > tol * tol:
-                self.w2s[pk]._wake(j)
+        var sb = s.placed.bounds()
+        var centre = Vec2(s.centre[0], s.centre[1])
+        var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
+        var none = Vec3(0, 0, 0, 0)
+        var mid2 = Vec2(0, 0)  # a point well inside the cross-section
+        for k in range(s.placed.count):
+            mid2 = mid2 + s.placed.vert(k) * (Real(1) / Real(s.placed.count))
+        for nk in range(len(near)):
+            var j = near[nk]
+            if not self._filter_ok(pk, i, j):
+                continue
+            if self.w3.sensor[i] or self.w2s[pk].sensor[j]:
+                var still = self.w3.motion[i] == MOTION_STATIC and self.w2s[pk].motion[j] == MOTION_STATIC
+                if self.events_on and not still and collide(s.placed, self.w2s[pk].world_shape[j], Real(0)).count > 0:
+                    self._sensed.append(Touch(i, j, pk, sensor=True))
+                continue
+            var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
+            if not (a_dyn or b_dyn) or self._sleeps_through(s, j):
+                continue
+            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt
+            var ob = self.w2s[pk].world_shape[j].bounds()
+            if ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec:
+                continue
+            var m = collide(s.placed, self.w2s[pk].world_shape[j], spec)
+            if m.count == 0:
+                continue
+            var first = len(self.cross_points)
+            var npts = 0
+            for k in range(m.count):
+                var cp = m.point(k)
+                var ra = cp.point - centre
+                var rb = cp.point - self.w2s[pk].c[j]
+                var adj = cp.separation - dot2(rb - ra, m.normal)
+                # The 2D body holds the 3D body over the 3D body's whole
+                # width along the normal, as a slab would: the point becomes
+                # two, at the ends of the line through it along the normal
+                # that is inside the 3D body. The line is taken a tenth of the
+                # way to the middle of the section: a corner of the section
+                # lies on the box's side face, where a yaw of 0.001 cut the
+                # line in half or missed the box, and the ends jumped every
+                # tick. A sphere, or a line shorter than 2 LINEAR_SLOP, keeps
+                # one point at the centre's height (in-plane force and torque
+                # about the normal only).
+                var on_a = cp.point - m.normal * (cp.separation * Real(0.5))
+                var inside = on_a + (mid2 - on_a) * Real(0.1)
+                var ch = _chord(self.w3.world_shape[i], pl.from_plane(inside[0], inside[1], 0), pl.n)
+                if ch[1] - ch[0] > Real(2) * LINEAR_SLOP:
+                    # The separation was measured in the plane. Where the 3D
+                    # body leans, its surface is nearer to the slab at one end
+                    # than at the other: without that nothing pushed a lean
+                    # back, and stacks slid apart along the normal (up to
+                    # 16 mm in 10 s).
+                    var out = pl.u * m.normal[0] + pl.v * m.normal[1]
+                    var at = pl.from_plane(inside[0], inside[1], 0)
+                    var mid = _chord(self.w3.world_shape[i], at, out)[1]
+                    for end in range(2):
+                        var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
+                        var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
+                        var nearer = there - mid
+                        self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0))
+                    npts += 2
+                else:
+                    self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, 0, False, 0, 0, 0))
+                    npts += 1
+            self.cross.append(
+                _Cross(
+                    pk,
+                    i,
+                    j,
+                    m.normal,
+                    first,
+                    npts,
+                    PairMaterial(self.w3._material(i), self.w2s[pk]._material(j)),
+                    self._belt(pk, i, j),
+                    Vec3(0, 0, 0, 0),
+                    not (a_dyn and b_dyn),
+                    self.w3.gen[i],
+                    self.w2s[pk].gen[j],
+                    1,
+                    1,
+                )
+            )
+
+    def _face_add(mut self, s: _Slice, j: Int, r: Vec3, sep: Real, id: Int):
+        """Records the 3D body of `s` held by 2D body j at offset r."""
+        var pk = s.plane
+        var i = s.a
+        var q3 = self.planes[pk].to_plane(self.w3.c[i] + r)
         self.faces.append(
             _Face(
                 pk,
                 i,
                 j,
                 r,
-                toward,
+                s.toward,
                 sep,
                 0,
                 0,
@@ -2173,121 +2711,76 @@ struct MixedWorld(Movable):
                 id,
                 self.w3.gen[i],
                 self.w2s[pk].gen[j],
-                max(-dot(self.w3.v[i] + cross(self.w3.w[i], r), toward), Real(0)),
+                max(-dot(self.w3.v[i] + cross(self.w3.w[i], r), s.toward), Real(0)),
                 0,
                 Vec2(0, 0),
             )
         )
 
-    def _face_collide(mut self, dt: Real):
-        """Finds the 2D entities under the lowest points of every dynamic
-        3D body that is at a plane's face (within `FACE_DEPTH` past it, or
+    def _face_rows(mut self, s: _Slice, near: List[Int], dt: Real):
+        """Which of the 2D bodies `near` are under the lowest points of a
+        dynamic 3D body at the plane's face (within `FACE_DEPTH` past it, or
         reaching it this tick)."""
-        var n3 = len(self.w3.alive)
-        var held = List[Bool](length=n3, fill=False)
-        var near = List[Int]()
-        var old = List[Int]()
-        self.prev_faces = self.faces.copy()
-        self.prev_face_index.clear()
-        for k in range(len(self.faces)):
-            var of = self.faces[k]
-            old.append(of.a)
-            self.prev_face_index[_face_key(of.plane, of.a, of.b, of.id)] = k
-        self.faces.clear()
-        for pk in range(len(self.planes)):
-            var pl = self.planes[pk]
-            for i in range(n3):
-                if not self.w3.alive[i] or self.w3.motion[i] != MOTION_DYNAMIC or self.w3.sensor[i]:
+        var pk = s.plane
+        var i = s.a
+        var pl = self.planes[pk]
+        var box = self.w3.world_shape[i]
+        var pts = _face_points(box, s.toward)
+        for pi in range(len(pts)):
+            var r = pts[pi]
+            # this point's own height and closing speed: a box that pivots on
+            # one vertex brings the others down in a tick
+            var height = s.side * s.centre[2] + dot(r, s.toward)
+            if self._soon(s, r, height, dt) > SPECULATIVE:
+                continue
+            var found = False  # one support a point; the sensors after it are still looked at
+            for nk in range(len(near)):
+                var j = near[nk]
+                var zone = self.w2s[pk].sensor[j]
+                if (found and not zone) or not self._filter_ok(pk, i, j) or not self._over(s, r, self.w2s[pk].world_shape[j]):
                     continue
-                var pc = pl.to_plane(self.w3.c[i])
-                if pc[2] == 0:
+                if zone:
+                    # a body standing on the plane is on a sensor there
+                    if self.events_on and height <= SPECULATIVE:
+                        self._sensed.append(Touch(i, j, pk, sensor=True))
                     continue
-                var side: Real = 1 if pc[2] > 0 else -1
-                var toward = pl.n * side
-                var ext = _extent(self.w3.world_shape[i], pl.n)
-                var height = side * pc[2] - ext  # of the lowest point
-                if height <= -FACE_DEPTH:
-                    continue  # crossing the plane: `_cross_collide`
-                var pts = _face_points(self.w3.world_shape[i], toward)
-                for pi in range(len(pts)):
-                    var r = pts[pi]
-                    # this point's own height and closing speed: a box that
-                    # pivots on one vertex brings the others down in a tick
-                    var hp = side * pc[2] + dot(r, toward)
-                    var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
-                    if hp + min(vp, Real(0)) * dt > SPECULATIVE:
-                        continue
-                    var q3 = pl.to_plane(self.w3.c[i] + r)
-                    var probe = Poly2.circle(Vec2(q3[0], q3[1]), Real(0.5) * LINEAR_SLOP)
-                    self._bp_query(pk, q3[0], q3[0], near)
-                    var found = False  # one support a point; the sensors after it are still looked at
-                    for nk in range(len(near)):
-                        var j = near[nk]
-                        if (found and not self.w2s[pk].sensor[j]) or not self._filter_ok(pk, i, j):
-                            continue
-                        var ob = self.w2s[pk].world_shape[j].bounds()
-                        if q3[0] < ob[0][0] or q3[0] > ob[1][0] or q3[1] < ob[0][1] or q3[1] > ob[1][1]:
-                            continue
-                        if not distance(probe, self.w2s[pk].world_shape[j]).overlap:
-                            continue
-                        if self.w2s[pk].sensor[j]:
-                            # a body standing on the plane is on a sensor there
-                            if self.events_on and hp <= SPECULATIVE:
-                                self._sensed.append(Touch(i, j, pk, sensor=True))
-                            continue
-                        self._face_add(pk, i, j, r, toward, side * q3[2], pi)
-                        held[i] = True
-                        found = True
-                if self.w3.shape[i].kind == SHAPE3_SPHERE:
+                if self._sleeps_through(s, j):
                     continue
-                # a box wider than a 2D body has no vertex over it: the 2D
-                # body's own points that lie under the box hold it
-                var box = self.w3.world_shape[i]
-                var reach = _reach(self.w3.shape[i])
-                self._bp_query(pk, pc[0] - reach, pc[0] + reach, near)
-                for nk in range(len(near)):
-                    var j = near[nk]
-                    if not self._filter_ok(pk, i, j):
-                        continue
-                    var ws = self.w2s[pk].world_shape[j]
-                    var ob = ws.bounds()
-                    if pc[0] + reach < ob[0][0] or pc[0] - reach > ob[1][0] or pc[1] + reach < ob[0][1] or pc[1] - reach > ob[1][1]:
-                        continue
-                    var marks = _marks(ws)
-                    for mi in range(len(marks)):
-                        var start = pl.from_plane(marks[mi][0], marks[mi][1], 0) - box.c
-                        # where the line from the mark along `toward` enters the box
-                        var t_in: Real = -1e30
-                        var t_out: Real = 1e30
-                        var miss = False
-                        for ax in range(3):
-                            var axis = box.a0 if ax == 0 else (box.a1 if ax == 1 else box.a2)
-                            var o = dot(start, axis)
-                            var d = dot(toward, axis)
-                            if abs(d) < 1e-9:
-                                if abs(o) > box.h[ax]:
-                                    miss = True
-                            else:
-                                var t0 = (-box.h[ax] - o) / d
-                                var t1 = (box.h[ax] - o) / d
-                                t_in = max(t_in, min(t0, t1))
-                                t_out = min(t_out, max(t0, t1))
-                        if miss or t_in > t_out or t_in <= -FACE_DEPTH:
-                            continue
-                        var r = start + toward * t_in
-                        var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
-                        if t_in + min(vp, Real(0)) * dt > SPECULATIVE:
-                            continue
-                        if self.w2s[pk].sensor[j]:
-                            if self.events_on and t_in <= SPECULATIVE:
-                                self._sensed.append(Touch(i, j, pk, sensor=True))
-                            continue
-                        self._face_add(pk, i, j, r, toward, t_in, FACE_MARK + mi)
-                        held[i] = True
-        # a body that was held and is not any more wakes up
-        for k in range(len(old)):
-            if old[k] < n3 and self.w3.alive[old[k]] and not held[old[k]]:
-                self.w3._wake(old[k])
+                self._face_add(s, j, r, s.side * pl.to_plane(self.w3.c[i] + r)[2], pi)
+                found = True
+        if box.kind == SHAPE3_SPHERE:
+            return
+        # a box wider than a 2D body has no vertex over it: the 2D body's own
+        # points that lie under the box hold it
+        var reach = _reach(self.w3.shape[i])
+        for nk in range(len(near)):
+            var j = near[nk]
+            var zone = self.w2s[pk].sensor[j]
+            if not self._filter_ok(pk, i, j) or (not zone and self._sleeps_through(s, j)):
+                continue
+            var ws = self.w2s[pk].world_shape[j]
+            var ob = ws.bounds()
+            if (
+                s.centre[0] + reach < ob[0][0]
+                or s.centre[0] - reach > ob[1][0]
+                or s.centre[1] + reach < ob[0][1]
+                or s.centre[1] - reach > ob[1][1]
+            ):
+                continue
+            var marks = _marks(ws)
+            for mi in range(len(marks)):
+                var start = pl.from_plane(marks[mi][0], marks[mi][1], 0) - box.c
+                var height = _entry(box, start, s.toward)
+                if height <= -FACE_DEPTH or height == Real.MAX:
+                    continue
+                var r = start + s.toward * height
+                if self._soon(s, r, height, dt) > SPECULATIVE:
+                    continue
+                if zone:
+                    if self.events_on and height <= SPECULATIVE:
+                        self._sensed.append(Touch(i, j, pk, sensor=True))
+                    continue
+                self._face_add(s, j, r, height, FACE_MARK + mi)
 
     def _face_prepare(mut self):
         for k in range(len(self.faces)):
@@ -2326,8 +2819,6 @@ struct MixedWorld(Movable):
             self.faces[k].turn = Vec3(0, 0, 0, 0)
             var f = self.faces[k]
             var a = f.a
-            if not self.w3.awake[a]:
-                continue
             var pl = self.planes[f.plane]
             # the 3D body takes the normal impulse and -tangent; the 2D body +tangent
             var j3 = f.normal * f.normal_impulse - pl.u * f.tangent_impulse[0] - pl.v * f.tangent_impulse[1]
@@ -2342,8 +2833,6 @@ struct MixedWorld(Movable):
         for k in range(len(self.faces)):
             var f = self.faces[k]
             var a = f.a
-            if not self.w3.awake[a]:
-                continue
             var turned = rot_delta[3](self.w3.q[a], self.w3.q0[a]).rotate(f.r)
             var sep = f.sep + dot((self.w3.c[a] - self.w3.c0[a]) + (turned - f.r), f.normal)
             var bias: Real = 0
@@ -2597,7 +3086,6 @@ struct MixedWorld(Movable):
         if not (dt > 0):
             return
         self._apply_pending()
-        self._wake_stirred()
         self.w3._tally = self.events_on
         for pk in range(len(self.planes)):
             self.w2s[pk]._tally = self.events_on
@@ -2607,18 +3095,23 @@ struct MixedWorld(Movable):
         self.w3.substeps = substeps
         for pk in range(np):
             self.w2s[pk].substeps = substeps
-        # 3D-2D contacts first: they wake sleeping bodies, and a world's
-        # `_collide` makes no contacts for a body that is asleep (a 2D plate
-        # woken after it had no contact with its floor for that tick and was
-        # pushed 2 cm into it)
-        self._bp_build()
-        self._cross_collide(dt)
-        self._face_collide(dt)
+        # `World._collide` of all worlds, and between them. No contact is
+        # looked for before all worlds agree on who is awake
+        self.pair_tests = 0
+        self._begin_rouse()
         self.w3._begin_joints()
-        self.w3._collide(dt)
+        self.w3._begin_collide(dt)
         for pk in range(np):
             self.w2s[pk]._begin_joints()
-            self.w2s[pk]._collide(dt)
+            self.w2s[pk]._begin_collide(dt)
+        self._rouse(dt)
+        self.w3._sort_order()
+        for pk in range(np):
+            self.w2s[pk]._sort_order()
+        self._collide_across(dt)
+        self.w3._find_pairs(dt)
+        for pk in range(np):
+            self.w2s[pk]._find_pairs(dt)
         var h = dt / Real(substeps)
         var inv_h = Real(1) / h
         var hz3 = min(self.w3.contact_hertz, Real(0.25) * Real(substeps) / dt)
@@ -2669,17 +3162,18 @@ struct MixedWorld(Movable):
                 self._book_impulses()
         self.w3._restitution()
         self.w3._finish_joints(dt)
-        self.w3._finalize(dt)
+        self.w3._end_motion(dt)
         for pk in range(np):
             self.w2s[pk]._restitution()
             self.w2s[pk]._finish_joints(dt)
-            self.w2s[pk]._finalize(dt)
+            self.w2s[pk]._end_motion(dt)
+        self._fall_asleep()
         if self.events_on:
             self._last = self._log.advance(self._touches(dt), dt, self.events)
             self._last_dt = dt
         else:
             self.events.clear()
-            self._last.clear()
+            self._drop_moved()
             self.w3._drop_moved()
             for pk in range(np):
                 self.w2s[pk]._drop_moved()
@@ -2700,9 +3194,8 @@ struct MixedWorld(Movable):
             self.cross_points[p].total += self.cross_points[p].normal_impulse
             self.cross_points[p].total_t += self.cross_points[p].tangent_impulse
         for k in range(len(self.faces)):
-            if self.w3.awake[self.faces[k].a]:
-                self.faces[k].total += self.faces[k].normal_impulse
-                self.faces[k].total_t += self.faces[k].tangent_impulse
+            self.faces[k].total += self.faces[k].normal_impulse
+            self.faces[k].total_t += self.faces[k].tangent_impulse
 
     def _touches(mut self, dt: Real) -> List[Touch]:
         """The touches of every world and between them, by entity and in
@@ -2788,7 +3281,45 @@ struct MixedWorld(Movable):
             t.tvel = pl.dir_from_plane(vb[0] - va[0], vb[1] - va[1], 0)
             t.push = pl.dir_from_plane(f.total_t[0], f.total_t[1], 0) - f.normal * f.total
             _put_touch(out, t, of3[f.a], of2[f.plane][f.b])
+        # between two worlds: at rest, as in `World._touches`
+        var longer = dt / self._last_dt
+        for k in range(len(self._last)):
+            var t = self._last[k]
+            if t.sensor or t.a < 0 or self.entities[t.a].dim == self.entities[t.b].dim:
+                continue
+            if not self._rests(t.a) or not self._rests(t.b) or self._slept_now(t.a) or self._slept_now(t.b):
+                continue
+            t.impulse *= longer
+            t.push = t.push * longer
+            t.approach = 0
+            t.tvel = Vec3(0, 0, 0, 0)
+            out.append(t)
         return out^
+
+    def _rests(self, entity: Int) -> Bool:
+        """Is the entity still there, and no step computes it?"""
+        var e = self.entities[entity]
+        if e.dim == 3:
+            return self.w3.is_valid(e.body) and not self.w3._moves(e.body.slot)
+        return self.w2s[e.plane].is_valid(e.body) and not self.w2s[e.plane]._moves(e.body.slot)
+
+    def _slept_now(self, entity: Int) -> Bool:
+        """The entity fell asleep in this very step: it still has its rows."""
+        var e = self.entities[entity]
+        if e.motion != MOTION_DYNAMIC:
+            return False
+        return self.w3._slept_now(e.body.slot) if e.dim == 3 else self.w2s[e.plane]._slept_now(e.body.slot)
+
+    def _drop_moved(mut self):
+        """`World._drop_moved` for the pairs of entities."""
+        if len(self._last) == 0:
+            return
+        var kept = List[Touch](capacity=len(self._last))
+        for k in range(len(self._last)):
+            var t = self._last[k]
+            if (t.a < 0 or self._rests(t.a)) and self._rests(t.b):
+                kept.append(t)
+        self._last = kept^
 
     def contacts_of(self, id: EntityId) -> List[Touch]:
         """What the entity touched in the last step (`events_on`), seen from it."""

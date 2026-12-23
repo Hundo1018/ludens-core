@@ -862,6 +862,7 @@ struct World[D: Int](Movable):
     var _prev: List[Int]
     var _zones: List[Int]  # sensors at rest
     var _places: List[_Place[Self.D]]  # what sleeps there has to wake in this step
+    var _outside: Bool  # bodies of another world sleep: they may rest on one of this world (`MixedWorld`)
     var _nudged: List[Int]  # sleeping bodies whose pose or velocity was written from outside
     var _dozed: List[Int]  # bodies the last step put to sleep
     var _last_gravity: Self.V
@@ -977,6 +978,7 @@ struct World[D: Int](Movable):
         self._prev = List[Int]()
         self._zones = List[Int]()
         self._places = List[_Place[Self.D]]()
+        self._outside = False
         self._nudged = List[Int]()
         self._dozed = List[Int]()
         self._last_gravity = gravity
@@ -2053,7 +2055,7 @@ struct World[D: Int](Movable):
         return vfinite[Self.D](self.c[i]) and rot_finite[Self.D](self.q[i])
 
     def _note_place(mut self, i: Int):
-        if len(self._sleepers) > 0 and not self.sensor[i]:
+        if (len(self._sleepers) > 0 or self._outside) and not self.sensor[i]:
             self._places.append(_Place[Self.D](i, self.world_shape[i]))
 
     def _resting(mut self, tree: Int, box: AABB[Self.D], mut out: List[Int]):
@@ -2112,6 +2114,16 @@ struct World[D: Int](Movable):
             return
         var near = List[Int]()
         var were = len(self._active)
+        self._rouse_noted(dt, near)
+        var k = 0
+        while k < len(self._active):
+            self._look_around(self._active[k], dt, near)  # those that rise look around too
+            k += 1
+        if len(self._active) > were:
+            sort(self._active)
+
+    def _rouse_noted(mut self, dt: Real, mut near: List[Int]):
+        """Wakes the islands that `_settle` noted."""
         for k in range(len(self._nudged)):
             self._rise(self._nudged[k], dt)
         for k in range(len(self._places)):
@@ -2119,20 +2131,18 @@ struct World[D: Int](Movable):
             self._sleepers_at(p.shape, p.body, True, near)
             for q in range(len(near)):
                 self._rise(near[q], dt)
-        var k = 0
-        while k < len(self._active):
-            var i = self._active[k]
-            k += 1
-            if self.sensor[i]:
+
+    def _look_around(mut self, i: Int, dt: Real, mut near: List[Int]):
+        """Wakes the islands that active body `i` touches or reaches within
+        this tick."""
+        if self.sensor[i]:
+            return
+        self._resting(AT_SLEEP, self._box(i), near)
+        for q in range(len(near)):
+            var j = near[q]
+            if self.awake[j] or self.sensor[j] or not self._pair_ok(i, j) or not self._reaches(min(i, j), max(i, j), dt):
                 continue
-            self._resting(AT_SLEEP, self._box(i), near)
-            for q in range(len(near)):
-                var j = near[q]
-                if self.awake[j] or self.sensor[j] or not self._pair_ok(i, j) or not self._reaches(min(i, j), max(i, j), dt):
-                    continue
-                self._rise(j, dt)  # it looks around too
-        if len(self._active) > were:
-            sort(self._active)
+            self._rise(j, dt)
 
     def _reaches(self, a: Int, b: Int, dt: Real) -> Bool:
         """Do two bodies touch now, or within this tick? (A body at 40 m/s
@@ -2403,6 +2413,13 @@ struct World[D: Int](Movable):
         self.contacts.append(ct)
 
     def _collide(mut self, dt: Real):
+        self._begin_collide(dt)
+        self._rouse(dt)
+        self._sort_order()
+        self._find_pairs(dt)
+
+    def _begin_collide(mut self, dt: Real):
+        """Puts last tick's contacts aside and parts the bodies."""
         swap(self.prev_contacts, self.contacts)
         swap(self.prev_points, self.points)
         self.contacts.clear()
@@ -2413,9 +2430,6 @@ struct World[D: Int](Movable):
             self.prev_index[self.prev_contacts[k].key] = k
         self.pair_tests = 0
         self._settle(dt)
-        self._rouse(dt)
-        self._sort_order()
-        self._find_pairs(dt)
 
     def _wake_all(mut self):
         for i in range(len(self.alive)):
@@ -3045,6 +3059,12 @@ struct World[D: Int](Movable):
         return h
 
     def _finalize(mut self, dt: Real):
+        self._end_motion(dt)
+        self._fall_asleep(self._quiet_times())
+
+    def _end_motion(mut self, dt: Real):
+        """After the substeps: poses that are not finite, the sweep, forces,
+        the time each body has been quiet, and the islands."""
         self._stirred.clear()
         var n = len(self.alive)
         # NaN guard: put the body back where the step started, at rest
@@ -3128,18 +3148,25 @@ struct World[D: Int](Movable):
                 self.sleep_time[a] = 0
             elif self.motion[b] == MOTION_DYNAMIC and self._moves(a):
                 self.sleep_time[b] = 0
-        # an island sleeps when every body in it has been slow long enough
-        var min_sleep = List[Real](length=n, fill=Real.MAX)
+
+    def _quiet_times(mut self) -> List[Real]:
+        """Per root of an island (`_find`): how long all of it has been quiet."""
+        var out = List[Real](length=len(self.alive), fill=Real.MAX)
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == MOTION_DYNAMIC:
                 var r = self._find(i)
-                min_sleep[r] = min(min_sleep[r], self.sleep_time[i])
+                out[r] = min(out[r], self.sleep_time[i])
+        return out^
+
+    def _fall_asleep(mut self, quiet: List[Real]):
+        """The islands that have been `quiet` long enough fall asleep; the
+        shapes of the others follow their bodies."""
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == MOTION_DYNAMIC:
                 var r = self._find(i)
-                if min_sleep[r] >= self.time_to_sleep:
+                if quiet[r] >= self.time_to_sleep:
                     self.awake[i] = False
                     self.island[i] = (self.step_count << 32) + r
                     self.v[i] = Self.V(0)
