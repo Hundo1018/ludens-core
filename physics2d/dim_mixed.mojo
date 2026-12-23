@@ -172,6 +172,7 @@ from .dim_world import (
     shape_inner_radius,
     shape_inset,
     shape_ball,
+    ball_center_outside,
     rot_delta,
     rot_log,
     rot_rotate,
@@ -958,6 +959,13 @@ def _arrives(z: Real, by: Real, ext: Real) -> Real:
     if left <= 0 or falls <= 0:
         return 0
     return min(left / falls, Real(1))
+
+
+def _leaves(z: Real, by: Real, ext: Real) -> Real:
+    """The part of a move `by` along a plane's normal after which a body at
+    height z, inside `ext` to either side of the plane, is `ext` away from it.
+    """
+    return ((ext if by > 0 else -ext) - z) / by
 
 
 def _slab(pl: Plane3, lo: Vec2, hi: Vec2, thick: Real) -> AABB[3]:
@@ -3430,6 +3438,7 @@ struct MixedWorld(Movable):
             self._face_solve(inv_h, static3, False)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], False)
+            self._book_rims()
             if self.events_on:
                 self._book_impulses()
         self.w3._restitution()
@@ -3535,20 +3544,25 @@ struct MixedWorld(Movable):
         return best
 
     def _sweep_sections(self, i: Int, d: Vec3, deep: Bool) -> Vec3:
-        """The way `d` of 3D body i, cut where it goes through a plane all the
-        time and its cross-section meets a static 2D body: the part in that
-        plane only. A board that fell at 47 m/s through the plane of a plate
-        beside it was held for as long as the two touched, when the whole way
-        was cut."""
+        """The way `d` of 3D body i, cut where it goes through a plane and its
+        cross-section meets a static 2D body before the body has left the plane:
+        the part in that plane only. A board that fell at 47 m/s through the
+        plane of a plate beside it was held for as long as the two touched, when
+        the whole way was cut. And a box that a block pushes at a wall got
+        behind the face in the tick in which it left the plane, when only bodies
+        that stay in it were swept."""
         var go = d
         for pk in range(len(self.planes)):
             if len(self.w2s[pk]._statics) == 0:
                 continue
             var m = self._move(pk, i, go, deep)
-            if not m or abs(m.value().at[2]) > m.value().past or abs(m.value().z) > m.value().past:
+            if not m or abs(m.value().at[2]) > m.value().past:
                 continue
+            var till: Real = 1
+            if abs(m.value().z) > m.value().past:
+                till = _leaves(m.value().at[2], m.value().go[2], m.value().past)
             var t = self._sweep_section(m.value())
-            if t < 1:
+            if t < till:
                 var up = self.planes[pk].n * dot(go, self.planes[pk].n)
                 go = up + (go - up) * t
         return go
@@ -3654,7 +3668,8 @@ struct MixedWorld(Movable):
                 var c = self.w2s[pk].c[j] - self.w2s[pk].c0[j]
                 by = Vec3(c[0], c[1], 0, 0)
                 turn = self._turned(pk, j, dt)
-            var lies = self._lies(_cross_key(pk, i, j))
+            var key = _cross_key(pk, i, j)
+            var lies = self._lies(key)
             if lies == ABOVE + BELOW - side:
                 # its centre is behind a plate that ran in from beside it, and the contact brings it back
                 continue
@@ -3671,7 +3686,11 @@ struct MixedWorld(Movable):
             if not crosses:
                 continue
             var goes = came - by
-            var comes = above or pressed or goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1]
+            # a body that the rim held in this tick did not come down on the plate, however steep its way is: taken for a
+            # landing, it lay in the next tick, its cross-section was not swept, and nothing held it in the plane. Where
+            # gravity presses it on the plate it may come down after all, but not with its middle
+            var held = self._held_beside(key)
+            var comes = above or pressed or (goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1] and not held)
             # its core, and then its middle: when the core is in the plate already, or meets it from beside while the
             # centre goes through the plane
             for part in range(2):
@@ -3682,7 +3701,7 @@ struct MixedWorld(Movable):
                     continue
                 if h.t <= 0 and (part == 0 or dot(m.go, h.normal) >= least):
                     continue
-                var on_it = comes and abs(h.normal[2]) >= STEEPEST
+                var on_it = comes and abs(h.normal[2]) >= STEEPEST and not (held and part == 1)
                 # beside it, only a body that goes through the plane there is held
                 if on_it or abs(m.at[2] + m.go[2] * h.t) <= m.past:
                     best = h
@@ -3727,7 +3746,11 @@ struct MixedWorld(Movable):
         if not m.deep and far2 <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
             return t
         var core = shape_inset[2](section, SWEEP_INSET * inner)
-        var ball = shape_ball[2](mid, SWEEP_INSET * inner)
+        # what is kept outside is the body's centre, where the section has it: the middle of the section jumps when the
+        # body turns, and was inside the wall in the next tick
+        var ball = shape_ball[2](Vec2(m.at[0], m.at[1]), SWEEP_INSET * inner)
+        if ball_center_outside[2](ball, core):
+            ball = shape_ball[2](mid, SWEEP_INSET * inner)
         for k in range(len(near)):
             var j = near[k]
             if self.w2s[pk].sensor[j] or not self._filter_ok(pk, m.a, j) or self._lies(_cross_key(pk, m.a, j)) != 0:
@@ -3768,18 +3791,40 @@ struct MixedWorld(Movable):
             return self.faces[a].side
         return 0
 
+    def _held_beside(self, key: Int) -> Bool:
+        """Did the rim push the pair with this `_cross_key` apart in this tick,
+        in any of the substeps? In the last one it may have come to rest. The
+        rows are in the order of their keys."""
+        var a = 0
+        var b = len(self.cross)
+        while a < b:
+            var mid = (a + b) // 2
+            if _cross_key(self.cross[mid].plane, self.cross[mid].a, self.cross[mid].b) < key:
+                a = mid + 1
+            else:
+                b = mid
+        while a < len(self.cross) and _cross_key(self.cross[a].plane, self.cross[a].a, self.cross[a].b) == key:
+            for k in range(self.cross[a].first, self.cross[a].first + self.cross[a].count):
+                if self.cross_points[k].total > 0:
+                    return True
+            a += 1
+        return False
+
     def _solve_joints(mut self, h: Real, use_bias: Bool):
         self.w3._solve_joints(h, use_bias)
         for pk in range(len(self.w2s)):
             self.w2s[pk]._solve_joints(h, use_bias)
 
+    def _book_rims(mut self):
+        """For the events, and for the sweep (`_held_beside`)."""
+        for p in range(len(self.cross_points)):
+            self.cross_points[p].total += self.cross_points[p].normal_impulse
+            self.cross_points[p].total_t += self.cross_points[p].tangent_impulse
+
     def _book_impulses(mut self):
         self.w3._book_impulses()
         for pk in range(len(self.w2s)):
             self.w2s[pk]._book_impulses()
-        for p in range(len(self.cross_points)):
-            self.cross_points[p].total += self.cross_points[p].normal_impulse
-            self.cross_points[p].total_t += self.cross_points[p].tangent_impulse
         for k in range(len(self.faces)):
             self.faces[k].total += self.faces[k].normal_impulse
             self.faces[k].total_t += self.faces[k].tangent_impulse

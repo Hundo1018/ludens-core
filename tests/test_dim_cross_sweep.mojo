@@ -10,12 +10,12 @@ bodies in a row than the substeps carry the push along) and in a third: a box
 that meets a plate with one corner turns in that tick by up to a radian, and
 ends it with half of itself under the plate.
 
-  1. Trains of 100 and 300 boxes (gaps 0.05, 0.3, 1.0 m) at 600 m/s: 3D boxes
-     in the plane into a static 2D wall, 2D boxes into a static 3D wall, 3D
-     boxes along the normal into a 2D plate (static, dynamic, kinematic, from
-     both sides, on a plane of any orientation). No centre is ever behind, no
-     body is faster than the train, everything finite. With the sweep off the
-     same scenes do cross (the control).
+  1. Trains of 100 and 300 boxes (gaps 0.05, 0.3, 1.0 m) at 600 m/s, and one at
+     600.01 m/s: 3D boxes in the plane into a static 2D wall, 2D boxes into a
+     static 3D wall, 3D boxes along the normal into a 2D plate (static, dynamic,
+     kinematic, from both sides, on a plane of any orientation). No centre is
+     ever behind, no body is faster than the train, everything finite. With the
+     sweep off the same scenes do cross (the control).
   2. One body at 60 .. 1e6 m/s against a wall 1 mm thick or a plate of the
      other dimension: box, ball / circle, rod, spinning rod; the 3D bodies with
      their centre in the plane and off it.
@@ -37,20 +37,23 @@ ends it with half of itself under the plate.
   7. Shot at a plate from either side, a box comes to rest on that side at its
      height, within 5 mm.
   8. One scene for each rule of the sweep, which fails without it: a coin that
-     glides onto a plate while it is 1.5 cm deep in its plane; a box made
-     inside a wall; a box that a block pushes slowly into a plate or a wall,
-     which leaves it no room; a plate that is under the box only at the moment
+     glides onto a plate while it is 1.5 cm deep in its plane; a box made inside
+     a wall; a box that a block pushes slowly into a plate or a wall, which
+     leaves it no room; a box that a block pushes at a wall while it goes
+     through the wall's plane beside it, at once or a tick or two later, which
+     is no landing on the wall; a plate that is under the box only at the moment
      when it arrives, by its motion or by its turn; 300 moving crates in the
      plane; rods that land on the end of a plate with half of them beside it; a
-     small ball that meets a plate at a low angle; a plate that runs in under a leaning board which has its lower end through
-     the plane, with gravity and without, also so far that the board's middle is
-     behind the plate then; a box over a light plate that is struck and turns into it inside
-     the tick; a board that meets a rim with its slanted face and has its middle
-     over the plate; boxes that are partly under the plane when they come in
-     over a plate; a rod that stands in a plate, shorter out to the side;
-     leaning boards that fall past a rim, which must not hold them: they stood
-     still in the air for up to 28 ticks and kept their speed, which no count
-     of what goes through shows.
+     small ball that meets a plate at a low angle; a plate that runs in under a
+     leaning board which has its lower end through the plane, with gravity and
+     without, also so far that the board's middle is behind the plate then; a
+     box over a light plate that is struck and turns into it inside the tick; a
+     board that meets a rim with its slanted face and has its middle over the
+     plate; boxes that are partly under the plane when they come in over a
+     plate; a rod that stands in a plate, shorter out to the side; leaning
+     boards that fall past a rim, which must not hold them: they stood still in
+     the air for up to 28 ticks and kept their speed, which no count of what
+     goes through shows.
   9. `plate_cast` against `convex_distance`: 2000 random bodies, plates and
      displacements of 5 cm to 300 m.
 """
@@ -126,8 +129,8 @@ struct Held(Copyable, ImplicitlyCopyable, Movable):
         self.most = max(self.most, self.now)
 
 
-def train_side(n: Int, gap: Real, three: Bool, on: Bool = True) raises -> Run:
-    """A row of 0.2 m boxes at 600 m/s along x into a wall whose face is x = 0:
+def train_side(n: Int, gap: Real, three: Bool, on: Bool = True, speed: Real = 600) raises -> Run:
+    """A row of 0.2 m boxes at `speed` along x into a wall whose face is x = 0:
     3D boxes with their centre in the plane into a 2D wall, or the other way
     round."""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
@@ -141,10 +144,10 @@ def train_side(n: Int, gap: Real, three: Bool, on: Bool = True) raises -> Run:
         var x = Real(-1) - (Real(0.2) + gap) * Real(i)
         if three:
             es.append(w.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(x, 0, 0, 0), Quat.identity(), Motion.dynamic, 1))
-            w.w3.v[w.body(es[i]).slot] = Vec3(600, 0, 0, 0)
+            w.w3.v[w.body(es[i]).slot] = Vec3(speed, 0, 0, 0)
         else:
             es.append(w.add_2d(Poly2.box(0.1, 0.1), Vec2(x, 0), Rot2.identity(), Motion.dynamic, 1))
-            w.w2s[0].v[w.body(es[i]).slot] = Vec2(600, 0)
+            w.w2s[0].v[w.body(es[i]).slot] = Vec2(speed, 0)
     var past = List[Bool](length=n, fill=False)
     var was = List[Vec3](length=n, fill=Vec3(-1, 0, 0, 0))
     var r = Run(0, 0, 0)
@@ -586,6 +589,33 @@ def squeezed(kind: Int, v: Real, half: Real, side: Real) raises -> Real:
     return least
 
 
+def rammed_at_rim(pull: Vec3, x: Real, z: Real, along: Real, down: Real, turn: Real, push: Real, late: Real) raises -> Bool:
+    """A box at the rim of a wall that begins at x = 0, its centre outside, is
+    on its way through the wall's plane at `down` while a block pushes it at the
+    wall, which arrives after `late` ticks at `push`. Does the box's centre get
+    into the wall, or over it to the other side?"""
+    var w = MixedWorld(pull)
+    _ = w.add_2d(Poly2.box(1, 5), Vec2(1, 0), Rot2.identity(), Motion.static, 1)
+    var box = w.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(x, 0, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), turn * DEG), Motion.dynamic, 1)
+    var half = Real(0.1) * (cos(turn * DEG) + abs(sin(turn * DEG)))
+    var block = w.add_3d(Shape3.box(0.1, 3, 3), Vec3(x - half - 0.1 - push * DT * late, 0, 0, 0), Quat.identity(), Motion.kinematic, 1)
+    w.w3.set_material(w.body(box), Material(friction=0))
+    w.w3.set_material(w.body(block), Material(friction=0))
+    var i = w.body(box).slot
+    w.w3.v[w.body(block).slot] = Vec3(push, 0, 0, 0)
+    w.w3.v[i] = Vec3(along, 0, -down if z > 0 else down, 0)
+    var was = Vec3(x, 0, z, 0)
+    for _ in range(12):
+        w.step(DT)
+        var c = w.w3.c[i]
+        if c[0] > 0 and abs(c[2]) < 0.05:
+            return True
+        if was[2] * c[2] < 0 and (was + (c - was) * (was[2] / (was[2] - c[2])))[0] > 0:
+            return True
+        was = c
+    return False
+
+
 def into_running_crate(mut dice: Dice) raises -> Bool:
     """A 3D box in the plane, any way up, at 20 to 1000 m/s into a 2D crate that
     runs at up to 20 m/s. Does its centre go through the crate's?"""
@@ -901,6 +931,8 @@ def main() raises:
         into_plate.join(train_down(n, gaps[k], Motion.static, 1, Quat.identity()))
         into_plate.join(train_down(n, gaps[k], Motion.dynamic, -1, tilt))
         into_plate.join(train_down(n, gaps[k], Motion.kinematic, 1, tilt))
+    # a train is chaotic: at 600 m/s none got through on x86-64 and one did on arm64
+    into_2d.join(train_side(300, 1, True, speed=600.01))
     s.eqi(into_2d.past, 0, "trains: no 3D box is ever behind the face of a 2D wall")
     s.eqi(into_3d.past, 0, "trains: no 2D box is ever behind the face of a 3D wall")
     s.eqi(into_plate.past, 0, "trains: no 3D box goes through a 2D plate, static, dynamic or kinematic")
@@ -1020,6 +1052,31 @@ def main() raises:
             for kind in range(3):
                 room_left = min(room_left, min(squeezed(kind, v, half, 1), squeezed(kind, v, half, -1)))
     s.check(room_left > 0.02, "a box that a block pushes into a plate or a wall of the other dimension: its centre stays outside")
+    var rammed = 0
+    for pull in [Real(0), Real(-10)]:
+        for x in [Real(-0.005), Real(-0.02), Real(-0.05), Real(-0.08)]:
+            for z in [Real(0.03), Real(0.05), Real(0.07), Real(-0.05)]:
+                for push in [Real(8), Real(16)]:
+                    for down in [Real(5), Real(10), Real(20)]:
+                        for turn in [Real(0), Real(10)]:
+                            rammed += Int(rammed_at_rim(Vec3(0, 0, pull, 0), x, z, push, down, turn, push, 0))
+    s.eqi(rammed, 0, "a box pushed at a wall while it goes through the wall's plane beside it: none of 384 gets into the wall")
+    # x, z, along, down, turn, push, late: a random search found these, and what is up to 3 % off fails in the same way
+    var struck_late = [
+        [Real(-0.0466), Real(0.0866), Real(10.1), Real(24.8), Real(8.7), Real(25.9), Real(0.71)],
+        [Real(-0.0461), Real(-0.0793), Real(3.13), Real(28.9), Real(-2.08), Real(154), Real(1.22)],
+        [Real(-0.0578), Real(-0.0822), Real(11.8), Real(23.6), Real(-5.32), Real(172), Real(1.76)],
+        [Real(-0.0001), Real(0.0857), Real(16.9), Real(30), Real(11.1), Real(46.2), Real(1.97)],
+        [Real(-0.0049), Real(0.0729), Real(7.6), Real(27.9), Real(3.02), Real(31.7), Real(2.43)],
+    ]
+    var off = Dice(99)
+    rammed = 0
+    for k in range(200):
+        var a = List[Real]()
+        for v in range(7):
+            a.append(struck_late[k % 5][v] * off.next(0.97, 1.03))
+        rammed += Int(rammed_at_rim(Vec3(0, 0, 0, 0), a[0], a[1], a[2], a[3], a[4], a[5], a[6]))
+    s.eqi(rammed, 0, "and the block comes a tick or two later at 26 to 172 m/s: none of 200 gets into the wall")
     var keeps = Real(1)
     for tilt in [Real(0), Real(1)]:
         for down in [Real(92), Real(96)]:
