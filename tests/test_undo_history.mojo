@@ -5,7 +5,7 @@
      level's save back byte for byte (joint, material, who sleeps; not the impulses of the last step) and the game's
      entities under their handles, the observers of the game's world get each removal and each return, and the level steps on.
   2. A drag that moves a body and writes a component is one step, and none when both end where they began.
-  3. Steps with the same key but on different sides, or with one side back at its start.
+  3. Steps with the same key but on different sides, or with one side back at its start; with another key on one side only.
   4. Something in the way on one side leaves both as they are, for undo, redo and abort.
   5. Nested transactions, a load inside one, an edit outside one, limits, the redo chain.
   6. Random edits on both sides, back and forth."""
@@ -271,6 +271,14 @@ def _drag(mut s: Suite) raises:
     s.check(h.undo(w, g) and g.get[Health](eb).hp == 31 and w.state(b).pos[0] == 6, "the last one undone")
     s.check(h.undo(w, g) and g.get[Health](eb).hp == 30 and w.state(b).pos[0] == 4, "the one before")
     s.check(h.undo(w, g) and level_of(w) == was and game_of(g) == game_was, "and the first")
+
+    # components only, so the level's log has no say
+    for k in range(2):
+        h.begin(w, "health", 5 + k)
+        h.ecs.change(g, eb, Health(40 + k, 2))
+        h.commit(w)
+    s.check(h.steps() == 2 and h.undo(w, g) and g.get[Health](eb).hp == 40, "another key, components only: two steps")
+    s.check(h.undo(w, g) and game_of(g) == game_was and h.steps() == 0, "both undone")
 
 
 def _in_the_way(mut s: Suite) raises:

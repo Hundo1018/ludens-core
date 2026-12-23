@@ -146,7 +146,7 @@ def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
 def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     """Put the world on the side of the step from before it (`undo`) or after it."""
     var exact = st.tick >= 0 and st.tick == world.tick  # no tick since: who slept then sleeps again, exactly so
-    for r in st.rest:  # and none of them was moved or replaced since, outside the log
+    for r in st.rest:  # and none of them was moved, pushed or replaced since, outside the log
         exact = exact and sleep_of(world, r.slot) == (r.after if undo else r.before)
         exact = exact and stand_of(world, r.slot) == (r.at_after if undo else r.at_before)
     var cache = List[ContactConstraint]()  # aside, so it is searched once and not for every body
@@ -166,10 +166,10 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
         missing = take_entities(st.tree[0], removed, world, undo)
     _apply_bodies(st, world, undo, exact, cold, wake)
     if len(st.tree) > 0:
-        put_entities(st.tree[0], missing, st.diffs, world, undo, f)
+        put_entities(st.tree[0], missing, world, undo)
     _apply_fields(st, world, undo, f, cold, wake)
     if len(st.tree) > 0:
-        put_fields(st.tree[0], st.diffs, world, undo, f, exact)
+        put_fields(st.tree[0], st.diffs, world, undo, f)
     if len(st.more) > 0:
         _apply_extra(st.more[0], st.bodies, world, undo, wake)
         if len(st.more[0].drives) > 0:
@@ -208,7 +208,7 @@ def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, exact: Bool, f: F
     var ids = List[Int]()
     var stay = Dict[Int, Bool]()
     if len(st.tree) > 0:
-        ids = moved_by(st.tree[0], st.diffs, undo, f)
+        ids = moved_by(st.tree[0], st.diffs, f)
     for i in moved:
         var e = world.ents.entity_of(world.scene.bset.id_of(i))
         if e.id >= 0:

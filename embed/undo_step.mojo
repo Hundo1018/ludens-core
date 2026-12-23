@@ -37,6 +37,8 @@ from physics.joint_ext import JointRow
 from physics.joints6 import JOINT_BROKEN
 from physics.rigid6 import placed_vertices, Pose6, QuatBody6
 
+comptime REST_BLOCK = 256  # bodies whose sleep state is compared at once
+
 
 @fieldwise_init
 struct BodyEdit(Copyable, ImplicitlyCopyable, Movable):
@@ -79,7 +81,7 @@ struct SleepEdit(Copyable, ImplicitlyCopyable, Movable):
     var slot: Int
     var before: SleepState
     var after: SleepState
-    var at_before: UInt64  # `stand_of` the body on either side (`mark_rest`)
+    var at_before: UInt64  # `stand_of` the body on that side (`mark_rest`)
     var at_after: UInt64
 
 
@@ -441,49 +443,58 @@ def _close_tables(mut st: Step, level: Level, world: EmbedWorld):
 
 
 def _close_rest(mut st: Step, level: Level, world: EmbedWorld):
+    """Which bodies fell asleep or woke, found a block of slots at a time: most blocks are as they were."""
     var n = len(world.scene.bset)
-    var whole = List[Bool]()  # put in from an image, which starts it awake: the state is written even if it did not change
-    for e in st.bodies:
-        if not e.in_place():
-            if len(whole) == 0:
-                whole = List[Bool](length=n, fill=False)
-            whole[unpack_body(e.handle).index()] = True
-    for i in range(n):
-        var a = level.rest.at(i)
-        var b = sleep_of(world, i)
-        if a != b or (len(whole) > 0 and whole[i]):
-            st.rest.append(SleepEdit(i, a, b, 0, 0))
+    for lo in range(0, n, REST_BLOCK):
+        var hi = min(lo + REST_BLOCK, n)
+        if level.rest.same(world, lo, hi):
+            continue
+        for i in range(lo, hi):
+            var a = level.rest.at(i)
+            var b = sleep_of(world, i)
+            if a != b:
+                st.rest.append(SleepEdit(i, a, b, 0, 0))
 
 
 def mark_rest(mut st: Step, world: EmbedWorld, f: Fields) raises:
-    """Keep where the bodies in `rest` are before and after the step, which ends in the world as it is now. `apply` puts
-    nobody to sleep who was moved since, outside the log."""
-    if len(st.rest) == 0:
-        return
+    """Keep how the bodies in `rest` stand before and after the step, which ends in the world as it is now. `apply` puts
+    nobody to sleep who was moved or pushed since, outside the log."""
+    var was = _stood(st, st.rest, world, f)
+    for k in range(len(was)):
+        st.rest[k].at_before = was[k]
+        st.rest[k].at_after = stand_of(world, st.rest[k].slot)
+
+
+def _stood(st: Step, rest: List[SleepEdit], world: EmbedWorld, f: Fields) raises -> List[UInt64]:
+    """`stand_of` each body in `rest` before the step `st`, which ends in the world as it is now."""
+    var out = List[UInt64](capacity=len(rest))
+    if len(rest) == 0:
+        return out^
     var at = Dict[Int, Int]()  # slot -> the edit that has the body from before
     for k in range(len(st.bodies)):
         ref e = st.bodies[k]
         var i = unpack_body(e.handle).index()
         if e.in_place() or e.before >= 0 or i not in at:
             at[i] = k
-    for ref r in st.rest:
-        r.at_after = stand_of(world, r.slot)
-        r.at_before = r.at_after  # the step leaves a body where it is that it does not name
+    for r in rest:
         var k = at.get(r.slot, -1)
         if k < 0:
+            out.append(stand_of(world, r.slot))  # the step leaves a body where it is that it does not name
             continue
         ref e = st.bodies[k]
         if e.in_place():
             var row = slot_row(world, r.slot)
             st.diffs.write(f.slot, e.span, row, False)
-            r.at_before = stand(row.body.body)
+            out.append(stand(row.body))
         else:
-            r.at_before = stand(st.more[0].images[e.before].im.row.body) if e.before >= 0 else UInt64(0)
+            out.append(stand(st.more[0].images[e.before].im.row) if e.before >= 0 else UInt64(0))
+    return out^
 
 
-def join(mut a: Step, b: Step, f: Fields) -> Bool:
-    """Make `a` followed by `b` one step (`mark_rest` is still to do). False, with `a` as it was, when they are not two parts
-    of one drag: the same merge key, the same bodies and joints, and nothing made, removed or given another shape."""
+def join(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises -> Bool:
+    """Make `a` followed by `b`, which ends in the world as it is now, one step (`mark_rest` is still to do). False, with `a`
+    as it was, when they are not two parts of one drag: the same merge key, the same bodies and joints, and nothing made,
+    removed or given another shape."""
     if a.merge_key == 0 or a.merge_key != b.merge_key or not _is_drag(a) or not _is_drag(b):
         return False
     if len(a.bodies) != len(b.bodies) or len(a.joints) != len(b.joints):
@@ -518,7 +529,7 @@ def join(mut a: Step, b: Step, f: Fields) -> Bool:
         if a.more[0].is_empty():
             a.more.clear()
     a.flags_after = b.flags_after
-    _join_rest(a, b)
+    _join_rest(a, b, world, f)
     return True
 
 
@@ -649,11 +660,12 @@ def _join_grounds(mut a: Extra, b: Extra):
     a.grounds = grounds^
 
 
-def _join_rest(mut a: Step, b: Step):
+def _join_rest(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises:
     if a.tick < 0 or a.tick != b.tick:  # ticks ran in between, so the sleep state from before is not one to go back to
         a.tick = -1
         a.rest.clear()
         return
+    var stood = _stood(b, a.rest, world, f)
     var rest = List[SleepEdit]()
     var i = 0
     var j = 0
@@ -662,6 +674,9 @@ def _join_rest(mut a: Step, b: Step):
         var y = b.rest[j].slot if j < len(b.rest) else Int.max
         var e = a.rest[i] if x <= y else b.rest[j]
         if x <= y:
+            if e.at_after != stood[i] or e.after != (b.rest[j].before if x == y else sleep_of(world, x)):
+                a.rest.clear()  # moved or pushed between the two, outside the log: nobody goes back to sleep
+                return
             i += 1
         if y <= x:
             e.after = b.rest[j].after

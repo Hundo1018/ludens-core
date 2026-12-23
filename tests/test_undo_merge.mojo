@@ -6,9 +6,14 @@ done one after the other (ROADMAP 17.43).
   drag      two bodies are dragged and only one of them has moved so far; a scene-wide switch goes on late; ticks run in
             between.
   between   what the game does between two parts of a drag is part of neither: digs, the target of a drive.
-  random    60 runs of 10 random transactions on bodies, a mesh, terrain, a joint, a rule, surface materials, drives and
-            entities, with edits of the game in between, half of the runs with ticks: one log merges, another one keeps the
-            steps apart. All undone, and all redone, the two worlds are the same, byte for byte.
+  other     with one merge key, but not on the same joint, entity or parent, or with a drive made: steps of their own.
+  drives    the game poses a drive before or after the part that does.
+  timer     a tool that sets how long a body has been still.
+  thrown    the game throws a sleeping box that the first part of a drag woke: undone it flies on.
+  random    60 runs of 10 random transactions on sleeping bodies, a mesh, terrain, a joint, a rule, surface materials, drives
+            and entities, with edits of the game in between, half of the runs with ticks: one log merges, another one keeps
+            the steps apart. All undone, and all redone, the two worlds are the same, byte for byte (without ticks also in
+            who sleeps and in what is on its way to another place).
 """
 
 from embed.scene_io import body_record, restore_body
@@ -68,6 +73,15 @@ def back_and_forth(mut log: UndoLog, mut w: EmbedWorld, before: List[UInt8], aft
 
 def move(mut w: EmbedWorld, h: Int64, x: Real) raises:
     w.teleport(h, Vec3(x, 4, 0, 0), Quat.identity())
+
+
+def tower(mut w: EmbedWorld, n: Int) raises -> List[Int64]:
+    """`n` boxes on each other, asleep."""
+    var out = List[Int64]()
+    for i in range(n):
+        out.append(w.add_box(Vec3(0, 0.5 + Real(i), 0, 0), HALF, 1, False))
+    run(w, 200)
+    return out^
 
 
 def ground(mut w: EmbedWorld, x: Real) raises -> Int64:
@@ -143,10 +157,7 @@ def test_drag(mut s: Suite) raises:
 
     # who slept before the first part is not known to be right any more after a tick
     w = world()
-    var pile = List[Int64]()
-    for i in range(4):
-        pile.append(w.add_box(Vec3(0, 0.5 + Real(i), 0, 0), HALF, 1, False))
-    run(w, 200)
+    var pile = tower(w, 4)
     var asleep = w.is_sleeping(pile[0]) and w.is_sleeping(pile[3])
     log = UndoLog()
     for k in range(3):
@@ -211,6 +222,111 @@ def test_between(mut s: Suite) raises:
     s.check(w.scene.drives[0].target.y == turn(0.2).y and w.scene.drives[1].target.y == turn(0.9).y, "and so does redo")
 
 
+def test_other(mut s: Suite) raises:
+    """With one merge key, but not on the same things, or with something made: each transaction is a step."""
+    var w = world()
+    var hs = List[Int64]()
+    for k in range(4):
+        hs.append(w.add_box(Vec3(1.2 * Real(k), 3, 0, 0), HALF, 1, False))
+    var js = List[Int]()
+    for k in range(2):
+        js.append(w.add_hinge_joint(hs[2 * k], hs[2 * k + 1], Vec3(0.6, 0, 0, 0), Vec3(-0.6, 0, 0, 0), Vec3(0, 0, 1, 0)))
+    var one = w.spawn_entity(-1, O, Quat.identity())
+    var two = w.spawn_entity(-1, O, Quat.identity())
+    var labels: List[String] = ["the limits of two joints", "two entities without a body", "a new parent twice", "two drives added"]
+    for kind in range(4):
+        var log = UndoLog()
+        var worlds: List[List[UInt8]] = [bytes_of(w)]
+        for k in range(2):
+            log.begin(w, "edit", 1)
+            if kind == 0:
+                log.touch_joint(w, js[k])
+                w.set_joint_limits(js[k], -0.1 * Real(k + 1), 0.2)
+            elif kind == 1:
+                var e = one if k == 0 else two
+                log.touch_entity(w, e)
+                w.set_entity_tags(e, UInt64(k + 1))
+            elif kind == 2:
+                log.touch_entity(w, one)
+                w.set_entity_parent(one, two if k == 0 else w.entity_of(hs[0]))
+            else:
+                _ = w.scene.add_drive(AngularDrive.make(1, 2 + k, Quat.identity(), 4, 0.7, 50))
+            log.commit(w)
+            worlds.append(bytes_of(w))
+        s.eqi(log.steps(), 2, labels[kind] + " with one key are two steps")
+        var good = log.undo(w) and bytes_of(w) == worlds[1] and log.undo(w) and bytes_of(w) == worlds[0]
+        good = good and log.redo(w) and bytes_of(w) == worlds[1] and log.redo(w) and bytes_of(w) == worlds[2]
+        s.check(good and log.undo(w) and log.undo(w), "...undone and redone one by one")
+
+
+def test_drives(mut s: Suite) raises:
+    var w = world()
+    for k in range(3):
+        _ = w.add_box(Vec3(Real(k) * 2, 4, 0, 0), HALF, 1, False)
+    for k in range(2):
+        _ = w.scene.add_drive(AngularDrive.make(1 + k, 2 + k, Quat.identity(), 4, 0.7, 50))
+    var log = UndoLog()
+    for k in range(2):
+        log.begin(w, "pose", 1)
+        w.scene.drives[k].target = turn(0.5)
+        log.commit(w)
+        if k == 0:
+            w.scene.drives[1].target = turn(0.3)  # the game
+    s.check(log.steps() == 1 and log.undo(w), "the second drive is posed by the game and then by the second part")
+    s.check(w.scene.drives[0].target.y == 0 and w.scene.drives[1].target.y == turn(0.3).y, "undo gives it the pose of the game")
+
+    w.scene.drives[1].target = Quat.identity()
+    log = UndoLog()
+    for k in range(2):
+        log.begin(w, "pose", 1)
+        w.scene.drives[k].target = turn(0.1 + 0.1 * Real(k))
+        log.commit(w)
+        if k == 0:
+            w.scene.drives[0].target = turn(0.9)  # the game
+    s.check(log.steps() == 1 and log.undo(w) and log.redo(w), "the first drive is posed by the first part and then by the game")
+    s.check(
+        w.scene.drives[0].target.y == turn(0.1).y and w.scene.drives[1].target.y == turn(0.2).y,
+        "redo gives it the pose of the first part, as that step alone does",
+    )
+
+
+def test_timer(mut s: Suite) raises:
+    var w = world()
+    var a = w.add_box(Vec3(0, 4, 0, 0), HALF, 1, False)
+    var log = UndoLog()
+    for k in range(2):
+        log.begin(w, "drag", 1)
+        log.touch(w, a)
+        move(w, a, Real(k + 1))
+        w.scene.bset.sleep_timer[1] = 0.1 * Real(k + 1)
+        log.commit(w)
+    s.check(log.steps() == 1 and log.undo(w) and w.scene.bset.sleep_timer[1] == 0, "a tool that sets how long a body was still")
+    s.check(log.redo(w) and w.scene.bset.sleep_timer[1] == Real(0.1) * 2, "redone it is what the last part set")
+
+
+def test_thrown(mut s: Suite) raises:
+    """A drag of two parts; the first one wakes a tower. With `k` 1 the game throws the top box between them."""
+    for k in range(2):
+        var w = world()
+        var hs = tower(w, 3)
+        var asleep = w.is_sleeping(hs[0]) and w.is_sleeping(hs[2])
+        var log = UndoLog()
+        for part in range(2):
+            log.begin(w, "push", 1)
+            log.touch(w, hs[0])
+            w.set_velocity(hs[0], Vec3(0.1 * Real(part + 1), 0, 0, 0), O)
+            log.commit(w)
+            if k == 1 and part == 0:
+                w.set_velocity(hs[2], Vec3(0, 5, 0, 0), O)
+        s.check(asleep and log.steps() == 1 and log.undo(w), "a box below others is pushed in two parts")
+        if k == 0:
+            s.check(w.is_sleeping(hs[0]) and w.is_sleeping(hs[1]) and w.is_sleeping(hs[2]), "undone all sleep again")
+            continue
+        var y = w.state(hs[2]).pos[1]
+        run(w, 20)
+        s.check(w.state(hs[2]).pos[1] - y > 0.3, "the top one was thrown between them: undone it flies on")
+
+
 # ------------------------------------------------------------------ random
 
 
@@ -223,7 +339,6 @@ struct Edit(Copyable, ImplicitlyCopyable, Movable):
     var z: Real
 
 
-comptime GAME = 13  # edits below this one can also be done by the game
 comptime EDITS = 15
 
 
@@ -240,12 +355,10 @@ struct Stage(Movable):
     var crate: Int64
     var mark: Int64
     var joint: Int
-    var moves: Bool  # the game may move what others follow
 
-    def __init__(out self, ticks: Bool) raises:
+    def __init__(out self) raises:
         self.w = world()
         self.log = UndoLog()
-        self.moves = ticks
         self.a = self.w.add_box(Vec3(0, 2, 0, 0), HALF, 1, False)
         self.b = self.w.add_box(Vec3(1.2, 2, 0, 0), HALF, 1, False)
         self.joint = self.w.add_hinge_joint(self.a, self.b, Vec3(0.6, 0, 0, 0), Vec3(-0.6, 0, 0, 0), Vec3(0, 0, 1, 0))
@@ -259,6 +372,7 @@ struct Stage(Movable):
         _ = self.w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
         _ = self.w.scene.add_drive(AngularDrive.make(1, 2, Quat.identity(), 4, 0.7, 5))
         _ = self.w.scene.add_drive(AngularDrive.make(2, 1, Quat.identity(), 4, 0.7, 5))
+        run(self.w, 200)
 
     def do(mut self, e: Edit, named: Bool) raises:
         ref w = self.w
@@ -311,17 +425,18 @@ struct Stage(Movable):
             self.do(Edit(0, e.n, e.x, e.y, e.z) if few else e, True)
         self.log.commit(self.w)
 
-    def state(mut self) raises -> List[UInt8]:
-        """The save without who sleeps, and with what follows the deck in its place. The merged step does not know the ticks
-        between its parts: it wakes bodies that a single step can put back to sleep, and what the game gave another place on
-        the deck goes there at once instead of in the next tick."""
-        var at = self.w.entity_pose(self.deck)
-        self.w.teleport_entity(self.deck, at.pos, at.rot)
-        ref b = self.w.scene.bset
-        for i in range(len(b)):
-            b.sleeping[i] = False
-            b.sleep_timer[i] = 0
-            b.island[i] = -1
+    def state(mut self, ticks: Bool) raises -> List[UInt8]:
+        """The save. If ticks ran, without who sleeps, and with what follows the deck in its place: the merged step does not
+        know the ticks between its parts. It wakes bodies that a single step can put back to sleep, and what the game gave
+        another place on the deck goes there at once instead of in the next tick."""
+        if ticks:
+            var at = self.w.entity_pose(self.deck)
+            self.w.teleport_entity(self.deck, at.pos, at.rot)
+            ref b = self.w.scene.bset
+            for i in range(len(b)):
+                b.sleeping[i] = False
+                b.sleep_timer[i] = 0
+                b.island[i] = -1
         var out = bytes_of(self.w)
         for h in [self.a, self.b]:
             out.append(UInt8(self.w.get_material(h) & 0xFF))
@@ -332,13 +447,14 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
     """Are the two worlds the same, and the steps of each log."""
     var rng = SplitMix64(UInt64(seed))
     var ticks = seed % 2 == 1
-    var one = Stage(ticks)
-    var many = Stage(ticks)
+    var one = Stage()
+    var many = Stage()
+    var slept = one.w.is_sleeping(one.a) and one.w.is_sleeping(one.b)
     var n = 0
 
-    def draw(mut rng: SplitMix64, n: Int, kinds: Int) -> Edit:
+    def draw(mut rng: SplitMix64, n: Int) -> Edit:
         return Edit(
-            range_i(rng, 0, kinds), n, Real(range_i(rng, -30, 30)) * 0.1, Real(range_i(rng, 0, 20)) * 0.1,
+            range_i(rng, 0, EDITS), n, Real(range_i(rng, -30, 30)) * 0.1, Real(range_i(rng, 0, 20)) * 0.1,
             Real(range_i(rng, -30, 30)) * 0.1,
         )
 
@@ -346,13 +462,13 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
         var edits = List[Edit]()
         for _ in range(range_i(rng, 1, 4)):
             n += 1
-            edits.append(draw(rng, n, EDITS))
+            edits.append(draw(rng, n))
         var few = range_i(rng, 0, 8) == 0
         one.transaction(1, few, edits)
         many.transaction(0, few, edits)
         for _ in range(range_i(rng, 0, 3)):
             n += 1
-            var e = draw(rng, n, EDITS if ticks else GAME)
+            var e = draw(rng, n)
             one.do(e, False)
             many.do(e, False)
         if ticks and range_i(rng, 0, 3) == 0:
@@ -363,26 +479,27 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
         pass
     while many.log.undo(many.w):
         pass
-    var good = one.state() == many.state()
+    var good = one.state(ticks) == many.state(ticks)
     while one.log.redo(one.w):
         pass
     while many.log.redo(many.w):
         pass
-    good = good and one.state() == many.state()
-    return (good and one.log.steps() == steps[0], steps[0], steps[1])
+    good = good and one.state(ticks) == many.state(ticks)
+    return (good and slept and one.log.steps() == steps[0], steps[0], steps[1])
 
 
 def test_random(mut s: Suite) raises:
-    var bad = 0
+    var bad = String()
     var one = 0
     var many = 0
     for seed in range(60):
         var r = random_run(seed)
-        bad += Int(not r[0])
+        if not r[0]:
+            bad += " " + String(seed)
         one += r[1]
         many += r[2]
     print("  60 random runs:", many, "steps, merged into", one)
-    s.eqi(bad, 0, "merged steps do what the single ones do")
+    s.check(bad == "", "merged steps do what the single ones do" + ("" if bad == "" else ", not for seeds" + bad))
     s.check(many > 550 and one * 3 < many, "most of the steps are merged")
 
 
@@ -391,5 +508,9 @@ def main() raises:
     test_apart(s)
     test_drag(s)
     test_between(s)
+    test_other(s)
+    test_drives(s)
+    test_timer(s)
+    test_thrown(s)
     test_random(s)
     s.finish()

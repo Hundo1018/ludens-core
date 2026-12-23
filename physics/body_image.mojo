@@ -2,9 +2,10 @@
 
 `read_image` copies the body's rows of `BodySet` and `ColliderSet`, its tier, and for a kinematic triangle mesh the
 vertices (for one that is fixed only when asked to: before it is made kinematic). `write_image` puts them on a body that
-is alive, or gives the body its old slot and handle back when it was removed. The vertices, heights or children of any other shape are not copied: `BodyImage.shape` names them by their row in
-the scene's tables, which keep the row after `remove_body`. When the scene was replaced (loaded) since, or to keep the
-image longer than the scene, copy them with `ColliderSet.copy_geometry` and put the row it returns into `shape`.
+is alive, or gives the body its old slot and handle back when it was removed. The vertices, heights or children of any
+other shape are not copied: `BodyImage.shape` names them by their row in the scene's tables, which keep the row after
+`remove_body`. When the scene was replaced (loaded) since, or to keep the image longer than the scene, copy them with
+`ColliderSet.copy_geometry` and put the row it returns into `shape`.
 
 Not in the image, because it does not belong to the one body: `sleeping`, `sleep_timer` and `island` (the caller keeps
 these columns for every body), contact rules, and the scene-wide switches (`any_props`, ...), which `read_flags` and

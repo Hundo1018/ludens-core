@@ -9,10 +9,17 @@ other test of it pass.
   joint      named, changed and then removed: one record, with the state from before both.
   terrain    a field replaced by another one of the same size: its heights are stored once.
   shape      another hull given to a body that is about to fall asleep.
-  sleep      bodies moved or replaced outside the log in the same tick stay awake; what rested on a body that goes falls.
+  sleep      bodies moved, replaced, pushed or kept awake outside the log in the same tick stay awake; what rested on a body
+             that goes falls.
   refused    a joint or a drive on the second of two bodies, a welded fragment, a mesh with other vertices or triangles, a
-             world in which a body of the step has not been made yet: nothing changes.
+             world in which a body of the step has not been made yet, or one that a removed drive or rule acted on is gone:
+             nothing changes.
   snapshot   `SnapshotUndo` gives back the host's material.
+  impulses   those a joint and a drive had in the last step are never put back.
+  nested     a mesh named outside and another one changed inside; a body moved in both.
+  frozen     a kinematic mesh that was moved and then frozen, deleted.
+  rest       who sleeps, and how long the others were still: set by hand, after five ticks, with a body added.
+  material   a new surface material: all of its lists end where they did.
 """
 
 from embed.scene_io import body_record, restore_body
@@ -21,6 +28,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
+from physics.contact6 import ContactRule, RULE_CONVEYOR
 from physics.joints6 import AngularDrive, JOINT_BROKEN
 from physics.rigid6 import Inertia3, QuatBody6
 
@@ -417,6 +425,198 @@ def test_refused(mut s: Suite) raises:
     s.check(refused(log, w) and not w.is_alive(p), "a world in which the second body of the step has not been made yet")
 
 
+def test_impulses(mut s: Suite) raises:
+    """The impulses that a joint and a drive had in the last step are no part of an edit: they fit no other world."""
+    var w = world()
+    var a = w.add_box(Vec3(0, 4, 0, 0), HALF, 0, True)
+    var b = w.add_box(Vec3(1.2, 4, 0, 0), HALF, 1, False)
+    var c = w.add_box(Vec3(2.4, 4, 0, 0), HALF, 1, False)
+    var j = w.add_hinge_joint(a, b, Vec3(0.6, 0, 0, 0), Vec3(-0.6, 0, 0, 0), Vec3(0, 0, 1, 0))
+    _ = w.add_weld_joint(b, c, Vec3(0.6, 0, 0, 0), Vec3(-0.6, 0, 0, 0))
+    w.set_joint_limits(j, -0.05, 0.05)
+    _ = w.scene.add_drive(AngularDrive.make(1, 2, turn(0.3), 4, 0.7, 50))
+    run(w, 30)
+    ref joint = w.scene.joints[j]
+    ref ext = w.scene.jext[j]
+    var drive = w.scene.drives[0].acc
+    s.check(
+        dot3(joint.acc, joint.acc) > 0 and dot3(joint.acc_ang, joint.acc_ang) > 0 and ext.acc_lo + ext.acc_hi != 0
+        and dot3(drive, drive) > 0,
+        "a hinge at its limit and a drive under load",
+    )
+    var log = UndoLog()
+    log.begin(w, "look")
+    log.touch_joint(w, j)
+    run(w, 1)
+    log.commit(w)
+    s.eqi(log.steps(), 0, "a joint is named and a tick runs: no step")
+    log.begin(w, "limits")
+    log.touch_joint(w, j)
+    w.set_joint_limits(j, -0.04, 0.04)
+    w.scene.drives[0].target = turn(0.2)
+    log.commit(w)
+    run(w, 1)
+    for k in range(2):
+        _ = log.undo(w) if k == 0 else log.redo(w)
+        var none = dot3(w.scene.joints[j].acc, w.scene.joints[j].acc) == 0
+        none = none and dot3(w.scene.joints[j].acc_ang, w.scene.joints[j].acc_ang) == 0
+        none = none and w.scene.jext[j].acc_lo == 0 and w.scene.jext[j].acc_hi == 0
+        none = none and dot3(w.scene.drives[0].acc, w.scene.drives[0].acc) == 0
+        s.check(none, ("undone" if k == 0 else "redone") + ": the joint and the drive start without impulses")
+        run(w, 1)
+
+
+def dot3(a: Vec3, b: Vec3) -> Real:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def test_nested(mut s: Suite) raises:
+    var w = world()
+    var v: List[Real] = [4, 1, -2, 8, 1, -2, 8, 1, 2, 4, 1, 2]
+    var hs = List[Int64]()
+    for k in range(2):
+        for i in range(4):
+            v[3 * i] += 5 * Real(k)
+        hs.append(pack_body(w.scene.add_trimesh(QuatBody6.at_rest(O, Inertia3.box(1, 1, 1, 1)), v, [0, 2, 1, 0, 3, 2])))
+    var a = w.add_box(Vec3(0, 3, 0, 0), HALF, 1, False)
+    var before = bytes_of(w)
+    var log = UndoLog()
+    log.begin(w, "outer")
+    log.touch(w, hs[0])
+    log.begin(w, "inner")
+    log.touch(w, hs[1])
+    v[1] = 3
+    w.scene.colliders.move_trimesh(2, v)
+    log.commit(w)
+    log.commit(w)
+    var after = bytes_of(w)
+    s.check(after != before and back_and_forth(log, w, before, after), "one mesh named outside, another one changed inside")
+
+    log.begin(w, "outer")
+    log.touch(w, a)
+    w.teleport(a, Vec3(1, 3, 0, 0), Quat.identity())
+    log.begin(w, "inner")
+    log.touch(w, a)
+    w.teleport(a, Vec3(2, 3, 0, 0), Quat.identity())
+    log.commit(w)
+    log.commit(w)
+    after = bytes_of(w)
+    s.check(back_and_forth(log, w, before, after), "a body moved outside and again inside goes back to where it was at first")
+
+
+def test_frozen(mut s: Suite) raises:
+    var w = world()
+    var v: List[Real] = [-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2]
+    var body = QuatBody6(Vec3(6, 1, 0, 0), Quat.identity(), O, O, Inertia3.box(1, 1, 1, 1))
+    var h = pack_body(w.scene.add_trimesh(body^, v, [0, 2, 1, 0, 3, 2]))
+    w.set_kinematic(h)
+    w.teleport(h, Vec3(5, 1.5, 0.5, 0), turn(0.4))
+    run(w, 1)
+    w.scene.freeze(unpack_body(h))
+    var before = bytes_of(w)
+    var log = UndoLog()
+    log.begin(w, "delete")
+    log.touch(w, h)
+    w.remove(h)
+    log.commit(w)
+    var good = log.undo(w) and bytes_of(w) == before and log.redo(w) and not w.is_alive(h)
+    s.check(good and log.undo(w) and bytes_of(w) == before, "a kinematic mesh that was moved and then frozen, deleted and back, twice")
+
+
+def test_rest(mut s: Suite) raises:
+    """Who sleeps, and for how long the others have been still, is compared a block of bodies at a time."""
+    var w = world()
+    var a = w.add_box(Vec3(0, 0.5, 0, 0), HALF, 1, False)
+    run(w, 200)
+    var log = UndoLog()
+    w.scene.bset.sleep_timer[1] = 0
+    push(log, w, a)
+    s.check(not w.is_sleeping(a) and log.undo(w) and w.is_sleeping(a), "a body that was put to sleep by hand sleeps again")
+
+    w.scene.wake(unpack_body(a))
+    run(w, 5)
+    var before = bytes_of(w)
+    var still = w.scene.bset.sleep_timer[1]
+    push(log, w, a)
+    s.check(still > 0 and w.scene.bset.sleep_timer[1] == 0 and log.undo(w), "a body that lay still for five ticks is pushed")
+    s.check(w.scene.bset.sleep_timer[1] == still and bytes_of(w) == before, "undone, it has been still for as long as before")
+
+    run(w, 200)
+    var asleep = w.is_sleeping(a)
+    log.begin(w, "push and add")
+    log.touch(w, a)
+    w.set_velocity(a, Vec3(0.5, 0, 0, 0), O)
+    log.created(w, w.add_box(Vec3(4, 0.5, 0, 0), HALF, 1, False))
+    log.commit(w)
+    s.check(asleep and log.undo(w) and w.is_sleeping(a), "a sleeping body pushed and another one added in one step")
+
+
+def test_awake(mut s: Suite) raises:
+    """What keeps a body awake besides its place and its speed."""
+    var labels: List[String] = [
+        "the top box is spun", "a force acts on the top box", "the top box may not sleep any more", "the top box is made kinematic",
+    ]
+    for k in range(len(labels)):
+        var w = world()
+        var hs = pile(w)
+        var top = unpack_body(hs[2])
+        var asleep = w.is_sleeping(hs[2])
+        var log = UndoLog()
+        push(log, w, hs[1])
+        if k == 0:
+            w.set_velocity(hs[2], O, Vec3(0, 5, 0, 0))
+        elif k == 1:
+            w.scene.add_force(top, Vec3(0, 600, 0, 0))
+        elif k == 2:
+            w.scene.set_can_sleep(top, False)
+        else:
+            w.set_kinematic(hs[2])
+        _ = log.undo(w)
+        var at = w.state(hs[2])
+        s.check(asleep and not w.is_sleeping(hs[2]), labels[k] + " outside the log, in the same tick: undo leaves it awake")
+        if k < 2:
+            run(w, 20)
+            var now = w.state(hs[2])
+            s.check(abs(now.rot.y - at.rot.y) > 0.05 if k == 0 else now.pos[1] - at.pos[1] > 0.3, "...and it moves")
+
+
+def test_refused_more(mut s: Suite) raises:
+    for k in range(2):
+        var w = world()
+        var a = w.add_box(Vec3(0, 3, 0, 0), HALF, 1, False)
+        var b = w.add_box(Vec3(3, 3, 0, 0), HALF, 1, False)
+        _ = w.scene.add_drive(AngularDrive.make(1, 2, turn(0.1), 4, 0.7, 50))
+        _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 2, Vec3(1, 0, 0, 0), 0))
+        var log = UndoLog()
+        log.begin(w, "without")
+        log.touch(w, a)
+        if k == 0:
+            w.scene.drives.clear()
+        else:
+            w.scene.remove_contact_rule(0)
+        log.commit(w)
+        if k == 1:
+            w.scene.drives.clear()
+        else:
+            w.scene.remove_contact_rule(0)
+        w.remove(b)
+        s.check(refused(log, w), "the body of a " + ("drive" if k == 0 else "contact rule") + " that the step removed is gone")
+
+
+def test_material(mut s: Suite) raises:
+    var w = world()
+    w.set_material_softness(1, 20, 1)
+    var log = UndoLog()
+    log.begin(w, "soften")
+    w.set_material_softness(4, 30, 0.5)
+    log.commit(w)
+    for _ in range(2):
+        _ = log.undo(w)
+        s.check(len(w.scene.material_hz) == 2 and len(w.scene.material_zeta) == 2, "a new material undone: both of its lists end where they did")
+        _ = log.redo(w)
+        s.check(w.scene.material_hz[4] == 30 and w.scene.material_zeta[4] == 0.5, "redone")
+
+
 def main() raises:
     var s = Suite("undo_corners")
     test_contacts(s)
@@ -427,4 +627,11 @@ def main() raises:
     test_shape(s)
     test_sleep(s)
     test_refused(s)
+    test_impulses(s)
+    test_nested(s)
+    test_frozen(s)
+    test_rest(s)
+    test_awake(s)
+    test_refused_more(s)
+    test_material(s)
     s.finish()

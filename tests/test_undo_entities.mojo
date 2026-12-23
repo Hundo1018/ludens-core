@@ -16,6 +16,7 @@ from geometry.vec import Real, Vec3
 from harness.runner import Suite
 from physics.joint_ext import JointRow
 from physics.joints6 import JOINT_BROKEN
+from physics.rigid6 import Inertia3, QuatBody6
 from scheduler.rng import range_i, SplitMix64
 
 comptime DT = 1.0 / 60.0
@@ -1065,6 +1066,247 @@ def test_random(mut s: Suite) raises:
     s.check(bad == 0, String(steps) + " random transactions back and forth" + (String() if bad == 0 else " [" + String(bad) + " wrong; " + first + "]"))
 
 
+def test_behind(mut s: Suite) raises:
+    """A body removed through the scene: its entity, and what is below that, goes when the world looks at them next."""
+    var w = world()
+    var h = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
+    var log = UndoLog()
+    log.begin(w, "swap")
+    log.touch(w, h)  # named before the world has any entity
+    var mark = w.spawn_entity(w.entity_of(h), O, ID)
+    log.created_entity(w, mark)
+    w.scene.remove_body(unpack_body(h))
+    log.commit(w)
+    s.check(not w.entity_alive(mark) and w.entity_count() == 1, "a mark made below a body goes with it, in one transaction")
+    s.check(log.undo(w) and w.is_alive(h) and w.entity_count() == 2, "undone: the body is back, without the mark")
+    s.check(log.redo(w) and not w.is_alive(h) and w.entity_count() == 1, "redone: it is gone")
+
+    # the same after the commit
+    w = world()
+    var a = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
+    var b = w.spawn_entity(NO_ENTITY, O, ID)
+    var c = w.spawn_entity(w.entity_of(a), O, ID)
+    log = UndoLog()
+    reparent(log, w, c, b)
+    w.scene.remove_body(unpack_body(a))
+    var raised = False
+    try:
+        _ = log.undo(w)
+    except:
+        raised = True
+    s.check(raised and w.entity_alive(c) and w.entity_parent(c) == b, "the body of the old parent is gone: refused")
+
+    w = world()
+    log = UndoLog()
+    log.begin(w, "add")
+    a = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
+    log.created(w, a)
+    log.commit(w)
+    var on = w.add_box(Vec3(0, 4, 0, 0), ONE, 1, False)
+    w.set_entity_parent(w.entity_of(on), w.entity_of(a))
+    w.scene.remove_body(unpack_body(on))
+    s.check(log.undo(w) and not w.is_alive(a), "a body put below an added one and removed again is not in the way")
+
+
+def test_frames(mut s: Suite) raises:
+    """Two parents at one place: the numbers of a child stay the same when it goes from one to the other."""
+    var w = world()
+    var a = w.spawn_entity(NO_ENTITY, O, ID)
+    var b = w.spawn_entity(NO_ENTITY, O, ID)
+    var sign = w.add_box(Vec3(0, 2, 0, 0), ONE, 0, True)
+    var e = w.entity_of(sign)
+    w.set_entity_parent(e, a)
+    var log = UndoLog()
+    reparent(log, w, e, b)
+    w.teleport_entity(b, Vec3(10, 0, 0, 0), ID)
+    run(w, 2)
+    s.check(w.state(sign).pos[0] == 10, "the new parent moves on")
+    s.check(log.undo(w) and w.state(sign).pos[0] == 0 and on_place(w, e), "undone the child is where the old one is, at once")
+
+    # attached before the world had entities
+    var x = EmbedWorld(DT, O)
+    var lid = x.add_box(Vec3(1, 3, 0, 0), ONE, 0, True)
+    var box = x.add_box(Vec3(1, 1, 0, 0), ONE, 1, False)
+    log = UndoLog()
+    log.begin(x, "put the lid on")
+    log.touch(x, lid)
+    x.set_entity_parent(x.entity_of(lid), x.entity_of(box))
+    log.commit(x)
+    x.set_velocity(box, Vec3(60, 0, 0, 0), O)
+    run(x, 3)
+    s.check(abs(x.state(lid).pos[0] - 4) < 0.01, "the lid goes along with the box")
+    s.check(log.undo(x) and x.state(lid).pos[0] == 1 and x.scene.bset.is_static(0), "undone it is where it was, and static")
+
+
+def test_numbers(mut s: Suite) raises:
+    """The numbers of the entities: which are free and in which order, and which were given out."""
+    var w = world()
+    var es = List[Int64]()
+    for _ in range(3):
+        es.append(w.spawn_entity(NO_ENTITY, O, ID))
+    var log = UndoLog()
+    log.begin(w, "delete three")
+    for e in es:
+        log.touch_entity(w, e)
+    for k in [1, 2, 0]:
+        w.despawn_entity(es[k])
+    log.commit(w)
+    var free = w.ents.ecs.backend.free_ids.copy()
+    s.check(log.undo(w) and log.redo(w), "three entities named in one order and deleted in another")
+    s.check(len(free) == 3 and w.ents.ecs.backend.free_ids == free, "redone, the next ones get the numbers in the same order")
+
+    w = world()
+    _ = w.entities()
+    var early = w.save()
+    var late = w.spawn_entity(NO_ENTITY, O, ID)
+    log = UndoLog()
+    despawn(log, w, late)
+    w.load(early)
+    s.check(refused(log, w), "a world in which the entity has not been made yet: refused")
+
+    w = world()
+    var a = w.spawn_entity(NO_ENTITY, O, ID)
+    log = UndoLog()
+    despawn(log, w, a)
+    var b = w.spawn_entity(NO_ENTITY, O, ID)
+    w.despawn_entity(b)
+    s.check(log.undo(w) and (a & 0xFFFFFFFF) == (b & 0xFFFFFFFF), "an entity is back, a later one had its number")
+    w.set_persistent(a, True)
+    _ = w.clear_level()
+    for _ in range(4):
+        _ = w.spawn_entity(NO_ENTITY, O, ID)
+    s.check(not w.entity_alive(a) and not w.entity_alive(b), "in the next level neither handle names an entity")
+
+    w = world()
+    var old = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
+    _ = w.entity_of(old)
+    w.remove(old)
+    var new = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
+    _ = w.entity_of(new)
+    s.check(unpack_body(old).slot == unpack_body(new).slot, "a body in the slot of an older one")
+    s.check(w.ents.entity_of(unpack_body(old)).id < 0 and w.ents.entity_of(unpack_body(new)).id > 0, "the entity there is not the older one's")
+
+
+def test_members(mut s: Suite) raises:
+    var w = world()
+    var g = w.spawn_entity(NO_ENTITY, O, ID)
+    var es = List[Int64]()
+    for k in range(3):
+        es.append(w.spawn_entity(NO_ENTITY, O, ID))
+        w.add_to_group(es[k], g)
+    var log = UndoLog()
+    log.begin(w, "to the end")
+    log.touch_entity(w, es[0])
+    w.remove_from_group(es[0], g)
+    w.add_to_group(es[0], g)
+    log.commit(w)
+    s.check(w.group_members(g) == [es[1], es[2], es[0]], "a member moved to the end of its group")
+    w.remove_from_group(es[0], g)
+    s.check(log.undo(w) and w.group_members(g) == [es[1], es[2]] and len(w.entity_groups(es[0])) == 0, "the game took it out since: undone it stays out")
+
+    log.begin(w, "leave")
+    log.touch_entity(w, es[1])
+    w.remove_from_group(es[1], g)
+    log.commit(w)
+    w.despawn_entity(g)
+    s.check(log.undo(w) and len(w.entity_groups(es[1])) == 0, "the group itself is gone since: undone without it")
+
+
+def test_hold(mut s: Suite) raises:
+    """What the game does to the body of a child meanwhile."""
+    for ticks in [0, 2]:
+        var when = " (" + String(ticks) + " ticks)"
+        var w = world()
+        var p = w.spawn_entity(NO_ENTITY, O, ID)
+        var box = w.add_box(Vec3(0, 3, 0, 0), ONE, 1, False)
+        var e = w.entity_of(box)
+        w.set_entity_parent(e, p)
+        var log = UndoLog()
+        reparent(log, w, e, NO_ENTITY)
+        w.set_kinematic(box)
+        run(w, ticks)
+        s.check(log.undo(w) and w.entity_parent(e) == p, "a dynamic child let go, made kinematic by the game, and back" + when)
+        w.teleport_entity(p, Vec3(4, 0, 0, 0), ID)
+        run(w, 1)
+        s.check(w.state(box).pos[0] == 4, "...follows its parent, as a kinematic child does" + when)
+
+    var w = world()
+    var truck = w.add_box(Vec3(0, 5, 10, 0), Vec3(2, 0.5, 1, 0), 1, False)
+    w.set_kinematic(truck)
+    w.set_velocity(truck, Vec3(3, 0, 0, 0), O)
+    var et = w.entity_of(truck)
+    var v: List[Real] = [-1, 1, -1, 1, 1, -1, 1, 1, 1, -1, 1, 1]
+    var still = QuatBody6(Vec3(0, 5, 10, 0), ID, O, O, Inertia3.box(1, 1, 1, 1))
+    for k in range(4):
+        v[3 * k + 2] += 10
+        v[3 * k + 1] += 5
+    var deck = pack_body(w.scene.add_trimesh(still^, v, [0, 2, 1, 0, 3, 2]))
+    var sign = w.add_box(Vec3(0, 6, 10, 0), Vec3(0.1, 0.1, 0.1, 0), 0, True)
+    var lamp = w.add_box(Vec3(1, 6, 10, 0), Vec3(0.1, 0.1, 0.1, 0), 0, True)
+    for h in [deck, sign, lamp]:
+        w.set_entity_parent(w.entity_of(h), et)
+    run(w, 3)
+    var was = w.scene.colliders.meshes[0].v.copy()
+    var log = UndoLog()
+    log.begin(w, "move the truck")
+    log.touch(w, truck, below=False)
+    w.teleport(truck, Vec3(0, 9, 0, 0), turn(0.7))
+    log.commit(w)
+    w.scene.freeze(unpack_body(lamp))
+    var moved = w.scene.colliders.meshes[0].v != was
+    s.check(moved and log.undo(w) and w.scene.colliders.meshes[0].v == was, "a mesh on the truck: its vertices go back with it, at once")
+    s.check(on_place(w, w.entity_of(sign)) and w.state(lamp).pos[1] == 10, "a lamp that the game froze meanwhile stays where it is")
+    w.scene.unfreeze(unpack_body(lamp))
+    run(w, 1)
+    s.check(on_place(w, w.entity_of(lamp)), "and goes to its place when it is let go")
+
+    # thrown off the truck and caught elsewhere, all in one tick
+    w.scene.set_dynamic(unpack_body(sign))
+    w.teleport(sign, Vec3(9, 7, 10, 0), ID)
+    w.set_kinematic(sign)
+    var x = w.state(truck).pos[0]
+    run(w, 1)
+    s.check(on_place(w, w.entity_of(sign)) and abs(w.state(sign).pos[0] - 9 - (w.state(truck).pos[0] - x)) < 1e-4, "made kinematic it follows from where it is")
+
+    # its slot is given to another body
+    despawn(log, w, w.entity_of(lamp))
+    _ = log.undo(w)
+    run(w, 1)
+    _ = log.redo(w)
+    var post = w.add_box(Vec3(-20, 1, 0, 0), ONE, 0, True)
+    run(w, 5)
+    s.check(unpack_body(post).slot == unpack_body(lamp).slot and w.state(post).pos[0] == -20, "a post in the slot of a lamp whose deletion was redone stands still")
+
+
+def test_same_tick_more(mut s: Suite) raises:
+    var labels: List[String] = ["its place on the truck changed", "a tick ran", "its new parent moved"]
+    for k in range(3):
+        var w = world()
+        var truck = w.add_box(Vec3(0, 5, 10, 0), Vec3(2, 0.5, 1, 0), 1, False)
+        w.set_kinematic(truck)
+        var et = w.entity_of(truck)
+        var lamp = w.entity_of(w.add_box(Vec3(0, 6, 10, 0), Vec3(0.1, 0.1, 0.1, 0), 0, True))
+        w.set_entity_parent(lamp, et)
+        var pole = w.spawn_entity(NO_ENTITY, Vec3(0, 5, 0, 0), turn(1))
+        run(w, 3)
+        var log = UndoLog()
+        if k < 2:
+            w.set_entity_local_pose(lamp, Vec3(0, 2, 0, 0), ID)  # it gets there in the next tick
+            log.begin(w, "move the truck")
+            log.touch(w, truck)
+            w.teleport(truck, Vec3(0, 9, 0, 0), turn(0.7))
+            log.commit(w)
+        else:
+            reparent(log, w, lamp, pole)
+        if k == 0:
+            w.set_entity_local_pose(lamp, Vec3(0, 3, 0, 0), ID)
+        elif k == 1:
+            run(w, 1)
+        else:
+            w.teleport_entity(pole, Vec3(7, 5, 0, 0), turn(2))
+        s.check(log.undo(w) and w.entity_parent(lamp) == et and on_place(w, lamp), "a lamp, " + labels[k] + " since: undone it is on the truck, at once")
+
+
 def main() raises:
     var s = Suite("undo_entities")
     test_delete(s)
@@ -1081,5 +1323,11 @@ def main() raises:
     test_nested(s)
     test_layer(s)
     test_large(s)
+    test_behind(s)
+    test_frames(s)
+    test_numbers(s)
+    test_members(s)
+    test_hold(s)
+    test_same_tick_more(s)
     test_random(s)
     s.finish()

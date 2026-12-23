@@ -62,6 +62,8 @@ def main() raises:
     test_nested(s)
     test_order(s)
     test_others(s)
+    test_other_owner(s)
+    test_restored(s)
     test_many(s)
     s.finish()
 
@@ -179,6 +181,44 @@ def test_others(mut s: Suite) raises:
     for id in range(9):
         twice += max(len(r.targets(MEMBER_OF, Entity(id, 0))) - 1, 0)
     s.eqi(twice, 0, "...from the members' side too")
+
+
+def test_other_owner(mut s: Suite) raises:
+    """The group is deleted since and its id given to another one: that list is not the one that was recorded."""
+    var r = RelationStore()
+    var member = Entity(1, 0)
+    var w = r.watch()
+    r.relate(MEMBER_OF, member, Entity(5, 0))
+    r.relate(MEMBER_OF, Entity(2, 0), Entity(5, 0))
+    var c = r.changes(w)
+    r.unwatch(w)
+    r.clear_entity(Entity(5, 0))
+    r.relate(MEMBER_OF, member, Entity(5, 1))
+    var now = text(r)
+    exchange(r, c.after, c.before)
+    var of = r.targets(MEMBER_OF, member)
+    var in_it = r.sources(MEMBER_OF, Entity(5, 1))
+    s.check(len(of) == 1 and of[0] == Entity(5, 1), "a member of a deleted group joined another one with its id: it stays in that one")
+    s.check(len(in_it) == 1 and in_it[0] == member and text(r) == now, "...from the group's side too, and nothing else changed")
+
+
+def test_restored(mut s: Suite) raises:
+    """Taken back in a store that was read from a save, where the relation is not in use any more."""
+    var r = RelationStore()
+    var member = Entity(1, 0)
+    var group = Entity(5, 0)
+    r.relate(CHILD_OF, member, Entity(0, 0))
+    r.relate(MEMBER_OF, member, group)
+    var before = text(r)
+    var w = r.watch()
+    r.unrelate(MEMBER_OF, member, group)
+    var c = r.changes(w)
+    var read = RelationStore()
+    read.restore(r.edges())
+    exchange(read, c.after, c.before)
+    s.check(text(read) == before, "the member is back in its group, in a store that did not know the relation")
+    read.clear_entity(member)
+    s.check(read.is_empty() and len(read.edges()) == 0, "and when it is deleted it leaves the group")
 
 
 def test_many(mut s: Suite) raises:

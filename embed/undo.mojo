@@ -25,9 +25,10 @@ move the vertices of its mesh, dig its heightfield, edit edge flags and triangle
 
 A step holds the fields that changed (`embed.undo_step`), so `undo` puts those back and leaves alone what the simulation
 did since. A removed body comes back under its old handle: the selection and references an editor holds are valid again.
-Right after the edit (no tick since, and none of the bodies it woke moved by others) `undo` also puts back who was asleep,
-so the world's save is the one from before, byte for byte; later it wakes what it touches. The contact impulses of the last
-step are not kept.
+Right after the edit (no tick since, and none of the bodies it woke moved, pushed or kept awake by others) `undo` also puts
+back who was asleep, so the world's save is the one from before, byte for byte; later it wakes what it touches. What it does
+not see is a bare `wake`, or a change of a joint alone, outside the log in that same tick: the body sleeps again. The contact
+impulses of the last step are not kept.
 
 Transactions nest: `commit` of an inner one makes its edits part of the outer one, `abort` takes back the innermost one.
 Consecutive transactions with the same non-zero `merge_key` on the same bodies merge into one step (a drag is one undo).
@@ -42,7 +43,8 @@ it; `touch_entity` and `created_entity` name an entity with or without a body. A
 with its parent, children and groups in their old places in each list. An edit of the game's own components in the same step
 is `embed.history.History`.
 
-Not part of a step: soft bodies, ropes, cloth, water, and the bonds of a fractured object.
+Not part of a step: soft bodies, ropes, cloth, water, the bonds of a fractured object, and the settings of the whole scene
+(gravity, solver, unit scale, the table of solver tiers, load stiffness, tracking of joint loads). Which tier a body is in is.
 
 `SnapshotUndo` is the other implementation of the same contract, `EditLog`: one deterministic snapshot (`EmbedWorld.save`) on
 either side of a step. It restores everything `save` holds and the host's materials, and costs memory in proportion to the
@@ -70,7 +72,10 @@ comptime GONE = 3  # so too, and that ended where it began: neither is left
 
 trait EditLog(Movable, Deinitable):
     """What an editor needs of its history. `UndoLog` and `SnapshotUndo` give back the same worlds
-    (`tests/test_undo_parity.mojo`); code that is generic over this trait takes one of them when it is compiled."""
+    (`tests/test_undo_parity.mojo`); code that is generic over this trait takes one of them when it is compiled.
+
+    The two agree on which steps a `merge_key` makes one if it is only used for transactions that change fields of the same
+    things, such as a drag. One that makes or removes something, or replaces a shape, gets the key 0."""
 
     def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0) raises:
         ...
@@ -308,7 +313,7 @@ struct UndoLog(EditLog):
         self.drop_redo()
         var n = len(self.past)
         var came = NEW
-        if may_join and n > 0 and join(self.past[n - 1], st, self.fields):
+        if may_join and n > 0 and join(self.past[n - 1], st, world, self.fields):
             self.held -= self.past[n - 1].cost
             if self.past[n - 1].is_empty():
                 _ = self.past.pop()  # dragged back to where it started: no step at all
@@ -448,11 +453,13 @@ struct SnapshotUndo(EditLog):
     var past: List[SnapshotStep]
     var future: List[SnapshotStep]
     var open: List[SnapshotStep]  # the outermost transaction first; `after` is empty
+    var kinds: List[Dict[Int64, Int]]  # for each of them: id -> the kinds it is named as, a bit each
 
     def __init__(out self):
         self.past = List[SnapshotStep]()
         self.future = List[SnapshotStep]()
         self.open = List[SnapshotStep]()
+        self.kinds = List[Dict[Int64, Int]]()
 
     def can_undo(self) -> Bool:
         return len(self.past) > 0
@@ -479,16 +486,18 @@ struct SnapshotUndo(EditLog):
 
     def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0):
         self.open.append(SnapshotStep(name, merge_key, List[Tuple[Int, Int64]](), Snapshot(world), Snapshot()))
+        self.kinds.append(Dict[Int64, Int]())
 
     def _name(mut self, kind: Int, id: Int64, there: Bool) raises:
         var n = len(self.open)
         if n == 0:
             raise Error("SnapshotUndo: no open transaction")
-        for x in self.open[n - 1].named:
-            if x[0] == kind and x[1] == id:
-                return
+        var kinds = self.kinds[n - 1].get(id, 0)
+        if (kinds >> kind) & 1:
+            return
         if not there:
             raise Error("SnapshotUndo: the handle names nothing that is there")
+        self.kinds[n - 1][id] = kinds | (1 << kind)
         self.open[n - 1].named.append((kind, id))
 
     def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
@@ -516,6 +525,7 @@ struct SnapshotUndo(EditLog):
         if len(self.open) == 0:
             raise Error("SnapshotUndo.commit: no open transaction")
         var st = self.open.pop()
+        _ = self.kinds.pop()
         var n = len(self.open)
         if n > 0:
             for x in st.named:
@@ -536,6 +546,7 @@ struct SnapshotUndo(EditLog):
     def abort(mut self, mut world: EmbedWorld) raises:
         if len(self.open) == 0:
             raise Error("SnapshotUndo.abort: no open transaction")
+        _ = self.kinds.pop()
         self.open.pop().before.put_back(world)
 
     def undo(mut self, mut world: EmbedWorld) raises -> Bool:

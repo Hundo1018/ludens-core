@@ -192,11 +192,10 @@ struct Level(Movable):
         return k >= 0 and not self.bodies[k].existed
 
     def then_in(self, world: EmbedWorld, slot: Int) -> Int64:
-        """The body that was in `slot`."""
+        """The body that was in `slot`. One that was removed without being named is not known: then it is the one that was
+        added there since, which an undo removes too, or `LOST`."""
         var h = self.slot_was.get(slot, LOST)
         ref b = world.scene.bset
         if h == LOST and slot < len(b) and not b.is_removed(slot):
-            var now = pack_body(b.id_of(slot))
-            if not self.is_new(now):
-                return now
+            return pack_body(b.id_of(slot))
         return h

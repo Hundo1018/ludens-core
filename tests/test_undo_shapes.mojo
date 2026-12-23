@@ -359,6 +359,43 @@ def test_sleep(mut s: Suite) raises:
     s.check(not a.is_sleeping(hs[5]) and not a.is_sleeping(hs[4]), "with a tick inside the transaction undo wakes too")
 
 
+def test_many(mut s: Suite) raises:
+    """300 sleeping stacks of two: who woke is found in the first slots, in the last, and beside a body that was deleted."""
+    var a = EmbedWorld(DT, Vec3(0, -9.81, 0, 0))
+    _ = a.add_box(Vec3(30, -0.5, 25, 0), Vec3(60, 0.5, 60, 0), 0, True)
+    var hs = List[Int64]()
+    for i in range(600):
+        var p = Vec3(Real((i // 2) % 20) * 3, 0.5 + Real(i % 2), Real(i // 40) * 3, 0)
+        hs.append(a.add_box(p, Vec3(0.5, 0.5, 0.5, 0), 1, False))
+    run(a, 150)
+    var asleep = 0
+    for h in hs:
+        asleep += Int(a.is_sleeping(h))
+    s.eqi(asleep, 600, "all are asleep")
+    var before = bytes_of(a)
+    var log = UndoLog()
+    for k in [0, 254, 256, 598]:
+        log.begin(a, "push")
+        log.touch(a, hs[k])
+        a.set_velocity(hs[k], Vec3(0.5, 0, 0, 0), O)
+        log.commit(a)
+        s.check(not a.is_sleeping(hs[k]) and not a.is_sleeping(hs[k + 1]), "stack " + String(k // 2) + " is awake")
+        s.check(log.undo(a) and bytes_of(a) == before, "undo: it sleeps as before")
+    log.begin(a, "several")
+    for k in [1, 300, 599]:
+        log.touch(a, hs[k])
+        a.remove(hs[k])
+    log.touch(a, hs[301])
+    a.set_velocity(hs[301], Vec3(0.5, 0, 0, 0), O)
+    log.created(a, a.add_box(Vec3(0, 9, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1, False))
+    log.commit(a)
+    s.check(log.undo(a), "undo of three deleted, one pushed and one made")
+    var again = 0
+    for h in hs:
+        again += Int(a.is_alive(h) and a.is_sleeping(h))
+    s.eqi(again, 600, "all are asleep again")
+
+
 def test_nested(mut s: Suite) raises:
     var a = stage(0)
     var hs = a.bodies()
@@ -523,6 +560,7 @@ def main() raises:
     test_fields(s)
     test_scene(s)
     test_sleep(s)
+    test_many(s)
     test_nested(s)
     test_refused(s)
     test_limits(s)

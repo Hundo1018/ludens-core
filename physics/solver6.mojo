@@ -575,6 +575,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
 
     def set_joint_rows(mut self, slots: List[Int], rows: List[JointRow]) raises:
         """`set_joint_row` for `rows[k]` in slot `slots[k]`, every k; when one cannot be put back, none is."""
+        if len(slots) == 0:
+            return
         for k in range(len(slots)):
             self._check_joint(slots[k], rows[k].joint)
         for k in range(len(slots)):

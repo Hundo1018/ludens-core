@@ -233,6 +233,21 @@ struct Rest(Movable):
             return SleepState(False, 0, -1)
         return SleepState(self.sleeping[i], self.timer[i], self.island[i])
 
+    def same(self, world: EmbedWorld, lo: Int, hi: Int) -> Bool:
+        """Are the slots `lo` to `hi` - 1 still as they were? For a world with many bodies of which few woke: the loops
+        have no early end, so the compiler compares several slots at once."""
+        ref b = world.scene.bset
+        if hi > len(self.sleeping) or hi > len(b):
+            return False
+        var other = False
+        for i in range(lo, hi):
+            other |= self.sleeping.unsafe_get(i) != b.sleeping.unsafe_get(i)
+        for i in range(lo, hi):
+            other |= self.timer.unsafe_get(i) != b.sleep_timer.unsafe_get(i)
+        for i in range(lo, hi):
+            other |= self.island.unsafe_get(i) != b.island.unsafe_get(i)
+        return not other
+
 
 @fieldwise_init
 struct SleepState(Copyable, Equatable, ImplicitlyCopyable, Movable):
@@ -262,15 +277,22 @@ def _pose_bits(p: Vec3, q: Quat) -> UInt64:
     return _mix(_mix(0xCBF29CE484222325, p, 3), Vec3(q.x, q.y, q.z, q.w), 4)
 
 
-def stand(b: QuatBody6) -> UInt64:
-    """Where a body is and how it moves, as one number."""
-    return _mix(_mix(_pose_bits(b.pos, b.q), b.vel, 3), b.omega, 3)
+def _stand(b: QuatBody6, force: Vec3, torque: Vec3, can_sleep: Bool) -> UInt64:
+    var h = _mix(_mix(_pose_bits(b.pos, b.q), b.vel, 3), b.omega, 3)
+    return _mix(_mix(h, force, 3), torque, 3) ^ UInt64(Int(can_sleep))
+
+
+def stand(r: BodyRow[QuatBody6]) -> UInt64:
+    """Where a body is, how it moves, what pushes it and whether it may sleep, as one number."""
+    return _stand(r.body, r.force, r.torque, r.can_sleep)
 
 
 def stand_of(world: EmbedWorld, i: Int) -> UInt64:
     """`stand` of the body in slot `i`; 0 when there is none."""
     ref b = world.scene.bset
-    return stand(b.bodies[i]) if i < len(b) and not b.is_removed(i) else UInt64(0)
+    if i >= len(b) or b.is_removed(i):
+        return 0
+    return _stand(b.bodies[i], b.force[i], b.torque[i], b.can_sleep[i])
 
 
 def due_of(world: EmbedWorld, e: Entity) -> UInt64:

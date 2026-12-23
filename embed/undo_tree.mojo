@@ -211,7 +211,6 @@ def join_tree(mut a: TreeEdit, da: FieldDiffs, b: TreeEdit, db: FieldDiffs, mut 
             of.append(k)
             var x = b.ents[k]
             x.span = NO_SPAN
-            x.due_before = 0  # or it would be in `a`
             a.ents.append(x)
         else:
             of[i] = k
@@ -393,7 +392,7 @@ def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, 
     return missing^
 
 
-def put_entities(t: TreeEdit, missing: List[ListEntry], d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
+def put_entities(t: TreeEdit, missing: List[ListEntry], mut world: EmbedWorld, undo: Bool) raises:
     """Second part, when the bodies that come back are there: their entities, the others that come back, and the edges."""
     for x in t.ents:
         if x.in_place() or x.side(undo) < 0:
@@ -409,18 +408,13 @@ def put_entities(t: TreeEdit, missing: List[ListEntry], d: FieldDiffs, mut world
         if world.ents.ecs.is_alive(l.owner) and world.ents.ecs.is_alive(l.who):  # a group may be gone
             edges.append(l)
     world.ents.ecs.rels.put(edges, missing)
-    for x in t.ents:  # before the fields of the bodies, which say how such a body moves then
-        if x.in_place() and world.ents.ecs.has[BodyLocal](x.e) and not _row_then(x, d, world, undo, f).carried:
-            world._let_go(x.e)
 
 
-def put_fields(t: TreeEdit, d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields, exact: Bool) raises:
+def put_fields(t: TreeEdit, d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     """Third part, when the bodies have their fields: those of the entities that stay."""
     for x in t.ents:
         if x.in_place() and x.span.n > 0:
             _put_row(world, x.e, _row_then(x, d, world, undo, f))
-    if exact:
-        return
     for l in t.edges(undo):
         if l.rel == CHILD_OF and not l.sources and not world.ents.ecs.has[BodyLocal](l.owner):
             world._hold(l.owner)  # a body made static since, outside the log
@@ -452,14 +446,10 @@ def on_the_way(t: TreeEdit, world: EmbedWorld, undo: Bool) raises -> Dict[Int, B
     return out^
 
 
-def moved_by(t: TreeEdit, d: FieldDiffs, undo: Bool, f: Fields) -> List[Int]:
-    """The ids of the entities that are there afterwards and that the step puts somewhere."""
+def moved_by(t: TreeEdit, d: FieldDiffs, f: Fields) -> List[Int]:
+    """The ids of the entities that stay and that the step puts somewhere."""
     var out = List[Int]()
     for x in t.ents:
-        if not x.in_place():
-            if x.side(undo) >= 0:
-                out.append(x.e.id)
-            continue
         for k in range(x.span.first, x.span.first + x.span.n):
             if f.placed[Int(d.field[k])]:
                 out.append(x.e.id)
