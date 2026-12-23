@@ -595,14 +595,23 @@ def test_groups(mut s: Suite) raises:
     s.check(w.group_members(g) == [es[1], es[2], es[4], es[5], late] or w.group_members(g) == [es[1], es[4], es[2], es[5], late], "the others are in the group again")
     s.check(w.entity_groups(es[1]) == [g, h], "the group is the first of a member's groups again")
 
-    # the game deletes a group after a member left it
+    # the game deletes a group after a member left it: the first of the two, so the place of the other one changes
     log.begin(w, "leave both")
     log.touch_entity(w, es[4])
     w.remove_from_group(es[4], g)
     w.remove_from_group(es[4], h)
     log.commit(w)
-    w.despawn_entity(h)
-    s.check(log.undo(w) and w.entity_groups(es[4]) == [g] and es[4] in w.group_members(g), "undone it is in the group that is still there")
+    w.despawn_entity(g)
+    s.check(log.undo(w) and w.entity_groups(es[4]) == [h] and es[4] in w.group_members(h), "undone it is in the group that is still there")
+    var copy = world()
+    copy.load(w.save())
+    s.check(copy.entity_groups(es[4]) == [h] and copy.hash() == w.hash(), "a copy from its save says the same")
+    # the next entity gets the number of the group that is gone: it is another one, with no members
+    var k = w.spawn_entity(NO_ENTITY, O, ID)
+    s.check(k != g and k & 0xFFFFFFFF == g & 0xFFFFFFFF, "a new entity in the place of the group")
+    s.check(len(w.group_members(k)) == 0 and w.entity_groups(es[4]) == [h], "nobody is in it")
+    w.add_to_group(es[4], k)
+    s.check(w.group_members(k) == [es[4]] and w.entity_groups(es[4]) == [h, k], "and it can be joined")
 
 
 def test_created(mut s: Suite) raises:

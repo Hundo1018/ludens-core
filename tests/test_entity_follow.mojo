@@ -293,6 +293,17 @@ def _made_dynamic(mut s: Suite) raises:
     w.set_entity_parent(es[0], NO_ENTITY)
     s.check(w.scene.bset.is_kinematic(w._id(shelf).index()), "let go it stays kinematic, as it was made last")
 
+    # a static body that moved with its parent, made dynamic and then kinematic before the next tick
+    var rack = _box(w, Vec3(4, 9, 0, 0), 0.5, True)
+    var er = w.entity_of(rack)
+    w.set_entity_parent(er, root)
+    w.set_entity_local_pose(root, Vec3(0, 5, 1, 0), ID)
+    _tick(w)
+    w.scene.set_dynamic(w._id(rack))
+    w.set_kinematic(rack)
+    w.set_entity_parent(er, NO_ENTITY)
+    s.check(w.scene.bset.is_kinematic(w._id(rack).index()), "let go it is not static again: the game made it kinematic")
+
 
 def _shapes(mut s: Suite) raises:
     var w = _world()
