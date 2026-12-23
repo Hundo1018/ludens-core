@@ -1626,7 +1626,7 @@ union ContactEffect(Equatable, ImplicitlyCopyable):
 
 
 @fieldwise_init
-struct ContactRule(ImplicitlyCopyable):
+struct ContactRule(Equatable, ImplicitlyCopyable):
     """A rule applied to one body's contacts of the frame, after collection."""
 
     var body: Int
