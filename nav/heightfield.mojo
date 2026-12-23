@@ -400,20 +400,19 @@ struct CompactField(Movable):
             return -1
         return da
 
-    def column_of(self, p: Vec3) -> Int:
+    def column_of(self, p: Vec3) -> Optional[Int]:
         var x = Int(floor((p[0] - self.bmin[0]) / self.cs))
         var z = Int(floor((p[2] - self.bmin[2]) / self.cs))
         if x < 0 or z < 0 or x >= self.width or z >= self.depth:
-            return -1
+            return None
         return x + z * self.width
 
-    def span_at(self, p: Vec3, max_dy: Real) -> Int:
+    def span_at(self, p: Vec3, max_dy: Real) -> Optional[Int]:
         """Walkable span in `p`'s column whose floor is nearest to p.y, within
-        `max_dy`; -1 if none."""
-        var col = self.column_of(p)
-        if col < 0:
-            return -1
-        var best = -1
+        `max_dy`."""
+        guard case .some(col) = self.column_of(p) else:
+            return None
+        var best = Optional[Int](None)
         var best_dy = max_dy
         for k in range(self.cell_count[col]):
             var s = self.cell_start[col] + k

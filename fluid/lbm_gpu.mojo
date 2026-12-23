@@ -21,10 +21,13 @@ from max.gpu.host import DeviceContext, DeviceBuffer
 from layout import TileTensor, TensorLayout, row_major
 from geometry.vec import Real
 from .d3q19 import Q, cx, cy, cz, opposite, equilibrium
-from .lbm import Lbm, CELL_FLUID, CELL_SOLID, BC_TUNNEL
+from .lbm import Lbm, Boundary, Cell
 
 comptime dtype = DType.float32
 comptime _BLOCK = 128
+# the kernels read the cell kinds from a Float32 tensor
+comptime _FLUID = Float32(Cell.fluid.code())
+comptime _SOLID = Float32(Cell.solid.code())
 
 
 @always_inline
@@ -46,7 +49,7 @@ def collide_kernel[LF: TensorLayout, LC: TensorLayout](
 ):
     var c = global_idx.x
     var nn = Int(n)
-    if c >= nn or _ld(flag, c) != Float32(CELL_FLUID):
+    if c >= nn or _ld(flag, c) != _FLUID:
         return
     var n32 = n
     var c32 = Int32(c)
@@ -83,7 +86,7 @@ def stream_kernel[LF: TensorLayout, LC: TensorLayout](
     # on consumer GPUs and was most of this kernel's time.
     var c = Int32(global_idx.x)
     var nn = nx * ny * nz
-    if c >= nn or _ld(flag, Int(c)) == Float32(CELL_SOLID):
+    if c >= nn or _ld(flag, Int(c)) == _SOLID:
         return
     var x = c % nx
     var yz = c / nx
@@ -110,7 +113,7 @@ def stream_kernel[LF: TensorLayout, LC: TensorLayout](
             elif sz >= nz:
                 sz -= nz
             var src = (sz * ny + sy) * nx + sx
-            if _ld(flag, Int(src)) == Float32(CELL_SOLID):
+            if _ld(flag, Int(src)) == _SOLID:
                 _st(g, dst, _ld(f, Int(Int32(opposite(i)) * nn + c)))
             else:
                 _st(g, dst, _ld(f, Int(Int32(i) * nn + src)))
@@ -133,7 +136,7 @@ def tunnel_kernel[LF: TensorLayout, LC: TensorLayout](
     var y = k % Y
     var z = k // Y
     var ci = (z * Y + y) * X
-    if _ld(flag, ci) != Float32(CELL_SOLID):
+    if _ld(flag, ci) != _SOLID:
         var rho = Float32(0)
         comptime for i in range(Q):
             rho += _ld(f, i * nn + ci)
@@ -141,7 +144,7 @@ def tunnel_kernel[LF: TensorLayout, LC: TensorLayout](
             _st(f, i * nn + ci, Float32(equilibrium(i, Real(rho), Real(inlet_u), 0, 0)))
     var co = ci + X - 1
     var cu = ci + X - 2
-    if _ld(flag, co) != Float32(CELL_SOLID):
+    if _ld(flag, co) != _SOLID:
         comptime for i in range(Q):
             _st(f, i * nn + co, _ld(f, i * nn + cu))
 
@@ -175,7 +178,7 @@ struct LbmGpu(Movable):
         self.tau = cpu.tau
         self.inlet_u = cpu.inlet_u
         self.force_x = cpu.force_x
-        self.tunnel = cpu.mode == BC_TUNNEL
+        self.tunnel = cpu.mode == .tunnel
         var n = cpu.cells()
         self.fbuf = ctx.enqueue_create_buffer[dtype](Q * n)
         self.gbuf = ctx.enqueue_create_buffer[dtype](Q * n)
@@ -191,7 +194,7 @@ struct LbmGpu(Movable):
         with self.flagbuf.map_to_host() as m:
             var t = TileTensor(m, row_major(n))
             for k in range(n):
-                _st(t, k, Float32(cpu.flag[k]))
+                _st(t, k, Float32(cpu.flag[k].code()))
 
     def step(mut self, mut ctx: DeviceContext, steps: Int) raises:
         var n = self.nx * self.ny * self.nz

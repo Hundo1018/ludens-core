@@ -19,7 +19,7 @@ result against a known reference shape.
 
 from geometry.trig import sin, cos
 from geometry.vec import Real
-from fluid.lbm import Lbm, BC_TUNNEL, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 
 @fieldwise_init
@@ -86,7 +86,7 @@ def car_cd(
     avg: Int = 200,
 ) -> TunnelResult:
     """Run the tunnel and return the time-averaged drag coefficient."""
-    var t = Lbm(nx, ny, nz, nu, BC_TUNNEL)
+    var t = Lbm(nx, ny, nz, nu, Boundary.tunnel)
     t.init_uniform(1.0, u, 0, 0)
     t.inlet_u = u
     var x0 = nx // 4
@@ -96,14 +96,14 @@ def car_cd(
         for y in range(ny):
             for x in range(nx):
                 if _solid(shape, x, y, z, x0, y0, z0):
-                    t.flag[t.idx(x, y, z)] = CELL_SOLID
+                    t.flag[t.idx(x, y, z)] = Cell.solid
     # frontal area: (y, z) columns with any solid cell
     var area = 0
     for z in range(nz):
         for y in range(ny):
             var any = False
             for x in range(nx):
-                if t.flag[t.idx(x, y, z)] == CELL_SOLID:
+                if t.flag[t.idx(x, y, z)] == Cell.solid:
                     any = True
                     break
             if any:
@@ -150,7 +150,7 @@ def plate_polar(
     force over 1/2 u^2 chord span. The lattice Reynolds number is
     u chord / nu = 40, so the numbers are a viscous-flow polar, not a
     high-Re airfoil's (a plate there gives CL ~ 2 pi alpha)."""
-    var t = Lbm(nx, ny, nz, nu, BC_TUNNEL)
+    var t = Lbm(nx, ny, nz, nu, Boundary.tunnel)
     t.init_uniform(1.0, u, 0, 0)
     t.inlet_u = u
     var xc = Real(nx // 4 + chord // 2)
@@ -166,7 +166,7 @@ def plate_polar(
                 var s = dx * ca - dy * sa
                 var n = dx * sa + dy * ca
                 if abs(s) <= Real(chord) * 0.5 and abs(n) <= 1.0:
-                    t.flag[t.idx(x, y, z)] = CELL_SOLID
+                    t.flag[t.idx(x, y, z)] = Cell.solid
     var fx = Real(0)
     var fy = Real(0)
     var m = 0

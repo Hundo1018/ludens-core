@@ -36,7 +36,7 @@ lattice's force response and gives the spectral radius of each scheme.
 
 from std.math import pi
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm
+from fluid.lbm import Lbm, Cell
 from .body_set import BodyId
 from .rigid6 import Body6
 from .solver6 import ContactScene6
@@ -232,7 +232,7 @@ def lbm_write[W: StateWriter](l: Lbm, mut w: W):
     for i in range(len(l.f)):
         w.wf(l.f[i])
     for c in range(n):
-        w.wi(l.flag[c])
+        w.wi(l.flag[c].code())
     w.wf(l.force_x)
     w.wi(1 if l.moving else 0)
     if l.moving:
@@ -261,7 +261,7 @@ def lbm_read[R: StateReader](mut l: Lbm, mut r: R) raises:
     for i in range(len(l.f)):
         l.f[i] = r.rf()
     for c in range(n):
-        l.flag[c] = r.ri()
+        l.flag[c] = Cell.from_code(r.ri())
     l.force_x = r.rf()
     var mv = r.ri() == 1
     if mv != l.moving:

@@ -29,7 +29,7 @@ from stale_refs import strip_mojo  # noqa: E402  -- the one comment/docstring sp
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {".git", ".claude", ".pixi", "build", "build64", ".campaign"}
-BARE_CASE = re.compile(r"^\s*case\s+([A-Z][A-Za-z0-9_]*)\b(?!\s*\()")
+BARE_CASE = re.compile(r"^\s*case\s+([A-Z][A-Za-z0-9_]*)\s*(?::|if\b)")  # `case Name` alone declares an enum case
 PRINT = re.compile(r"(?<![\w.])print\s*\(")
 TODO = re.compile(r"\b(TODO|FIXME|XXX)\b")
 STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
@@ -88,6 +88,8 @@ def selftest() -> int:
             "            pass\n"
             '    print("x")  # TODO without an id\n'
             '    var s = "print(not code)"\n'
+            "enum E:\n"
+            "    case Declared\n"
         )
         (r / "tests/test_a.mojo").write_text('def main():\n    print("tests may print")\n')
         got = sorted(x.split(" ", 2)[1] + "@" + x.split(":")[1] for x in check(r))

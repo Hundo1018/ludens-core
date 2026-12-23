@@ -67,7 +67,7 @@ def _run[A: Avoidance](mut t: BenchTable, var avoid: A, name: String, mesh: NavM
     while len(c) < n and rounds < 1000 * n:
         rounds += 1
         var p = _v(1 + rng.next_f32() * 62, 0, 1 + rng.next_f32() * 62)
-        if mesh.find_span(p) < 0:
+        if mesh.find_span(p) is None:
             continue
         var free = True
         for j in range(len(c)):

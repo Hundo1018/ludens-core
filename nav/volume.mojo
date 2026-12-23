@@ -30,7 +30,7 @@ from std.math import sqrt, floor, ceil
 from geometry.vec import Real, Vec3, dot
 from nav.heightfield import NavBakeConfig, Heightfield, rasterize
 from nav.navmesh import dist3
-from nav.path import NavPath, MinHeap, PATH_WALK
+from nav.path import NavPath, MinHeap, PathLink
 
 comptime _SQRT2: Real = 1.4142135623730951
 comptime _SQRT3: Real = 1.7320508075688772
@@ -186,10 +186,10 @@ struct VolumeNav(Movable):
         self.n_child.append(-1)
         self.n_free.append(False)
 
-    def locate(self, x: Int, y: Int, z: Int) -> Int:
-        """Octree leaf holding voxel (x, y, z); -1 outside the cube."""
+    def locate(self, x: Int, y: Int, z: Int) -> Optional[Int]:
+        """Octree leaf holding voxel (x, y, z); None outside the cube."""
         if x < 0 or y < 0 or z < 0 or x >= self.size or y >= self.size or z >= self.size:
-            return -1
+            return None
         var k = 0
         while self.n_child[k] >= 0:
             var h = self.n_size[k] // 2
@@ -199,12 +199,16 @@ struct VolumeNav(Movable):
             k = self.n_child[k] + c
         return k
 
-    def leaf_graph_node(self, p: Vec3) -> Int:
+    def leaf_graph_node(self, p: Vec3) -> Optional[Int]:
+        """Graph node of the free leaf holding p; None in a blocked voxel or outside."""
         var v = self.voxel_of(p)
         if not self.is_free(Int(v[0]), Int(v[1]), Int(v[2])):
-            return -1
-        var k = self.locate(Int(v[0]), Int(v[1]), Int(v[2]))
-        return self.n_leaf[k] if k >= 0 else -1
+            return None
+        guard case .some(k) = self.locate(Int(v[0]), Int(v[1]), Int(v[2])) else:
+            return None
+        if self.n_leaf[k] < 0:
+            return None
+        return self.n_leaf[k]
 
     def _build_graph(mut self):
         var ng = len(self.g_node)
@@ -240,8 +244,9 @@ struct VolumeNav(Movable):
                                 z = z0 + s
                         if not self.is_free(x, y, z):
                             continue
-                        var m = self.locate(x, y, z)
-                        var h = self.n_leaf[m] if m >= 0 else -1
+                        guard case .some(m) = self.locate(x, y, z) else:
+                            continue
+                        var h = self.n_leaf[m]
                         if h < 0:
                             continue
                         var dup = False
@@ -408,13 +413,13 @@ def smooth_volume(vol: VolumeNav, path: NavPath) -> NavPath:
     var n = len(path.points)
     if n == 0:
         return out^
-    out.add(path.points[0], PATH_WALK)
+    out.add(path.points[0], PathLink.walk)
     var i = 0
     while i < n - 1:
         var j = n - 1
         while j > i + 1 and not vol.line_of_sight(path.points[i], path.points[j]):
             j -= 1
-        out.add(path.points[j], PATH_WALK)
+        out.add(path.points[j], PathLink.walk)
         i = j
     return out^
 
@@ -450,9 +455,9 @@ struct SvoAStar(VolumeFinder):
 
     def find(mut self, vol: VolumeNav, start: Vec3, goal: Vec3) -> NavPath:
         var out = NavPath()
-        var s = vol.leaf_graph_node(start)
-        var t = vol.leaf_graph_node(goal)
-        if s < 0 or t < 0:
+        guard case .some(s) = vol.leaf_graph_node(start) else:
+            return out^
+        guard case .some(t) = vol.leaf_graph_node(goal) else:
             return out^
         var n = vol.leaf_count()
         if len(self.g) != n:
@@ -507,10 +512,10 @@ struct SvoAStar(VolumeFinder):
         var raw = NavPath()
         raw.found = True
         raw.expanded = out.expanded
-        raw.add(start, PATH_WALK)
+        raw.add(start, PathLink.walk)
         for k in range(len(rev) - 2, -1, -1):
-            raw.add(self.pos[rev[k]], PATH_WALK)
-        raw.add(goal, PATH_WALK)
+            raw.add(self.pos[rev[k]], PathLink.walk)
+        raw.add(goal, PathLink.walk)
         return smooth_volume(vol, raw)
 
 
@@ -629,11 +634,11 @@ struct VoxelAStar(VolumeFinder):
             rev.append(c)
             c = self.parent[c] if c != s else -1
         out.found = True
-        out.add(start, PATH_WALK)
+        out.add(start, PathLink.walk)
         for k in range(1, len(rev) - 1):
             var w = rev[len(rev) - 1 - k]
-            out.add(vol.voxel_center(w % vol.nx, (w // vol.nx) % vol.ny, w // (vol.nx * vol.ny)), PATH_WALK)
-        out.add(goal, PATH_WALK)
+            out.add(vol.voxel_center(w % vol.nx, (w // vol.nx) % vol.ny, w // (vol.nx * vol.ny)), PathLink.walk)
+        out.add(goal, PathLink.walk)
         return out^
 
 

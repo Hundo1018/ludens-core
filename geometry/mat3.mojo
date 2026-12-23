@@ -16,6 +16,7 @@ specifically so it stays bit-identical to the `dot(row, v)` calls it replaces
 in `physics/chain.mojo`.
 """
 
+from std.math import sqrt
 from .vec import Real, Vec3, dot
 
 
@@ -138,8 +139,8 @@ def sym_eigen3(a: Mat3x3) -> Tuple[Vec3, Mat3x3]:
             var app = m[p * 3 + p]
             var aqq = m[q * 3 + q]
             var theta = (aqq - app) / (2 * apq)
-            var t = (Float64(1) if theta >= 0 else Float64(-1)) / (abs(theta) + (theta * theta + 1) ** 0.5)
-            var c = 1 / (t * t + 1) ** 0.5
+            var t = (Float64(1) if theta >= 0 else Float64(-1)) / (abs(theta) + sqrt(theta * theta + 1))
+            var c = 1 / sqrt(t * t + 1)
             var s = t * c
             for k in range(3):  # m <- J^T m J, columns then rows
                 var mkp = m[k * 3 + p]

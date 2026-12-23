@@ -24,7 +24,7 @@ comptime Z = Vec3(0, 0, 0, 0)
 
 
 def ph(body: Int, travelled: Real) -> ProjectileHit:
-    return ProjectileHit(0, body, Z, Z, Z, 0, travelled)
+    return ProjectileHit(0, body, Z, Z, Z, .stop, travelled)
 
 
 def main() raises:

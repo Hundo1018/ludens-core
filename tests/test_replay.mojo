@@ -11,7 +11,7 @@ snapshot every 50 ticks and a checksum per tick.
                state as a full re-run, for targets on, just after and just
                before snapshot ticks.
   integration  the ghost (character positions over a replay) equals the
-               live trajectory; `first_divergence` returns -1 for an intact
+               live trajectory; `first_divergence` returns None for an intact
                recording and the exact tick when one input is edited.
   extreme      seek to tick 0 and to the last tick; an interval of 1.
 """
@@ -63,7 +63,7 @@ def main() raises:
 
     var full = replay_from_start(rec, TICKS, DT, G)
     s.check(_same(full, live), "replay from the start == live run (final state, bit for bit)")
-    s.eqi(first_divergence(rec, DT, G), -1, "every tick's checksum reproduces")
+    s.check(first_divergence(rec, DT, G) is None, "every tick's checksum reproduces")
 
     var ok = True
     for target in [0, 49, 50, 51, 149, 150, 222, TICKS]:
@@ -87,7 +87,7 @@ def main() raises:
     for t in range(TICKS):
         edited.step(st2, _input(t), DT, G)
     edited.inputs[137].move = Vec3(0, 0, -3, 0)
-    s.eqi(first_divergence(edited, DT, G), 137, "an edited input diverges at exactly its tick")
+    s.eqi(first_divergence(edited, DT, G).or_else(-1), 137, "an edited input diverges at exactly its tick")
 
     var every = Recorder(1)
     var st3 = _world()

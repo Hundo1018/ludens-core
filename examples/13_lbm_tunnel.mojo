@@ -16,14 +16,14 @@ Run:
 """
 
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL
+from fluid.lbm import Lbm, Boundary
 
 comptime U_IN: Real = 0.05
 comptime STEPS = 400
 
 
 def main():
-    var t = Lbm(24, 12, 12, Real(0.02), BC_TUNNEL)
+    var t = Lbm(24, 12, 12, Real(0.02), Boundary.tunnel)
     t.init_uniform(1.0, U_IN, 0, 0)
     t.inlet_u = U_IN
     t.set_solid_sphere(8, 5.5, 5.5, 2.5)

@@ -16,17 +16,17 @@
 
 from harness.runner import Suite
 from geometry.vec import Real
-from fluid.lbm import Lbm, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 comptime N = 11
 
 
 def channel(nu: Real, along_z: Bool) -> Lbm:
-    var ch = Lbm(4, N, 4, nu, BC_PERIODIC)
+    var ch = Lbm(4, N, 4, nu, Boundary.periodic)
     for z in range(4):
         for x in range(4):
-            ch.flag[ch.idx(x, 0, z)] = CELL_SOLID
-            ch.flag[ch.idx(x, N - 1, z)] = CELL_SOLID
+            ch.flag[ch.idx(x, 0, z)] = Cell.solid
+            ch.flag[ch.idx(x, N - 1, z)] = Cell.solid
     ch.init_uniform(1.0, 0, 0, 0)
     if along_z:
         ch.force_z = Real(1e-5)
@@ -78,8 +78,8 @@ def main() raises:
     print("x-driven vs z-driven profile: largest difference", d, " peak", peak)
     s.check(d < 2e-4 * peak, "driving along z gives the x-driven profile (f32, 2e-4 of the peak)")
 
-    var a = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
-    var b = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
+    var a = Lbm(6, 6, 6, 0.1, Boundary.periodic)
+    var b = Lbm(6, 6, 6, 0.1, Boundary.periodic)
     a.init_uniform(1.0, 0.01, 0, 0)
     b.init_uniform(1.0, 0.01, 0, 0)
     a.force_x = 1e-5

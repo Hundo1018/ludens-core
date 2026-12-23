@@ -38,9 +38,13 @@ from geometry.motor import Motor3
 from geometry.galie import geodesic3
 from geometry.skinning import blend2
 
-comptime BLEND_LINEAR = 0
-comptime BLEND_DLB = 1
-comptime BLEND_GEODESIC = 2
+
+enum PoseBlend(Equatable, ImplicitlyCopyable, Writable):
+    """How two bone poses are mixed."""
+
+    case linear
+    case dlb
+    case geodesic
 
 
 struct AnimClip(Movable, Deinitable):
@@ -184,10 +188,10 @@ def pose_to_motors(
 
 
 def blend_bone(
-    p0: Vec3, q0: Quat, p1: Vec3, q1: Quat, w: Real, mode: Int
+    p0: Vec3, q0: Quat, p1: Vec3, q1: Quat, w: Real, mode: PoseBlend
 ) -> Tuple[Vec3, Quat]:
     """One bone of `blend_poses`: `w` is the weight of the SECOND pose."""
-    if mode == BLEND_LINEAR:
+    if mode == .linear:
         # hemisphere-align first: without it a blend between q and -q, the
         # SAME rotation, spins the bone all the way round
         var d = q0.x * q1.x + q0.y * q1.y + q0.z * q1.z + q0.w * q1.w
@@ -201,7 +205,7 @@ def blend_bone(
             n = 1
         return (p0 + (p1 - p0) * w, Quat(qx / n, qy / n, qz / n, qw / n))
     var m: Motor3
-    if mode == BLEND_DLB:
+    if mode == .dlb:
         m = blend2(
             Motor3.from_quat_translation(q0, p0),
             Motor3.from_quat_translation(q1, p1),
@@ -223,7 +227,7 @@ def blend_bone(
 def blend_poses(
     pa: List[Real], ra: List[Real],
     pb: List[Real], rb: List[Real],
-    bones: Int, w: Real, mode: Int,
+    bones: Int, w: Real, mode: PoseBlend,
     mut out_pos: List[Real], mut out_rot: List[Real],
 ):
     """Mix two sampled poses, `w` being the weight of the SECOND.
@@ -255,9 +259,9 @@ struct AnimPlayer(Movable, Deinitable):
     var prev_time: Real
     var fade: Real  # 0 = fully faded into `current`
     var fade_len: Real
-    var mode: Int
+    var mode: PoseBlend
 
-    def __init__(out self, bones: Int, mode: Int = BLEND_DLB):
+    def __init__(out self, bones: Int, mode: PoseBlend = .dlb):
         self.bones = bones
         self.current = 0
         self.previous = -1

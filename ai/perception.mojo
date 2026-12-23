@@ -9,9 +9,9 @@ test) do the line-of-sight work in one batch, outside this module:
 2. the host casts them (`collision.world_query.ray_cast_batch`, a navmesh
    raycast, ...);
 3. `commit_sight(visible, tick)` -- a visible pair refreshes the observer's
-   memory of that target (position, tick, `SENSE_SIGHT`).
+   memory of that target (position, tick, `Sense.sight`).
 
-Hearing needs no ray: `hear(pos, radius, team, tick)` records a `SENSE_HEARING`
+Hearing needs no ray: `hear(pos, radius, team, tick)` records a `Sense.hearing`
 memory, with the sound's position, in every observer of another team whose
 hearing range reaches it (`hearing_scale` x the sound radius).
 
@@ -26,8 +26,14 @@ from geometry.trig import cos
 from geometry.vec import Real, Vec3, dot
 from ai.blackboard import Blackboard
 
-comptime SENSE_SIGHT = 0
-comptime SENSE_HEARING = 1
+
+enum Sense(Equatable, ImplicitlyCopyable, Writable):
+    case sight
+    case hearing
+
+    def outranks(self, other: Self) -> Bool:
+        """Sight is kept over a sound heard on the same tick."""
+        return self == .sight and other == .hearing
 
 
 @fieldwise_init
@@ -48,7 +54,7 @@ struct Memory(Copyable, ImplicitlyCopyable, Movable):
     var target: Int
     var pos: Vec3
     var tick: Int
-    var sense: Int
+    var sense: Sense
 
 
 struct Perception(Movable):
@@ -149,12 +155,12 @@ struct Perception(Movable):
                 self.ray_to.append(self.tgt_pos[t] + Vec3(0, c.eye_height, 0, 0))
         return len(self.ray_obs)
 
-    def _remember(mut self, o: Int, t: Int, pos: Vec3, tick: Int, sense: Int):
+    def _remember(mut self, o: Int, t: Int, pos: Vec3, tick: Int, sense: Sense):
         for i in range(len(self.memory[o])):
             if self.memory[o][i].target == t:
                 var m = self.memory[o][i]
                 # sight overrides an equal-tick hearing record, never the reverse
-                if tick > m.tick or (tick == m.tick and sense <= m.sense):
+                if tick > m.tick or (tick == m.tick and not m.sense.outranks(sense)):
                     self.memory[o][i] = Memory(t, pos, tick, sense)
                 return
         self.memory[o].append(Memory(t, pos, tick, sense))
@@ -166,7 +172,7 @@ struct Perception(Movable):
         for i in range(len(visible)):
             if visible[i]:
                 var t = self.ray_tgt[i]
-                self._remember(self.ray_obs[i], t, self.tgt_pos[t], tick, SENSE_SIGHT)
+                self._remember(self.ray_obs[i], t, self.tgt_pos[t], tick, .sight)
 
     def hear(mut self, pos: Vec3, radius: Real, team: Int, source: Int, tick: Int) -> Int:
         """A sound of `radius` at pos made by target `source` (team `team`);
@@ -178,7 +184,7 @@ struct Perception(Movable):
             var r = radius * self.cfg[o].hearing_scale
             var d = pos - self.obs_pos[o]
             if dot(d, d) <= r * r:
-                self._remember(o, source, pos, tick, SENSE_HEARING)
+                self._remember(o, source, pos, tick, .hearing)
                 n += 1
         return n
 
@@ -199,7 +205,7 @@ struct Perception(Movable):
                 continue
             var m = self.memory[o][i]
             var b = self.memory[o][best]
-            if m.tick > b.tick or (m.tick == b.tick and (m.sense < b.sense or (m.sense == b.sense and m.target < b.target))):
+            if m.tick > b.tick or (m.tick == b.tick and (m.sense.outranks(b.sense) or (m.sense == b.sense and m.target < b.target))):
                 best = i
         return best
 
@@ -215,7 +221,7 @@ struct Perception(Movable):
             bb.clear(k_age)
             return
         var m = self.memory[o][i]
-        bb.set_flag(k_visible, m.tick == tick and m.sense == SENSE_SIGHT)
+        bb.set_flag(k_visible, m.tick == tick and m.sense == .sight)
         bb.set_vec(k_pos, m.pos)
         var d = m.pos - self.obs_pos[o]
         bb.set(k_dist, sqrt(dot(d, d)))

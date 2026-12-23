@@ -18,9 +18,7 @@ from ecs.transform import Transform
 from physics.rigid6 import Inertia3, QuatBody6
 from gameplay.runtime import Runtime, RigidBodyRef
 from gameplay.flow import TICK_ALL, TICK_SIM
-from gameplay.rules import (
-    Actor, EffectDef, FX, KIND_DURATION, KIND_PERIODIC, OP_ADD, OP_MUL, Rules, STACK_REFRESH, actor_to_bytes,
-)
+from gameplay.rules import Actor, EffectDef, FX, EffectKind, ModOp, Rules, Stacking, actor_to_bytes
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -41,8 +39,8 @@ def make_actor() -> Actor:
 
 
 def define_effects(mut r: Rules) -> Tuple[Int, Int]:
-    var buff = r.define(EffectDef(KIND_DURATION, 300, 0, SPEED, OP_MUL, 200, 0, 0, STACK_REFRESH, 1))
-    var dot = r.define(EffectDef(KIND_PERIODIC, 300, 30, HEALTH, OP_ADD, -10 * FX, 0, 0, STACK_REFRESH, 1))
+    var buff = r.define(EffectDef(.lasting(300), SPEED, .mul, 200, 0, 0, .refresh()))
+    var dot = r.define(EffectDef(.periodic(300, 30), HEALTH, .add, -10 * FX, 0, 0, .refresh()))
     return (buff, dot)
 
 

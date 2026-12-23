@@ -296,9 +296,9 @@ struct HierFunnel(PathFinder):
         var out = NavPath()
         if self.graph.version != mesh.version:
             self.graph.build(mesh)
-        var sp = mesh.find_poly(start)
-        var gp = mesh.find_poly(goal)
-        if sp < 0 or gp < 0:
+        guard case .some(sp) = mesh.find_poly(start) else:
+            return out^
+        guard case .some(gp) = mesh.find_poly(goal) else:
             return out^
         var ts = mesh.p_rect[sp] >> 32
         var tg = mesh.p_rect[gp] >> 32

@@ -11,12 +11,12 @@ from std.sys import has_accelerator
 from max.gpu.host import DeviceContext
 from harness.bench import BenchTable
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL
+from fluid.lbm import Lbm, Boundary
 from fluid.lbm_gpu import LbmGpu
 
 
 def _tunnel(nx: Int, ny: Int) -> Lbm:
-    var t = Lbm(nx, ny, ny, Real(0.02), BC_TUNNEL)
+    var t = Lbm(nx, ny, ny, Real(0.02), Boundary.tunnel)
     t.init_uniform(1.0, 0.05, 0, 0)
     t.inlet_u = 0.05
     t.set_solid_sphere(Real(nx) * 0.3, Real(ny - 1) * 0.5, Real(ny - 1) * 0.5, Real(ny) / 7)

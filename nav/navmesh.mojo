@@ -122,13 +122,13 @@ struct NavMesh(Movable):
     def tile_of_cell(self, x: Int, z: Int) -> Int:
         return (x // self.cfg.tile_size) + (z // self.cfg.tile_size) * self.tiles_x
 
-    def _span_in_rect(self, x: Int, z: Int, tile: Int, rect: Int) -> Int:
+    def _span_in_rect(self, x: Int, z: Int, tile: Int, rect: Int) -> Optional[Int]:
         var col = x + z * self.field.width
         for k in range(self.field.cell_count[col]):
             var s = self.field.cell_start[col] + k
             if self.span_rect[s] == rect and self.tile_of_cell(x, z) == tile:
                 return s
-        return -1
+        return None
 
     def _free(self, s: Int, tile: Int, seed_y: Int) -> Bool:
         if s < 0 or not self.field.walk[s] or self.span_rect[s] >= 0:
@@ -284,7 +284,7 @@ struct NavMesh(Movable):
                     if i < cnt:
                         var cx = x1 if d == 0 else (x0 if d == 2 else x0 + i)
                         var cz = z1 if d == 1 else (z0 if d == 3 else z0 + i)
-                        s = self._span_in_rect(cx, cz, t, r)
+                        s = self._span_in_rect(cx, cz, t, r).or_else(-1)
                         if s >= 0:
                             nb = self.field.neighbour(s, d)
                             if nb >= 0:
@@ -324,9 +324,9 @@ struct NavMesh(Movable):
                     prev_n = nb
         # off-mesh links
         for o in range(len(self.om_a)):
-            var pa = self.find_poly(self.om_a[o])
-            var pb = self.find_poly(self.om_b[o])
-            if pa < 0 or pb < 0:
+            guard case .some(pa) = self.find_poly(self.om_a[o]) else:
+                continue
+            guard case .some(pb) = self.find_poly(self.om_b[o]) else:
                 continue
             src.append(pa)
             to.append(pb)
@@ -367,25 +367,26 @@ struct NavMesh(Movable):
     def link_count(self) -> Int:
         return len(self.l_to)
 
-    def find_span(self, p: Vec3) -> Int:
-        """Walkable span under p (floor within agent_height), or -1."""
+    def find_span(self, p: Vec3) -> Optional[Int]:
+        """Walkable span under p (floor within agent_height)."""
         return self.field.span_at(p, self.cfg.agent_height)
 
-    def find_poly(self, p: Vec3) -> Int:
-        var s = self.find_span(p)
-        if s < 0:
-            return -1
+    def find_poly(self, p: Vec3) -> Optional[Int]:
+        """Polygon of the walkable span under p."""
+        guard case .some(s) = self.find_span(p) else:
+            return None
+        if self.span_poly[s] < 0:
+            return None
         return self.span_poly[s]
 
-    def find_nearest_span(self, p: Vec3, search_cells: Int) -> Int:
+    def find_nearest_span(self, p: Vec3, search_cells: Int) -> Optional[Int]:
         """Nearest walkable span to p within a square of `search_cells`,
-        by XZ-then-Y distance to the span's floor centre; -1 if none."""
-        var s0 = self.find_span(p)
-        if s0 >= 0:
+        by XZ-then-Y distance to the span's floor centre."""
+        if case .some(s0) = self.find_span(p):
             return s0
         var px = Int(floor((p[0] - self.field.bmin[0]) / self.field.cs))
         var pz = Int(floor((p[2] - self.field.bmin[2]) / self.field.cs))
-        var best = -1
+        var best = Optional[Int](None)
         var best_d = Real(1e30)
         for z in range(pz - search_cells, pz + search_cells + 1):
             for x in range(px - search_cells, px + search_cells + 1):
@@ -406,13 +407,21 @@ struct NavMesh(Movable):
     def snap(self, p: Vec3, search_cells: Int = 4) -> Vec3:
         """Point `p` moved onto the mesh: same XZ if over a walkable span (height from
         the polygon), else the nearest walkable span's floor centre."""
-        var s = self.find_span(p)
-        if s >= 0:
+        if case .some(s) = self.find_span(p):
             return Vec3(p[0], self.height_at(self.span_poly[s], p), p[2], 0)
-        var t = self.find_nearest_span(p, search_cells)
-        if t < 0:
+        guard case .some(t) = self.find_nearest_span(p, search_cells) else:
             return p
         return self.field.world_floor(t)
+
+    def _span_of_poly(self, p: Vec3, poly: Int) -> Optional[Int]:
+        """The span of `poly` in p's column."""
+        guard case .some(col) = self.field.column_of(p) else:
+            return None
+        for k in range(self.field.cell_count[col]):
+            var t = self.field.cell_start[col] + k
+            if self.span_poly[t] == poly:
+                return t
+        return None
 
     def height_at(self, poly: Int, p: Vec3) -> Real:
         """Floor height at p's XZ inside `poly`: the voxel floor of the span
@@ -420,15 +429,8 @@ struct NavMesh(Movable):
         neighbours (exact on flat floors, within about one voxel height on
         ramps and at slope kinks). A rectangle may mix floors up to
         `max_climb` apart, so its corner heights alone are not enough."""
-        var col = self.field.column_of(p)
-        var s = -1
-        if col >= 0:
-            for k in range(self.field.cell_count[col]):
-                var t = self.field.cell_start[col] + k
-                if self.span_poly[t] == poly:
-                    s = t
-                    break
-        if s < 0:
+        var found = self._span_of_poly(p, poly)
+        if found is None:
             # p outside the polygon's cells: clamp to its rectangle
             var v0 = self.p_verts[4 * poly]
             var v2 = self.p_verts[4 * poly + 2]
@@ -438,15 +440,9 @@ struct NavMesh(Movable):
                 min(max(p[2], v0[2] + self.field.cs * 0.5), v2[2] - self.field.cs * 0.5),
                 0,
             )
-            var c2 = self.field.column_of(q)
-            if c2 >= 0:
-                for k in range(self.field.cell_count[c2]):
-                    var t = self.field.cell_start[c2] + k
-                    if self.span_poly[t] == poly:
-                        s = t
-                        break
-            if s < 0:
-                return self.p_center[poly][1]
+            found = self._span_of_poly(q, poly)
+        guard case .some(s) = found else:
+            return self.p_center[poly][1]
         var ch = self.field.ch
         var y = Real(self.field.y[s])
         var fx = (p[0] - self.field.bmin[0]) / self.field.cs - Real(self.field.cx[s]) - 0.5
@@ -482,9 +478,9 @@ struct NavMesh(Movable):
         axis of the remaining motion. The result lies inside a walkable span
         connected to a's, with y from `height_at`. a off the mesh -> a."""
         var tol = self.cfg.max_climb + 2 * self.field.ch
-        var s = self.field.span_at(a, tol)
-        if s < 0:
+        guard case .some(s0) = self.field.span_at(a, tol) else:
             return a
+        var s = s0
         var cs = self.field.cs
         var bx = self.field.bmin[0]
         var bz = self.field.bmin[2]
@@ -573,13 +569,13 @@ struct NavMesh(Movable):
         var l2 = d[0] * d[0] + d[2] * d[2]
         var tol = self.cfg.max_climb + 2 * self.field.ch
         if l2 <= Real(1e-12):
-            return self.field.span_at(a, tol) >= 0
+            return self.field.span_at(a, tol) is not None
         var nud = d * (cs * Real(1e-3) / sqrt(l2))
         var p0 = a + nud
         var p1 = b - nud
-        var s = self.field.span_at(p0, tol)
-        if s < 0:
+        guard case .some(s0) = self.field.span_at(p0, tol) else:
             return False
+        var s = s0
         var bx = self.field.bmin[0]
         var bz = self.field.bmin[2]
         var fx = (p0[0] - bx) / cs
@@ -647,7 +643,7 @@ struct NavMesh(Movable):
     def add_offmesh_link(mut self, a: Vec3, b: Vec3, bidir: Bool = True, cost_mul: Real = 1) raises -> Int:
         """Connect two on-mesh points (ladder, jump, teleport). Raises when an
         endpoint is not over a walkable span."""
-        if self.find_poly(a) < 0 or self.find_poly(b) < 0:
+        if self.find_poly(a) is None or self.find_poly(b) is None:
             raise Error("add_offmesh_link: endpoint is not on the navmesh")
         if cost_mul < 0:
             raise Error("add_offmesh_link: cost_mul must be >= 0")
