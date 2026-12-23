@@ -27,12 +27,19 @@ bodies: a plank that comes down 10 degrees off level needs the rim on both
 sides, or it turns through the plate in one tick. When it does not part them
 it is dropped: beside a plate's corner, the point under the next face of a
 plank that tipped over the rim stopped its fall by 0.34 m/s in a tick.
+
+`plate_gap` is the distance of a 3D body from such a plate, and `plate_cast`
+finds where a body that moves without turning first touches one.
 """
 
 from std.math import sqrt
 from geometry.vec import Real, Vec2, Vec3, dot, cross
+from geometry.gjk import Support3
+from geometry.gjk_distance import support_distance
+from geometry.support import SupportBox
 from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
+from .distance2d import CAST_TOLERANCE
 from .dim_world import Shape3, SHAPE3_SPHERE
 
 comptime FACE_DEPTH: Real = 0.02
@@ -357,20 +364,20 @@ def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
     return (t_in, face) if t_in <= t_out else (Real.max, 0)
 
 
-def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
+def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real = FACE_DEPTH) -> Bool:
     """Does the placed 3D shape lie on the placed 2D shape `ws` in this tick,
     or above it? Then `out` has the points that hold it: those that are, or
-    can come, within `SPECULATIVE`. Not when the plate is deeper than
-    `FACE_DEPTH` in the body anywhere."""
+    can come, within `SPECULATIVE`. Not when the plate is deeper than `deep`
+    in the body anywhere."""
     out.clear()
     if s.kind == SHAPE3_SPHERE:
-        _ball_over(s.r, look, ws, out)
-    elif not _box_over(s, look, ws, out):
+        _ball_over(s.r, look, ws, out, deep)
+    elif not _box_over(s, look, ws, out, deep):
         return False
     return len(out) > 0
 
 
-def _ball_over(r: Real, look: Above, ws: Poly2, mut out: List[OverPoint]):
+def _ball_over(r: Real, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real):
     var p: OverPoint
     if outside(ws, look.at) <= 0:
         p = look.level(look.toward * -r, look.height - r)
@@ -383,7 +390,7 @@ def _ball_over(r: Real, look: Above, ws: Poly2, mut out: List[OverPoint]):
             return
         var n = d * (Real(1) / l)
         p = look.slanted(n * -r, l - r, n, off * (Real(1) / l))
-    if p.soon <= SPECULATIVE and p.sep > -FACE_DEPTH:
+    if p.soon <= SPECULATIVE and p.sep > -deep:
         out.append(p)
 
 
@@ -429,7 +436,7 @@ struct _Held(Copyable, ImplicitlyCopyable, Movable):
     var normal: Vec3
 
 
-def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
+def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real) -> Bool:
     var lowest = Real.max
     # the box's corners: bit k of a corner's number is set on the - side of axis k
     var r = Array[Vec3, 8](fill=Vec3(0, 0, 0, 0))
@@ -556,7 +563,7 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bo
     for held in down:
         if len(out) < OVER_MAX and under.parted(look, held):
             out.append(look.rim(held.r, held.height, held.normal))
-    return lowest > -FACE_DEPTH
+    return lowest > -deep
 
 
 def _ridge(edge: Vec3, rim: Vec3, up_b: Vec3, up_c: Vec3, toward: Vec3) -> Vec3:
@@ -574,3 +581,105 @@ def _ridge(edge: Vec3, rim: Vec3, up_b: Vec3, up_c: Vec3, toward: Vec3) -> Vec3:
     if dot(n, up_c) < 0:
         return up_b
     return up_c if dot(n, up_b) < 0 else n
+
+
+# ----------------------------------------------------------------------
+# a moving body and a plate
+
+comptime _CAST_ITERS = 32
+
+
+@fieldwise_init
+struct _Plate(Copyable, ImplicitlyCopyable, Movable, Support3):
+    """A 2D shape as a convex solid without thickness in the plane z = 0."""
+
+    var s: Poly2
+
+    def support_point(self, d: Vec3) -> Vec3:
+        var e = Vec2(d[0], d[1])
+        var l = len2(e)
+        var p = farthest_on(self.s, e * (Real(1) / l) if l > 0 else Vec2(1, 0))
+        return Vec3(p[0], p[1], 0, 0)
+
+    def center_point(self) -> Vec3:
+        var p = Vec2(0, 0)
+        for k in range(self.s.count):
+            p = p + self.s.vert(k) * (Real(1) / Real(self.s.count))
+        return Vec3(p[0], p[1], 0, 0)
+
+
+@fieldwise_init
+struct PlateHit(Copyable, ImplicitlyCopyable, Movable):
+    """Where a moving 3D body meets a plate (`plate_cast`)."""
+
+    var hit: Bool
+    var t: Real  # part of the displacement
+    var normal: Vec3  # from the plate to the body there (unit); 0 when they overlap from the start
+
+    @staticmethod
+    def miss() -> Self:
+        return Self(False, 1, Vec3(0, 0, 0, 0))
+
+
+def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Real, Vec3]:
+    """How far the placed 3D shape `s`, moved to `at`, is from the placed 2D
+    shape `ws`, a plate without thickness in the plane z = 0, and the direction
+    from the plate to it there. Both are 0 when a box overlaps the plate. A ball
+    that does is nearer than 0, and has no direction with its centre in it."""
+    if s.kind == SHAPE3_SPHERE:
+        var p = Vec2(at[0], at[1])
+        var q = p if outside(ws, p) <= 0 else nearest_on(ws, p)
+        var n = Vec3(p[0] - q[0], p[1] - q[1], at[2], 0)
+        var l = sqrt(dot(n, n))
+        return (l - s.r, n * (Real(1) / l) if l > 0 else n)
+    var g = support_distance(_Plate(ws), 0, SupportBox(at, s.a0, s.a1, s.a2, s.h), 0)
+    return (g.dist, g.normal if g.dist > 0 else Vec3(0, 0, 0, 0))
+
+
+def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit:
+    """The first part of the displacement `d` at which the placed 3D shape `s`
+    is within `CAST_TOLERANCE` of the placed 2D shape `ws`, a plate without
+    thickness in the plane z = 0. `s` and `d` are in that plane's axes; the
+    body does not turn. A body that touches the plate from the start and moves
+    away from it misses.
+
+    Until its lowest point is at the plane it cannot touch the plate, and when
+    that point is over the plate then, that is the contact. Otherwise Newton
+    steps on the distance, which is convex along the motion, so that no step
+    passes the first contact (`_cast_ball`)."""
+    var up: Real = 1 if s.c[2] >= 0 else -1
+    # from the centre to its lowest point (one of them)
+    var low = Vec3(0, 0, -up * s.r, 0)
+    if s.kind != SHAPE3_SPHERE:
+        low = (
+            s.a0 * (-s.h[0] if s.a0[2] * up > 0 else s.h[0])
+            + s.a1 * (-s.h[1] if s.a1[2] * up > 0 else s.h[1])
+            + s.a2 * (-s.h[2] if s.a2[2] * up > 0 else s.h[2])
+        )
+    var height = (s.c[2] + low[2]) * up
+    var t: Real = 0
+    if height > CAST_TOLERANCE:
+        var falls = -d[2] * up
+        if not (falls > height - CAST_TOLERANCE):
+            return PlateHit.miss()
+        t = (height - Real(0.5) * CAST_TOLERANCE) / falls
+        if t > 1:
+            return PlateHit.miss()
+        var p = s.c + low + d * t
+        if outside(ws, Vec2(p[0], p[1])) <= 0:
+            return PlateHit(True, t, Vec3(0, 0, up, 0))
+    for it in range(_CAST_ITERS):
+        var g = plate_gap(s, s.c + d * t, ws)
+        var gap = g[0]
+        var normal = g[1]
+        if dot(normal, normal) == 0:
+            return PlateHit(True, t, normal)
+        var closes = -dot(d, normal)
+        if closes <= 0 and (gap > CAST_TOLERANCE or it == 0):
+            return PlateHit.miss()
+        if gap <= CAST_TOLERANCE:
+            return PlateHit(True, t, normal)
+        t += (gap - Real(0.5) * CAST_TOLERANCE) / closes
+        if t > 1:
+            return PlateHit.miss()
+    return PlateHit.miss()
