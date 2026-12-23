@@ -2136,7 +2136,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 11 modules, 215 public declarations
+## physics2d (layer 4) — 12 modules, 218 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2201,14 +2201,16 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
+- struct `DimChange` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
 - struct `EntityId` — 0 methods
+- struct `Meets` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `MixedJointId` — 0 methods
 - struct `MixedWorld` — 42 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `BELOW`, `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`, `STOOD`
+- aliases: `ABOVE`, `BELOW`, `MIXED_MASS_RATIO`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2231,6 +2233,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `JointId` — 0 methods
 - struct `Material` : Equatable — 2 methods
 - struct `PairMaterial` — 0 methods
+- struct `Place` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Shape3` — 5 methods
 - struct `SolverPoint` : Anchored — 1 methods
 - struct `World` — 44 methods
@@ -2249,7 +2252,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_inset[D: Int](s: Poly2 if (D == Int(2)) else Shape3, by: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
-- aliases: `AT_MOVE`, `AT_NONE`, `AT_SLEEP`, `AT_STATIC`, `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`
+- aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2258,6 +2261,11 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def cast(a: Poly2, delta: Vec2, b: Poly2) -> Cast2`
 - `def distance(a: Poly2, b: Poly2) -> Distance2`
 - aliases: `CAST_TOLERANCE`
+
+### `physics2d/motion.mojo`
+How a 2D body moves: shared by `World2` and `World[D]`.
+- struct `Motion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `dynamic`, `kinematic`, `static`
 
 ### `physics2d/query2d.mojo`
 World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap tests against the bodies and the tile grid of a `World2`.
@@ -2286,11 +2294,13 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
+- struct `Side` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Tile` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `TileGrid2` — 6 methods
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool) -> Manifold2`
 - `def floor_real(x: Float32) -> Real`
 - `def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Float32, dy: Float32) -> Bool`
-- aliases: `DIR_DOWN`, `DIR_LEFT`, `DIR_RIGHT`, `DIR_UP`, `ONE_WAY_TOLERANCE`, `TILE_EMPTY`, `TILE_ONE_WAY`, `TILE_SLOPE_UP_LEFT`, `TILE_SLOPE_UP_RIGHT`, `TILE_SOLID`
+- aliases: `ONE_WAY_TOLERANCE`, `down`, `empty`, `left`, `one_way`, `right`, `slope_up_left`, `slope_up_right`, `solid`, `up`
 
 ### `physics2d/world2d.mojo`
 A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, static / kinematic / dynamic bodies, a tile grid, sleeping islands, one-way tiles and drop-through.
@@ -2298,7 +2308,6 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `Contact2` — 0 methods
 - struct `SolverPoint2` — 0 methods
 - struct `World2` — 42 methods
-- aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
 
 ## gameplay (layer 5) — 52 modules, 353 public declarations
 
