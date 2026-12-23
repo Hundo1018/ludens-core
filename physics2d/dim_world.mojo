@@ -91,7 +91,20 @@ from .dim_math import (
     tangent,
     Soft,
 )
-from .dim_joint import Joint, JointBody, JointDef, AxisDrive, LINK_POINT, LINK_AXIS, LINK_LENGTH, TURN_AXIS, SHORTEST
+from .dim_joint import (
+    Joint,
+    JointBody,
+    JointDef,
+    AxisDrive,
+    has_travel,
+    has_angle,
+    LINK_LENGTH,
+    LINK_PULLEY,
+    TURN_AXIS,
+    TURN_CROSS,
+    TURN_CONE,
+    SHORTEST,
+)
 from collision.toi import swept_box_toi
 from .distance2d import cast, distance, CAST_TOLERANCE
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
@@ -1195,22 +1208,61 @@ struct World[D: Int](Movable):
         return False
 
     def set_joint_drives(mut self, id: JointId, travel: AxisDrive, angle: AxisDrive) raises:
-        """Changes limits, motors and springs while the world runs."""
+        """Changes limits, motors and springs while the world runs. A joint
+        set axis by axis has `set_joint_axis` instead."""
         var k = self._checked_joint(id, "set_joint_drives")
         if not travel.valid() or not angle.valid():
             raise Error("World.set_joint_drives: a drive needs lo <= hi and finite values, forces and stiffness >= 0")
-        if (travel.acts() and self.joints[k].link == LINK_POINT) or (angle.acts() and self.joints[k].turn != TURN_AXIS):
+        if len(self.joints[k].axes) > 0:
+            raise Error("World.set_joint_drives: this joint is set axis by axis: use set_joint_axis")
+        if (travel.acts() and not has_travel(self.joints[k].link)) or (angle.acts() and not has_angle(self.joints[k].turn)):
             raise Error("World.set_joint_drives: the joint has no such free coordinate")
-        if self.joints[k].link == LINK_LENGTH and travel.hi < SHORTEST:
+        if (self.joints[k].link == LINK_LENGTH or self.joints[k].link == LINK_PULLEY) and travel.hi < SHORTEST:
             raise Error("World.set_joint_drives: a length below 1 mm")
         self.joints[k].travel = travel
-        self.joints[k].angle = angle
+        if self.joints[k].turn != TURN_CROSS:
+            self.joints[k].angle = angle
         self._wake(self.joints[k].a)
         self._wake(self.joints[k].b)
 
+    def set_joint_axis(mut self, id: JointId, axis: Int, drive: AxisDrive) raises:
+        """Changes one drive of a joint made with `JointDef.by_axis`;
+        `axis` counts as in `JointDef.axes`."""
+        var k = self._checked_joint(id, "set_joint_axis")
+        if len(self.joints[k].axes) == 0:
+            raise Error("World.set_joint_axis: this joint is not set axis by axis")
+        if axis < 0 or axis >= 6 or (Self.D == 2 and (axis == 2 or axis > 3)):
+            raise Error("World.set_joint_axis: no such axis")
+        if not drive.valid():
+            raise Error("World.set_joint_axis: a drive needs lo <= hi and finite values, forces and stiffness >= 0")
+        var turned = self.joints[k].turn == TURN_AXIS and not self.joints[k].axes[axis].holds() and axis >= 3
+        self.joints[k].axes[axis] = drive
+        self.joints[k]._settle()
+        if not turned or self.joints[k].turn != TURN_AXIS:
+            self.joints[k].last_angle = 0  # whole turns count about one axis only
+        self._wake(self.joints[k].a)
+        self._wake(self.joints[k].b)
+
+    def joint_axes(self, id: JointId) raises -> Array[Real, 6]:
+        """Where a joint made with `JointDef.by_axis` is on each axis, in the
+        order of `JointDef.axes`; turns within half a turn."""
+        var k = self._checked_joint(id, "joint_axes")
+        if len(self.joints[k].axes) == 0:
+            raise Error("World.joint_axes: this joint is not set axis by axis")
+        return self.joints[k].by_axis(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
+
+    def joint_swing(self, id: JointId) raises -> Real:
+        """The angle between the two axes of a 3D cone and twist joint. In
+        2D it is the angle of `joint_coordinates`."""
+        var k = self._checked_joint(id, "joint_swing")
+        if self.joints[k].turn != TURN_CONE:
+            raise Error("World.joint_swing: this joint has no cone")
+        return self.joints[k].swing(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
+
     def joint_coordinates(self, id: JointId) raises -> Tuple[Real, Real]:
-        """(travel along the link axis or distance, angle in radians counting
-        whole turns); 0 for what the joint does not have."""
+        """(travel along the link axis, distance, or a pulley's sum of them;
+        angle in radians counting whole turns, twist in a cone, or a gear's
+        sum of turns); 0 for what the joint does not have."""
         var k = self._checked_joint(id, "joint_coordinates")
         return self.joints[k].coordinates(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
 
@@ -1226,6 +1278,12 @@ struct World[D: Int](Movable):
         metres (LINK_LENGTH: how far beyond its limits)."""
         var k = self._checked_joint(id, "joint_error")
         return self.joints[k].error(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
+
+    def joint_turn_error(self, id: JointId) raises -> Real:
+        """How far the bodies are turned from what the joint holds, limits
+        included, in radians."""
+        var k = self._checked_joint(id, "joint_turn_error")
+        return self.joints[k].turn_error(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
 
     @always_inline
     def _joint_body(self, i: Int) -> JointBody[Self.D]:
@@ -1281,6 +1339,7 @@ struct World[D: Int](Movable):
             if on:
                 self.joints[k].total = Self.V(0)
                 self.joints[k].total_turn = Self.B(0)
+                self.joints[k].look(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
                 if not self.joints[k].usable():
                     self.joints[k].forget()
 

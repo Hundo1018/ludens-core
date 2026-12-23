@@ -1104,7 +1104,10 @@
 > 含限位、馬達、彈簧、斷裂、受力讀數。`tests/test_dim_joint.mojo` 141 / 141(x86-64 與 skylake);30 節鏈末端 10 kg 最大間隙 3.1 cm。
 > **進度(2026-12-23,第 3 項的關節,第 2 部分)**:相連的一組實體一起降維、升維(`lower_joined`、`raise_joined`),一個不能改就全部不動;3D 關節隨平面轉向。
 > 在平面上走到的姿態升維後都滿足 3D 關節。`tests/test_dim_joint_group.mojo` 109 / 109(x86-64 與 skylake):11 節人偶降維後立刻升維逐位元相同,7 種關節甩 2 秒後升維間隙最大 1.9 mm。
-> 在 2D 建的關節不能升維。關節還剩:萬向、齒輪、滑輪、錐形擺角限制、D6、存檔。
+> 在 2D 建的關節不能升維。
+> **進度(2026-12-23,第 3 項的關節,第 3 部分)**:`universal`(只有 3D)、`cone_twist`、`gear`、`pulley`、`by_axis`(逐軸設定,2D 是兩個位移加一個轉角),界線沿用
+> `solver6` 的關節測試;每種都有平面上的對應。`tests/test_dim_joint_kinds.mojo` 94 / 94、`tests/test_dim_joint_group.mojo` 270 / 270(x86-64 與 skylake)。
+> 關節還剩存檔,等 `World[D]` 做存檔時一起做。
 
 ---
 
