@@ -214,7 +214,13 @@ struct EntityLayer(Movable):
         return BodyId(-1, 0)
 
     def slot_entity(self, slot: Int) -> Entity:
+        """The entity last linked to body slot `slot`. That body may be gone, and another one in its place (`entity_of`)."""
         return self.of_slot[slot] if slot < len(self.of_slot) else Entity(-1, -1)
+
+    def entity_of(self, id: BodyId) -> Entity:
+        """The entity of body `id`, `Entity(-1, -1)` when it has none yet."""
+        var e = self.slot_entity(id.index())
+        return e if e.id >= 0 and self.body(e).gen == id.gen else Entity(-1, -1)
 
     def spawn(mut self, dim: Int, plane: Int) -> Entity:
         var e = self.ecs.spawn()
@@ -256,6 +262,11 @@ struct EntityLayer(Movable):
     def set_carried(mut self, e: Entity, b: BodyLocal):
         self.ecs.set(e, b)
         self.plan.ok = False
+
+    def follows(self, e: Entity, bset: BodySet[QuatBody6]) -> Bool:
+        """Whether the body of `e` goes where its parent goes. One that was made dynamic through the scene does not, also
+        before the world takes note of that (`EmbedWorld._make_plan`)."""
+        return self.ecs.has[BodyLocal](e) and not bset.is_dynamic(self.body(e).index())
 
     def make_plan(mut self) raises:
         var out = FollowPlan()
@@ -308,7 +319,7 @@ struct EntityLayer(Movable):
         var at = e
         try:
             while at.id >= 0:
-                if self.ecs.has[BodyLocal](at):
+                if self.follows(at, bset):
                     chain.append(self.ecs.get[BodyLocal](at).local)
                 else:
                     var id = self.body(at)
@@ -426,7 +437,7 @@ struct EntityLayer(Movable):
             out.append(UInt64(b.slot + 1))  # 0: no body, a local pose follows
             if b.slot >= 0:
                 out.append(UInt64(b.gen))
-                if not self.ecs.has[BodyLocal](e):
+                if not self.follows(e, bset):
                     out.append(0)
                     continue
                 var h = self.ecs.get[BodyLocal](e)
