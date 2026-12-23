@@ -810,7 +810,7 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
   snapshot: bonds broken after restore 16 vs 16 , live 13 vs 13
 [PASS] fracture - 89 / 89 checks
 --- tests/test_fracture_save.mojo ---
-saved at tick 30: 75544 bytes, 49 fracture events so far, 69 welds live
+saved at tick 30: 75584 bytes, 49 fracture events so far, 69 welds live
 after 120 more ticks: events 40 / 40 live welds 29 / 29
 [PASS] fracture_save - 9 / 9 checks
 --- tests/test_fsi.mojo ---
@@ -2363,7 +2363,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] interp_runtime - 17 / 17 checks
 --- tests/test_impact_fracture.mojo ---
   20 kg at 20 m/s: seams broken 81
-  seams broken: 60 Hz 110  240 Hz 100
+  seams broken: 60 Hz 110  240 Hz 114
 [PASS] impact_fracture - 31 / 31 checks
 --- tests/test_ragdoll_feed.mojo ---
 [PASS] ragdoll_feed - 39 / 39 checks
@@ -2469,7 +2469,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
 [PASS] entity_follow - 46 / 46 checks
 --- tests/test_entity_events.mojo ---
-  random pile: 56382 deliveries, 853 parent changes, 28 entities left
+  random pile: 57504 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 49 / 49 checks
 --- tests/test_levels.mojo ---
 [PASS] levels - 72 / 72 checks
