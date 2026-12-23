@@ -401,7 +401,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   ball spinning at 10 rad/s, spin resistance 0.05: omega after 1 s 5.1000223 (analytic 5.1 )  without: 10.0
   25 deg slope, mu_k 0.3: with mu_s 0.6 moved 0.00012198332  without 2.9603803   started at 1 m/s: 1.7416352 (kinetic analytic 1.7385571 )
   resting box, pyramid vs elliptic: worst position gap 4.1355756e-07
-  rule friction 0.05 over mu_s 0.9 on 25 deg: moved 1.8565201
+  rule friction 0.05 over mu_s 0.9 on 25 deg: moved 1.85652
   box dropped 0.5 m: peak penetration default 0.0002899617  soft pad (3 Hz) 0.01365456
   1 kg box under a ceiling: drop in 2 s with adhesion 20 N 1.1920929e-06  5 N 19.065327
   mu 0: slide 2.4602058    mu 1e3 elliptic: slide 0.00014355428
@@ -1932,9 +1932,9 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 [PASS] solver_broadphase - 4 / 4 checks
 --- tests/test_solver_stress.mojo ---
   1:100   light box floor penetration 0.029413551  overlap with heavy 0.029509038  drift 0.0016967121  sag law 0.02758188
-  1:1000  light box floor penetration 0.25307036  overlap with heavy 0.29273093  drift 0.03238748  sag law 0.2758188
+  1:1000  light box floor penetration 0.25307035  overlap with heavy 0.29273093  drift 0.03238748  sag law 0.2758188
   1:1e4   light box floor penetration 0.2520689  overlap with heavy 0.30388704  drift 0.0048254835
-  max_mass_ratio 10:  1:1000 penetration 0.0030726045  overlap 0.0031689406  drift 0.00046612194    1:1e4 penetration 0.0030736923  overlap 0.0031694174
+  max_mass_ratio 10:  1:1000 penetration 0.0030726045  overlap 0.0031689405  drift 0.00046612194    1:1e4 penetration 0.0030736923  overlap 0.0031694174
   floor force under 1000 kg on 1 kg (true 9809.8 N): off 8494.548  ratio 10 9810.63
   1000 / 1 / 1 tower: worst overlap off 0.3516789  ratio 10 0.006340027   top drop off 0.7899146  ratio 10 0.012956142
   (ratio off) asleep at step 467  woke False  bullet max x -0.9621027  worst sink 0.0004413575  asleep again -1
@@ -2461,7 +2461,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 --- tests/test_soft_two_sided.mojo ---
   cube on a box: mesh 0.73278767  collider 0.7327877
   cube over the edge: mesh y -5.205671  collider y -5.1656876
-  cube on the sheet's open edge: centre 4.940189 -9.461968  other winding 4.9402022 -9.461996
+  cube on the sheet's open edge: centre 4.940189 -9.461968  other winding 4.940202 -9.461996
   platform rising at 1.0 m/s: gap to the cube after 1 s 0.03333336
   platform rising at 6.0 m/s: gap to the cube after 1 s 0.0333333
 [PASS] soft_two_sided - 39 / 39 checks
