@@ -64,8 +64,9 @@ def _fly(speed: Real, mass: Real, rule: ImpactRule, dt: Real, second_wall: Bool 
         if n != m:
             raise Error("poll must report exactly what the rule broke")
         for e in fr.events:
-            out[0 if e.bond < split else 1] += 1
-            var j = sc.joints[fr.bond_joint[e.bond]]
+            var bond = e.row()[1]
+            out[0 if bond < split else 1] += 1
+            var j = sc.joints[fr.bond_joint[bond]]
             var p = sc.bset.bodies[j.b].act(j.lb)
             var near = False
             for h in sc.events:
@@ -148,7 +149,7 @@ def case_limits(mut s: Suite) raises:
     _pair(two, both)
     _pair(two, both, Vec3(0, 1.01, 0, 0))
     s.eqi(both.break_by_impacts(two, [_hit(0, Vec3(0, 0.5, 0, 0), 1e9)], r), 1, "two structures 1 cm apart: only the one that was hit breaks")
-    s.check(both.poll(two) == 1 and both.events[0].bond == 0, "and it is the right one")
+    s.check(both.poll(two) == 1 and both.events[0].row()[1] == 0, "and it is the right one")
 
     var bad: List[ImpactRule] = [
         ImpactRule(0, 1, 1, 0),

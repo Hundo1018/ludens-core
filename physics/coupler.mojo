@@ -19,12 +19,12 @@ A `CoupledPart` is any solver that meets a partner across an interface:
 `Coupler[A, B]` steps A with dt and B with `ratio` substeps of dt / ratio
 (each solver at its own stable step). Schemes:
 
-  * `EXPLICIT`: A gets B's state at the start, advances; every B substep
+  * `Exchange.held`: A gets B's state at the start, advances; every B substep
     gets A's end-of-step state (Gauss-Seidel staggering).
-  * `INTERP`: as `EXPLICIT`, but B substep k gets A's state interpolated
+  * `Exchange.interpolated`: as `Exchange.held`, but B substep k gets A's state interpolated
     linearly between start and end at (k + 1) / ratio. With ratio 1 it is
-    `EXPLICIT` exactly.
-  * `ITERATED`: repeat the step from the checkpoint, feeding A the
+    `Exchange.held` exactly.
+  * `Exchange.iterated`: repeat the step from the checkpoint, feeding A the
     midpoint of B's start and end-of-step states, Aitken-relaxed
     (Irons-Tuck), until that midpoint changes less than `tol` (relative)
     or `max_iters` passes. (Feeding the end state instead made the energy
@@ -43,9 +43,21 @@ from geometry.vec import Real
 from diag.counters import Counters, COUPLING_REJECTED
 from .state_io import StateWriter, StateReader, f64_bits, f64_from_bits
 
-comptime EXPLICIT = 0
-comptime INTERP = 1
-comptime ITERATED = 2
+enum Exchange(Equatable, ImplicitlyCopyable, Writable):
+    """What B sees of A during its substeps; `code` is the number in snapshots."""
+
+    case held
+    case interpolated
+    case iterated
+
+    def code(self) -> Int:
+        match self:
+            case .held:
+                return 0
+            case .interpolated:
+                return 1
+            case .iterated:
+                return 2
 
 
 trait CoupledPart(Movable, Deinitable):
@@ -93,20 +105,18 @@ struct Coupler[A: CoupledPart, B: CoupledPart](Movable):
     var a: Self.A
     var b: Self.B
     var ratio: Int
-    var scheme: Int
+    var scheme: Exchange
     var max_iters: Int
     var tol: Real
     var imbalance: Real
     var max_imbalance: Real
-    var iterations: Int  # passes used by the last ITERATED step
+    var iterations: Int  # passes used by the last iterated step
     var _last_a: List[Real]  # last finite interface data, per sender
     var _last_b: List[Real]
 
-    def __init__(out self, var a: Self.A, var b: Self.B, ratio: Int = 1, scheme: Int = EXPLICIT, max_iters: Int = 20, tol: Real = 1e-6) raises:
+    def __init__(out self, var a: Self.A, var b: Self.B, ratio: Int = 1, scheme: Exchange = .held, max_iters: Int = 20, tol: Real = 1e-6) raises:
         if ratio < 1:
             raise Error("Coupler: ratio must be >= 1")
-        if scheme < EXPLICIT or scheme > ITERATED:
-            raise Error("Coupler: unknown scheme")
         if max_iters < 1 or not (tol > 0):
             raise Error("Coupler: max_iters >= 1 and tol > 0 required")
         self._last_a = a.send()
@@ -146,7 +156,7 @@ struct Coupler[A: CoupledPart, B: CoupledPart](Movable):
         var xa1 = self._take_a(counters)
         var h = dt / Real(self.ratio)
         for k in range(self.ratio):
-            if self.scheme == EXPLICIT:
+            if self.scheme == Exchange.held:
                 self.b.recv(xa1)
             else:
                 var s = Real(k + 1) / Real(self.ratio)
@@ -164,7 +174,7 @@ struct Coupler[A: CoupledPart, B: CoupledPart](Movable):
         var xa0 = self._take_a(counters)
         var xb0 = self._take_b(counters)
         var total: List[Real]
-        if self.scheme != ITERATED:
+        if self.scheme != Exchange.iterated:
             total = self._pass(xb0, xa0, dt, counters)
             self.iterations = 1
         else:
@@ -210,7 +220,7 @@ struct Coupler[A: CoupledPart, B: CoupledPart](Movable):
         """Snapshot: the schedule (ratio, scheme), the conservation record,
         the last finite interface data of each side, then both parts."""
         w.wi(self.ratio)
-        w.wi(self.scheme)
+        w.wi(self.scheme.code())
         w.wi(f64_bits(Float64(self.imbalance)))
         w.wi(f64_bits(Float64(self.max_imbalance)))
         w.wi(self.iterations)
@@ -220,7 +230,7 @@ struct Coupler[A: CoupledPart, B: CoupledPart](Movable):
         self.b.write_state(w)
 
     def read_state[R: StateReader](mut self, mut r: R) raises:
-        if r.ri() != self.ratio or r.ri() != self.scheme:
+        if r.ri() != self.ratio or r.ri() != self.scheme.code():
             raise Error("Coupler.read_state: snapshot of a different schedule")
         self.imbalance = Real(f64_from_bits(r.ri()))
         self.max_imbalance = Real(f64_from_bits(r.ri()))

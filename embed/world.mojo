@@ -34,7 +34,7 @@ from collision.bp_dbvh import DbvhBroadPhase
 from physics.solver_config import SolverConfig, UnitScale
 from physics.serialize import keep_bodies, scene_to_bytes, scene_from_bytes
 from physics.capture import Capture
-from physics.fracture import FractureSet, EVENT_BOND_BROKEN
+from physics.fracture import FractureSet
 from physics.flip import FlipWater2
 from physics.flip_diffuse import DiffuseParticles
 from geometry.polytope import Polytope
@@ -1595,14 +1595,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if self.fracture_on:
             _ = self.fracture.poll(self.scene)
             for k in range(len(self.fracture.events)):
-                var fe = self.fracture.events[k]
+                var fe = self.fracture.events[k].row()
                 self.frame_fracture.append(
                     FractureRec(
                         Int64(self.tick),
-                        Int64(fe.kind),
-                        Int64(fe.bond),
-                        self._frag_handle(fe.frag_a),
-                        self._frag_handle(fe.frag_b),
+                        Int64(fe[0]),
+                        Int64(fe[1]),
+                        self._frag_handle(fe[2]),
+                        self._frag_handle(fe[3]),
                     )
                 )
         if self.water_on:

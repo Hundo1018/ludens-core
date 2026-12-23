@@ -54,10 +54,6 @@ from .joints6 import Joint6, JOINT_BROKEN, JOINT_WELD
 from .body_set import BodyId
 from .state_io import StateWriter, StateReader, f64_bits, f64_from_bits
 
-comptime EVENT_BOND_BROKEN = 0
-comptime EVENT_EVICTED = 1
-
-
 def debris_config() -> SolverConfig:
     """Solver settings for scenes full of fracture debris: the default sleep
     tolerances (1 cm/s, 0.05 rad/s) are tuned for boxes, which settle exactly
@@ -71,16 +67,27 @@ def debris_config() -> SolverConfig:
     return cfg^
 
 
-@fieldwise_init
-struct FractureEvent(Copyable, ImplicitlyCopyable, Movable):
-    """`kind` is `EVENT_BOND_BROKEN` (a weld released; `frag_b == -1` when the
-    other side is an external body such as the ground) or `EVENT_EVICTED`
-    (fragment `frag_a` left the scene under the budget)."""
+union FractureEvent(ImplicitlyCopyable):
+    case bond_broken(Int, Int, Optional[Int])
+    """The bond and its fragments; no second fragment when the other side is an external body such as the ground."""
+    case evicted(Int)
+    """This fragment left the scene under the budget."""
 
-    var kind: Int
-    var bond: Int
-    var frag_a: Int
-    var frag_b: Int
+    def row(self) -> Array[Int, 4]:
+        """`kind, bond, fragment, other fragment`, -1 for none: the numbers in snapshots and in the C-ABI."""
+        match self:
+            case .bond_broken(bond, a, b):
+                return [0, bond, a, b.or_else(-1)]
+            case .evicted(frag):
+                return [1, -1, frag, -1]
+
+    @staticmethod
+    def from_row(kind: Int, bond: Int, a: Int, b: Int) raises -> Self:
+        if kind == 0:
+            return .bond_broken(bond, a, None if b < 0 else Optional(b))
+        if kind == 1:
+            return .evicted(a)
+        raise Error("physics.fracture: corrupt snapshot (unknown event kind)")
 
 
 @fieldwise_init
@@ -627,7 +634,7 @@ struct FractureSet(Movable):
                 self.nbond[self.bond_a[b]] -= 1
             if self.bond_b[b] >= 0:
                 self.nbond[self.bond_b[b]] -= 1
-            self.events.append(FractureEvent(EVENT_BOND_BROKEN, b, self.bond_a[b], self.bond_b[b]))
+            self.events.append(.bond_broken(b, self.bond_a[b], None if self.bond_b[b] < 0 else Optional(self.bond_b[b])))
         return len(self.events)
 
     def break_by_impacts[BP: BroadPhase](
@@ -758,7 +765,7 @@ struct FractureSet(Movable):
             sc.remove_body(self.bid[pick])
             self.alive[pick] = False
             sc.counters.incr(FRAGMENT_EVICTED)
-            self.events.append(FractureEvent(EVENT_EVICTED, -1, pick, -1))
+            self.events.append(.evicted(pick))
             removed += 1
         return removed
 
@@ -949,10 +956,8 @@ def write_fracture[W: StateWriter](fs: FractureSet, mut out: W):
         out.wi(1 if fs.bond_live[b] else 0)
     out.wi(len(fs.events))
     for e in range(len(fs.events)):
-        out.wi(fs.events[e].kind)
-        out.wi(fs.events[e].bond)
-        out.wi(fs.events[e].frag_a)
-        out.wi(fs.events[e].frag_b)
+        for x in fs.events[e].row():
+            out.wi(x)
     # 17.44 kid tables
     for f in range(len(fs.shape)):
         out.wi(1 if fs.compound[f] else 0)
@@ -1036,7 +1041,7 @@ def read_fracture[R: StateReader](mut r: R) raises -> FractureSet:
         var bond = r.ri()
         var fa = r.ri()
         var fb = r.ri()
-        fs.events.append(FractureEvent(kind, bond, fa, fb))
+        fs.events.append(.from_row(kind, bond, fa, fb))
     for _ in range(nf):
         fs.compound.append(r.ri() == 1)
         fs.kid_first.append(r.ri())

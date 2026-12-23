@@ -7,7 +7,7 @@ from std.benchmark import keep
 from geometry.vec import Real
 from diag.counters import Counters
 from harness.bench import BenchTable, now
-from physics.coupler import Coupler, CoupledPart, EXPLICIT, INTERP, ITERATED
+from physics.coupler import Coupler, CoupledPart, Exchange
 from physics.state_io import StateWriter, StateReader
 
 
@@ -141,14 +141,14 @@ def main() raises:
     var counters = Counters()
     var steps = 20000
     for ratio in [1, 4, 16]:
-        for sch in [EXPLICIT, INTERP, ITERATED]:
+        for sch in [Exchange.held, Exchange.interpolated, Exchange.iterated]:
             var c = Coupler[MassA, MassB](MassA(0.1, 1.0, 100.0, 40.0), MassB(0.0, 0.01, 40.0), ratio, sch)
             var t0 = now()
             for _ in range(steps):
                 c.step(4e-3, counters)
             var t1 = now()
             keep(c.b.x)
-            var name = "explicit" if sch == EXPLICIT else ("interp" if sch == INTERP else "iterated")
+            var name = "explicit" if sch == Exchange.held else ("interp" if sch == Exchange.interpolated else "iterated")
             t.add(name + ", ratio " + String(ratio), steps, "step", t1 - t0, steps)
     # monolithic reference, B substepped 4x inline
     var xa = Real(0.1)

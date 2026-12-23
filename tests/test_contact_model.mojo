@@ -33,7 +33,7 @@ from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig, FRICTION_PYRAMID, FRICTION_ELLIPTIC
-from physics.contact6 import ContactRule, RULE_FRICTION
+from physics.contact6 import ContactRule
 from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -181,7 +181,7 @@ def main() raises:
     var bu = ru.add(QuatBody6.at_rest(Vec3(0, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
     ru.set_can_sleep(bu, False)
     ru.set_static_friction(bu.index(), 0.9)
-    _ = ru.add_contact_rule(ContactRule(RULE_FRICTION, bu.index(), Vec3(0, 0, 0, 0), 0.05))
+    _ = ru.add_contact_rule(ContactRule(bu.index(), .friction(0.05)))
     for _ in range(10):
         ru.step(DT, Vec3(0, -G, 0, 0), _cfg(0.3, FRICTION_PYRAMID))
     var u0 = ru.pose(bu).pos

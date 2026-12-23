@@ -24,7 +24,7 @@ from diag.counters import Counters
 from physics.softbody import SoftBody
 from physics.cloth_air import lattice_momentum
 from physics.cloth_air_parts import SoftPart, AirPart
-from physics.coupler import Coupler, EXPLICIT
+from physics.coupler import Coupler, Exchange
 from physics.serialize import BinWriter, BinReader
 
 comptime DX: Real = 0.02
@@ -46,7 +46,7 @@ def pair(pin: Bool) raises -> Coupler[SoftPart, AirPart]:
     var xs = List[Vec3]()
     for p in b.pts:
         xs.append(p.x)
-    return Coupler[SoftPart, AirPart](SoftPart(b^, 5.0, G), AirPart(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, xs), 1, EXPLICIT)
+    return Coupler[SoftPart, AirPart](SoftPart(b^, 5.0, G), AirPart(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, xs), 1, Exchange.held)
 
 
 def mean_vy(c: Coupler[SoftPart, AirPart]) -> Real:

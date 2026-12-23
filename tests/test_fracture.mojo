@@ -44,7 +44,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
 from physics.joints6 import JOINT_BROKEN
-from physics.fracture import FractureSet, EVENT_BOND_BROKEN, debris_config, write_fracture, read_fracture
+from physics.fracture import FractureSet, debris_config, write_fracture, read_fracture
 from physics.serialize import scene_to_bytes, scene_from_bytes, BinWriter, BinReader
 from diag.counters import FRAGMENT_EVICTED
 from scheduler.events import Channel
@@ -168,8 +168,8 @@ def case_threshold(mut s: Suite) raises:
             sc2.step_soft(DT, G)
             _ = set2.poll(sc2)
             for k in range(len(set2.events)):
-                if set2.events[k].kind == EVENT_BOND_BROKEN:
-                    channel.send(set2.events[k].bond)
+                if case .bond_broken(bond, _, _) = set2.events[k]:
+                    channel.send(bond)
                     reports += 1
             channel.update()
             channel.read(reader, got)

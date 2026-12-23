@@ -33,10 +33,7 @@ measures it.
 from std.math import sqrt, sin, cos, atan2, acos
 from harness.runner import Suite
 from geometry.vec import Real
-from physics.constraints import (
-    ConstraintSet, ConRow, CONE_PYRAMIDAL, CONE_ELLIPTIC,
-    CON_EQUALITY, CON_LIMIT, CON_FRICTION_LOSS, CON_CONTACT, CON_TANGENT,
-)
+from physics.constraints import ConstraintSet, ConRow, ConeModel, ConKind
 
 
 def diag_mass(n: Int, m: Real) -> List[Real]:
@@ -54,7 +51,7 @@ def vec(n: Int) -> List[Real]:
     return v^
 
 
-def _slide(cone: Int, theta: Real, v: Real, mu: Real) raises -> Tuple[Real, Real]:
+def _slide(cone: ConeModel, theta: Real, v: Real, mu: Real) raises -> Tuple[Real, Real]:
     """One free body sliding on a plane. Returns the tangential speed removed
     and the angle between the friction impulse and the slip direction."""
     var m = Real(1.0)
@@ -153,7 +150,7 @@ def main() raises:
     # ---- 4. FRICTION CONE: magnitude anisotropy --------------------------
     #      a square admissible set permits sqrt(2)x the limit on its diagonal
     for c in range(2):
-        var cone = CONE_PYRAMIDAL if c == 0 else CONE_ELLIPTIC
+        var cone = ConeModel.pyramidal if c == 0 else ConeModel.elliptic
         var lo = Real(1e30)
         var hi = Real(0)
         var worst_mis = Real(0)
@@ -189,14 +186,14 @@ def main() raises:
             )
 
     # ---- 5. the elliptic bound is the one Coulomb states -----------------
-    var r45 = _slide(CONE_ELLIPTIC, Real(0.7853981634), 3.0, 0.5)
-    var r0 = _slide(CONE_ELLIPTIC, Real(0.0), 3.0, 0.5)
+    var r45 = _slide(ConeModel.elliptic, Real(0.7853981634), 3.0, 0.5)
+    var r0 = _slide(ConeModel.elliptic, Real(0.0), 3.0, 0.5)
     print("  elliptic |dv| at 0 deg:", r0[0], " at 45 deg:", r45[0], " (mu*f_n = 0.5)")
     s.check(
         abs(Float64(r0[0] - 0.5)) < 1e-3 and abs(Float64(r45[0] - 0.5)) < 1e-3,
         "elliptic friction removes exactly mu*f_n in every direction",
     )
-    var p45 = _slide(CONE_PYRAMIDAL, Real(0.7853981634), 3.0, 0.5)
+    var p45 = _slide(ConeModel.pyramidal, Real(0.7853981634), 3.0, 0.5)
     print("  pyramidal |dv| at 45 deg:", p45[0], " (sqrt(2)*mu*f_n =", 0.5 * 1.41421356, ")")
     s.check(
         abs(Float64(p45[0] - 0.5 * 1.41421356)) < 5e-3,

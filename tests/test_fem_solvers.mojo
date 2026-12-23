@@ -15,13 +15,13 @@
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from physics.fem import FemBody, FemImplicitOp, make_beam, FEM_SOLVE_CG, FEM_SOLVE_CHOLESKY, FEM_SOLVE_PCG_IC0
+from physics.fem import FemBody, FemImplicitOp, make_beam, FemSolver
 
 comptime G = Vec3(0, -9.8, 0, 0)
 comptime DT: Real = 1.0 / 60.0
 
 
-def _beam(solver: Int) -> FemBody:
+def _beam(solver: FemSolver) -> FemBody:
     var b = FemBody(2.0e5, 0.3, 2.0)
     make_beam(b, 6, 2, 2, 0.25, 1.0)
     for i in range(b.node_count()):
@@ -35,7 +35,7 @@ def main() raises:
     var s = Suite("fem_solvers")
 
     # ---- assembled == matrix-free --------------------------------------------------------------------
-    var b0 = _beam(FEM_SOLVE_CG)
+    var b0 = _beam(FemSolver.cg)
     for _ in range(10):
         _ = b0.step_implicit(DT, G, tol=1e-6, max_iters=400)
     var op = FemImplicitOp(b0, DT)
@@ -66,7 +66,7 @@ def main() raises:
     var ok = List[Bool]()
     var vols = List[Real]()
     var rest = Real(0)
-    for solver in [FEM_SOLVE_CG, FEM_SOLVE_CHOLESKY, FEM_SOLVE_PCG_IC0]:
+    for solver in [FemSolver.cg, FemSolver.cholesky, FemSolver.pcg_ic0]:
         var b = _beam(solver)
         rest = b.total_volume()
         var tr = List[Real]()
@@ -92,7 +92,7 @@ def main() raises:
 
     # ---- extremes ---------------------------------------------------------------------------------------
     var still = True
-    for solver in [FEM_SOLVE_CG, FEM_SOLVE_CHOLESKY, FEM_SOLVE_PCG_IC0]:
+    for solver in [FemSolver.cg, FemSolver.cholesky, FemSolver.pcg_ic0]:
         var b = FemBody(1e4, 0.3)
         make_beam(b, 1, 1, 1, 0.5, 1.0)
         for i in range(b.node_count()):
