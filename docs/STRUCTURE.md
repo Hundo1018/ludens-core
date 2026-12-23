@@ -10,7 +10,7 @@ Underscore-prefixed names are package-private and are not listed. Methods are
 counted, not listed. The line under each module heading is the first sentence
 of its docstring.
 
-## diag (layer 0) — 8 modules, 61 public declarations
+## diag (layer 0) — 8 modules, 62 public declarations
 
 ### `diag/arena.mojo`
 `FrameArena`: a bump allocator over one allocation, reset per frame (Phase 17.34).
@@ -20,7 +20,7 @@ of its docstring.
 Fixed-size counter bank indexed by comptime ids (Phase 17.10 support).
 - struct `Counters` — 4 methods
 - `def counter_name(id: Int) -> String`
-- aliases: `ARENA_OVERFLOW`, `CCD_BUDGET_EXCEEDED`, `CG_NOT_CONVERGED`, `COLOR_OVERFLOW`, `CONTACT_DROPPED`, `CONTACT_MANIFOLDS`, `CONTACT_POINTS`, `CONTINUUM_ESCAPED`, `CONTINUUM_NAN`, `COUNT`, `COUPLING_REJECTED`, `DRAW_DROPPED`, `EVENT_DROPPED_UNREAD`, `FRAGMENT_EVICTED`, `GAMELOOP_DEBT_DROPPED`, `LOG_DROPPED`, `NAN_QUARANTINED`, `NARROWPHASE_PAIRS`, `OUTBOX_DROPPED`, `PARALLEL_FALLBACK_SERIAL`, `POOL_EXHAUSTED`, `POOL_GROWN`, `TIER_FALLBACK`, `TIMER_FIRES_DROPPED`, `TRACE_DROPPED`, `VEHICLE_FORCE_DROPPED`, `VELOCITY_CLAMPED`
+- aliases: `ARENA_OVERFLOW`, `CCD_BUDGET_EXCEEDED`, `CG_NOT_CONVERGED`, `COLOR_OVERFLOW`, `CONTACT_DROPPED`, `CONTACT_MANIFOLDS`, `CONTACT_POINTS`, `CONTINUUM_ESCAPED`, `CONTINUUM_NAN`, `COUNT`, `COUPLING_REJECTED`, `DIM_REQUEST_REFUSED`, `DRAW_DROPPED`, `EVENT_DROPPED_UNREAD`, `FRAGMENT_EVICTED`, `GAMELOOP_DEBT_DROPPED`, `LOG_DROPPED`, `NAN_QUARANTINED`, `NARROWPHASE_PAIRS`, `OUTBOX_DROPPED`, `PARALLEL_FALLBACK_SERIAL`, `POOL_EXHAUSTED`, `POOL_GROWN`, `TIER_FALLBACK`, `TIMER_FIRES_DROPPED`, `TRACE_DROPPED`, `VEHICLE_FORCE_DROPPED`, `VELOCITY_CLAMPED`
 
 ### `diag/draw.mojo`
 `DrawQueue[dtype]`: a fixed-capacity debug-draw command queue (Phase 17.9).
@@ -452,7 +452,7 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 22 modules, 82 public declarations
+## ecs (layer 2) — 22 modules, 83 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -493,8 +493,9 @@ Undo and redo of entity edits (ROADMAP 17.43, #83): deleting an entity, and chan
 - aliases: `N`, `STEP_CHANGE`, `STEP_DELETE`
 
 ### `ecs/hierarchy.mojo`
-Derived parent→children ordering for transform propagation.
+Derived parents-first ordering for transform propagation.
 - struct `Hierarchy` — 2 methods
+- `def reparent[B: StorageBackend](mut w: World[B], child: Entity, parent: Entity)`
 
 ### `ecs/host_components.mojo`
 Host-defined components (ROADMAP 17.78).
@@ -527,8 +528,10 @@ Reactive ECS backend (Entitas-style groups).
 
 ### `ecs/relations.mojo`
 Entity relationships as first-class data (the flecs-v4-style pair store).
+- struct `EdgeAt` — 0 methods
 - struct `RelPair` — 0 methods
-- struct `RelationStore` — 7 methods
+- struct `RelationStore` — 12 methods
+- aliases: `CHILD_OF`
 
 ### `ecs/schema.mojo`
 Reflection and a type registry (ROADMAP 17.11).
@@ -569,8 +572,7 @@ Reusable fast-path systems over the archetype backend's SoA columns.
 - aliases: `F`
 
 ### `ecs/transform.mojo`
-Transform components + a parent link, built on the linear-algebra module.
-- struct `Parent` : ComponentType — 0 methods
+Transform components, built on the linear-algebra module.
 - struct `Transform` : ComponentType — 5 methods
 - struct `Transform2` : ComponentType — 3 methods
 - aliases: `ID`
@@ -582,7 +584,7 @@ Two interchangeable world-matrix propagation strategies — the swap seam.
 
 ### `ecs/world.mojo`
 The world: entities + components over a swappable storage backend.
-- struct `World` — 27 methods
+- struct `World` — 33 methods
 
 ## fluid (layer 2) — 5 modules, 29 public declarations
 
@@ -919,7 +921,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 22 modules, 171 public declarations
+## collision (layer 3) — 22 modules, 173 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -986,13 +988,15 @@ Contact events: began/stay/ended diff over two frames' contact sets (audit clust
 ### `collision/contact_gen.mojo`
 Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
 - struct `RawContact` — 0 methods
+- struct `StepMotion` — 3 methods
 - `def capsule_triangle_manifold(p0: SIMD[.float32, 4], p1: SIMD[.float32, 4], r: Float32, margin: Float32, v0: SIMD[.float32, 4], v1: SIMD[.float32, 4], v2: SIMD[.float32, 4], face_n: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
 - `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
+- `def reach_spin(omega: SIMD[.float32, 4], half: SIMD[.float32, 4]) -> Real`
 - `def speculative_margin(vel_a: SIMD[.float32, 4], vel_b: SIMD[.float32, 4], spec_dt: Float32, base: Float32 = 0.02) -> Real`
 - `def sphere_triangle_manifold(c: SIMD[.float32, 4], r: Float32, margin: Float32, v0: SIMD[.float32, 4], v1: SIMD[.float32, 4], v2: SIMD[.float32, 4], face_n: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
 - `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact], margin_base: Float32 = 0.02, spin_infl: Float32 = Float32("0"))`
-- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact])`
-- `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: SIMD[.float32, 4], vel_j: SIMD[.float32, 4], spec_dt: Float32, mut out: List[RawContact], mut sensors: List[RawContact], margin_base: Float32 = 0.02, spin_i: Float32 = Float32("0"), spin_j: Float32 = Float32("0"))`
+- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact], keep: Float32 = 0.02, move: Optional[StepMotion] = None)`
+- `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: SIMD[.float32, 4], vel_j: SIMD[.float32, 4], spec_dt: Float32, mut out: List[RawContact], mut sensors: List[RawContact], margin_base: Float32 = 0.02, omega_i: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)), omega_j: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)))`
 - `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact])`
 
 ### `collision/gpu_narrow.mojo`
@@ -1364,7 +1368,7 @@ Utility AI (ROADMAP 17.15).
 - struct `UtilityAI` — 4 methods
 - aliases: `CURVE_LINEAR`, `CURVE_LOGISTIC`, `CURVE_POLY`, `CURVE_STEP`, `CURVE_STEP_BELOW`
 
-## physics (layer 4) — 92 modules, 523 public declarations
+## physics (layer 4) — 92 modules, 524 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1468,7 +1472,7 @@ Cloth <-> 2-D grid gas, two-way (ROADMAP 17.61: cloth's reaction on the `MacFlui
 
 ### `physics/collide_par.mojo`
 Parallel narrowphase and contact prep (ROADMAP 17.54).
-- `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: List[Int], mut cj: List[Int], spec_dt: Float32, margin_base: Float32, mut raws: List[RawContact], mut sraws: List[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut spins: List[Float32])`
+- `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: List[Int], mut cj: List[Int], spec_dt: Float32, margin_base: Float32, mut raws: List[RawContact], mut sraws: List[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut omegas: List[SIMD[.float32, 4]])`
 - `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut boxes: List[AABB[BP.dim]], mut statics: List[Bool], mut out: List[Pair], workers: Int, dispatch: Dispatch, mut skip: List[Bool])`
 - `def prep_parallel[B: Body6](mut bset: BodySet[B], mut colliders: ColliderSet, mut cache: List[ContactConstraint], mut cidx: Dict[Int, Int], mut raws: List[RawContact], warm: Bool, workers: Int, dispatch: Dispatch, match_scale: Float32 = Float32("1")) -> List[ContactConstraint]`
 - aliases: `BP_PAR_MIN`, `NARROW_PAR_MIN`
@@ -1874,6 +1878,7 @@ Six-DOF rigid-body dynamics: quat+inertia-tensor baseline vs motor/screw.
 - struct `Pose6` — 0 methods
 - struct `QuatBody6` : Body6 — 26 methods
 - struct `ScrewBody6` : Body6 — 28 methods
+- `def lgvci_rate(wb: SIMD[.float32, 4], inertia: Inertia3, h: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 
 ### `physics/rigid_air_part.mojo`
 A rigid body with torque as a `Coupler` part (ROADMAP 17.61).
@@ -1952,7 +1957,7 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 111 methods
+- struct `ContactScene6` — 112 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
 - `def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W)`
 - aliases: `FORCE_MODE_ACCELERATION`, `FORCE_MODE_FORCE`, `FORCE_MODE_IMPULSE`, `FORCE_MODE_VELOCITY_CHANGE`
@@ -2051,7 +2056,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 8 modules, 126 public declarations
+## physics2d (layer 4) — 8 modules, 128 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2067,12 +2072,12 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `EntityId` — 0 methods
-- struct `MixedWorld` — 19 methods
+- struct `MixedWorld` — 21 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `MIXED_MASS_RATIO`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MIXED_MASS_RATIO`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2161,7 +2166,7 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `World2` — 42 methods
 - aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
 
-## gameplay (layer 5) — 52 modules, 337 public declarations
+## gameplay (layer 5) — 52 modules, 341 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
@@ -2216,8 +2221,12 @@ Camera rigs that need the scene (ROADMAP 17.68).
 
 ### `gameplay/character.mojo`
 Kinematic capsule character controller (ROADMAP 17.1).
+- trait `CharacterSweep` — 0 methods
 - struct `CharacterConfig` — 1 methods
-- struct `CharacterController` — 7 methods
+- struct `CharacterControllerOf` — 7 methods
+- struct `RaySweep` : CharacterSweep, Defaultable — 3 methods
+- struct `ShapeSweep` : CharacterSweep, Defaultable — 2 methods
+- aliases: `CharacterController`
 
 ### `gameplay/character2d.mojo`
 A 2D platformer character on `physics2d.World2` (ROADMAP 17.106).

@@ -836,6 +836,24 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 wake_island(self.bset, i)
         return edited
 
+    def check_removable(self, id: BodyId) raises:
+        """Raise when a drive or an unbroken joint still references the body
+        (what `remove_body` refuses), so a caller removing several bodies can
+        ask about all of them before it removes the first."""
+        var i = id.index()
+        for c in range(len(self.drives)):
+            if self.drives[c].a == i or self.drives[c].b == i:
+                raise Error(
+                    "ContactScene6.remove_body: body is referenced by a"
+                    " drive; remove the drive first"
+                )
+        for c in range(len(self.joints)):
+            if self.joints[c].kind != JOINT_BROKEN and (self.joints[c].a == i or self.joints[c].b == i):
+                raise Error(
+                    "ContactScene6.remove_body: body is referenced by a"
+                    " joint; remove the joint first"
+                )
+
     def remove_body(mut self, id: BodyId) raises:
         """ROADMAP 17.0i: full body removal -- the 17.0g-1 deferral
         `physics/body_set.mojo`'s module docstring flagged (`BodySet.remove`/
@@ -866,18 +884,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
-        for c in range(len(self.drives)):
-            if self.drives[c].a == i or self.drives[c].b == i:
-                raise Error(
-                    "ContactScene6.remove_body: body is referenced by a"
-                    " drive; remove the drive first"
-                )
-        for c in range(len(self.joints)):
-            if self.joints[c].kind != JOINT_BROKEN and (self.joints[c].a == i or self.joints[c].b == i):
-                raise Error(
-                    "ContactScene6.remove_body: body is referenced by a"
-                    " joint; remove the joint first"
-                )
+        self.check_removable(id)
         self.bset.remove(id)
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
