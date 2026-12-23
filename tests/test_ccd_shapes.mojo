@@ -22,8 +22,8 @@ toward it (60 m/s, 20x the wall's thickness) from x = -2.5.
      tunnelling control exists for this case).
   4. Island-parallel: 8 bullets at static walls step with CCD inside the
      island-parallel solver (no serial fallback), bit-identical to serial.
-  5. Per-body modes: a CCD_BULLET hull stops at the wall with the scene's
-     CCD off; a CCD_OFF hull tunnels with it on; the mode is in the
+  5. Per-body modes: a CcdMode.bullet hull stops at the wall with the scene's
+     CCD off; a CcdMode.off hull tunnels with it on; the mode is in the
      snapshot.
 """
 
@@ -250,8 +250,8 @@ def main() raises:
     var bullet_only = _shoot(0, False, 60, CcdMode.bullet)
     var off_in_on = _shoot(0, True, 2000, CcdMode.off)
     print("  per-body CCD: BULLET with cfg.ccd off -> max x", bullet_only, "; OFF with cfg.ccd on, 2000 m/s ->", off_in_on)
-    s.check(bullet_only < 0, "a CCD_BULLET hull stops at the wall with the scene's CCD off")
-    s.check(off_in_on > 0.5, "a CCD_OFF hull tunnels with the scene's CCD on")
+    s.check(bullet_only < 0, "a CcdMode.bullet hull stops at the wall with the scene's CCD off")
+    s.check(off_in_on > 0.5, "a CcdMode.off hull tunnels with the scene's CCD on")
     var ms = ContactScene6[QuatBody6]()
     _wall(ms)
     var mb = ms.add_hull(QuatBody6.at_rest(Vec3(-2.5, 0, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1)), _cube_verts(0.1), False)

@@ -246,7 +246,7 @@ def main() raises:
         for i in range(len(g.x)):
             lowest_g = min(lowest_g, g.x[i][1])
             lowest_c = min(lowest_c, c1.x[i][1])
-        print("  16 x 16 sheet from two corners, 1.5 s, bend model", model, ": colours bending", len(c1.col_b_lo) - 1, "stretch", len(c1.col_s_lo) - 1, "; lowest y sweep", lowest_g, " coloured", lowest_c, "; edge ratio sweep", _edge_ratio_max(g), " coloured", _edge_ratio_max(c1))
+        print("  16 x 16 sheet from two corners, 1.5 s, bend model", 0 if model == .cross_edge else 1, ": colours bending", len(c1.col_b_lo) - 1, "stretch", len(c1.col_s_lo) - 1, "; lowest y sweep", lowest_g, " coloured", lowest_c, "; edge ratio sweep", _edge_ratio_max(g), " coloured", _edge_ratio_max(c1))
         s.check(bits, "coloured solve: 4 workers and the reversed dispatcher equal serial, bit for bit (bend model " + String(model) + ")")
         s.check(abs(lowest_g - lowest_c) < 0.05 and _edge_ratio_max(c1) < 1.1, "coloured solve hangs like the default sweep (5 cm) and holds edges within 10 %")
 

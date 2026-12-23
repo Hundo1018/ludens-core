@@ -91,7 +91,7 @@ def main() raises:
         _ = copy.update(0.1, 0, True, True, 1)
         blends.append(md.blend)
         same = same and md.mode == copy.mode and md.blend == copy.blend and md.timer == copy.timer
-    print("get-up blend:", blends[0], blends[2], blends[4], " mode at end", md.mode)
+    print("get-up blend:", blends[0], blends[2], blends[4], " mode at end", md.mode.code())
     var end_ok = md.mode == RagdollMode.active and md.blend == 0
     var lost = RagdollModes()
     _ = lost.update(0.1, 0, True, False, 1)
