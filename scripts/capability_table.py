@@ -32,8 +32,8 @@ EXAMPLES = text("examples/*.mojo")
 #  examples regex). None = nothing to search for (the cell is "-").
 CAPS = [
     ("剛體", "方塊 / 球", ["physics/rigid6.mojo", "physics/solver6.mojo"], r"def add_box|def add_sphere", r"def ld_body_add_box",
-     r'"velocity"', r"SHAPE_SPHERE", r"EmbedWorld"),
-    ("剛體", "膠囊", ["physics/solver6.mojo"], r"def add_capsule", r"ld_body_add_capsule", None, r"SHAPE_CAPSULE|capsule", r"add_capsule"),
+     r'"velocity"', r"ShapeKind\.sphere", r"EmbedWorld"),
+    ("剛體", "膠囊", ["physics/solver6.mojo"], r"def add_capsule", r"ld_body_add_capsule", None, r"ShapeKind\.capsule|capsule", r"add_capsule"),
     ("剛體", "凸殼", ["collision/hull.mojo"], r"def add_convex|def add_hull", r"ld_body_add_(convex|hull)", r'"hull"', None,
      r"from collision\.hull"),
     ("剛體", "三角網格 / 高度場", ["collision/trimesh.mojo"], r"def add_(mesh|heightfield)",

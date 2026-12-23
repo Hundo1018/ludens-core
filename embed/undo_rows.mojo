@@ -1,7 +1,7 @@
 """What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a
 body, of a joint, of a contact rule, the heights of a piece of terrain. `embed.undo_step` compares two of them."""
 
-from collision.collider_set import ColliderRow, SHAPE_HEIGHTFIELD, SHAPE_TRIMESH, Surface
+from collision.collider_set import ColliderRow, Surface, ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs, RowFields
 from ecs.entity import Entity
@@ -160,7 +160,7 @@ struct MeshPart(Copyable, Movable):
         self.kin = List[Real]()
         self.kin_at = Pose6(O, Quat.identity())
         self.surface = sc.colliders.surface_of(r)
-        if r.shape == SHAPE_TRIMESH:
+        if r.shape == ShapeKind.trimesh:
             self.v = sc.colliders.meshes[r.mesh_id].v.copy()
             var k = sc._kin_index(i)
             if k >= 0:
@@ -168,8 +168,8 @@ struct MeshPart(Copyable, Movable):
                 self.kin_at = sc.kin_at[k]
 
 
-def has_part(shape: Int) -> Bool:
-    return shape == SHAPE_TRIMESH or shape == SHAPE_HEIGHTFIELD
+def has_part(shape: ShapeKind) -> Bool:
+    return shape == ShapeKind.trimesh or shape == ShapeKind.heightfield
 
 
 def field_of(world: EmbedWorld, h: Int64) -> Int:
@@ -209,7 +209,7 @@ struct Ground(Copyable, Movable):
 
 def is_field(world: EmbedWorld, h: Int64, nx: Int, nz: Int) -> Bool:
     """`h` is a live heightfield of this size."""
-    if not world.is_alive(h) or world.scene.colliders.shape[unpack_body(h).index()] != SHAPE_HEIGHTFIELD:
+    if not world.is_alive(h) or world.scene.colliders.shape[unpack_body(h).index()] != ShapeKind.heightfield:
         return False
     ref f = world.scene.colliders.fields[field_of(world, h)]
     return f.nx == nx and f.nz == nz

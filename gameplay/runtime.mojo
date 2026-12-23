@@ -77,7 +77,7 @@ from scheduler.jobgraph import JobGraphScheduler, DeclaredSystem
 from scheduler.events import Channel
 from scheduler.timers import TimerHeap, TimerFire
 from collision.contact_events import ContactEvent
-from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE
+from collision.collider_set import ShapeKind
 from diag.counters import GAMELOOP_DEBT_DROPPED, OUTBOX_DROPPED, TIMER_FIRES_DROPPED
 from diag.outbox import Outbox, OutRecord
 from .interpolation import PoseHistory, PoseQT, PoseInterpolator, DqNlerp
@@ -346,9 +346,9 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         var body = self.scene.bset.bodies[i].copy()
         var out: Entity
         match kind:
-            case == SHAPE_BOX:
+            case == ShapeKind.box:
                 out = dst.spawn_body(body^, half, False)
-            case == SHAPE_SPHERE:
+            case == ShapeKind.sphere:
                 out = dst.spawn_sphere(body^, half[0], False)
             case _:
                 raise Error("Runtime.carry_to: only box and sphere bodies are carried")

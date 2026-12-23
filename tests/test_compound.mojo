@@ -28,7 +28,7 @@ from geometry.mat3 import Mat3x3, sym_eigen3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.serialize import scene_to_string, scene_from_string
-from collision.collider_set import CompoundSpec, SHAPE_COMPOUND
+from collision.collider_set import CompoundSpec, ShapeKind
 from collision.world_query import QueryFilter
 
 comptime DT: Real = 1.0 / 60.0
@@ -235,7 +235,7 @@ def main() raises:
     var ci = ru.add_compound(_body(Vec3(0, 1, 0, 0)), _l_spec(), 500, False)
     ru.remove_body(ci)
     var si = ru.add_sphere(QuatBody6.at_rest(Vec3(0, 1, 0, 0), Inertia3.sphere(1, 0.3)), 0.3, False)
-    s.check(si.index() == ci.index() and ru.colliders.shape[si.index()] != SHAPE_COMPOUND, "reused slot is a plain sphere")
+    s.check(si.index() == ci.index() and ru.colliders.shape[si.index()] != ShapeKind.compound, "reused slot is a plain sphere")
     for _ in range(90):
         ru.step_soft(DT, G)
     s.check(abs(ru.pose(si).pos[1] - 0.3) < 3e-3, "and rests at y = r (no stale children)")

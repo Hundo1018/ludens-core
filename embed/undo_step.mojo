@@ -20,7 +20,7 @@
 """
 
 from std.sys import size_of
-from collision.collider_set import ColliderRow, ColliderSet, SHAPE_TRIMESH, Surface
+from collision.collider_set import ColliderRow, ColliderSet, Surface, ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs
 from embed.undo_level import BodyBefore, Level
@@ -173,7 +173,7 @@ struct Extra(Movable):
         )
         if len(part) > 0:
             ref p = part[0]
-            if kept.shape == SHAPE_TRIMESH and self.shelf.meshes[kept.mesh_id].v != p.v:
+            if kept.shape == ShapeKind.trimesh and self.shelf.meshes[kept.mesh_id].v != p.v:
                 _ = self.shelf.place_mesh(kept.mesh_id, p.v)
             self.shelf.set_surface_of(kept, p.surface)
             im.kin = p.kin.copy()

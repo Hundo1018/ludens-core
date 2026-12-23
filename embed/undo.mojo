@@ -52,7 +52,7 @@ world.
 """
 
 from std.collections import Deque
-from collision.collider_set import SHAPE_HEIGHTFIELD
+from collision.collider_set import ShapeKind
 from ecs.entity import Entity
 from embed.entities import pack_entity
 from embed.undo_apply import apply, check, look
@@ -278,7 +278,7 @@ struct UndoLog(EditLog):
         """Call before digging or raising heightfield `h` within `radius` of world (cx, cz), with what
         `ContactScene6.deform_heightfield` gets. It keeps the blocks of heights the edit can reach; `touch` keeps all."""
         var n = self._open("touch_terrain")
-        if not world.is_alive(h) or world.scene.colliders.shape[unpack_body(h).index()] != SHAPE_HEIGHTFIELD:
+        if not world.is_alive(h) or world.scene.colliders.shape[unpack_body(h).index()] != ShapeKind.heightfield:
             raise Error("UndoLog.touch_terrain: the handle is not a live heightfield")
         self.levels[n].add_ground(world, h, world.scene.colliders.fields[field_of(world, h)].blocks_in(cx, cz, radius))
 

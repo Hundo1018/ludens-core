@@ -34,7 +34,7 @@ from .body_set import BodyId
 from .rigid6 import Body6
 from .solver6 import ContactScene6
 from .fields import WaterVolume, sphere_submerged, _PI, _cell_half_height, _cell_below
-from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE
+from collision.collider_set import ShapeKind
 
 
 trait WaterSurface:
@@ -575,7 +575,7 @@ def apply_buoyancy_surface[W: WaterSurface, B: Body6](
         if not sc.bset.is_dynamic(i):
             continue
         var kind = sc.colliders.shape[i]
-        if kind != SHAPE_BOX and kind != SHAPE_SPHERE:
+        if kind != ShapeKind.box and kind != ShapeKind.sphere:
             continue
         var p = sc.bset.bodies[i].position()
         var half = sc.colliders.half[i]
@@ -585,7 +585,7 @@ def apply_buoyancy_surface[W: WaterSurface, B: Body6](
                 continue
             var sub: Tuple[Real, Vec3]
             var total: Real
-            if kind == SHAPE_SPHERE:
+            if kind == ShapeKind.sphere:
                 sub = sphere_submerged(p, half[0], water.height(p[0], p[2], t))
                 total = 4 * _PI * half[0] * half[0] * half[0] / 3
             else:
