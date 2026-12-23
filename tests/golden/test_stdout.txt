@@ -2332,8 +2332,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   2000 jittered frames ( 21 0.5 s stalls, 65 zero-length): drawn vs tick-minus-(1-alpha) error 3.0517578e-05
 [PASS] interp_runtime - 17 / 17 checks
 --- tests/test_impact_fracture.mojo ---
-  20 kg at 20 m/s: seams broken 82
-  seams broken: 60 Hz 127  240 Hz 122
+  20 kg at 20 m/s: seams broken 81
+  seams broken: 60 Hz 110  240 Hz 100
 [PASS] impact_fracture - 31 / 31 checks
 --- tests/test_relations_join.mojo ---
 relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 5461
