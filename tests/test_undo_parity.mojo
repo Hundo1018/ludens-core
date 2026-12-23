@@ -16,11 +16,10 @@ from geometry.quat import Quat
 from geometry.sdf_grid import SdfGrid
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
-from physics.body_set import MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC
-from physics.ccd6 import CCD_BULLET
-from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION
-from physics.joint_ext import D6_LIMITED
-from physics.joints6 import AngularDrive, Joint6, JOINT_BROKEN, JOINT_CONE_TWIST, JOINT_D6, JOINT_HINGE
+from physics.body_set import BodyMotion, CcdMode
+from physics.contact6 import ContactRule
+from physics.joint_ext import D6Axis
+from physics.joints6 import AngularDrive, Joint6, JointKind
 from physics.rigid6 import Inertia3, Pose6, QuatBody6
 from physics.serialize import scene_to_bytes
 from scheduler.rng import range_i, SplitMix64
@@ -172,9 +171,9 @@ struct Cast(Movable):
                 w.add_to_group(w.entity_of(load), self.group)
             w.add_to_group(top, self.group)
 
-        _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(0, 0, 0.1, 0), 0))
-        _ = w.scene.add_contact_rule(ContactRule(RULE_FRICTION, self.fixtures, O, 0.9))
-        _ = w.scene.add_contact_rule(ContactRule(RULE_FRICTION, 0, O, 0.8))
+        _ = w.scene.add_contact_rule(ContactRule(0, .conveyor(Vec3(0, 0, 0.1, 0))))
+        _ = w.scene.add_contact_rule(ContactRule(self.fixtures, .friction(0.9)))
+        _ = w.scene.add_contact_rule(ContactRule(0, .friction(0.8)))
         w.scene.set_tier_table([4, 2], [4, 2], [1, 2])
         w.scene.set_body_tiers(List[Int](length=len(w.scene.bset), fill=0))
         # free slots, so that an edit that adds a body does not make the table longer
@@ -208,7 +207,7 @@ def one[T: ImplicitlyCopyable](xs: List[T], mut rng: SplitMix64) raises -> T:
     return xs[range_i(rng, 0, len(xs))]
 
 
-def body(w: EmbedWorld, mut rng: SplitMix64, motion: Int, mesh: Bool = False) raises -> Int64:
+def body(w: EmbedWorld, mut rng: SplitMix64, motion: BodyMotion, mesh: Bool = False) raises -> Int64:
     """A body that moves as `motion` says; with `mesh` a triangle mesh, else one that is not a fixture."""
     var found = List[Int64]()
     for h in w.bodies():
@@ -218,12 +217,12 @@ def body(w: EmbedWorld, mut rng: SplitMix64, motion: Int, mesh: Bool = False) ra
     return one(found, rng)
 
 
-def joint(w: EmbedWorld, mut rng: SplitMix64, kind: Int, first: Int = 0) raises -> Int:
-    """A joint of that kind, or with -1 of any, from slot `first` on."""
+def joint(w: EmbedWorld, mut rng: SplitMix64, kind: Optional[JointKind], first: Int = 0) raises -> Int:
+    """A joint of that kind, or with None of any, from slot `first` on."""
     var found = List[Int]()
     for j in range(first, len(w.scene.joints)):
         var k = w.scene.joints[j].kind
-        if k != JOINT_BROKEN and (k == kind or kind < 0):
+        if k != JointKind.broken and (not kind or k == kind.value()):
             found.append(j)
     return one(found, rng)
 
@@ -242,7 +241,7 @@ def cut(mut w: EmbedWorld, h: Int64) raises:
     var i = unpack_body(h).index()
     for j in range(len(w.scene.joints)):
         var x = w.scene.joints[j]
-        if x.kind != JOINT_BROKEN and (x.a == i or x.b == i):
+        if x.kind != JointKind.broken and (x.a == i or x.b == i):
             w.remove_joint(j)
     undrive(w, h)
     w.remove(h)
@@ -275,7 +274,7 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
         log.touch(w, h)
         cut(w, h)
     elif kind in words("mesh-edges mesh-paint mesh-shift"):
-        var h = body(w, rng, MOTION_STATIC, True)
+        var h = body(w, rng, BodyMotion.static, True)
         log.touch(w, h)
         if kind == "mesh-edges":
             w.scene.set_mesh_active_angle(unpack_body(h), 1)
@@ -284,7 +283,7 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
         else:
             w.scene.colliders.move_trimesh(unpack_body(h).index(), quad(at))
     elif kind == "mesh-carried":
-        var h = body(w, rng, MOTION_STATIC, True)
+        var h = body(w, rng, BodyMotion.static, True)
         log.touch(w, h)
         w.set_kinematic(h)
         w.teleport(h, Vec3(x, 0.1, 0, 0), turn(x))
@@ -299,13 +298,13 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
     elif kind in words("limits motor spring break axis cone collide unjoin"):
         var j: Int
         if kind == "unjoin":
-            j = joint(w, rng, -1, 3)  # not of the first chain
+            j = joint(w, rng, None, 3)  # not of the first chain
         else:
-            j = joint(w, rng, JOINT_D6 if kind == "axis" else JOINT_CONE_TWIST if kind == "cone" else JOINT_HINGE)
+            j = joint(w, rng, JointKind.d6 if kind == "axis" else JointKind.cone_twist if kind == "cone" else JointKind.hinge)
         log.touch_joint(w, j)
         edit_joint(kind, w, j, x)
     elif kind == "join":
-        var a = unpack_body(body(w, rng, MOTION_DYNAMIC)).index()
+        var a = unpack_body(body(w, rng, BodyMotion.dynamic)).index()
         var b = unpack_body(cast.loose(w, cast.crates, rng)).index()
         if a == b:
             b = 0
@@ -316,7 +315,7 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
         ]
         log.created_joint(w, w.scene.add_joint(one(made, rng)))
     elif kind in words("rule rule-change rule-drop"):
-        var r = ContactRule(RULE_CONVEYOR, unpack_body(body(w, rng, MOTION_DYNAMIC)).index(), Vec3(x, 0, 1, 0), 0)
+        var r = ContactRule(unpack_body(body(w, rng, BodyMotion.dynamic)).index(), .conveyor(Vec3(x, 0, 1, 0)))
         if kind == "rule":
             _ = w.scene.add_contact_rule(r)
         elif kind == "rule-change":
@@ -327,7 +326,7 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
         w.set_material_friction(range_i(rng, 0, 4), x)
         w.set_material_softness(range_i(rng, 0, 4), 20 + x, 1)
     elif kind == "drive":
-        var a = unpack_body(body(w, rng, MOTION_DYNAMIC)).index()
+        var a = unpack_body(body(w, rng, BodyMotion.dynamic)).index()
         _ = w.scene.add_drive(AngularDrive.make(0, a, turn(x), 3, 1, 5))
     elif kind == "drive-target":
         w.scene.drives[0].target = turn(x)
@@ -337,7 +336,7 @@ def edit[L: EditLog](kind: String, mut w: EmbedWorld, mut log: L, cast: Cast, se
         edit_entity(kind, w, log, cast, rng, at, x)
     else:
         var other = kind in words("dynamic static move-to")
-        var h = body(w, rng, MOTION_KINEMATIC if other else MOTION_DYNAMIC)
+        var h = body(w, rng, BodyMotion.kinematic if other else BodyMotion.dynamic)
         log.touch(w, h)
         edit_body(kind, w, h, at, x)
 
@@ -362,10 +361,10 @@ def edit_body(kind: String, mut w: EmbedWorld, h: Int64, at: Vec3, x: Real) rais
     elif kind == "friction":
         w.scene.set_friction(i, x)
         w.scene.set_static_friction(i, x + 0.1)
-        w.scene.set_friction_combine(i, 3)
+        w.scene.set_friction_combine(i, .maximum)
     elif kind == "bounce":
         w.scene.set_restitution(i, x * 0.5)
-        w.scene.set_restitution_combine(i, 2)
+        w.scene.set_restitution_combine(i, .multiply)
     elif kind == "rolling":
         w.scene.set_rolling_resistance(i, x * 0.01)
         w.scene.set_spinning_resistance(i, x * 0.02)
@@ -383,7 +382,7 @@ def edit_body(kind: String, mut w: EmbedWorld, h: Int64, at: Vec3, x: Real) rais
     elif kind == "inertia":
         w.scene.set_inertia(id, Inertia3.box(2 + x, 1, 1, 2))
     elif kind == "ccd":
-        w.scene.set_ccd_mode(id, CCD_BULLET)
+        w.scene.set_ccd_mode(id, CcdMode.bullet)
     elif kind == "report":
         w.scene.set_contact_reporting(id, True)
     elif kind == "sensor":
@@ -414,13 +413,13 @@ def edit_joint(kind: String, mut w: EmbedWorld, j: Int, x: Real) raises:
     if kind == "limits":
         w.set_joint_limits(j, -x, x)
     elif kind == "motor":
-        w.set_joint_motor(j, 1, x, 5)
+        w.set_joint_motor(j, .velocity, x, 5)
     elif kind == "spring":
         w.set_joint_spring(j, 2 + x, 0.5, x)
     elif kind == "break":
         w.set_joint_break(j, 1000 + x, 2000)
     elif kind == "axis":
-        w.scene.set_d6_axis(j, 4, D6_LIMITED, -x, x)
+        w.scene.set_d6_axis(j, 4, D6Axis.limited, -x, x)
     elif kind == "cone":
         w.scene.set_cone_limit(j, x)
     elif kind == "collide":
@@ -510,7 +509,7 @@ struct View(Copyable, Equatable, Movable):
         sc.bset.gen_new = 0
         sc.cache.clear()
         var n = len(sc.joints)
-        while n > 0 and sc.joints[n - 1].kind == JOINT_BROKEN:
+        while n > 0 and sc.joints[n - 1].kind == JointKind.broken:
             n -= 1
         sc.joints.shrink(n)
         sc.jext.shrink(n)

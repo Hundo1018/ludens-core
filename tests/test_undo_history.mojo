@@ -12,7 +12,7 @@
 
 from ecs.component import ComponentType
 from ecs.entity import Entity
-from ecs.reactive_backend import EV_ADD, EV_REMOVE, ObsEvent, ReactiveBackend
+from ecs.reactive_backend import ComponentEvent, ObsEvent, ReactiveBackend
 from ecs.sparse_backend import SparseSetBackend
 from ecs.world import World
 from embed.history import History
@@ -20,7 +20,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import dot, Real, Vec3
 from harness.runner import Suite
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from scheduler.rng import range_i, SplitMix64
 
 comptime DT = 1.0 / 60.0
@@ -84,7 +84,7 @@ def level_of(w: EmbedWorld) raises -> String:
         out += " " + String(w.scene.bset.friction[i].to_bits()) + "\n"
     for j in range(len(w.scene.joints)):
         ref c = w.scene.joints[j]
-        if c.kind != JOINT_BROKEN:
+        if c.kind != JointKind.broken:
             out += "joint " + String(j) + " " + String(c.a) + " " + String(c.b) + "\n"
     return out
 
@@ -123,7 +123,7 @@ def refused(mut h: Hist, mut w: EmbedWorld, mut g: Game, redo: Bool = False) rai
     return False
 
 
-def ids(evs: List[ObsEvent], kind: Int) -> List[Int]:
+def ids(evs: List[ObsEvent], kind: ComponentEvent) -> List[Int]:
     var out = List[Int]()
     for e in evs:
         if e.kind == kind:
@@ -150,8 +150,8 @@ def _crate(mut s: Suite) raises:
     for _ in range(300):
         w.physics_tick()
     s.check(w.is_sleeping(top) and w.is_sleeping(low), "the crates sleep")
-    var on_health = g.backend.observe1[Health]((1 << EV_ADD) | (1 << EV_REMOVE))
-    var on_label = g.backend.observe1[Label]((1 << EV_ADD) | (1 << EV_REMOVE))
+    var on_health = g.backend.observe1[Health](ComponentEvent.added.bit() | ComponentEvent.removed.bit())
+    var on_label = g.backend.observe1[Label](ComponentEvent.added.bit() | ComponentEvent.removed.bit())
 
     var was = bytes_of(w)
     var game_was = game_of(g)
@@ -165,20 +165,20 @@ def _crate(mut s: Suite) raises:
     var game_now = game_of(g)
     s.check(h.steps() == 1 and h.undo_name() == "delete crate" and h.bytes() > 0, "one step")
     s.check(not w.is_alive(top) and not g.is_alive(crate) and not g.is_alive(lid) and g.is_alive(other), "deleted on both sides")
-    s.check(ids(g.backend.drain(on_health), EV_REMOVE) == [crate.id], "the observer of Health saw it go")
-    s.check(ids(g.backend.drain(on_label), EV_REMOVE) == [crate.id, lid.id], "that of Label both")
+    s.check(ids(g.backend.drain(on_health), .removed) == [crate.id], "the observer of Health saw it go")
+    s.check(ids(g.backend.drain(on_label), .removed) == [crate.id, lid.id], "that of Label both")
 
     s.check(h.undo(w, g), "undo")
     s.check(bytes_of(w) == was, "the level's save is the one from before, byte for byte")
     s.check(game_of(g) == game_was, "and so are the game's entities")
     s.check(w.is_alive(top) and w.is_sleeping(top) and w.get_material(top) == 7 and w.get_user(top) == 99, "the crate sleeps again, with its material")
     s.check(g.get[OfBody](crate).h == top and g.parent_of(lid) == crate, "the old handles hold")
-    s.check(ids(g.backend.drain(on_health), EV_ADD) == [crate.id], "the observer of Health saw it come")
-    s.check(ids(g.backend.drain(on_label), EV_ADD) == [crate.id, lid.id], "that of Label both")
+    s.check(ids(g.backend.drain(on_health), .added) == [crate.id], "the observer of Health saw it come")
+    s.check(ids(g.backend.drain(on_label), .added) == [crate.id, lid.id], "that of Label both")
 
     s.check(h.can_redo() and h.redo_name() == "delete crate" and h.redo(w, g), "redo")
     s.check(level_of(w) == now and game_of(g) == game_now, "as after the edit")
-    s.check(ids(g.backend.drain(on_health), EV_REMOVE) == [crate.id] and len(g.backend.drain(on_label)) == 2, "the observers saw it")
+    s.check(ids(g.backend.drain(on_health), .removed) == [crate.id] and len(g.backend.drain(on_label)) == 2, "the observers saw it")
     s.check(h.undo(w, g) and bytes_of(w) == was and game_of(g) == game_was, "undone again")
 
     w.set_velocity(low, Vec3(2, 0, 1, 0), O)

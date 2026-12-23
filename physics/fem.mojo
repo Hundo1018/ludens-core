@@ -22,9 +22,9 @@ Stress (co-rotational linear):  P(F) = 2*mu*(F - R) + lambda * tr(R^T F - I) * R
 Nodal forces:                   H = -W * P * Dm^-T,  columns give f0..f2, f3 = -sum
 
 The implicit step's linear solve is a seam (ROADMAP 17.84, `FemBody.solver`):
-FEM_SOLVE_CG (matrix-free conjugate gradients, the default), FEM_SOLVE_CHOLESKY
+FemSolver.cg (matrix-free conjugate gradients, the default), FemSolver.cholesky
 (the operator assembled into a sparse matrix, `numerics.cholesky` with a
-reverse Cuthill-McKee ordering: a direct solve), FEM_SOLVE_PCG_IC0 (assembled,
+reverse Cuthill-McKee ordering: a direct solve), FemSolver.pcg_ic0 (assembled,
 CG preconditioned with incomplete Cholesky). The assembled matrix drops the rows
 and columns of pinned nodes (their dv is exactly zero either way), which keeps
 it symmetric.
@@ -37,11 +37,16 @@ from numerics.sparse import LinearOperator, CsrMatrix
 from numerics.cg import cg, CgResult
 from numerics.cholesky import SparseCholesky, IncompleteCholesky, pcg_ic0, rcm_order
 
-comptime FEM_SOLVE_CG = 0
-comptime FEM_SOLVE_CHOLESKY = 1
-comptime FEM_SOLVE_PCG_IC0 = 2
 from diag.counters import Counters, CG_NOT_CONVERGED
 from geometry.tetmesh import TetMesh
+
+
+enum FemSolver(Equatable, ImplicitlyCopyable, Writable):
+    """The linear solver of the implicit step (17.84)."""
+
+    case cg
+    case cholesky
+    case pcg_ic0
 
 
 def det3(m: Mat3) -> Real:
@@ -122,7 +127,7 @@ struct FemBody(Movable):
     that shows what the polar decomposition BUYS: `bench_fem` prices the
     rotation extraction, and `test_fem` shows that without it a rigid rotation
     of an undeformed body generates enormous spurious force."""
-    var solver: Int  # FEM_SOLVE_* (17.84)
+    var solver: FemSolver
     # 17.58 plasticity (Mueller & Gross 2004): a plastic strain per tet (6
     # entries: xx yy zz xy xz yz), subtracted from the co-rotated strain
     # before the stress; empty = off (forces bit for bit as before)
@@ -155,7 +160,7 @@ struct FemBody(Movable):
         self.lam = young * poisson / ((1 + poisson) * (1 - 2 * poisson))
         self.damping = damping
         self.corotational = True
-        self.solver = FEM_SOLVE_CG
+        self.solver = FemSolver.cg
         self.plastic = List[Real]()
         self.yield_strain = 0
         self.creep = 0
@@ -488,11 +493,11 @@ struct FemBody(Movable):
         for _ in range(dof):
             dv.append(0)
         var res: CgResult
-        if self.solver == FEM_SOLVE_CG:
+        if self.solver == FemSolver.cg:
             res = cg(op, b, dv, tol, max_iters)
         else:
             var a = op.assemble()
-            if self.solver == FEM_SOLVE_CHOLESKY:
+            if self.solver == FemSolver.cholesky:
                 var ch = SparseCholesky()
                 try:
                     ch.factor(a, rcm_order(a))

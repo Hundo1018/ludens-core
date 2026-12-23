@@ -47,7 +47,7 @@ def main() raises:
         for k in range(8):
             eight.append(ForceField.radial(Vec3(Real(k), 0, 0, 0), 50, 10))
         var gridw = List[ForceField]()
-        gridw.append(ForceField.wind(big_lo, big_hi, Vec3(0, 0, 0, 0), 1, 0))
+        gridw.append(ForceField.wind_grid(big_lo, big_hi, 0, 1))
         var sc = _scene(n, False)
         var t0 = Int(perf_counter_ns())
         for _ in range(REPS):

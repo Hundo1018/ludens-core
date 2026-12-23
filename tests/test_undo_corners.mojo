@@ -28,8 +28,8 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
-from physics.contact6 import ContactRule, RULE_CONVEYOR
-from physics.joints6 import AngularDrive, JOINT_BROKEN
+from physics.contact6 import ContactRule
+from physics.joints6 import AngularDrive, JointKind
 from physics.rigid6 import Inertia3, QuatBody6
 
 comptime DT = 1.0 / 60.0
@@ -215,11 +215,11 @@ def test_inner(mut s: Suite) raises:
     log.begin(w, "motor, then cut")
     log.touch(w, a)
     log.touch_joint(w, j)
-    w.set_joint_motor(j, 1, 3, 10)
+    w.set_joint_motor(j, .velocity, 3, 10)
     w.remove_joint(j)
     log.commit(w)
     after = bytes_of(w)
-    s.check(w.scene.joints[j].kind == JOINT_BROKEN and back_and_forth(log, w, before, after), "a joint changed and then removed")
+    s.check(w.scene.joints[j].kind == JointKind.broken and back_and_forth(log, w, before, after), "a joint changed and then removed")
 
 
 def field(mut w: EmbedWorld, cell: Real, bump: Real) raises -> Int64:
@@ -387,7 +387,7 @@ def test_refused(mut s: Suite) raises:
         there += Int(b.is_alive(h))
     var held = 0
     for x in b.scene.joints:
-        held += Int(x.kind != JOINT_BROKEN)
+        held += Int(x.kind != JointKind.broken)
     s.check(raised and there == 8 and held > 6, "the fragments of a welded object cannot go one by one")
 
     for k in range(2):
@@ -597,7 +597,7 @@ def test_refused_more(mut s: Suite) raises:
         var a = w.add_box(Vec3(0, 3, 0, 0), HALF, 1, False)
         var b = w.add_box(Vec3(3, 3, 0, 0), HALF, 1, False)
         _ = w.scene.add_drive(AngularDrive.make(1, 2, turn(0.1), 4, 0.7, 50))
-        _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 2, Vec3(1, 0, 0, 0), 0))
+        _ = w.scene.add_contact_rule(ContactRule(2, .conveyor(Vec3(1, 0, 0, 0))))
         var log = UndoLog()
         log.begin(w, "without")
         log.touch(w, a)

@@ -49,7 +49,7 @@ def _script(mut rt: Rt, mut log: List[Int]) raises -> List[Entity]:
         var evs = List[ContactEvent]()
         rt.events.read(reader, evs)
         for i in range(len(evs)):
-            log.append(evs[i].a * 1_000_000 + evs[i].b * 1000 + evs[i].kind)
+            log.append(evs[i].a * 1_000_000 + evs[i].b * 1000 + evs[i].kind.code())
     return es^
 
 

@@ -9,7 +9,7 @@
   2. Integration: a box dropped onto triangles of material softness
      (3 Hz, zeta 1) sinks exactly as deep as onto the same mesh with that
      softness set on the mesh body (`set_contact_softness`), and far deeper
-     than onto the stiff default; a `RULE_FRICTION` ContactRule on the box
+     than onto the stiff default; a friction `ContactRule` on the box
      still wins over the material friction. Snapshot keeps the table.
   3. Extreme: an id above 65535, hertz <= 0 and zeta < 0 raise; triangles
      of a material with no softness keep the default.
@@ -19,7 +19,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from physics.contact6 import ContactRule, RULE_FRICTION
+from physics.contact6 import ContactRule
 from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -92,7 +92,7 @@ def main() raises:
     _ = _floor_mesh(rs, SLICK)
     rs.set_material_friction(SLICK, 0.05)
     var rb = _box(rs, 0.25)
-    _ = rs.add_contact_rule(ContactRule(RULE_FRICTION, rb, ZERO, 0.5))
+    _ = rs.add_contact_rule(ContactRule(rb, .friction(0.5)))
     d_rule = _slide(rs, rb)
     print("  slide from 3 m/s: material-0.05 mesh", d_mesh, "m, body-0.05 box floor", d_box, "m (v^2/2 mu g = 9.18);  with a 0.5 friction rule", d_rule, "m")
     s.check(abs(d_mesh / d_box - 1) < 0.01 and abs(d_mesh - 9.18) < 0.5, "triangle friction 0.05 replaces the bodies' 0.8: same stop as a 0.05 floor")

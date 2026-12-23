@@ -26,20 +26,8 @@ Flat layouts (world scalar `Real`: f32, or f64 under build-f64):
 from geometry.vec import Real, Vec3, cross, dot
 from geometry.quat import Quat
 from physics.chain import (
-    Chain,
-    SpInertia,
-    _ABI,
-    _Rows3,
-    _matvec,
-    _rot_rows,
-    _rot_mat,
-    _skew,
-    _outer_scaled,
-    _matmul,
-    _madd,
-    _msub,
+    Chain, SpInertia, _ABI, _Rows3, _matvec, _rot_rows, _rot_mat, _skew, _outer_scaled, _matmul, _madd, _msub,
     _transpose,
-    JOINT_PRISMATIC,
 )
 
 comptime FPtr = Pointer[Real, MutAnyOrigin]  # world scalar (f32, or f64 under build-f64)
@@ -51,7 +39,7 @@ comptime M_PIVOT = 3
 comptime M_COM = 6
 comptime M_IDIAG = 9
 comptime M_MASS = 12
-comptime M_KIND = 13
+comptime M_KIND = 13  # LinkJoint.code()
 
 comptime WS = 64
 comptime W_W = 0
@@ -119,7 +107,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var wo = i * WS
         var axis = _ld3(model, mo + M_AXIS)
         var pivot = _ld3(model, mo + M_PIVOT)
-        var prism = Int(model[unsafe_offset=mo + M_KIND]) == JOINT_PRISMATIC
+        var prism = model[unsafe_offset=mo + M_KIND] == 1
         var q = state[unsafe_offset=i]
         var qd = state[unsafe_offset=n + i]
         var rot = Quat.identity() if prism else Quat.from_axis_angle(axis, q)
@@ -152,7 +140,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var mo = i2 * MODEL_STRIDE
         var wo = i2 * WS
         var axis = _ld3(model, mo + M_AXIS)
-        var prism = Int(model[unsafe_offset=mo + M_KIND]) == JOINT_PRISMATIC
+        var prism = model[unsafe_offset=mo + M_KIND] == 1
         var s_w = zero if prism else axis
         var s_v = axis if prism else zero
         var ia = _ld_abi(ws, wo + W_IA)
@@ -197,7 +185,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var mo = i * MODEL_STRIDE
         var wo = i * WS
         var axis = _ld3(model, mo + M_AXIS)
-        var prism = Int(model[unsafe_offset=mo + M_KIND]) == JOINT_PRISMATIC
+        var prism = model[unsafe_offset=mo + M_KIND] == 1
         var s_w = zero if prism else axis
         var s_v = axis if prism else zero
         var off = _ld3(model, mo + M_PIVOT)
@@ -268,7 +256,7 @@ struct ArticBatch(Movable):
                 self.model[o + M_COM + k] = l.com[k]
                 self.model[o + M_IDIAG + k] = l.i_diag[k]
             self.model[o + M_MASS] = l.mass
-            self.model[o + M_KIND] = Real(l.kind)
+            self.model[o + M_KIND] = Real(l.kind.code())
             if chain.parent[i] >= i:
                 raise Error("ArticBatch: parents must come before children")
             self.parent.append(Int32(chain.parent[i]))

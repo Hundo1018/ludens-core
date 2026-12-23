@@ -18,7 +18,7 @@ a reaction:
     x + r_i (3 per point).
 
 `impulse()` is the impulse each side received in its last advance; with
-`EXPLICIT` the pair sums to zero exactly, so the coupler's imbalance is
+`Exchange.held` the pair sums to zero exactly, so the coupler's imbalance is
 rounding, and momentum of cloth + body changes only by gravity. Targets
 come from the body's position at the start of the step, so the cloth
 sees the body one step late; `test_cloth_anchor` measures what that

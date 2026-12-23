@@ -23,20 +23,30 @@ from collision.collider_set import SPEC_BASE
 from scheduler.dispatch import Dispatch
 
 
-comptime IMPULSE_SUBSTEP_SUM = 0
-"""Step impulse = the sum of every substep's accumulated impulse (exact)."""
-comptime IMPULSE_LAST_SUBSTEP = 1
-"""Step impulse = the last substep's accumulated impulse x substeps (free to
-read; equal to the sum at steady state, low after an impact the earlier
-substeps absorbed -- `test_impact_report` measures both)."""
-comptime FRICTION_PYRAMID = 0
-"""Friction cone (ROADMAP 17.50): each tangent axis clamped to mu·N on its own."""
-comptime FRICTION_ELLIPTIC = 1
-"""Friction cone: the tangent impulse vector clamped to a disk of radius mu·N."""
-comptime CONTACT_GS = 0
-"""Contact normals (ROADMAP 17.50): one point at a time (Gauss-Seidel)."""
-comptime CONTACT_BLOCK = 1
-"""Contact normals: a manifold's points solved together (a small LCP)."""
+enum ImpulseEstimate(Equatable, ImplicitlyCopyable, Writable):
+    """How the reported step impulse is made (ROADMAP 17.49)."""
+
+    case substep_sum  # the sum of every substep's accumulated impulse (exact)
+    # the last substep's accumulated impulse x substeps: free to read, equal to
+    # the sum at steady state, low after an impact the earlier substeps
+    # absorbed -- `test_impact_report` measures both
+    case last_substep
+
+
+enum ConeModel(Equatable, ImplicitlyCopyable, Writable):
+    """The friction cone (ROADMAP 17.50)."""
+
+    case pyramidal  # each tangent axis clamped to mu·N on its own
+    case elliptic  # the tangent impulse vector clamped to a disk of radius mu·N
+
+
+enum ContactSolve(Equatable, ImplicitlyCopyable, Writable):
+    """How a manifold's normal impulses are solved (ROADMAP 17.50)."""
+
+    case per_point  # one point at a time (Gauss-Seidel)
+    case block  # a manifold's points together (a small LCP)
+
+
 comptime MASS_RATIO_DEFAULT: Real = 10
 """ROADMAP 17.19: default `max_mass_ratio` (R). Every `SolverConfig()` and
 `step_soft` call uses it unless the caller passes 0 to turn mass scaling off."""
@@ -90,12 +100,12 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     var workers: Int
     var dispatch: Dispatch  # who runs the parallel fan-outs (ROADMAP 17.75)
     # ROADMAP 17.49: how the reported step impulse is estimated (a seam:
-    # IMPULSE_SUBSTEP_SUM exact, IMPULSE_LAST_SUBSTEP the free shortcut).
-    var impulse_estimator: Int
-    # ROADMAP 17.50: the contact friction cone (a seam: FRICTION_PYRAMID,
-    # each tangent axis clamped to mu·N on its own; FRICTION_ELLIPTIC, the
+    # `substep_sum` exact, `last_substep` the free shortcut).
+    var impulse_estimator: ImpulseEstimate
+    # ROADMAP 17.50: the contact friction cone (a seam: `pyramidal`,
+    # each tangent axis clamped to mu·N on its own; `elliptic`, the
     # tangent impulse vector clamped to a disk of radius mu·N).
-    var friction_cone: Int
+    var friction_cone: ConeModel
     # ROADMAP 17.54: fan the narrowphase and contact prep out through
     # `dispatch` (`workers` caps the width); bit-identical to False.
     var parallel_collision: Bool
@@ -108,10 +118,10 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # newest over it are dropped and counted (`CONTACT_DROPPED`).
     var max_contacts: Int
     # ROADMAP 17.50: how a manifold's normal impulses are solved (a seam:
-    # CONTACT_GS per point, CONTACT_BLOCK all points of a manifold at once;
+    # `per_point`, or `block` all points of a manifold at once;
     # identical for one-point manifolds). The block matrix carries the mass
     # scale of `max_mass_ratio` (`_block_normal` applies the per-side `_cs`).
-    var contact_solver: Int
+    var contact_solver: ContactSolve
     # ROADMAP 17.19: in contact and core joint rows every dynamic body acts
     # with at least (heaviest body of its contact / joint group) / R -- a
     # heavy box on a light one no longer crushes it into the floor and a
@@ -145,12 +155,12 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.broadphase = False
         self.workers = 0
         self.dispatch = Dispatch.parallel()
-        self.impulse_estimator = IMPULSE_SUBSTEP_SUM
-        self.friction_cone = FRICTION_PYRAMID
+        self.impulse_estimator = .substep_sum
+        self.friction_cone = .pyramidal
         self.parallel_collision = False
         self.reuse_still_pairs = False
         self.max_contacts = 0
-        self.contact_solver = CONTACT_GS
+        self.contact_solver = .per_point
         self.max_mass_ratio = MASS_RATIO_DEFAULT
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
         # 31.7 -> 21.1 ms per step, 38 -> 1 manifold per box)
@@ -188,12 +198,6 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
             raise Error("SolverConfig.validated: hertz must be > 0")
         if self.zeta < 0:
             raise Error("SolverConfig.validated: zeta must be >= 0")
-        if self.impulse_estimator != IMPULSE_SUBSTEP_SUM and self.impulse_estimator != IMPULSE_LAST_SUBSTEP:
-            raise Error("SolverConfig.validated: unknown impulse_estimator")
-        if self.friction_cone != FRICTION_PYRAMID and self.friction_cone != FRICTION_ELLIPTIC:
-            raise Error("SolverConfig.validated: unknown friction_cone")
-        if self.contact_solver != CONTACT_GS and self.contact_solver != CONTACT_BLOCK:
-            raise Error("SolverConfig.validated: unknown contact_solver")
         if self.max_mass_ratio != 0 and not (self.max_mass_ratio >= 1):
             raise Error("SolverConfig.validated: max_mass_ratio must be 0 (off) or >= 1")
         return self

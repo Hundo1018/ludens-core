@@ -19,7 +19,7 @@ from diag.counters import Counters
 from physics.cloth_air import lattice_momentum
 from physics.cloth_air_parts import AirPart
 from physics.rigid_air_part import RigidPart
-from physics.coupler import Coupler, EXPLICIT
+from physics.coupler import Coupler, Exchange
 
 comptime NL = 24
 comptime DX: Real = 0.02
@@ -42,7 +42,7 @@ def main() raises:
     for p in local:
         pts.append(centre + p)
     var body = RigidPart(centre, Quat.identity(), 0.004, Vec3(2e-6, 2e-6, 2e-6, 0), 0.08, Vec3(0, 0, 0, 0), local.copy())
-    var cp = Coupler[RigidPart, AirPart](body^, AirPart(streaming(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, pts), 1, EXPLICIT)
+    var cp = Coupler[RigidPart, AirPart](body^, AirPart(streaming(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, pts), 1, Exchange.held)
     var p0 = lattice_momentum(cp.b.lbm, RHO, DX, DT)
     var worst = Real(0)
     for _ in range(300):

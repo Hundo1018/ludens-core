@@ -12,16 +12,37 @@ without depending on physics at all.
 
 from geometry.vec import Real, Vec3
 
-comptime EV_BEGAN = 0
-comptime EV_STAY = 1
-comptime EV_ENDED = 2
+enum ContactPhase(Equatable, ImplicitlyCopyable, Writable):
+    """What happened to a contact this step. `code` is the number in the C-ABI records (`EVENT_*`)."""
+
+    case began
+    case stay
+    case ended
+
+    def code(self) -> Int:
+        match self:
+            case .began:
+                return 0
+            case .stay:
+                return 1
+            case .ended:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.began
+            case 1:
+                return Self.stay
+            case 2:
+                return Self.ended
+            case _:
+                return None
 
 
 struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
-    """One transition in the contact set. `kind` is `EV_BEGAN` / `EV_STAY` /
-    `EV_ENDED`.
-
-    `feat` is the triangle index for mesh contacts and 0 otherwise, the same
+    """One transition in the contact set. `feat` is the triangle index for mesh contacts and 0 otherwise, the same
     sub-key the warm-start cache uses: a crate sliding along a floor genuinely
     begins and ends contact with each triangle in turn, and collapsing that to
     one event per body pair would report a single unbroken touch."""
@@ -29,7 +50,7 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
     var a: Int
     var b: Int
     var feat: Int
-    var kind: Int
+    var kind: ContactPhase
     # ROADMAP 17.49 payload, filled by the solver that owns the contact
     # (`physics.solver6.ContactScene6._emit_events`); zero for sensors and
     # for an ENDED event's current-step fields.
@@ -46,7 +67,7 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
     var material_a: Int  # surface material id of the touched triangle of a (`ColliderSet.material`); -1 for none
     var material_b: Int
 
-    def __init__(out self, a: Int, b: Int, feat: Int, kind: Int):
+    def __init__(out self, a: Int, b: Int, feat: Int, kind: ContactPhase):
         """A key-only event; the payload starts at zero."""
         self.a = a
         self.b = b
@@ -71,7 +92,7 @@ def pack_key(a: Int, b: Int, feat: Int) -> Int:
     return (a << 42) | (b << 21) | feat
 
 
-def _unpack_event(key: Int, kind: Int) -> ContactEvent:
+def _unpack_event(key: Int, kind: ContactPhase) -> ContactEvent:
     return ContactEvent(key >> 42, (key >> 21) & 0x1FFFFF, key & 0x1FFFFF, kind)
 
 
@@ -90,13 +111,13 @@ def diff_events(cur: List[Int], prev: List[Int], mut out: List[ContactEvent]):
     var j = 0
     while i < len(cur) or j < len(prev):
         if j >= len(prev) or (i < len(cur) and cur[i] < prev[j]):
-            out.append(_unpack_event(cur[i], EV_BEGAN))
+            out.append(_unpack_event(cur[i], ContactPhase.began))
             i += 1
         elif i >= len(cur) or cur[i] > prev[j]:
-            out.append(_unpack_event(prev[j], EV_ENDED))
+            out.append(_unpack_event(prev[j], ContactPhase.ended))
             j += 1
         else:
-            out.append(_unpack_event(cur[i], EV_STAY))
+            out.append(_unpack_event(cur[i], ContactPhase.stay))
             i += 1
             j += 1
 
@@ -106,7 +127,7 @@ def impacts(events: List[ContactEvent], min_impulse: Real) -> List[ContactEvent]
     the hits worth a sound or a damage rule, without a stateful filter."""
     var out = List[ContactEvent]()
     for i in range(len(events)):
-        if events[i].kind == EV_BEGAN and events[i].impulse > min_impulse:
+        if events[i].kind == ContactPhase.began and events[i].impulse > min_impulse:
             out.append(events[i])
     return out^
 
@@ -252,7 +273,7 @@ struct TouchLog(Movable):
             var before = o < len(self.keys) and self.keys[o] == k
             if not before and not t.sure:
                 continue
-            var ev = _unpack_event(k, EV_STAY if before else EV_BEGAN)
+            var ev = _unpack_event(k, ContactPhase.stay if before else ContactPhase.began)
             ev.a = t.a
             ev.b = t.b
             ev.impulse = t.impulse
@@ -286,7 +307,7 @@ def _cmp_keyed(a: _Keyed, b: _Keyed) -> Bool:
 
 
 def _append_ended(mut events: List[ContactEvent], key: Int, peak: Real):
-    var ev = _unpack_event(key, EV_ENDED)
+    var ev = _unpack_event(key, ContactPhase.ended)
     if ev.a >= _GRID_FIRST:
         ev.a -= 0x200000
     if ev.b >= _GRID_FIRST:

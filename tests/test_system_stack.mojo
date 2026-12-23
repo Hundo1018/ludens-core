@@ -19,7 +19,7 @@ from ecs.entity import Entity
 from ecs.sparse_backend import SparseSetBackend
 from ecs.transform import Transform
 from physics.rigid6 import Inertia3, QuatBody6
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_STAY
+from collision.contact_events import ContactEvent, ContactPhase
 from diag.counters import GAMELOOP_DEBT_DROPPED
 from gameplay.runtime import Runtime, RigidBodyRef
 
@@ -73,7 +73,7 @@ def main() raises:
         var evs = List[ContactEvent]()
         rt.events.read(reader, evs)
         for i in range(len(evs)):
-            if evs[i].kind == EV_BEGAN:
+            if evs[i].kind == ContactPhase.began:
                 var key = evs[i].a * 4096 + evs[i].b
                 var known = False
                 for k in range(len(began_keys)):
@@ -81,7 +81,7 @@ def main() raises:
                         known = True
                 if not known:
                     began_keys.append(key)
-            elif evs[i].kind == EV_STAY:
+            elif evs[i].kind == ContactPhase.stay:
                 saw_stay = True
 
     s.check(frame_i > 100, "ran a meaningful number of uneven-rate frames (" + String(frame_i) + ")")

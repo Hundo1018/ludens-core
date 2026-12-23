@@ -33,22 +33,63 @@ from geometry.vec import Real, Vec3, dot, cross, tangent_basis, length
 from geometry.quat import Quat
 from .rigid6 import Body6
 from .body_set import BodySet
-from .joints6 import (
-    Joint6,
-    JOINT_HINGE,
-    JOINT_SLIDER,
-    JOINT_CONE_TWIST,
-    JOINT_ROPE,
-    JOINT_D6,
-    JOINT_BROKEN,
-    joint_island,
-    joint_axis,
-    drive_error,
-)
+from .joints6 import Joint6, JointKind, joint_island, joint_axis, drive_error
 
-comptime MOTOR_NONE = 0
-comptime MOTOR_VELOCITY = 1
-comptime MOTOR_POSITION = 2
+enum MotorMode(Equatable, ImplicitlyCopyable, Writable):
+    """What a joint motor drives. `code` is the number in snapshots and the C-ABI."""
+
+    case off
+    case velocity
+    case position
+
+    def code(self) -> Int:
+        match self:
+            case .off:
+                return 0
+            case .velocity:
+                return 1
+            case .position:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.off
+            case 1:
+                return Self.velocity
+            case 2:
+                return Self.position
+            case _:
+                return None
+
+enum D6Axis(Equatable, ImplicitlyCopyable, Writable):
+    """One axis of a D6 joint. `code` is the number in `JointExt.d6_mode`."""
+
+    case free
+    case locked
+    case limited
+
+    def code(self) -> Int:
+        match self:
+            case .free:
+                return 0
+            case .locked:
+                return 1
+            case .limited:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.free
+            case 1:
+                return Self.locked
+            case 2:
+                return Self.limited
+            case _:
+                return None
 
 
 @fieldwise_init
@@ -57,7 +98,7 @@ struct JointExt(Copyable, ImplicitlyCopyable, Movable):
     var lo: Real
     var hi: Real
     var cone: Real  # cone-twist swing limit (rad); < 0 = none
-    var motor: Int
+    var motor: MotorMode
     var target: Real
     var max_force: Real
     var m_hertz: Real
@@ -75,7 +116,7 @@ struct JointExt(Copyable, ImplicitlyCopyable, Movable):
     var acc_spring: Real
     var acc_cone: Real
     # ROADMAP 17.47 D6: per axis (0..2 linear x/y/z, 3..5 angular x/y/z of
-    # a's frame) a mode in 2 bits (D6_FREE / D6_LOCKED / D6_LIMITED), the
+    # a's frame) a mode in 2 bits (D6Axis.free / D6Axis.locked / D6Axis.limited), the
     # limited range, and one accumulated impulse per row. 0 = not a D6.
     var d6_mode: Int
     var d6_lo_lin: Vec3
@@ -89,7 +130,7 @@ struct JointExt(Copyable, ImplicitlyCopyable, Movable):
     def default() -> Self:
         var z = Vec3(0, 0, 0, 0)
         return Self(
-            False, 0, 0, -1, MOTOR_NONE, 0, 0, 0, 0, 0, 0, 0,
+            False, 0, 0, -1, MotorMode.off, 0, 0, 0, 0, 0, 0, 0,
             Vec3(1, 0, 0, 0), Vec3(1, 0, 0, 0), Quat.identity(), True, 0, 0, 0, 0, 0,
             0, z, z, z, z, z, z,
         )
@@ -107,10 +148,10 @@ struct JointExt(Copyable, ImplicitlyCopyable, Movable):
         return out
 
     def active(self) -> Bool:
-        return self.lim_on or self.cone >= 0 or self.motor != MOTOR_NONE or self.s_hertz > 0 or self.d6_mode != 0
+        return self.lim_on or self.cone >= 0 or self.motor != MotorMode.off or self.s_hertz > 0 or self.d6_mode != 0
 
-    def d6_axis_mode(self, k: Int) -> Int:
-        return (self.d6_mode >> (2 * k)) & 3
+    def d6_axis_mode(self, k: Int) -> D6Axis:
+        return D6Axis.from_code((self.d6_mode >> (2 * k)) & 3).or_else(.free)
 
 
 @fieldwise_init
@@ -124,9 +165,6 @@ struct JointRow(Copyable, ImplicitlyCopyable, Movable):
     var break_torque: Real
 
 
-comptime D6_FREE = 0
-comptime D6_LOCKED = 1
-comptime D6_LIMITED = 2
 comptime D6_ALL_LOCKED = 0b010101010101
 
 
@@ -216,15 +254,15 @@ def _coord[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[Real, 
     """The joint coordinate q and the row along which it moves."""
     var pwa = bset.bodies[jt.a].act(jt.la)
     var pwb = bset.bodies[jt.b].act(jt.lb)
-    if jt.kind == JOINT_SLIDER:
+    if jt.kind == JointKind.slider:
         var ax = _unit(_dir(bset, jt.a, jt.axis_a))
         return (dot(pwb - pwa, ax), _Row(False, ax, pwa, pwb))
-    if jt.kind == JOINT_ROPE:
+    if jt.kind == JointKind.rope:
         var g = pwb - pwa
         var l = length(g)
         var u = g / l if l > 1e-9 else Vec3(0, 1, 0, 0)
         return (l, _Row(False, u, pwa, pwb))
-    if jt.kind == JOINT_CONE_TWIST:
+    if jt.kind == JointKind.cone_twist:
         var axb = _unit(_dir(bset, jt.b, jt.axis_b))
         var q = _signed_angle(_dir(bset, jt.a, ex.ref_a), _dir(bset, jt.b, ex.ref_b), axb)
         return (q, _Row(True, axb, pwa, pwb))
@@ -298,20 +336,20 @@ def ext_sweep[B: Body6](
     for _ in range(iters):
         for c in range(len(ext)):
             var jt = joints[c]
-            if not ext[c].active() and jt.kind != JOINT_SLIDER:
+            if not ext[c].active() and jt.kind != JointKind.slider:
                 continue
-            if jt.kind == JOINT_BROKEN:
+            if jt.kind == JointKind.broken:
                 continue
             if bset.impulse_inert(jt.a) and bset.impulse_inert(jt.b):
                 continue
             if island_filter != -2 and joint_island(bset, jt) != island_filter:
                 continue
             var ex = ext[c]
-            if jt.kind == JOINT_D6:
+            if jt.kind == JointKind.d6:
                 d6_solve(bset, jt, ex, h, bias_rate, ms, isc, use_bias)
                 ext[c] = ex
                 continue
-            if jt.kind == JOINT_SLIDER:
+            if jt.kind == JointKind.slider:
                 slider_lock(bset, jt, ex, h, bias_rate, ms, isc, use_bias)
                 joints[c] = jt
                 if not ex.active():
@@ -321,13 +359,13 @@ def ext_sweep[B: Body6](
             var r = qr[1]
             var k = _row_mass(bset, jt.a, jt.b, r)
             if k > 0:
-                if ex.motor == MOTOR_VELOCITY:
+                if ex.motor == MotorMode.velocity:
                     var cap = ex.max_force * h
                     var dl = -(_row_vel(bset, jt.a, jt.b, r) - ex.target) / k
                     var na = min(max(ex.acc_motor + dl, -cap), cap)
                     _row_apply(bset, jt.a, jt.b, r, na - ex.acc_motor)
                     ex.acc_motor = na
-                elif ex.motor == MOTOR_POSITION:
+                elif ex.motor == MotorMode.position:
                     var sc = _soft_coeffs(ex.m_hertz, ex.m_zeta, h)
                     var cap = ex.max_force * h
                     var dl = -sc[1] * (_row_vel(bset, jt.a, jt.b, r) + sc[0] * (q - ex.target)) / k - sc[2] * ex.acc_motor
@@ -342,7 +380,7 @@ def ext_sweep[B: Body6](
                 if ex.lim_on:
                     _limit_side(bset, jt.a, jt.b, r, k, q - ex.lo, 1, ex.acc_lo, h, bias_rate, ms, isc, use_bias)
                     _limit_side(bset, jt.a, jt.b, r, k, ex.hi - q, -1, ex.acc_hi, h, bias_rate, ms, isc, use_bias)
-            if jt.kind == JOINT_CONE_TWIST and ex.cone >= 0:
+            if jt.kind == JointKind.cone_twist and ex.cone >= 0:
                 var sw = _swing(bset, jt)
                 var ks = _row_mass(bset, jt.a, jt.b, sw[1])
                 if ks > 0:
@@ -376,7 +414,7 @@ def d6_coords[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[Vec
 
 
 def _d6_row[B: Body6](
-    mut bset: BodySet[B], jt: Joint6, r: _Row, mode: Int, c: Real, lo: Real, hi: Real,
+    mut bset: BodySet[B], jt: Joint6, r: _Row, mode: D6Axis, c: Real, lo: Real, hi: Real,
     mut acc: Real, h: Real, bias_rate: Real, ms: Real, isc: Real, use_bias: Bool,
 ):
     """One D6 axis: locked = soft equality c -> 0; limited = one-sided at the
@@ -385,7 +423,7 @@ def _d6_row[B: Body6](
     if k <= 0:
         return
     var vr = _row_vel(bset, jt.a, jt.b, r)
-    if mode == D6_LOCKED:
+    if mode == D6Axis.locked:
         var bias = bias_rate * c if use_bias else Real(0)
         var m = ms if use_bias else Real(1)
         var i = isc if use_bias else Real(0)
@@ -413,7 +451,7 @@ def d6_solve[B: Body6](
     var co = d6_coords(bset, jt, ex)
     for k in range(3):
         var mode = ex.d6_axis_mode(k)
-        if mode == D6_FREE:
+        if mode == D6Axis.free:
             continue
         var e = fr[0] if k == 0 else (fr[1] if k == 1 else fr[2])
         var acc = ex.d6_acc_lin[k]
@@ -421,7 +459,7 @@ def d6_solve[B: Body6](
         ex.d6_acc_lin[k] = acc
     for k in range(3):
         var mode = ex.d6_axis_mode(3 + k)
-        if mode == D6_FREE:
+        if mode == D6Axis.free:
             continue
         var e = fr[0] if k == 0 else (fr[1] if k == 1 else fr[2])
         var acc = ex.d6_acc_ang[k]
@@ -445,7 +483,7 @@ def ext_impulse[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[V
     var ang = Vec3(0, 0, 0, 0)
     if not ex.active():
         return (lin, ang)
-    if jt.kind == JOINT_D6:
+    if jt.kind == JointKind.d6:
         return _d6_impulse(bset, jt, ex)
     var net = ex.acc_lo - ex.acc_hi + ex.acc_motor + ex.acc_spring
     if net != 0:
@@ -454,7 +492,7 @@ def ext_impulse[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[V
             ang = r.n * net
         else:
             lin = r.n * net
-    if jt.kind == JOINT_CONE_TWIST and ex.cone >= 0 and ex.acc_cone != 0:
+    if jt.kind == JointKind.cone_twist and ex.cone >= 0 and ex.acc_cone != 0:
         ang = ang - _swing(bset, jt)[1].n * ex.acc_cone
     return (lin, ang)
 
@@ -469,7 +507,7 @@ def sample_ext_loads[B: Body6](
     only, which the break check used to miss."""
     for c in range(min(len(joints), len(ext))):
         ref jt = joints[c]
-        if jt.kind == JOINT_BROKEN or not ext[c].active():
+        if jt.kind == JointKind.broken or not ext[c].active():
             continue
         var e = ext_impulse(bset, jt, ext[c])
         var f = jt.acc + e[0]
@@ -485,14 +523,14 @@ def warm_start_ext[B: Body6](
         if not ext[c].active():
             continue
         var jt = joints[c]
-        if jt.kind == JOINT_BROKEN:
+        if jt.kind == JointKind.broken:
             continue
         if bset.impulse_inert(jt.a) and bset.impulse_inert(jt.b):
             continue
         if island_filter != -2 and joint_island(bset, jt) != island_filter:
             continue
         ref ex = ext[c]
-        if jt.kind == JOINT_D6:
+        if jt.kind == JointKind.d6:
             var fr = _d6_frame(bset, jt)
             var pwa = bset.bodies[jt.a].act(jt.la)
             var pwb = bset.bodies[jt.b].act(jt.lb)
@@ -503,7 +541,7 @@ def warm_start_ext[B: Body6](
             continue
         var r = _coord(bset, jt, ex)[1]
         _row_apply(bset, jt.a, jt.b, r, ex.acc_lo - ex.acc_hi + ex.acc_motor + ex.acc_spring)
-        if jt.kind == JOINT_CONE_TWIST and ex.cone >= 0:
+        if jt.kind == JointKind.cone_twist and ex.cone >= 0:
             _row_apply(bset, jt.a, jt.b, _swing(bset, jt)[1], -ex.acc_cone)
 
 

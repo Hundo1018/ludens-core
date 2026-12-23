@@ -55,7 +55,7 @@ from collision.manifold import (
 )
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from spatial.dyn_tree import DynTree
-from collision.material import combine, COMBINE_GEOMETRIC, COMBINE_MAX
+from collision.material import combine, Combine
 from .shape2d import (
     Poly2,
     Rot2,
@@ -494,9 +494,9 @@ struct Material(Copyable, Equatable, ImplicitlyCopyable, Movable):
 
     var friction: Real
     var static_friction: Real  # < 0: the same as `friction`
-    var friction_combine: Int
+    var friction_combine: Combine
     var restitution: Real
-    var restitution_combine: Int
+    var restitution_combine: Combine
     var rolling: Real
     var spinning: Real
 
@@ -505,9 +505,9 @@ struct Material(Copyable, Equatable, ImplicitlyCopyable, Movable):
         *,
         friction: Real = 0.6,
         static_friction: Real = -1,
-        friction_combine: Int = COMBINE_GEOMETRIC,
+        friction_combine: Combine = Combine.geometric,
         restitution: Real = 0,
-        restitution_combine: Int = COMBINE_MAX,
+        restitution_combine: Combine = Combine.maximum,
         rolling: Real = 0,
         spinning: Real = 0,
     ):
@@ -529,8 +529,7 @@ struct Material(Copyable, Equatable, ImplicitlyCopyable, Movable):
         ok = ok and self.restitution >= 0 and self.restitution <= 1
         ok = ok and isfinite(self.rolling) and self.rolling >= 0
         ok = ok and isfinite(self.spinning) and self.spinning >= 0
-        ok = ok and self.friction_combine >= COMBINE_GEOMETRIC and self.friction_combine <= COMBINE_MAX
-        return ok and self.restitution_combine >= COMBINE_GEOMETRIC and self.restitution_combine <= COMBINE_MAX
+        return ok
 
 
 struct PairMaterial(Copyable, ImplicitlyCopyable, Movable):

@@ -18,7 +18,8 @@ from geometry.vec import Real, Vec3
 from .body_set import BodyId, BodyRow
 from .contact6 import ContactConstraint
 from .rigid6 import Body6, Pose6
-from .solver6 import CCD_BULLET, ContactScene6, JOINT_BROKEN
+from .joints6 import JointKind
+from .solver6 import ContactScene6
 
 comptime FLAG_PROPS = 1
 comptime FLAG_CONTACT_MODEL = 2
@@ -130,7 +131,7 @@ def body_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int) -> In
         out |= FLAG_CONTACT_MODEL
     if b.report[i]:
         out |= FLAG_REPORT
-    if b.ccd_mode[i] == CCD_BULLET:
+    if b.ccd_mode[i] == .bullet:
         out |= FLAG_BULLET
     return out
 
@@ -141,6 +142,6 @@ def _needed_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP]) -> Int:
         if not sc.bset.is_removed(i):
             out |= body_flags(sc, i)
     for c in range(len(sc.joints)):
-        if sc.joints[c].kind != JOINT_BROKEN and (sc.break_force[c] < Real.max or sc.break_torque[c] < Real.max):
+        if sc.joints[c].kind != JointKind.broken and (sc.break_force[c] < Real.max or sc.break_torque[c] < Real.max):
             out |= FLAG_BREAK
     return out

@@ -63,11 +63,15 @@ from embed.world import EmbedWorld, unpack_body
 from geometry.vec import Real
 
 comptime NO_LIMIT = 1 << 62
-# what became of a transaction (`UndoLog._commit`)
-comptime NOTHING = 0  # it changed nothing, or is part of the transaction around it
-comptime NEW = 1  # a step
-comptime JOINED = 2  # part of the step before it
-comptime GONE = 3  # so too, and that ended where it began: neither is left
+
+
+enum Outcome(Equatable, ImplicitlyCopyable, Writable):
+    """What became of a transaction (`UndoLog._commit`)."""
+
+    case nothing  # it changed nothing, or is part of the transaction around it
+    case step  # one of its own
+    case joined  # part of the step before it
+    case cancelled  # so too, and that ended where it began: neither is left
 
 
 trait EditLog(Movable, Deinitable):
@@ -285,7 +289,7 @@ struct UndoLog(EditLog):
         step and keeps the redo chain."""
         _ = self._commit(world, True)
 
-    def _commit(mut self, mut world: EmbedWorld, may_join: Bool) raises -> Int:
+    def _commit(mut self, mut world: EmbedWorld, may_join: Bool) raises -> Outcome:
         """`commit`, and what became of the transaction. Without `may_join` it does not merge with the step before it."""
         var n = self._open("commit")
         var top = self._pop()
@@ -294,14 +298,14 @@ struct UndoLog(EditLog):
                 self.levels[n - 1].absorb(top^)  # the outermost one says so, unless it named nothing at all
             elif not top.names_nothing():
                 raise Error("UndoLog.commit: the world was loaded or cleared inside the transaction, which is forgotten")
-            return NOTHING
+            return .nothing
         if n > 0:
             world.ents.ecs.rels.unwatch(top.watch)
             self.levels[n - 1].absorb(top^)
-            return NOTHING
+            return .nothing
         try:
             var st = _close(top, world, self.fields)
-            return NOTHING if st.is_empty() else self._push(st^, world, may_join)
+            return Outcome.nothing if st.is_empty() else self._push(st^, world, may_join)
         finally:
             world.ents.ecs.rels.unwatch(top.watch)
 
@@ -309,19 +313,19 @@ struct UndoLog(EditLog):
         self.depth -= 1
         return self.levels.pop()
 
-    def _push(mut self, var st: Step, world: EmbedWorld, may_join: Bool) raises -> Int:
+    def _push(mut self, var st: Step, world: EmbedWorld, may_join: Bool) raises -> Outcome:
         self.drop_redo()
         var n = len(self.past)
-        var came = NEW
+        var came = Outcome.step
         if may_join and n > 0 and join(self.past[n - 1], st, self.fields):
             self.held -= self.past[n - 1].cost
             if self.past[n - 1].is_empty():
                 _ = self.past.pop()  # dragged back to where it started: no step at all
-                return GONE
+                return .cancelled
             mark_rest(self.past[n - 1], world, self.fields)
             self.past[n - 1].cost = self.past[n - 1].bytes()
             self.held += self.past[n - 1].cost
-            came = JOINED
+            came = .joined
         else:
             st.cost = st.bytes()
             self.held += st.cost
@@ -439,10 +443,11 @@ struct SnapshotStep(Copyable, Movable):
     var after: Snapshot
 
 
-comptime NAMED_BODY = 0
-comptime NAMED_ENTITY = 1
-comptime NAMED_JOINT = 2
-comptime NAMED_NEW = 3  # something made: the step is not part of a drag
+# bits
+comptime NAMED_BODY = 1
+comptime NAMED_ENTITY = 2
+comptime NAMED_JOINT = 4
+comptime NAMED_NEW = 8  # something made: the step is not part of a drag
 
 
 struct SnapshotUndo(EditLog):
@@ -493,11 +498,11 @@ struct SnapshotUndo(EditLog):
         if n == 0:
             raise Error("SnapshotUndo: no open transaction")
         var kinds = self.kinds[n - 1].get(id, 0)
-        if (kinds >> kind) & 1:
+        if kinds & kind != 0:
             return
         if not there:
             raise Error("SnapshotUndo: the handle names nothing that is there")
-        self.kinds[n - 1][id] = kinds | (1 << kind)
+        self.kinds[n - 1][id] = kinds | kind
         self.open[n - 1].named.append((kind, id))
 
     def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:

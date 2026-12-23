@@ -11,20 +11,78 @@ from .rigid6 import Body6
 from .body_set import BodySet
 
 
-comptime JOINT_BALL = 0
-comptime JOINT_DISTANCE = 1
-comptime JOINT_HINGE = 2
-comptime JOINT_BROKEN = 3  # ROADMAP 17.29: overloaded and released; solved by nothing
-comptime JOINT_WELD = 4  # ROADMAP 17.5: ball + full 3-axis angular lock (rigid bond)
-# ROADMAP 17.47 (solved in `physics.joint_ext`, which `joint_sweep` defers to):
-comptime JOINT_SLIDER = 5  # prismatic: free along axis_a, all else locked
-comptime JOINT_CONE_TWIST = 6  # ball + swing cone and twist range (axis_a / axis_b)
-comptime JOINT_ROPE = 7  # anchor distance within the ext's [lo, hi] only
-# ROADMAP 17.47, second slice:
-comptime JOINT_UNIVERSAL = 8  # ball + axis_a (in a) stays perpendicular to axis_b (in b)
-comptime JOINT_GEAR = 9  # ratio * (w_a . axis_a) + (w_b . axis_b) = 0, no anchors
-comptime JOINT_PULLEY = 10  # |p_a - g_a| + ratio |p_b - g_b| <= rest, pull only
-comptime JOINT_D6 = 11  # six axes, each free / locked / limited (solved in joint_ext)
+enum JointKind(Equatable, ImplicitlyCopyable, Writable):
+    """The kind of a `Joint6`. `code` is the number in snapshots and in scene v1."""
+
+    case ball
+    case distance
+    case hinge
+    case broken  # ROADMAP 17.29: overloaded and released; solved by nothing
+    case weld  # ROADMAP 17.5: ball + full 3-axis angular lock (rigid bond)
+    case slider  # 17.47, solved in `physics.joint_ext`: free along axis_a, all else locked
+    case cone_twist  # ball + swing cone and twist range (axis_a / axis_b)
+    case rope  # anchor distance within the ext's [lo, hi] only
+    case universal  # ball + axis_a (in a) stays perpendicular to axis_b (in b)
+    case gear  # ratio * (w_a . axis_a) + (w_b . axis_b) = 0, no anchors
+    case pulley  # |p_a - g_a| + ratio |p_b - g_b| <= rest, pull only
+    case d6  # six axes, each free / locked / limited (solved in joint_ext)
+
+    def code(self) -> Int:
+        match self:
+            case .ball:
+                return 0
+            case .distance:
+                return 1
+            case .hinge:
+                return 2
+            case .broken:
+                return 3
+            case .weld:
+                return 4
+            case .slider:
+                return 5
+            case .cone_twist:
+                return 6
+            case .rope:
+                return 7
+            case .universal:
+                return 8
+            case .gear:
+                return 9
+            case .pulley:
+                return 10
+            case .d6:
+                return 11
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.ball
+            case 1:
+                return Self.distance
+            case 2:
+                return Self.hinge
+            case 3:
+                return Self.broken
+            case 4:
+                return Self.weld
+            case 5:
+                return Self.slider
+            case 6:
+                return Self.cone_twist
+            case 7:
+                return Self.rope
+            case 8:
+                return Self.universal
+            case 9:
+                return Self.gear
+            case 10:
+                return Self.pulley
+            case 11:
+                return Self.d6
+            case _:
+                return None
 
 
 @fieldwise_init
@@ -33,7 +91,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
     no cone clamp). `kind`: ball (anchors coincide), distance (anchor gap =
     rest), hinge (ball + the two local axes stay aligned)."""
 
-    var kind: Int
+    var kind: JointKind
     var a: Int
     var b: Int
     var la: Vec3  # anchor in a's body frame
@@ -48,21 +106,21 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
     @staticmethod
     def ball(a: Int, b: Int, la: Vec3, lb: Vec3) -> Self:
         return Self(
-            JOINT_BALL, a, b, la, lb, 0,
+            JointKind.ball, a, b, la, lb, 0,
             Vec3(0, 0, 1, 0), Vec3(0, 0, 1, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
     @staticmethod
     def distance(a: Int, b: Int, la: Vec3, lb: Vec3, rest: Real) -> Self:
         return Self(
-            JOINT_DISTANCE, a, b, la, lb, rest,
+            JointKind.distance, a, b, la, lb, rest,
             Vec3(0, 0, 1, 0), Vec3(0, 0, 1, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
     @staticmethod
     def hinge(a: Int, b: Int, la: Vec3, lb: Vec3, axis: Vec3) -> Self:
         return Self(
-            JOINT_HINGE, a, b, la, lb, 0,
+            JointKind.hinge, a, b, la, lb, 0,
             axis, axis, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -74,7 +132,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         weld does not otherwise use -- `axis_a` = (x, y, z), `rest` = w -- so
         the struct layout and the snapshot format are unchanged."""
         return Self(
-            JOINT_WELD, a, b, la, lb, ref_rel.w,
+            JointKind.weld, a, b, la, lb, ref_rel.w,
             Vec3(ref_rel.x, ref_rel.y, ref_rel.z, 0), Vec3(0, 0, 1, 0),
             Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
@@ -85,7 +143,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         a's anchor; the other two translations and all rotation are locked.
         `ContactScene6.add_joint` records the relative rotation to hold."""
         return Self(
-            JOINT_SLIDER, a, b, la, lb, 0,
+            JointKind.slider, a, b, la, lb, 0,
             axis_a, axis_a, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -95,7 +153,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         b's) carry the swing cone and twist range set on the joint's ext
         (17.47; a shoulder or hip)."""
         return Self(
-            JOINT_CONE_TWIST, a, b, la, lb, 0,
+            JointKind.cone_twist, a, b, la, lb, 0,
             axis_a, axis_b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -104,7 +162,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         """Anchors at most `max_len` apart and free closer in (17.47; the
         limit is set on the joint's ext by `add_joint`)."""
         return Self(
-            JOINT_ROPE, a, b, la, lb, max_len,
+            JointKind.rope, a, b, la, lb, max_len,
             Vec3(0, 0, 1, 0), Vec3(0, 0, 1, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -115,7 +173,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         freedoms, the cross's two shafts. Make it with the axes
         perpendicular."""
         return Self(
-            JOINT_UNIVERSAL, a, b, la, lb, 0,
+            JointKind.universal, a, b, la, lb, 0,
             axis_a, axis_b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -128,7 +186,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         only this velocity row (no position term: tooth backlash is not
         modelled)."""
         return Self(
-            JOINT_GEAR, a, b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
+            JointKind.gear, a, b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
             axis_a, axis_b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), ratio,
         )
 
@@ -140,7 +198,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         and carries twice the tension. The ground points ride in the axis
         fields."""
         return Self(
-            JOINT_PULLEY, a, b, la, lb, length,
+            JointKind.pulley, a, b, la, lb, length,
             ground_a, ground_b, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), ratio,
         )
 
@@ -150,7 +208,7 @@ struct Joint6(Copyable, ImplicitlyCopyable, Movable):
         angular) starts LOCKED (a weld); `ContactScene6.set_d6_axis` frees or
         limits each. `add_joint` records the relative rotation to hold."""
         return Self(
-            JOINT_D6, a, b, la, lb, 0,
+            JointKind.d6, a, b, la, lb, 0,
             Vec3(1, 0, 0, 0), Vec3(1, 0, 0, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1,
         )
 
@@ -168,9 +226,9 @@ def _js[B: Body6](bset: BodySet[B], i: Int) -> Real:
 
 
 @always_inline
-def _scaled_linear(kind: Int) -> Bool:
+def _scaled_linear(kind: JointKind) -> Bool:
     """Joint kinds whose anchor rows `joint_sweep` solves (and so scales)."""
-    return kind == JOINT_BALL or kind == JOINT_DISTANCE or kind == JOINT_HINGE or kind == JOINT_WELD or kind == JOINT_CONE_TWIST or kind == JOINT_UNIVERSAL
+    return kind == JointKind.ball or kind == JointKind.distance or kind == JointKind.hinge or kind == JointKind.weld or kind == JointKind.cone_twist or kind == JointKind.universal
 
 
 def joint_island[B: Body6](bset: BodySet[B], jt: Joint6) -> Int:
@@ -244,24 +302,24 @@ def joint_sweep[B: Body6](
     for _ in range(iters):
         for c in range(len(joints)):
             var jt = joints[c]
-            if jt.kind == JOINT_BROKEN or jt.kind == JOINT_SLIDER or jt.kind == JOINT_ROPE or jt.kind == JOINT_D6:
+            if jt.kind == JointKind.broken or jt.kind == JointKind.slider or jt.kind == JointKind.rope or jt.kind == JointKind.d6:
                 continue  # sliders, ropes and D6: `physics.joint_ext.ext_sweep`
             if bset.impulse_inert(jt.a) and bset.impulse_inert(jt.b):
                 continue
             if island_filter != -2 and joint_island(bset, jt) != island_filter:
                 continue
-            if jt.kind == JOINT_GEAR:
+            if jt.kind == JointKind.gear:
                 _gear_row(bset, jt)
                 joints[c] = jt
                 continue
-            if jt.kind == JOINT_PULLEY:
+            if jt.kind == JointKind.pulley:
                 _pulley_row(bset, jt, h, bias_rate, ms, isc, use_bias)
                 joints[c] = jt
                 continue
             var pwa = bset.bodies[jt.a].act(jt.la)
             var pwb = bset.bodies[jt.b].act(jt.lb)
             var gap = pwb - pwa
-            if jt.kind == JOINT_DISTANCE:
+            if jt.kind == JointKind.distance:
                 var l = sqrt(max(dot(gap, gap), Real(1e-12)))
                 var u = gap / l
                 var acc_s = dot(jt.acc, u)
@@ -281,7 +339,7 @@ def joint_sweep[B: Body6](
                     )
                     jt.acc[ax] += dl
                 match jt.kind:
-                    case == JOINT_HINGE:
+                    case .hinge:
                         var oa = bset.bodies[jt.a].act(jt.axis_a) - bset.bodies[
                             jt.a
                         ].act(Vec3(0, 0, 0, 0))
@@ -325,9 +383,9 @@ def joint_sweep[B: Body6](
                                 wa = bset.bodies[jt.a].omega_world()
                             if bset.moves(jt.b):
                                 wb2 = bset.bodies[jt.b].omega_world()
-                    case == JOINT_UNIVERSAL:
+                    case .universal:
                         _universal_row(bset, jt, bias_rate, ms, isc, use_bias)
-                    case == JOINT_WELD:
+                    case .weld:
                         # angular lock about the three world axes. `er` is the
                         # rotation vector by which b leads its reference pose
                         # rotation(a) * ref (`drive_error` points the other way).
@@ -480,13 +538,13 @@ def warm_start_joints[B: Body6](
 ):
     for c in range(len(joints)):
         var jt = joints[c]
-        if jt.kind == JOINT_BROKEN:
+        if jt.kind == JointKind.broken:
             continue
         if bset.impulse_inert(jt.a) and bset.impulse_inert(jt.b):
             continue
         if island_filter != -2 and joint_island(bset, jt) != island_filter:
             continue
-        if jt.kind == JOINT_GEAR:
+        if jt.kind == JointKind.gear:
             var oa = _wdir(bset, jt.a, jt.axis_a)
             var ob = _wdir(bset, jt.b, jt.axis_b)
             var lam = dot(jt.acc_ang, ob)
@@ -495,7 +553,7 @@ def warm_start_joints[B: Body6](
             if bset.is_dynamic(jt.b):
                 bset.bodies[jt.b].apply_angular_impulse(ob * lam)
             continue
-        if jt.kind == JOINT_PULLEY:
+        if jt.kind == JointKind.pulley:
             var pa = bset.bodies[jt.a].act(jt.la)
             var pb = bset.bodies[jt.b].act(jt.lb)
             var da = pa - jt.axis_a
@@ -514,16 +572,16 @@ def warm_start_joints[B: Body6](
         var pwb = bset.bodies[jt.b].act(jt.lb)
         # 17.19: rows `joint_sweep` scales take the same scale here
         var lin = _scaled_linear(jt.kind)
-        var ang = jt.kind == JOINT_HINGE or jt.kind == JOINT_WELD
+        var ang = jt.kind == JointKind.hinge or jt.kind == JointKind.weld
         var sa = _js(bset, jt.a)
         var sb = _js(bset, jt.b)
         if bset.is_dynamic(jt.a):
             bset.bodies[jt.a].apply_impulse(-jt.acc * (sa if lin else Real(1)), pwa)
-            if jt.kind == JOINT_HINGE or jt.kind == JOINT_WELD or jt.kind == JOINT_SLIDER or jt.kind == JOINT_UNIVERSAL:
+            if jt.kind == JointKind.hinge or jt.kind == JointKind.weld or jt.kind == JointKind.slider or jt.kind == JointKind.universal:
                 bset.bodies[jt.a].apply_angular_impulse(-jt.acc_ang * (sa if ang else Real(1)))
         if bset.is_dynamic(jt.b):
             bset.bodies[jt.b].apply_impulse(jt.acc * (sb if lin else Real(1)), pwb)
-            if jt.kind == JOINT_HINGE or jt.kind == JOINT_WELD or jt.kind == JOINT_SLIDER or jt.kind == JOINT_UNIVERSAL:
+            if jt.kind == JointKind.hinge or jt.kind == JointKind.weld or jt.kind == JointKind.slider or jt.kind == JointKind.universal:
                 bset.bodies[jt.b].apply_angular_impulse(jt.acc_ang * (sb if ang else Real(1)))
 
 
@@ -632,7 +690,7 @@ def sample_loads(
     Sampling every substep is what catches an impact: the last substep
     alone reads the joint after the impact has already been absorbed."""
     for c in range(len(joints)):
-        if joints[c].kind == JOINT_BROKEN:
+        if joints[c].kind == JointKind.broken:
             continue
         peak_force[c] = max(peak_force[c], sqrt(dot(joints[c].acc, joints[c].acc)) / h)
         peak_torque[c] = max(peak_torque[c], sqrt(dot(joints[c].acc_ang, joints[c].acc_ang)) / h)
@@ -649,12 +707,12 @@ def check_breaks(
     """Release every joint whose peak load this step exceeded its threshold
     (ROADMAP 17.29), then reset the peaks. In a steady state the peak equals
     the constraint force (a hanging mass m reads m·g). A released joint
-    turns `JOINT_BROKEN` and its index is appended to `broken`."""
+    turns `JointKind.broken` and its index is appended to `broken`."""
     for c in range(len(joints)):
-        if joints[c].kind != JOINT_BROKEN and (
+        if joints[c].kind != JointKind.broken and (
             peak_force[c] > break_force[c] or peak_torque[c] > break_torque[c]
         ):
-            joints[c].kind = JOINT_BROKEN
+            joints[c].kind = JointKind.broken
             joints[c].acc = Vec3(0, 0, 0, 0)
             joints[c].acc_ang = Vec3(0, 0, 0, 0)
             broken.append(c)

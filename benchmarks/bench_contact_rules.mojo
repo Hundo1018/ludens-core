@@ -14,7 +14,7 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.joints6 import Joint6
-from physics.contact6 import ContactRule, RULE_FRICTION, RULE_ONE_WAY
+from physics.contact6 import ContactRule
 
 comptime DT: Real = 1.0 / 60.0
 comptime FRAMES = 60
@@ -30,11 +30,11 @@ def _crates(n: Int, mode: Int) raises -> ContactScene6[QuatBody6]:
         )
         sc.set_can_sleep(id, False)
     if mode == 1:
-        _ = sc.add_contact_rule(ContactRule(RULE_FRICTION, gid.index(), Vec3(0, 0, 0, 0), 0.5))
+        _ = sc.add_contact_rule(ContactRule(gid.index(), .friction(0.5)))
     elif mode == 2:
         var far = sc.add(QuatBody6.at_rest(Vec3(200, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), Vec3(1, 1, 1, 0), True)
         for _ in range(8):
-            _ = sc.add_contact_rule(ContactRule(RULE_ONE_WAY, far.index(), Vec3(0, 1, 0, 0), 0.05))
+            _ = sc.add_contact_rule(ContactRule(far.index(), .one_way(Vec3(0, 1, 0, 0), 0.05)))
     return sc^
 
 

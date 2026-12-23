@@ -24,7 +24,7 @@ from geometry.vec import Real, Vec3, dot
 from collision.world_query import QueryFilter
 from .rigid6 import Body6, QuatBody6, Inertia3
 from .solver6 import ContactScene6
-from .joints6 import Joint6, JOINT_BROKEN
+from .joints6 import Joint6, JointKind
 from .continuum import ContinuumSolver, ContinuumHealth
 from .state_io import StateWriter, StateReader
 
@@ -140,7 +140,7 @@ struct Rope(Copyable, Movable, ContinuumSolver):
         var h = dt / Real(substeps)
         var n = len(self.x)
         # the load-bearing joint snapped (17.29): cut the rope in the middle
-        if self.tie_joint >= 0 and sc.joints[self.tie_joint].kind == JOINT_BROKEN:
+        if self.tie_joint >= 0 and sc.joints[self.tie_joint].kind == JointKind.broken:
             self.cut[len(self.cut) // 2] = True
             self.tie_joint = -1
         var ah = self.alpha / (h * h)

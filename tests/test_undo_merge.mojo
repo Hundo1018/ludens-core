@@ -22,7 +22,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
-from physics.contact6 import ContactRule, RULE_CONVEYOR
+from physics.contact6 import ContactRule
 from physics.joints6 import AngularDrive
 from physics.rigid6 import Inertia3, QuatBody6
 from scheduler.rng import range_i, SplitMix64
@@ -102,7 +102,7 @@ def test_apart(mut s: Suite) raises:
     var log = UndoLog()
     for k in range(2):
         log.begin(w, "belt", 1)
-        _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, k, Vec3(1, 0, 0, 0), 0))
+        _ = w.scene.add_contact_rule(ContactRule(k, .conveyor(Vec3(1, 0, 0, 0))))
         log.commit(w)
     s.eqi(log.steps(), 2, "two rules added with one key are two steps")
     s.check(log.undo(w) and len(w.scene.rules) == 1 and log.undo(w) and bytes_of(w) == before, "undone one by one")
@@ -386,7 +386,7 @@ struct Stage(Movable):
         self.w.set_entity_parent(self.crate, self.deck)
         self.mark = self.w.spawn_entity(self.deck, Vec3(0, 1, 0, 0), Quat.identity())
         run(self.w, 200)
-        _ = self.w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
+        _ = self.w.scene.add_contact_rule(ContactRule(0, .conveyor(Vec3(1, 0, 0, 0))))
         _ = self.w.scene.add_drive(AngularDrive.make(1, 2, Quat.identity(), 4, 0.7, 5))
         _ = self.w.scene.add_drive(AngularDrive.make(2, 1, Quat.identity(), 4, 0.7, 5))
 
@@ -412,9 +412,9 @@ struct Stage(Movable):
                 self.log.touch_terrain(w, self.field, 36 + e.x, 6 + e.z, 1 + e.y)
             _ = w.scene.deform_heightfield(unpack_body(self.field), 36 + e.x, 6 + e.z, 1 + e.y, small)
         elif e.kind == 7:
-            w.set_joint_motor(self.joint, 1, small, 10 + e.x)
+            w.set_joint_motor(self.joint, .velocity, small, 10 + e.x)
         elif e.kind == 8:
-            w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 0, Vec3(small, 0, e.x, 0), 0))
+            w.scene.set_contact_rule(0, ContactRule(0, .conveyor(Vec3(small, 0, e.x, 0))))
         elif e.kind == 9:
             w.set_material_friction(e.n % 3, small)
         elif e.kind == 10:

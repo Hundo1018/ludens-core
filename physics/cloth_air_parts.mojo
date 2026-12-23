@@ -17,9 +17,9 @@ gets the coupler's schemes, substeps, conservation record and snapshot:
     substep) and sends the air velocity at the cloth's current positions.
 
 `impulse()` is the momentum (N s, 3 components) each received in its last
-advance; with `EXPLICIT` the two cancel to rounding, and with ratio 1 the
+advance; with `Exchange.held` the two cancel to rounding, and with ratio 1 the
 pair reproduces `ClothAir.step` bit for bit (`test_cloth_air_parts`).
-`INTERP` interpolates the received data between steps, impulses
+`Exchange.interpolated` interpolates the received data between steps, impulses
 included, so it does not conserve momentum here; the coupler's
 `imbalance` shows by how much.
 

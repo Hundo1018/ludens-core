@@ -12,11 +12,11 @@ from std.math import sin, isfinite
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from physics.body_set import BodyId
-from physics.ccd6 import CCD_BULLET, CCD_OFF
+from physics.body_set import CcdMode
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.serialize import scene_to_bytes, scene_from_bytes
 from physics.solver6 import ContactScene6
-from collision.contact_events import EV_BEGAN
+from collision.contact_events import ContactPhase
 from scheduler.rng import SplitMix64, range_f
 from gameplay.netcode import (
     ClockSync, PlayerInput, InputLog, NetSim, NetPeer, LockstepPeer, RollbackPeer, SnapshotServer, SnapshotClient, SimLink,
@@ -80,7 +80,7 @@ struct RangeSim(NetSim):
     def _shot(mut self, at: Vec3, v: Vec3) raises:
         var id = self.scene.add_sphere(QuatBody6.at_rest(at, Inertia3.sphere(0.05, 0.05)), 0.05, False)
         self.scene.set_velocity(id, v, Vec3(0, 0, 0, 0))
-        self.scene.set_ccd_mode(id, CCD_BULLET if self.swept else CCD_OFF)
+        self.scene.set_ccd_mode(id, CcdMode.bullet if self.swept else CcdMode.off)
         self.scene.set_filter(id.index(), 4, 0xFFFFFFFD)  # not the players: it starts inside one
         self.shots.append(id)
         self.born.append(self.t)
@@ -113,7 +113,7 @@ struct RangeSim(NetSim):
         # crates hit this tick, each once, in crate order
         var hit = List[Bool](length=len(self.crates), fill=False)
         for e in self.scene.events:
-            if e.kind != EV_BEGAN:
+            if e.kind != ContactPhase.began:
                 continue
             for k in range(len(self.crates)):
                 var c = self.crates[k].index()

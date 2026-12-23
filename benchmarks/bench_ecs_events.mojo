@@ -18,7 +18,7 @@ from ecs.world import World
 from ecs.component import ComponentType
 from ecs.commands import SetBuffer
 from ecs.sparse_backend import SparseSetBackend
-from ecs.reactive_backend import ReactiveBackend, EV_ADD, EV_REMOVE
+from ecs.reactive_backend import ReactiveBackend, ComponentEvent
 
 
 @fieldwise_init
@@ -50,7 +50,7 @@ def bench_observers(mut table: BenchTable):
     for i in range(N):
         ids.append(wp.spawn1(Position(i, i)))
     _ = wp.query2[Position, Velocity]()  # group exists in both paths
-    var h = wp.backend.observe1[Velocity]((1 << EV_ADD) | (1 << EV_REMOVE))
+    var h = wp.backend.observe1[Velocity](ComponentEvent.added.bit() | ComponentEvent.removed.bit())
     var have = List[Bool]()
     for _ in range(N):
         have.append(False)

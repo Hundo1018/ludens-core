@@ -17,7 +17,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.contact6 import ContactRule, RULE_ONE_WAY, RULE_CONVEYOR, RULE_FRICTION
+from physics.contact6 import ContactRule
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -49,7 +49,7 @@ def main() raises:
     var ow = ContactScene6[QuatBody6]()
     _ = _static(ow, Vec3(0, -0.5, 0, 0), Vec3(5, 0.5, 5, 0))
     var plat = _static(ow, Vec3(0, 2, 0, 0), Vec3(1, 0.1, 1, 0))
-    _ = ow.add_contact_rule(ContactRule(RULE_ONE_WAY, plat, Vec3(0, 1, 0, 0), 0.05))
+    _ = ow.add_contact_rule(ContactRule(plat, .one_way(Vec3(0, 1, 0, 0), 0.05)))
     var cr = _crate(ow, Vec3(0, 0.3, 0, 0), Vec3(0, 8, 0, 0))
     var top = _run(ow, 180)
     var rest = ow.bset.bodies[cr].position()[1]
@@ -72,8 +72,8 @@ def main() raises:
     _ = _static(pb, Vec3(30, 0, 0, 0), Vec3(1, 1, 1, 0))
     _ = _crate(pa, Vec3(0.1, 1, 0, 0), Vec3(1, 0, 0.5, 0))
     _ = _crate(pb, Vec3(0.1, 1, 0, 0), Vec3(1, 0, 0.5, 0))
-    _ = pa.add_contact_rule(ContactRule(RULE_ONE_WAY, far, Vec3(0, 1, 0, 0), 0.05))
-    _ = pa.add_contact_rule(ContactRule(RULE_CONVEYOR, g0, Vec3(0, 0, 0, 0), 0))
+    _ = pa.add_contact_rule(ContactRule(far, .one_way(Vec3(0, 1, 0, 0), 0.05)))
+    _ = pa.add_contact_rule(ContactRule(g0, .conveyor(Vec3(0, 0, 0, 0))))
     for _ in range(120):
         pa.step_soft(DT, Vec3(0, -9.8, 0, 0))
         pb.step_soft(DT, Vec3(0, -9.8, 0, 0))
@@ -83,7 +83,7 @@ def main() raises:
     # ---- conveyor ----------------------------------------------------------------
     var cv = ContactScene6[QuatBody6]()
     var belt = _static(cv, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0))
-    _ = cv.add_contact_rule(ContactRule(RULE_CONVEYOR, belt, Vec3(2, 0, 0, 0), 0))
+    _ = cv.add_contact_rule(ContactRule(belt, .conveyor(Vec3(2, 0, 0, 0))))
     var cc = _crate(cv, Vec3(0, 0.2, 0, 0), Vec3(0, 0, 0, 0))
     _ = _run(cv, 120)
     var vx = cv.bset.bodies[cc].linear_velocity()[0]
@@ -93,14 +93,14 @@ def main() raises:
     # ---- friction override -----------------------------------------------------
     var f0 = ContactScene6[QuatBody6]()
     var fg0 = _static(f0, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0))
-    _ = f0.add_contact_rule(ContactRule(RULE_FRICTION, fg0, Vec3(0, 0, 0, 0), 0))
+    _ = f0.add_contact_rule(ContactRule(fg0, .friction(0)))
     var c0 = _crate(f0, Vec3(0, 0.2, 0, 0), Vec3(3, 0, 0, 0))
     var fd = ContactScene6[QuatBody6]()
     _ = _static(fd, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0))
     var cd = _crate(fd, Vec3(0, 0.2, 0, 0), Vec3(3, 0, 0, 0))
     var f1 = ContactScene6[QuatBody6]()
     var fg1 = _static(f1, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0))
-    _ = f1.add_contact_rule(ContactRule(RULE_FRICTION, fg1, Vec3(0, 0, 0, 0), 1))
+    _ = f1.add_contact_rule(ContactRule(fg1, .friction(1)))
     var c1 = _crate(f1, Vec3(0, 0.2, 0, 0), Vec3(3, 0, 0, 0))
     _ = _run(f0, 30)
     _ = _run(fd, 30)
@@ -115,14 +115,14 @@ def main() raises:
     # ---- extremes ------------------------------------------------------------------
     var raised = False
     try:
-        _ = ow.add_contact_rule(ContactRule(RULE_ONE_WAY, 99, Vec3(0, 1, 0, 0), 0.05))
+        _ = ow.add_contact_rule(ContactRule(99, .one_way(Vec3(0, 1, 0, 0), 0.05)))
     except:
         raised = True
     s.check(raised, "a rule on an out-of-range body raises")
     var rs = ContactScene6[QuatBody6]()
     _ = _static(rs, Vec3(0, -0.5, 0, 0), Vec3(5, 0.5, 5, 0))
     var p2 = _static(rs, Vec3(0, 2, 0, 0), Vec3(1, 0.1, 1, 0))
-    _ = rs.add_contact_rule(ContactRule(RULE_ONE_WAY, p2, Vec3(0, 1, 0, 0), 0.05))
+    _ = rs.add_contact_rule(ContactRule(p2, .one_way(Vec3(0, 1, 0, 0), 0.05)))
     var onp = _crate(rs, Vec3(0, 2.31, 0, 0), Vec3(0, 0, 0, 0))
     _ = _run(rs, 120)
     s.check(abs(rs.bset.bodies[onp].position()[1] - 2.3) < 0.03, "a crate resting on a one-way platform stays on it")

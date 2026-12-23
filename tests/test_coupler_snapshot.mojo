@@ -18,7 +18,7 @@ from geometry.vec import Real
 from diag.counters import Counters
 from physics.thermal import HeatGrid
 from physics.mac_fluid import MacFluid2, Smoke2
-from physics.coupler import Coupler, INTERP, ITERATED
+from physics.coupler import Coupler, Exchange
 from physics.thermal_smoke import HeatPlate, SmokeGas
 from physics.serialize import BinWriter, BinReader
 
@@ -26,7 +26,7 @@ comptime N = 32
 comptime DX: Real = 1.0 / 32.0
 
 
-def setup(scheme: Int) raises -> Coupler[HeatPlate, SmokeGas]:
+def setup(scheme: Exchange) raises -> Coupler[HeatPlate, SmokeGas]:
     var g = HeatGrid(8, 3, 1, DX, 1.1e-4, 600.0)
     for i in range(8):
         g.fix(i, 0, 0, 600.0)
@@ -48,7 +48,7 @@ def gas_excess(c: Coupler[HeatPlate, SmokeGas]) -> Float64:
 def main() raises:
     var s = Suite("coupler_snapshot")
     var counters = Counters()
-    var c = setup(INTERP)
+    var c = setup(Exchange.interpolated)
     for _ in range(5):
         c.step(0.05, counters)
     c.a.save()
@@ -73,7 +73,7 @@ def main() raises:
     s.check(same, "restore + the same 5 steps: plate and gas bit-identical")
 
     # the same through bytes: `Coupler.write_state` into a fresh pair
-    var fresh = setup(INTERP)
+    var fresh = setup(Exchange.interpolated)
     var r = BinReader(w.b.copy())
     fresh.read_state(r)
     for _ in range(5):
@@ -86,8 +86,8 @@ def main() raises:
     print("state_io snapshot of the pair:", len(w.b), "bytes")
     s.check(same_b, "Coupler.write_state -> fresh pair -> the same 5 steps: bit-identical")
 
-    var ci = setup(INTERP)
-    var cr = setup(ITERATED)
+    var ci = setup(Exchange.interpolated)
+    var cr = setup(Exchange.iterated)
     var most = 0
     for _ in range(20):
         ci.step(0.05, counters)

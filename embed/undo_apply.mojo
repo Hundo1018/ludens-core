@@ -17,7 +17,7 @@ from physics.body_set import BodySet
 from physics.contact6 import ContactConstraint
 from physics.islands import wake_islands
 from physics.joint_ext import JointRow
-from physics.joints6 import AngularDrive, JOINT_BROKEN
+from physics.joints6 import AngularDrive, JointKind
 from physics.rigid6 import QuatBody6
 
 
@@ -94,12 +94,12 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
         var ends = j.ends(undo)
         if ends[0] == NOBODY:
             off[j.slot] = True
-        elif sc.joints[j.slot].kind == JOINT_BROKEN and not (then.has(world, ends[0]) and then.has(world, ends[1])):
+        elif sc.joints[j.slot].kind == JointKind.broken and not (then.has(world, ends[0]) and then.has(world, ends[1])):
             raise Error("UndoLog: a body that a joint of this step holds is not there any more")
     if len(then.gone) > 0:
         for c in range(len(sc.joints)):
             ref j = sc.joints[c]
-            if j.kind != JOINT_BROKEN and (then.gone[j.a] or then.gone[j.b]) and c not in off:
+            if j.kind != JointKind.broken and (then.gone[j.a] or then.gone[j.b]) and c not in off:
                 raise Error("UndoLog: a joint made outside the log holds a body of this step")
         if world.fracture_on:
             for k in range(len(world.fracture.bid)):

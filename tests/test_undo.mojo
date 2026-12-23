@@ -17,7 +17,7 @@ from embed.undo import SnapshotUndo, UndoLog
 from embed.world import EmbedWorld, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 
 comptime DT = 1.0 / 60.0
 
@@ -90,7 +90,7 @@ def do_edit(k: Int, mut w: EmbedWorld, mut hs: List[Int64]) raises:
     elif k == 8:
         w.scene.set_contact_reporting(w.scene.bset.id_of(unpack_body(hs[2]).index()), True)
     else:
-        w.scene.set_ccd_mode(w.scene.bset.id_of(unpack_body(hs[3]).index()), CCD_BULLET)
+        w.scene.set_ccd_mode(w.scene.bset.id_of(unpack_body(hs[3]).index()), CcdMode.bullet)
 
 
 def log_edit(k: Int, mut w: EmbedWorld, mut log: UndoLog, mut hs: List[Int64]) raises:

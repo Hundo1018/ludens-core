@@ -34,7 +34,7 @@ from geometry.quat import Quat
 from geometry.vec import Real
 from physics.body_image import BodyImage, read_flags
 from physics.joint_ext import JointRow
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from physics.rigid6 import placed_vertices, Pose6, QuatBody6
 
 comptime REST_BLOCK = 256  # bodies whose sleep state is compared at once
@@ -399,8 +399,8 @@ def _close_joints(mut st: Step, level: Level, world: EmbedWorld, f: Fields) rais
         named[unpack_body(b.handle).index()] = True
     for c in range(len(sc.joints)):
         ref j = sc.joints[c]
-        var was = level.kinds[c] if c < len(level.kinds) else JOINT_BROKEN
-        if (was == JOINT_BROKEN) == (j.kind == JOINT_BROKEN) or c in level.joint_at or not (named[j.a] or named[j.b]):
+        var was = level.kinds[c] if c < len(level.kinds) else JointKind.broken
+        if (was == JointKind.broken) == (j.kind == JointKind.broken) or c in level.joint_at or not (named[j.a] or named[j.b]):
             continue
         var old = joint_at_rest(world, c)
         old.joint.kind = was
@@ -412,10 +412,10 @@ def _close_joint(mut st: Step, level: Level, slot: Int, was: JointRow, world: Em
     var e = JointEdit(slot, st.diffs.record(f.joint, was, now), NOBODY, NOBODY, NOBODY, NOBODY)
     if e.span.n == 0 and st.merge_key == 0:
         return
-    if was.joint.kind != JOINT_BROKEN:
+    if was.joint.kind != JointKind.broken:
         e.a_before = level.then_in(world, was.joint.a)
         e.b_before = level.then_in(world, was.joint.b)
-    if now.joint.kind != JOINT_BROKEN:
+    if now.joint.kind != JointKind.broken:
         e.a_after = pack_body(world.scene.bset.id_of(now.joint.a))
         e.b_after = pack_body(world.scene.bset.id_of(now.joint.b))
     st.joints.append(e)

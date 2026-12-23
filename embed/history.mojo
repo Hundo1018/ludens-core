@@ -26,7 +26,7 @@ from ecs.component import ComponentType
 from ecs.entity_undo import EntityUndo
 from ecs.storage import StorageBackend
 from ecs.world import World
-from embed.undo import GONE, NEW, NO_LIMIT, NOTHING, UndoLog
+from embed.undo import NO_LIMIT, Outcome, UndoLog
 from embed.world import EmbedWorld
 
 
@@ -128,7 +128,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         self._in_step()
         var top = len(self.past) - 1
         var same = self.log.depth == 1 and self.key != 0 and top >= 0 and self.past[top].key == self.key
-        var came: Int
+        var came: Outcome
         try:
             came = self.log._commit(level, same and self.past[top].level)
         except e:
@@ -138,13 +138,13 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         if self.ecs.depth > 0:
             return
         var changed = self.ecs.closed > self.in_ecs
-        if came == NOTHING and not changed:
+        if came == .nothing and not changed:
             return
         self.log.drop_redo()
         self.ecs.drop_redo()
         self.future.clear()
-        if not same or (came == NEW and self.past[top].level):
-            var p = Part(self.name, self.key, came == NEW, changed)
+        if not same or (came == .step and self.past[top].level):
+            var p = Part(self.name, self.key, came == .step, changed)
             self._count(p, 1)
             self.past.append(p^)
         else:
@@ -152,12 +152,12 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         while len(self.past) > 1 and (len(self.past) > self.max_steps or self.bytes() > self.max_bytes):
             self.drop_oldest()
 
-    def _join(mut self, came: Int, changed: Bool) raises:
+    def _join(mut self, came: Outcome, changed: Bool) raises:
         """The transaction becomes part of the latest step."""
         var p = self.past.pop()
         self._count(p, -1)
-        if came != NOTHING:
-            p.level = came != GONE
+        if came != .nothing:
+            p.level = came != .cancelled
         if changed:
             p.ecs = self.ecs.join_last() if p.ecs else True
         if p.level or p.ecs:

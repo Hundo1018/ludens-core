@@ -17,7 +17,7 @@ anisotropic stretch.
      interpenetrate without it.
      The coloured solve gives the same bits with 4 workers, serial and
      reversed dispatch, and hangs like the default sweep.
-  3. Extreme: an unknown bend model, a stretch ratio below 1 and a zero
+  3. Extreme: a stretch ratio below 1 and a zero
      anisotropy axis raise; the default model is the cross-edge one.
 """
 
@@ -28,7 +28,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from scheduler.dispatch import Dispatch
-from physics.cloth import MeshCloth, grid_mesh, BEND_CROSS_EDGE, BEND_DIHEDRAL
+from physics.cloth import MeshCloth, grid_mesh, BendModel
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -43,7 +43,7 @@ def _edge_ratio_max(c: MeshCloth) -> Real:
     return worst
 
 
-def _scaled_drift(model: Int) raises -> Real:
+def _scaled_drift(model: BendModel) raises -> Real:
     var m = grid_mesh(8, 8, 1, 1, Vec3(-0.5, 0, -0.5, 0))
     var c = MeshCloth(m[0], m[1], 0.2, 1e6, 0)
     c.set_bend_model(model)
@@ -62,7 +62,7 @@ def _scaled_drift(model: Int) raises -> Real:
 def _strip_sag(bend: Real) raises -> Real:
     var m = grid_mesh(6, 1, 0.3, 0.05, Vec3(0, 1, 0, 0))
     var st = MeshCloth(m[0], m[1], 0.2, 0, bend)
-    st.set_bend_model(BEND_DIHEDRAL)
+    st.set_bend_model(BendModel.dihedral)
     for i in [0, 1, 7, 8]:
         st.pin(i)
     var sag = Real(0)
@@ -94,7 +94,7 @@ def _vertical(axis_stiff_vertical: Bool) raises -> Real:
         v[3 * i + 1] = 1 - z  # the sheet's z becomes height
         v[3 * i + 2] = 0
     var c = MeshCloth(v, m[1], 0.2, 0, 1e-3)
-    c.set_bend_model(BEND_DIHEDRAL)  # cross-edge bending would also hold the stretch
+    c.set_bend_model(BendModel.dihedral)  # cross-edge bending would also hold the stretch
     for i in range(9):
         c.pin(i)  # top row
     if axis_stiff_vertical:
@@ -179,7 +179,7 @@ def _two_layers(self_r: Real) raises -> Tuple[Real, Real]:
     return ((mh - ml) / Real(off), bot_hi - top_lo)
 
 
-def _colored_hang(mode: Int, model: Int) raises -> MeshCloth:
+def _colored_hang(mode: Int, model: BendModel) raises -> MeshCloth:
     """mode 0: default sweep; 1: coloured, serial dispatch; 2: coloured,
     4 workers; 3: coloured, reversed dispatch."""
     var m = grid_mesh(16, 16, 1, 1, Vec3(-0.5, 1, -0.5, 0))
@@ -203,8 +203,8 @@ def _colored_hang(mode: Int, model: Int) raises -> MeshCloth:
 
 def main() raises:
     var s = Suite("cloth_models")
-    var cross_d = _scaled_drift(BEND_CROSS_EDGE)
-    var dihed_d = _scaled_drift(BEND_DIHEDRAL)
+    var cross_d = _scaled_drift(BendModel.cross_edge)
+    var dihed_d = _scaled_drift(BendModel.dihedral)
     print("  flat sheet scaled 10 % in plane, one step: largest move  cross-edge bending", cross_d, " dihedral", dihed_d)
     s.check(cross_d > 1e-3 and dihed_d < 1e-6, "dihedral bending ignores in-plane stretch; cross-edge bending pulls it back")
     var soft = _strip_sag(100)
@@ -232,7 +232,7 @@ def main() raises:
     print("  two sheets dropped on a floor, 1.5 s: mean height gap  without self-collision", no_self[0], " with (0.01 m)", with_self[0])
     s.check(no_self[0] < 0.003 and with_self[0] > 0.008, "self-collision keeps the upper sheet about one radius above the lower (without it both lie on the floor)")
 
-    for model in [BEND_CROSS_EDGE, BEND_DIHEDRAL]:
+    for model in [BendModel.cross_edge, BendModel.dihedral]:
         var g = _colored_hang(0, model)
         var c1 = _colored_hang(1, model)
         var c2 = _colored_hang(2, model)
@@ -246,17 +246,13 @@ def main() raises:
         for i in range(len(g.x)):
             lowest_g = min(lowest_g, g.x[i][1])
             lowest_c = min(lowest_c, c1.x[i][1])
-        print("  16 x 16 sheet from two corners, 1.5 s, bend model", model, ": colours bending", len(c1.col_b_lo) - 1, "stretch", len(c1.col_s_lo) - 1, "; lowest y sweep", lowest_g, " coloured", lowest_c, "; edge ratio sweep", _edge_ratio_max(g), " coloured", _edge_ratio_max(c1))
+        print("  16 x 16 sheet from two corners, 1.5 s, bend model", 0 if model == .cross_edge else 1, ": colours bending", len(c1.col_b_lo) - 1, "stretch", len(c1.col_s_lo) - 1, "; lowest y sweep", lowest_g, " coloured", lowest_c, "; edge ratio sweep", _edge_ratio_max(g), " coloured", _edge_ratio_max(c1))
         s.check(bits, "coloured solve: 4 workers and the reversed dispatcher equal serial, bit for bit (bend model " + String(model) + ")")
         s.check(abs(lowest_g - lowest_c) < 0.05 and _edge_ratio_max(c1) < 1.1, "coloured solve hangs like the default sweep (5 cm) and holds edges within 10 %")
 
     var raised = 0
     var m = grid_mesh(2, 2, 1, 1, ZERO)
     var c = MeshCloth(m[0], m[1], 0.2)
-    try:
-        c.set_bend_model(7)
-    except:
-        raised += 1
     try:
         c.set_max_stretch(0.5)
     except:
@@ -265,5 +261,5 @@ def main() raises:
         c.set_anisotropy(ZERO, 0, 1, 1)
     except:
         raised += 1
-    s.check(raised == 3 and c.bend_model == BEND_CROSS_EDGE, "bad model, ratio < 1, zero axis raise; default is cross-edge")
+    s.check(raised == 2 and c.bend_model == BendModel.cross_edge, "ratio < 1, zero axis raise; default is cross-edge")
     s.finish()

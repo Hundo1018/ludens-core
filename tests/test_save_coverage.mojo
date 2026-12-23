@@ -14,7 +14,7 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from embed.entities import NO_ENTITY
 from embed.world import EmbedWorld, save_excludes, unpack_body
-from physics.contact6 import ContactRule, RULE_CONVEYOR
+from physics.contact6 import ContactRule
 
 comptime K_VELOCITY = 0
 comptime K_GRAVITY = 1
@@ -106,7 +106,7 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:
-        w.set_joint_motor(0, 1, 3.0, 50.0)
+        w.set_joint_motor(0, .velocity, 3.0, 50.0)
     elif k == K_JSPRING:
         w.set_joint_spring(0, 2.0, 0.5, 0.3)
     elif k == K_TAGS:
@@ -117,7 +117,7 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_SENT:
         w.send_event(w.entity_of(hs[2]), 11, -7)
     elif k == K_RULE:
-        _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, unpack_body(hs[0]).index(), Vec3(1, 0, 0, 0), 0))  # the ground is a belt
+        _ = w.scene.add_contact_rule(ContactRule(unpack_body(hs[0]).index(), .conveyor(Vec3(1, 0, 0, 0))))  # the ground is a belt
     else:
         w.set_joint_break(0, 1.0, 1.0)  # low: the hinge breaks under the upper box's weight
 

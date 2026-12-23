@@ -13,7 +13,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from physics.body_image import read_flags
 from physics.body_set import BodyId
 from physics.joint_ext import JointRow
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 
 
 @fieldwise_init
@@ -58,7 +58,7 @@ struct Level(Movable):
     var loads: Int
     var flags: Int
     var rest: Rest
-    var kinds: List[Int]  # of every joint: finds the joints that went with a body and were not named
+    var kinds: List[JointKind]  # of every joint: finds the joints that went with a body and were not named
     var tables: Tables
     var watch: Int  # `RelationStore.watch`: the edges
 
@@ -79,7 +79,7 @@ struct Level(Movable):
         self.loads = world.loads
         self.flags = read_flags(world.scene)
         self.rest = Rest(world)
-        self.kinds = List[Int](capacity=len(world.scene.joints))
+        self.kinds = List[JointKind](capacity=len(world.scene.joints))
         for j in world.scene.joints:
             self.kinds.append(j.kind)
         self.tables = Tables(world)
@@ -154,7 +154,7 @@ struct Level(Movable):
     def add_joint(mut self, world: EmbedWorld, slot: Int, existed: Bool) raises:
         var row = joint_at_rest(world, slot)
         if not existed:
-            row.joint.kind = JOINT_BROKEN
+            row.joint.kind = JointKind.broken
         self.joint_at[slot] = len(self.joints)
         self.joints.append(JointBefore(slot, row^))
 
