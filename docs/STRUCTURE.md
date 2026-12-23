@@ -59,7 +59,7 @@ Scoped profiling spans + Chrome Trace / Perfetto JSON export (Phase 17.10).
 - struct `SpanStat` — 0 methods
 - struct `TraceBuffer` — 10 methods
 
-## geometry (layer 1) — 46 modules, 282 public declarations
+## geometry (layer 1) — 47 modules, 288 public declarations
 
 ### `geometry/aabb.mojo`
 Dimension-parametric axis-aligned bounding box.
@@ -69,9 +69,10 @@ Dimension-parametric axis-aligned bounding box.
 ### `geometry/abc_file.mojo`
 Alembic (Ogawa) files: animated meshes, points and curves (ROADMAP 17.63).
 - struct `AbcArchive` — 8 methods
+- struct `AbcKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `AbcObject` — 0 methods
 - `def abc_read(d: List[UInt8]) -> List[AbcObject]`
-- aliases: `ABC_CURVES`, `ABC_MESH`, `ABC_POINTS`
+- aliases: `curves`, `mesh`, `points`
 
 ### `geometry/blosc.mojo`
 Blosc 1 chunk decoding for `.vdb` value streams (ROADMAP 17.63).
@@ -329,6 +330,12 @@ Ray primitive + ray/AABB slab test — the basis of scene raycasts.
 - struct `RayHit` — 1 methods
 - `def ray_aabb[dim: Int](ray: Ray[dim], box: AABB[dim]) -> RayHit[dim]`
 
+### `geometry/ray_capsule.mojo`
+Ray against sphere and capsule: the entry distance, or nothing on a miss.
+- `def closest_on_segment(a: Vec3, b: Vec3, p: Vec3) -> Vec3`
+- `def ray_capsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: Float32) -> Optional[Float32]`
+- `def ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: Float32) -> Optional[Float32]`
+
 ### `geometry/sat.mojo`
 Separating Axis Theorem narrowphase for 2D convex polygons.
 - struct `SATResult` — 1 methods
@@ -348,10 +355,12 @@ Signed distance fields for 2D collision queries.
 
 ### `geometry/sdf3.mojo`
 3D signed distance fields, and contact between them.
+- struct `Csg` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Sdf3` : DistanceField3 — 7 methods
 - struct `SdfContact` — 0 methods
+- struct `SdfKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - `def sdf_contact(a: Sdf3, b: Sdf3, seed: Vec3, iters: Int = Int(32)) -> SdfContact`
-- aliases: `KIND_BOX`, `KIND_CAPSULE`, `KIND_PLANE`, `KIND_SPHERE`, `OP_INTERSECT`, `OP_NONE`, `OP_SUBTRACT`, `OP_UNION`
+- aliases: `box`, `capsule`, `intersect`, `merge`, `none`, `plane`, `sphere`, `subtract`
 
 ### `geometry/sdf_grid.mojo`
 Signed distance grid baked from a triangle mesh (ROADMAP 17.45).
@@ -587,7 +596,7 @@ Two interchangeable world-matrix propagation strategies — the swap seam.
 The world: entities + components over a swappable storage backend.
 - struct `World` — 33 methods
 
-## fluid (layer 2) — 5 modules, 29 public declarations
+## fluid (layer 2) — 5 modules, 31 public declarations
 
 ### `fluid/d3q19.mojo`
 D3Q19 lattice Boltzmann: the velocity set, equilibrium, and the constants.
@@ -603,8 +612,10 @@ D3Q19 lattice Boltzmann: the velocity set, equilibrium, and the constants.
 
 ### `fluid/lbm.mojo`
 The LBM solver: collide, stream, and the boundaries that make it a tunnel.
+- struct `Boundary` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Cell` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Lbm` — 29 methods
-- aliases: `BC_PERIODIC`, `BC_TUNNEL`, `CELL_FLUID`, `CELL_INLET`, `CELL_OUTLET`, `CELL_SOLID`
+- aliases: `fluid`, `inlet`, `outlet`, `periodic`, `solid`, `tunnel`
 
 ### `fluid/lbm_cumulant.mojo`
 Cumulant collision on the D3Q27 lattice, periodic (ROADMAP 17.60; Geier, Schonherr, Pasquali & Krafczyk 2015, with every cumulant above second order relaxed at rate 1).
@@ -707,16 +718,17 @@ Flat-vector primitives shared by the solvers.
 - `def zeros(n: Int) -> List[Float32]`
 - `def zeros64(n: Int) -> List[Float64]`
 
-## procedural (layer 2) — 21 modules, 177 public declarations
+## procedural (layer 2) — 21 modules, 159 public declarations
 
 ### `procedural/anim.mojo`
 Animation runtime: clips and blend trees.
 - struct `AnimClip` — 5 methods
 - struct `AnimPlayer` — 3 methods
-- `def blend_bone(p0: Vec3, q0: Quat, p1: Vec3, q1: Quat, w: Float32, mode: Int) -> Tuple[SIMD[.float32, 4], Quat]`
-- `def blend_poses(pa: List[Float32], ra: List[Float32], pb: List[Float32], rb: List[Float32], bones: Int, w: Float32, mode: Int, mut out_pos: List[Float32], mut out_rot: List[Float32])`
+- struct `PoseBlend` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def blend_bone(p0: Vec3, q0: Quat, p1: Vec3, q1: Quat, w: Float32, mode: PoseBlend) -> Tuple[SIMD[.float32, 4], Quat]`
+- `def blend_poses(pa: List[Float32], ra: List[Float32], pb: List[Float32], rb: List[Float32], bones: Int, w: Float32, mode: PoseBlend, mut out_pos: List[Float32], mut out_rot: List[Float32])`
 - `def pose_to_motors(p: List[Float32], r: List[Float32], bones: Int, mut out: List[Motor3])`
-- aliases: `BLEND_DLB`, `BLEND_GEODESIC`, `BLEND_LINEAR`
+- aliases: `dlb`, `geodesic`, `linear`
 
 ### `procedural/anim_compress.mojo`
 Clip compression by key reduction (ROADMAP 17.64).
@@ -738,9 +750,9 @@ Animation graph nodes on top of `procedural.anim` (ROADMAP 17.6).
 - struct `Pose` — 5 methods
 - struct `Skeleton` — 1 methods
 - `def apply_additive(base: Pose, delta: Pose, weight: Float32) -> Pose`
-- `def blend(a: Pose, b: Pose, w: Float32, mode: Int = Int(1)) -> Pose`
-- `def blend_n(poses: List[Pose], weights: List[Float32], mode: Int = Int(1)) -> Pose`
-- `def layer(base: Pose, over: Pose, mask: List[Float32], alpha: Float32, mode: Int = Int(1)) -> Pose`
+- `def blend(a: Pose, b: Pose, w: Float32, mode: PoseBlend = PoseBlend.dlb) -> Pose`
+- `def blend_n(poses: List[Pose], weights: List[Float32], mode: PoseBlend = PoseBlend.dlb) -> Pose`
+- `def layer(base: Pose, over: Pose, mask: List[Float32], alpha: Float32, mode: PoseBlend = PoseBlend.dlb) -> Pose`
 - `def make_additive(pose: Pose, reference: Pose) -> Pose`
 - `def retarget(src_pose: Pose, src: Skeleton, dst: Skeleton) -> Pose`
 - `def root_motion(clip: AnimClip, root: Int, t0: Float32, t1: Float32) -> Vec3`
@@ -752,9 +764,10 @@ Animation graph nodes on top of `procedural.anim` (ROADMAP 17.6).
 Animator state graph (ROADMAP 17.64).
 - struct `AnimGraph` — 6 methods
 - struct `AnimStateDef` — 0 methods
+- struct `AnimSwitch` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `AnimTransition` — 0 methods
-- struct `Cond` — 0 methods
-- aliases: `COND_FALSE`, `COND_GT`, `COND_LT`, `COND_TRIGGER`, `COND_TRUE`, `TRANS_FADE`, `TRANS_INERTIAL`
+- struct `Cond` : EnumLike, Writable, __Union — 0 methods
+- aliases: `fade`, `inertial`
 
 ### `procedural/camera_math.mojo`
 Camera math for the simulation side (ROADMAP 17.68).
@@ -770,7 +783,6 @@ Camera math for the simulation side (ROADMAP 17.68).
 - `def perspective(fov_y: Float32, aspect: Float32, near: Float32, far: Float32) -> Mat4`
 - `def spring_damp(x: Vec3, v: Vec3, target: Vec3, half_life: Float32, dt: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def spring_damp_quat(q: Quat, target: Quat, half_life: Float32, dt: Float32) -> Quat`
-- aliases: `SPRING_MOTOR`, `SPRING_SPLIT`
 
 ### `procedural/delaunay.mojo`
 2D Delaunay triangulation, Bowyer-Watson on exact predicates (ROADMAP 17.69).
@@ -819,7 +831,8 @@ IK results written back into a `Pose` as per-bone rotations (ROADMAP 17.3 leftov
 ### `procedural/inertialize.mojo`
 Inertialized transitions (ROADMAP 17.64; Bollinger, GDC 2018).
 - struct `Inertializer` — 3 methods
-- aliases: `INERT_MOTOR`, `INERT_SPLIT`
+- struct `PoseSpace` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `motor`, `split`
 
 ### `procedural/levelgen.mojo`
 Level structure generators (ROADMAP 17.69): maze, BSP rooms and corridors, L-system, Wave Function Collapse.
@@ -889,16 +902,19 @@ Height-field generation (ROADMAP 17.69).
 ### `procedural/tween.mojo`
 Easing curves and a generic value tween, screw-interpolated for motors.
 - trait `Interpolator` — 0 methods
+- struct `Ease` : Equatable, Writable — 0 methods
+- struct `EaseCurve` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `EaseSide` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `GeodesicMotor2` : Interpolator — 1 methods
 - struct `GeodesicMotor3` : Interpolator — 1 methods
 - struct `LerpReal` : Interpolator — 1 methods
 - struct `LerpVec3` : Interpolator — 1 methods
 - struct `Tween` — 7 methods
-- `def ease[kind: Int](t: Float32) -> Real`
-- `def ease_dyn(kind: Int, t: Float32) -> Real`
+- `def ease[e: Ease](t: Float32) -> Real`
+- `def ease_dyn(e: Ease, t: Float32) -> Real`
 - `def lerp_real(a: Float32, b: Float32, t: Float32) -> Real`
 - `def lerp_vec3(a: Vec3, b: Vec3, t: Float32) -> Vec3`
-- aliases: `EASE_BACK_IN`, `EASE_BACK_INOUT`, `EASE_BACK_OUT`, `EASE_BOUNCE_IN`, `EASE_BOUNCE_INOUT`, `EASE_BOUNCE_OUT`, `EASE_CIRC_IN`, `EASE_CIRC_INOUT`, `EASE_CIRC_OUT`, `EASE_COUNT`, `EASE_CUBIC_IN`, `EASE_CUBIC_INOUT`, `EASE_CUBIC_OUT`, `EASE_ELASTIC_IN`, `EASE_ELASTIC_INOUT`, `EASE_ELASTIC_OUT`, `EASE_EXPO_IN`, `EASE_EXPO_INOUT`, `EASE_EXPO_OUT`, `EASE_LINEAR`, `EASE_QUAD_IN`, `EASE_QUAD_INOUT`, `EASE_QUAD_OUT`, `EASE_QUART_IN`, `EASE_QUART_INOUT`, `EASE_QUART_OUT`, `EASE_QUINT_IN`, `EASE_QUINT_INOUT`, `EASE_QUINT_OUT`, `EASE_SINE_IN`, `EASE_SINE_INOUT`, `EASE_SINE_OUT`, `PI`, `Value`
+- aliases: `PI`, `Value`, `back`, `both`, `bounce`, `circ`, `cubic`, `elastic`, `end`, `expo`, `linear`, `quad`, `quart`, `quint`, `sine`, `start`
 
 ## spatial (layer 2) — 8 modules, 16 public declarations
 
@@ -1143,7 +1159,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - aliases: `QueryIndex`
 
-## nav (layer 3) — 8 modules, 61 public declarations
+## nav (layer 3) — 8 modules, 62 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1212,10 +1228,11 @@ Pathfinding over a `NavMesh` (ROADMAP 17.14).
 - struct `GridAStar` : PathFinder — 1 methods
 - struct `MinHeap` : Sized — 3 methods
 - struct `NavPath` — 2 methods
+- struct `PathLink` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `PolyFunnel` : PathFinder — 2 methods
 - `def smooth_path(mesh: NavMesh, path: NavPath) -> NavPath`
-- `def string_pull(lefts: List[SIMD[.float32, 4]], rights: List[SIMD[.float32, 4]], mut out: NavPath, flag_last: Int)`
-- aliases: `PATH_OFFMESH`, `PATH_WALK`
+- `def string_pull(lefts: List[SIMD[.float32, 4]], rights: List[SIMD[.float32, 4]], mut out: NavPath, flag_last: PathLink)`
+- aliases: `offmesh`, `walk`
 
 ### `nav/volume.mojo`
 3D volume navigation for flying / swimming agents (ROADMAP 17.14).
@@ -1228,7 +1245,7 @@ Pathfinding over a `NavMesh` (ROADMAP 17.14).
 - `def portal(vol: VolumeNav, a: Int, b: Int) -> Vec3`
 - `def smooth_volume(vol: VolumeNav, path: NavPath) -> NavPath`
 
-## scheduler (layer 3) — 15 modules, 63 public declarations
+## scheduler (layer 3) — 15 modules, 59 public declarations
 
 ### `scheduler/build_opts.mojo`
 Build-time options of the scheduler package (ROADMAP 17.89 W1).
@@ -1237,9 +1254,10 @@ Build-time options of the scheduler package (ROADMAP 17.89 W1).
 ### `scheduler/dispatch.mojo`
 Injectable parallel-for (ROADMAP 17.75): who runs the engine's fan-outs.
 - trait `Task` — 0 methods
-- struct `Dispatch` — 5 methods
+- struct `Dispatch` : EnumLike, __Union — 0 methods
+- struct `HostPool` — 0 methods
 - `def dispatch_for[T: Task](d: Dispatch, mut task: T, n: Int, workers: Int = Int(0))`
-- aliases: `DISPATCH_HOST`, `DISPATCH_PARALLEL`, `DISPATCH_REVERSE`, `DISPATCH_SERIAL`, `DISPATCH_WORK_STEALING`, `HostParallelFor`, `Opaque`, `TaskFn`
+- aliases: `HostParallelFor`, `Opaque`, `TaskFn`
 
 ### `scheduler/entity_actor.mojo`
 Entity-as-actor scheduler: every entity is an actor with a mailbox.
@@ -1324,20 +1342,24 @@ Deterministic tick-based timers: schedule, cancel, advance.
 A work-stealing task pool, as an alternative to static fan-out.
 - `def ws_parallel_for[BodyT: def(Int) -> None](body: BodyT, n: Int, workers: Int)`
 
-## ai (layer 4) — 10 modules, 76 public declarations
+## ai (layer 4) — 10 modules, 68 public declarations
 
 ### `ai/blackboard.mojo`
 Blackboard: keyed agent memory shared by decision makers (ROADMAP 17.15).
 - struct `Blackboard` : Sized — 9 methods
-- aliases: `CMP_EQ`, `CMP_FALSE`, `CMP_GE`, `CMP_GT`, `CMP_LE`, `CMP_LT`, `CMP_NE`, `CMP_SET`, `CMP_TRUE`, `CMP_UNSET`
+- struct `Cmp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `eq`, `ge`, `gt`, `is_false`, `is_set`, `is_true`, `is_unset`, `le`, `lt`, `ne`
 
 ### `ai/bt.mojo`
 Behavior trees (ROADMAP 17.15).
 - trait `BtHost` — 0 methods
 - struct `BehaviorTree` : Sized — 16 methods
+- struct `BtArity` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `BtNode` : EnumLike, __Union — 1 methods
 - struct `BtState` — 0 methods
-- `def bt_tick[H: BtHost](tree: BehaviorTree, mut st: BtState, mut host: H, agent: Int, mut bb: Blackboard) -> Int`
-- aliases: `BT_ACTION`, `BT_CHECK`, `BT_CONDITION`, `BT_COOLDOWN`, `BT_GUARD`, `BT_INVERTER`, `BT_PARALLEL`, `BT_REPEAT`, `BT_SELECTOR`, `BT_SEQUENCE`, `BT_SERVICE`, `BT_SUCCEEDER`, `BT_WAIT`, `FAILURE`, `RUNNING`, `SUCCESS`
+- struct `BtStatus` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def bt_tick[H: BtHost](tree: BehaviorTree, mut st: BtState, mut host: H, agent: Int, mut bb: Blackboard) -> BtStatus`
+- aliases: `failure`, `many`, `none`, `one`, `running`, `success`
 
 ### `ai/decision.mojo`
 Decision-making seam (ROADMAP 17.15): `Decider`.
@@ -1363,26 +1385,29 @@ Influence maps and team visibility / fog of war (ROADMAP 17.15).
 Perception: sight, hearing, memory (ROADMAP 17.15).
 - struct `Memory` — 0 methods
 - struct `Perception` — 12 methods
+- struct `Sense` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
 - struct `SenseConfig` — 1 methods
-- aliases: `SENSE_HEARING`, `SENSE_SIGHT`
+- aliases: `hearing`, `sight`
 
 ### `ai/planner.mojo`
 Planners: GOAP and HTN (ROADMAP 17.15).
 - struct `Goap` — 2 methods
 - struct `Htn` — 4 methods
+- struct `HtnTask` : EnumLike, __Union — 0 methods
 - struct `Op` — 2 methods
-- aliases: `TASK_COMPOUND`, `TASK_PRIMITIVE`
 
 ### `ai/smart_objects.mojo`
 Smart objects: interaction slots with reservation (ROADMAP 17.15).
+- struct `SlotState` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SmartObjects` — 9 methods
-- aliases: `SLOT_FREE`, `SLOT_OCCUPIED`, `SLOT_RESERVED`
+- aliases: `free`, `occupied`, `reserved`
 
 ### `ai/steering.mojo`
 Steering behaviours, flocking and formations (ROADMAP 17.15).
 - struct `Flock` : Sized — 3 methods
 - struct `FlockParams` — 0 methods
 - struct `Formation` — 2 methods
+- struct `FormationKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - `def arrive(pos: Vec3, vel: Vec3, target: Vec3, max_speed: Float32, slow_radius: Float32) -> Vec3`
 - `def evade(pos: Vec3, vel: Vec3, threat: Vec3, threat_vel: Vec3, max_speed: Float32) -> Vec3`
 - `def flee(pos: Vec3, vel: Vec3, threat: Vec3, max_speed: Float32) -> Vec3`
@@ -1390,13 +1415,13 @@ Steering behaviours, flocking and formations (ROADMAP 17.15).
 - `def pursue(pos: Vec3, vel: Vec3, quarry: Vec3, quarry_vel: Vec3, max_speed: Float32) -> Vec3`
 - `def seek(pos: Vec3, vel: Vec3, target: Vec3, max_speed: Float32) -> Vec3`
 - `def wander(pos: Vec3, vel: Vec3, mut angle: Float32, mut rng: UInt64, max_speed: Float32, dist: Float32, radius: Float32, jitter: Float32) -> Vec3`
-- aliases: `FORMATION_COLUMN`, `FORMATION_LINE`, `FORMATION_WEDGE`
+- aliases: `column`, `line`, `wedge`
 
 ### `ai/utility.mojo`
 Utility AI (ROADMAP 17.15).
 - struct `Consideration` — 1 methods
+- struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
-- aliases: `CURVE_LINEAR`, `CURVE_LOGISTIC`, `CURVE_POLY`, `CURVE_STEP`, `CURVE_STEP_BELOW`
 
 ## physics (layer 4) — 92 modules, 527 public declarations
 
@@ -2092,7 +2117,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 10 modules, 201 public declarations
+## physics2d (layer 4) — 11 modules, 215 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2164,7 +2189,20 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`
+- aliases: `ABOVE`, `BELOW`, `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`, `STOOD`
+
+### `physics2d/dim_over.mojo`
+Where a 3D body lies over a 2D shape (ROADMAP 17.107).
+- struct `Above` — 6 methods
+- struct `OverPoint` — 0 methods
+- `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
+- `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
+- `def outside(s: Poly2, p: Vec2) -> Real`
+- `def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool`
+- `def rim_count(s: Poly2) -> Int`
+- `def rim_point(s: Poly2, k: Int) -> Vec2`
+- `def rim_ways(s: Poly2, k: Int) -> Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]`
+- aliases: `FACE_DEPTH`, `OVER_MAX`, `RIM_SLACK`, `STEEPEST`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2183,7 +2221,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> VT[D]`
 - `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> VT[D]`
 - `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
-- `def match_points[T: Anchored](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, 8]`
+- `def match_points[T: Anchored, cap: Int = Int(8)](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, cap]`
 - `def shape_ball[D: Int](center: VT[D], r: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
 - `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: VT[D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
@@ -2243,14 +2281,16 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `World2` — 42 methods
 - aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
 
-## gameplay (layer 5) — 52 modules, 344 public declarations
+## gameplay (layer 5) — 52 modules, 353 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
 - struct `Abilities` — 6 methods
 - struct `AbilityDef` — 0 methods
 - struct `Cue` — 0 methods
-- aliases: `CUE_ACTIVATE`, `CUE_CANCEL`, `CUE_FAIL`, `CUE_HIT`, `FAIL_BLOCKED_TAG`, `FAIL_COOLDOWN`, `FAIL_COST`, `FAIL_DEAD`, `FAIL_MISSING_TAG`, `FAIL_NO_TARGET`, `OK`
+- struct `CueEvent` : EnumLike, Equatable, Writable, __Union — 0 methods
+- struct `Refusal` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `blocked_tag`, `cooldown`, `cost`, `dead`, `missing_tag`, `no_target`
 
 ### `gameplay/achievements.mojo`
 Achievements and stat counters as predicates on events (ROADMAP 17.73).
@@ -2323,13 +2363,14 @@ Checkpoints and respawn (ROADMAP 17.72).
 
 ### `gameplay/combat.mojo`
 Hit and hurt volumes, melee sweeps, hitscan, hit-stop (ROADMAP 17.71).
+- struct `HitDetect` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `HitResult` — 0 methods
 - struct `HitStop` — 3 methods
 - struct `Hurtbox` — 0 methods
 - struct `Swing` — 3 methods
 - `def closest_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
-- `def hitscan(origin: Vec3, dir_in: Vec3, max_t: Float32, boxes: List[Hurtbox], team: Int) -> Tuple[Int, Float32]`
-- aliases: `DETECT_ARC`, `DETECT_DISCRETE`, `DETECT_LINEAR`
+- `def hitscan(origin: Vec3, dir_in: Vec3, max_t: Float32, boxes: List[Hurtbox], team: Int) -> Optional[Tuple[Int, Float32]]`
+- aliases: `arc`, `discrete`, `linear`
 
 ### `gameplay/dialogue.mojo`
 Dialogue graphs (ROADMAP 17.72): traversal state, conditions, effects.
@@ -2337,7 +2378,9 @@ Dialogue graphs (ROADMAP 17.72): traversal state, conditions, effects.
 - struct `DialogueGraph` — 7 methods
 - struct `DialogueNode` — 0 methods
 - struct `DialogueState` — 0 methods
-- aliases: `CMP_EQ`, `CMP_GE`, `CMP_LT`, `CMP_NE`, `CMP_NONE`, `EFF_ADD`, `EFF_NONE`, `EFF_SET`
+- struct `FlagTest` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `FlagWrite` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `add`, `always`, `eq`, `ge`, `lt`, `ne`, `none`, `set`
 
 ### `gameplay/explosion.mojo`
 Explosions (ROADMAP 17.71).
@@ -2348,10 +2391,11 @@ Explosions (ROADMAP 17.71).
 
 ### `gameplay/flow.mojo`
 Game flow: a state stack and world flags (ROADMAP 17.72).
+- struct `FlagKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Flags` — 7 methods
 - struct `FlowStack` — 5 methods
 - struct `FlowState` — 0 methods
-- aliases: `FLAG_BOOL`, `FLAG_FX`, `FLAG_INT`, `TICK_ALL`, `TICK_EVENTS`, `TICK_SIM`, `TICK_TIMERS`
+- aliases: `TICK_ALL`, `TICK_EVENTS`, `TICK_SIM`, `TICK_TIMERS`, `bool`, `fixed`, `int`
 
 ### `gameplay/force_element.mojo`
 Force elements: vehicles as compositions (ROADMAP 17.74).
@@ -2403,7 +2447,9 @@ Jump feel, counted in ticks (ROADMAP 17.106): coyote time, jump buffer, variable
 Large worlds: origin rebasing and world partition (ROADMAP 17.8).
 - trait `CoordStrategy` — 0 methods
 - struct `AbsoluteF32` : CoordStrategy — 1 methods
+- struct `BodyShape` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `BodySpec` — 0 methods
+- struct `CellChange` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `CellEvent` — 0 methods
 - struct `RebaseEvent` — 0 methods
 - struct `RebasedF32` : CoordStrategy — 1 methods
@@ -2412,14 +2458,15 @@ Large worlds: origin rebasing and world partition (ROADMAP 17.8).
 - struct `WorldPos` — 2 methods
 - `def load_large_world[S: CoordStrategy](data: List[UInt8], mut rb: Rebaser[S]) -> ContactScene6[QuatBody6]`
 - `def save_large_world[S: CoordStrategy](scene: ContactScene6[QuatBody6], rb: Rebaser[S]) -> List[UInt8]`
-- aliases: `EV_LOAD`, `EV_UNLOAD`, `SPEC_BOX`, `SPEC_SPHERE`
+- aliases: `box`, `loaded`, `sphere`, `unloaded`
 
 ### `gameplay/level_flow.mojo`
 Level transitions (ROADMAP 17.72): the engine asks, the host loads.
 - struct `LevelDirector` — 6 methods
+- struct `LevelState` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `LoadLevel` — 0 methods
 - `def checked_checkpoint(d: LevelDirector, flow: GameFlow, scene: ContactScene6[QuatBody6]) -> List[UInt8]`
-- aliases: `LEVEL_IDLE`, `LEVEL_LOADING`
+- aliases: `idle`, `loading`
 
 ### `gameplay/loc_keys.mojo`
 Localisation keys (ROADMAP 17.73).
@@ -2430,8 +2477,10 @@ Localisation keys (ROADMAP 17.73).
 Movement modes and velocity models for the kinematic character (ROADMAP 17.67).
 - struct `Ladder` — 0 methods
 - struct `MoveConfig` — 1 methods
+- struct `MoveMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
+- struct `MoveModel` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Mover` — 4 methods
-- aliases: `MODEL_ACCEL`, `MODEL_DIRECT`, `MODEL_QUAKE`, `MODE_CLIMB`, `MODE_DRIVE`, `MODE_FALL`, `MODE_FLY`, `MODE_GLIDE`, `MODE_LADDER`, `MODE_SLIDE`, `MODE_SWIM`, `MODE_WALK`
+- aliases: `accel`, `climb`, `direct`, `drive`, `fall`, `fly`, `glide`, `ladder`, `quake`, `slide`, `swim`, `walk`
 
 ### `gameplay/netcode.mojo`
 Rollback netcode core and prediction-strategy seam (ROADMAP 17.16).
@@ -2439,6 +2488,7 @@ Rollback netcode core and prediction-strategy seam (ROADMAP 17.16).
 - trait `NetSim` — 0 methods
 - struct `ArenaSim` : NetSim — 6 methods
 - struct `ClockSync` — 2 methods
+- struct `InputFault` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `InputLog` — 6 methods
 - struct `InputValidator` — 1 methods
 - struct `LockstepPeer` : NetPeer — 6 methods
@@ -2461,14 +2511,15 @@ Rollback netcode core and prediction-strategy seam (ROADMAP 17.16).
 - `def put_u64(mut out: List[UInt8], v: UInt64)`
 - `def rewind_ray_cast(sc: ContactScene6[QuatBody6], ring: PoseRing, tick: Int, origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - `def run_offline[S: NetSim](mut sim: S, log: InputLog, until: Int)`
-- aliases: `INPUT_BAD_PLAYER`, `INPUT_CONFLICT`, `INPUT_OK`, `INPUT_TOO_FAR_AHEAD`, `INPUT_TOO_OLD`, `MSG_INPUTS`, `MSG_SNAPSHOT`
+- aliases: `MSG_INPUTS`, `MSG_SNAPSHOT`, `bad_player`, `conflict`, `too_far_ahead`, `too_old`
 
 ### `gameplay/objectives.mojo`
 Objectives driven by events (ROADMAP 17.72).
 - struct `Objective` — 0 methods
+- struct `ObjectiveDispatch` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `ObjectiveLog` — 4 methods
 - `def on_flag_changes(mut log: ObjectiveLog, mut flags: Flags, base: Int) -> Int`
-- aliases: `DISPATCH_INDEXED`, `DISPATCH_LINEAR`
+- aliases: `indexed`, `linear`
 
 ### `gameplay/phys_character.mojo`
 A dynamic character body: a floating capsule in the solver (ROADMAP 17.66).
@@ -2476,10 +2527,12 @@ A dynamic character body: a floating capsule in the solver (ROADMAP 17.66).
 
 ### `gameplay/projectile.mojo`
 Ballistic projectiles (ROADMAP 17.71).
+- struct `Drag` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `ProjectileEnd` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `ProjectileHit` — 0 methods
 - struct `ProjectileSet` — 6 methods
 - `def lead_direction(shooter: Vec3, speed: Float32, target: Vec3, target_vel: Vec3) -> Vec3`
-- aliases: `DRAG_LINEAR`, `DRAG_QUADRATIC`, `HIT_FUSE`, `HIT_PENETRATE`, `HIT_RICOCHET`, `HIT_STOP`
+- aliases: `fuse`, `linear`, `penetrate`, `quadratic`, `ricochet`, `stop`
 
 ### `gameplay/ragdoll.mojo`
 Active ragdoll: an animation pose as the drive target of a physical body (ROADMAP 17.2).
@@ -2493,12 +2546,13 @@ Active ragdoll: an animation pose as the drive target of a physical body (ROADMA
 ### `gameplay/ragdoll_ctl.mojo`
 Ragdoll control on top of `Ragdoll` (ROADMAP 17.66): segment masses, the mode state machine, balance assist with step recovery, grab / carry.
 - struct `BalanceResult` — 0 methods
+- struct `RagdollMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `RagdollModes` — 4 methods
 - `def balance_assist(mut sc: ContactScene6[QuatBody6], rd: Ragdoll, support: List[SIMD[.float32, 4]], ground_y: Float32, g: Float32, kp: Float32, kd: Float32, max_force: Float32) -> BalanceResult`
 - `def grab(mut sc: ContactScene6[QuatBody6], hand: BodyId, obj: BodyId, break_force: Float32, break_torque: Float32) -> Int`
 - `def release(mut sc: ContactScene6[QuatBody6], joint: Int)`
 - `def segment_masses(total: Float32, halves: List[SIMD[.float32, 4]]) -> List[Float32]`
-- aliases: `MODE_ACTIVE`, `MODE_GETUP`, `MODE_LIMP`, `MODE_STUMBLE`
+- aliases: `active`, `getup`, `limp`, `stumble`
 
 ### `gameplay/replay.mojo`
 Input recording and deterministic replay (ROADMAP 17.39) -- QA regression runs, ghosts, kill-cams; single machine, no network.
@@ -2507,7 +2561,7 @@ Input recording and deterministic replay (ROADMAP 17.39) -- QA regression runs, 
 - struct `SimState` — 0 methods
 - struct `Snapshot` — 0 methods
 - `def checksum(st: SimState) -> UInt64`
-- `def first_divergence(rec: Recorder, dt: Float32, gravity: Vec3) -> Int`
+- `def first_divergence(rec: Recorder, dt: Float32, gravity: Vec3) -> Optional[Int]`
 - `def ghost(rec: Recorder, dt: Float32, gravity: Vec3) -> List[SIMD[.float32, 4]]`
 - `def replay_from_start(rec: Recorder, until: Int, dt: Float32, gravity: Vec3) -> SimState`
 - `def restore(snap: Snapshot) -> SimState`
@@ -2522,12 +2576,16 @@ Gameplay rules: attributes, tags, effects, damage (ROADMAP 17.70).
 - struct `Attributes` — 6 methods
 - struct `EffectDef` — 0 methods
 - struct `EffectInst` — 0 methods
+- struct `EffectKind` : EnumLike, Equatable, Writable, __Union — 0 methods
+- struct `Evaluator` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `ModOp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Modifier` — 0 methods
 - struct `Rules` — 5 methods
+- struct `Stacking` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `TagRegistry` — 2 methods
 - `def actor_from_bytes(b: List[UInt8]) -> Actor`
 - `def actor_to_bytes(a: Actor) -> List[UInt8]`
-- aliases: `EVAL_DIRTY`, `EVAL_FULL`, `EVAL_INCREMENTAL`, `FX`, `KIND_DURATION`, `KIND_INFINITE`, `KIND_INSTANT`, `KIND_PERIODIC`, `OP_ADD`, `OP_MUL`, `OP_OVERRIDE`, `STACK_COUNT`, `STACK_REFRESH`
+- aliases: `FX`, `add`, `dirty`, `full`, `incremental`, `mul`, `override`
 
 ### `gameplay/rules_ecs.mojo`
 Componentised rules subset (ROADMAP 17.70 (a)): the duration buff and the periodic damage of `gameplay/rules.mojo`, stored as ECS components on any `StorageBackend`.
@@ -2610,10 +2668,11 @@ Raycast-suspension vehicle on a real `ContactScene6` body (ROADMAP 17.4).
 
 ### `gameplay/vehicle_drive.mojo`
 Engine, gearbox and differentials for the raycast vehicle (ROADMAP 17.4).
+- struct `Differential` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `DriveConfig` — 3 methods
 - struct `TorqueCurve` — 5 methods
-- `def split_axle(kind: Int, torque: Float32, w_left: Float32, w_right: Float32, preload: Float32, lock: Float32, max_bias: Float32) -> Tuple[Float32, Float32]`
-- aliases: `DIFF_LOCKED`, `DIFF_LSD`, `DIFF_OPEN`, `RAD_S_TO_RPM`
+- `def split_axle(kind: Differential, torque: Float32, w_left: Float32, w_right: Float32, preload: Float32, lock: Float32, max_bias: Float32) -> Tuple[Float32, Float32]`
+- aliases: `RAD_S_TO_RPM`, `locked`, `lsd`, `open`
 
 ### `gameplay/vehicle_element.mojo`
 A wheeled `Vehicle` as one `ForceElement` (ROADMAP 17.74).
@@ -2939,6 +2998,6 @@ Closed triangle meshes used as fixtures by the fracture tests and bench (ROADMAP
 
 ### `harness/runner.mojo`
 A tiny test harness for ludens-core.
-- struct `Suite` — 6 methods
+- struct `Suite` — 7 methods
 - `def fuzz_seed(default: UInt64) -> UInt64`
 - aliases: `DEVICE_TAG`
