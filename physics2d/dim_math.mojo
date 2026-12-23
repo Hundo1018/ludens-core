@@ -243,6 +243,18 @@ def rot_integrate[D: Int](q: RotT[D], w: BT[D], h: Real) -> RotT[D]:
 
 
 @always_inline
+def rot_same[D: Int](a: RotT[D], b: RotT[D]) -> Bool:
+    comptime if D == 2:
+        var p = rebind[Rot2](a)
+        var q = rebind[Rot2](b)
+        return p.c == q.c and p.s == q.s
+    else:
+        var p = rebind[Quat](a)
+        var q = rebind[Quat](b)
+        return p.x == q.x and p.y == q.y and p.z == q.z and p.w == q.w
+
+
+@always_inline
 def rot_finite[D: Int](q: RotT[D]) -> Bool:
     comptime if D == 2:
         var a = rebind[Rot2](q)

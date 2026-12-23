@@ -12,6 +12,9 @@ Scale, to see whether cost stays proportional to the entity count:
   * ECS movement system (query [Position, Velocity], integrate) over 1e4 / 1e5 / 1e6 entities, sparse-set and
     archetype (SoA views) backends;
   * physics: one layer of N resting boxes, awake (first ticks) and asleep (steady state), N up to 1e5.
+The wake storm and the layer also run in `physics2d`'s `World[3]` and `World[2]` (the solver over the dimension,
+17.107), which leaves bodies at rest alone (17.103). With D = 2 the layer is side rows on a floor each, so the
+coordinates stay as small as in 3D.
 
     pixi run mojo run -I build benchmarks/bench_stress.mojo [quick]
 
@@ -24,6 +27,8 @@ from harness.bench import now
 from geometry.vec import Vec2, Vec3, Real
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
+from physics2d.dim_world import World as DimWorld, Shape3, VT, ShapeT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity
+from physics2d.shape2d import Poly2
 from ecs.world import World
 from ecs.sparse_backend import SparseSetBackend
 from ecs.archetype import ArchetypeBackend
@@ -189,6 +194,88 @@ def layer(n: Int, awake_ticks: Int) raises:
     keep(now() - t0)
 
 
+def _at[D: Int](x: Real, y: Real, z: Real) -> VT[D]:
+    comptime if D == 2:
+        return rebind[VT[D]](Vec2(x, y))
+    else:
+        return rebind[VT[D]](_v(x, y, z))
+
+
+def _cube[D: Int](hx: Real, hy: Real, hz: Real) -> ShapeT[D]:
+    comptime if D == 2:
+        return rebind[ShapeT[D]](Poly2.box(hx, hy))
+    else:
+        return rebind[ShapeT[D]](Shape3.box(hx, hy, hz))
+
+
+def _dim_layer[D: Int](n: Int, mut slots: List[Int]) raises -> DimWorld[D]:
+    """The layer of `layer` and `wake_storm`: boxes 1.2 m apart in side rows, on one floor (D = 3) or on one each."""
+    var side = 1
+    while side * side < n:
+        side += 1
+    var half = Real(side) * 0.6 + 5
+    var w = DimWorld[D](_at[D](0, -9.81, 0))
+    for k in range(1 if D == 3 else side):
+        _ = w.add_body(_cube[D](half, 0.5, half), _at[D](0, Real(k) * 3 - 0.5, 0), rot_identity[D](), MOTION_STATIC)
+    for i in range(n):
+        var row = i // side
+        var y = Real(0.5) + (Real(0) if D == 3 else Real(row) * 3)
+        var at = _at[D](Real(i % side) * 1.2 - Real(side) * 0.6, y, Real(row) * 1.2 - Real(side) * 0.6)
+        slots.append(w.add_body(_cube[D](0.5, 0.5, 0.5), at, rot_identity[D](), MOTION_DYNAMIC).slot)
+    return w^
+
+
+def _dim_ticks[D: Int](mut w: DimWorld[D], n: Int) -> List[Int]:
+    var out = List[Int]()
+    for _ in range(n):
+        var t0 = now()
+        w.step(DT)
+        out.append(now() - t0)
+    return out^
+
+
+def _dim_awake[D: Int](w: DimWorld[D], slots: List[Int]) -> Int:
+    var a = 0
+    for k in range(len(slots)):
+        a += Int(w.awake[slots[k]])
+    return a
+
+
+def dim_wake_storm[D: Int](n: Int) raises:
+    var slots = List[Int]()
+    var w = _dim_layer[D](n, slots)
+    var name = "`World[" + String(D) + "]` wake storm " + String(n)
+    var ticks = 0
+    while _dim_awake(w, slots) > 0 and ticks < 600:
+        w.step(DT)
+        ticks += 1
+    _row(name + ": all asleep", n, _dim_ticks(w, 30), "asleep after " + String(ticks) + " ticks")
+    for k in range(n):  # every body kicked up in the same tick
+        w.v[slots[k]] = _at[D](0, 3, 0)
+        w.awake[slots[k]] = True
+        w.sleep_time[slots[k]] = 0
+    var first = _dim_ticks(w, 1)
+    _row(name + ": the waking tick", n, first, "awake " + String(_dim_awake(w, slots)))
+    _row(name + ": next 30 ticks", n, _dim_ticks(w, 30), "")
+
+
+def dim_layer[D: Int](n: Int, awake_ticks: Int) raises:
+    var slots = List[Int]()
+    var w = _dim_layer[D](n, slots)
+    var name = "`World[" + String(D) + "]` layer " + String(n)
+    var xs = _dim_ticks(w, awake_ticks)
+    var up = _pct(xs.copy(), 0.5)
+    _row(name + ": awake", n, xs, "per body " + String(up * 1e6 / Float64(n)) + " ns")
+    var ticks = awake_ticks
+    while _dim_awake(w, slots) > 0 and ticks < 600:
+        w.step(DT)
+        ticks += 1
+    var ys = _dim_ticks(w, 10)
+    var down = _pct(ys.copy(), 0.5)
+    _row(name + ": asleep", n, ys, "asleep after " + String(ticks) + " ticks, per body " + String(down * 1e6 / Float64(n)) + " ns, "
+         + String(100 * down / up) + " % of awake")
+
+
 def ecs_sparse(n: Int, frames: Int):
     var w = World[SparseSetBackend[Pos2, Vel2]]()
     var t0 = now()
@@ -235,6 +322,8 @@ def main() raises:
     pyramid(20)
     pit(1000 if quick else 10000, 60 if quick else 120, 20)
     wake_storm(500 if quick else 5000)
+    dim_wake_storm[3](500 if quick else 5000)
+    dim_wake_storm[2](500 if quick else 5000)
     print("\n### Scale (ms per tick / frame)\n")
     print("| case | entities | ticks | p50 | p99 | max | notes |")
     print("|---|---:|---:|---:|---:|---:|---|")
@@ -245,3 +334,5 @@ def main() raises:
     var phys_sizes: List[Int] = [10000] if quick else [10000, 30000, 100000]
     for n in phys_sizes:
         layer(n, 10)
+        dim_layer[3](n, 10)
+        dim_layer[2](n, 10)

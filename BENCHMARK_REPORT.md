@@ -3836,38 +3836,62 @@ The per-feature benches above stop at a few thousand bodies. These scenes are th
 Gauss-Seidel chain 30 contacts deep), a 20-row pyramid, 10 000 boxes piled in a walled pit (one island the
 island-parallel path cannot split), and 5 000 resting boxes all woken in the same tick. Times are per tick with
 p50 / p99 / max, so one slow tick shows. The scale table runs the ECS movement system at 1e4 / 1e5 / 1e6 entities
-and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free: every tick still rebuilds the
-broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
+and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free in `solver6`: every tick still rebuilds
+the broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
 the step's instructions, inclusive (the recursive BVH functions overlap, so the rows do not add up): pair collection
 78 %, BVH queries 35 %, BVH rebuild 26 %, narrowphase `try_pair` 21 %, `make_contact` 14 %, contact sweeps 10 %.
+
+The wake storm and the layer also run in `World[3]` and `World[2]` of `physics2d` (the solver over the dimension,
+17.107). There static and sleeping bodies wait in two trees and a tick computes only the others (17.103), so what a
+sleeping body costs is one comparison of its pose with the pose its shape was made for. The target was 5 % of the
+awake row. The max of the asleep rows is the first tick after all fell asleep, which puts them into the tree.
+`World[2]` stacks its rows on floors of their own, 3 m apart.
 
 ### Physics stress (ms per tick; 4 substeps x 4 iterations, broadphase on)
 
 | scene | dynamic bodies | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| tower 30 | 30 | 120 | 0.418976 | 0.652727 | 0.740339 | top y 29.24393 (rest 29.5), islands 1 |
-| pyramid 20 rows | 210 | 120 | 1.085799 | 14.086953 | 14.212627 | islands 1, awake 0 |
-| pit 10000 | 10000 | 20 | 896.690357 | 1358.021392 | 1358.021392 | after 120 ticks: islands 7, pairs 52011, awake 10000 |
-| wake storm 5000: all asleep | 5000 | 30 | 13.186699 | 15.344573 | 15.344573 | asleep after 30 ticks |
-| wake storm 5000: the waking tick | 5000 | 1 | 61.305231 | 61.305231 | 61.305231 | awake 5000 |
-| wake storm 5000: next 30 ticks | 5000 | 30 | 21.094713 | 65.394789 | 65.394789 |  |
+| tower 30 | 30 | 120 | 0.229826 | 0.949346 | 1.001893 | top y 29.244047 (rest 29.5), islands 1 |
+| pyramid 20 rows | 210 | 120 | 4.225847 | 7.376096 | 8.228932 | islands 1, awake 0 |
+| pit 10000 | 10000 | 20 | 912.947503 | 1008.856553 | 1008.856553 | after 120 ticks: islands 2, pairs 50427, awake 10000 |
+| wake storm 5000: all asleep | 5000 | 30 | 11.329401 | 12.93124 | 12.93124 | asleep after 30 ticks |
+| wake storm 5000: the waking tick | 5000 | 1 | 62.758192 | 62.758192 | 62.758192 | awake 5000 |
+| wake storm 5000: next 30 ticks | 5000 | 30 | 11.290266 | 65.799997 | 65.799997 |  |
+| `World[3]` wake storm 5000: all asleep | 5000 | 30 | 0.064839 | 2.181273 | 2.181273 | asleep after 30 ticks |
+| `World[3]` wake storm 5000: the waking tick | 5000 | 1 | 21.000384 | 21.000384 | 21.000384 | awake 5000 |
+| `World[3]` wake storm 5000: next 30 ticks | 5000 | 30 | 2.201539 | 3.213697 | 3.213697 |  |
+| `World[2]` wake storm 5000: all asleep | 5000 | 30 | 0.06419 | 1.693517 | 1.693517 | asleep after 30 ticks |
+| `World[2]` wake storm 5000: the waking tick | 5000 | 1 | 7.110232 | 7.110232 | 7.110232 | awake 5000 |
+| `World[2]` wake storm 5000: next 30 ticks | 5000 | 30 | 2.135907 | 2.376275 | 2.376275 |  |
 
 ### Scale (ms per tick / frame)
 
 | case | entities | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| ecs sparse-set | 10000 | 20 | 0.321453 | 0.347669 | 0.347669 | spawn 71.1713 ns / entity, update 32.1453 ns / entity |
-| ecs archetype (SoA views) | 10000 | 20 | 0.007008 | 0.007672 | 0.007672 | spawn 232.8281 ns / entity, update 0.7008 ns / entity |
-| ecs sparse-set | 100000 | 20 | 3.573404 | 3.781305 | 3.781305 | spawn 64.18889 ns / entity, update 35.73404 ns / entity |
-| ecs archetype (SoA views) | 100000 | 20 | 0.072033 | 0.093311 | 0.093311 | spawn 241.74039 ns / entity, update 0.72033 ns / entity |
-| ecs sparse-set | 1000000 | 20 | 38.825989 | 47.318121 | 47.318121 | spawn 86.935984 ns / entity, update 38.825989 ns / entity |
-| ecs archetype (SoA views) | 1000000 | 20 | 1.095831 | 1.787734 | 1.787734 | spawn 265.072175 ns / entity, update 1.095831 ns / entity |
-| layer 10000: awake | 10000 | 10 | 168.228789 | 194.01366 | 194.01366 | per body 16822.8789 ns |
-| layer 10000: asleep | 10000 | 10 | 30.946434 | 31.746819 | 31.746819 | asleep after 30 ticks, per body 3094.6434 ns |
-| layer 30000: awake | 30000 | 10 | 451.594645 | 552.337736 | 552.337736 | per body 15053.154833333334 ns |
-| layer 30000: asleep | 30000 | 10 | 104.389959 | 105.411747 | 105.411747 | asleep after 30 ticks, per body 3479.6653 ns |
-| layer 100000: awake | 100000 | 10 | 1690.89473 | 2164.685963 | 2164.685963 | per body 16908.9473 ns |
-| layer 100000: asleep | 100000 | 10 | 395.60197 | 480.853346 | 480.853346 | asleep after 30 ticks, per body 3956.0197 ns |
+| ecs sparse-set | 10000 | 20 | 0.243632 | 0.368337 | 0.368337 | spawn 61.0525 ns / entity, update 24.3632 ns / entity |
+| ecs archetype (SoA views) | 10000 | 20 | 0.005014 | 0.027943 | 0.027943 | spawn 189.7584 ns / entity, update 0.5014 ns / entity |
+| ecs sparse-set | 100000 | 20 | 3.060901 | 3.194798 | 3.194798 | spawn 60.52899 ns / entity, update 30.60901 ns / entity |
+| ecs archetype (SoA views) | 100000 | 20 | 0.047882 | 0.136122 | 0.136122 | spawn 192.15209 ns / entity, update 0.47882 ns / entity |
+| ecs sparse-set | 1000000 | 20 | 36.986495 | 52.100307 | 52.100307 | spawn 89.455716 ns / entity, update 36.986495 ns / entity |
+| ecs archetype (SoA views) | 1000000 | 20 | 0.869687 | 1.88094 | 1.88094 | spawn 228.352384 ns / entity, update 0.869687 ns / entity |
+| layer 10000: awake | 10000 | 10 | 161.851982 | 188.601043 | 188.601043 | per body 16185.1982 ns |
+| layer 10000: asleep | 10000 | 10 | 27.986584 | 28.888943 | 28.888943 | asleep after 30 ticks, per body 2798.6584 ns |
+| `World[3]` layer 10000: awake | 10000 | 10 | 66.545204 | 68.554317 | 68.554317 | per body 6654.5204 ns |
+| `World[3]` layer 10000: asleep | 10000 | 10 | 0.136015 | 4.364985 | 4.364985 | asleep after 30 ticks, per body 13.6015 ns, 0.20439489523542523 % of awake |
+| `World[2]` layer 10000: awake | 10000 | 10 | 16.024238 | 16.571574 | 16.571574 | per body 1602.4238 ns |
+| `World[2]` layer 10000: asleep | 10000 | 10 | 0.161947 | 6.602704 | 6.602704 | asleep after 30 ticks, per body 16.1947 ns, 1.0106377601231336 % of awake |
+| layer 30000: awake | 30000 | 10 | 404.207197 | 881.50212 | 881.50212 | per body 13473.573233333333 ns |
+| layer 30000: asleep | 30000 | 10 | 69.738467 | 77.504223 | 77.504223 | asleep after 30 ticks, per body 2324.615566666667 ns |
+| `World[3]` layer 30000: awake | 30000 | 10 | 208.600654 | 229.258888 | 229.258888 | per body 6953.3551333333335 ns |
+| `World[3]` layer 30000: asleep | 30000 | 10 | 0.54657 | 15.096967 | 15.096967 | asleep after 30 ticks, per body 18.219 ns, 0.26201739520912526 % of awake |
+| `World[2]` layer 30000: awake | 30000 | 10 | 85.588815 | 98.867536 | 98.867536 | per body 2852.9605 ns |
+| `World[2]` layer 30000: asleep | 30000 | 10 | 0.485408 | 12.688146 | 12.688146 | asleep after 30 ticks, per body 16.180266666666668 ns, 0.5671395263504934 % of awake |
+| layer 100000: awake | 100000 | 10 | 1463.170141 | 5547.542859 | 5547.542859 | per body 14631.70141 ns |
+| layer 100000: asleep | 100000 | 10 | 314.469889 | 366.279057 | 366.279057 | asleep after 30 ticks, per body 3144.69889 ns |
+| `World[3]` layer 100000: awake | 100000 | 10 | 846.652888 | 872.863268 | 872.863268 | per body 8466.52888 ns |
+| `World[3]` layer 100000: asleep | 100000 | 10 | 2.019723 | 83.142621 | 83.142621 | asleep after 30 ticks, per body 20.19723 ns, 0.2385538428589167 % of awake |
+| `World[2]` layer 100000: awake | 100000 | 10 | 373.839823 | 384.387631 | 384.387631 | per body 3738.39823 ns |
+| `World[2]` layer 100000: asleep | 100000 | 10 | 2.390932 | 85.777358 | 85.777358 | asleep after 30 ticks, per body 23.90932 ns, 0.6395605424839932 % of awake |
 
 ### Parallel narrowphase and contact prep (17.54)
 
