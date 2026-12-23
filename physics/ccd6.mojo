@@ -1,10 +1,9 @@
-"""Second-stage continuous collision (audit F11, cluster 11): swept-box TOI
-pose advance, a free function over a `BodySet` view and the `ColliderSet`
-(for shape kinds, filters and sensors), composed by `ContactScene6`.
+"""Second-stage continuous collision (audit F11, cluster 11): a pose advance that stops at the first touch, a free
+function over a `BodySet` view and the `ColliderSet` (for shape kinds, filters and sensors), composed by
+`ContactScene6`.
 """
 
-from std.math import sqrt
-from geometry.vec import Real, Vec3, dot, length
+from geometry.vec import Real, Vec3, cross, dot, length
 from geometry.quat import Quat
 from geometry.aabb import AABB
 from geometry.gjk_distance import ConvexDistance, support_distance
@@ -13,19 +12,22 @@ from collision.collider_set import (
     ColliderSet,
     Pose3,
     ShapeDesc,
-    SHAPE_BOX,
+    SPEC_BASE,
     SHAPE_SPHERE,
     SHAPE_CAPSULE,
+    SHAPE_ELLIPSOID,
+    SHAPE_BOX,
     SHAPE_HULL,
     SHAPE_TRIMESH,
     SHAPE_HEIGHTFIELD,
     SHAPE_SDF,
     SHAPE_COMPOUND,
 )
+from collision.contact_gen import RawContact, StepMotion, try_pair
 from collision.world_query import desc_distance, kid_distance, shape_distance, QueryShape
+from diag.arena import ScratchList
 from spatial.bvh import BVH
-from collision.toi import swept_box_toi
-from .rigid6 import Body6
+from .rigid6 import Body6, Pose6
 from .body_set import BodySet
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 
@@ -35,9 +37,12 @@ comptime CCD_PAR_MIN = 64
 
 comptime _CORE_SHARE: Real = 0.25  # core sphere radius / smallest half extent (Box2D's core fraction)
 comptime _CORE_TOL: Real = 1e-4  # the core counts as touching this close (m)
-comptime _CA_TOL: Real = 0.005  # stop conservative advancement this far from contact
+comptime _CORE_BACKOFF: Real = 0.01  # the core stops this much of the substep before it touches
 comptime _CA_ITERS = 32
-comptime _CCD_BACKOFF: Real = 0.01  # clamped fraction is backed off by this much (of the substep)
+# shares of the base margin (`SolverConfig.margin_base`, 2 cm by default)
+comptime _TOUCH: Real = 0.05  # this close is touching (1 mm); within the 2 mm where the narrowphase keeps a contact
+comptime _SLACK: Real = 0.25  # a pair that touches may close by this much more in a substep (5 mm)
+comptime _MET: Real = 0.5  # a pair this close when the tick began is the contact solver's (1 cm)
 
 
 comptime CCD_AUTO = 0  # swept when the step's cfg.ccd is on (the default)
@@ -45,52 +50,99 @@ comptime CCD_OFF = 1  # never clamped (still an obstacle for others)
 comptime CCD_BULLET = 2  # always swept, even with cfg.ccd off, every candidate
 
 
-def _is_box_like(k: Int) -> Bool:
-    """Kinds the closed-form swept box TOI handles (sphere / capsule by
-    their conservative box, as before 17.46)."""
-    return k == SHAPE_BOX or k == SHAPE_SPHERE or k == SHAPE_CAPSULE
-
-
 def _is_static_mesh(k: Int) -> Bool:
     return k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD
 
 
-def _pose_at[B: Body6](bset: BodySet[B], i: Int, t: Real, h: Real) -> Pose3:
-    """Body `i`'s pose at fraction `t` of the substep: its centre moved by
-    v h t, its orientation turned by w h t (constant velocities)."""
-    var p = bset.bodies[i].position()
-    var q = bset.bodies[i].rotation()
-    if not bset.inactive(i):
-        p = p + bset.bodies[i].linear_velocity() * (h * t)
-        var w = bset.bodies[i].omega_world()
-        var wl = length(w)
-        if wl * h * t > 1e-12:
-            q = Quat.from_axis_angle(w / wl, wl * h * t) * q
+def _placed(p: Pose6) -> Pose3:
     var ax = Array[Vec3, 3](fill=Vec3(0, 0, 0, 0))
-    ax[0] = q.rotate(Vec3(1, 0, 0, 0))
-    ax[1] = q.rotate(Vec3(0, 1, 0, 0))
-    ax[2] = q.rotate(Vec3(0, 0, 1, 0))
-    return Pose3(p, ax^)
+    ax[0] = p.rot.rotate(Vec3(1, 0, 0, 0))
+    ax[1] = p.rot.rotate(Vec3(0, 1, 0, 0))
+    ax[2] = p.rot.rotate(Vec3(0, 0, 1, 0))
+    return Pose3(p.pos, ax^)
 
 
-def _dist_at[B: Body6](
-    bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, t: Real, h: Real, reach: Real
-) -> Tuple[Real, Vec3, Vec3, Vec3]:
-    """(distance, unit normal from i toward j, witness on i, witness on j)
-    between bodies `i` and `j` at fraction `t`: the nearest child pair, or
-    the nearest of `i`'s children to the candidate triangles within `reach`
-    when `j` is a static mesh."""
-    var pi = _pose_at(bset, i, t, h)
-    var best = Real(1e30)
-    var nrm = Vec3(0, 1, 0, 0)
-    var wa = pi.position
-    var wb = pi.position
+struct TickStart(Movable):
+    """The bodies' poses when the tick began, and the base margin its contacts were made with."""
+
+    var pose: List[Pose6]
+    var margin: Real
+
+    def __init__(out self):
+        self.pose = List[Pose6]()
+        self.margin = SPEC_BASE
+
+    def take[B: Body6](mut self, bset: BodySet[B], margin: Real):
+        self.margin = margin
+        self.pose.clear()
+        for i in range(len(bset.bodies)):
+            self.pose.append(Pose6(bset.bodies[i].position(), bset.bodies[i].rotation()))
+
+    def met(self, cs: ColliderSet, i: Int, j: Int) -> Bool:
+        """Whether `i` and `j` were so close then that they have a contact in this tick, made for where they touch."""
+        var gap = self.margin * _MET
+        var d = _dist_at(cs, i, j, _placed(self.pose[i]), _placed(self.pose[j]), gap)
+        return d.overlap or d.dist <= gap
+
+
+struct _Swept(Movable):
+    """Body `id` in a substep, at its present velocity."""
+
+    var id: Int
+    var pose: Pose3
+    var motion: StepMotion
+    var r: Real  # how far from the centre a turn still moves the surface
+
+    def __init__[B: Body6](out self, bset: BodySet[B], cs: ColliderSet, i: Int, h: Real):
+        self.id = i
+        self.pose = bset.pose3(i)
+        self.motion = StepMotion(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        if not bset.inactive(i):
+            self.motion = StepMotion(bset.bodies[i].linear_velocity() * h, bset.bodies[i].omega_world() * h)
+        self.r = _turn_radius(cs, i)
+
+    def turn(self) -> Real:
+        """The most a point of the surface moves by the rotation."""
+        return length(self.motion.rot) * self.r
+
+    def at(self, t: Real) -> Pose3:
+        return self.motion.pose(self.pose, t)
+
+    def travel(self, p: Vec3, centre: Vec3) -> Vec3:
+        """What the point of the body at `p` travels in a whole substep, the body's centre being at `centre`."""
+        return self.motion.disp + cross(self.motion.rot, p - centre)
+
+
+def _turn_radius(cs: ColliderSet, i: Int) -> Real:
+    """The radius of the part of collider `i` whose place a turn about the centre changes: none of a sphere, the core
+    segment of a capsule."""
+    var h = cs.half[i]
+    if cs.shape[i] == SHAPE_SPHERE:
+        return 0
+    if cs.shape[i] == SHAPE_CAPSULE:
+        return h[1]
+    if cs.shape[i] == SHAPE_ELLIPSOID:
+        return max(h[0], max(h[1], h[2]))
+    return length(h)
+
+
+def _thinnest(cs: ColliderSet, i: Int) -> Real:
+    """Half the thickness of collider `i` where it is thinnest."""
+    var h = cs.half[i]
+    if cs.shape[i] == SHAPE_SPHERE or cs.shape[i] == SHAPE_CAPSULE:
+        return h[0]
+    return min(h[0], min(h[1], h[2]))
+
+
+def _dist_at(cs: ColliderSet, i: Int, j: Int, pi: Pose3, pj: Pose3, reach: Real) -> ConvexDistance:
+    """Distance from collider `i` at `pi` to `j` at `pj`: the nearest child pair, or the nearest of `i`'s children to
+    the candidate triangles within `reach` when `j` is a static mesh."""
+    var best = ConvexDistance(Real(1e30), pi.position, pi.position, Vec3(0, 1, 0, 0), False)
     if cs.shape[j] == SHAPE_SDF:
         # 17.46: each child's core points (+ radius) sampled in the grid
         # (`world_query.shape_distance`): exact for a sphere / capsule core,
         # the vertex distance for a box or hull -- a convex shape meets a
         # locally flat surface first at a vertex
-        var pj = _pose_at(bset, j, t, h)
         for a in range(cs.kid_count(i)):
             var da = cs.kid(i, a)
             var pa = cs.kid_pose(i, a, pi)
@@ -107,12 +159,9 @@ def _dist_at[B: Body6](
             else:  # box; an ellipsoid by its box
                 pts = QueryShape.box(da.half).core(pa)[0].copy()
             var r = shape_distance(cs, j, pj, pts, rad)[0]
-            if r.dist < best:
-                best = r.dist
-                nrm = r.normal
-                wa = r.pa
-                wb = r.pb
-        return (best, nrm, wa, wb)
+            if r.dist < best.dist:
+                best = r
+        return best
     if _is_static_mesh(cs.shape[j]):
         for a in range(cs.kid_count(i)):
             var da = cs.kid(i, a)
@@ -121,67 +170,65 @@ def _dist_at[B: Body6](
             cs.mesh_candidates(j, cs.kid_box(da, pa, reach), tris)
             for c in range(len(tris)):
                 var r = kid_distance(cs, cs.mesh_tri(j, tris[c]), 0, da, pa)
-                if r.dist < best:
-                    best = r.dist
-                    nrm = -r.normal  # kid_distance's normal runs triangle -> child
-                    wa = r.pb
-                    wb = r.pa
-        return (best, nrm, wa, wb)
-    var pj = _pose_at(bset, j, t, h)
+                if r.dist < best.dist:  # (its normal runs triangle -> child)
+                    best = ConvexDistance(r.dist, r.pb, r.pa, -r.normal, r.overlap)
+        return best
     for a in range(cs.kid_count(i)):
         var da = cs.kid(i, a)
         var pa = cs.kid_pose(i, a, pi)
         for b in range(cs.kid_count(j)):
             var r = desc_distance(cs, da, pa, cs.kid(j, b), cs.kid_pose(j, b, pj))
-            if r.dist < best:
-                best = r.dist
-                nrm = r.normal
-                wa = r.pa
-                wb = r.pb
-    return (best, nrm, wa, wb)
+            if r.dist < best.dist:
+                best = r
+    return best
 
 
-def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, h: Real) -> Real:
-    """Time of impact (fraction of the substep, 1 = none) of bodies `i` and
-    `j` by conservative advancement (Mirtich 1996) on the exact convex
-    distance (ROADMAP 17.46): any convex kinds, compound children, and the
-    triangles of a static mesh. Each step advances by distance / (closing
-    speed along the separating normal + |w_i| r_i + |w_j| r_j), which never
-    passes the first contact for constant velocities. A pair already within
-    `_CA_TOL` and not closing (resting, sliding) is not clamped."""
-    var vi = bset.bodies[i].linear_velocity()
-    var vj = Vec3(0, 0, 0, 0)
-    var wj = Real(0)
-    var rj = Real(0)
-    if not bset.inactive(j):
-        vj = bset.bodies[j].linear_velocity()
-        wj = length(bset.bodies[j].omega_world())
-        rj = length(cs.half[j])
-    var hi = cs.half[i]
-    if cs.shape[i] == SHAPE_CAPSULE:
-        hi[1] += hi[0]
-    var ang = (length(bset.bodies[i].omega_world()) * length(hi) + wj * rj) * h
-    var rel = (vi - vj) * h
-    var reach = length(rel) + ang + _CA_TOL
+def _closes(cs: ColliderSet, a: _Swept, b: _Swept, t: Real, touch: Real, slack: Real) -> Bool:
+    """Whether bodies that touch at `t` go on into each other by more than `slack` in what is left of the substep, at
+    any point of the contact that the narrowphase makes for them there. A body that its contact has already slowed
+    down, one that slides or rolls and one that leaves do not. True when there is no contact to ask."""
+    var raws = ScratchList[RawContact]()
+    var sensors = ScratchList[RawContact]()
+    var pa = a.at(t)
+    var pb = b.at(t)
+    var still = Vec3(0, 0, 0, 0)
+    try_pair(cs, a.id, b.id, pa, pb, still, still, 1, raws, sensors, 2 * touch)
+    for c in range(len(raws)):
+        ref m = raws[c].m
+        var side = Real(1 if raws[c].a == a.id else -1)
+        for q in range(m.count):
+            var p = m.points[q]
+            if dot(a.travel(p, pa.position) - b.travel(p, pb.position), m.normal) * side * (1 - t) > slack:
+                return True
+    return len(raws) == 0
+
+
+def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, start: TickStart, i: Int, j: Int, h: Real) -> Real:
+    """Where in the substep bodies `i` and `j` have to stop (1 = nowhere): conservative advancement (Mirtich 1996) on
+    the exact convex distance (ROADMAP 17.46) for any convex kinds, compound children and the triangles of a static
+    mesh. Each step advances by the distance over the largest closing speed along the separating normal (Mirtich's
+    bound, `StepMotion.closing`), which never passes the first touch at constant velocities.
+
+    A touch stops the pair only if it would close on by more than `_SLACK` (`_closes`), so what passes an edge, lands
+    after its contact slowed it down, slides or rolls keeps its motion. And only if the pair came together during this
+    tick: when it already touches at the start of the substep and was as close when the tick began, a contact made for
+    it holds it. A pair that is stopped has such a contact in the next tick, so none is stopped for good (Box2D v3
+    leaves a pair that touches at the start of its sweep, the start of the step, to the contacts too)."""
+    var a = _Swept(bset, cs, i, h)
+    var b = _Swept(bset, cs, j, h)
+    var touch = start.margin * _TOUCH
+    var reach = length(a.motion.disp - b.motion.disp) + a.turn() + b.turn() + touch
     var t = Real(0)
     for it in range(_CA_ITERS):
-        var dn = _dist_at(bset, cs, i, j, t, h, reach)
-        var closing = dot(rel, dn[1]) + ang
-        if dn[0] <= _CA_TOL:
-            if it == 0:
-                # touching at the start: clamp only if the two witness points
-                # actually approach along the normal (the |w| r bound is
-                # unsigned and would freeze a body turning away)
-                var va = bset.bodies[i].velocity_at(dn[2])
-                var vb = Vec3(0, 0, 0, 0)
-                if not bset.inactive(j):
-                    vb = bset.bodies[j].velocity_at(dn[3])
-                if dot(va - vb, dn[1]) * h <= _CA_TOL:
-                    return 1  # resting, sliding or parting: the contact solver owns it
-            return t
+        var d = _dist_at(cs, i, j, a.at(t), b.at(t), reach * (1 - t))
+        if d.overlap or d.dist <= touch:
+            if it == 0 and start.met(cs, i, j):
+                return 1
+            return t if _closes(cs, a, b, t, touch, start.margin * _SLACK) else 1
+        var closing = a.motion.closing(d.normal, a.r) + b.motion.closing(-d.normal, b.r)
         if closing <= 1e-12:
             return 1
-        t += (dn[0] - _CA_TOL * 0.5) / closing
+        t += (d.dist - touch * 0.5) / closing
         if t >= 1:
             return 1
     return t
@@ -198,12 +245,9 @@ def _core_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, 
     circle when a shape starts in contact; ROADMAP 17.46). The centre moves
     in a straight line, so rotation does not enter. A body at rest on `j` has
     its core clear of it and is never held."""
-    var k = cs.shape[i]
-    if k == SHAPE_COMPOUND or cs.shape[j] == SHAPE_SDF:
+    if cs.shape[i] == SHAPE_COMPOUND or cs.shape[j] == SHAPE_SDF:
         return 1
-    var hi = cs.half[i]
-    var r = hi[0] if k == SHAPE_SPHERE or k == SHAPE_CAPSULE else min(hi[0], min(hi[1], hi[2]))
-    r *= _CORE_SHARE
+    var r = _thinnest(cs, i) * _CORE_SHARE
     var c = bset.bodies[i].position()
     var disp = bset.bodies[i].linear_velocity() * h
     var reach = length(disp) + r
@@ -247,25 +291,24 @@ def _core_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, 
 
 
 def ccd_advance[B: Body6](
-    mut bset: BodySet[B], colliders: ColliderSet, h: Real, all_bodies: Bool = True,
+    mut bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Real, all_bodies: Bool = True,
     par: Bool = False, workers: Int = 0, dispatch: Dispatch = Dispatch.parallel(),
 ):
     """Swept/TOI pose advance (second-stage CCD, Jolt LinearCast
-    direction): a body whose relative travel this substep could jump the
-    thinnest feature of a pair advances only to the time of impact, minus a
-    hair of back-off -- the speculative solver then removes the approach
+    direction): a body whose motion relative to another this substep could
+    jump the thinnest feature of the pair advances only to where they touch
+    (`ca_fraction`) -- the next tick's contact then removes the approach
     velocity with the pair already AT the surface, so the midplane can
     never be crossed. Slow bodies take the plain pose step, bit-identical
     to the non-CCD path (zero-regression guarantee). Clamp fractions are
     decided against the substep-start snapshot before any pose moves, so
     mutually-approaching fast pairs resolve symmetrically.
 
-    Two TOI solvers (ROADMAP 17.46):
-    - box / sphere / capsule pairs keep the closed-form swept box
-      (`swept_box_toi`; sphere and capsule by their conservative box);
-    - any pair with a hull, ellipsoid, compound or static mesh uses
-      conservative advancement on the exact convex distance (`ca_fraction`,
-      angular motion bounded by |w| r).
+    Every kind is swept with its real shape and its rotation. Until 17.46's
+    correction (2026-12-23) boxes, spheres and capsules were swept as boxes
+    that do not turn: a ball that passed a block's edge with 39 mm to spare
+    stopped in mid-air for good, and so did a cube rolling over its edge.
+
     An SDF collider (static) is met through the grid distance of the mover's
     core points (17.46, `_dist_at`). Candidates come from a BVH over every
     body's swept box (its box at the start and at the end of the substep,
@@ -285,11 +328,11 @@ def ccd_advance[B: Body6](
     var all = List[Int](capacity=n)
     for i in range(n):
         all.append(i)
-    _ccd_core(bset, colliders, h, all_bodies, all, all, par, workers, dispatch)
+    _ccd_core(bset, colliders, start, h, all_bodies, all, all, par, workers, dispatch)
 
 
 def ccd_advance_island[B: Body6](
-    mut bset: BodySet[B], colliders: ColliderSet, h: Real, all_bodies: Bool,
+    mut bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Real, all_bodies: Bool,
     members: List[Int], mlo: Int, mhi: Int,
 ):
     """`ccd_advance` for one island of the island-parallel step (17.46):
@@ -307,11 +350,11 @@ def ccd_advance_island[B: Body6](
         if bset.is_static(j) and not bset.is_removed(j):
             pool.append(j)
     sort(pool)
-    _ccd_core(bset, colliders, h, all_bodies, movers, pool)
+    _ccd_core(bset, colliders, start, h, all_bodies, movers, pool)
 
 
 def _ccd_core[B: Body6](
-    mut bset: BodySet[B], colliders: ColliderSet, h: Real, all_bodies: Bool,
+    mut bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Real, all_bodies: Bool,
     movers: List[Int], pool: List[Int],
     par: Bool = False, workers: Int = 0, dispatch: Dispatch = Dispatch.parallel(),
 ):
@@ -355,11 +398,11 @@ def _ccd_core[B: Body6](
             if fast[i]:
                 fl.append(i)
         if par and len(fl) >= CCD_PAR_MIN:
-            var task = _FracTask[B](bset, colliders, bvh, boxes, box_of, fl, frac, h)
+            var task = _FracTask[B](bset, colliders, start, bvh, boxes, box_of, fl, frac, h)
             dispatch_for(dispatch, task, len(fl), workers)
         else:
             for i in fl:
-                frac[i] = _mover_frac(bset, colliders, h, bvh, boxes, box_of, i)
+                frac[i] = _mover_frac(bset, colliders, start, h, bvh, boxes, box_of, i)
         # the task reads these through untracked pointers: keep them alive
         # past `dispatch_for` (their last tracked use is before it)
         _ = fl^
@@ -367,24 +410,20 @@ def _ccd_core[B: Body6](
         _ = box_of^
         _ = bvh^
     for i in movers:
-        if bset.inactive(i):
-            continue
-        var f = frac[i]
-        if f < 1:
-            f = max(f - _CCD_BACKOFF, 0)
-        bset.bodies[i].integrate_pose(h * f)
+        if not bset.inactive(i):
+            bset.bodies[i].integrate_pose(h * frac[i])
 
 
 def _mover_frac[B: Body6](
-    bset: BodySet[B], colliders: ColliderSet, h: Real, bvh: BVH[3],
+    bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Real, bvh: BVH[3],
     boxes: List[AABB[3]], box_of: List[Int], i: Int,
 ) -> Real:
     """Clamp fraction of fast mover `i` against its swept-box candidates
     (reads only; the serial loop and `_FracTask` both call it)."""
     var best = Real(1)
-    var ki = colliders.shape[i]
     var bullet = bset.ccd_mode[i] == CCD_BULLET
     var vi = bset.bodies[i].linear_velocity()
+    var turn_i = length(bset.bodies[i].omega_world()) * _turn_radius(colliders, i)
     var cand = List[Int]()
     bvh.query_region(boxes[box_of[i]], cand)
     for c in range(len(cand)):
@@ -400,54 +439,21 @@ def _mover_frac[B: Body6](
             # pairs produce no DISCRETE contact either (`_collect_pairs`)
             # -- CCD must agree.
             continue
-        var kj = colliders.shape[j]
-        var vj = Vec3(0, 0, 0, 0)
-        if not bset.inactive(j):
-            vj = bset.bodies[j].linear_velocity()
+        var rel = vi
+        var turn = turn_i
         if bset.inactive(j):
-            best = min(best, _core_fraction(bset, colliders, i, j, h))
-        var rel = (vi - vj) * h
-        var ha = colliders.half[i]
-        var hb = colliders.half[j]
-        var thin = min(ha[0], min(ha[1], ha[2]))
-        if not _is_static_mesh(kj):
-            thin = min(thin, min(hb[0], min(hb[1], hb[2])))
-        if _is_box_like(ki) and _is_box_like(kj):
-            if not bullet and dot(rel, rel) <= (thin * 0.5) * (thin * 0.5):
-                continue  # cannot jump the pair's thinnest feature
-            var r = swept_box_toi(
-                bset.bodies[j].position(),
-                bset.axes(j),
-                hb,
-                bset.bodies[i].position(),
-                bset.axes(i),
-                ha,
-                rel,
-            )
-            if r.hit and r.t <= _CCD_BACKOFF:
-                # The clamp would leave this body no motion at all (the
-                # back-off eats the whole fraction), rotation included. The
-                # swept box ignores rotation, so when the pair turns farther
-                # this substep than it travels linearly, the discrete
-                # contact (which sees the rotation) may be separating it:
-                # freezing it would repeat every step and the body would
-                # hang there (ROADMAP 17.19, `test_solver_stress` `_mixed`,
-                # `test_ccd6` spinning bullet).
-                var turn = length(bset.bodies[i].omega_world()) * length(ha) * h
-                if not bset.inactive(j):
-                    turn += length(bset.bodies[j].omega_world()) * length(hb) * h
-                if turn * turn > dot(rel, rel):
-                    continue
-            if r.hit and r.t < best:
-                best = r.t
+            var f = _core_fraction(bset, colliders, i, j, h)
+            if f < 1:
+                best = min(best, max(f - _CORE_BACKOFF, 0))
         else:
-            # linear travel or the tip's turn this substep
-            var spin = length(bset.bodies[i].omega_world()) * length(ha) * h
-            if not bullet and dot(rel, rel) + spin * spin <= (thin * 0.5) * (thin * 0.5):
-                continue
-            var f = ca_fraction(bset, colliders, i, j, h)
-            if f < best:
-                best = f
+            rel = vi - bset.bodies[j].linear_velocity()
+            turn += length(bset.bodies[j].omega_world()) * _turn_radius(colliders, j)
+        var thin = _thinnest(colliders, i)
+        if not _is_static_mesh(colliders.shape[j]):
+            thin = min(thin, _thinnest(colliders, j))
+        if not bullet and (dot(rel, rel) + turn * turn) * h * h <= (thin * 0.5) * (thin * 0.5):
+            continue  # cannot jump the pair's thinnest feature
+        best = min(best, ca_fraction(bset, colliders, start, i, j, h))
     return best
 
 
@@ -458,6 +464,7 @@ struct _FracTask[B: Body6](Task):
 
     var bset: Pointer[BodySet[Self.B], MutUnsafeUntrackedOrigin]
     var col: Pointer[ColliderSet, ImmUnsafeUntrackedOrigin]
+    var start: Pointer[TickStart, ImmUnsafeUntrackedOrigin]
     var bvh: Pointer[BVH[3], ImmUnsafeUntrackedOrigin]
     var boxes: Pointer[List[AABB[3]], ImmUnsafeUntrackedOrigin]
     var box_of: Pointer[List[Int], ImmUnsafeUntrackedOrigin]
@@ -466,11 +473,12 @@ struct _FracTask[B: Body6](Task):
     var h: Real
 
     def __init__(
-        out self, mut bset: BodySet[Self.B], col: ColliderSet, bvh: BVH[3], boxes: List[AABB[3]],
+        out self, mut bset: BodySet[Self.B], col: ColliderSet, start: TickStart, bvh: BVH[3], boxes: List[AABB[3]],
         box_of: List[Int], fl: List[Int], mut frac: List[Real], h: Real,
     ):
         self.bset = Pointer(to=bset).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.col = Pointer(to=col).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.start = Pointer(to=start).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
         self.bvh = Pointer(to=bvh).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
         self.boxes = Pointer(to=boxes).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
         self.box_of = Pointer(to=box_of).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
@@ -480,4 +488,4 @@ struct _FracTask[B: Body6](Task):
 
     def run(self, k: Int):
         var i = self.fl[][k]
-        self.frac[][i] = _mover_frac(self.bset[], self.col[], self.h, self.bvh[], self.boxes[], self.box_of[], i)
+        self.frac[][i] = _mover_frac(self.bset[], self.col[], self.start[], self.h, self.bvh[], self.boxes[], self.box_of[], i)

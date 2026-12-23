@@ -92,7 +92,6 @@ from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
 from collision.contact_events import ContactEvent, pack_key, diff_events, EV_STAY, EV_ENDED
 from collision.broadphase import BroadPhase, Pair
 from collision.bp_dbvh import DbvhBroadPhase
-from collision.toi import swept_box_toi
 from collision.hull import HullShape
 from collision.trimesh import TriMesh, HeightField
 from diag.counters import (
@@ -176,7 +175,7 @@ from .islands import (
     update_sleep,
     wake_island,
 )
-from .ccd6 import ccd_advance, ccd_advance_island, CCD_AUTO, CCD_OFF, CCD_BULLET
+from .ccd6 import ccd_advance, ccd_advance_island, CCD_AUTO, CCD_OFF, CCD_BULLET, TickStart
 from .collide_par import narrow_parallel, prep_parallel, pairs_parallel, NARROW_PAR_MIN, BP_PAR_MIN
 from .soft_couple import softbody_pass
 
@@ -281,6 +280,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var _np_spec: Real
     var _np_margin: Real
     var np_reused: Int
+    var _tick_start: TickStart  # for the swept pose advance (17.46), filled by a step with CCD
     var impulse_estimator: Int  # this step's SolverConfig.impulse_estimator (17.49)
     # ROADMAP 17.49: per joint, this step's summed linear / angular impulse
     # and the time it covers (`joint_reaction`).
@@ -387,6 +387,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_spec = -1
         self._np_margin = -1
         self.np_reused = 0
+        self._tick_start = TickStart()
         self.impulse_estimator = IMPULSE_SUBSTEP_SUM
         self.jsum_f = List[Vec3]()
         self.jsum_t = List[Vec3]()
@@ -2119,9 +2120,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         geometry produces restoring contacts). With `warm`, impulses are
         inherited from last frame's matching pair by (a, b) key (order-
         independent). `spec_dt > 0` = SPECULATIVE detection (first-stage CCD,
-        Jolt/Box2D): boxes inflated by a velocity-scaled margin, subtracted
-        back from the depths so near-contacts enter with NEGATIVE depth and
-        the `d < 0 -> bias = -d/h` branch stops fast movers AT the surface.
+        Jolt/Box2D): shapes up to a velocity-scaled margin apart are in
+        contact, with a NEGATIVE depth, and the `d < 0 -> bias = -d/h` branch
+        stops fast movers AT the surface.
 
         `use_bp` swaps the O(n²) double loop for `self.bp` (any `BroadPhase`
         backend) over fat world-AABBs: `collision.contact_gen.collect_bp_pairs`
@@ -2255,14 +2256,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         else:
             # The same fat AABBs the broadphase path tests, so brute and
             # broadphase now see the same pairs. They are not a strict
-            # superset of every speculative manifold: a rotated box inflated
-            # along its own axes reaches up to sqrt(3) x the margin past its
-            # box, and a hull pair can report a speculative contact 9 cm
-            # apart -- such far pairs used to reach the narrowphase only on
-            # this path (test_fracture's brick piles counted one island
-            # less). Without the cull every pair reached the narrowphase:
-            # 64 cylinders on a floor made 2080 hull tests per step (18 ms)
-            # for 64 real contacts.
+            # superset of every speculative manifold: a hull pair can report
+            # a speculative contact 9 cm apart -- such far pairs used to reach
+            # the narrowphase only on this path (test_fracture's brick piles
+            # counted one island less). Without the cull every pair reached
+            # the narrowphase: 64 cylinders on a floor made 2080 hull tests
+            # per step (18 ms) for 64 real contacts.
             var fat = ScratchList[AABB[3]](self._scratch, n)
             # #216: a non-finite fat box (NaN / Inf pose or velocity) pairs
             # with nothing; `overlaps` reads a NaN box as touching every box.
@@ -2500,7 +2499,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # body's label (`islands.refresh_islands` never assigns one).
             if ccd:
                 # 17.46: island-local CCD (members + static candidates)
-                ccd_advance_island(self.bset, self.colliders, h, ccd_all, members, mlo, mhi)
+                ccd_advance_island(self.bset, self.colliders, self._tick_start, h, ccd_all, members, mlo, mhi)
             else:
                 for m in range(mlo, mhi):
                     var i = members[m]
@@ -3201,6 +3200,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             while len(pairs) > cfg.max_contacts:
                 _ = pairs.pop()
         self.trace.end()
+        if ccd:
+            self._tick_start.take(self.bset, cfg.margin_base)
         self.bset.mass_ratio = cfg.max_mass_ratio
         var own = self._scratch.scratch[Real](0, 0)
         if cfg.max_mass_ratio > 0:
@@ -3327,7 +3328,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     impulse_scale, True, iters, mu, cfg.max_push_speed,
                 )
             if ccd:
-                ccd_advance(self.bset, self.colliders, h, cfg.ccd, cfg.parallel_collision, cfg.workers, cfg.dispatch)
+                ccd_advance(self.bset, self.colliders, self._tick_start, h, cfg.ccd, cfg.parallel_collision, cfg.workers, cfg.dispatch)
             else:
                 for i in range(len(self.bset.bodies)):
                     if not self.bset.inactive(i):
