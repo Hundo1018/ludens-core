@@ -1,19 +1,17 @@
-"""Derived parent→children ordering for transform propagation.
+"""Derived parents-first ordering for transform propagation.
 
-`Hierarchy` is an out-of-world helper rebuilt each pass from the world's current
-`Transform` and `Parent` components — the same "rebuild the index from a query"
-discipline `DamageSystem` uses, required because the storage backends keep no
-stable interior pointers and expose no relationships. It produces a *parents-
-first* topological order so a single linear walk computes every world matrix.
+`Hierarchy` is an out-of-world helper rebuilt each pass from the world's nodes (whatever component marks one, e.g.
+`Transform`) and its `CHILD_OF` edges (`World.set_parent`): a parents-first order, so a single linear walk computes
+every world matrix. The world refuses cycles and deletes children with their parent, so neither can occur here.
 
-The world must carry both `Transform` (slot 0) and `Parent` (slot 1).
-"""
+`reparent` is `World.set_parent` for a world that propagates with `propagate_dirty`: it also marks the child's
+transform, since nothing in the child itself changed."""
 
 from .world import World
 from .storage import StorageBackend
 from .entity import Entity
 from .component import ComponentType
-from .transform import Transform, Parent
+from .transform import Transform
 
 
 struct Hierarchy(Movable, Deinitable):
@@ -25,14 +23,16 @@ struct Hierarchy(Movable, Deinitable):
         self.parent_of = List[Int]()
 
     @staticmethod
-    def build[B: StorageBackend](w: World[B]) -> Hierarchy:
+    def build[B: StorageBackend](w: World[B]) raises -> Hierarchy:
         """Order the world's `Transform` nodes (the matrix path)."""
         return Self.build_for[Transform](w)
 
     @staticmethod
-    def build_for[T: ComponentType, B: StorageBackend](w: World[B]) -> Hierarchy:
+    def build_for[T: ComponentType, B: StorageBackend](w: World[B]) raises -> Hierarchy:
         """Order the world's `T` nodes parents-first — `T` is whatever component
-        marks a hierarchy node (e.g. `Transform` or `MotorTransform`)."""
+        marks a hierarchy node (e.g. `Transform` or `MotorTransform`). A node
+        whose parent has no `T` is a root. Linear in the nodes, whatever order
+        parents and children were spawned in."""
         var h = Hierarchy()
         var tes = w.query1[T]()
         var n = len(tes)
@@ -40,51 +40,40 @@ struct Hierarchy(Movable, Deinitable):
             return h^
         var max_id = 0
         for i in range(n):
-            if tes[i].id > max_id:
-                max_id = tes[i].id
+            max_id = max(max_id, tes[i].id)
 
-        var present = List[Bool]()
-        var parent_of = List[Int]()
-        var emitted = List[Bool]()
-        for _ in range(max_id + 1):
-            present.append(False)
-            parent_of.append(-1)
-            emitted.append(False)
+        var at = List[Int](length=max_id + 1, fill=-1)  # id -> index in tes, -1 once emitted
+        h.parent_of = List[Int](length=max_id + 1, fill=-1)
         for i in range(n):
-            present[tes[i].id] = True
+            at[tes[i].id] = i
+        if not w.rels.is_empty():
+            for i in range(n):
+                var p = w.rels.parent_of(tes[i]).id
+                if p >= 0 and p <= max_id and at[p] >= 0:
+                    h.parent_of[tes[i].id] = p
 
-        var pes = w.query1[Parent]()
-        for i in range(len(pes)):
-            parent_of[pes[i].id] = w.get[Parent](pes[i]).entity
-
-        # Topological emit: a node is ready once its parent is absent or emitted.
-        var order = List[Entity]()
-        var remaining = n
-        while remaining > 0:
-            var progressed = False
-            for k in range(n):
-                var e = tes[k]
-                if emitted[e.id]:
-                    continue
-                var par = parent_of[e.id]
-                var ready = par < 0 or par > max_id
-                if not ready and not present[par]:
-                    ready = True
-                if not ready and emitted[par]:
-                    ready = True
-                if ready:
-                    order.append(e)
-                    emitted[e.id] = True
-                    remaining -= 1
-                    progressed = True
-            if not progressed:
-                # cycle guard: emit the rest in arbitrary order
-                for k in range(n):
-                    if not emitted[tes[k].id]:
-                        order.append(tes[k])
-                        emitted[tes[k].id] = True
-                remaining = 0
-
-        h.order = order^
-        h.parent_of = parent_of^
+        h.order = List[Entity](capacity=n)
+        var up = List[Int]()  # the ancestors still to emit, nearest first
+        for i in range(n):
+            var id = tes[i].id
+            while id >= 0 and at[id] >= 0:
+                up.append(id)
+                id = h.parent_of[id]
+            while len(up) > 0:
+                var x = up.pop()
+                h.order.append(tes[at[x]])
+                at[x] = -1
         return h^
+
+
+def reparent[B: StorageBackend](mut w: World[B], child: Entity, parent: Entity) raises:
+    """`World.set_parent`, keeping the child's local pose: its world pose changes at the next propagation. A
+    `parent` of `Entity(-1, -1)` (what `parent_of` gives for a root) makes it a root."""
+    if parent.id < 0:
+        w.clear_parent(child)
+    else:
+        w.set_parent(child, parent)
+    if w.has[Transform](child):
+        var t = w.get[Transform](child)
+        t.world_dirty = True
+        w.set(child, t)
