@@ -67,7 +67,7 @@ from geometry.quat import Quat
 from physics.rigid6 import Body6, Pose6
 from physics.body_set import BodyId
 from physics.body_ref import RigidBodyRef
-from physics.solver6 import ContactScene6, FORCE_MODE_FORCE
+from physics.solver6 import ContactScene6, ForceMode
 from physics.solver_config import SolverConfig
 from physics.lod import SimBudget
 from physics.coupling import CouplingPort
@@ -256,10 +256,10 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
             raise Error("Runtime: scene changed while a step is in flight (begin_advance without finish)")
         return self.body_of(e)
 
-    def add_force(mut self, e: Entity, f: Vec3, mode: Int = FORCE_MODE_FORCE) raises:
+    def add_force(mut self, e: Entity, f: Vec3, mode: ForceMode = .force) raises:
         self.scene.add_force(self._edit(e), f, mode)
 
-    def add_force_at(mut self, e: Entity, f: Vec3, at: Vec3, mode: Int = FORCE_MODE_FORCE) raises:
+    def add_force_at(mut self, e: Entity, f: Vec3, at: Vec3, mode: ForceMode = .force) raises:
         self.scene.add_force_at(self._edit(e), f, at, mode)
 
     def add_torque(mut self, e: Entity, t: Vec3) raises:

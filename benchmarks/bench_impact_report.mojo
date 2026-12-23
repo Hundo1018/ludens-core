@@ -14,7 +14,7 @@ from harness.bench import BenchTable, measure_ab
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from physics.solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP
+from physics.solver_config import SolverConfig, ImpulseEstimate
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -35,14 +35,14 @@ def _scene(n: Int, events: Bool) raises -> ContactScene6[QuatBody6]:
     return sc^
 
 
-def _cfg(est: Int) -> SolverConfig:
+def _cfg(est: ImpulseEstimate) -> SolverConfig:
     var cfg = SolverConfig()
     cfg.impulse_estimator = est
     cfg.broadphase = True
     return cfg^
 
 
-def _run(n: Int, events: Bool, est: Int) raises -> Int:
+def _run(n: Int, events: Bool, est: ImpulseEstimate) raises -> Int:
     var sc = _scene(n, events)
     var cfg = _cfg(est)
     for _ in range(120):
@@ -75,9 +75,9 @@ def _versus(
 def main() raises:
     var t = BenchTable("Step-impulse report (17.49): resting boxes, N contacts")
     for n in [256, 1024]:
-        t.add("substep sum, events off", n, "step", _run(n, False, IMPULSE_SUBSTEP_SUM), STEPS)
-        t.add("last substep, events off", n, "step", _run(n, False, IMPULSE_LAST_SUBSTEP), STEPS)
-        t.add("substep sum, events on", n, "step", _run(n, True, IMPULSE_SUBSTEP_SUM), STEPS)
+        t.add("substep sum, events off", n, "step", _run(n, False, ImpulseEstimate.substep_sum), STEPS)
+        t.add("last substep, events off", n, "step", _run(n, False, ImpulseEstimate.last_substep), STEPS)
+        t.add("substep sum, events on", n, "step", _run(n, True, ImpulseEstimate.substep_sum), STEPS)
     t.print_report()
 
     # The sum estimator does three more accumulation passes per step than the
@@ -85,8 +85,8 @@ def main() raises:
     print("### Interleaved A / B\n")
     print("| A vs B | N | A ns/step | B ns/step | B / A | per-round range | resolved |")
     print("|---|---:|---:|---:|---:|---|---|")
-    var last = _cfg(IMPULSE_LAST_SUBSTEP)
-    var total = _cfg(IMPULSE_SUBSTEP_SUM)
+    var last = _cfg(ImpulseEstimate.last_substep)
+    var total = _cfg(ImpulseEstimate.substep_sum)
     var sa = _scene(1024, False)
     var sb = _scene(1024, False)
     _versus("last substep vs substep sum", sa, last, sb, total, 1024, 120, 21)

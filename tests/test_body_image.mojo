@@ -25,7 +25,7 @@ from harness.runner import Suite
 from physics.body_image import BodyImage, FLAG_CONTACT_MODEL, read_flags, read_image, settle_flags, write_image
 from physics.body_set import BodyRow, BodySet
 from physics.joint_ext import JointExt, JointRow
-from physics.joints6 import JOINT_HINGE, Joint6
+from physics.joints6 import Joint6, JointKind
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.serialize import scene_from_bytes, scene_to_bytes
 from physics.solver6 import BodyId, ContactScene6
@@ -93,7 +93,7 @@ def stage(k: Int) raises -> Scene:
     sc.bset.restitution[i] = 0.1
     sc.bset.can_sleep[i] = False
     sc.set_friction(i, 0.7)
-    sc.bset.friction_combine[i] = 1
+    sc.bset.friction_combine[i] = .minimum
     sc.set_damping(id, 0.05, 0.1)
     sc.set_gravity_scale(id, 0.9)
     sc.set_sleep_thresholds(id, 0.01, 0.02)
@@ -195,12 +195,12 @@ def test_rows(mut s: Suite) raises:
     body.set_pose(Pose6(v, q))
     body.set_velocity(v * 2, v * 3)
     var b = BodyRow[QuatBody6](
-        body.copy(), 3, 0.1, False, 0.2, 21, 22, True, v * 4, 23, 0.3, 0.4, 0.5, 24, 0.6, 0.7, v * 5, v * 6, 0.8, 0.9, True,
-        25, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6,
+        body.copy(), .kinematic, 0.1, False, 0.2, .multiply, .geometric, True, v * 4, 0, 0.3, 0.4, 0.5, 24, 0.6, 0.7, v * 5, v * 6,
+        0.8, 0.9, True, .bullet, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6,
     )
     var bs = BodySet[QuatBody6]()
     for _ in range(3):
-        _ = bs.push(at(O, Vec3(1, 1, 1, 0)), 1)
+        _ = bs.push(at(O, Vec3(1, 1, 1, 0)), .dynamic)
     var plain = bs.row(0)
     bs.set_row(1, b)
     var f = RowFields(schema_of[BodyRow[QuatBody6]]())
@@ -214,9 +214,9 @@ def test_rows(mut s: Suite) raises:
     var kept = sc.joint_row(other)
     var before = sc.joint_row(j)
     var r = JointRow(
-        Joint6(JOINT_HINGE + 1, 3, 4, v, v * 2, 0.1, v * 3, v * 4, v * 5, v * 6, 0.2),
+        Joint6(.slider, 3, 4, v, v * 2, 0.1, v * 3, v * 4, v * 5, v * 6, 0.2),
         JointExt(
-            True, 0.3, 0.4, 0.5, 31, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, v * 7, v * 8, q, False, 1.4, 1.5, 1.6, 1.7, 1.8, 32,
+            True, 0.3, 0.4, 0.5, .position, 0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.3, v * 7, v * 8, q, False, 1.4, 1.5, 1.6, 1.7, 1.8, 32,
             v * 9, v * 10, v * 11, v * 12, v * 13, v * 14,
         ),
         1.9, 2.1,
@@ -403,7 +403,7 @@ def test_flags(mut s: Suite) raises:
         elif k == 14:
             a.set_contact_reporting(id, True)
         elif k == 15:
-            a.set_ccd_mode(id, 2)
+            a.set_ccd_mode(id, .bullet)
         else:
             a.set_joint_break(0, 10, Real.max)
         var f = read_flags(a)

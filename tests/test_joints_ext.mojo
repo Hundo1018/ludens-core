@@ -32,7 +32,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.joints6 import Joint6
-from physics.joint_ext import MOTOR_VELOCITY, MOTOR_NONE
+from physics.joint_ext import MotorMode
 from physics.serialize import scene_to_string, scene_from_string
 
 comptime DT: Real = 1.0 / 60.0
@@ -76,7 +76,7 @@ def main() raises:
     sm.set_can_sleep(wheel, False)
     var mj = sm.add_joint(Joint6.hinge(p1, wheel.index(), ZERO, ZERO, Vec3(0, 0, 1, 0)))
     sm.set_collide_connected(mj, False)
-    sm.set_joint_motor(mj, MOTOR_VELOCITY, 3, 100)
+    sm.set_joint_motor(mj, MotorMode.velocity, 3, 100)
     for _ in range(60):
         sm.step_soft(DT, ZERO)
     var w = sm.angular_velocity(wheel)[2]
@@ -88,7 +88,7 @@ def main() raises:
     sc2.set_can_sleep(wheel2, False)
     var mj2 = sc2.add_joint(Joint6.hinge(p2, wheel2.index(), ZERO, ZERO, Vec3(0, 0, 1, 0)))
     sc2.set_collide_connected(mj2, False)
-    sc2.set_joint_motor(mj2, MOTOR_VELOCITY, 30, 0.1)
+    sc2.set_joint_motor(mj2, MotorMode.velocity, 30, 0.1)
     for _ in range(60):
         sc2.step_soft(DT, ZERO)
     var iz = Real(2.0 / 3.0) * (0.25 + 0.25)  # box: m/3 (hx^2 + hy^2)
@@ -172,7 +172,7 @@ def main() raises:
     var yb = sr.pose(ball).pos[1]
     print("  rope 2 m: ball rests at y", yb)
     s.check(abs(yb - 3) < 0.01, "rope: taut at 2 m (y = 3)")
-    sr.add_force(ball, Vec3(0, 4, 0, 0), 2)  # velocity change: 4 m/s up (stays below the pivot)
+    sr.add_force(ball, Vec3(0, 4, 0, 0), .velocity_change)  # velocity change: 4 m/s up (stays below the pivot)
     var peak = yb
     for _ in range(60):
         sr.step_soft(DT, G)
@@ -206,7 +206,7 @@ def main() raises:
     var nj = sn.add_joint(Joint6.hinge(p7, bar2.index(), ZERO, Vec3(-0.5, 0, 0, 0), Vec3(0, 0, 1, 0)))
     sn.set_collide_connected(nj, False)
     sn.set_joint_limits(nj, -0.4, 0.4)
-    sn.set_joint_motor(nj, MOTOR_VELOCITY, 2, 3)
+    sn.set_joint_motor(nj, MotorMode.velocity, 2, 3)
     for _ in range(40):
         sn.step_soft(DT, G)
     var blob = scene_to_string(sn)
@@ -242,7 +242,7 @@ def main() raises:
     sz.set_can_sleep(w3, False)
     var zj = sz.add_joint(Joint6.hinge(p8, w3.index(), ZERO, ZERO, Vec3(0, 0, 1, 0)))
     sz.set_collide_connected(zj, False)
-    sz.set_joint_motor(zj, MOTOR_VELOCITY, 5, 0)
+    sz.set_joint_motor(zj, MotorMode.velocity, 5, 0)
     for _ in range(30):
         sz.step_soft(DT, ZERO)
     s.check(sz.angular_velocity(w3)[2] == 0, "motor with zero torque applies nothing")

@@ -7,7 +7,7 @@ other hulls, soft bodies -- takes part in island sleep, and is solved by the sam
 sweep as anything else. Nothing here is a parallel physics path.
 
   * BONDS. Two fragments that shared a Voronoi face are joined by one WELD joint
-    (`physics.joints6.JOINT_WELD`: ball + full angular lock) anchored at the
+    (`JointKind.weld`: ball + full angular lock) anchored at the
     centre of the shared face. The bond's strength is a stress times the seam
     area, and it is installed as the joint's break threshold
     (`ContactScene6.set_joint_break`, 17.29), so a weld breaks when the force
@@ -44,19 +44,15 @@ from geometry.mat3 import Mat3x3, sym_eigen3
 from geometry.fracture_cut import FragmentSet, cut_by_planes
 from collision.broadphase import BroadPhase
 from collision.collider_set import CompoundSpec
-from collision.contact_events import ContactEvent, EV_ENDED
+from collision.contact_events import ContactEvent, ContactPhase
 from diag.counters import FRAGMENT_EVICTED
 from .rigid6 import QuatBody6, Inertia3
 from .mass_props import quat_from_mat
 from .solver6 import ContactScene6
 from .solver_config import SolverConfig
-from .joints6 import Joint6, JOINT_BROKEN, JOINT_WELD
+from .joints6 import Joint6, JointKind
 from .body_set import BodyId
 from .state_io import StateWriter, StateReader, f64_bits, f64_from_bits
-
-comptime EVENT_BOND_BROKEN = 0
-comptime EVENT_EVICTED = 1
-
 
 def debris_config() -> SolverConfig:
     """Solver settings for scenes full of fracture debris: the default sleep
@@ -71,16 +67,27 @@ def debris_config() -> SolverConfig:
     return cfg^
 
 
-@fieldwise_init
-struct FractureEvent(Copyable, ImplicitlyCopyable, Movable):
-    """`kind` is `EVENT_BOND_BROKEN` (a weld released; `frag_b == -1` when the
-    other side is an external body such as the ground) or `EVENT_EVICTED`
-    (fragment `frag_a` left the scene under the budget)."""
+union FractureEvent(ImplicitlyCopyable):
+    case bond_broken(Int, Int, Optional[Int])
+    """The bond and its fragments; no second fragment when the other side is an external body such as the ground."""
+    case evicted(Int)
+    """This fragment left the scene under the budget."""
 
-    var kind: Int
-    var bond: Int
-    var frag_a: Int
-    var frag_b: Int
+    def row(self) -> Array[Int, 4]:
+        """`kind, bond, fragment, other fragment`, -1 for none: the numbers in snapshots and in the C-ABI."""
+        match self:
+            case .bond_broken(bond, a, b):
+                return [0, bond, a, b.or_else(-1)]
+            case .evicted(frag):
+                return [1, -1, frag, -1]
+
+    @staticmethod
+    def from_row(kind: Int, bond: Int, a: Int, b: Int) raises -> Self:
+        if kind == 0:
+            return .bond_broken(bond, a, None if b < 0 else Optional(b))
+        if kind == 1:
+            return .evicted(a)
+        raise Error("physics.fracture: corrupt snapshot (unknown event kind)")
 
 
 @fieldwise_init
@@ -620,14 +627,14 @@ struct FractureSet(Movable):
         for b in range(len(self.bond_live)):
             if not self.bond_live[b]:
                 continue
-            if sc.joints[self.bond_joint[b]].kind != JOINT_BROKEN:
+            if sc.joints[self.bond_joint[b]].kind != JointKind.broken:
                 continue
             self.bond_live[b] = False
             if self.bond_a[b] >= 0:
                 self.nbond[self.bond_a[b]] -= 1
             if self.bond_b[b] >= 0:
                 self.nbond[self.bond_b[b]] -= 1
-            self.events.append(FractureEvent(EVENT_BOND_BROKEN, b, self.bond_a[b], self.bond_b[b]))
+            self.events.append(.bond_broken(b, self.bond_a[b], None if self.bond_b[b] < 0 else Optional(self.bond_b[b])))
         return len(self.events)
 
     def break_by_impacts[BP: BroadPhase](
@@ -642,7 +649,7 @@ struct FractureSet(Movable):
         var hits = List[Int]()
         for k in range(len(events)):
             ref ev = events[k]
-            if ev.kind != EV_ENDED and ev.impulse > 0 and isfinite(ev.impulse) and ev.approach >= rule.min_approach:
+            if ev.kind != ContactPhase.ended and ev.impulse > 0 and isfinite(ev.impulse) and ev.approach >= rule.min_approach:
                 hits.append(k)
         if len(hits) == 0:
             return 0
@@ -661,7 +668,7 @@ struct FractureSet(Movable):
             if ga < 0 and gb < 0:
                 continue
             for b in range(len(self.bond_live)):
-                if not self.bond_live[b] or sc.joints[self.bond_joint[b]].kind == JOINT_BROKEN:
+                if not self.bond_live[b] or sc.joints[self.bond_joint[b]].kind == JointKind.broken:
                     continue
                 var g = group[max(self.bond_a[b], self.bond_b[b])]
                 if g != ga and g != gb:
@@ -704,7 +711,7 @@ struct FractureSet(Movable):
         """Point every BROKEN joint row that names `body` at body `safe`, so
         the body can be removed (`remove_body` refuses a referenced body)."""
         for c in range(len(sc.joints)):
-            if sc.joints[c].kind != JOINT_BROKEN:
+            if sc.joints[c].kind != JointKind.broken:
                 continue
             if sc.joints[c].a == body:
                 sc.joints[c].a = safe
@@ -744,7 +751,7 @@ struct FractureSet(Movable):
             # a user joint (not a bond) on the fragment blocks the removal
             var blocked = False
             for c in range(len(sc.joints)):
-                if sc.joints[c].kind != JOINT_BROKEN and (
+                if sc.joints[c].kind != JointKind.broken and (
                     sc.joints[c].a == self.body[pick] or sc.joints[c].b == self.body[pick]
                 ):
                     blocked = True
@@ -758,7 +765,7 @@ struct FractureSet(Movable):
             sc.remove_body(self.bid[pick])
             self.alive[pick] = False
             sc.counters.incr(FRAGMENT_EVICTED)
-            self.events.append(FractureEvent(EVENT_EVICTED, -1, pick, -1))
+            self.events.append(.evicted(pick))
             removed += 1
         return removed
 
@@ -806,7 +813,7 @@ struct FractureSet(Movable):
             if not (side_a or side_b):
                 continue
             var target = first
-            if sc.joints[j].kind != JOINT_BROKEN:
+            if sc.joints[j].kind != JointKind.broken:
                 var la = sc.joints[j].la if side_a else sc.joints[j].lb
                 var best = Float64(1e300)
                 target = -1
@@ -949,10 +956,8 @@ def write_fracture[W: StateWriter](fs: FractureSet, mut out: W):
         out.wi(1 if fs.bond_live[b] else 0)
     out.wi(len(fs.events))
     for e in range(len(fs.events)):
-        out.wi(fs.events[e].kind)
-        out.wi(fs.events[e].bond)
-        out.wi(fs.events[e].frag_a)
-        out.wi(fs.events[e].frag_b)
+        for x in fs.events[e].row():
+            out.wi(x)
     # 17.44 kid tables
     for f in range(len(fs.shape)):
         out.wi(1 if fs.compound[f] else 0)
@@ -1036,7 +1041,7 @@ def read_fracture[R: StateReader](mut r: R) raises -> FractureSet:
         var bond = r.ri()
         var fa = r.ri()
         var fb = r.ri()
-        fs.events.append(FractureEvent(kind, bond, fa, fb))
+        fs.events.append(.from_row(kind, bond, fa, fb))
     for _ in range(nf):
         fs.compound.append(r.ri() == 1)
         fs.kid_first.append(r.ri())

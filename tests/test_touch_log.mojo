@@ -18,7 +18,7 @@ key up in two dictionaries and is kept here to compare with.
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
 from scheduler.rng import Pcg32
-from collision.contact_events import ContactEvent, Touch, TouchLog, diff_events, pack_key, EV_BEGAN, EV_ENDED, EV_STAY
+from collision.contact_events import ContactEvent, Touch, TouchLog, diff_events, pack_key, ContactPhase
 
 
 struct DictLog(Movable):
@@ -53,7 +53,7 @@ struct DictLog(Movable):
         events.clear()
         for i in range(len(self.gone)):
             var k = self.gone[i]
-            events.append(ContactEvent(k >> 42, (k >> 21) & 0x1FFFFF, k & 0x1FFFFF, EV_ENDED))
+            events.append(ContactEvent(k >> 42, (k >> 21) & 0x1FFFFF, k & 0x1FFFFF, ContactPhase.ended))
             events[i].peak = self.gone_peaks[i]
         self.gone.clear()
         self.gone_peaks.clear()
@@ -96,7 +96,7 @@ struct DictLog(Movable):
             var ev = events[e]
             var k = pack_key(ev.a, ev.b, ev.feat)
             var peak = before.get(k, Real(0))
-            if ev.kind != EV_ENDED:
+            if ev.kind != ContactPhase.ended:
                 var t = out[at.get(k, 0)]
                 ev.impulse = t.impulse
                 ev.force = t.impulse / dt
@@ -206,7 +206,7 @@ def check_random(mut s: Suite) raises:
             bad_events += Int(len(ea) != len(eb))
             for i in range(min(len(ea), len(eb))):
                 bad_events += Int(not same_event(ea[i], eb[i]))
-                kinds[ea[i].kind] += 1
+                kinds[ea[i].kind.code()] += 1
             bad_touches += Int(len(ta) != len(tb))
             for i in range(min(len(ta), len(tb))):
                 bad_touches += Int(not same_touch(ta[i], tb[i]))
@@ -229,14 +229,14 @@ def check_by_hand(mut s: Suite) raises:
     var log = TouchLog()
     var ev = List[ContactEvent]()
     var out = log.advance([touch(4, 9, 2), touch(1, 2, 1), touch(4, 9, 5), touch(4, 9, 3), touch(3, 7, 0, False)], 0.5, ev)
-    s.check(len(ev) == 2 and ev[0].a == 1 and ev[1].a == 4 and ev[1].kind == EV_BEGAN, "events in key order; one that is only near does not begin")
+    s.check(len(ev) == 2 and ev[0].a == 1 and ev[1].a == 4 and ev[1].kind == ContactPhase.began, "events in key order; one that is only near does not begin")
     s.check(ev[1].impulse == 10 and ev[1].force == 20 and ev[1].point[0] == 5 and out[1].push[1] == 10, "three of one key are added up, the point is that of the largest")
     _ = log.advance([touch(3, 7, 1), touch(4, 9, 0, False)], 0.5, ev)
-    s.check(len(ev) == 3 and ev[0].kind == EV_ENDED and ev[1].kind == EV_BEGAN and ev[2].kind == EV_STAY, "ended, began, and near goes on")
+    s.check(len(ev) == 3 and ev[0].kind == ContactPhase.ended and ev[1].kind == ContactPhase.began and ev[2].kind == ContactPhase.stay, "ended, began, and near goes on")
     s.check(ev[0].peak == 1 and ev[2].peak == 10 and ev[2].impulse == 0, "the peak is the largest since it began")
     log.forget(4)
     _ = log.advance([touch(3, 7, 4), touch(4, 9, 1)], 0.5, ev)
-    s.check(len(ev) == 3 and ev[0].kind == EV_ENDED and ev[0].a == 4 and ev[0].peak == 10 and ev[2].kind == EV_BEGAN and ev[2].peak == 1,
+    s.check(len(ev) == 3 and ev[0].kind == ContactPhase.ended and ev[0].a == 4 and ev[0].peak == 10 and ev[2].kind == ContactPhase.began and ev[2].peak == 1,
         "a removed body ends first; a new one with its number begins anew")
 
 
@@ -250,9 +250,9 @@ def check_ends(mut s: Suite) raises:
     var one: List[Touch] = [touch(1, 2, 1), touch(1, 3, 1)]
     for _ in range(5):
         _ = log.advance(one, 1, ev)
-    s.check(len(ev) == 2 and ev[0].kind == EV_STAY and ev[1].kind == EV_STAY, "the same two for ever go on")
+    s.check(len(ev) == 2 and ev[0].kind == ContactPhase.stay and ev[1].kind == ContactPhase.stay, "the same two for ever go on")
     out = log.advance(none, 1, ev)
-    s.check(len(ev) == 2 and ev[0].kind == EV_ENDED and ev[1].kind == EV_ENDED and len(out) == 0, "and end together")
+    s.check(len(ev) == 2 and ev[0].kind == ContactPhase.ended and ev[1].kind == ContactPhase.ended and len(out) == 0, "and end together")
     _ = log.advance(none, 1, ev)
     s.eqi(len(ev), 0, "once")
 

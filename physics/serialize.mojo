@@ -31,7 +31,7 @@ every body/joint index it reads.
 """
 
 from geometry.vec import Real, Vec3, WorldType, dot
-from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION, RULE_ONE_WAY
+from physics.contact6 import ContactEffect, ContactRule
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
@@ -255,10 +255,11 @@ def _write_rules[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP
     written so that a rule keeps its index."""
     out.wi(len(sc.rules))
     for ref r in sc.rules:
-        out.wi(r.kind)
+        var p = r.effect.parts()
+        out.wi(p[0])
         out.wi(r.body)
-        out.wv(r.dir)
-        out.wf(r.value)
+        out.wv(p[1])
+        out.wf(p[2])
 
 
 def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
@@ -270,13 +271,13 @@ def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6,
         var body = r.ri()
         var dir = r.rv()
         var value = r.rf()
-        if kind != RULE_ONE_WAY and kind != RULE_CONVEYOR and kind != RULE_FRICTION:
+        guard case .some(effect) = ContactEffect.from_parts(kind, dir, value) else:
             raise Error("physics.serialize: corrupt snapshot (contact rule kind)")
         if body < -1 or body >= len(sc.bset.bodies) or (body < 0 and k == n - 1) or (body >= 0 and sc.bset.is_removed(body)):
             raise Error("physics.serialize: corrupt snapshot (contact rule body)")
         if not (dot(dir, dir) < Real.max and abs(value) < Real.max):
             raise Error("physics.serialize: corrupt snapshot (contact rule value)")
-        sc.rules.append(ContactRule(kind, body, dir, value))
+        sc.rules.append(ContactRule(body, effect))
 
 
 def _rounds[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[Int]:
@@ -459,7 +460,7 @@ def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: Lis
             out.colliders.set_round_radius(pick.to[i], sc.colliders.round_radius(i))
     for rule in sc.rules:
         if rule.body >= 0 and pick.to[rule.body] >= 0:
-            _ = out.add_contact_rule(ContactRule(rule.kind, pick.to[rule.body], rule.dir, rule.value))
+            _ = out.add_contact_rule(ContactRule(pick.to[rule.body], rule.effect))
     for i in range(len(out.bset.generation)):
         out.bset.generation[i] = gen
         out.bset.gen_hwm[i] = gen

@@ -13,12 +13,13 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from .world import EmbedWorld
 
-comptime RAG_BOX = 0
-comptime RAG_SPHERE = 1
+enum RagdollShape(Equatable, ImplicitlyCopyable, Writable):
+    case box
+    case sphere
 
 
 struct RagdollSpec(Copyable, Movable):
-    var kind: List[Int]  # RAG_BOX / RAG_SPHERE
+    var kind: List[RagdollShape]
     var centre: List[Vec3]  # in the figure's frame (y up, the ground at y 0)
     var half: List[Vec3]  # a sphere's radius is half[0]
     var mass: List[Real]
@@ -28,7 +29,7 @@ struct RagdollSpec(Copyable, Movable):
     var anchor_b: List[Vec3]
 
     def __init__(out self):
-        self.kind = List[Int]()
+        self.kind = List[RagdollShape]()
         self.centre = List[Vec3]()
         self.half = List[Vec3]()
         self.mass = List[Real]()
@@ -38,14 +39,14 @@ struct RagdollSpec(Copyable, Movable):
         self.anchor_b = List[Vec3]()
 
     def box(mut self, centre: Vec3, half: Vec3, mass: Real) -> Int:
-        self.kind.append(RAG_BOX)
+        self.kind.append(.box)
         self.centre.append(centre)
         self.half.append(half)
         self.mass.append(mass)
         return len(self.kind) - 1
 
     def sphere(mut self, centre: Vec3, radius: Real, mass: Real) -> Int:
-        self.kind.append(RAG_SPHERE)
+        self.kind.append(.sphere)
         self.centre.append(centre)
         self.half.append(Vec3(radius, radius, radius, 0))
         self.mass.append(mass)
@@ -97,7 +98,7 @@ struct EmbedRagdoll(Movable):
         for i in range(spec.bodies()):
             var at = _turned(pos, c, s, spec.centre[i])
             var h: Int64
-            if spec.kind[i] == RAG_SPHERE:
+            if spec.kind[i] == .sphere:
                 h = world.add_sphere(at, spec.half[i][0], spec.mass[i], False)
             else:
                 h = world.add_box(at, spec.half[i], spec.mass[i], False)

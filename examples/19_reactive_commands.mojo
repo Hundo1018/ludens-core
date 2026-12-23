@@ -21,7 +21,7 @@ from ecs.world import World
 from ecs.entity import Entity
 from ecs.component import ComponentType
 from ecs.commands import SetBuffer
-from ecs.reactive_backend import ReactiveBackend, EV_SET
+from ecs.reactive_backend import ReactiveBackend, ComponentEvent
 
 
 @fieldwise_init
@@ -47,7 +47,7 @@ def main() raises:
         if i % 3 == 0:
             w.set(e, Poisoned(7))
         es.append(e)
-    var h_set = w.backend.observe1[Health](1 << EV_SET)
+    var h_set = w.backend.observe1[Health](ComponentEvent.written.bit())
     _ = w.backend.drain(h_set)  # discard the spawn-time writes
 
     var last = List[Int]()

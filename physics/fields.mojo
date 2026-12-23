@@ -35,42 +35,17 @@ from fluid.lbm import Lbm
 from .rigid6 import Body6
 from .solver6 import ContactScene6
 
-comptime FIELD_GRAVITY = 0
-comptime FIELD_RADIAL = 1
-comptime FIELD_WIND = 2
-comptime FIELD_DRAG = 3
-
 comptime _PI: Real = 3.14159265358979
 
 
-@fieldwise_init
-struct ForceField(Copyable, ImplicitlyCopyable, Movable):
-    var kind: Int
-    var lo: Vec3  # region AABB (GRAVITY / WIND / DRAG)
-    var hi: Vec3
-    var center: Vec3  # RADIAL
-    var radius: Real  # RADIAL
-    var vec: Vec3  # GRAVITY: gravity inside; WIND: wind velocity
-    var strength: Real  # RADIAL: force at the centre; WIND/DRAG: k
-    var grid: Int  # WIND: index into the grids passed to apply (-1 = `vec`)
+union ForceField(ImplicitlyCopyable):
+    """One field; the first two vectors of all but `radial` are the corners of its box."""
 
-    @staticmethod
-    def gravity_zone(lo: Vec3, hi: Vec3, g: Vec3) -> Self:
-        return Self(FIELD_GRAVITY, lo, hi, Vec3(0, 0, 0, 0), 0, g, 0, -1)
-
-    @staticmethod
-    def radial(center: Vec3, radius: Real, strength: Real) -> Self:
-        var z = Vec3(0, 0, 0, 0)
-        return Self(FIELD_RADIAL, z, z, center, radius, z, strength, -1)
-
-    @staticmethod
-    def wind(lo: Vec3, hi: Vec3, w: Vec3, k: Real, grid: Int = -1) -> Self:
-        return Self(FIELD_WIND, lo, hi, Vec3(0, 0, 0, 0), 0, w, k, grid)
-
-    @staticmethod
-    def drag(lo: Vec3, hi: Vec3, k: Real) -> Self:
-        var z = Vec3(0, 0, 0, 0)
-        return Self(FIELD_DRAG, lo, hi, z, 0, z, k, -1)
+    case gravity_zone(Vec3, Vec3, Vec3)  # the gravity inside
+    case radial(Vec3, Real, Real)  # centre, radius, force at the centre
+    case wind(Vec3, Vec3, Vec3, Real)  # wind velocity, drag factor
+    case wind_grid(Vec3, Vec3, Int, Real)  # index into the grids passed to `apply_fields`, drag factor
+    case drag(Vec3, Vec3, Real)  # drag factor
 
 
 struct WindGrid(Copyable, Movable):
@@ -149,7 +124,7 @@ def apply_fields[B: Body6](
     g·dt²/2 per frame."""
     var any_zone = False
     for k in range(len(fields)):
-        if fields[k].kind == FIELD_GRAVITY:
+        if case .gravity_zone(_, _, _) = fields[k]:
             any_zone = True
     if any_zone or sc.bset.any_grav:
         sc.bset.any_grav = any_zone
@@ -162,26 +137,25 @@ def apply_fields[B: Body6](
         var m = 1 / sc.bset.bodies[i].inv_mass()
         var f = Vec3(0, 0, 0, 0)
         for k in range(len(fields)):
-            ref fd = fields[k]
-            if fd.kind == FIELD_RADIAL:
-                var d = p - fd.center
-                var dist = sqrt(dot(d, d))
-                if dist < fd.radius and dist > 1e-9:
-                    f = f + d * (fd.strength * (1 - dist / fd.radius) / dist)
-                continue
-            if not _inside(p, fd.lo, fd.hi):
-                continue
-            match fd.kind:
-                case == FIELD_GRAVITY:
-                    sc.bset.grav_on[i] = True
-                    sc.bset.grav[i] = fd.vec
-                case == FIELD_WIND:
-                    var w = fd.vec if fd.grid < 0 else grids[fd.grid].sample(p)
-                    f = f + (w - sc.bset.bodies[i].linear_velocity()) * fd.strength
-                case == FIELD_DRAG:
-                    f = f - sc.bset.bodies[i].linear_velocity() * (fd.strength * m)
-                case _:
-                    pass
+            match fields[k]:
+                case .radial(center, radius, strength):
+                    var d = p - center
+                    var dist = sqrt(dot(d, d))
+                    if dist < radius and dist > 1e-9:
+                        f = f + d * (strength * (1 - dist / radius) / dist)
+                case .gravity_zone(lo, hi, g):
+                    if _inside(p, lo, hi):
+                        sc.bset.grav_on[i] = True
+                        sc.bset.grav[i] = g
+                case .wind(lo, hi, w, drag):
+                    if _inside(p, lo, hi):
+                        f = f + (w - sc.bset.bodies[i].linear_velocity()) * drag
+                case .wind_grid(lo, hi, grid, drag):
+                    if _inside(p, lo, hi):
+                        f = f + (grids[grid].sample(p) - sc.bset.bodies[i].linear_velocity()) * drag
+                case .drag(lo, hi, drag):
+                    if _inside(p, lo, hi):
+                        f = f - sc.bset.bodies[i].linear_velocity() * (drag * m)
         if f[0] == 0 and f[1] == 0 and f[2] == 0:
             continue
         if sc.bset.sleeping[i]:

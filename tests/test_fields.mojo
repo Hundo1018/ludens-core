@@ -107,7 +107,7 @@ def main() raises:
     var fa = List[ForceField]()
     fa.append(ForceField.wind(Vec3(-5, -5, -5, 0), Vec3(5, 5, 5, 0), Vec3(3, 1, -2, 0), 1.5))
     var fb = List[ForceField]()
-    fb.append(ForceField.wind(Vec3(-5, -5, -5, 0), Vec3(5, 5, 5, 0), Vec3(0, 0, 0, 0), 1.5, 0))
+    fb.append(ForceField.wind_grid(Vec3(-5, -5, -5, 0), Vec3(5, 5, 5, 0), 0, 1.5))
     for _ in range(60):
         apply_fields(ga, fa, no_grids, G, DT)
         ga.step_soft(DT, G)

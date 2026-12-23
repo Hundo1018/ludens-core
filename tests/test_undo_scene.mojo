@@ -15,9 +15,9 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
-from physics.ccd6 import CCD_BULLET
-from physics.contact6 import ContactRule, RULE_CONVEYOR
-from physics.joints6 import AngularDrive, JOINT_BROKEN
+from physics.body_set import CcdMode
+from physics.contact6 import ContactRule
+from physics.joints6 import AngularDrive, JointKind
 from physics.rigid6 import Inertia3, QuatBody6
 
 comptime DT = 1.0 / 60.0
@@ -121,12 +121,12 @@ def test_rules(mut s: Suite) raises:
     var w = world()
     var a = w.add_box(Vec3(0, 1, 0, 0), ONE, 1, False)
     var b = w.add_box(Vec3(3, 1, 0, 0), ONE, 1, False)
-    _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 1, Vec3(0.5, 0, 0, 0), 0))
+    _ = w.scene.add_contact_rule(ContactRule(1, .conveyor(Vec3(0.5, 0, 0, 0))))
     var log = UndoLog()
     var before = bytes_of(w)
     log.begin(w, "belt")
-    w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 1, Vec3(0, 0, 2, 0), 0))
-    _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
+    w.scene.set_contact_rule(0, ContactRule(1, .conveyor(Vec3(0, 0, 2, 0))))
+    _ = w.scene.add_contact_rule(ContactRule(0, .conveyor(Vec3(1, 0, 0, 0))))
     w.set_material_friction(3, 0.2)
     w.set_material_softness(2, 30, 1)
     log.commit(w)
@@ -137,7 +137,7 @@ def test_rules(mut s: Suite) raises:
     log.touch(w, a)
     w.remove(a)
     log.commit(w)
-    var k = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 2, Vec3(1, 0, 0, 0), 0))  # takes the free entry
+    var k = w.scene.add_contact_rule(ContactRule(2, .conveyor(Vec3(1, 0, 0, 0))))  # takes the free entry
     before = bytes_of(w)
     var refused = False
     try:
@@ -274,9 +274,9 @@ def test_late(mut s: Suite) raises:
     var b = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
     var j = w.add_hinge_joint(a, b, Vec3(0, 0.75, 0, 0), Vec3(0, -0.75, 0, 0), Vec3(0, 0, 1, 0))
     w.set_joint_break(j, 500, 500)
-    _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 2, Vec3(1, 0, 0, 0), 0))
+    _ = w.scene.add_contact_rule(ContactRule(2, .conveyor(Vec3(1, 0, 0, 0))))
     _ = w.scene.add_drive(AngularDrive.make(1, 2, Quat.identity(), 4, 0.7, 50))
-    w.scene.set_ccd_mode(unpack_body(b), CCD_BULLET)
+    w.scene.set_ccd_mode(unpack_body(b), CcdMode.bullet)
     w.scene.set_damping(unpack_body(b), 0.5, 0.5)
     w.scene.set_rolling_resistance(2, 0.1)
     w.scene.set_contact_reporting(unpack_body(b), True)
@@ -285,7 +285,7 @@ def test_late(mut s: Suite) raises:
     var after = bytes_of(w)
     s.check(log.undo(w) and w.is_sleeping(a), "undone in the same tick: the box below sleeps again")
     s.check(not w.is_alive(b) and len(w.scene.rules) == 0 and len(w.scene.drives) == 0, "body, rule and drive are gone")
-    s.eqi(w.scene.joints[j].kind, JOINT_BROKEN, "and the joint")
+    s.check(w.scene.joints[j].kind == .broken, "and the joint")
     ref bs = w.scene.bset
     s.check(not (bs.any_props or bs.any_contact_model or bs.any_report or bs.any_bullet or w.scene.any_break), "and the passes they switched on")
     s.check(log.redo(w) and bytes_of(w) == after, "redone: the save is the one after the edit")
@@ -301,7 +301,7 @@ def test_merge(mut s: Suite) raises:
     var a = w.add_box(Vec3(0, 3, 0, 0), ONE, 1, False)
     var b = w.add_box(Vec3(2, 3, 0, 0), ONE, 1, False)
     var j = w.add_hinge_joint(a, b, Vec3(1, 0, 0, 0), Vec3(-1, 0, 0, 0), Vec3(0, 0, 1, 0))
-    _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 3, Vec3(0, 0, 0, 0), 0))
+    _ = w.scene.add_contact_rule(ContactRule(3, .conveyor(Vec3(0, 0, 0, 0))))
     w.set_kinematic(moving)
     w.teleport(moving, Vec3(0.5, 0, 0, 0), turn(0.2))
     w.scene._refresh_kinematic_meshes()
@@ -332,8 +332,8 @@ def test_merge(mut s: Suite) raises:
     for i in range(1, 6):
         log.begin(w, "slider", 3)
         log.touch_joint(w, j)
-        w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(Real(i), 0, 0, 0), 0))
-        w.set_joint_motor(j, 1, Real(i), 10)
+        w.scene.set_contact_rule(0, ContactRule(3, .conveyor(Vec3(Real(i), 0, 0, 0))))
+        w.set_joint_motor(j, .velocity, Real(i), 10)
         w.set_material_friction(i % 2, 0.1 * Real(i))
         log.commit(w)
     after = bytes_of(w)
@@ -341,10 +341,10 @@ def test_merge(mut s: Suite) raises:
     s.check(back_and_forth(log, w, before, after), "...undone, redone, undone")
 
     log.begin(w, "slider", 3)
-    w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(1, 0, 0, 0), 0))
+    w.scene.set_contact_rule(0, ContactRule(3, .conveyor(Vec3(1, 0, 0, 0))))
     log.commit(w)
     log.begin(w, "slider", 3)
-    w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(0, 0, 0, 0), 0))
+    w.scene.set_contact_rule(0, ContactRule(3, .conveyor(Vec3(0, 0, 0, 0))))
     log.commit(w)
     s.eqi(log.steps(), 0, "back where it began: no step")
 

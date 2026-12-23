@@ -6,7 +6,7 @@ carry on bit for bit with them. A scene without rules keeps the formats, and the
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION, RULE_ONE_WAY
+from physics.contact6 import ContactRule
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.serialize import keep_bodies, scene_from_bytes, scene_from_string, scene_to_bytes, scene_to_string
 from physics.solver6 import BodyId, ContactScene6
@@ -30,10 +30,10 @@ def _scene(scaled: Bool, freed: Bool) raises -> ContactScene6[QuatBody6]:
     var gone = _box(sc, Vec3(0, -50, 0, 0), Vec3(1, 1, 1, 0), True)
     var ice = _box(sc, Vec3(0, -0.5, 20, 0), Vec3(20, 0.5, 5, 0), True)
     var plat = _box(sc, Vec3(10, 2, 0, 0), Vec3(1, 0.1, 1, 0), True)
-    _ = sc.add_contact_rule(ContactRule(RULE_CONVEYOR, belt.index(), Vec3(2, 0, 0.5, 0), 0))
-    _ = sc.add_contact_rule(ContactRule(RULE_FRICTION, gone.index(), O, 0.25))
-    _ = sc.add_contact_rule(ContactRule(RULE_FRICTION, ice.index(), O, 0))
-    _ = sc.add_contact_rule(ContactRule(RULE_ONE_WAY, plat.index(), Vec3(0, 1, 0, 0), 0.05))
+    _ = sc.add_contact_rule(ContactRule(belt.index(), .conveyor(Vec3(2, 0, 0.5, 0))))
+    _ = sc.add_contact_rule(ContactRule(gone.index(), .friction(0.25)))
+    _ = sc.add_contact_rule(ContactRule(ice.index(), .friction(0)))
+    _ = sc.add_contact_rule(ContactRule(plat.index(), .one_way(Vec3(0, 1, 0, 0), 0.05)))
     _ = _box(sc, Vec3(0, 0.2, 0, 0), Vec3(0.2, 0.2, 0.2, 0), False)
     _ = _box(sc, Vec3(0, 0.2, 20, 0), Vec3(0.2, 0.2, 0.2, 0), False, Vec3(1, 0, 0, 0))
     _ = _box(sc, Vec3(10, 0.3, 0, 0), Vec3(0.2, 0.2, 0.2, 0), False, Vec3(-2, 8, 0, 0))
@@ -82,14 +82,14 @@ def main() raises:
     var ground = _box(plain, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0), True)
     var old = scene_to_bytes(plain)
     s.eqi(Int(old[0]), 7, "no rules: format 7")
-    var r = plain.add_contact_rule(ContactRule(RULE_FRICTION, ground.index(), O, 0.3))
+    var r = plain.add_contact_rule(ContactRule(ground.index(), .friction(0.3)))
     s.eqi(len(scene_to_bytes(plain)) - len(old), 24 + 32, "one rule: two empty counts, one count, kind, body, direction, value")
     plain.remove_contact_rule(r)
     s.check(scene_to_bytes(plain) == old, "the last rule removed: the bytes from before")
 
     # what is free, and tier 0, are written one way whatever was there before
     var gone = List[List[UInt8]]()
-    for rule in [ContactRule(RULE_FRICTION, 1, O, 0.5), ContactRule(RULE_CONVEYOR, 1, Vec3(3, 0, 0, 0), 0)]:
+    for rule in [ContactRule(1, .friction(0.5)), ContactRule(1, .conveyor(Vec3(3, 0, 0, 0)))]:
         var x = _scene(False, False)
         x.set_contact_rule(1, rule)
         x.remove_contact_rule(1)
@@ -122,12 +122,12 @@ def main() raises:
     var some: List[Int] = [3, 2]
     var kept = keep_bodies(sc, some^)
     s.eqi(len(kept.rules), 2, "keep_bodies takes the rules of the kept bodies")
-    s.check(kept.rules[0].kind == RULE_FRICTION and kept.rules[0].body == 1 and kept.rules[1].kind == RULE_ONE_WAY and kept.rules[1].body == 0, "renumbered to where their bodies are")
+    s.check(kept.rules[0] == ContactRule(1, .friction(0)) and kept.rules[1] == ContactRule(0, .one_way(Vec3(0, 1, 0, 0), 0.05)), "renumbered to where their bodies are")
 
     # damaged
     var one = ContactScene6[QuatBody6]()
     _ = _box(one, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0), True)
-    _ = one.add_contact_rule(ContactRule(RULE_FRICTION, 0, O, 0.3))
+    _ = one.add_contact_rule(ContactRule(0, .friction(0.3)))
     var bytes = scene_to_bytes(one)
     var cuts = 0
     for cut in range(len(bytes) - 56, len(bytes)):

@@ -40,7 +40,7 @@ from harness.runner import Suite
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, TILE_ONE_WAY, TILE_SOLID
-from collision.contact_events import EV_STAY
+from collision.contact_events import ContactPhase
 from physics2d.dim_joint import JointDef
 from physics2d.dim_mixed import MixedWorld
 from physics2d.dim_world import (
@@ -239,7 +239,7 @@ struct Room[D: Int](Movable):
         var h: UInt64 = 1469598103934665603
         for i in range(len(self.w.events)):
             var e = self.w.events[i]
-            for x in [UInt64(e.kind), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
+            for x in [UInt64(e.kind.code()), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
                 h = (h ^ x) * 1099511628211
         return h
 
@@ -594,7 +594,7 @@ def check_carried[D: Int](mut s: Suite, tag: String) raises:
         for k in range(len(w.events)):
             var e = w.events[k]
             if min(e.a, e.b) == post.slot and max(e.a, e.b) == zone.slot:
-                seen += 1 if e.kind == EV_STAY else 100
+                seen += 1 if e.kind == ContactPhase.stay else 100
         wrong += Int(seen != 1)
     s.check(slept >= 1 and woke == 1, tag + "a carried sensor falls asleep and is woken by a hit on the box")
     s.eqi(wrong, 0, tag + "and reports the post beside it once in every tick")

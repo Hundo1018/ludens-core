@@ -317,9 +317,7 @@ struct RuleRow(Copyable, ImplicitlyCopyable, Movable):
         return Self(ContactRule.free(), NOBODY)
 
     def same(self, o: Self) -> Bool:
-        ref a = self.rule
-        ref b = o.rule
-        return self.body == o.body and a.kind == b.kind and a.body == b.body and a.dir == b.dir and a.value == b.value
+        return self.body == o.body and self.rule == o.rule
 
 
 def rule_row(world: EmbedWorld, k: Int) -> RuleRow:

@@ -24,7 +24,7 @@ from ecs.sparse_backend import SparseSetBackend
 from ecs.transform import Transform
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.joints6 import Joint6
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from gameplay.runtime import Runtime, RigidBodyRef
 from gameplay.interpolation import PoseQT, PoseHistory, PoseInterpolator, LerpNlerp, DqNlerp, MotorGeodesic
 
@@ -126,7 +126,7 @@ def _bullet_run[I: PoseInterpolator](mut s: Suite, name: String) raises -> Real:
     var b = QuatBody6.at_rest(Vec3(-20, 0, 0, 0), Inertia3.box(0.1, 0.05, 0.05, 0.05))
     b.set_velocity(Vec3(400, 0, 0, 0), ZERO)
     var e = rt.spawn_sphere(b^, 0.05, False)
-    rt.scene.set_ccd_mode(rt.body_of(e), CCD_BULLET)
+    rt.scene.set_ccd_mode(rt.body_of(e), CcdMode.bullet)
     var worst = Real(-1e9)
     for _ in range(144):
         _ = rt.advance(1.0 / 144.0)

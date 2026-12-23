@@ -29,7 +29,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.joints6 import Joint6, JOINT_BROKEN
+from physics.joints6 import Joint6, JointKind
 from scheduler.events import Channel
 from procedural.anim_graph import Pose, to_world
 from gameplay.ragdoll import Ragdoll
@@ -58,7 +58,7 @@ def main() raises:
         hold.step_soft(DT, G)
         if len(hold.broken_joints) > 0:
             any_break = True
-    s.check(not any_break and hold.joints[jh].kind != JOINT_BROKEN, "threshold above the weight: holds")
+    s.check(not any_break and hold.joints[jh].kind != JointKind.broken, "threshold above the weight: holds")
     var h = DT / 4
     var load = length(hold.joints[jh].acc) / h  # last-substep estimate
     print("  load estimate", load, " m*g", 2 * 9.8)
@@ -71,7 +71,7 @@ def main() raises:
     for _ in range(60):
         brk.step_soft(DT, G)
         reports += len(brk.broken_joints)
-    s.check(brk.joints[jb].kind == JOINT_BROKEN, "threshold below the weight: breaks")
+    s.check(brk.joints[jb].kind == JointKind.broken, "threshold below the weight: breaks")
     s.eqi(reports, 1, "the break is reported exactly once")
     s.check(brk.bset.bodies[1].position()[1] < 1.5, "the released box falls")
 
@@ -129,7 +129,7 @@ def main() raises:
     var ph = rd.physics_pose(rc)
     var gap = length(ph.p(1) - (ph.p(0) + Vec3(0, -0.1, 0, 0)))
     print("  torn leg: hip gap", gap, " events", len(got))
-    s.check(rc.joints[0].kind == JOINT_BROKEN, "a heavy hit tears the hip joint")
+    s.check(rc.joints[0].kind == JointKind.broken, "a heavy hit tears the hip joint")
     s.check(gap > 0.2, "the leg separates from the pelvis")
     s.check(len(got) == 1 and got[0] == 0, "the break arrives on the event channel")
 
@@ -153,7 +153,7 @@ def main() raises:
     tw.bset.bodies[tb.index()].omega = Vec3(40, 0, 0, 0)
     for _ in range(10):
         tw.step_soft(DT, G)
-    s.check(tw.joints[jt].kind == JOINT_BROKEN, "torque threshold alone breaks a twisted hinge")
+    s.check(tw.joints[jt].kind == JointKind.broken, "torque threshold alone breaks a twisted hinge")
 
     # ---- ext rows count toward the break load (17.47) ----
     var held = _limit_bar(6)
@@ -173,7 +173,7 @@ def main() raises:
     for _ in range(120):
         sl.apply_impulse(bob, Vec3(20 * DT, 0, 0, 0), sl.pose(bob).pos)
         sl.step_soft(DT, Vec3(0, 0, 0, 0))
-        if sl.joints[sj].kind == JOINT_BROKEN:
+        if sl.joints[sj].kind == JointKind.broken:
             sbroken = True
             break
     s.check(sbroken, "a slider pushed with 20 N against its travel end breaks at a 10 N threshold")
@@ -196,7 +196,7 @@ def _limit_bar(threshold: Real) raises -> Tuple[Bool, Real]:
     var tq = Real(0)
     for _ in range(60):
         sc.step_soft(DT, G)
-        if sc.joints[hj].kind == JOINT_BROKEN:
+        if sc.joints[hj].kind == JointKind.broken:
             broken = True
             break
         tq = length(sc.joint_reaction(hj)[1])

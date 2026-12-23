@@ -16,7 +16,7 @@
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.flip import FlipWater2
-from physics.flip_diffuse import DiffuseParticles, SPRAY, FOAM, BUBBLE
+from physics.flip_diffuse import DiffuseParticles, DiffuseKind
 
 
 def dam(seed: UInt64, cap: Int = 100000) raises -> DiffuseParticles:
@@ -27,7 +27,7 @@ def dam(seed: UInt64, cap: Int = 100000) raises -> DiffuseParticles:
         d.step(0.004)
         df.update(d, 0.004)
         if k % 50 == 49:
-            print("  t", Real(k + 1) * 0.004, "diffuse", df.count(), " spray", df.count_kind(SPRAY), " foam", df.count_kind(FOAM), " bubble", df.count_kind(BUBBLE), " spawned", df.spawned)
+            print("  t", Real(k + 1) * 0.004, "diffuse", df.count(), " spray", df.count_kind(DiffuseKind.spray), " foam", df.count_kind(DiffuseKind.foam), " bubble", df.count_kind(DiffuseKind.bubble), " spawned", df.spawned)
     return df^
 
 
@@ -63,11 +63,11 @@ def main() raises:
     sp.u.append(1.0)
     sp.v.append(0.0)
     sp.age.append(0)
-    sp.kind.append(SPRAY)
+    sp.kind.append(DiffuseKind.spray)
     for _ in range(10):
         sp.update(e, 0.01)
     print("lone spray after 0.1 s: u", sp.u[0], " v", sp.v[0], " (-g t", -0.98, ")")
-    s.check(abs(sp.v[0] + 0.98) < 1e-5 and abs(sp.u[0] - 1) < 1e-6 and sp.kind[0] == SPRAY, "spray is ballistic")
+    s.check(abs(sp.v[0] + 0.98) < 1e-5 and abs(sp.u[0] - 1) < 1e-6 and sp.kind[0] == DiffuseKind.spray, "spray is ballistic")
 
     var c = dam(7, 50)
     s.check(c.count() <= 50, "the particle cap holds (live particles; spawned counts every one ever made)")

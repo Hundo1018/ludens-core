@@ -23,7 +23,7 @@ F4c  `step_soft(ccd=True)`'s rigid-body sweep ignored `should_collide` and
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
-from collision.contact_events import EV_BEGAN, EV_ENDED
+from collision.contact_events import ContactPhase
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
@@ -149,9 +149,9 @@ def case_f4a_sensor_mesh(sensor_y: Real) raises -> List[Real]:
     for _ in range(10):
         sc.step_soft(DT, NO_G)
         for e in range(len(sc.events)):
-            if sc.events[e].kind == EV_BEGAN:
+            if sc.events[e].kind == ContactPhase.began:
                 began += 1
-            elif sc.events[e].kind == EV_ENDED:
+            elif sc.events[e].kind == ContactPhase.ended:
                 ended += 1
             else:
                 stay += 1

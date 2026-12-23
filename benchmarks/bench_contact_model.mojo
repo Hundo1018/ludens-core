@@ -22,7 +22,7 @@ from std.math import sqrt, sin, cos
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.solver_config import SolverConfig, FRICTION_PYRAMID, FRICTION_ELLIPTIC, CONTACT_GS, CONTACT_BLOCK
+from physics.solver_config import SolverConfig, ConeModel, ContactSolve
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -44,7 +44,7 @@ def _run(n: Int, balls: Bool, variant: Int) raises -> Tuple[Int, Real]:
     var cfg = SolverConfig()
     cfg.default_friction = 0.3
     if variant >= 1:
-        cfg.friction_cone = FRICTION_ELLIPTIC
+        cfg.friction_cone = ConeModel.elliptic
     if variant == 2:
         for i in range(len(sc.bset.bodies)):
             sc.set_static_friction(i, 0.5)
@@ -72,7 +72,7 @@ def _run(n: Int, balls: Bool, variant: Int) raises -> Tuple[Int, Real]:
     return (us, d / Real(n))
 
 
-def _stacks(stacks: Int, kind: Int, iters: Int, substeps: Int = 4) raises -> Tuple[Int, Real, Real]:
+def _stacks(stacks: Int, kind: ContactSolve, iters: Int, substeps: Int = 4) raises -> Tuple[Int, Real, Real]:
     var sc = ContactScene6[QuatBody6]()
     _ = sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 200, 0.5, 200)), Vec3(200, 0.5, 200, 0), True)
     var ids = List[Int]()
@@ -124,16 +124,16 @@ def main() raises:
     print("|---:|---:|---:|---:|---:|---:|")
     for st in [1, 16]:
         for it in [1, 4]:
-            var a = _stacks(st, CONTACT_GS, it)
-            var b = _stacks(st, CONTACT_BLOCK, it)
+            var a = _stacks(st, ContactSolve.per_point, it)
+            var b = _stacks(st, ContactSolve.block, it)
             print("|", st, "|", it, "|", a[0], "|", b[0], "|", a[1], "|", b[1], "|")
     print("")
     print("### One step of 16 iterations (PGS style) vs 4 substeps of 4 (the default soft step, TGS style) (17.50)\n")
     print("| stacks of 10 | substeps x iters | us | top-cube drop (m) | creep (m) |")
     print("|---:|---|---:|---:|---:|")
     for st in [1, 16]:
-        var p = _stacks(st, CONTACT_GS, 16, 1)
-        var t = _stacks(st, CONTACT_GS, 4, 4)
+        var p = _stacks(st, ContactSolve.per_point, 16, 1)
+        var t = _stacks(st, ContactSolve.per_point, 4, 4)
         print("|", st, "| 1 x 16 |", p[0], "|", p[2], "|", p[1], "|")
         print("|", st, "| 4 x 4 |", t[0], "|", t[2], "|", t[1], "|")
     print("")

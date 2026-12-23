@@ -27,9 +27,12 @@ supposed to be a repackaging, not a different controller.
 from std.math import exp
 from geometry.vec import Real, Vec3
 
-comptime DYN_NONE = 0
-comptime DYN_FILTER = 1
-comptime DYN_MUSCLE = 2
+enum ActDynamics(Equatable, ImplicitlyCopyable, Writable):
+    """How the control becomes the activation."""
+
+    case direct  # the control itself
+    case filter  # a first-order lag
+    case muscle  # MuJoCo's activation dynamics
 
 
 @fieldwise_init
@@ -40,7 +43,7 @@ struct Actuator(Copyable, ImplicitlyCopyable, Movable):
     var gain_q: Real
     var gain_qd: Real
     var bias: Real
-    var dyn: Int  # internal dynamics kind
+    var dyn: ActDynamics
     var tau_act: Real  # filter/activation time constant
     var f_min: Real  # force clamp (f_min >= f_max disables)
     var f_max: Real
@@ -48,23 +51,23 @@ struct Actuator(Copyable, ImplicitlyCopyable, Movable):
     @staticmethod
     def motor(joint: Int, gear: Real = 1) -> Self:
         """Force IS the control signal."""
-        return Self(joint, gear, 1, 0, 0, 0, DYN_NONE, 0, 1, -1)
+        return Self(joint, gear, 1, 0, 0, 0, ActDynamics.direct, 0, 1, -1)
 
     @staticmethod
     def position(joint: Int, kp: Real, kd: Real, gear: Real = 1) -> Self:
         """PD servo: control is the TARGET position, not a force."""
-        return Self(joint, gear, kp, -kp, -kd, 0, DYN_NONE, 0, 1, -1)
+        return Self(joint, gear, kp, -kp, -kd, 0, ActDynamics.direct, 0, 1, -1)
 
     @staticmethod
     def velocity(joint: Int, kv: Real, gear: Real = 1) -> Self:
         """Velocity servo: control is the target rate."""
-        return Self(joint, gear, kv, 0, -kv, 0, DYN_NONE, 0, 1, -1)
+        return Self(joint, gear, kv, 0, -kv, 0, ActDynamics.direct, 0, 1, -1)
 
     @staticmethod
     def filtered_motor(joint: Int, tau: Real, gear: Real = 1) -> Self:
         """A motor whose force lags its command by a first-order filter —
         pneumatics, hydraulics, or any drive with a real time constant."""
-        return Self(joint, gear, 1, 0, 0, 0, DYN_FILTER, tau, 1, -1)
+        return Self(joint, gear, 1, 0, 0, 0, ActDynamics.filter, tau, 1, -1)
 
     @staticmethod
     def muscle(
@@ -77,7 +80,7 @@ struct Actuator(Copyable, ImplicitlyCopyable, Movable):
         The asymmetry is the part worth having: a symmetric filter reproduces
         the lag but not the reason a limb driven by antagonist pairs behaves
         differently accelerating than decelerating."""
-        return Self(joint, gear, f_peak, 0, 0, 0, DYN_MUSCLE, tau_act, 0, f_peak)
+        return Self(joint, gear, f_peak, 0, 0, 0, ActDynamics.muscle, tau_act, 0, f_peak)
 
     def clamped(self, lo: Real, hi: Real) -> Self:
         return Self(
@@ -91,7 +94,7 @@ struct Actuator(Copyable, ImplicitlyCopyable, Movable):
 
 @fieldwise_init
 struct HillParams(Copyable, ImplicitlyCopyable, Movable):
-    """Hill-type force curves for a `DYN_MUSCLE` actuator (ROADMAP 17.57).
+    """Hill-type force curves for a `ActDynamics.muscle` actuator (ROADMAP 17.57).
 
     Muscle-tendon length is linear in the joint angle through a constant
     moment arm, l_mt = l_mt0 - arm * q (a positive arm: the muscle shortens
@@ -179,7 +182,7 @@ struct ActuatorBank(Movable):
         return len(self.acts) - 1
 
     def add_hill(mut self, a: Actuator, h: HillParams) -> Int:
-        """A `DYN_MUSCLE` actuator with Hill curves (17.57)."""
+        """A `ActDynamics.muscle` actuator with Hill curves (17.57)."""
         # one-sided still, but no f_peak cap: lengthening (up to 1.8) and the
         # passive term legitimately exceed it
         var i = self.add(a.clamped(0, 1e30))
@@ -198,10 +201,10 @@ struct ActuatorBank(Movable):
     def _advance(mut self, i: Int, dt: Real):
         """Step the internal dynamics toward the command."""
         var a = self.acts[i]
-        if a.dyn == DYN_NONE:
+        if a.dyn == ActDynamics.direct:
             self.state[i] = self.ctrl[i]
             return
-        if a.dyn == DYN_FILTER:
+        if a.dyn == ActDynamics.filter:
             # exact first-order response, so the result does not depend on how
             # the caller chose dt
             var k = Real(1) - Real(exp(-Float64(dt / a.tau_act)))
@@ -239,7 +242,7 @@ struct ActuatorBank(Movable):
                 + a.gain_qd * qd[j]
                 + a.bias
             )
-            if a.dyn == DYN_MUSCLE:
+            if a.dyn == ActDynamics.muscle:
                 ref h = self.hill[i]
                 f = f * h.fl(q[j]) * h.fv(qd[j]) + a.gain_ctrl * h.fp(q[j])
             if a.has_clamp():

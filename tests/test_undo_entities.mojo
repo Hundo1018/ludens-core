@@ -15,7 +15,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
 from physics.joint_ext import JointRow
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from physics.rigid6 import Inertia3, QuatBody6
 from scheduler.rng import range_i, SplitMix64
 
@@ -102,7 +102,7 @@ struct Seen(Movable):
                 self.rows.append(slot_row(w, i))
                 self.asleep.append(w.scene.bset.sleeping[i])
         for j in range(len(w.scene.joints)):
-            if w.scene.joints[j].kind != JOINT_BROKEN:
+            if w.scene.joints[j].kind != JointKind.broken:
                 self.joints.append(j)
                 self.jrows.append(joint_at_rest(w, j))
 

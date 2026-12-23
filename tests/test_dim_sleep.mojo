@@ -42,7 +42,7 @@ from harness.runner import Suite
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, TILE_EMPTY, TILE_ONE_WAY, TILE_SOLID
-from collision.contact_events import EV_BEGAN, EV_ENDED, EV_STAY
+from collision.contact_events import ContactPhase
 from physics2d.dim_joint import JointDef
 from physics2d.dim_math import vlen
 from physics2d.dim_mixed import MixedWorld
@@ -107,7 +107,7 @@ def events_hash[D: Int](w: World[D]) -> UInt64:
     var h: UInt64 = 1469598103934665603
     for i in range(len(w.events)):
         var e = w.events[i]
-        for x in [UInt64(e.kind), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 65536))]:
+        for x in [UInt64(e.kind.code()), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 65536))]:
             h = (h ^ x) * 1099511628211
     return h
 
@@ -485,7 +485,7 @@ def push_y[D: Int](w: World[D], a: Int, b: Int) -> Real:
     where they have no STAY."""
     for k in range(len(w.events)):
         var e = w.events[k]
-        if e.kind == EV_STAY and min(e.a, e.b) == a and max(e.a, e.b) == b:
+        if e.kind == ContactPhase.stay and min(e.a, e.b) == a and max(e.a, e.b) == b:
             return e.force
     return -1
 
@@ -569,7 +569,7 @@ def check_forces_mixed(mut s: Suite) raises:
             worst = max(worst, abs(w.net_contact_force(id)[1] - 10))
         var stay = 0
         for q in range(len(w.events)):
-            stay += Int(w.events[q].kind == EV_STAY)
+            stay += Int(w.events[q].kind == ContactPhase.stay)
         least = min(least, stay)
     s.check(worst < 0.1, "mixed: asleep, the contacts carry each box's weight of 10 N within " + String(worst))
     s.eqi(least, 4, "mixed: and every step reports the four of them")

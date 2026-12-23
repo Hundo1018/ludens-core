@@ -18,7 +18,7 @@ from geometry.vec import Real, Vec3
 from ecs.sparse_backend import SparseSetBackend
 from ecs.transform import Transform
 from physics.rigid6 import Inertia3, QuatBody6
-from collision.contact_events import ContactEvent, EV_BEGAN
+from collision.contact_events import ContactEvent, ContactPhase
 from gameplay.runtime import Runtime, RigidBodyRef
 from gameplay.character import CharacterController
 
@@ -56,7 +56,7 @@ def main() raises:
         var evs = List[ContactEvent]()
         rt.events.read(reader, evs)
         for k in range(len(evs)):
-            if evs[k].kind == EV_BEGAN:
+            if evs[k].kind == ContactPhase.began:
                 began += 1
         var i = rt.world.get[RigidBodyRef](crate).id.index()
         if i < len(rt.history.curr):

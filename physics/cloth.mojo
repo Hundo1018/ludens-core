@@ -49,12 +49,15 @@ struct ClothHit(Copyable, ImplicitlyCopyable, Movable):
     var at: Vec3
 
 
-comptime BEND_CROSS_EDGE = 0
-"""Bending as a distance constraint between the two vertices opposite an
-interior edge (the default; it also resists in-plane stretching)."""
-comptime BEND_DIHEDRAL = 1
-"""Bending as the signed dihedral angle across an interior edge: blind to
-in-plane stretching, so bending and stretch stiffness are independent."""
+enum BendModel(Equatable, ImplicitlyCopyable, Writable):
+    """How a cloth resists bending."""
+
+    # a distance constraint between the two vertices opposite an interior edge
+    # (the default; it also resists in-plane stretching)
+    case cross_edge
+    # the signed dihedral angle across an interior edge: blind to in-plane
+    # stretching, so bending and stretch stiffness are independent
+    case dihedral
 
 
 def _len(v: Vec3) -> Real:
@@ -91,7 +94,7 @@ struct MeshCloth(ContinuumSolver):
     var att_body: List[Int]
     var att_local: List[Vec3]
     # ROADMAP 17.56 (2026-10-14)
-    var bend_model: Int  # BEND_CROSS_EDGE / BEND_DIHEDRAL
+    var bend_model: BendModel
     var bphi: List[Real]  # rest dihedral angle per bending constraint
     var max_stretch: Real  # edge length cap as a multiple of rest (0 = none)
     var ecomp: List[Real]  # per-edge stretch compliance (empty = uniform)
@@ -159,7 +162,7 @@ struct MeshCloth(ContinuumSolver):
         self.att_vert = List[Int]()
         self.att_body = List[Int]()
         self.att_local = List[Vec3]()
-        self.bend_model = BEND_CROSS_EDGE
+        self.bend_model = .cross_edge
         self.max_stretch = 0
         self.ecomp = List[Real]()
         self.self_radius = 0
@@ -200,9 +203,7 @@ struct MeshCloth(ContinuumSolver):
         for e in range(len(self.ba)):
             self.bphi.append(self._angle(e))
 
-    def set_bend_model(mut self, model: Int) raises:
-        if model != BEND_CROSS_EDGE and model != BEND_DIHEDRAL:
-            raise Error("MeshCloth.set_bend_model: unknown model")
+    def set_bend_model(mut self, model: BendModel) raises:
         self.bend_model = model
 
     def set_max_stretch(mut self, ratio: Real) raises:
@@ -252,7 +253,7 @@ struct MeshCloth(ContinuumSolver):
         for e in range(nb):
             bverts.append(self.ba[e])
             bverts.append(self.bb[e])
-            if self.bend_model == BEND_DIHEDRAL:
+            if self.bend_model == .dihedral:
                 bverts.append(self.ea[self.bedge[e]])
                 bverts.append(self.eb[self.bedge[e]])
             else:
@@ -272,7 +273,7 @@ struct MeshCloth(ContinuumSolver):
     def _bend_one(mut self, e: Int, bt: Real):
         if self.torn[self.bedge[e]]:
             return
-        if self.bend_model == BEND_DIHEDRAL:
+        if self.bend_model == .dihedral:
             var ddl = self._dihedral(e, bt, self.blam[e])
             self.blam[e] += ddl
             return
@@ -514,7 +515,7 @@ struct MeshCloth(ContinuumSolver):
             for e in range(len(self.ba)):
                 if self.torn[self.bedge[e]]:
                     continue
-                if self.bend_model == BEND_DIHEDRAL:
+                if self.bend_model == .dihedral:
                     var ddl = self._dihedral(e, bt, self.blam[e])
                     self.blam[e] += ddl
                     continue

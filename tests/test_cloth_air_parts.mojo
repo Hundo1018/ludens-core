@@ -44,7 +44,7 @@ from physics.strand import StrandSet
 from physics.strand_air import StrandAir
 from physics.rigid6 import Pose6
 from geometry.quat import Quat
-from physics.coupler import Coupler, Both, EXPLICIT, INTERP
+from physics.coupler import Coupler, Both, Exchange
 from physics.serialize import BinWriter, BinReader
 
 comptime NL = 24
@@ -67,7 +67,7 @@ def sheet() raises -> MeshCloth:
     return c^
 
 
-def pair(ratio: Int, scheme: Int) raises -> Coupler[ClothPart, AirPart]:
+def pair(ratio: Int, scheme: Exchange) raises -> Coupler[ClothPart, AirPart]:
     var c = sheet()
     var x = c.x.copy()
     return Coupler[ClothPart, AirPart](
@@ -117,7 +117,7 @@ def main() raises:
     # 1. parity with ClothAir
     var ref_c = sheet()
     var ref_a = ClothAir(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 2.0)
-    var cp = pair(1, EXPLICIT)
+    var cp = pair(1, Exchange.held)
     var worst = Real(0)
     var scale = Real(0)
     for _ in range(200):
@@ -133,8 +133,8 @@ def main() raises:
     s.check(length(tot) <= 1e-5 * length(cp.a.total), "cloth and air totals equal and opposite")
 
     # 2. ratio 2: cloth 2 ms, lattice 1 ms
-    var e2 = pair(2, EXPLICIT)
-    var i2 = pair(2, INTERP)
+    var e2 = pair(2, Exchange.held)
+    var i2 = pair(2, Exchange.interpolated)
     var sc2 = Real(0)
     for _ in range(100):
         e2.step(2 * DT, counters)
@@ -146,14 +146,14 @@ def main() raises:
     print("  after 0.2 s, vertex 0 vy: ratio 2 EXPLICIT", e2.a.cloth.v[0][1], " ratio 1", cp.a.cloth.v[0][1])
 
     # 3. snapshot
-    var live = pair(1, EXPLICIT)
+    var live = pair(1, Exchange.held)
     for _ in range(100):
         live.step(DT, counters)
     var w = BinWriter()
     live.write_state(w)
     for _ in range(100):
         live.step(DT, counters)
-    var back = pair(1, EXPLICIT)
+    var back = pair(1, Exchange.held)
     var r = BinReader(w.b.copy())
     back.read_state(r)
     for _ in range(100):
@@ -164,7 +164,7 @@ def main() raises:
 
     var raised = False
     try:
-        var bad = pair(1, EXPLICIT)
+        var bad = pair(1, Exchange.held)
         bad.step(2 * DT, counters)  # lattice substep 2 ms, lattice step is 1 ms
     except:
         raised = True
@@ -179,11 +179,11 @@ def main() raises:
     var three = Coupler[Both[ClothPart, BallPart], AirPart](
         Both[ClothPart, BallPart](ClothPart(c3^, 2.0, G), BallPart(ball_x, 0.004, 0.08, G), 3 * nc),
         AirPart(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, pts),
-        1, EXPLICIT,
+        1, Exchange.held,
     )
     var lone_pts: List[Vec3] = [ball_x]
     var lone = Coupler[BallPart, AirPart](
-        BallPart(ball_x, 0.004, 0.08, G), AirPart(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, lone_pts), 1, EXPLICIT
+        BallPart(ball_x, 0.004, 0.08, G), AirPart(air(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, lone_pts), 1, Exchange.held
     )
     var p0 = lattice_momentum(three.b.lbm, RHO, DX, DT)
     var sc3 = Real(0)
@@ -208,7 +208,7 @@ def main() raises:
     var bs = brush(bones)
     var sx = bs.x.copy()
     var sp = Coupler[StrandPart, AirPart](
-        StrandPart(bs^, bones.copy(), G, 1e-4), AirPart(flowing(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, sx), 1, EXPLICIT
+        StrandPart(bs^, bones.copy(), G, 1e-4), AirPart(flowing(), Vec3(0, 0, 0, 0), DX, DT, RHO, 1, sx), 1, Exchange.held
     )
     for _ in range(200):
         ref_air.step(ref_s, G, bones)
@@ -235,7 +235,7 @@ def main() raises:
         sed.add(p)
         gx.append(p)
     var gp = Coupler[GrainPart, AirPart](
-        GrainPart(gx.copy(), 1000.0, gnu, 2650.0, 5e-4, G, lo, hi), AirPart(water(uy), lo, gdx, DT, 1000.0, 1, gx), 1, EXPLICIT
+        GrainPart(gx.copy(), 1000.0, gnu, 2650.0, 5e-4, G, lo, hi), AirPart(water(uy), lo, gdx, DT, 1000.0, 1, gx), 1, Exchange.held
     )
     for _ in range(300):
         sed.step(G)

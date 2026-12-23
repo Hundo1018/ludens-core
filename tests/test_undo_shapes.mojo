@@ -20,7 +20,7 @@ from geometry.quat import Quat
 from geometry.sdf_grid import SdfGrid
 from geometry.vec import Real, Vec3
 from harness.runner import Suite
-from physics.contact6 import ContactRule, RULE_CONVEYOR
+from physics.contact6 import ContactRule
 from physics.rigid6 import Inertia3, QuatBody6
 
 comptime DT = 1.0 / 60.0
@@ -89,9 +89,9 @@ def stage(k: Int) raises -> EmbedWorld:
     var arm = w.add_box(Vec3(1.8, 2, 0, 0), Vec3(0.4, 0.1, 0.1, 0), 1, False)
     var j = w.add_hinge_joint(h, arm, Vec3(1.2, 1, 0, 0), Vec3(-0.6, 0, 0, 0), Vec3(0, 0, 1, 0))
     w.set_joint_limits(j, -0.6, 0.4)
-    w.set_joint_motor(j, 1, 0.5, 20)
+    w.set_joint_motor(j, .velocity, 0.5, 20)
     w.set_joint_break(j, 1e6, 1e6)
-    _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 1, Vec3(0.5, 0, 0, 0), 0))
+    _ = w.scene.add_contact_rule(ContactRule(1, .conveyor(Vec3(0.5, 0, 0, 0))))
     for n in range(2):
         _ = w.add_box(Vec3(Real(n) * 0.5 - 0.3, 2.5 + Real(n) * 0.6, 0.1, 0), Vec3(0.2, 0.2, 0.2, 0), 1, False)
     return w^
@@ -283,8 +283,8 @@ def test_scene(mut s: Suite) raises:
     var log = UndoLog()
     var before = bytes_of(a)
     log.begin(a, "belt")
-    a.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 1, Vec3(0, 0, 2, 0), 0))
-    _ = a.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
+    a.scene.set_contact_rule(0, ContactRule(1, .conveyor(Vec3(0, 0, 2, 0))))
+    _ = a.scene.add_contact_rule(ContactRule(0, .conveyor(Vec3(1, 0, 0, 0))))
     a.set_material_friction(3, 0.2)
     a.set_material_softness(2, 30, 1)
     log.commit(a)

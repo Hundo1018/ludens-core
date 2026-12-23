@@ -7,7 +7,7 @@ must shrink them by the same factor as the world that was never saved."""
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from physics.joints6 import JOINT_BROKEN, Joint6
+from physics.joints6 import JointKind, Joint6
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.serialize import scene_from_bytes, scene_from_string, scene_to_bytes, scene_to_string
 from physics.solver6 import BodyId, ContactScene6
@@ -24,7 +24,7 @@ def _let_go(mut sc: ContactScene6[QuatBody6], heavy: BodyId, kind: Int) raises:
     if kind == 0:
         sc.remove_body(heavy)
     else:
-        sc.joints[1].kind = JOINT_BROKEN
+        sc.joints[1].kind = JointKind.broken
 
 
 def _same(a: ContactScene6[QuatBody6], b: ContactScene6[QuatBody6]) -> Bool:

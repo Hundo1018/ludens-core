@@ -14,7 +14,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.body_set import BodyId
 from physics.fracture import FractureSet, ImpactRule
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_ENDED
+from collision.contact_events import ContactEvent, ContactPhase
 
 comptime G = Vec3(0, -9.8, 0, 0)
 comptime O = Vec3(0, 0, 0, 0)
@@ -64,8 +64,9 @@ def _fly(speed: Real, mass: Real, rule: ImpactRule, dt: Real, second_wall: Bool 
         if n != m:
             raise Error("poll must report exactly what the rule broke")
         for e in fr.events:
-            out[0 if e.bond < split else 1] += 1
-            var j = sc.joints[fr.bond_joint[e.bond]]
+            var bond = e.row()[1]
+            out[0 if bond < split else 1] += 1
+            var j = sc.joints[fr.bond_joint[bond]]
             var p = sc.bset.bodies[j.b].act(j.lb)
             var near = False
             for h in sc.events:
@@ -103,7 +104,7 @@ def _pair(mut sc: ContactScene6[QuatBody6], mut fr: FractureSet, at: Vec3 = O) r
 
 
 def _hit(body: Int, at: Vec3, impulse: Real, approach: Real = 5) -> ContactEvent:
-    var ev = ContactEvent(body, 99, 0, EV_BEGAN)
+    var ev = ContactEvent(body, 99, 0, ContactPhase.began)
     ev.point = at
     ev.impulse = impulse
     ev.approach = approach
@@ -131,7 +132,7 @@ def case_limits(mut s: Suite) raises:
     s.eqi(_broken([_hit(0, O, nan[DType.float32]().cast[Real.dtype]())], r), 0, "a NaN impulse is ignored")
     s.eqi(_broken(List[ContactEvent](), r), 0, "no events, nothing breaks")
     var gone = _hit(0, O, 1e9)
-    gone.kind = EV_ENDED
+    gone.kind = ContactPhase.ended
     s.eqi(_broken([gone], r), 0, "a contact that ended is not a hit")
     s.eqi(_broken([_hit(0, O, 101)], ImpactRule(100, 0.5, 0.5, 0)), 1, "reach == radius: a sharp edge, no division by zero")
 
@@ -148,7 +149,7 @@ def case_limits(mut s: Suite) raises:
     _pair(two, both)
     _pair(two, both, Vec3(0, 1.01, 0, 0))
     s.eqi(both.break_by_impacts(two, [_hit(0, Vec3(0, 0.5, 0, 0), 1e9)], r), 1, "two structures 1 cm apart: only the one that was hit breaks")
-    s.check(both.poll(two) == 1 and both.events[0].bond == 0, "and it is the right one")
+    s.check(both.poll(two) == 1 and both.events[0].row()[1] == 0, "and it is the right one")
 
     var bad: List[ImpactRule] = [
         ImpactRule(0, 1, 1, 0),
@@ -216,7 +217,7 @@ def case_layers(mut s: Suite) raises:
             right = right and lf == 4 and mo == -1
             right = right and lo == UInt32(2 if other == a.index() else 1) and mf == (7 if other == a.index() else 9)
             seen += 1
-            if e.kind == EV_ENDED and other == a.index():
+            if e.kind == ContactPhase.ended and other == a.index():
                 ended += 1
     s.check(seen > 100 and right, "every event names both layers and the material of the touched triangle")
     s.check(ended > 0, "ENDED events included")

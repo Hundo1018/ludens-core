@@ -18,7 +18,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import BodyId, ContactScene6
-from physics.contact6 import ContactRule, RULE_CONVEYOR, RULE_FRICTION
+from physics.contact6 import ContactRule
 from physics.serialize import scene_to_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -80,8 +80,8 @@ def main() raises:
     var b = ContactScene6[QuatBody6]()
     var belt = _box(b, Vec3(0, -0.5, 0, 0), Vec3(20, 0.5, 5, 0), True)
     var ice = _box(b, Vec3(0, -0.5, 20, 0), Vec3(20, 0.5, 5, 0), True)
-    var r_belt = b.add_contact_rule(ContactRule(RULE_CONVEYOR, belt.index(), Vec3(2, 0, 0, 0), 0))
-    var r_ice = b.add_contact_rule(ContactRule(RULE_FRICTION, ice.index(), O, 0))
+    var r_belt = b.add_contact_rule(ContactRule(belt.index(), .conveyor(Vec3(2, 0, 0, 0))))
+    var r_ice = b.add_contact_rule(ContactRule(ice.index(), .friction(0)))
     var crate = _box(b, Vec3(0, 0.2, 0, 0), Vec3(0.2, 0.2, 0.2, 0), False)
     for _ in range(120):
         b.step_soft(DT, G)
@@ -94,10 +94,10 @@ def main() raises:
     var vx = b.bset.bodies[crate.index()].linear_velocity()[0]
     print("  crate on the plain floor after 2 s: vx", vx)
     s.check(abs(vx) < 1e-2, "the floor in the belt's slot is not a belt")
-    s.check(b.rules[r_ice].body == ice.index() and b.rules[r_ice].kind == RULE_FRICTION, "the other rule keeps its index")
-    s.eqi(b.add_contact_rule(ContactRule(RULE_CONVEYOR, floor.index(), Vec3(-1, 0, 0, 0), 0)), r_belt, "a new rule takes the freed index")
+    s.check(b.rules[r_ice] == ContactRule(ice.index(), .friction(0)), "the other rule keeps its index")
+    s.eqi(b.add_contact_rule(ContactRule(floor.index(), .conveyor(Vec3(-1, 0, 0, 0)))), r_belt, "a new rule takes the freed index")
 
-    b.set_contact_rule(r_belt, ContactRule(RULE_CONVEYOR, floor.index(), Vec3(1, 0, 0, 0), 0))
+    b.set_contact_rule(r_belt, ContactRule(floor.index(), .conveyor(Vec3(1, 0, 0, 0))))
     for _ in range(120):
         b.step_soft(DT, G)
     s.check(abs(b.bset.bodies[crate.index()].linear_velocity()[0] - 1) < 0.1, "set_contact_rule turns the belt around")
@@ -109,7 +109,7 @@ def main() raises:
             if what == 0:
                 b.remove_contact_rule(r_belt)
             elif what == 1:
-                b.set_contact_rule(r_belt, ContactRule(RULE_FRICTION, 0, O, 1))
+                b.set_contact_rule(r_belt, ContactRule(0, .friction(1)))
             else:
                 b.remove_contact_rule(2)
         except:
@@ -163,15 +163,15 @@ def main() raises:
     var refused = False
     b.remove_body(floor)
     try:
-        _ = b.add_contact_rule(ContactRule(RULE_FRICTION, floor.index(), O, 1))
+        _ = b.add_contact_rule(ContactRule(floor.index(), .friction(1)))
     except:
         refused = True
     s.check(refused, "a rule on a removed body is refused")
     for k in range(200):
         var m = _tri(b, Vec3(0, -0.5, 0, 0), 1 + Real(k) * 0.01)
         b.set_kinematic(m)
-        _ = b.add_contact_rule(ContactRule(RULE_FRICTION, m.index(), O, 0.5))
-        _ = b.add_contact_rule(ContactRule(RULE_CONVEYOR, m.index(), Vec3(1, 0, 0, 0), 0))
+        _ = b.add_contact_rule(ContactRule(m.index(), .friction(0.5)))
+        _ = b.add_contact_rule(ContactRule(m.index(), .conveyor(Vec3(1, 0, 0, 0))))
         if k % 50 == 0:
             b.step_soft(DT, G)
         b.remove_body(m)

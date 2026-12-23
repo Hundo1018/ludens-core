@@ -41,11 +41,16 @@ from .schema import TypeSchema, schema_of
 from .storage import StorageBackend
 from .world import World
 
-comptime STEP_DELETE = 0
-comptime STEP_CHANGE = 1
-comptime STEP_FIELDS = 2
-comptime STEP_SPAWN = 3
 comptime NO_LIMIT = 1 << 62
+
+
+enum UndoStep(Equatable, ImplicitlyCopyable, Writable):
+    """What a recorded step did."""
+
+    case deleted  # the entity
+    case changed  # one of its components, kept whole on both sides
+    case fields  # one of its components, of which the fields that changed are kept
+    case spawned  # the entity
 
 
 @fieldwise_init
@@ -56,7 +61,7 @@ struct DelStep(Copyable, Movable):
 
     var gone: Entity
     var grave: Entity
-    var kind: Int
+    var kind: UndoStep
     var cid: Int
     var after: Entity
     var txn: Int  # steps of one transaction share this number and undo together
@@ -64,7 +69,7 @@ struct DelStep(Copyable, Movable):
     var fields: FieldDiffs
 
     @staticmethod
-    def bare(e: Entity, kind: Int, txn: Int) -> Self:
+    def bare(e: Entity, kind: UndoStep, txn: Int) -> Self:
         return Self(e, Entity(-1, 0), kind, -1, Entity(-1, 0), txn, List[EdgeAt](), FieldDiffs())
 
     def span(self) -> DiffSpan:
@@ -202,7 +207,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
                 continue
             if r.kind != s.kind:
                 break
-            if s.kind == STEP_CHANGE:
+            if s.kind == .changed:
                 swap(r.after, s.after)
                 self.past[k] = r^
                 self._forget(s)
@@ -291,7 +296,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
 
     # ------------------------------------------------------------------ entities
 
-    def _move_out(mut self, mut w: World[Self.B], e: Entity, kind: Int, txn: Int) raises -> DelStep:
+    def _move_out(mut self, mut w: World[Self.B], e: Entity, kind: UndoStep, txn: Int) raises -> DelStep:
         """Copy e's components to a new graveyard entity, take its edges and despawn e from `w`."""
         var g = self.grave.spawn()
         comptime for i in range(Self.N):
@@ -324,7 +329,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         var gone = w.rels.subtree(e)
         self.begin()
         for i in reversed(range(len(gone))):  # children first: each goes alone, and undo starts from the top
-            self._record(self._move_out(w, gone[i], STEP_DELETE, self.open_txn))
+            self._record(self._move_out(w, gone[i], .deleted, self.open_txn))
         self.commit()
 
     def spawned(mut self, w: World[Self.B], e: Entity) raises:
@@ -333,7 +338,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             raise Error("EntityUndo.spawned: the entity is not alive")
         self.begin()
         for x in w.rels.subtree(e):
-            self._record(DelStep.bare(x, STEP_SPAWN, self.open_txn))
+            self._record(DelStep.bare(x, .spawned, self.open_txn))
         self.commit()
 
     # ------------------------------------------------------------------ component edits
@@ -368,7 +373,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         if merge and self._join(w, e, value):
             w.set(e, value^)
             return
-        var step = DelStep.bare(e, STEP_FIELDS, self._txn())
+        var step = DelStep.bare(e, .fields, self._txn())
         step.cid = C.ID
         if is_trivially_copyable[C] and w.has[C](e):
             _ = step.fields.record(self.rows[Self._slot_of[C]()], w.get[C](e), value)
@@ -376,7 +381,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             if len(step.fields.field) > 0:
                 self._record(step^)
             return
-        step.kind = STEP_CHANGE
+        step.kind = .changed
         step.grave = self.grave.spawn()
         if w.has[C](e):
             self.grave.set(step.grave, w.get[C](e))
@@ -392,11 +397,11 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         if len(self.past) <= first or (self.depth == 0 and len(self.future) > 0):
             return False
         ref top = self.past[len(self.past) - 1]
-        if top.gone != e or top.cid != C.ID or (top.kind == STEP_FIELDS and not w.has[C](e)):
+        if top.gone != e or top.cid != C.ID or (top.kind == .fields and not w.has[C](e)):
             return False
         var s = self.past.pop()
         self.held -= self._cost(s)
-        if s.kind == STEP_CHANGE:
+        if s.kind == .changed:
             self.grave.set(s.after, value.copy())
             self._push(s^, False)
             return True
@@ -418,7 +423,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             raise Error("EntityUndo.remove: the entity is not alive")
         if not w.has[C](e):
             return
-        var step = DelStep.bare(e, STEP_CHANGE, self._txn())
+        var step = DelStep.bare(e, .changed, self._txn())
         step.cid = C.ID
         step.grave = self.grave.spawn()
         self.grave.set(step.grave, w.get[C](e))
@@ -431,8 +436,8 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
     def _apply(mut self, mut w: World[Self.B], s: DelStep, redo: Bool) raises -> Bool:
         """Undo or redo the record `s`, which is off its stack, and put what reverses that on the other one. False, with
         nothing changed, when an edit outside this history is in the way."""
-        if s.kind == STEP_DELETE or s.kind == STEP_SPAWN:
-            if (s.kind == STEP_DELETE) != redo:  # back to life
+        if s.kind == .deleted or s.kind == .spawned:
+            if (s.kind == .deleted) != redo:  # back to life
                 if not self._move_back(w, s):
                     return False
                 self._forget(s)
@@ -445,7 +450,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             return True
         if not w.is_alive(s.gone):
             return False
-        if s.kind == STEP_CHANGE:
+        if s.kind == .changed:
             self._put(w, s.gone, s.cid, s.after if redo else s.grave)
         elif not self._write(w, s, redo):
             return False
