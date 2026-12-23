@@ -131,6 +131,14 @@ def test_nested(mut s: Suite) raises:
     r.unwatch(one)
     r.relate(MEMBER_OF, Entity(4, 0), group)
     s.eqi(len(r.watches), 0, "nothing is remembered without a watch")
+    # taking an edit back is an edit too: a watch that began after it sees it
+    var three = r.watch()
+    exchange(r, inner.before, inner.after)
+    var redone = r.changes(three)
+    s.check(len(redone.before) == len(inner.before) and len(redone.after) == len(inner.after), "a watch sees what `take` and `put` change")
+    exchange(r, redone.after, redone.before)
+    s.check(len(r.changes(three).after) == 0 and len(r.changes(three).before) == 0, "...and can take that back")
+    r.unwatch(three)
 
 
 def test_order(mut s: Suite) raises:
