@@ -398,6 +398,14 @@ def _saved(mut s: Suite) raises:
                 refused += 1
     s.check(refused == tried, "a file cut anywhere in the entity part is refused, the world unchanged")
 
+    var t = w.spawn_entity(NO_ENTITY, ZERO, ID)
+    w.send_event(t, 1, 1)
+    w.send_event(kid, 2, 2)
+    w.despawn_entity(t)
+    c.load(w.save())
+    s.check(c.hash() == w.hash() and len(c.ents.sent) == 1, "an event on its way to an entity that is gone by then does not stop a load")
+    s.check(_equal(_drain(w), _drain(c)), "and is delivered to nobody in both")
+
 
 def _random(mut s: Suite) raises:
     """300 ticks of a pile whose hierarchy changes all the time, handlers included."""
