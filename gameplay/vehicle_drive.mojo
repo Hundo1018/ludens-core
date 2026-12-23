@@ -26,9 +26,12 @@ DIFFERENTIALS split an axle's torque between its two wheels:
 from std.math import sqrt
 from geometry.vec import Real
 
-comptime DIFF_OPEN = 0
-comptime DIFF_LSD = 1
-comptime DIFF_LOCKED = 2
+
+enum Differential(Equatable, ImplicitlyCopyable, Writable):
+    case open
+    case lsd
+    case locked
+
 
 comptime RAD_S_TO_RPM: Real = 9.549297  # 60 / (2 pi)
 
@@ -112,11 +115,11 @@ struct DriveConfig(Copyable, Movable):
     var down_rpm: Real  # automatic downshift below this
     var shift_time: Real  # torque is cut this long during a shift
     var front_bias: Real  # share of torque to the front axle when both are driven
-    var diff_kind: Int
+    var diff_kind: Differential
     var diff_preload: Real
     var diff_lock: Real  # Nm per rad/s of wheel speed difference
     var diff_max: Real  # cap on the torque moved by a limited-slip
-    var axle_diff_kind: Int  # between two driven axles (DIFF_OPEN = the fixed split of `front_bias` / equal)
+    var axle_diff_kind: Differential  # between two driven axles (Differential.open = the fixed split of `front_bias` / equal)
     var axle_diff_preload: Real  # Nm moved to the slower axle at equal speed
     var axle_diff_lock: Real  # Nm per rad/s of axle speed difference
     var axle_diff_max: Real
@@ -135,11 +138,11 @@ struct DriveConfig(Copyable, Movable):
         self.down_rpm = 2800
         self.shift_time = 0.25
         self.front_bias = 0.4
-        self.diff_kind = DIFF_OPEN
+        self.diff_kind = .open
         self.diff_preload = 50
         self.diff_lock = 60
         self.diff_max = 1500
-        self.axle_diff_kind = DIFF_OPEN
+        self.axle_diff_kind = .open
         self.axle_diff_preload = 200
         self.axle_diff_lock = 400
         self.axle_diff_max = 6000
@@ -198,7 +201,7 @@ struct DriveConfig(Copyable, Movable):
 
 
 def split_axle(
-    kind: Int,
+    kind: Differential,
     torque: Real,
     w_left: Real,
     w_right: Real,
@@ -209,14 +212,14 @@ def split_axle(
     """Wheel torques (left, right) of one axle for total axle `torque` and
     wheel speeds `w_*` (rad/s, forward positive)."""
     var half = torque * 0.5
-    if kind == DIFF_OPEN:
+    if kind == .open:
         return (half, half)
     var dw = w_left - w_right  # > 0: the left wheel is faster
     var mag = dw if dw >= 0 else -dw
     var bias = preload + lock * mag
-    if kind == DIFF_LOCKED:
+    if kind == .locked:
         bias = 1.0e9
-    if bias > max_bias and kind != DIFF_LOCKED:
+    if bias > max_bias and kind != .locked:
         bias = max_bias
     # The torque moved to the slower wheel can never exceed what the faster
     # one has to give, or the faster wheel would be braked by the diff.

@@ -15,7 +15,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from gameplay.character import CharacterController
-from gameplay.movement import Mover, MoveConfig, MODEL_ACCEL
+from gameplay.movement import Mover, MoveConfig, MoveModel
 from gameplay.phys_character import DynamicCharacter
 from harness.bench import BenchTable, now
 
@@ -36,7 +36,7 @@ def main() raises:
     var ks = floor()
     var movers = List[Mover]()
     var cfg = MoveConfig.default()
-    cfg.model = MODEL_ACCEL
+    cfg.model = MoveModel.accel
     for i in range(n):
         movers.append(Mover(CharacterController(Vec3(Real(i % 8) * 3, 0.9, Real(i // 8) * 3, 0)), cfg))
     var waters = List[WaterVolume]()

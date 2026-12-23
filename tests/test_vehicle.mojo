@@ -34,7 +34,7 @@ from gameplay.vehicle import (
 )
 from gameplay.vehicle_wheel import RayWheel, SphereWheel, CapsuleWheel
 from physics.serialize import scene_to_bytes, scene_from_bytes, BinWriter, BinReader
-from gameplay.vehicle_drive import DIFF_OPEN, DIFF_LSD
+from gameplay.vehicle_drive import Differential
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -366,7 +366,7 @@ def main() raises:
     # ---- split-mu road: limited slip beats open ----
     var dist_open = Real(0)
     var dist_lsd = Real(0)
-    for kind in [DIFF_OPEN, DIFF_LSD]:
+    for kind in [Differential.open, Differential.lsd]:
         var scx = ContactScene6[QuatBody6]()
         var fl = scx.add(_st(Vec3(0, -1, -10, 0)), Vec3(500, 1, 10, 0), True)  # z in [-20, 0]: the left lane, tarmac
         var fr = scx.add(_st(Vec3(0, -1, 10, 0)), Vec3(500, 1, 10, 0), True)  # z in [0, 20]: the right lane, ice-like
@@ -381,7 +381,7 @@ def main() raises:
         var vx = _car(scx, cfgx, Vec3(0, REST_Y, 0, 0))
         _run(vx, scx, VehicleInput.idle(), 120)
         _run(vx, scx, VehicleInput(0.8, 0, 0, 0), 240)
-        if kind == DIFF_OPEN:
+        if kind == Differential.open:
             dist_open = _pos(vx, scx)[0]
         else:
             dist_lsd = _pos(vx, scx)[0]

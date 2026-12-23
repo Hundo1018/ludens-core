@@ -13,11 +13,8 @@
 """
 
 from harness.runner import Suite
-from gameplay.rules import (
-    FX, OP_ADD, OP_MUL, KIND_DURATION, KIND_PERIODIC, STACK_REFRESH,
-    Actor, Rules, EffectDef, TagRegistry,
-)
-from gameplay.abilities import Abilities, AbilityDef, OK
+from gameplay.rules import FX, ModOp, EffectKind, Stacking, Actor, Rules, EffectDef, TagRegistry
+from gameplay.abilities import Abilities, AbilityDef
 from gameplay.rules_table import load_effects, load_abilities
 
 comptime HEALTH = 0
@@ -46,7 +43,7 @@ def actor() -> Actor:
 
 
 def same_effect(a: EffectDef, b: EffectDef) -> Bool:
-    return a.kind == b.kind and a.duration == b.duration and a.period == b.period and a.attr == b.attr and a.op == b.op and a.value == b.value and a.grants == b.grants and a.immune_if == b.immune_if and a.stacking == b.stacking and a.max_stacks == b.max_stacks
+    return a.kind == b.kind and a.attr == b.attr and a.op == b.op and a.value == b.value and a.grants == b.grants and a.immune_if == b.immune_if and a.stacking == b.stacking
 
 
 def main() raises:
@@ -60,9 +57,9 @@ def main() raises:
     var fire = reg_c.with_parents(reg_c.intern("State.Burning.Fire"))
     var stun = reg_c.with_parents(reg_c.intern("State.Stunned"))
     var rc = Rules(HEALTH)
-    _ = rc.define(EffectDef(KIND_DURATION, 60, 0, ARMOR, OP_ADD, 0, cd, 0, STACK_REFRESH, 1))
-    _ = rc.define(EffectDef(KIND_PERIODIC, 30, 10, HEALTH, OP_ADD, -1 * FX, fire, 0, STACK_REFRESH, 1))
-    _ = rc.define(EffectDef(KIND_DURATION, 300, 0, 3, OP_MUL, 200, 0, 0, STACK_REFRESH, 1))
+    _ = rc.define(EffectDef(.lasting(60), ARMOR, .add, 0, cd, 0, .refresh()))
+    _ = rc.define(EffectDef(.periodic(30, 10), HEALTH, .add, -1 * FX, fire, 0, .refresh()))
+    _ = rc.define(EffectDef(.lasting(300), 3, .mul, 200, 0, 0, .refresh()))
     var ac = Abilities()
     var fb_c = ac.define(AbilityDef(0, stun, MANA, 30 * FX, 0, cd, 2, 25 * FX, 1, -1))
     ac.add_target_effect(fb_c, 1)
@@ -91,10 +88,10 @@ def main() raises:
     var back = -1
     for _ in range(80):
         rt.step(actors)
-        if back < 0 and at.check(rt, actors, 0, abn["fireball"], 1) == OK:
+        if back < 0 and at.check(rt, actors, 0, abn["fireball"], 1) == None:
             back = rt.tick
     print("table fireball: mana", actors[0].attrs.base[MANA], " hp", actors[1].attrs.base[HEALTH], actors[2].attrs.base[HEALTH], " cooldown over at", back)
-    s.check(r == OK and actors[0].attrs.base[MANA] == 70 * FX and actors[2].attrs.base[HEALTH] < 100 * FX and back == 60, "the table fireball plays like the code one")
+    s.check(r == None and actors[0].attrs.base[MANA] == 70 * FX and actors[2].attrs.base[HEALTH] < 100 * FX and back == 60, "the table fireball plays like the code one")
 
     var h = List[Actor]()
     h.append(actor())

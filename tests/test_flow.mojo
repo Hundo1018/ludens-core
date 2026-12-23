@@ -20,8 +20,8 @@
 
 from harness.runner import Suite
 from scheduler.rng import Pcg32
-from gameplay.flow import FlowStack, Flags, TICK_SIM, TICK_TIMERS, TICK_EVENTS, TICK_ALL, FLAG_INT, FLAG_BOOL
-from gameplay.objectives import ObjectiveLog, DISPATCH_LINEAR, DISPATCH_INDEXED
+from gameplay.flow import FlowStack, Flags, TICK_SIM, TICK_TIMERS, TICK_EVENTS, TICK_ALL, FlagKind
+from gameplay.objectives import ObjectiveLog, ObjectiveDispatch
 from gameplay.inventory import Inventory, LootTable
 
 comptime PLAYING = 1
@@ -57,8 +57,8 @@ def main() raises:
 
     # ---- flags --------------------------------------------------------------------------------------
     var fl = Flags()
-    var door = fl.declare("door_open", FLAG_BOOL)
-    var coins = fl.declare("coins", FLAG_INT, 10)
+    var door = fl.declare("door_open", FlagKind.bool)
+    var coins = fl.declare("coins", FlagKind.int, 10)
     fl.set(door, 5)
     fl.set(door, 1)
     fl.set(coins, 10)
@@ -69,7 +69,7 @@ def main() raises:
     fl2.load(fl.to_bytes())
     s.check(fl2.to_bytes() == fl.to_bytes(), "flags round-trip by name")
     var fl3 = Flags()
-    _ = fl3.declare("coins", FLAG_BOOL)
+    _ = fl3.declare("coins", FlagKind.bool)
     raised = False
     try:
         fl3.load(fl.to_bytes())
@@ -97,8 +97,8 @@ def main() raises:
         raised = True
     s.check(raised, "a prerequisite on a later objective (cycle) raises")
 
-    var lin = ObjectiveLog(DISPATCH_LINEAR)
-    var idx = ObjectiveLog(DISPATCH_INDEXED)
+    var lin = ObjectiveLog(ObjectiveDispatch.linear)
+    var idx = ObjectiveLog(ObjectiveDispatch.indexed)
     var rng = Pcg32.seeded(99)
     for i in range(300):
         var et = Int(rng.next_u32() % 20)

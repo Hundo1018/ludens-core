@@ -24,10 +24,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from geometry.motor import Motor3
 from geometry.skinning import skin_motor
-from procedural.anim import (
-    AnimClip, AnimPlayer, blend_poses, pose_to_motors,
-    BLEND_LINEAR, BLEND_DLB, BLEND_GEODESIC,
-)
+from procedural.anim import AnimClip, AnimPlayer, blend_poses, pose_to_motors, PoseBlend
 from procedural.fsm import StateMachine
 
 comptime BONES = 3
@@ -109,7 +106,7 @@ def main() raises:
     ca.sample(0.1, pa, ra)
     cb.sample(0.1, pb, rb)
 
-    for mode in range(3):
+    for mode in [PoseBlend.linear, PoseBlend.dlb, PoseBlend.geodesic]:
         var op = _pose()
         var orr = _rots()
         blend_poses(pa, ra, pb, rb, BONES, 0.0, mode, op, orr)
@@ -151,7 +148,7 @@ def main() raises:
 
     var mp = _pose()
     var mr = _rots()
-    blend_poses(pa, ra, pb, rb, BONES, 0.5, BLEND_DLB, mp, mr)
+    blend_poses(pa, ra, pb, rb, BONES, 0.5, PoseBlend.dlb, mp, mr)
     var motors = List[Motor3](capacity=BONES)
     for _ in range(BONES):
         motors.append(Motor3.identity())
@@ -186,8 +183,8 @@ def main() raises:
     var geo = _pose()
     var geor = _rots()
     var w_off = Real(0.25)
-    blend_poses(big_a, big_ra, big_b, big_rb, BONES, w_off, BLEND_LINEAR, lin, linr)
-    blend_poses(big_a, big_ra, big_b, big_rb, BONES, w_off, BLEND_GEODESIC, geo, geor)
+    blend_poses(big_a, big_ra, big_b, big_rb, BONES, w_off, PoseBlend.linear, lin, linr)
+    blend_poses(big_a, big_ra, big_b, big_rb, BONES, w_off, PoseBlend.geodesic, geo, geor)
     # constant speed puts the geodesic blend at exactly w * ang about z
     var want_z = sin(ang * 0.5 * w_off)
     print("  w=0.25 blend z — linear", linr[2], " geodesic", geor[2],
@@ -206,8 +203,8 @@ def main() raises:
     var mid_lr = _rots()
     var mid_g = _pose()
     var mid_gr = _rots()
-    blend_poses(big_a, big_ra, big_b, big_rb, BONES, 0.5, BLEND_LINEAR, mid_l, mid_lr)
-    blend_poses(big_a, big_ra, big_b, big_rb, BONES, 0.5, BLEND_GEODESIC, mid_g, mid_gr)
+    blend_poses(big_a, big_ra, big_b, big_rb, BONES, 0.5, PoseBlend.linear, mid_l, mid_lr)
+    blend_poses(big_a, big_ra, big_b, big_rb, BONES, 0.5, PoseBlend.geodesic, mid_g, mid_gr)
     s.check(
         abs(Float64(mid_lr[2] - mid_gr[2])) < 1e-5,
         "at exactly w = 0.5 the two coincide, as the geometry requires",
@@ -225,7 +222,7 @@ def main() raises:
     clips.append(_axis_clip(5, 10.0, Real(0), True))
     clips.append(_axis_clip(5, 10.0, Real(pi), True))
 
-    var player = AnimPlayer(BONES, BLEND_DLB)
+    var player = AnimPlayer(BONES, PoseBlend.dlb)
     s.eqi(player.current, 0, "the player starts on clip 0")
     _ = fsm.fire(0)
     if fsm.is_in(walk):
@@ -278,13 +275,13 @@ def main() raises:
     clamped.sample(500.0, cp, cr)
     s.check(abs(Float64(cp[3] - 2.0)) < 1e-5, "and at the end")
 
-    var snap = AnimPlayer(BONES, BLEND_DLB)
+    var snap = AnimPlayer(BONES, PoseBlend.dlb)
     snap.play(1, 0.0)
     s.check(snap.fade == 0, "a zero-length fade snaps immediately")
     snap.advance(1.0 / 60.0)
     s.eqi(snap.current, 1, "and lands on the requested clip")
 
-    var again = AnimPlayer(BONES, BLEND_DLB)
+    var again = AnimPlayer(BONES, PoseBlend.dlb)
     again.play(1, 0.2)
     again.advance(0.1)
     var t_before = again.time
@@ -301,7 +298,7 @@ def main() raises:
     var nq_out = _pose()
     var nq_outr = _rots()
     var worst_spin = Real(0)
-    for mode in range(3):
+    for mode in [PoseBlend.linear, PoseBlend.dlb, PoseBlend.geodesic]:
         blend_poses(_pose(), nq_a, _pose(), nq_b, BONES, 0.5, mode, nq_out, nq_outr)
         var w = abs(abs(nq_outr[3]) - 1)
         if w > worst_spin:

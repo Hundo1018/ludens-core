@@ -7,7 +7,7 @@ tick. A `Swing` is a weapon blade (a capsule along local +x from `base` to
 moves it to the new pose and reports the hurtboxes it touched on the way,
 **each owner at most once per swing** (dedup set, cleared by `begin`).
 
-Detection is a seam (`DETECT_*`):
+Detection is a seam (`HitDetect`):
 
   * DISCRETE: overlap at the new pose only;
   * LINEAR: the blade's two end points move on straight lines between the
@@ -28,10 +28,15 @@ nearest. `HitStop` holds per-owner freeze counters in ticks.
 from std.math import sqrt, acos
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat, slerp
+from geometry.ray_capsule import ray_capsule
 
-comptime DETECT_DISCRETE = 0
-comptime DETECT_LINEAR = 1
-comptime DETECT_ARC = 2
+
+enum HitDetect(Equatable, ImplicitlyCopyable, Writable):
+    """How a swing is sampled between two ticks."""
+
+    case discrete
+    case linear
+    case arc
 
 
 @fieldwise_init
@@ -95,14 +100,14 @@ struct Swing(Copyable, Movable):
     var base: Real
     var tip: Real
     var radius: Real
-    var mode: Int
+    var mode: HitDetect
     var max_step: Real
     var pivot: Vec3
     var rot: Quat
     var hit_owners: List[Int]
     var samples: Int  # blade poses tested in the last step (cost)
 
-    def __init__(out self, team: Int, base: Real, tip: Real, radius: Real, mode: Int = DETECT_ARC, max_step: Real = 0.01):
+    def __init__(out self, team: Int, base: Real, tip: Real, radius: Real, mode: HitDetect = .arc, max_step: Real = 0.01):
         self.team = team
         self.base = base
         self.tip = tip
@@ -150,9 +155,9 @@ struct Swing(Copyable, Movable):
         var e1 = self.blade(pivot, rot)
         var motion = e1[1] - e0[1]
         var n = 1
-        if self.mode != DETECT_DISCRETE:
+        if self.mode != .discrete:
             var move = max(length(e1[0] - e0[0]), length(e1[1] - e0[1]))
-            if self.mode == DETECT_ARC:
+            if self.mode == .arc:
                 # the arc is longer than the chord: bound it by angle x reach
                 var q0 = self.rot
                 var c = abs(q0.x * rot.x + q0.y * rot.y + q0.z * rot.z + q0.w * rot.w)
@@ -165,14 +170,14 @@ struct Swing(Copyable, Movable):
             var a: Vec3
             var b: Vec3
             match self.mode:
-                case == DETECT_ARC:
+                case .arc:
                     var e = self.blade(self.pivot + (pivot - self.pivot) * u, slerp(self.rot, rot, u).normalized())
                     a = e[0]
                     b = e[1]
-                case == DETECT_LINEAR:
+                case .linear:
                     a = e0[0] + (e1[0] - e0[0]) * u
                     b = e0[1] + (e1[1] - e0[1]) * u
-                case _:
+                case .discrete:
                     a = e1[0]
                     b = e1[1]
             self._test(a, b, motion, boxes, out)
@@ -181,64 +186,24 @@ struct Swing(Copyable, Movable):
         return out^
 
 
-def hitscan(origin: Vec3, dir_in: Vec3, max_t: Real, boxes: List[Hurtbox], team: Int) -> Tuple[Int, Real]:
-    """Nearest hurtbox (not of `team`) along the ray, as (index, t); (-1, max_t)
-    if none. Exact ray-capsule: the cylinder side and both end spheres."""
+def hitscan(origin: Vec3, dir_in: Vec3, max_t: Real, boxes: List[Hurtbox], team: Int) -> Optional[Tuple[Int, Real]]:
+    """Nearest hurtbox (not of `team`) along the ray closer than `max_t`, as
+    (index, t). A muzzle inside a hurtbox hits it at t = 0. A zero-length
+    direction hits nothing."""
     var l = length(dir_in)
     if l == 0:
-        return (-1, max_t)
+        return None
     var d = dir_in / l
-    var best = -1
+    var best = Optional[Tuple[Int, Real]](None)
     var bt = max_t
     for k in range(len(boxes)):
         ref h = boxes[k]
         if h.team == team:
             continue
-        var t = _ray_capsule(origin, d, h.a, h.b, h.r)
-        if t >= 0 and t < bt:
-            bt = t
-            best = k
-    return (best, bt)
-
-
-def _ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: Real) -> Real:
-    var m = o - c
-    var b = dot(m, d)
-    var cc = dot(m, m) - r * r
-    if cc > 0 and b > 0:
-        return -1
-    var disc = b * b - cc
-    if disc < 0:
-        return -1
-    var t = -b - sqrt(disc)
-    return max(t, Real(0))
-
-
-def _ray_capsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: Real) -> Real:
-    var best = Real(-1)
-    for c in [a, b]:
-        var t = _ray_sphere(o, d, c, r)
-        if t >= 0 and (best < 0 or t < best):
-            best = t
-    var ab = b - a
-    var ll = dot(ab, ab)
-    if ll > 0:
-        var ao = o - a
-        var dd = dot(d, ab) / ll
-        var od = dot(ao, ab) / ll
-        var pd = d - ab * dd
-        var po = ao - ab * od
-        var qa = dot(pd, pd)
-        var qb = 2 * dot(pd, po)
-        var qc = dot(po, po) - r * r
-        if qa > 1e-12:
-            var disc = qb * qb - 4 * qa * qc
-            if disc >= 0:
-                var t = (-qb - sqrt(disc)) / (2 * qa)
-                if t >= 0:
-                    var s = od + dd * t
-                    if s >= 0 and s <= 1 and (best < 0 or t < best):
-                        best = t
+        if case .some(t) = ray_capsule(origin, d, h.a, h.b, h.r):
+            if t < bt:
+                bt = t
+                best = (k, t)
     return best
 
 

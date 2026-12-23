@@ -15,14 +15,7 @@ from harness.runner import Suite
 from std.math import sqrt
 from geometry.vec import Real
 from gameplay.vehicle_tire import TireCurve, TireModel, solve_axis
-from gameplay.vehicle_drive import (
-    TorqueCurve,
-    DriveConfig,
-    split_axle,
-    DIFF_OPEN,
-    DIFF_LSD,
-    DIFF_LOCKED,
-)
+from gameplay.vehicle_drive import TorqueCurve, DriveConfig, split_axle, Differential
 
 
 def main() raises:
@@ -139,27 +132,27 @@ def main() raises:
     s.check(d.engine_torque(4000, 4000, 0.0) < 0, "engine braking when the throttle is closed")
 
     # ---- differentials ----
-    var o = split_axle(DIFF_OPEN, 1000, 50, 10, 0, 0, 0)
+    var o = split_axle(Differential.open, 1000, 50, 10, 0, 0, 0)
     s.almost(Float64(o[0]), 500.0, "open: equal torque (left)", 1e-4)
     s.almost(Float64(o[1]), 500.0, "open: equal torque (right)", 1e-4)
-    var l1 = split_axle(DIFF_LSD, 1000, 50, 10, 100, 10, 2000)
+    var l1 = split_axle(Differential.lsd, 1000, 50, 10, 100, 10, 2000)
     s.almost(Float64(l1[0] + l1[1]), 1000.0, "LSD conserves axle torque", 1e-3)
     s.check(l1[1] > l1[0], "LSD sends torque to the slower (right) wheel")
     s.almost(Float64(l1[1] - l1[0]), 100.0 + 10.0 * 40.0, "LSD bias = preload + lock * dw", 1e-2)
-    var l2 = split_axle(DIFF_LSD, 1000, 10, 50, 100, 10, 2000)
+    var l2 = split_axle(Differential.lsd, 1000, 10, 50, 100, 10, 2000)
     s.check(l2[0] > l2[1], "mirrored: torque to the slower (left) wheel")
     s.almost(Float64(l2[0]), Float64(l1[1]), "LSD is mirror symmetric", 1e-3)
-    var capped = split_axle(DIFF_LSD, 1000, 500, 0, 100, 100, 300)
+    var capped = split_axle(Differential.lsd, 1000, 500, 0, 100, 100, 300)
     s.almost(Float64(capped[1] - capped[0]), 300.0, "LSD bias capped at max_bias", 1e-3)
-    var big = split_axle(DIFF_LSD, 100, 500, 0, 1e6, 1e6, 1e9)
+    var big = split_axle(Differential.lsd, 100, 500, 0, 1e6, 1e6, 1e9)
     s.check(big[0] >= -1e-3 and big[1] >= -1e-3, "LSD never reverses the faster wheel's torque")
     s.almost(Float64(big[0] + big[1]), 100.0, "bias larger than the torque still conserves it", 1e-3)
-    var lk = split_axle(DIFF_LOCKED, 1000, 30, 20, 0, 0, 0)
+    var lk = split_axle(Differential.locked, 1000, 30, 20, 0, 0, 0)
     s.almost(Float64(lk[0]), 0.0, "locked: all torque to the slower wheel (torque cap)", 1e-3)
     s.almost(Float64(lk[1]), 1000.0, "locked: slower wheel gets the axle torque", 1e-3)
-    var same = split_axle(DIFF_LSD, 1000, 20, 20, 100, 10, 500)
+    var same = split_axle(Differential.lsd, 1000, 20, 20, 100, 10, 500)
     s.almost(Float64(same[0]), 500.0, "equal wheel speeds: even split", 1e-4)
-    var rev = split_axle(DIFF_LSD, -1000, 50, 10, 100, 10, 2000)
+    var rev = split_axle(Differential.lsd, -1000, 50, 10, 100, 10, 2000)
     s.almost(Float64(rev[0] + rev[1]), -1000.0, "negative (engine-brake) torque conserved", 1e-3)
 
     s.finish()

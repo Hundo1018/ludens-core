@@ -3,7 +3,7 @@
 
 `rules_table.load_records[T]` reads `name key=value ...` lines into any
 plain-data struct whose fields are 8 bytes, with the struct's own field names
-as keys. Parity: the effect table below, loaded this way into `EffectDef`,
+as keys. Parity: the effect table below, loaded this way into `EffectRow`,
 equals what the fixed-column `load_effects` builds from the same lines (the
 fixed loader spells two keys differently, `immune` / `max`, which the
 reflective one reads as `immune_if` / `max_stacks`). A struct the rules
@@ -13,7 +13,7 @@ an unknown key raise with the line.
 
 from harness.runner import Suite
 from ecs.schema import schema_of
-from gameplay.rules import EffectDef, Rules, TagRegistry, FX
+from gameplay.rules import EffectDef, EffectKind, ModOp, Rules, Stacking, TagRegistry, FX
 from gameplay.rules_table import load_effects, load_records
 
 comptime FIXED = """
@@ -43,8 +43,38 @@ struct Narrow(Copyable, Movable):
     var b: Int32
 
 
+@fieldwise_init
+struct EffectRow(Copyable, Movable):
+    """An effect as the columns of a table: names as indices, all fields 8 bytes."""
+
+    var kind: Int
+    var duration: Int
+    var period: Int
+    var attr: Int
+    var op: Int
+    var value: Int
+    var grants: UInt64
+    var immune_if: UInt64
+    var stacking: Int
+    var max_stacks: Int
+
+    def effect(self) raises -> EffectDef:
+        var kind: EffectKind
+        match self.kind:
+            case 0:
+                kind = .instant()
+            case 1:
+                kind = .lasting(self.duration)
+            case 2:
+                kind = .infinite()
+            case _:
+                kind = .periodic(self.duration, self.period)
+        var stacking: Stacking = .count(self.max_stacks) if self.stacking == 1 else .refresh()
+        return EffectDef(kind, self.attr, ModOp.from_code(self.op), self.value, self.grants, self.immune_if, stacking)
+
+
 def same(a: EffectDef, b: EffectDef) -> Bool:
-    return a.kind == b.kind and a.duration == b.duration and a.period == b.period and a.attr == b.attr and a.op == b.op and a.value == b.value and a.grants == b.grants and a.immune_if == b.immune_if and a.stacking == b.stacking and a.max_stacks == b.max_stacks
+    return a.kind == b.kind and a.attr == b.attr and a.op == b.op and a.value == b.value and a.grants == b.grants and a.immune_if == b.immune_if and a.stacking == b.stacking
 
 
 def main() raises:
@@ -63,11 +93,11 @@ def main() raises:
     enums["stacking"] = ["refresh", "count"]
     enums["attr"] = attrs.copy()
     var tags: List[String] = ["grants", "immune_if"]
-    var template = EffectDef(0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
-    var recs = load_records(REFLECTED, template, schema_of[EffectDef](), enums, tags, reg_r)
+    var template = EffectRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+    var recs = load_records(REFLECTED, template, schema_of[EffectRow](), enums, tags, reg_r)
     var eq = len(recs) == len(rf.defs)
     for i in range(len(recs)):
-        eq = eq and same(recs[i][1], rf.defs[i])
+        eq = eq and same(recs[i][1].effect(), rf.defs[i])
     print("reflective effects:", len(recs), " burn grants", recs[1][1].grants, " haste max_stacks", recs[2][1].max_stacks)
     s.check(eq and recs[0][0] == "cool" and recs[2][0] == "haste", "reflective load equals the fixed-column load, field for field")
 

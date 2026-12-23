@@ -19,11 +19,11 @@
 from std.math import isfinite
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 
 
 def _sphere_drag(shift: Real, interp: Bool) -> Tuple[Real, Real]:
-    var t = Lbm(48, 24, 24, Real(0.02), BC_TUNNEL)
+    var t = Lbm(48, 24, 24, Real(0.02), Boundary.tunnel)
     t.interp = interp
     t.init_uniform(1.0, 0.05, 0, 0)
     t.inlet_u = 0.05
@@ -40,8 +40,8 @@ def main() raises:
     var s = Suite("lbm_bounce")
 
     # ---- parity: no curved solid -> identical ----------------------------
-    var a = Lbm(24, 12, 12, Real(0.03), BC_TUNNEL)
-    var b = Lbm(24, 12, 12, Real(0.03), BC_TUNNEL)
+    var a = Lbm(24, 12, 12, Real(0.03), Boundary.tunnel)
+    var b = Lbm(24, 12, 12, Real(0.03), Boundary.tunnel)
     b.interp = True
     for m in [0, 1]:
         ref t = a if m == 0 else b
@@ -73,7 +73,7 @@ def main() raises:
     s.check(worst < 0.03, "the two force paths agree within 3%")
 
     # ---- extremes -----------------------------------------------------------
-    var cl = Lbm(16, 16, 16, Real(0.05), BC_PERIODIC)
+    var cl = Lbm(16, 16, 16, Real(0.05), Boundary.periodic)
     cl.interp = True
     cl.init_uniform(1.0, 0.03, 0.01, 0)
     cl.set_solid_sphere(7.3, 8.1, 7.7, 3.2)
@@ -83,7 +83,7 @@ def main() raises:
     var drift = abs(cl.total_mass() - m0) / m0
     print("  periodic box with an interpolated sphere: relative mass drift", drift)
     s.check(drift < 1e-2, "interpolated bounce-back mass drift stays bounded")
-    var tiny = Lbm(16, 12, 12, Real(0.05), BC_TUNNEL)
+    var tiny = Lbm(16, 12, 12, Real(0.05), Boundary.tunnel)
     tiny.interp = True
     tiny.init_uniform(1.0, 0.05, 0, 0)
     tiny.inlet_u = 0.05

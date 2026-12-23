@@ -35,7 +35,7 @@ from physics.solver6 import ContactScene6
 from physics.serialize import scene_to_bytes, scene_from_bytes
 from scheduler.rng import Pcg32
 from .flow import FlowStack, FlowState, Flags
-from .objectives import ObjectiveLog, Objective
+from .objectives import ObjectiveLog, Objective, ObjectiveDispatch
 from .inventory import Inventory
 from .save import SaveWriter, SaveReader, BodyRecord, save_bodies, load_bodies
 from geometry.vec import Vec3
@@ -89,7 +89,7 @@ struct GameFlow(Copyable, Movable):
             _put(b, st.ticks)
         _put_blob(b, self.flags.to_bytes())
         ref o = self.objectives
-        _put(b, o.mode)
+        _put(b, o.mode.code())
         _put(b, len(o.objs))
         for i in range(len(o.objs)):
             _put(b, o.objs[i].event_type)
@@ -127,7 +127,7 @@ struct GameFlow(Copyable, Movable):
             var t = _get(b, at)
             g.stack.push(id, t)
         g.flags.load(_get_blob(b, at))
-        var o = ObjectiveLog(_get(b, at))
+        var o = ObjectiveLog(ObjectiveDispatch.from_code(_get(b, at)))
         var no = _count(b, at)
         for _ in range(no):
             var ev = _get(b, at)

@@ -87,6 +87,10 @@ struct Suite(Movable):
     def eqi(mut self, got: Int, want: Int, label: String):
         self._tally(got == want, label + " (got " + String(got) + " want " + String(want) + ")")
 
+    def eq[T: Equatable & Writable](mut self, got: T, want: T, label: String):
+        """`eqi` for any type that compares and prints, such as an enum."""
+        self._tally(got == want, String(label, " (got ", got, " want ", want, ")"))
+
     def almost(
         mut self,
         got: Float64,

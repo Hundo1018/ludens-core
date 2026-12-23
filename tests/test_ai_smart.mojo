@@ -5,7 +5,7 @@ object offers nothing; misuse raises."""
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from ai.smart_objects import SmartObjects, SLOT_FREE, SLOT_RESERVED, SLOT_OCCUPIED
+from ai.smart_objects import SmartObjects, SlotState
 
 comptime SIT: UInt64 = 1
 comptime USE: UInt64 = 2
@@ -34,20 +34,20 @@ def main() raises:
     var e = so.claim(4, SIT, _v(0, 0, -1), 0)
     s.eqi(e, -1, "fifth NPC: no seat left")
     so.occupy(a, 0)
-    s.eqi(so.slot_state[a], SLOT_OCCUPIED, "occupied")
+    s.eq(so.slot_state[a], SlotState.occupied, "occupied")
     so.release(a, 0)
     s.eqi(so.claim(4, SIT, _v(0, 0, -1), 1), a, "released seat goes to the waiting NPC")
     # reservation expiry
     s.eqi(so.update(50), 0, "nothing expires before the timeout")
     s.eqi(so.update(101), 4, "unoccupied reservations expire (b, c, chair, and a re-reserved at tick 1)")
-    s.eqi(so.slot_state[b], SLOT_FREE, "expired slot is free")
+    s.eq(so.slot_state[b], SlotState.free, "expired slot is free")
     # tags
     s.eqi(so.claim(5, USE, _v(0, 0, 0), 200), chair, "USE only matches the desk chair")
     s.eqi(so.claim(6, USE, _v(0, 0, 0), 200), -1, "no second USE slot")
     # an agent holds one slot: a new claim releases the old one
     var first = so.claim(7, SIT, _v(2, 0, 0), 200)
     var second = so.claim(7, SIT, _v(0, 0, 0), 200)
-    s.check(first != second and so.slot_state[first] == SLOT_FREE, "re-claim releases the previous slot")
+    s.check(first != second and so.slot_state[first] == SlotState.free, "re-claim releases the previous slot")
     # disabled object
     so.set_enabled(bench, False)
     s.eqi(so.free_count(SIT), 0, "disabled bench offers nothing (chair taken)")
@@ -68,5 +68,5 @@ def main() raises:
         raised = True
     s.check(raised, "slot on an unknown object raises")
     so.release_agent(5)
-    s.eqi(so.slot_state[chair], SLOT_FREE, "despawned agent's slot is freed")
+    s.eq(so.slot_state[chair], SlotState.free, "despawned agent's slot is freed")
     s.finish()

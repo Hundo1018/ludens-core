@@ -27,8 +27,7 @@ number: a table error is an input error, reported once at load.
 """
 
 from .rules import (
-    FX, OP_ADD, OP_MUL, OP_OVERRIDE, KIND_INSTANT, KIND_DURATION, KIND_INFINITE,
-    KIND_PERIODIC, STACK_REFRESH, STACK_COUNT, EffectDef, Rules, TagRegistry,
+    FX, ModOp, EffectKind, Stacking, EffectDef, Rules, TagRegistry,
 )
 from .abilities import Abilities, AbilityDef
 from ecs.schema import TypeSchema
@@ -78,19 +77,32 @@ def _lines(text: String) -> List[Tuple[Int, List[String]]]:
     return out^
 
 
+def _kind(name: String, duration: Int, period: Int, line: Int) raises -> EffectKind:
+    var kinds: List[String] = ["instant", "duration", "infinite", "periodic"]
+    match _index(kinds, name, "kind", line):
+        case 0:
+            return .instant()
+        case 1:
+            return .lasting(duration)
+        case 2:
+            return .infinite()
+        case _:
+            return .periodic(duration, period)
+
+
 def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: List[String], mut names: Dict[String, Int]) raises:
     for item in _lines(text):
         var line = item[0]
         ref w = item[1]
-        var kind = KIND_INSTANT
+        var kind = String("instant")
         var duration = 0
         var period = 0
         var attr = 0
-        var op = OP_ADD
+        var op = ModOp.add
         var value = 0
         var grants = UInt64(0)
         var immune = UInt64(0)
-        var stacking = STACK_REFRESH
+        var count = False  # stacking
         var max_stacks = 1
         for k in range(1, len(w)):
             var kv = w[k].split("=")
@@ -99,8 +111,7 @@ def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: Li
             var key = String(kv[0])
             var v = String(kv[1])
             if key == "kind":
-                var kinds: List[String] = ["instant", "duration", "infinite", "periodic"]
-                kind = _index(kinds, v, "kind", line)
+                kind = v
             elif key == "duration":
                 duration = _fixed(v, line)
             elif key == "period":
@@ -109,7 +120,7 @@ def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: Li
                 attr = _index(attrs, v, "attribute", line)
             elif key == "op":
                 var ops: List[String] = ["add", "mul", "override"]
-                op = _index(ops, v, "op", line)
+                op = ModOp.from_code(_index(ops, v, "op", line))
             elif key == "value":
                 value = _fixed(v, line)
             elif key == "grants":
@@ -118,12 +129,13 @@ def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: Li
                 immune = _tags(reg, v)
             elif key == "stacking":
                 var st: List[String] = ["refresh", "count"]
-                stacking = _index(st, v, "stacking", line)
+                count = _index(st, v, "stacking", line) == 1
             elif key == "max":
                 max_stacks = _fixed(v, line)
             else:
                 raise Error("rules_table: line " + String(line) + ": unknown key '" + key + "'")
-        names[w[0]] = rules.define(EffectDef(kind, duration, period, attr, op, value, grants, immune, stacking, max_stacks))
+        var stacking: Stacking = .count(max_stacks) if count else .refresh()
+        names[w[0]] = rules.define(EffectDef(_kind(kind, duration, period, line), attr, op, value, grants, immune, stacking))
 
 
 def load_abilities(

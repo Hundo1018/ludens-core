@@ -10,11 +10,12 @@ Underscore-prefixed names are package-private and are not listed. Methods are
 counted, not listed. The line under each module heading is the first sentence
 of its docstring.
 
-## diag (layer 0) — 8 modules, 62 public declarations
+## diag (layer 0) — 8 modules, 63 public declarations
 
 ### `diag/arena.mojo`
 `FrameArena`: a bump allocator over one allocation, reset per frame (Phase 17.34).
-- struct `FrameArena` — 4 methods
+- struct `FrameArena` — 5 methods
+- struct `ScratchList` : Sized — 2 methods
 
 ### `diag/counters.mojo`
 Fixed-size counter bank indexed by comptime ids (Phase 17.10 support).
@@ -58,7 +59,7 @@ Scoped profiling spans + Chrome Trace / Perfetto JSON export (Phase 17.10).
 - struct `SpanStat` — 0 methods
 - struct `TraceBuffer` — 10 methods
 
-## geometry (layer 1) — 46 modules, 282 public declarations
+## geometry (layer 1) — 47 modules, 288 public declarations
 
 ### `geometry/aabb.mojo`
 Dimension-parametric axis-aligned bounding box.
@@ -68,9 +69,10 @@ Dimension-parametric axis-aligned bounding box.
 ### `geometry/abc_file.mojo`
 Alembic (Ogawa) files: animated meshes, points and curves (ROADMAP 17.63).
 - struct `AbcArchive` — 8 methods
+- struct `AbcKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `AbcObject` — 0 methods
 - `def abc_read(d: List[UInt8]) -> List[AbcObject]`
-- aliases: `ABC_CURVES`, `ABC_MESH`, `ABC_POINTS`
+- aliases: `curves`, `mesh`, `points`
 
 ### `geometry/blosc.mojo`
 Blosc 1 chunk decoding for `.vdb` value streams (ROADMAP 17.63).
@@ -81,27 +83,27 @@ Blosc 1 chunk decoding for `.vdb` value streams (ROADMAP 17.63).
 Conformal geometric algebra (CGA) geometry over Cl(4,1) — `CGA3`.
 - struct `Circle3` — 1 methods
 - struct `Plane3` — 0 methods
-- `def apply_versor(v: Multivector[Int(4), Int(1), Int(0)], p: SIMD[.float32, 4]) -> Vec3`
-- `def dilate_point(scale: Float32, p: SIMD[.float32, 4]) -> Vec3`
-- `def dilate_point_with(d: Multivector[Int(4), Int(1), Int(0)], drev: Multivector[Int(4), Int(1), Int(0)], p: SIMD[.float32, 4]) -> Vec3`
+- `def apply_versor(v: CGA3, p: Vec3) -> Vec3`
+- `def dilate_point(scale: Float32, p: Vec3) -> Vec3`
+- `def dilate_point_with(d: CGA3, drev: CGA3, p: Vec3) -> Vec3`
 - `def dilator(scale: Float32) -> CGA3`
 - `def dilator_reverse(scale: Float32) -> CGA3`
-- `def down(P: Multivector[Int(4), Int(1), Int(0)]) -> Vec3`
-- `def inner(a: Multivector[Int(4), Int(1), Int(0)], b: Multivector[Int(4), Int(1), Int(0)]) -> Real`
-- `def invert_point(center: SIMD[.float32, 4], radius: Float32, p: SIMD[.float32, 4]) -> Vec3`
-- `def invert_point_with(s: Multivector[Int(4), Int(1), Int(0)], p: SIMD[.float32, 4]) -> Vec3`
+- `def down(P: CGA3) -> Vec3`
+- `def inner(a: CGA3, b: CGA3) -> Real`
+- `def invert_point(center: Vec3, radius: Float32, p: Vec3) -> Vec3`
+- `def invert_point_with(s: CGA3, p: Vec3) -> Vec3`
 - `def n_inf() -> CGA3`
 - `def n_o() -> CGA3`
 - `def plane_dual(pl: Plane3) -> CGA3`
-- `def point_circle_dist(c: Circle3, p: SIMD[.float32, 4]) -> Real`
-- `def point_circle_dist_cga(c: Circle3, p: SIMD[.float32, 4]) -> Real`
-- `def reflect_point(pl: Plane3, p: SIMD[.float32, 4]) -> Vec3`
-- `def rotor(axis: SIMD[.float32, 4], angle: Float32) -> CGA3`
-- `def sphere_dist_sq(s1: Multivector[Int(4), Int(1), Int(0)], s2: Multivector[Int(4), Int(1), Int(0)], r1: Float32, r2: Float32) -> Real`
-- `def sphere_dual(center: SIMD[.float32, 4], radius: Float32) -> CGA3`
-- `def spheres_intersect(s1: Multivector[Int(4), Int(1), Int(0)], s2: Multivector[Int(4), Int(1), Int(0)]) -> Bool`
-- `def translator(t: SIMD[.float32, 4]) -> CGA3`
-- `def up(p: SIMD[.float32, 4]) -> CGA3`
+- `def point_circle_dist(c: Circle3, p: Vec3) -> Real`
+- `def point_circle_dist_cga(c: Circle3, p: Vec3) -> Real`
+- `def reflect_point(pl: Plane3, p: Vec3) -> Vec3`
+- `def rotor(axis: Vec3, angle: Float32) -> CGA3`
+- `def sphere_dist_sq(s1: CGA3, s2: CGA3, r1: Float32, r2: Float32) -> Real`
+- `def sphere_dual(center: Vec3, radius: Float32) -> CGA3`
+- `def spheres_intersect(s1: CGA3, s2: CGA3) -> Bool`
+- `def translator(t: Vec3) -> CGA3`
+- `def up(p: Vec3) -> CGA3`
 
 ### `geometry/checkpoint.mojo`
 Checkpointed reverse-mode gradients (ROADMAP 17.84).
@@ -125,18 +127,18 @@ Convex decomposition of a (possibly concave) closed triangle mesh (ROADMAP 17.5,
 DCGA spike: quartic surfaces (the torus) as a LINEAR incidence test.
 - struct `DcgaEntity` — 1 methods
 - `def dcga_incidence(pt: Array[Float32, Int(15)], e: DcgaEntity) -> Real`
-- `def dcga_plane(normal: SIMD[.float32, 4], d: Float32) -> DcgaEntity`
-- `def dcga_point(p: SIMD[.float32, 4]) -> Array[Float32, Int(15)]`
-- `def dcga_sphere(center: SIMD[.float32, 4], radius: Float32) -> DcgaEntity`
+- `def dcga_plane(normal: Vec3, d: Float32) -> DcgaEntity`
+- `def dcga_point(p: Vec3) -> Array[Float32, Int(15)]`
+- `def dcga_sphere(center: Vec3, radius: Float32) -> DcgaEntity`
 - `def dcga_torus(major: Float32, minor: Float32) -> DcgaEntity`
-- `def torus_analytic(major: Float32, minor: Float32, p: SIMD[.float32, 4]) -> Real`
+- `def torus_analytic(major: Float32, minor: Float32, p: Vec3) -> Real`
 - aliases: `DCGA_DIM`
 
 ### `geometry/distance_field.mojo`
 One interface for 3D signed distance fields (ROADMAP 17.52).
 - trait `DistanceField3` — 0 methods
 - struct `TraceHit` — 0 methods
-- `def sphere_trace[F: DistanceField3](f: F, o: SIMD[.float32, 4], d: SIMD[.float32, 4], max_t: Float32, skin: Float32, scale: Float32 = 0.90000000000000002, max_steps: Int = Int(256)) -> TraceHit`
+- `def sphere_trace[F: DistanceField3](f: F, o: Vec3, d: Vec3, max_t: Float32, skin: Float32, scale: Float32 = 0.90000000000000002, max_steps: Int = Int(256)) -> TraceHit`
 
 ### `geometry/dualquat.mojo`
 Dual quaternions — the classical 8-float rigid-transform representation.
@@ -224,21 +226,21 @@ Isosurfaces of sampled scalar fields, and particle fields (ROADMAP 17.60: partic
 - struct `ScalarGrid` — 2 methods
 - struct `TriMesh` — 5 methods
 - `def marching_tetrahedra(g: ScalarGrid, iso: Float32) -> TriMesh`
-- `def sample_sdf(sdf: Sdf3, origin: SIMD[.float32, 4], spacing: Float32, nx: Int, ny: Int, nz: Int) -> ScalarGrid`
-- `def splat_particles(points: List[SIMD[.float32, 4]], radius: Float32, origin: SIMD[.float32, 4], spacing: Float32, nx: Int, ny: Int, nz: Int) -> ScalarGrid`
-- `def splat_particles_anisotropic(points: List[SIMD[.float32, 4]], radius: Float32, origin: SIMD[.float32, 4], spacing: Float32, nx: Int, ny: Int, nz: Int, neighbor_radius: Float32, min_neighbors: Int = Int(25), k_r: Float32 = Float32("4"), smooth: Float32 = 0.90000000000000002) -> ScalarGrid`
+- `def sample_sdf(sdf: Sdf3, origin: Vec3, spacing: Float32, nx: Int, ny: Int, nz: Int) -> ScalarGrid`
+- `def splat_particles(points: List[SIMD[.float32, 4]], radius: Float32, origin: Vec3, spacing: Float32, nx: Int, ny: Int, nz: Int) -> ScalarGrid`
+- `def splat_particles_anisotropic(points: List[SIMD[.float32, 4]], radius: Float32, origin: Vec3, spacing: Float32, nx: Int, ny: Int, nz: Int, neighbor_radius: Float32, min_neighbors: Int = Int(25), k_r: Float32 = Float32("4"), smooth: Float32 = 0.90000000000000002) -> ScalarGrid`
 
 ### `geometry/mat.mojo`
 Dimension-generic dense linear algebra: square matrices + affine helpers.
 - struct `Mat` — 6 methods
-- `def affine_inverse3(mt: Mat[Int(3)]) -> Mat3`
-- `def affine_inverse4(mt: Mat[Int(4)]) -> Mat4`
-- `def compose_trs3(t: SIMD[.float32, 2], angle: Float32, s: SIMD[.float32, 2]) -> Mat3`
-- `def transform_dir3(mt: Mat[Int(3)], v: SIMD[.float32, 2]) -> Vec2`
-- `def transform_dir4(mt: Mat[Int(4)], v: SIMD[.float32, 4]) -> Vec3`
-- `def transform_point3(mt: Mat[Int(3)], p: SIMD[.float32, 2]) -> Vec2`
-- `def transform_point4(mt: Mat[Int(4)], p: SIMD[.float32, 4]) -> Vec3`
-- `def transform_point4_simd(mt: Mat[Int(4)], p: SIMD[.float32, 4]) -> Vec3`
+- `def affine_inverse3(mt: Mat3) -> Mat3`
+- `def affine_inverse4(mt: Mat4) -> Mat4`
+- `def compose_trs3(t: Vec2, angle: Float32, s: Vec2) -> Mat3`
+- `def transform_dir3(mt: Mat3, v: Vec2) -> Vec2`
+- `def transform_dir4(mt: Mat4, v: Vec3) -> Vec3`
+- `def transform_point3(mt: Mat3, p: Vec2) -> Vec2`
+- `def transform_point4(mt: Mat4, p: Vec3) -> Vec3`
+- `def transform_point4_simd(mt: Mat4, p: Vec3) -> Vec3`
 - aliases: `Mat2`, `Mat3`, `Mat4`, `SIZE`
 
 ### `geometry/mat3.mojo`
@@ -284,8 +286,8 @@ Oriented bounding boxes (2D) with a fast OBB-OBB separating-axis test.
 
 ### `geometry/pip.mojo`
 Point-in-polygon tests for 2D polygons.
-- `def point_in_polygon(p: SIMD[.float32, 2], poly: Polygon) -> Bool`
-- `def winding_number(p: SIMD[.float32, 2], poly: Polygon) -> Int`
+- `def point_in_polygon(p: Vec2, poly: Polygon) -> Bool`
+- `def winding_number(p: Vec2, poly: Polygon) -> Int`
 
 ### `geometry/polytope.mojo`
 Convex polytopes as closed triangle meshes: the geometry under destruction (ROADMAP 17.5).
@@ -299,23 +301,23 @@ Pose-space deformation: RBF-driven corrective shapes (ROADMAP 17.65; Lewis, Cord
 - struct `PoseSpaceRbf` — 4 methods
 - `def joint_angle(parent: Motor3, child: Motor3) -> Real`
 - `def rotation_angle(m: Motor3) -> Real`
-- `def twist_angle(m: Motor3, axis: SIMD[.float32, 4]) -> Real`
+- `def twist_angle(m: Motor3, axis: Vec3) -> Real`
 
 ### `geometry/predicates.mojo`
 Exact geometric predicates: robust sign tests for degenerate configurations.
 - struct `Expansion` — 2 methods
-- `def incircle(a: SIMD[.float32, 2], b: SIMD[.float32, 2], c: SIMD[.float32, 2], d: SIMD[.float32, 2]) -> Int`
-- `def insphere(a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4], d: SIMD[.float32, 4], e: SIMD[.float32, 4]) -> Int`
-- `def orient2d(a: SIMD[.float32, 2], b: SIMD[.float32, 2], c: SIMD[.float32, 2]) -> Int`
-- `def orient2d_naive(a: SIMD[.float32, 2], b: SIMD[.float32, 2], c: SIMD[.float32, 2]) -> Int`
-- `def orient3d(a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4], d: SIMD[.float32, 4]) -> Int`
-- `def orient3d_naive(a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4], d: SIMD[.float32, 4]) -> Int`
+- `def incircle(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Int`
+- `def insphere(a: Vec3, b: Vec3, c: Vec3, d: Vec3, e: Vec3) -> Int`
+- `def orient2d(a: Vec2, b: Vec2, c: Vec2) -> Int`
+- `def orient2d_naive(a: Vec2, b: Vec2, c: Vec2) -> Int`
+- `def orient3d(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> Int`
+- `def orient3d_naive(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> Int`
 
 ### `geometry/quat.mojo`
 Quaternion rotations + 3D TRS composition.
 - struct `Quat` — 9 methods
-- `def compose_trs4(t: SIMD[.float32, 4], q: Quat, s: SIMD[.float32, 4]) -> Mat4`
-- `def quat_from_mat3(m: Mat[Int(3)]) -> Quat`
+- `def compose_trs4(t: Vec3, q: Quat, s: Vec3) -> Mat4`
+- `def quat_from_mat3(m: Mat3) -> Quat`
 - `def slerp(a: Quat, b: Quat, t: Float32) -> Quat`
 
 ### `geometry/quickhull.mojo`
@@ -328,6 +330,12 @@ Ray primitive + ray/AABB slab test — the basis of scene raycasts.
 - struct `RayHit` — 1 methods
 - `def ray_aabb[dim: Int](ray: Ray[dim], box: AABB[dim]) -> RayHit[dim]`
 
+### `geometry/ray_capsule.mojo`
+Ray against sphere and capsule: the entry distance, or nothing on a miss.
+- `def closest_on_segment(a: Vec3, b: Vec3, p: Vec3) -> Vec3`
+- `def ray_capsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: Float32) -> Optional[Float32]`
+- `def ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: Float32) -> Optional[Float32]`
+
 ### `geometry/sat.mojo`
 Separating Axis Theorem narrowphase for 2D convex polygons.
 - struct `SATResult` — 1 methods
@@ -337,28 +345,30 @@ Separating Axis Theorem narrowphase for 2D convex polygons.
 ### `geometry/sdf.mojo`
 Signed distance fields for 2D collision queries.
 - struct `SdfShape` — 5 methods
-- `def sdf_box(p: SIMD[.float32, 2], c: SIMD[.float32, 2], half: SIMD[.float32, 2]) -> Real`
-- `def sdf_circle(p: SIMD[.float32, 2], c: SIMD[.float32, 2], r: Float32) -> Real`
+- `def sdf_box(p: Vec2, c: Vec2, half: Vec2) -> Real`
+- `def sdf_circle(p: Vec2, c: Vec2, r: Float32) -> Real`
 - `def sdf_collide(a: SdfShape, b: SdfShape) -> SATResult`
 - `def sdf_intersect(a: Float32, b: Float32) -> Real`
-- `def sdf_obb(p: SIMD[.float32, 2], c: SIMD[.float32, 2], half: SIMD[.float32, 2], angle: Float32) -> Real`
+- `def sdf_obb(p: Vec2, c: Vec2, half: Vec2, angle: Float32) -> Real`
 - `def sdf_subtract(a: Float32, b: Float32) -> Real`
 - `def sdf_union(a: Float32, b: Float32) -> Real`
 
 ### `geometry/sdf3.mojo`
 3D signed distance fields, and contact between them.
+- struct `Csg` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Sdf3` : DistanceField3 — 7 methods
 - struct `SdfContact` — 0 methods
-- `def sdf_contact(a: Sdf3, b: Sdf3, seed: SIMD[.float32, 4], iters: Int = Int(32)) -> SdfContact`
-- aliases: `KIND_BOX`, `KIND_CAPSULE`, `KIND_PLANE`, `KIND_SPHERE`, `OP_INTERSECT`, `OP_NONE`, `OP_SUBTRACT`, `OP_UNION`
+- struct `SdfKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def sdf_contact(a: Sdf3, b: Sdf3, seed: Vec3, iters: Int = Int(32)) -> SdfContact`
+- aliases: `box`, `capsule`, `intersect`, `merge`, `none`, `plane`, `sphere`, `subtract`
 
 ### `geometry/sdf_grid.mojo`
 Signed distance grid baked from a triangle mesh (ROADMAP 17.45).
 - struct `SdfGrid` : DistanceField3 — 5 methods
 - `def bake_sdf_grid(verts: List[Float32], idx: List[Int], res: Int, pad: Float32) -> SdfGrid`
 - `def bake_sdf_grid_bvh(verts: List[Float32], idx: List[Int], res: Int, pad: Float32) -> SdfGrid`
-- `def closest_on_triangle(p: SIMD[.float32, 4], a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4]) -> Vec3`
-- `def winding_number(verts: List[Float32], idx: List[Int], p: SIMD[.float32, 4]) -> Float64`
+- `def closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
+- `def winding_number(verts: List[Float32], idx: List[Int], p: Vec3) -> Float64`
 
 ### `geometry/shape.mojo`
 Primitive shapes and the `Intersectable` cross-shape contract.
@@ -417,7 +427,7 @@ Analytic convex shapes by support mapping (ROADMAP 17.52).
 Tetrahedral meshes from closed surfaces (ROADMAP 17.58).
 - struct `Embedding` — 0 methods
 - struct `TetMesh` — 3 methods
-- `def embed(m: TetMesh, p: SIMD[.float32, 4]) -> Embedding`
+- `def embed(m: TetMesh, p: Vec3) -> Embedding`
 - `def place(m: TetMesh, nodes: List[SIMD[.float32, 4]], e: Embedding) -> Vec3`
 - `def tetrahedralize(verts: List[Float64], indices: List[Int], res: Int) -> TetMesh`
 
@@ -437,7 +447,7 @@ OpenVDB `.vdb` files from a `SparseVolume` (ROADMAP 17.63).
 
 ### `geometry/vec.mojo`
 Dimension-generic vector math built on SIMD.
-- `def cross(a: SIMD[.float32, 4], b: SIMD[.float32, 4]) -> Vec3`
+- `def cross(a: Vec3, b: Vec3) -> Vec3`
 - `def cross[dim: Int](a: SIMD[.float32, Int(4) if (dim == Int(3)) else dim], b: SIMD[.float32, Int(4) if (dim == Int(3)) else dim]) -> SIMD[.float32, Int(4) if (dim == Int(3)) else dim]`
 - `def distance_sq[w: SIMDLength, //](a: SIMD[.float32, w], b: SIMD[.float32, w]) -> Real`
 - `def dot[w: SIMDLength, //](a: SIMD[.float32, w], b: SIMD[.float32, w]) -> Real`
@@ -448,11 +458,11 @@ Dimension-generic vector math built on SIMD.
 - `def normalize[w: SIMDLength, //](a: SIMD[.float32, w]) -> SIMD[.float32, w]`
 - `def normalize_or[w: SIMDLength, //](a: SIMD[.float32, w], fallback: SIMD[.float32, w]) -> SIMD[.float32, w]`
 - `def splat[d: Int](v: Float32) -> SIMD[.float32, Int(4) if (d == Int(3)) else d]`
-- `def tangent_basis(n: SIMD[.float32, 4]) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def tangent_basis(n: Vec3) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 22 modules, 83 public declarations
+## ecs (layer 2) — 22 modules, 84 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -530,8 +540,8 @@ Reactive ECS backend (Entitas-style groups).
 Entity relationships as first-class data (the flecs-v4-style pair store).
 - struct `EdgeAt` — 0 methods
 - struct `RelPair` — 0 methods
-- struct `RelationStore` — 12 methods
-- aliases: `CHILD_OF`
+- struct `RelationStore` — 15 methods
+- aliases: `CHILD_OF`, `MEMBER_OF`
 
 ### `ecs/schema.mojo`
 Reflection and a type registry (ROADMAP 17.11).
@@ -548,7 +558,7 @@ Reflection and a type registry (ROADMAP 17.11).
 
 ### `ecs/sparse_backend.mojo`
 Sparse-set ECS backend (EnTT-style).
-- struct `SparseSetBackend` : Defaultable, StorageBackend — 16 methods
+- struct `SparseSetBackend` : Defaultable, StorageBackend — 17 methods
 - aliases: `N`, `Slot`
 
 ### `ecs/sparse_set.mojo`
@@ -567,8 +577,8 @@ The swappable storage interface.
 
 ### `ecs/system.mojo`
 Reusable fast-path systems over the archetype backend's SoA columns.
-- `def integrate2_simd[A: SimdComponent, B: SimdComponent, *CTs: ComponentType](mut backend: ArchetypeBackend[CTs], dt: Scalar[A.Dtype])`
-- `def integrate_simd[A: SimdComponent, B: SimdComponent, *CTs: ComponentType](mut backend: ArchetypeBackend[CTs], dt: Scalar[A.Dtype])`
+- `def integrate2_simd[A: SimdComponent, B: SimdComponent, *CTs: ComponentType](mut backend: ArchetypeBackend[*CTs], dt: Scalar[A.Dtype])`
+- `def integrate_simd[A: SimdComponent, B: SimdComponent, *CTs: ComponentType](mut backend: ArchetypeBackend[*CTs], dt: Scalar[A.Dtype])`
 - aliases: `F`
 
 ### `ecs/transform.mojo`
@@ -586,7 +596,7 @@ Two interchangeable world-matrix propagation strategies — the swap seam.
 The world: entities + components over a swappable storage backend.
 - struct `World` — 33 methods
 
-## fluid (layer 2) — 5 modules, 29 public declarations
+## fluid (layer 2) — 5 modules, 31 public declarations
 
 ### `fluid/d3q19.mojo`
 D3Q19 lattice Boltzmann: the velocity set, equilibrium, and the constants.
@@ -602,8 +612,10 @@ D3Q19 lattice Boltzmann: the velocity set, equilibrium, and the constants.
 
 ### `fluid/lbm.mojo`
 The LBM solver: collide, stream, and the boundaries that make it a tunnel.
+- struct `Boundary` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Cell` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Lbm` — 29 methods
-- aliases: `BC_PERIODIC`, `BC_TUNNEL`, `CELL_FLUID`, `CELL_INLET`, `CELL_OUTLET`, `CELL_SOLID`
+- aliases: `fluid`, `inlet`, `outlet`, `periodic`, `solid`, `tunnel`
 
 ### `fluid/lbm_cumulant.mojo`
 Cumulant collision on the D3Q27 lattice, periodic (ROADMAP 17.60; Geier, Schonherr, Pasquali & Krafczyk 2015, with every cumulant above second order relaxed at rate 1).
@@ -706,16 +718,17 @@ Flat-vector primitives shared by the solvers.
 - `def zeros(n: Int) -> List[Float32]`
 - `def zeros64(n: Int) -> List[Float64]`
 
-## procedural (layer 2) — 19 modules, 169 public declarations
+## procedural (layer 2) — 21 modules, 159 public declarations
 
 ### `procedural/anim.mojo`
 Animation runtime: clips and blend trees.
 - struct `AnimClip` — 5 methods
 - struct `AnimPlayer` — 3 methods
-- `def blend_bone(p0: SIMD[.float32, 4], q0: Quat, p1: SIMD[.float32, 4], q1: Quat, w: Float32, mode: Int) -> Tuple[SIMD[.float32, 4], Quat]`
-- `def blend_poses(pa: List[Float32], ra: List[Float32], pb: List[Float32], rb: List[Float32], bones: Int, w: Float32, mode: Int, mut out_pos: List[Float32], mut out_rot: List[Float32])`
+- struct `PoseBlend` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def blend_bone(p0: Vec3, q0: Quat, p1: Vec3, q1: Quat, w: Float32, mode: PoseBlend) -> Tuple[SIMD[.float32, 4], Quat]`
+- `def blend_poses(pa: List[Float32], ra: List[Float32], pb: List[Float32], rb: List[Float32], bones: Int, w: Float32, mode: PoseBlend, mut out_pos: List[Float32], mut out_rot: List[Float32])`
 - `def pose_to_motors(p: List[Float32], r: List[Float32], bones: Int, mut out: List[Motor3])`
-- aliases: `BLEND_DLB`, `BLEND_GEODESIC`, `BLEND_LINEAR`
+- aliases: `dlb`, `geodesic`, `linear`
 
 ### `procedural/anim_compress.mojo`
 Clip compression by key reduction (ROADMAP 17.64).
@@ -737,9 +750,9 @@ Animation graph nodes on top of `procedural.anim` (ROADMAP 17.6).
 - struct `Pose` — 5 methods
 - struct `Skeleton` — 1 methods
 - `def apply_additive(base: Pose, delta: Pose, weight: Float32) -> Pose`
-- `def blend(a: Pose, b: Pose, w: Float32, mode: Int = Int(1)) -> Pose`
-- `def blend_n(poses: List[Pose], weights: List[Float32], mode: Int = Int(1)) -> Pose`
-- `def layer(base: Pose, over: Pose, mask: List[Float32], alpha: Float32, mode: Int = Int(1)) -> Pose`
+- `def blend(a: Pose, b: Pose, w: Float32, mode: PoseBlend = PoseBlend.dlb) -> Pose`
+- `def blend_n(poses: List[Pose], weights: List[Float32], mode: PoseBlend = PoseBlend.dlb) -> Pose`
+- `def layer(base: Pose, over: Pose, mask: List[Float32], alpha: Float32, mode: PoseBlend = PoseBlend.dlb) -> Pose`
 - `def make_additive(pose: Pose, reference: Pose) -> Pose`
 - `def retarget(src_pose: Pose, src: Skeleton, dst: Skeleton) -> Pose`
 - `def root_motion(clip: AnimClip, root: Int, t0: Float32, t1: Float32) -> Vec3`
@@ -751,9 +764,10 @@ Animation graph nodes on top of `procedural.anim` (ROADMAP 17.6).
 Animator state graph (ROADMAP 17.64).
 - struct `AnimGraph` — 6 methods
 - struct `AnimStateDef` — 0 methods
+- struct `AnimSwitch` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `AnimTransition` — 0 methods
-- struct `Cond` — 0 methods
-- aliases: `COND_FALSE`, `COND_GT`, `COND_LT`, `COND_TRIGGER`, `COND_TRUE`, `TRANS_FADE`, `TRANS_INERTIAL`
+- struct `Cond` : EnumLike, Writable, __Union — 0 methods
+- aliases: `fade`, `inertial`
 
 ### `procedural/camera_math.mojo`
 Camera math for the simulation side (ROADMAP 17.68).
@@ -763,19 +777,22 @@ Camera math for the simulation side (ROADMAP 17.68).
 - struct `Frustum` — 3 methods
 - struct `Plane` — 0 methods
 - struct `Shake` — 3 methods
-- `def frame_targets(centers: List[SIMD[.float32, 4]], radii: List[Float32], direction: SIMD[.float32, 4], fov_y: Float32, aspect: Float32) -> Vec3`
-- `def look_rotation(forward: SIMD[.float32, 4], up_hint: SIMD[.float32, 4]) -> Quat`
+- `def frame_targets(centers: List[SIMD[.float32, 4]], radii: List[Float32], direction: Vec3, fov_y: Float32, aspect: Float32) -> Vec3`
+- `def look_rotation(forward: Vec3, up_hint: Vec3) -> Quat`
 - `def ortho(half_w: Float32, half_h: Float32, near: Float32, far: Float32) -> Mat4`
 - `def perspective(fov_y: Float32, aspect: Float32, near: Float32, far: Float32) -> Mat4`
-- `def spring_damp(x: SIMD[.float32, 4], v: SIMD[.float32, 4], target: SIMD[.float32, 4], half_life: Float32, dt: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def spring_damp(x: Vec3, v: Vec3, target: Vec3, half_life: Float32, dt: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def spring_damp_quat(q: Quat, target: Quat, half_life: Float32, dt: Float32) -> Quat`
-- aliases: `SPRING_MOTOR`, `SPRING_SPLIT`
 
 ### `procedural/delaunay.mojo`
 2D Delaunay triangulation, Bowyer-Watson on exact predicates (ROADMAP 17.69).
 - `def delaunay(pts: List[SIMD[.float32, 2]]) -> List[Int]`
 - `def delaunay_walk(pts: List[SIMD[.float32, 2]]) -> List[Int]`
 - `def is_delaunay(pts: List[SIMD[.float32, 2]], tri: List[Int]) -> Bool`
+
+### `procedural/foot_lock.mojo`
+Foot locking (ROADMAP 17.3): a foot the animation has on the ground stays where it came down.
+- struct `FootLock` — 3 methods
 
 ### `procedural/fsm.mojo`
 Hierarchical state machine (UML-statechart flavour), data-driven.
@@ -786,25 +803,36 @@ Character inverse kinematics (ROADMAP 17.3).
 - struct `FootPlant` — 0 methods
 - struct `TwoBone` — 0 methods
 - `def chain_lengths(joints: List[SIMD[.float32, 4]]) -> List[Float32]`
-- `def fabrik(mut joints: List[SIMD[.float32, 4]], target: SIMD[.float32, 4], iters: Int = Int(16), tol: Float32 = 1.0E-4) -> Int`
-- `def fabrik_multi(mut shared: SIMD[.float32, 4], root_anchor: SIMD[.float32, 4], root_len: Float32, mut chains: List[List[SIMD[.float32, 4]]], targets: List[SIMD[.float32, 4]], iters: Int = Int(16)) -> Real`
-- `def foot_plant(ankle: SIMD[.float32, 4], ankle_height: Float32, ground_y: Float32, ground_normal: SIMD[.float32, 4], max_lift: Float32, max_tilt: Float32) -> FootPlant`
-- `def look_at(forward: SIMD[.float32, 4], desired: SIMD[.float32, 4], max_angle: Float32) -> Tuple[SIMD[.float32, 4], Float32]`
-- `def rotate(v: SIMD[.float32, 4], axis: SIMD[.float32, 4], angle: Float32) -> Vec3`
-- `def two_bone(root: SIMD[.float32, 4], mid: SIMD[.float32, 4], end: SIMD[.float32, 4], target: SIMD[.float32, 4], pole: SIMD[.float32, 4]) -> TwoBone`
+- `def fabrik(mut joints: List[SIMD[.float32, 4]], target: Vec3, iters: Int = Int(16), tol: Float32 = 1.0E-4) -> Int`
+- `def fabrik_multi(mut shared: Vec3, root_anchor: Vec3, root_len: Float32, mut chains: List[List[SIMD[.float32, 4]]], targets: List[SIMD[.float32, 4]], iters: Int = Int(16)) -> Real`
+- `def foot_plant(ankle: Vec3, ankle_height: Float32, ground_y: Float32, ground_normal: Vec3, max_lift: Float32, max_tilt: Float32) -> FootPlant`
+- `def look_at(forward: Vec3, desired: Vec3, max_angle: Float32) -> Tuple[SIMD[.float32, 4], Float32]`
+- `def rotate(v: Vec3, axis: Vec3, angle: Float32) -> Vec3`
+- `def two_bone(root: Vec3, mid: Vec3, end: Vec3, target: Vec3, pole: Vec3) -> TwoBone`
+
+### `procedural/ik_ad.mojo`
+Differentiable IK (ROADMAP 17.3): the gradients of `procedural.ik` and the solver built on them.
+- struct `TwoBoneGrad` — 0 methods
+- struct `V3` — 5 methods
+- `def chain_end[F: SolverField](joints: List[SIMD[.float32, 4]], half: List[V3[F]]) -> V3[F]`
+- `def chain_jacobian(joints: List[SIMD[.float32, 4]]) -> List[SIMD[.float32, 4]]`
+- `def jacobian_ik(mut joints: List[SIMD[.float32, 4]], target: Vec3, iters: Int = Int(50), tol: Float32 = 1.0E-4) -> Int`
+- `def two_bone_field[F: SolverField](l1: F, l2: F, root: V3[F], target: V3[F], pole: V3[F]) -> Tuple[V3[F], V3[F]]`
+- `def two_bone_grad(l1: Float32, l2: Float32, root: Vec3, target: Vec3, pole: Vec3) -> TwoBoneGrad`
 
 ### `procedural/ik_pose.mojo`
 IK results written back into a `Pose` as per-bone rotations (ROADMAP 17.3 leftover).
 - `def in_subtree(parent: List[Int], b: Int, top: Int) -> Bool`
-- `def rotate_subtree(mut pose: Pose, parent: List[Int], top: Int, pivot: SIMD[.float32, 4], r: Quat)`
-- `def shortest_arc(a: SIMD[.float32, 4], b: SIMD[.float32, 4]) -> Quat`
+- `def rotate_subtree(mut pose: Pose, parent: List[Int], top: Int, pivot: Vec3, r: Quat)`
+- `def shortest_arc(a: Vec3, b: Vec3) -> Quat`
 - `def to_local(world: Pose, parent: List[Int]) -> Pose`
-- `def two_bone_pose(mut pose: Pose, parent: List[Int], root: Int, mid: Int, end: Int, target: SIMD[.float32, 4], pole: SIMD[.float32, 4]) -> TwoBone`
+- `def two_bone_pose(mut pose: Pose, parent: List[Int], root: Int, mid: Int, end: Int, target: Vec3, pole: Vec3) -> TwoBone`
 
 ### `procedural/inertialize.mojo`
 Inertialized transitions (ROADMAP 17.64; Bollinger, GDC 2018).
 - struct `Inertializer` — 3 methods
-- aliases: `INERT_MOTOR`, `INERT_SPLIT`
+- struct `PoseSpace` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `motor`, `split`
 
 ### `procedural/levelgen.mojo`
 Level structure generators (ROADMAP 17.69): maze, BSP rooms and corridors, L-system, Wave Function Collapse.
@@ -874,16 +902,19 @@ Height-field generation (ROADMAP 17.69).
 ### `procedural/tween.mojo`
 Easing curves and a generic value tween, screw-interpolated for motors.
 - trait `Interpolator` — 0 methods
+- struct `Ease` : Equatable, Writable — 0 methods
+- struct `EaseCurve` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `EaseSide` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `GeodesicMotor2` : Interpolator — 1 methods
 - struct `GeodesicMotor3` : Interpolator — 1 methods
 - struct `LerpReal` : Interpolator — 1 methods
 - struct `LerpVec3` : Interpolator — 1 methods
 - struct `Tween` — 7 methods
-- `def ease[kind: Int](t: Float32) -> Real`
-- `def ease_dyn(kind: Int, t: Float32) -> Real`
+- `def ease[e: Ease](t: Float32) -> Real`
+- `def ease_dyn(e: Ease, t: Float32) -> Real`
 - `def lerp_real(a: Float32, b: Float32, t: Float32) -> Real`
-- `def lerp_vec3(a: SIMD[.float32, 4], b: SIMD[.float32, 4], t: Float32) -> Vec3`
-- aliases: `EASE_BACK_IN`, `EASE_BACK_INOUT`, `EASE_BACK_OUT`, `EASE_BOUNCE_IN`, `EASE_BOUNCE_INOUT`, `EASE_BOUNCE_OUT`, `EASE_CIRC_IN`, `EASE_CIRC_INOUT`, `EASE_CIRC_OUT`, `EASE_COUNT`, `EASE_CUBIC_IN`, `EASE_CUBIC_INOUT`, `EASE_CUBIC_OUT`, `EASE_ELASTIC_IN`, `EASE_ELASTIC_INOUT`, `EASE_ELASTIC_OUT`, `EASE_EXPO_IN`, `EASE_EXPO_INOUT`, `EASE_EXPO_OUT`, `EASE_LINEAR`, `EASE_QUAD_IN`, `EASE_QUAD_INOUT`, `EASE_QUAD_OUT`, `EASE_QUART_IN`, `EASE_QUART_INOUT`, `EASE_QUART_OUT`, `EASE_QUINT_IN`, `EASE_QUINT_INOUT`, `EASE_QUINT_OUT`, `EASE_SINE_IN`, `EASE_SINE_INOUT`, `EASE_SINE_OUT`, `PI`, `Value`
+- `def lerp_vec3(a: Vec3, b: Vec3, t: Float32) -> Vec3`
+- aliases: `PI`, `Value`, `back`, `both`, `bounce`, `circ`, `cubic`, `elastic`, `end`, `expo`, `linear`, `quad`, `quart`, `quint`, `sine`, `start`
 
 ## spatial (layer 2) — 8 modules, 16 public declarations
 
@@ -905,7 +936,7 @@ A bounding-volume tree whose boxes come and go one at a time.
 ### `spatial/gpu_lbvh.mojo`
 GPU-side LBVH front half: Morton codes and the sort, on the device.
 - `def bitonic_kernel[LT: TensorLayout](codes: TileTensor[.uint32, LT, MutAnyOrigin], idx: TileTensor[.uint32, LT, MutAnyOrigin], npad: Int32, k: Int32, j: Int32)`
-- `def gpu_morton_order_ctx[N: Int, NPAD: Int](mut ctx: DeviceContextBase, boxes: List[AABB[Int(3)]], mut out_order: List[Int])`
+- `def gpu_morton_order_ctx[N: Int, NPAD: Int](mut ctx: DeviceContext, boxes: List[AABB[Int(3)]], mut out_order: List[Int])`
 - `def morton_kernel[LT: TensorLayout](cx: TileTensor[.float32, LT, MutAnyOrigin], cy: TileTensor[.float32, LT, MutAnyOrigin], cz: TileTensor[.float32, LT, MutAnyOrigin], codes: TileTensor[.uint32, LT, MutAnyOrigin], idx: TileTensor[.uint32, LT, MutAnyOrigin], n: Int32, npad: Int32, minx: Float32, miny: Float32, minz: Float32, invx: Float32, invy: Float32, invz: Float32)`
 - aliases: `fdt`, `udt`
 
@@ -926,7 +957,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 23 modules, 183 public declarations
+## collision (layer 3) — 23 modules, 186 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -940,7 +971,7 @@ Persistent (incremental) BVH broadphase: the frame-coherent path.
 
 ### `collision/bp_gpu.mojo`
 GPU broadphase: the all-pairs AABB test, run on the device.
-- `def gpu_pairs_ctx[N: Int, CAP: Int](mut ctx: DeviceContextBase, items: List[BoxProxy[Int(3)]], mut out: List[Pair]) -> Bool`
+- `def gpu_pairs_ctx[N: Int, CAP: Int](mut ctx: DeviceContext, items: List[BoxProxy[Int(3)]], mut out: List[Pair]) -> Bool`
 - `def pair_kernel[LT: TensorLayout, ILT: TensorLayout, CLT: TensorLayout](lox: TileTensor[.float32, LT, MutAnyOrigin], loy: TileTensor[.float32, LT, MutAnyOrigin], loz: TileTensor[.float32, LT, MutAnyOrigin], hix: TileTensor[.float32, LT, MutAnyOrigin], hiy: TileTensor[.float32, LT, MutAnyOrigin], hiz: TileTensor[.float32, LT, MutAnyOrigin], out_a: TileTensor[.int32, ILT, MutAnyOrigin], out_b: TileTensor[.int32, ILT, MutAnyOrigin], cursor: TileTensor[.int32, CLT, MutAnyOrigin], n: Int32, cap: Int32)`
 - aliases: `fdt`, `idt`
 
@@ -970,12 +1001,12 @@ Broadphase: cheaply find candidate overlapping pairs so the (expensive) narrowph
 ### `collision/clip.mojo`
 Reference/incident-edge contact clipping for 2D convex polygons.
 - struct `ClipEdge` — 1 methods
-- `def best_edge(p: Polygon, n: SIMD[.float32, 2]) -> ClipEdge`
-- `def clip_manifold(a: Polygon, b: Polygon, normal: SIMD[.float32, 2], mut pts: List[SIMD[.float32, 2]], mut depths: List[Float32]) -> Bool`
+- `def best_edge(p: Polygon, n: Vec2) -> ClipEdge`
+- `def clip_manifold(a: Polygon, b: Polygon, normal: Vec2, mut pts: List[SIMD[.float32, 2]], mut depths: List[Float32]) -> Bool`
 
 ### `collision/collider_set.mojo`
 Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
-- struct `ColliderSet` — 50 methods
+- struct `ColliderSet` — 52 methods
 - struct `CompoundSpec` : Sized — 6 methods
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
@@ -998,24 +1029,25 @@ Contact events: began/stay/ended diff over two frames' contact sets (audit clust
 Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
 - struct `RawContact` — 0 methods
 - struct `StepMotion` — 3 methods
-- `def capsule_triangle_manifold(p0: SIMD[.float32, 4], p1: SIMD[.float32, 4], r: Float32, margin: Float32, v0: SIMD[.float32, 4], v1: SIMD[.float32, 4], v2: SIMD[.float32, 4], face_n: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
+- `def capsule_triangle_manifold(p0: Vec3, p1: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
 - `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
-- `def reach_spin(omega: SIMD[.float32, 4], half: SIMD[.float32, 4]) -> Real`
-- `def speculative_margin(vel_a: SIMD[.float32, 4], vel_b: SIMD[.float32, 4], spec_dt: Float32, base: Float32 = 0.02) -> Real`
-- `def sphere_triangle_manifold(c: SIMD[.float32, 4], r: Float32, margin: Float32, v0: SIMD[.float32, 4], v1: SIMD[.float32, 4], v2: SIMD[.float32, 4], face_n: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
-- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact], margin_base: Float32 = 0.02, spin_infl: Float32 = Float32("0"))`
-- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact], keep: Float32 = 0.02, move: Optional[StepMotion] = None)`
-- `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: SIMD[.float32, 4], vel_j: SIMD[.float32, 4], spec_dt: Float32, mut out: List[RawContact], mut sensors: List[RawContact], margin_base: Float32 = 0.02, omega_i: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)), omega_j: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)))`
-- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: List[RawContact])`
+- `def reach_spin(omega: Vec3, half: Vec3) -> Real`
+- `def speculative_margin(vel_a: Vec3, vel_b: Vec3, spec_dt: Float32, base: Float32 = 0.02) -> Real`
+- `def sphere_triangle_manifold(c: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
+- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], margin_base: Float32 = 0.02, spin_infl: Float32 = Float32("0"))`
+- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], keep: Float32 = 0.02, move: Optional[StepMotion] = None)`
+- `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Float32, mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact], margin_base: Float32 = 0.02, omega_i: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), omega_j: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")))`
+- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact])`
+- aliases: `SIDE_BACK`, `SIDE_EDGE`, `SIDE_FRONT`
 
 ### `collision/gpu_narrow.mojo`
 GPU narrowphase (ROADMAP 17.17): `NarrowBatch` pair records turned into manifolds on the device, one thread per pair.
 - struct `GpuNarrow` — 1 methods
-- `def narrow_kernel(inp: Pointer[Float32, MutAnyOrigin], res: Pointer[Float32, MutAnyOrigin], count: Int32)`
+- `def narrow_kernel(inp: FPtr, res: FPtr, count: Int32)`
 
 ### `collision/gpu_raycast.mojo`
 Batched GPU raycasting: one thread per ray, all boxes tested.
-- `def gpu_raycast_ctx[NB: Int, NR: Int](mut ctx: DeviceContextBase, items: List[BoxProxy[Int(3)]], rays: List[Ray[Int(3)]], mut out_proxy: List[Int], mut out_t: List[Float32], max_t: Float32)`
+- `def gpu_raycast_ctx[NB: Int, NR: Int](mut ctx: DeviceContext, items: List[BoxProxy[Int(3)]], rays: List[Ray[Int(3)]], mut out_proxy: List[Int], mut out_t: List[Float32], max_t: Float32)`
 - `def raycast_kernel[BLT: TensorLayout, RLT: TensorLayout](blox: TileTensor[.float32, BLT, MutAnyOrigin], bloy: TileTensor[.float32, BLT, MutAnyOrigin], bloz: TileTensor[.float32, BLT, MutAnyOrigin], bhix: TileTensor[.float32, BLT, MutAnyOrigin], bhiy: TileTensor[.float32, BLT, MutAnyOrigin], bhiz: TileTensor[.float32, BLT, MutAnyOrigin], rox: TileTensor[.float32, RLT, MutAnyOrigin], roy: TileTensor[.float32, RLT, MutAnyOrigin], roz: TileTensor[.float32, RLT, MutAnyOrigin], rdx: TileTensor[.float32, RLT, MutAnyOrigin], rdy: TileTensor[.float32, RLT, MutAnyOrigin], rdz: TileTensor[.float32, RLT, MutAnyOrigin], out_p: TileTensor[.int32, RLT, MutAnyOrigin], out_t: TileTensor[.float32, RLT, MutAnyOrigin], nb: Int32, nr: Int32, max_t: Float32)`
 - aliases: `fdt`, `idt`
 
@@ -1032,14 +1064,14 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `OBBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
-- `def box_box_manifold(ca: SIMD[.float32, 4], axa: Array[SIMD[.float32, 4], Int(3)], ha: SIMD[.float32, 4], cb: SIMD[.float32, 4], axb: Array[SIMD[.float32, 4], Int(3)], hb: SIMD[.float32, 4], spec: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
-- `def capsule_box_manifold(cc: SIMD[.float32, 4], cax: SIMD[.float32, 4], hl: Float32, r: Float32, cb: SIMD[.float32, 4], axb: Array[SIMD[.float32, 4], Int(3)], hb: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
-- `def capsule_capsule_manifold(ca: SIMD[.float32, 4], axa: SIMD[.float32, 4], ha: Float32, ra: Float32, cb: SIMD[.float32, 4], axb: SIMD[.float32, 4], hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
-- `def capsule_sphere_manifold(cc: SIMD[.float32, 4], cax: SIMD[.float32, 4], hl: Float32, r: Float32, cs: SIMD[.float32, 4], rs: Float32) -> ContactManifold[Int(3)]`
-- `def sphere_box_manifold(cs: SIMD[.float32, 4], r: Float32, cb: SIMD[.float32, 4], axb: Array[SIMD[.float32, 4], Int(3)], hb: SIMD[.float32, 4]) -> ContactManifold[Int(3)]`
-- `def sphere_sphere_manifold(ca: SIMD[.float32, 4], ra: Float32, cb: SIMD[.float32, 4], rb: Float32) -> ContactManifold[Int(3)]`
-- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: SIMD[.float32, 4]) -> List[Int]`
-- `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: SIMD[.float32, 4]) -> Tuple[Array[Int, Int(4)], Int]`
+- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
+- `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
+- `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
+- `def capsule_sphere_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cs: Vec3, rs: Float32) -> ContactManifold[Int(3)]`
+- `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
+- `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
+- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3) -> List[Int]`
+- `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3) -> Tuple[Array[Int, Int(4)], Int]`
 - aliases: `Axes3`, `MAX`, `dim`
 
 ### `collision/material.mojo`
@@ -1051,7 +1083,7 @@ Per-body physics materials: combine modes (ROADMAP 17.23).
 Batched narrowphase on flat arrays (ROADMAP 17.17): the per-thread body of the GPU narrowphase kernel, also run on the host.
 - struct `NarrowBatch` — 4 methods
 - `def is_batchable(kind: Int) -> Bool`
-- `def narrow_pair(inp: Pointer[Float32, MutAnyOrigin], res: Pointer[Float32, MutAnyOrigin], k: Int)`
+- `def narrow_pair(inp: FPtr, res: FPtr, k: Int)`
 - aliases: `FPtr`, `OUT_STRIDE`, `O_COUNT`, `O_HIT`, `O_NORMAL`, `O_POINTS`, `PAIR_STRIDE`, `P_AX_A`, `P_AX_B`, `P_HALF_A`, `P_HALF_B`, `P_INFL`, `P_KA`, `P_KB`, `P_MR`, `P_POS_A`, `P_POS_B`
 
 ### `collision/narrowphase.mojo`
@@ -1086,13 +1118,13 @@ Scene queries — the swap seam: raycast / overlap over interchangeable indexes.
 ### `collision/toi.mojo`
 Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 - struct `ToiResult` — 0 methods
-- `def swept_box_toi(ca: SIMD[.float32, 4], axa: Array[SIMD[.float32, 4], Int(3)], ha: SIMD[.float32, 4], cb: SIMD[.float32, 4], axb: Array[SIMD[.float32, 4], Int(3)], hb: SIMD[.float32, 4], rel_disp: SIMD[.float32, 4]) -> ToiResult`
+- `def swept_box_toi(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, rel_disp: Vec3) -> ToiResult`
 
 ### `collision/trimesh.mojo`
 Static level geometry: triangle meshes and heightfields.
 - struct `HeightField` — 14 methods
-- struct `TriMesh` — 9 methods
-- `def closest_point_on_triangle(p: SIMD[.float32, 4], a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4]) -> Vec3`
+- struct `TriMesh` — 10 methods
+- `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
 
 ### `collision/world_query.mojo`
 World queries against the REAL collider geometry (ROADMAP 17.13).
@@ -1102,32 +1134,32 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - struct `QueryFilter` — 3 methods
 - struct `QueryIndexOf` — 2 methods
 - struct `QueryShape` — 6 methods
-- `def capsule_cast(cs: ColliderSet, poses: List[Pose3], a: SIMD[.float32, 4], b: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
-- `def capsule_penetrations(cs: ColliderSet, poses: List[Pose3], a: SIMD[.float32, 4], b: SIMD[.float32, 4], r: Float32, f: QueryFilter) -> List[Penetration]`
+- `def capsule_cast(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
+- `def capsule_penetrations(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, f: QueryFilter) -> List[Penetration]`
 - `def closest_points(cs: ColliderSet, poses: List[Pose3], i: Int, j: Int, search: Float32 = 1.0E+30) -> ConvexDistance`
 - `def desc_distance(cs: ColliderSet, da: ShapeDesc, pa: Pose3, db: ShapeDesc, pb: Pose3) -> ConvexDistance`
 - `def kid_distance[A: Support3](cs: ColliderSet, a: A, ra: Float32, d: ShapeDesc, pose: Pose3) -> ConvexDistance`
-- `def nearest_surface(cs: ColliderSet, poses: List[Pose3], p: SIMD[.float32, 4], f: QueryFilter, search: Float32 = 1) -> Tuple[Int, Probe]`
-- `def overlap_capsule(cs: ColliderSet, poses: List[Pose3], a: SIMD[.float32, 4], b: SIMD[.float32, 4], r: Float32, f: QueryFilter) -> List[Int]`
+- `def nearest_surface(cs: ColliderSet, poses: List[Pose3], p: Vec3, f: QueryFilter, search: Float32 = 1) -> Tuple[Int, Probe]`
+- `def overlap_capsule(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, f: QueryFilter) -> List[Int]`
 - `def overlap_shape(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Int]`
-- `def overlap_sphere(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, f: QueryFilter) -> List[Int]`
-- `def point_distance(cs: ColliderSet, i: Int, pose: Pose3, p: SIMD[.float32, 4], search: Float32 = 1.0E+30) -> Probe`
-- `def pose3_of(position: SIMD[.float32, 4], q: Quat) -> Pose3`
+- `def overlap_sphere(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, f: QueryFilter) -> List[Int]`
+- `def point_distance(cs: ColliderSet, i: Int, pose: Pose3, p: Vec3, search: Float32 = 1.0E+30) -> Probe`
+- `def pose3_of(position: Vec3, q: Quat) -> Pose3`
 - `def query_index(cs: ColliderSet, var poses: List[Pose3], sah: Bool = False, lbvh: Bool = True) -> QueryIndex`
-- `def ray_cast(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
-- `def ray_cast_all(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter, max_hits: Int = Int(64)) -> List[Hit]`
-- `def ray_cast_any(cs: ColliderSet, poses: List[Pose3], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Bool`
+- `def ray_cast(cs: ColliderSet, poses: List[Pose3], origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
+- `def ray_cast_all(cs: ColliderSet, poses: List[Pose3], origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter, max_hits: Int = Int(64)) -> List[Hit]`
+- `def ray_cast_any(cs: ColliderSet, poses: List[Pose3], origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Bool`
 - `def ray_cast_batch(cs: ColliderSet, poses: List[Pose3], origins: List[SIMD[.float32, 4]], dirs: List[SIMD[.float32, 4]], max_t: Float32, f: QueryFilter) -> List[Hit]`
-- `def ray_cast_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
-- `def ray_collider(cs: ColliderSet, i: Int, pose: Pose3, origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, backfaces: Bool = True) -> Hit`
-- `def segment_distance(cs: ColliderSet, i: Int, pose: Pose3, a: SIMD[.float32, 4], b: SIMD[.float32, 4], search: Float32 = 1.0E+30) -> Tuple[Probe, SIMD[.float32, 4]]`
-- `def shape_cast(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
+- `def ray_cast_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
+- `def ray_collider(cs: ColliderSet, i: Int, pose: Pose3, origin: Vec3, dir: Vec3, max_t: Float32, backfaces: Bool = True) -> Hit`
+- `def segment_distance(cs: ColliderSet, i: Int, pose: Pose3, a: Vec3, b: Vec3, search: Float32 = 1.0E+30) -> Tuple[Probe, SIMD[.float32, 4]]`
+- `def shape_cast(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - `def shape_distance(cs: ColliderSet, i: Int, pose: Pose3, pts: List[SIMD[.float32, 4]], r: Float32, search: Float32 = 1.0E+30) -> Tuple[ConvexDistance, Int]`
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
-- `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: SIMD[.float32, 4], r: Float32, dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
+- `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - aliases: `QueryIndex`
 
-## nav (layer 3) — 8 modules, 61 public declarations
+## nav (layer 3) — 8 modules, 62 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1148,13 +1180,13 @@ Grid tools over a dimension parameter `D` (2 or 3): A* and Jump Point Search, Di
 - struct `GridMap` — 12 methods
 - struct `GridPath` — 0 methods
 - struct `Moves` — 3 methods
-- `def field_of_view[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
-- `def field_of_view_walk[D: Int](g: GridMap[D], origin: SIMD[.int64, 4], radius: Float32) -> List[Bool]`
+- `def field_of_view[D: Int](g: GridMap[D], origin: Cell, radius: Float32) -> List[Bool]`
+- `def field_of_view_walk[D: Int](g: GridMap[D], origin: Cell, radius: Float32) -> List[Bool]`
 - `def find_many[D: Int](mut grid: GridMap[D], mut starts: List[SIMD[.int64, 4]], mut goals: List[SIMD[.int64, 4]], diagonal: Bool = True, workers: Int = Int(0), jump: Bool = False) -> List[GridPath]`
 - `def flow_many[D: Int](mut grid: GridMap[D], mut goal_sets: List[List[SIMD[.int64, 4]]], diagonal: Bool = True, workers: Int = Int(0)) -> Tuple[List[GridFlow[D]], List[Int]]`
-- `def heuristic[D: Int](a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool) -> Real`
-- `def line_clear[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4]) -> Bool`
-- `def reachable[D: Int](g: GridMap[D], a: SIMD[.int64, 4], b: SIMD[.int64, 4], diagonal: Bool = False) -> Bool`
+- `def heuristic[D: Int](a: Cell, b: Cell, diagonal: Bool) -> Real`
+- `def line_clear[D: Int](g: GridMap[D], a: Cell, b: Cell) -> Bool`
+- `def reachable[D: Int](g: GridMap[D], a: Cell, b: Cell, diagonal: Bool = False) -> Bool`
 - aliases: `Cell`
 
 ### `nav/heightfield.mojo`
@@ -1178,15 +1210,15 @@ Hierarchical long-range pathfinding over navmesh tiles (ROADMAP 17.14).
 
 ### `nav/nav_input.mojo`
 Navmesh bake input built from primitives (ROADMAP 17.14).
-- `def nav_box(mut verts: List[SIMD[.float32, 4]], mut tris: List[Int], c: SIMD[.float32, 4], h: SIMD[.float32, 4])`
+- `def nav_box(mut verts: List[SIMD[.float32, 4]], mut tris: List[Int], c: Vec3, h: Vec3)`
 - `def nav_quad(mut verts: List[SIMD[.float32, 4]], mut tris: List[Int], x0: Float32, z0: Float32, x1: Float32, z1: Float32, y: Float32)`
-- `def nav_tri(mut verts: List[SIMD[.float32, 4]], mut tris: List[Int], a: SIMD[.float32, 4], b: SIMD[.float32, 4], c: SIMD[.float32, 4])`
+- `def nav_tri(mut verts: List[SIMD[.float32, 4]], mut tris: List[Int], a: Vec3, b: Vec3, c: Vec3)`
 
 ### `nav/navmesh.mojo`
 Navigation mesh: convex polygons + portals over a compact field (ROADMAP 17.14).
 - struct `NavMesh` — 16 methods
 - `def bake_navmesh(verts: List[SIMD[.float32, 4]], tris: List[Int], cfg: NavBakeConfig) -> NavMesh`
-- `def dist3(a: SIMD[.float32, 4], b: SIMD[.float32, 4]) -> Real`
+- `def dist3(a: Vec3, b: Vec3) -> Real`
 
 ### `nav/path.mojo`
 Pathfinding over a `NavMesh` (ROADMAP 17.14).
@@ -1196,10 +1228,11 @@ Pathfinding over a `NavMesh` (ROADMAP 17.14).
 - struct `GridAStar` : PathFinder — 1 methods
 - struct `MinHeap` : Sized — 3 methods
 - struct `NavPath` — 2 methods
+- struct `PathLink` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `PolyFunnel` : PathFinder — 2 methods
 - `def smooth_path(mesh: NavMesh, path: NavPath) -> NavPath`
-- `def string_pull(lefts: List[SIMD[.float32, 4]], rights: List[SIMD[.float32, 4]], mut out: NavPath, flag_last: Int)`
-- aliases: `PATH_OFFMESH`, `PATH_WALK`
+- `def string_pull(lefts: List[SIMD[.float32, 4]], rights: List[SIMD[.float32, 4]], mut out: NavPath, flag_last: PathLink)`
+- aliases: `offmesh`, `walk`
 
 ### `nav/volume.mojo`
 3D volume navigation for flying / swimming agents (ROADMAP 17.14).
@@ -1212,7 +1245,7 @@ Pathfinding over a `NavMesh` (ROADMAP 17.14).
 - `def portal(vol: VolumeNav, a: Int, b: Int) -> Vec3`
 - `def smooth_volume(vol: VolumeNav, path: NavPath) -> NavPath`
 
-## scheduler (layer 3) — 15 modules, 63 public declarations
+## scheduler (layer 3) — 15 modules, 59 public declarations
 
 ### `scheduler/build_opts.mojo`
 Build-time options of the scheduler package (ROADMAP 17.89 W1).
@@ -1221,9 +1254,10 @@ Build-time options of the scheduler package (ROADMAP 17.89 W1).
 ### `scheduler/dispatch.mojo`
 Injectable parallel-for (ROADMAP 17.75): who runs the engine's fan-outs.
 - trait `Task` — 0 methods
-- struct `Dispatch` — 5 methods
+- struct `Dispatch` : EnumLike, __Union — 0 methods
+- struct `HostPool` — 0 methods
 - `def dispatch_for[T: Task](d: Dispatch, mut task: T, n: Int, workers: Int = Int(0))`
-- aliases: `DISPATCH_HOST`, `DISPATCH_PARALLEL`, `DISPATCH_REVERSE`, `DISPATCH_SERIAL`, `DISPATCH_WORK_STEALING`, `HostParallelFor`, `Opaque`, `TaskFn`
+- aliases: `HostParallelFor`, `Opaque`, `TaskFn`
 
 ### `scheduler/entity_actor.mojo`
 Entity-as-actor scheduler: every entity is an actor with a mailbox.
@@ -1308,20 +1342,24 @@ Deterministic tick-based timers: schedule, cancel, advance.
 A work-stealing task pool, as an alternative to static fan-out.
 - `def ws_parallel_for[BodyT: def(Int) -> None](body: BodyT, n: Int, workers: Int)`
 
-## ai (layer 4) — 10 modules, 76 public declarations
+## ai (layer 4) — 10 modules, 68 public declarations
 
 ### `ai/blackboard.mojo`
 Blackboard: keyed agent memory shared by decision makers (ROADMAP 17.15).
 - struct `Blackboard` : Sized — 9 methods
-- aliases: `CMP_EQ`, `CMP_FALSE`, `CMP_GE`, `CMP_GT`, `CMP_LE`, `CMP_LT`, `CMP_NE`, `CMP_SET`, `CMP_TRUE`, `CMP_UNSET`
+- struct `Cmp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `eq`, `ge`, `gt`, `is_false`, `is_set`, `is_true`, `is_unset`, `le`, `lt`, `ne`
 
 ### `ai/bt.mojo`
 Behavior trees (ROADMAP 17.15).
 - trait `BtHost` — 0 methods
 - struct `BehaviorTree` : Sized — 16 methods
+- struct `BtArity` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `BtNode` : EnumLike, __Union — 1 methods
 - struct `BtState` — 0 methods
-- `def bt_tick[H: BtHost](tree: BehaviorTree, mut st: BtState, mut host: H, agent: Int, mut bb: Blackboard) -> Int`
-- aliases: `BT_ACTION`, `BT_CHECK`, `BT_CONDITION`, `BT_COOLDOWN`, `BT_GUARD`, `BT_INVERTER`, `BT_PARALLEL`, `BT_REPEAT`, `BT_SELECTOR`, `BT_SEQUENCE`, `BT_SERVICE`, `BT_SUCCEEDER`, `BT_WAIT`, `FAILURE`, `RUNNING`, `SUCCESS`
+- struct `BtStatus` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def bt_tick[H: BtHost](tree: BehaviorTree, mut st: BtState, mut host: H, agent: Int, mut bb: Blackboard) -> BtStatus`
+- aliases: `failure`, `many`, `none`, `one`, `running`, `success`
 
 ### `ai/decision.mojo`
 Decision-making seam (ROADMAP 17.15): `Decider`.
@@ -1347,42 +1385,45 @@ Influence maps and team visibility / fog of war (ROADMAP 17.15).
 Perception: sight, hearing, memory (ROADMAP 17.15).
 - struct `Memory` — 0 methods
 - struct `Perception` — 12 methods
+- struct `Sense` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
 - struct `SenseConfig` — 1 methods
-- aliases: `SENSE_HEARING`, `SENSE_SIGHT`
+- aliases: `hearing`, `sight`
 
 ### `ai/planner.mojo`
 Planners: GOAP and HTN (ROADMAP 17.15).
 - struct `Goap` — 2 methods
 - struct `Htn` — 4 methods
+- struct `HtnTask` : EnumLike, __Union — 0 methods
 - struct `Op` — 2 methods
-- aliases: `TASK_COMPOUND`, `TASK_PRIMITIVE`
 
 ### `ai/smart_objects.mojo`
 Smart objects: interaction slots with reservation (ROADMAP 17.15).
+- struct `SlotState` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SmartObjects` — 9 methods
-- aliases: `SLOT_FREE`, `SLOT_OCCUPIED`, `SLOT_RESERVED`
+- aliases: `free`, `occupied`, `reserved`
 
 ### `ai/steering.mojo`
 Steering behaviours, flocking and formations (ROADMAP 17.15).
 - struct `Flock` : Sized — 3 methods
 - struct `FlockParams` — 0 methods
 - struct `Formation` — 2 methods
-- `def arrive(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], target: SIMD[.float32, 4], max_speed: Float32, slow_radius: Float32) -> Vec3`
-- `def evade(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], threat: SIMD[.float32, 4], threat_vel: SIMD[.float32, 4], max_speed: Float32) -> Vec3`
-- `def flee(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], threat: SIMD[.float32, 4], max_speed: Float32) -> Vec3`
-- `def follow_path(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], path: List[SIMD[.float32, 4]], look_ahead: Float32, max_speed: Float32) -> Vec3`
-- `def pursue(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], quarry: SIMD[.float32, 4], quarry_vel: SIMD[.float32, 4], max_speed: Float32) -> Vec3`
-- `def seek(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], target: SIMD[.float32, 4], max_speed: Float32) -> Vec3`
-- `def wander(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], mut angle: Float32, mut rng: UInt64, max_speed: Float32, dist: Float32, radius: Float32, jitter: Float32) -> Vec3`
-- aliases: `FORMATION_COLUMN`, `FORMATION_LINE`, `FORMATION_WEDGE`
+- struct `FormationKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- `def arrive(pos: Vec3, vel: Vec3, target: Vec3, max_speed: Float32, slow_radius: Float32) -> Vec3`
+- `def evade(pos: Vec3, vel: Vec3, threat: Vec3, threat_vel: Vec3, max_speed: Float32) -> Vec3`
+- `def flee(pos: Vec3, vel: Vec3, threat: Vec3, max_speed: Float32) -> Vec3`
+- `def follow_path(pos: Vec3, vel: Vec3, path: List[SIMD[.float32, 4]], look_ahead: Float32, max_speed: Float32) -> Vec3`
+- `def pursue(pos: Vec3, vel: Vec3, quarry: Vec3, quarry_vel: Vec3, max_speed: Float32) -> Vec3`
+- `def seek(pos: Vec3, vel: Vec3, target: Vec3, max_speed: Float32) -> Vec3`
+- `def wander(pos: Vec3, vel: Vec3, mut angle: Float32, mut rng: UInt64, max_speed: Float32, dist: Float32, radius: Float32, jitter: Float32) -> Vec3`
+- aliases: `column`, `line`, `wedge`
 
 ### `ai/utility.mojo`
 Utility AI (ROADMAP 17.15).
 - struct `Consideration` — 1 methods
+- struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
-- aliases: `CURVE_LINEAR`, `CURVE_LOGISTIC`, `CURVE_POLY`, `CURVE_STEP`, `CURVE_STEP_BELOW`
 
-## physics (layer 4) — 91 modules, 519 public declarations
+## physics (layer 4) — 92 modules, 527 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1407,9 +1448,14 @@ Compile-time adjoint generation: the reverse pass emitted by `comptime`.
 ### `physics/artic_batch.mojo`
 Batched articulations on flat arrays (ROADMAP 17.17): the per-thread body of the GPU articulation kernel, also run on the host.
 - struct `ArticBatch` — 7 methods
-- `def aba_instance(model: Pointer[Float32, MutAnyOrigin], parent: Pointer[Int32, MutAnyOrigin], n: Int, state: Pointer[Float32, MutAnyOrigin], qdd: Pointer[Float32, MutAnyOrigin], ws: Pointer[Float32, MutAnyOrigin], gravity: SIMD[.float32, 4])`
-- `def artic_step_instance(model: Pointer[Float32, MutAnyOrigin], parent: Pointer[Int32, MutAnyOrigin], n: Int, state: Pointer[Float32, MutAnyOrigin], qdd: Pointer[Float32, MutAnyOrigin], ws: Pointer[Float32, MutAnyOrigin], gravity: SIMD[.float32, 4], dt: Float32)`
+- `def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: FPtr, gravity: Vec3)`
+- `def artic_step_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: FPtr, gravity: Vec3, dt: Float32)`
 - aliases: `FPtr`, `IPtr`, `MODEL_STRIDE`, `M_AXIS`, `M_COM`, `M_IDIAG`, `M_KIND`, `M_MASS`, `M_PIVOT`, `WS`, `W_AV`, `W_AW`, `W_CV`, `W_CW`, `W_D`, `W_IA`, `W_PV`, `W_PW`, `W_Q`, `W_U`, `W_UV`, `W_UW`, `W_V`, `W_W`
+
+### `physics/body_ref.mojo`
+The component that links an ECS entity to a scene body, shared by `gameplay.runtime` and `embed.entities`.
+- struct `RigidBodyRef` : ComponentType — 0 methods
+- aliases: `ID`
 
 ### `physics/body_set.mojo`
 Body identity (audit finding F5): `BodyId`, the `MOTION_*` motion constants, and `BodySet`.
@@ -1423,7 +1469,7 @@ Physics capture: record what a scene did, read it back without simulating, and c
 - struct `CaptureFrame` — 1 methods
 - struct `CaptureReader` — 3 methods
 - `def draw_frame(f: CaptureFrame, mut q: DrawQueue[.float32], arrow: Float32 = 0.14999999999999999, life: Int = Int(0))`
-- `def verify(rd: CaptureReader, start: Int, frames: Int, dt: Float32, gravity: SIMD[.float32, 4], cfg: SolverConfig) -> Int`
+- `def verify(rd: CaptureReader, start: Int, frames: Int, dt: Float32, gravity: Vec3, cfg: SolverConfig) -> Int`
 - aliases: `CAPTURE_MAGIC`, `CAPTURE_VERSION`
 
 ### `physics/ccd6.mojo`
@@ -1456,15 +1502,15 @@ Link shapes for reduced-coordinate contact (ROADMAP 17.51).
 Cloth on an arbitrary triangle mesh (ROADMAP 17.56).
 - struct `ClothHit` — 0 methods
 - struct `MeshCloth` : ContinuumSolver — 17 methods
-- `def grid_mesh(nx: Int, nz: Int, size_x: Float32, size_z: Float32, origin: SIMD[.float32, 4]) -> Tuple[List[Float32], List[Int]]`
+- `def grid_mesh(nx: Int, nz: Int, size_x: Float32, size_z: Float32, origin: Vec3) -> Tuple[List[Float32], List[Int]]`
 - aliases: `BEND_CROSS_EDGE`, `BEND_DIHEDRAL`
 
 ### `physics/cloth_air.mojo`
 Cloth <-> lattice air, two-way (ROADMAP 17.61: "cloth's reaction on the LBM flow -- blocking, wake -- written back to the fluid").
 - struct `ClothAir` — 3 methods
-- `def lattice_corners(l: Lbm, origin: SIMD[.float32, 4], dx: Float32, p: SIMD[.float32, 4]) -> Tuple[List[Int], List[Float32]]`
+- `def lattice_corners(l: Lbm, origin: Vec3, dx: Float32, p: Vec3) -> Tuple[List[Int], List[Float32]]`
 - `def lattice_momentum(l: Lbm, rho: Float32, dx: Float32, dt: Float32) -> Vec3`
-- `def lattice_velocity(l: Lbm, origin: SIMD[.float32, 4], dx: Float32, dt: Float32, p: SIMD[.float32, 4]) -> Vec3`
+- `def lattice_velocity(l: Lbm, origin: Vec3, dx: Float32, dt: Float32, p: Vec3) -> Vec3`
 
 ### `physics/cloth_air_parts.mojo`
 Cloth and lattice air as `CoupledPart`s (ROADMAP 17.61).
@@ -1486,9 +1532,9 @@ Cloth <-> 2-D grid gas, two-way (ROADMAP 17.61: cloth's reaction on the `MacFlui
 
 ### `physics/collide_par.mojo`
 Parallel narrowphase and contact prep (ROADMAP 17.54).
-- `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: List[Int], mut cj: List[Int], spec_dt: Float32, margin_base: Float32, mut raws: List[RawContact], mut sraws: List[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut omegas: List[SIMD[.float32, 4]])`
+- `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: ScratchList[Int], mut cj: ScratchList[Int], spec_dt: Float32, margin_base: Float32, mut raws: ScratchList[RawContact], mut sraws: ScratchList[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut omegas: List[SIMD[.float32, 4]])`
 - `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut boxes: List[AABB[BP.dim]], mut statics: List[Bool], mut out: List[Pair], workers: Int, dispatch: Dispatch, mut skip: List[Bool])`
-- `def prep_parallel[B: Body6](mut bset: BodySet[B], mut colliders: ColliderSet, mut cache: List[ContactConstraint], mut cidx: Dict[Int, Int], mut raws: List[RawContact], warm: Bool, workers: Int, dispatch: Dispatch, match_scale: Float32 = Float32("1")) -> List[ContactConstraint]`
+- `def prep_parallel[B: Body6](mut bset: BodySet[B], mut colliders: ColliderSet, mut cache: List[ContactConstraint], mut cidx: KeyIndex, mut raws: ScratchList[RawContact], warm: Bool, workers: Int, dispatch: Dispatch, match_scale: Float32, mut out: List[ContactConstraint])`
 - aliases: `BP_PAR_MIN`, `NARROW_PAR_MIN`
 
 ### `physics/combustion.mojo`
@@ -1507,27 +1553,29 @@ One solver for every constraint the engine has: equality, joint limits, dry fric
 Contact constraints and their sequential-impulse solve (audit F11, cluster 1 + 8): the constraint record, its prep from raw collision geometry, warm starting, the soft (Box2D v3 / Solver2D) normal + Coulomb friction s...
 - struct `ContactConstraint` — 0 methods
 - struct `ContactRule` — 0 methods
+- struct `KeyIndex` — 3 methods
 - struct `SweepCache` — 0 methods
 - `def accumulate_step_impulse[B: Body6](bset: BodySet[B], mut pairs: List[ContactConstraint], lo: Int, hi: Int, scale: Float32, h: Float32)`
 - `def add_restitution_impulse[B: Body6](bset: BodySet[B], mut pairs: List[ContactConstraint], lo: Int, hi: Int)`
-- `def anchor_world[B: Body6](bset: BodySet[B], i: Int, r: SIMD[.float32, 4], o: SIMD[.float32, 4], e: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)), toward: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None))) -> Vec3`
+- `def anchor_world[B: Body6](bset: BodySet[B], i: Int, r: Vec3, o: Vec3, e: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), toward: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"))) -> Vec3`
 - `def apply_rules[B: Body6](bset: BodySet[B], rules: List[ContactRule], mut pairs: List[ContactConstraint])`
-- `def cache_index(cache: List[ContactConstraint]) -> Dict[Int, Int]`
+- `def cache_index(cache: List[ContactConstraint], mut idx: KeyIndex)`
 - `def contact_features[B: Body6](bset: BodySet[B]) -> Int`
 - `def contact_island[B: Body6](bset: BodySet[B], pr: ContactConstraint) -> Int`
 - `def island_color(label: Int) -> SIMD[.float32, 4]`
-- `def make_contact[B: Body6](bset: BodySet[B], colliders: ColliderSet, cache: List[ContactConstraint], cidx: Dict[Int, Int], rc: RawContact, warm: Bool, match_scale: Float32 = Float32("1")) -> ContactConstraint`
+- `def make_contact[B: Body6](bset: BodySet[B], colliders: ColliderSet, cache: List[ContactConstraint], cidx: KeyIndex, rc: RawContact, warm: Bool, match_scale: Float32 = Float32("1")) -> ContactConstraint`
 - `def make_sensor_contact(rc: RawContact) -> ContactConstraint`
 - `def prepare_into[B: Body6](mut sc: SweepCache, bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int)`
 - `def prepare_sweep[B: Body6](bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int) -> SweepCache`
 - `def restitution_pass[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], lo: Int, hi: Int, iters: Int, threshold: Float32 = 1)`
-- `def round_core[B: Body6](bset: BodySet[B], colliders: ColliderSet, i: Int, p: SIMD[.float32, 4], n: SIMD[.float32, 4] = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"), __list_literal__=NoneType(None)), child: Int = Int(-1)) -> Optional[SIMD[.float32, 4]]`
-- `def round_reach[B: Body6](bset: BodySet[B], colliders: ColliderSet, i: Int, n: SIMD[.float32, 4], child: Int = Int(-1)) -> Real`
+- `def round_core[B: Body6](bset: BodySet[B], colliders: ColliderSet, i: Int, p: Vec3, n: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), child: Int = Int(-1)) -> Optional[SIMD[.float32, 4]]`
+- `def round_reach[B: Body6](bset: BodySet[B], colliders: ColliderSet, i: Int, n: Vec3, child: Int = Int(-1)) -> Real`
 - `def soft_sweep[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, max_push: Float32 = Float32("4"))`
 - `def soft_sweep_prepared[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, max_push: Float32 = Float32("4"))`
 - `def solve_color_parallel[B: Body6, F: Int](mut bset: BodySet[B], mut pairs2: List[ContactConstraint], mut cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def solve_contact[B: Body6, F: Int](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, c: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, max_push: Float32 = Float32("4"))`
-- `def solve_point[B: Body6](mut bset: BodySet[B], ia: Int, ib: Int, n: SIMD[.float32, 4], p: SIMD[.float32, 4], depth: Float32, dt: Float32, acc: Float32) -> Real`
+- `def solve_point[B: Body6](mut bset: BodySet[B], ia: Int, ib: Int, n: Vec3, p: Vec3, depth: Float32, dt: Float32, acc: Float32) -> Real`
+- `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
 - `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def warm_start_contacts[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int)`
 - `def warm_start_prepared[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int)`
@@ -1541,7 +1589,7 @@ One stepping contract for continuum solvers (ROADMAP 17.55).
 - struct `LbmContinuum` : ContinuumSolver — 5 methods
 - struct `MpmContinuum` : ContinuumSolver — 5 methods
 - struct `PbfContinuum` : ContinuumSolver — 5 methods
-- `def step_checked[S: ContinuumSolver](mut s: S, dt: Float32, gravity: SIMD[.float32, 4], mut counters: Counters) -> ContinuumHealth`
+- `def step_checked[S: ContinuumSolver](mut s: S, dt: Float32, gravity: Vec3, mut counters: Counters) -> ContinuumHealth`
 
 ### `physics/cosserat_rod.mojo`
 Cosserat rods with twist: positions plus one orientation per segment (ROADMAP 17.57, the torsion degree of freedom `StrandSet` lacks; after Kugelstadt & Schoemer 2016, "Position and orientation based Cosserat rods").
@@ -1562,7 +1610,7 @@ Continuum <-> rigid coupling ports and the coupled tick (ROADMAP 17.55).
 - struct `Both` : ContinuumSolver — 5 methods
 - struct `BothPorts` : CouplingPort — 2 methods
 - struct `OneWay` : CouplingPort — 2 methods
-- `def couple_step[P: CouplingPort, B: Body6](mut scene: ContactScene6[B], mut port: P, mut s: P.S, dt: Float32, gravity: SIMD[.float32, 4], cfg: SolverConfig, mut counters: Counters) -> ContinuumHealth`
+- `def couple_step[P: CouplingPort, B: Body6](mut scene: ContactScene6[B], mut port: P, mut s: P.S, dt: Float32, gravity: Vec3, cfg: SolverConfig, mut counters: Counters) -> ContinuumHealth`
 - aliases: `S`
 
 ### `physics/diffrigid.mojo`
@@ -1599,10 +1647,10 @@ Co-rotational linear tetrahedral FEM — a continuum next to the mass-spring lat
 - struct `FemBody` — 19 methods
 - struct `FemImplicitOp` : LinearOperator — 5 methods
 - struct `Tet` — 0 methods
-- `def det3(m: Mat[Int(3)]) -> Real`
+- `def det3(m: Mat3) -> Real`
 - `def fem_from_tetmesh(mut b: FemBody, m: TetMesh, density: Float32)`
 - `def make_beam(mut b: FemBody, nx: Int, ny: Int, nz: Int, h: Float32, mass_per_node: Float32)`
-- `def polar_rotation(f: Mat[Int(3)]) -> Mat3`
+- `def polar_rotation(f: Mat3) -> Mat3`
 - aliases: `FEM_SOLVE_CG`, `FEM_SOLVE_CHOLESKY`, `FEM_SOLVE_PCG_IC0`
 
 ### `physics/fem_material.mojo`
@@ -1612,16 +1660,16 @@ Constitutive models for tetrahedral FEM (ROADMAP 17.58).
 - struct `NhImplicitOp` : LinearOperator — 4 methods
 - struct `StVK` : Material — 2 methods
 - struct `StableNeoHookean` : Material — 2 methods
-- `def cofactor(f: Mat[Int(3)]) -> Mat3`
+- `def cofactor(f: Mat3) -> Mat3`
 - `def deformation_gradient(body: FemBody, t: Int) -> Mat3`
 - `def inverted_count(body: FemBody) -> Int`
 - `def material_forces[M: Material](body: FemBody, mut fx: List[Float32], mut fy: List[Float32], mut fz: List[Float32])`
-- `def nh_dpk1(f: Mat[Int(3)], df: Mat[Int(3)], mu: Float32, lam: Float32) -> Mat3`
+- `def nh_dpk1(f: Mat3, df: Mat3, mu: Float32, lam: Float32) -> Mat3`
 - `def nh_forces_averaged(body: FemBody, mut fx: List[Float32], mut fy: List[Float32], mut fz: List[Float32])`
-- `def step_implicit_nh(mut body: FemBody, dt: Float32, gravity: SIMD[.float32, 4], floor_y: Float32 = -1.0E+30, tol: Float32 = 1.0E-4, max_iters: Int = Int(0)) -> CgResult`
-- `def step_material[M: Material](mut body: FemBody, dt: Float32, gravity: SIMD[.float32, 4], floor_y: Float32 = -1.0E+30)`
-- `def step_nh_averaged(mut body: FemBody, dt: Float32, gravity: SIMD[.float32, 4], floor_y: Float32 = -1.0E+30)`
-- `def step_vbd_nh(mut body: FemBody, dt: Float32, gravity: SIMD[.float32, 4], iters: Int = Int(20), floor_y: Float32 = -1.0E+30)`
+- `def step_implicit_nh(mut body: FemBody, dt: Float32, gravity: Vec3, floor_y: Float32 = -1.0E+30, tol: Float32 = 1.0E-4, max_iters: Int = Int(0)) -> CgResult`
+- `def step_material[M: Material](mut body: FemBody, dt: Float32, gravity: Vec3, floor_y: Float32 = -1.0E+30)`
+- `def step_nh_averaged(mut body: FemBody, dt: Float32, gravity: Vec3, floor_y: Float32 = -1.0E+30)`
+- `def step_vbd_nh(mut body: FemBody, dt: Float32, gravity: Vec3, iters: Int = Int(20), floor_y: Float32 = -1.0E+30)`
 
 ### `physics/fem_pd.mojo`
 Projective dynamics for tetrahedral bodies (ROADMAP 17.58, a solver variant; Bouaziz et al.
@@ -1630,14 +1678,14 @@ Projective dynamics for tetrahedral bodies (ROADMAP 17.58, a solver variant; Bou
 ### `physics/fem_scene.mojo`
 FEM bodies in the rigid scene (ROADMAP 17.58): `FemContactPort` couples an `FemContinuum` to a `ContactScene6` through the 17.55 contract (`couple_step(scene, port, fem, ...)`).
 - struct `FemContactPort` : CouplingPort — 2 methods
-- `def fem_coupled_step[B: Body6](mut scene: ContactScene6[B], mut port: FemContactPort, mut fem: FemContinuum, dt: Float32, gravity: SIMD[.float32, 4], cfg: SolverConfig, mut counters: Counters, substeps: Int = Int(16))`
-- `def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: SIMD[.float32, 4], x_prev: SIMD[.float32, 4], r: Float32, dt: Float32) -> Tuple[Bool, SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def fem_coupled_step[B: Body6](mut scene: ContactScene6[B], mut port: FemContactPort, mut fem: FemContinuum, dt: Float32, gravity: Vec3, cfg: SolverConfig, mut counters: Counters, substeps: Int = Int(16))`
+- `def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Vec3, r: Float32, dt: Float32) -> Tuple[Bool, SIMD[.float32, 4], SIMD[.float32, 4]]`
 - aliases: `S`
 
 ### `physics/fem_visco.mojo`
 Viscoelastic tetrahedral FEM: one Maxwell branch on the first Piola stress (ROADMAP 17.58, #93).
 - struct `ViscoState` — 1 methods
-- `def step_visco[M: Material](mut st: ViscoState, mut body: FemBody, dt: Float32, gravity: SIMD[.float32, 4], floor_y: Float32 = -1.0E+30)`
+- `def step_visco[M: Material](mut st: ViscoState, mut body: FemBody, dt: Float32, gravity: Vec3, floor_y: Float32 = -1.0E+30)`
 - `def visco_forces[M: Material](mut st: ViscoState, body: FemBody, dt: Float32, mut fx: List[Float32], mut fy: List[Float32], mut fz: List[Float32])`
 
 ### `physics/fields.mojo`
@@ -1645,11 +1693,11 @@ Force fields and water volumes (ROADMAP 17.27 / 17.28).
 - struct `ForceField` — 4 methods
 - struct `WaterVolume` — 0 methods
 - struct `WindGrid` — 3 methods
-- `def apply_buoyancy[B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
-- `def apply_fields[B: Body6](mut sc: ContactScene6[B], fields: List[ForceField], grids: List[WindGrid], gravity: SIMD[.float32, 4], dt: Float32)`
-- `def box_submerged_exact(c: SIMD[.float32, 4], half: SIMD[.float32, 4], surface: Float32) -> Tuple[Float32, SIMD[.float32, 4]]`
-- `def box_submerged_sampled[B: Body6](body: B, half: SIMD[.float32, 4], surface: Float32, samples: Int) -> Tuple[Float32, SIMD[.float32, 4]]`
-- `def sphere_submerged(c: SIMD[.float32, 4], r: Float32, surface: Float32) -> Tuple[Float32, SIMD[.float32, 4]]`
+- `def apply_buoyancy[B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], gravity: Vec3, dt: Float32, samples: Int = Int(8))`
+- `def apply_fields[B: Body6](mut sc: ContactScene6[B], fields: List[ForceField], grids: List[WindGrid], gravity: Vec3, dt: Float32)`
+- `def box_submerged_exact(c: Vec3, half: Vec3, surface: Float32) -> Tuple[Float32, SIMD[.float32, 4]]`
+- `def box_submerged_sampled[B: Body6](body: B, half: Vec3, surface: Float32, samples: Int) -> Tuple[Float32, SIMD[.float32, 4]]`
+- `def sphere_submerged(c: Vec3, r: Float32, surface: Float32) -> Tuple[Float32, SIMD[.float32, 4]]`
 - aliases: `FIELD_DRAG`, `FIELD_GRAVITY`, `FIELD_RADIAL`, `FIELD_WIND`
 
 ### `physics/flip.mojo`
@@ -1679,7 +1727,8 @@ A floating base: six unconstrained degrees of freedom at the root.
 ### `physics/fracture.mojo`
 Destruction and fracture in the production solver (ROADMAP 17.5).
 - struct `FractureEvent` — 0 methods
-- struct `FractureSet` — 14 methods
+- struct `FractureSet` — 15 methods
+- struct `ImpactRule` — 1 methods
 - `def debris_config() -> SolverConfig`
 - `def read_fracture[R: StateReader](mut r: R) -> FractureSet`
 - `def write_fracture[W: StateWriter](fs: FractureSet, mut out: W)`
@@ -1693,8 +1742,8 @@ LBM <-> rigid body coupling (ROADMAP 17.59).
 - `def lbm_continuum_write[W: StateWriter](s: LbmContinuum, mut w: W)`
 - `def lbm_read[R: StateReader](mut l: Lbm, mut r: R)`
 - `def lbm_write[W: StateWriter](l: Lbm, mut w: W)`
-- `def sphere_drive(pos: SIMD[.float32, 4], vel: SIMD[.float32, 4], omega: SIMD[.float32, 4], origin: SIMD[.float32, 4], dx: Float32, dt: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4], SIMD[.float32, 4]]`
-- `def sphere_load(obj_f: SIMD[.float32, 4], obj_t: SIMD[.float32, 4], rho: Float32, dx: Float32, dt: Float32, radius: Float32, gravity: SIMD[.float32, 4]) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def sphere_drive(pos: Vec3, vel: Vec3, omega: Vec3, origin: Vec3, dx: Float32, dt: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def sphere_load(obj_f: Vec3, obj_t: Vec3, rho: Float32, dx: Float32, dt: Float32, radius: Float32, gravity: Vec3) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def sphere_port_read[R: StateReader](mut p: LbmSpherePort, mut r: R)`
 - `def sphere_port_write[W: StateWriter](p: LbmSpherePort, mut w: W)`
 - aliases: `S`
@@ -1702,7 +1751,7 @@ LBM <-> rigid body coupling (ROADMAP 17.59).
 ### `physics/gpu_artic.mojo`
 GPU articulations (ROADMAP 17.17): `ArticBatch` instances stepped on the device, one thread per instance.
 - struct `GpuArticBatch` — 3 methods
-- `def artic_step_kernel(model: Pointer[Float32, MutAnyOrigin], parent: Pointer[Int32, MutAnyOrigin], n: Int32, state: Pointer[Float32, MutAnyOrigin], qdd: Pointer[Float32, MutAnyOrigin], ws: Pointer[Float32, MutAnyOrigin], count: Int32, gx: Float32, gy: Float32, gz: Float32, dt: Float32, steps: Int32)`
+- `def artic_step_kernel(model: FPtr, parent: IPtr, n: Int32, state: FPtr, qdd: FPtr, ws: FPtr, count: Int32, gx: Float32, gy: Float32, gz: Float32, dt: Float32, steps: Int32)`
 
 ### `physics/gpu_cloth.mojo`
 GPU XPBD cloth prototype: the engine's first GPU-resident physics.
@@ -1711,8 +1760,8 @@ GPU XPBD cloth prototype: the engine's first GPU-resident physics.
 - `def apply_kernel[LT: TensorLayout](px: TileTensor[.float32, LT, MutAnyOrigin], py: TileTensor[.float32, LT, MutAnyOrigin], pz: TileTensor[.float32, LT, MutAnyOrigin], dx: TileTensor[.float32, LT, MutAnyOrigin], dy: TileTensor[.float32, LT, MutAnyOrigin], dz: TileTensor[.float32, LT, MutAnyOrigin], n: Int32)`
 - `def cpu_cloth_run[W: Int, H: Int](steps: Int, iters: Int, dt: Float32, rest: Float32, self_thickness: Float32 = Float32("0")) -> ClothState`
 - `def finalize_kernel[LT: TensorLayout](x: TileTensor[.float32, LT, MutAnyOrigin], y: TileTensor[.float32, LT, MutAnyOrigin], z: TileTensor[.float32, LT, MutAnyOrigin], px: TileTensor[.float32, LT, MutAnyOrigin], py: TileTensor[.float32, LT, MutAnyOrigin], pz: TileTensor[.float32, LT, MutAnyOrigin], vx: TileTensor[.float32, LT, MutAnyOrigin], vy: TileTensor[.float32, LT, MutAnyOrigin], vz: TileTensor[.float32, LT, MutAnyOrigin], n: Int32, inv_dt: Float32)`
-- `def gpu_cloth_run_ctx[W: Int, H: Int](mut ctx: DeviceContextBase, steps: Int, iters: Int, dt: Float32, rest: Float32) -> ClothState`
-- `def gpu_cloth_run_ctx_timed[W: Int, H: Int](mut ctx: DeviceContextBase, steps: Int, iters: Int, dt: Float32, rest: Float32, readback_every: Int, mut timing: GpuClothTiming) -> ClothState`
+- `def gpu_cloth_run_ctx[W: Int, H: Int](mut ctx: DeviceContext, steps: Int, iters: Int, dt: Float32, rest: Float32) -> ClothState`
+- `def gpu_cloth_run_ctx_timed[W: Int, H: Int](mut ctx: DeviceContext, steps: Int, iters: Int, dt: Float32, rest: Float32, readback_every: Int, mut timing: GpuClothTiming) -> ClothState`
 - `def init_grid[W: Int, H: Int](mut s: ClothState, rest: Float32)`
 - `def jacobi_kernel[LT: TensorLayout](px: TileTensor[.float32, LT, MutAnyOrigin], py: TileTensor[.float32, LT, MutAnyOrigin], pz: TileTensor[.float32, LT, MutAnyOrigin], w: TileTensor[.float32, LT, MutAnyOrigin], dx: TileTensor[.float32, LT, MutAnyOrigin], dy: TileTensor[.float32, LT, MutAnyOrigin], dz: TileTensor[.float32, LT, MutAnyOrigin], grid_w: Int32, grid_h: Int32, rest: Float32)`
 - `def predict_kernel[LT: TensorLayout](x: TileTensor[.float32, LT, MutAnyOrigin], y: TileTensor[.float32, LT, MutAnyOrigin], z: TileTensor[.float32, LT, MutAnyOrigin], vy: TileTensor[.float32, LT, MutAnyOrigin], px: TileTensor[.float32, LT, MutAnyOrigin], py: TileTensor[.float32, LT, MutAnyOrigin], pz: TileTensor[.float32, LT, MutAnyOrigin], vx: TileTensor[.float32, LT, MutAnyOrigin], vz: TileTensor[.float32, LT, MutAnyOrigin], w: TileTensor[.float32, LT, MutAnyOrigin], n: Int32, dt: Float32)`
@@ -1734,17 +1783,17 @@ Free-rotation integrator seam: how to advance a tumbling rigid body.
 - struct `LgvciSpin` : SpinIntegrator — 1 methods
 - struct `MidpointSpin` : SpinIntegrator — 1 methods
 - struct `Rk2Spin` : SpinIntegrator — 1 methods
-- `def run_spin[I: SpinIntegrator](var pose: Motor3, var wb: SIMD[.float32, 4], inertia: Inertia3, dt: Float32, steps: Int) -> Tuple[Motor3, SIMD[.float32, 4]]`
-- `def spin_energy(wb: SIMD[.float32, 4], inertia: Inertia3) -> Real`
-- `def spin_momentum_world(pose: Motor3, wb: SIMD[.float32, 4], inertia: Inertia3) -> Vec3`
+- `def run_spin[I: SpinIntegrator](var pose: Motor3, var wb: Vec3, inertia: Inertia3, dt: Float32, steps: Int) -> Tuple[Motor3, SIMD[.float32, 4]]`
+- `def spin_energy(wb: Vec3, inertia: Inertia3) -> Real`
+- `def spin_momentum_world(pose: Motor3, wb: Vec3, inertia: Inertia3) -> Vec3`
 
 ### `physics/islands.mojo`
 Islands, sleep and wake (audit F11, cluster 10): union-find over the constraint graph, the island-wide wake rule, the per-body still timers that put a whole island to sleep together.
-- `def find_root(mut parent: List[Int], i: Int) -> Int`
+- `def find_root(parent: Span[Int, MutUnsafeUntrackedOrigin], i: Int) -> Int`
 - `def island_count[B: Body6](bset: BodySet[B]) -> Int`
 - `def island_labels[B: Body6](bset: BodySet[B]) -> List[Int]`
-- `def refresh_islands[B: Body6](mut bset: BodySet[B], edges: List[Int], n_contacts: Int)`
-- `def update_sleep[B: Body6](mut bset: BodySet[B], dt: Float32, cfg: SolverConfig)`
+- `def refresh_islands[B: Body6](mut bset: BodySet[B], edges: Span[Int, MutUnsafeUntrackedOrigin], n_contacts: Int, mut scratch: FrameArena)`
+- `def update_sleep[B: Body6](mut bset: BodySet[B], dt: Float32, cfg: SolverConfig, mut scratch: FrameArena)`
 - `def wake_if_kinematic_moving[B: Body6](mut bset: BodySet[B], ka: Int, kb: Int)`
 - `def wake_island[B: Body6](mut bset: BodySet[B], i: Int)`
 - `def wake_islands[B: Body6](mut bset: BodySet[B], idx: List[Int])`
@@ -1769,7 +1818,7 @@ Two-body joints for the soft substep solver (audit F11, cluster 4): `Joint6` (ba
 - `def check_breaks(mut joints: List[Joint6], break_force: List[Float32], break_torque: List[Float32], mut peak_force: List[Float32], mut peak_torque: List[Float32], mut broken: List[Int])`
 - `def drive_error(qa: Quat, qb: Quat, target: Quat) -> Vec3`
 - `def drive_sweep[B: Body6](mut bset: BodySet[B], mut drives: List[AngularDrive], h: Float32, iters: Int)`
-- `def joint_axis[B: Body6](mut bset: BodySet[B], ia: Int, ib: Int, pwa: SIMD[.float32, 4], pwb: SIMD[.float32, 4], e: SIMD[.float32, 4], c: Float32, h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool, acc_e: Float32, scaled: Bool = False) -> Real`
+- `def joint_axis[B: Body6](mut bset: BodySet[B], ia: Int, ib: Int, pwa: Vec3, pwb: Vec3, e: Vec3, c: Float32, h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool, acc_e: Float32, scaled: Bool = False) -> Real`
 - `def joint_island[B: Body6](bset: BodySet[B], jt: Joint6) -> Int`
 - `def joint_sweep[B: Body6](mut bset: BodySet[B], mut joints: List[Joint6], h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool, iters: Int, island_filter: Int)`
 - `def sample_loads(joints: List[Joint6], h: Float32, mut peak_force: List[Float32], mut peak_torque: List[Float32])`
@@ -1840,7 +1889,7 @@ Melting and freezing MPM material (ROADMAP 17.61: phase change, "wax melting").
 MPM <-> rigid body two-way coupling through the grid (ROADMAP 17.59).
 - struct `MpmRigidCoupler` — 1 methods
 - `def mpm_rigid_read[R: StateReader](mut mpm: MpmSolver, mut r: R)`
-- `def mpm_rigid_step[B: Body6](mut mpm: MpmSolver, cp: MpmRigidCoupler, mut scene: ContactScene6[B], dt: Float32, gravity: SIMD[.float32, 4], cfg: SolverConfig)`
+- `def mpm_rigid_step[B: Body6](mut mpm: MpmSolver, cp: MpmRigidCoupler, mut scene: ContactScene6[B], dt: Float32, gravity: Vec3, cfg: SolverConfig)`
 - `def mpm_rigid_write[W: StateWriter](mpm: MpmSolver, mut w: W)`
 
 ### `physics/multiphase.mojo`
@@ -1887,7 +1936,7 @@ Six-DOF rigid-body dynamics: quat+inertia-tensor baseline vs motor/screw.
 - struct `Pose6` — 0 methods
 - struct `QuatBody6` : Body6 — 26 methods
 - struct `ScrewBody6` : Body6 — 28 methods
-- `def lgvci_rate(wb: SIMD[.float32, 4], inertia: Inertia3, h: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 
 ### `physics/rigid_air_part.mojo`
 A rigid body with torque as a `Coupler` part (ROADMAP 17.61).
@@ -1905,7 +1954,7 @@ Torsion along a rope (ROADMAP 17.86, #101).
 Screw dynamics: rigid-body state as a PGA motor + velocity bivector.
 - struct `ScrewBody` : ComponentType — 2 methods
 - `def integrate_screw[B: StorageBackend](mut w: World[B], dt: Float32)`
-- `def screw_velocity(omega: SIMD[.float32, 4], v: SIMD[.float32, 4]) -> Screw3`
+- `def screw_velocity(omega: Vec3, v: Vec3) -> Screw3`
 - `def step_screw(pose: Motor3, vel: Screw3, dt: Float32) -> Motor3`
 - aliases: `ID`
 
@@ -1922,18 +1971,19 @@ Cloth self-collision: the difference between a flag and a garment.
 ### `physics/sensors.mojo`
 Sensors: quantities derived from simulation state, evaluated per step.
 - struct `ImuReading` — 0 methods
-- `def read_imu(c: Chain, link: Int, local: SIMD[.float32, 4], qdd: List[Float32], gravity: SIMD[.float32, 4]) -> ImuReading`
-- `def read_imu_batch(c: Chain, links: List[Int], locals: List[SIMD[.float32, 4]], qdd: List[Float32], gravity: SIMD[.float32, 4]) -> List[ImuReading]`
+- `def read_imu(c: Chain, link: Int, local: Vec3, qdd: List[Float32], gravity: Vec3) -> ImuReading`
+- `def read_imu_batch(c: Chain, links: List[Int], locals: List[SIMD[.float32, 4]], qdd: List[Float32], gravity: Vec3) -> List[ImuReading]`
 - `def read_joint_pos(c: Chain) -> List[Float32]`
-- `def read_joint_torque(c: Chain, qdd: List[Float32], gravity: SIMD[.float32, 4]) -> List[Float32]`
+- `def read_joint_torque(c: Chain, qdd: List[Float32], gravity: Vec3) -> List[Float32]`
 - `def read_joint_vel(c: Chain) -> List[Float32]`
-- `def read_rangefinder(c: Chain, link: Int, local: SIMD[.float32, 4], dir_local: SIMD[.float32, 4], plane_y: Float32, max_range: Float32 = Float32("100")) -> Real`
-- `def read_touch(c: Chain, link: Int, local: SIMD[.float32, 4], floor_y: Float32) -> Real`
+- `def read_rangefinder(c: Chain, link: Int, local: Vec3, dir_local: Vec3, plane_y: Float32, max_range: Float32 = Float32("100")) -> Real`
+- `def read_touch(c: Chain, link: Int, local: Vec3, floor_y: Float32) -> Real`
 
 ### `physics/serialize.mojo`
 Scene serialization: exact save/load of a `ContactScene6[QuatBody6]`.
 - struct `BinReader` : StateReader — 3 methods
 - struct `BinWriter` : StateWriter — 3 methods
+- `def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: List[Int]) -> ContactScene6[QuatBody6, BP]`
 - `def scene_from_bytes[BP: BroadPhase = DbvhBroadPhase[Int(3)]](var data: List[UInt8]) -> ContactScene6[QuatBody6, BP]`
 - `def scene_from_string[BP: BroadPhase = DbvhBroadPhase[Int(3)]](data: String) -> ContactScene6[QuatBody6, BP]`
 - `def scene_to_bytes[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[UInt8]`
@@ -1949,13 +1999,13 @@ Point caches: lossy, seekable per-frame point arrays (ROADMAP 17.63).
 
 ### `physics/soft_couple.mojo`
 Soft-body substep and its two-way coupling with rigid bodies (audit F11, cluster 12): XPBD lattice predict / edge solve / velocity finalize, and the particle-vs-collider pushout with sweep, Coulomb friction and the eq...
-- `def soft_fric[B: Body6](bset: BodySet[B], b: Int, x0: SIMD[.float32, 4], pv: SIMD[.float32, 4], nw: SIMD[.float32, 4], nrm: SIMD[.float32, 4], h: Float32, mu: Float32) -> Vec3`
-- `def softbody_pass[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, h_step: Float32, gravity: SIMD[.float32, 4], iters: Int, ccd: Bool, step: Int = Int(0))`
+- `def soft_fric[B: Body6](bset: BodySet[B], b: Int, x0: Vec3, pv: Vec3, nw: Vec3, nrm: Vec3, h: Float32, mu: Float32) -> Vec3`
+- `def softbody_pass[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, h_step: Float32, gravity: Vec3, iters: Int, ccd: Bool, step: Int = Int(0), mesh_lead: Float32 = Float32("0"), kin_mesh: List[Int] = List(), kin_at: List[Pose6] = List())`
 
 ### `physics/soft_water.mojo`
 Soft bodies and cloth in still water (ROADMAP 17.59): the analytic `WaterVolume` of `physics.fields` (a horizontal surface, a footprint, a density), applied to particles instead of rigid shapes.
-- `def cloth_water(mut c: MeshCloth, waters: List[WaterVolume], gravity: SIMD[.float32, 4], dt: Float32, density: Float32, thickness: Float32, cd: Float32 = 1.2)`
-- `def soft_water(mut sb: SoftBody, waters: List[WaterVolume], gravity: SIMD[.float32, 4], dt: Float32, volume: Float32)`
+- `def cloth_water(mut c: MeshCloth, waters: List[WaterVolume], gravity: Vec3, dt: Float32, density: Float32, thickness: Float32, cd: Float32 = 1.2)`
+- `def soft_water(mut sb: SoftBody, waters: List[WaterVolume], gravity: Vec3, dt: Float32, volume: Float32)`
 
 ### `physics/softbody.mojo`
 Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
@@ -1966,9 +2016,11 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 112 methods
+- struct `ContactScene6` — 114 methods
+- struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
 - `def write_state[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W)`
+- `def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], pick: StatePick, mut out: W)`
 - aliases: `FORCE_MODE_ACCELERATION`, `FORCE_MODE_FORCE`, `FORCE_MODE_IMPULSE`, `FORCE_MODE_VELOCITY_CHANGE`
 
 ### `physics/solver_config.mojo`
@@ -1980,16 +2032,16 @@ Solver tuning knobs, collected into one struct (audit finding F19).
 ### `physics/sph.mojo`
 Weakly-compressible SPH — the force-based fluid, next to PBF's projection.
 - struct `BoundaryParticles` — 2 methods
-- `def box_floor_boundary(lo: SIMD[.float32, 4], hi: SIMD[.float32, 4], spacing: Float32, rho0: Float32) -> BoundaryParticles`
-- `def sph_step(mut f: PbfFluid, dt: Float32, gravity: SIMD[.float32, 4])`
-- `def sph_step_boundary(mut f: PbfFluid, bnd: BoundaryParticles, dt: Float32, gravity: SIMD[.float32, 4])`
+- `def box_floor_boundary(lo: Vec3, hi: Vec3, spacing: Float32, rho0: Float32) -> BoundaryParticles`
+- `def sph_step(mut f: PbfFluid, dt: Float32, gravity: Vec3)`
+- `def sph_step_boundary(mut f: PbfFluid, bnd: BoundaryParticles, dt: Float32, gravity: Vec3)`
 - `def visc_lap(r: Float32) -> Real`
 
 ### `physics/sph_rigid.mojo`
 SPH <-> rigid body two-way coupling (ROADMAP 17.59), after Akinci et al.
 - struct `SphRigidCoupler` — 4 methods
 - `def sph_rigid_read[R: StateReader](mut f: PbfFluid, mut cp: SphRigidCoupler, mut r: R)`
-- `def sph_rigid_step[B: Body6](mut f: PbfFluid, bnd: BoundaryParticles, mut cp: SphRigidCoupler, mut scene: ContactScene6[B], dt: Float32, gravity: SIMD[.float32, 4], cfg: SolverConfig)`
+- `def sph_rigid_step[B: Body6](mut f: PbfFluid, bnd: BoundaryParticles, mut cp: SphRigidCoupler, mut scene: ContactScene6[B], dt: Float32, gravity: Vec3, cfg: SolverConfig)`
 - `def sph_rigid_write[W: StateWriter](f: PbfFluid, cp: SphRigidCoupler, mut w: W)`
 
 ### `physics/state_io.mojo`
@@ -2011,7 +2063,7 @@ Hair strands <-> lattice air, two-way (ROADMAP 17.61: strands' reaction on the L
 
 ### `physics/strand_ext.mojo`
 Strand extensions (ROADMAP 17.57): snapshots, scene collision, strand- strand interaction and guide-hair interpolation for a `StrandSet`.
-- `def interpolate_strand(guides: List[List[SIMD[.float32, 4]]], weights: List[Float32], root: SIMD[.float32, 4]) -> List[SIMD[.float32, 4]]`
+- `def interpolate_strand(guides: List[List[SIMD[.float32, 4]]], weights: List[Float32], root: Vec3) -> List[SIMD[.float32, 4]]`
 - `def strands_collide[B: Body6](mut s: StrandSet, scene: ContactScene6[B], dt: Float32, mu: Float32 = 0.29999999999999999) -> Int`
 - `def strands_interact(mut s: StrandSet, cell: Float32, k: Float32)`
 - `def strands_read[R: StateReader](mut s: StrandSet, mut r: R)`
@@ -2047,7 +2099,7 @@ A heated plate under buoyant smoke, coupled through `Coupler` (ROADMAP 17.61: "s
 ### `physics/vbd_cloth.mojo`
 VBD cloth prototype: vertex block descent on the same cloth as `gpu_cloth`.
 - `def cpu_vbd_run[W: Int, H: Int](steps: Int, iters: Int, dt: Float32, rest: Float32, self_thickness: Float32 = Float32("0")) -> ClothState`
-- `def gpu_vbd_run_ctx[W: Int, H: Int](mut ctx: DeviceContextBase, steps: Int, iters: Int, dt: Float32, rest: Float32) -> ClothState`
+- `def gpu_vbd_run_ctx[W: Int, H: Int](mut ctx: DeviceContext, steps: Int, iters: Int, dt: Float32, rest: Float32) -> ClothState`
 - `def vbd_finalize_kernel[LT: TensorLayout](x: TileTensor[.float32, LT, MutAnyOrigin], y: TileTensor[.float32, LT, MutAnyOrigin], z: TileTensor[.float32, LT, MutAnyOrigin], ox: TileTensor[.float32, LT, MutAnyOrigin], oy: TileTensor[.float32, LT, MutAnyOrigin], oz: TileTensor[.float32, LT, MutAnyOrigin], vx: TileTensor[.float32, LT, MutAnyOrigin], vy: TileTensor[.float32, LT, MutAnyOrigin], vz: TileTensor[.float32, LT, MutAnyOrigin], n: Int32, inv_dt: Float32)`
 - `def vbd_predict_kernel[LT: TensorLayout](x: TileTensor[.float32, LT, MutAnyOrigin], y: TileTensor[.float32, LT, MutAnyOrigin], z: TileTensor[.float32, LT, MutAnyOrigin], vx: TileTensor[.float32, LT, MutAnyOrigin], vy: TileTensor[.float32, LT, MutAnyOrigin], vz: TileTensor[.float32, LT, MutAnyOrigin], tx: TileTensor[.float32, LT, MutAnyOrigin], ty: TileTensor[.float32, LT, MutAnyOrigin], tz: TileTensor[.float32, LT, MutAnyOrigin], ox: TileTensor[.float32, LT, MutAnyOrigin], oy: TileTensor[.float32, LT, MutAnyOrigin], oz: TileTensor[.float32, LT, MutAnyOrigin], w: TileTensor[.float32, LT, MutAnyOrigin], n: Int32, dt: Float32)`
 - `def vbd_solve_kernel[LT: TensorLayout](x: TileTensor[.float32, LT, MutAnyOrigin], y: TileTensor[.float32, LT, MutAnyOrigin], z: TileTensor[.float32, LT, MutAnyOrigin], tx: TileTensor[.float32, LT, MutAnyOrigin], ty: TileTensor[.float32, LT, MutAnyOrigin], tz: TileTensor[.float32, LT, MutAnyOrigin], w: TileTensor[.float32, LT, MutAnyOrigin], grid_w: Int32, grid_h: Int32, rest: Float32, mh2: Float32, color: Int32)`
@@ -2062,10 +2114,10 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - struct `GerstnerWave` — 0 methods
 - struct `ShallowWaterFV` : WaterSurface — 6 methods
 - struct `ShallowWaterGrid` : WaterSurface — 7 methods
-- `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
-- `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
+- `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
+- `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 10 modules, 201 public declarations
+## physics2d (layer 4) — 11 modules, 215 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2073,7 +2125,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - struct `Manifold2` — 3 methods
 - `def collide(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
 - `def collide_circles(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
-- `def collide_face(a: SIMD[.float32, 2], b: SIMD[.float32, 2], body: Poly2, speculative: Float32) -> Manifold2`
+- `def collide_face(a: Vec2, b: Vec2, body: Poly2, speculative: Float32) -> Manifold2`
 - `def collide_poly_circle(p: Poly2, c: Poly2, speculative: Float32) -> Manifold2`
 - `def collide_polygons(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
 - aliases: `LINEAR_SLOP`, `SPECULATIVE`
@@ -2086,46 +2138,46 @@ Joints between two bodies, written over the dimension `D` (ROADMAP 17.107).
 - struct `JointDef` — 13 methods
 - `def has_angle(turn: Int) -> Bool`
 - `def has_travel(link: Int) -> Bool`
-- `def joint_down(j: Joint[Int(3)], pa: SIMD[.float32, 4], qa: Quat, pb: SIMD[.float32, 4], qb: Quat, o: SIMD[.float32, 4], u: SIMD[.float32, 4], v: SIMD[.float32, 4], n: SIMD[.float32, 4]) -> Tuple[Joint[Int(2)], Float32]`
-- `def joint_up(full: Joint[Int(3)], start: Joint[Int(2)], now: Joint[Int(2)], sign: Float32, u: SIMD[.float32, 4], v: SIMD[.float32, 4], n: SIMD[.float32, 4]) -> Joint[Int(3)]`
+- `def joint_down(j: Joint[Int(3)], pa: Vec3, qa: Quat, pb: Vec3, qb: Quat, o: Vec3, u: Vec3, v: Vec3, n: Vec3) -> Tuple[Joint[Int(2)], Float32]`
+- `def joint_up(full: Joint[Int(3)], start: Joint[Int(2)], now: Joint[Int(2)], sign: Float32, u: Vec3, v: Vec3, n: Vec3) -> Joint[Int(3)]`
 - aliases: `B`, `Body`, `LINK_AXES`, `LINK_AXIS`, `LINK_FREE`, `LINK_LENGTH`, `LINK_POINT`, `LINK_PULLEY`, `LOCKED_ROW`, `MAX_TURN_BACK`, `NB`, `ON_PLANE`, `R`, `SHORTEST`, `TURN_AXES`, `TURN_AXIS`, `TURN_CONE`, `TURN_CROSS`, `TURN_FREE`, `TURN_GEAR`, `TURN_LOCKED`, `V`
 
 ### `physics2d/dim_math.mojo`
 What depends on the dimension in the rigid-body code written over `D` (ROADMAP 17.107): the types of vectors, angular quantities and rotations, and the leaf functions on them, each a `comptime if D == 2 ...
 - struct `Soft` — 1 methods
-- `def ang_accel[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, torque: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
-- `def ang_cross[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], r: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def ang_finite[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Bool`
-- `def ang_speed[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
-- `def as_vec3[D: Int](v: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Vec3`
-- `def bdot[D: Int](a: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
-- `def biv_recip[D: Int](inertia: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
-- `def inv_i_apply[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
-- `def inv_i_free[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, free: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float32 if (D == Int(2)) else Mat3x3`
-- `def inv_i_quad[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
+- `def ang_accel[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, torque: BT[D], h: Float32) -> BT[D]`
+- `def ang_cross[D: Int](w: BT[D], r: VT[D]) -> VT[D]`
+- `def ang_finite[D: Int](w: BT[D]) -> Bool`
+- `def ang_speed[D: Int](w: BT[D]) -> Real`
+- `def as_vec3[D: Int](v: VT[D]) -> Vec3`
+- `def bdot[D: Int](a: BT[D], b: BT[D]) -> Real`
+- `def biv_recip[D: Int](inertia: BT[D]) -> BT[D]`
+- `def inv_i_apply[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: BT[D]) -> BT[D]`
+- `def inv_i_free[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, free: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
+- `def inv_i_quad[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: BT[D]) -> Real`
 - `def inv_i_trace[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3) -> Real`
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
-- `def kinetic[D: Int](mass: Float32, inertia: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], q: Rot2 if (D == Int(2)) else Quat, v: SIMD[.float32, Int(4) if (D == Int(3)) else D], w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float64`
+- `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
-- `def rot_integrate[D: Int](q: Rot2 if (D == Int(2)) else Quat, w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_integrate[D: Int](q: Rot2 if (D == Int(2)) else Quat, w: BT[D], h: Float32) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_inv[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
-- `def rot_log[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def rot_log[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> BT[D]`
 - `def rot_mul[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
-- `def rot_onto[D: Int](axis: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Rot2 if (D == Int(2)) else Quat`
-- `def rot_rotate[D: Int](q: Rot2 if (D == Int(2)) else Quat, v: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def rot_onto[D: Int](axis: VT[D]) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_rotate[D: Int](q: Rot2 if (D == Int(2)) else Quat, v: VT[D]) -> VT[D]`
 - `def rot_same[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def solve_symmetric[n: Int, W: Int](k: Array[SIMD[.float32, W], n], r: SIMD[.float32, W]) -> SIMD[.float32, W]`
-- `def tangent[D: Int](n: SIMD[.float32, Int(4) if (D == Int(3)) else D], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def turn_rate[D: Int](turn: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], n: Int, h: Float32) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
-- `def unit_axis[D: Int](k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def vdot[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D], b: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
-- `def vfinite[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Bool`
-- `def vlen[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
-- `def vsplat[D: Int](s: Float32) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def wedge[D: Int](r: SIMD[.float32, Int(4) if (D == Int(3)) else D], j: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
-- `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float32 if (D == Int(2)) else Mat3x3`
+- `def tangent[D: Int](n: VT[D], k: Int) -> VT[D]`
+- `def turn_rate[D: Int](turn: BT[D], n: Int, h: Float32) -> BT[D]`
+- `def unit_axis[D: Int](k: Int) -> VT[D]`
+- `def vdot[D: Int](a: VT[D], b: VT[D]) -> Real`
+- `def vfinite[D: Int](a: VT[D]) -> Bool`
+- `def vlen[D: Int](a: VT[D]) -> Real`
+- `def vsplat[D: Int](s: Float32) -> VT[D]`
+- `def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]`
+- `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
 - aliases: `BT`, `BivW`, `InvIT`, `RotT`, `TT`, `TanW`, `VT`
 
 ### `physics2d/dim_mixed.mojo`
@@ -2134,10 +2186,23 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `MixedJointId` — 0 methods
 - struct `MixedWorld` — 42 methods
 - struct `Plane3` — 10 methods
-- `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
+- `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`
+- aliases: `ABOVE`, `BELOW`, `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`, `STOOD`
+
+### `physics2d/dim_over.mojo`
+Where a 3D body lies over a 2D shape (ROADMAP 17.107).
+- struct `Above` — 6 methods
+- struct `OverPoint` — 0 methods
+- `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
+- `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
+- `def outside(s: Poly2, p: Vec2) -> Real`
+- `def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool`
+- `def rim_count(s: Poly2) -> Int`
+- `def rim_point(s: Poly2, k: Int) -> Vec2`
+- `def rim_ways(s: Poly2, k: Int) -> Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]`
+- aliases: `FACE_DEPTH`, `OVER_MAX`, `RIM_SLACK`, `STEEPEST`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2153,36 +2218,36 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
 - `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
 - `def man_id[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> UInt32`
-- `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> VT[D]`
+- `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> VT[D]`
 - `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
-- `def match_points[T: Anchored](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, 8]`
-- `def shape_ball[D: Int](center: SIMD[.float32, Int(4) if (D == Int(3)) else D], r: Float32) -> Poly2 if (D == Int(2)) else Shape3`
+- `def match_points[T: Anchored, cap: Int = Int(8)](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, cap]`
+- `def shape_ball[D: Int](center: VT[D], r: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
-- `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: SIMD[.float32, Int(4) if (D == Int(3)) else D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
+- `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: VT[D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
 - `def shape_collide[D: Int](a: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3, spec: Float32) -> Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]`
-- `def shape_inner_radius[D: Int](s: Poly2 if (D == Int(2)) else Shape3, center: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
+- `def shape_inner_radius[D: Int](s: Poly2 if (D == Int(2)) else Shape3, center: VT[D]) -> Real`
 - `def shape_inset[D: Int](s: Poly2 if (D == Int(2)) else Shape3, by: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
-- `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: SIMD[.float32, Int(4) if (D == Int(3)) else D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
 - aliases: `AT_MOVE`, `AT_NONE`, `AT_SLEEP`, `AT_STATIC`, `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
 - struct `Cast2` — 1 methods
 - struct `Distance2` — 0 methods
-- `def cast(a: Poly2, delta: SIMD[.float32, 2], b: Poly2) -> Cast2`
+- `def cast(a: Poly2, delta: Vec2, b: Poly2) -> Cast2`
 - `def distance(a: Poly2, b: Poly2) -> Distance2`
 - aliases: `CAST_TOLERANCE`
 
 ### `physics2d/query2d.mojo`
 World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap tests against the bodies and the tile grid of a `World2`.
 - struct `Hit2` — 1 methods
-- `def cast_shape(w: World2, shape: Poly2, delta: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
-- `def overlap_aabb(w: World2, lo: SIMD[.float32, 2], hi: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295)) -> List[BodyId2]`
+- `def cast_shape(w: World2, shape: Poly2, delta: Vec2, mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
+- `def overlap_aabb(w: World2, lo: Vec2, hi: Vec2, mask: UInt32 = UInt32(4294967295)) -> List[BodyId2]`
 - `def overlap_shape(w: World2, shape: Poly2, mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1)) -> List[BodyId2]`
 - `def overlap_tiles(w: World2, shape: Poly2) -> List[Int]`
-- `def raycast(w: World2, origin: SIMD[.float32, 2], delta: SIMD[.float32, 2], mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
+- `def raycast(w: World2, origin: Vec2, delta: Vec2, mask: UInt32 = UInt32(4294967295), ignore: Int = Int(-1), tiles: Bool = True, one_way: Bool = True) -> Hit2`
 
 ### `physics2d/shape2d.mojo`
 2D shapes for `physics2d` (ROADMAP 17.106): rotation, transform, and the three shape kinds every 2D body uses.
@@ -2190,14 +2255,14 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 - struct `Poly2` — 8 methods
 - struct `Rot2` — 7 methods
 - struct `Xf2` — 2 methods
-- `def cross2(a: SIMD[.float32, 2], b: SIMD[.float32, 2]) -> Real`
-- `def cross_sv(s: Float32, v: SIMD[.float32, 2]) -> Vec2`
-- `def dot2(a: SIMD[.float32, 2], b: SIMD[.float32, 2]) -> Real`
-- `def left_perp(v: SIMD[.float32, 2]) -> Vec2`
-- `def len2(v: SIMD[.float32, 2]) -> Real`
+- `def cross2(a: Vec2, b: Vec2) -> Real`
+- `def cross_sv(s: Float32, v: Vec2) -> Vec2`
+- `def dot2(a: Vec2, b: Vec2) -> Real`
+- `def left_perp(v: Vec2) -> Vec2`
+- `def len2(v: Vec2) -> Real`
 - `def mass_of(p: Poly2, density: Float32) -> MassData2`
-- `def norm2(v: SIMD[.float32, 2]) -> Vec2`
-- `def right_perp(v: SIMD[.float32, 2]) -> Vec2`
+- `def norm2(v: Vec2) -> Vec2`
+- `def right_perp(v: Vec2) -> Vec2`
 - aliases: `MAX_POLY`, `PI`, `SHAPE_CAPSULE`, `SHAPE_CIRCLE`, `SHAPE_POLYGON`
 
 ### `physics2d/tile2d.mojo`
@@ -2216,14 +2281,16 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `World2` — 42 methods
 - aliases: `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`
 
-## gameplay (layer 5) — 52 modules, 341 public declarations
+## gameplay (layer 5) — 52 modules, 353 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
 - struct `Abilities` — 6 methods
 - struct `AbilityDef` — 0 methods
 - struct `Cue` — 0 methods
-- aliases: `CUE_ACTIVATE`, `CUE_CANCEL`, `CUE_FAIL`, `CUE_HIT`, `FAIL_BLOCKED_TAG`, `FAIL_COOLDOWN`, `FAIL_COST`, `FAIL_DEAD`, `FAIL_MISSING_TAG`, `FAIL_NO_TARGET`, `OK`
+- struct `CueEvent` : EnumLike, Equatable, Writable, __Union — 0 methods
+- struct `Refusal` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `blocked_tag`, `cooldown`, `cost`, `dead`, `missing_tag`, `no_target`
 
 ### `gameplay/achievements.mojo`
 Achievements and stat counters as predicates on events (ROADMAP 17.73).
@@ -2245,10 +2312,10 @@ Animators in the runtime (ROADMAP 17.64): the `procedural.anim_state` graph asse
 
 ### `gameplay/balance.mojo`
 Balance quantities for physical characters (ROADMAP 17.66).
-- `def balance_margin(poly: List[SIMD[.float32, 4]], p: SIMD[.float32, 4]) -> Real`
-- `def capture_point(com: SIMD[.float32, 4], vel: SIMD[.float32, 4], ground_y: Float32, g: Float32) -> Vec3`
+- `def balance_margin(poly: List[SIMD[.float32, 4]], p: Vec3) -> Real`
+- `def capture_point(com: Vec3, vel: Vec3, ground_y: Float32, g: Float32) -> Vec3`
 - `def center_of_mass[B: Body6](sc: ContactScene6[B], bodies: List[BodyId]) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
-- `def is_balanced(poly: List[SIMD[.float32, 4]], com: SIMD[.float32, 4], vel: SIMD[.float32, 4], ground_y: Float32, g: Float32) -> Bool`
+- `def is_balanced(poly: List[SIMD[.float32, 4]], com: Vec3, vel: Vec3, ground_y: Float32, g: Float32) -> Bool`
 - `def support_polygon(points: List[SIMD[.float32, 4]]) -> List[SIMD[.float32, 4]]`
 
 ### `gameplay/bike.mojo`
@@ -2296,13 +2363,14 @@ Checkpoints and respawn (ROADMAP 17.72).
 
 ### `gameplay/combat.mojo`
 Hit and hurt volumes, melee sweeps, hitscan, hit-stop (ROADMAP 17.71).
+- struct `HitDetect` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `HitResult` — 0 methods
 - struct `HitStop` — 3 methods
 - struct `Hurtbox` — 0 methods
 - struct `Swing` — 3 methods
-- `def closest_segments(p1: SIMD[.float32, 4], q1: SIMD[.float32, 4], p2: SIMD[.float32, 4], q2: SIMD[.float32, 4]) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
-- `def hitscan(origin: SIMD[.float32, 4], dir_in: SIMD[.float32, 4], max_t: Float32, boxes: List[Hurtbox], team: Int) -> Tuple[Int, Float32]`
-- aliases: `DETECT_ARC`, `DETECT_DISCRETE`, `DETECT_LINEAR`
+- `def closest_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def hitscan(origin: Vec3, dir_in: Vec3, max_t: Float32, boxes: List[Hurtbox], team: Int) -> Optional[Tuple[Int, Float32]]`
+- aliases: `arc`, `discrete`, `linear`
 
 ### `gameplay/dialogue.mojo`
 Dialogue graphs (ROADMAP 17.72): traversal state, conditions, effects.
@@ -2310,21 +2378,24 @@ Dialogue graphs (ROADMAP 17.72): traversal state, conditions, effects.
 - struct `DialogueGraph` — 7 methods
 - struct `DialogueNode` — 0 methods
 - struct `DialogueState` — 0 methods
-- aliases: `CMP_EQ`, `CMP_GE`, `CMP_LT`, `CMP_NE`, `CMP_NONE`, `EFF_ADD`, `EFF_NONE`, `EFF_SET`
+- struct `FlagTest` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `FlagWrite` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `add`, `always`, `eq`, `ge`, `lt`, `ne`, `none`, `set`
 
 ### `gameplay/explosion.mojo`
 Explosions (ROADMAP 17.71).
 - struct `BlastReport` — 0 methods
 - struct `Shockwave` — 2 methods
-- `def explode[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], center: SIMD[.float32, 4], radius: Float32, impulse: Float32, samples: Int = Int(9), filter: QueryFilter = QueryFilter.all(), only: List[Int] = List()) -> BlastReport`
-- `def explode_preview[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: SIMD[.float32, 4], radius: Float32, filter: QueryFilter = QueryFilter.all()) -> List[Int]`
+- `def explode[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], center: Vec3, radius: Float32, impulse: Float32, samples: Int = Int(9), filter: QueryFilter = QueryFilter.all(), only: List[Int] = List()) -> BlastReport`
+- `def explode_preview[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: Vec3, radius: Float32, filter: QueryFilter = QueryFilter.all()) -> List[Int]`
 
 ### `gameplay/flow.mojo`
 Game flow: a state stack and world flags (ROADMAP 17.72).
+- struct `FlagKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Flags` — 7 methods
 - struct `FlowStack` — 5 methods
 - struct `FlowState` — 0 methods
-- aliases: `FLAG_BOOL`, `FLAG_FX`, `FLAG_INT`, `TICK_ALL`, `TICK_EVENTS`, `TICK_SIM`, `TICK_TIMERS`
+- aliases: `TICK_ALL`, `TICK_EVENTS`, `TICK_SIM`, `TICK_TIMERS`, `bool`, `fixed`, `int`
 
 ### `gameplay/force_element.mojo`
 Force elements: vehicles as compositions (ROADMAP 17.74).
@@ -2341,7 +2412,7 @@ Combat wiring (ROADMAP 17.71): animation events to hitboxes to damage and reacti
 - struct `DamageEvent` — 0 methods
 - struct `HitWindow` — 2 methods
 - `def deal_damage(hits: List[HitResult], mut rules: Rules, mut actors: List[Actor], base: Int, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
-- `def explode_movers[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: SIMD[.float32, 4], radius: Float32, speed: Float32, mut movers: List[Mover], filter: QueryFilter = QueryFilter.all()) -> Int`
+- `def explode_movers[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: Vec3, radius: Float32, speed: Float32, mut movers: List[Mover], filter: QueryFilter = QueryFilter.all()) -> Int`
 - `def knockback(hits: List[HitResult], mut movers: List[Mover], speed: Float32)`
 - `def projectile_damage(hits: List[ProjectileHit], body_actor: List[Int], mut rules: Rules, mut actors: List[Actor], base: Int, near: Float32, far: Float32, far_frac: Float32, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
 - `def targets_from_hits(hits: List[HitResult]) -> List[Int]`
@@ -2376,7 +2447,9 @@ Jump feel, counted in ticks (ROADMAP 17.106): coyote time, jump buffer, variable
 Large worlds: origin rebasing and world partition (ROADMAP 17.8).
 - trait `CoordStrategy` — 0 methods
 - struct `AbsoluteF32` : CoordStrategy — 1 methods
+- struct `BodyShape` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `BodySpec` — 0 methods
+- struct `CellChange` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `CellEvent` — 0 methods
 - struct `RebaseEvent` — 0 methods
 - struct `RebasedF32` : CoordStrategy — 1 methods
@@ -2385,14 +2458,15 @@ Large worlds: origin rebasing and world partition (ROADMAP 17.8).
 - struct `WorldPos` — 2 methods
 - `def load_large_world[S: CoordStrategy](data: List[UInt8], mut rb: Rebaser[S]) -> ContactScene6[QuatBody6]`
 - `def save_large_world[S: CoordStrategy](scene: ContactScene6[QuatBody6], rb: Rebaser[S]) -> List[UInt8]`
-- aliases: `EV_LOAD`, `EV_UNLOAD`, `SPEC_BOX`, `SPEC_SPHERE`
+- aliases: `box`, `loaded`, `sphere`, `unloaded`
 
 ### `gameplay/level_flow.mojo`
 Level transitions (ROADMAP 17.72): the engine asks, the host loads.
 - struct `LevelDirector` — 6 methods
+- struct `LevelState` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `LoadLevel` — 0 methods
 - `def checked_checkpoint(d: LevelDirector, flow: GameFlow, scene: ContactScene6[QuatBody6]) -> List[UInt8]`
-- aliases: `LEVEL_IDLE`, `LEVEL_LOADING`
+- aliases: `idle`, `loading`
 
 ### `gameplay/loc_keys.mojo`
 Localisation keys (ROADMAP 17.73).
@@ -2403,14 +2477,18 @@ Localisation keys (ROADMAP 17.73).
 Movement modes and velocity models for the kinematic character (ROADMAP 17.67).
 - struct `Ladder` — 0 methods
 - struct `MoveConfig` — 1 methods
+- struct `MoveMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
+- struct `MoveModel` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Mover` — 4 methods
-- aliases: `MODEL_ACCEL`, `MODEL_DIRECT`, `MODEL_QUAKE`, `MODE_CLIMB`, `MODE_DRIVE`, `MODE_FALL`, `MODE_FLY`, `MODE_GLIDE`, `MODE_LADDER`, `MODE_SLIDE`, `MODE_SWIM`, `MODE_WALK`
+- aliases: `accel`, `climb`, `direct`, `drive`, `fall`, `fly`, `glide`, `ladder`, `quake`, `slide`, `swim`, `walk`
 
 ### `gameplay/netcode.mojo`
 Rollback netcode core and prediction-strategy seam (ROADMAP 17.16).
 - trait `NetPeer` — 0 methods
 - trait `NetSim` — 0 methods
 - struct `ArenaSim` : NetSim — 6 methods
+- struct `ClockSync` — 2 methods
+- struct `InputFault` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `InputLog` — 6 methods
 - struct `InputValidator` — 1 methods
 - struct `LockstepPeer` : NetPeer — 6 methods
@@ -2428,19 +2506,20 @@ Rollback netcode core and prediction-strategy seam (ROADMAP 17.16).
 - `def get_int(data: List[UInt8], mut pos: Int) -> Int`
 - `def get_u64(data: List[UInt8], mut pos: Int) -> UInt64`
 - `def get_u8(data: List[UInt8], mut pos: Int) -> UInt8`
-- `def motion_plausible(p0: SIMD[.float32, 4], p1: SIMD[.float32, 4], ticks: Int, dt: Float32, max_speed: Float32, slack: Float32 = 1.2) -> Bool`
+- `def motion_plausible(p0: Vec3, p1: Vec3, ticks: Int, dt: Float32, max_speed: Float32, slack: Float32 = 1.2) -> Bool`
 - `def put_int(mut out: List[UInt8], v: Int)`
 - `def put_u64(mut out: List[UInt8], v: UInt64)`
-- `def rewind_ray_cast(sc: ContactScene6[QuatBody6], ring: PoseRing, tick: Int, origin: SIMD[.float32, 4], dir: SIMD[.float32, 4], max_t: Float32, f: QueryFilter) -> Hit`
+- `def rewind_ray_cast(sc: ContactScene6[QuatBody6], ring: PoseRing, tick: Int, origin: Vec3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - `def run_offline[S: NetSim](mut sim: S, log: InputLog, until: Int)`
-- aliases: `INPUT_BAD_PLAYER`, `INPUT_CONFLICT`, `INPUT_OK`, `INPUT_TOO_FAR_AHEAD`, `INPUT_TOO_OLD`, `MSG_INPUTS`, `MSG_SNAPSHOT`
+- aliases: `MSG_INPUTS`, `MSG_SNAPSHOT`, `bad_player`, `conflict`, `too_far_ahead`, `too_old`
 
 ### `gameplay/objectives.mojo`
 Objectives driven by events (ROADMAP 17.72).
 - struct `Objective` — 0 methods
+- struct `ObjectiveDispatch` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `ObjectiveLog` — 4 methods
 - `def on_flag_changes(mut log: ObjectiveLog, mut flags: Flags, base: Int) -> Int`
-- aliases: `DISPATCH_INDEXED`, `DISPATCH_LINEAR`
+- aliases: `indexed`, `linear`
 
 ### `gameplay/phys_character.mojo`
 A dynamic character body: a floating capsule in the solver (ROADMAP 17.66).
@@ -2448,25 +2527,32 @@ A dynamic character body: a floating capsule in the solver (ROADMAP 17.66).
 
 ### `gameplay/projectile.mojo`
 Ballistic projectiles (ROADMAP 17.71).
+- struct `Drag` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `ProjectileEnd` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `ProjectileHit` — 0 methods
 - struct `ProjectileSet` — 6 methods
-- `def lead_direction(shooter: SIMD[.float32, 4], speed: Float32, target: SIMD[.float32, 4], target_vel: SIMD[.float32, 4]) -> Vec3`
-- aliases: `DRAG_LINEAR`, `DRAG_QUADRATIC`, `HIT_FUSE`, `HIT_PENETRATE`, `HIT_RICOCHET`, `HIT_STOP`
+- `def lead_direction(shooter: Vec3, speed: Float32, target: Vec3, target_vel: Vec3) -> Vec3`
+- aliases: `fuse`, `linear`, `penetrate`, `quadratic`, `ricochet`, `stop`
 
 ### `gameplay/ragdoll.mojo`
 Active ragdoll: an animation pose as the drive target of a physical body (ROADMAP 17.2).
-- struct `Ragdoll` — 6 methods
+- trait `JointFeed` — 0 methods
+- struct `FeedOut` — 0 methods
+- struct `InverseDynamicsFeed` : JointFeed — 2 methods
+- struct `NoFeed` : JointFeed — 1 methods
+- struct `Ragdoll` — 7 methods
 - `def blend_world(anim_world: Pose, phys_world: Pose, w: Float32) -> Pose`
 
 ### `gameplay/ragdoll_ctl.mojo`
 Ragdoll control on top of `Ragdoll` (ROADMAP 17.66): segment masses, the mode state machine, balance assist with step recovery, grab / carry.
 - struct `BalanceResult` — 0 methods
+- struct `RagdollMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `RagdollModes` — 4 methods
 - `def balance_assist(mut sc: ContactScene6[QuatBody6], rd: Ragdoll, support: List[SIMD[.float32, 4]], ground_y: Float32, g: Float32, kp: Float32, kd: Float32, max_force: Float32) -> BalanceResult`
 - `def grab(mut sc: ContactScene6[QuatBody6], hand: BodyId, obj: BodyId, break_force: Float32, break_torque: Float32) -> Int`
 - `def release(mut sc: ContactScene6[QuatBody6], joint: Int)`
 - `def segment_masses(total: Float32, halves: List[SIMD[.float32, 4]]) -> List[Float32]`
-- aliases: `MODE_ACTIVE`, `MODE_GETUP`, `MODE_LIMP`, `MODE_STUMBLE`
+- aliases: `active`, `getup`, `limp`, `stumble`
 
 ### `gameplay/replay.mojo`
 Input recording and deterministic replay (ROADMAP 17.39) -- QA regression runs, ghosts, kill-cams; single machine, no network.
@@ -2475,12 +2561,12 @@ Input recording and deterministic replay (ROADMAP 17.39) -- QA regression runs, 
 - struct `SimState` — 0 methods
 - struct `Snapshot` — 0 methods
 - `def checksum(st: SimState) -> UInt64`
-- `def first_divergence(rec: Recorder, dt: Float32, gravity: SIMD[.float32, 4]) -> Int`
-- `def ghost(rec: Recorder, dt: Float32, gravity: SIMD[.float32, 4]) -> List[SIMD[.float32, 4]]`
-- `def replay_from_start(rec: Recorder, until: Int, dt: Float32, gravity: SIMD[.float32, 4]) -> SimState`
+- `def first_divergence(rec: Recorder, dt: Float32, gravity: Vec3) -> Optional[Int]`
+- `def ghost(rec: Recorder, dt: Float32, gravity: Vec3) -> List[SIMD[.float32, 4]]`
+- `def replay_from_start(rec: Recorder, until: Int, dt: Float32, gravity: Vec3) -> SimState`
 - `def restore(snap: Snapshot) -> SimState`
-- `def seek(rec: Recorder, until: Int, dt: Float32, gravity: SIMD[.float32, 4]) -> SimState`
-- `def sim_tick(mut st: SimState, inp: InputFrame, dt: Float32, gravity: SIMD[.float32, 4])`
+- `def seek(rec: Recorder, until: Int, dt: Float32, gravity: Vec3) -> SimState`
+- `def sim_tick(mut st: SimState, inp: InputFrame, dt: Float32, gravity: Vec3)`
 - `def take(st: SimState) -> Snapshot`
 - aliases: `EV_PICKUP`
 
@@ -2490,12 +2576,16 @@ Gameplay rules: attributes, tags, effects, damage (ROADMAP 17.70).
 - struct `Attributes` — 6 methods
 - struct `EffectDef` — 0 methods
 - struct `EffectInst` — 0 methods
+- struct `EffectKind` : EnumLike, Equatable, Writable, __Union — 0 methods
+- struct `Evaluator` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `ModOp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Modifier` — 0 methods
 - struct `Rules` — 5 methods
+- struct `Stacking` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `TagRegistry` — 2 methods
 - `def actor_from_bytes(b: List[UInt8]) -> Actor`
 - `def actor_to_bytes(a: Actor) -> List[UInt8]`
-- aliases: `EVAL_DIRTY`, `EVAL_FULL`, `EVAL_INCREMENTAL`, `FX`, `KIND_DURATION`, `KIND_INFINITE`, `KIND_INSTANT`, `KIND_PERIODIC`, `OP_ADD`, `OP_MUL`, `OP_OVERRIDE`, `STACK_COUNT`, `STACK_REFRESH`
+- aliases: `FX`, `add`, `dirty`, `full`, `incremental`, `mul`, `override`
 
 ### `gameplay/rules_ecs.mojo`
 Componentised rules subset (ROADMAP 17.70 (a)): the duration buff and the periodic damage of `gameplay/rules.mojo`, stored as ECS components on any `StorageBackend`.
@@ -2518,10 +2608,8 @@ Effects and abilities from text tables (ROADMAP 17.70: data-driven definitions i
 
 ### `gameplay/runtime.mojo`
 ROADMAP 17.0i: the runtime that owns a world.
-- struct `RigidBodyRef` : ComponentType — 0 methods
 - struct `Runtime` — 34 methods
 - struct `StepHandle` — 0 methods
-- aliases: `ID`
 
 ### `gameplay/save.mojo`
 Save games (ROADMAP 17.40), as opposed to deterministic snapshots.
@@ -2575,15 +2663,16 @@ Raycast-suspension vehicle on a real `ContactScene6` body (ROADMAP 17.4).
 - struct `VehicleSet` — 2 methods
 - struct `WheelConfig` — 0 methods
 - struct `WheelState` — 1 methods
-- `def chassis_body(cfg: VehicleConfig, pos: SIMD[.float32, 4], rot: Quat) -> QuatBody6`
-- `def spawn_chassis(mut sc: ContactScene6[QuatBody6], cfg: VehicleConfig, pos: SIMD[.float32, 4], rot: Quat = Quat.identity()) -> BodyId`
+- `def chassis_body(cfg: VehicleConfig, pos: Vec3, rot: Quat) -> QuatBody6`
+- `def spawn_chassis(mut sc: ContactScene6[QuatBody6], cfg: VehicleConfig, pos: Vec3, rot: Quat = Quat.identity()) -> BodyId`
 
 ### `gameplay/vehicle_drive.mojo`
 Engine, gearbox and differentials for the raycast vehicle (ROADMAP 17.4).
+- struct `Differential` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `DriveConfig` — 3 methods
 - struct `TorqueCurve` — 5 methods
-- `def split_axle(kind: Int, torque: Float32, w_left: Float32, w_right: Float32, preload: Float32, lock: Float32, max_bias: Float32) -> Tuple[Float32, Float32]`
-- aliases: `DIFF_LOCKED`, `DIFF_LSD`, `DIFF_OPEN`, `RAD_S_TO_RPM`
+- `def split_axle(kind: Differential, torque: Float32, w_left: Float32, w_right: Float32, preload: Float32, lock: Float32, max_bias: Float32) -> Tuple[Float32, Float32]`
+- aliases: `RAD_S_TO_RPM`, `locked`, `lsd`, `open`
 
 ### `gameplay/vehicle_element.mojo`
 A wheeled `Vehicle` as one `ForceElement` (ROADMAP 17.74).
@@ -2594,7 +2683,7 @@ More vehicles as force elements (ROADMAP 17.74): quadrotor, tracked vehicle, tra
 - struct `QuadController` — 1 methods
 - struct `QuadRotor` : ForceElement — 3 methods
 - struct `TrackDrive` : ForceElement — 5 methods
-- `def hitch(mut sc: ContactScene6[QuatBody6], tractor: BodyId, trailer: BodyId, point: SIMD[.float32, 4]) -> Int`
+- `def hitch(mut sc: ContactScene6[QuatBody6], tractor: BodyId, trailer: BodyId, point: Vec3) -> Int`
 
 ### `gameplay/vehicle_seat.mojo`
 Getting in and out of vehicles (ROADMAP 17.74).
@@ -2608,7 +2697,7 @@ Tire force model for the raycast vehicle (ROADMAP 17.4).
 
 ### `gameplay/vehicle_truck.mojo`
 A three-axle truck configuration (ROADMAP 17.74, #98, multi-axle trucks).
-- `def fifth_wheel(mut sc: ContactScene6[QuatBody6], tractor: BodyId, trailer: BodyId, point: SIMD[.float32, 4], max_pitch: Float32 = 0.14999999999999999, max_roll: Float32 = 0.10000000000000001) -> Int`
+- `def fifth_wheel(mut sc: ContactScene6[QuatBody6], tractor: BodyId, trailer: BodyId, point: Vec3, max_pitch: Float32 = 0.14999999999999999, max_roll: Float32 = 0.10000000000000001) -> Int`
 - `def semi_trailer_config(mass: Float32 = Float32("12000"), length: Float32 = 8, track: Float32 = 1.8999999999999999) -> VehicleConfig`
 - `def truck_config(mass: Float32 = Float32("8000"), wheelbase: Float32 = 4.4000000000000004, axle_gap: Float32 = 1.3999999999999999, track: Float32 = 1.8999999999999999) -> VehicleConfig`
 
@@ -2634,7 +2723,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 7 modules, 187 public declarations
+## embed (layer 6) — 9 modules, 253 public declarations
 
 ### `embed/capi.mojo`
 C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
@@ -2647,6 +2736,7 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_body_add_trimesh(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, verts_xyz: Optional[Pointer[Float32, MutAnyOrigin]], nverts: Int64, tris: Optional[Pointer[Int32, MutAnyOrigin]], nidx: Int64) -> Int64`
 - `def ld_body_alive(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int32`
 - `def ld_body_apply_impulse(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, jx: Float32, jy: Float32, jz: Float32) -> Int32`
+- `def ld_body_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int64`
 - `def ld_body_get_material(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_state(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, out13: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_user(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
@@ -2659,6 +2749,28 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_body_teleport(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32) -> Int32`
 - `def ld_counter_count() -> Int64`
 - `def ld_counter_name(id: Int32, buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_entity_alive(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64) -> Int32`
+- `def ld_entity_children(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_entity_despawn(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64) -> Int32`
+- `def ld_entity_get_body(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int32`
+- `def ld_entity_get_dim(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, out_dim: Optional[Pointer[Int32, MutAnyOrigin]], out_plane: Optional[Pointer[Int32, MutAnyOrigin]]) -> Int32`
+- `def ld_entity_get_parent(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int32`
+- `def ld_entity_get_persistent(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64) -> Int32`
+- `def ld_entity_get_pose(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, space: Int32, dst: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
+- `def ld_entity_get_tags(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
+- `def ld_entity_groups(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_entity_join(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, group: Int64) -> Int32`
+- `def ld_entity_leave(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, group: Int64) -> Int32`
+- `def ld_entity_members(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], group: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_entity_request_lower(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, plane: Int32) -> Int32`
+- `def ld_entity_request_raise(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64) -> Int32`
+- `def ld_entity_send_event(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, code: Int64, value: Int64) -> Int32`
+- `def ld_entity_set_local_pose(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32) -> Int32`
+- `def ld_entity_set_parent(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, parent: Int64) -> Int32`
+- `def ld_entity_set_persistent(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, on: Int32) -> Int32`
+- `def ld_entity_set_tags(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, bits: UInt64) -> Int32`
+- `def ld_entity_spawn(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], parent: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, dim: Int32, plane: Int32) -> Int64`
+- `def ld_entity_teleport(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32) -> Int32`
 - `def ld_joint_add_ball(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], a: Int64, b: Int64, lax: Float32, lay: Float32, laz: Float32, lbx: Float32, lby: Float32, lbz: Float32) -> Int64`
 - `def ld_joint_add_distance(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], a: Int64, b: Int64, lax: Float32, lay: Float32, laz: Float32, lbx: Float32, lby: Float32, lbz: Float32, rest: Float32) -> Int64`
 - `def ld_joint_add_hinge(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], a: Int64, b: Int64, lax: Float32, lay: Float32, laz: Float32, lbx: Float32, lby: Float32, lbz: Float32, ax: Float32, ay: Float32, az: Float32) -> Int64`
@@ -2685,22 +2797,32 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_capture_end(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int32`
 - `def ld_world_capture_read(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_capture_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_world_change_level(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rows: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64, out_root: Optional[Pointer[Int64, MutAnyOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_clear_level(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int32`
 - `def ld_world_create(dt: Float64, gx: Float32, gy: Float32, gz: Float32, out_world: Optional[Pointer[Pointer[NoneType, MutUntrackedOrigin], MutAnyOrigin]]) -> Int32`
 - `def ld_world_destroy(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int32`
+- `def ld_world_entities_tagged(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], all_of: UInt64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_entity_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_event_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_export_frame(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_export_scene(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_find_user(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], user: UInt64) -> Int64`
 - `def ld_world_fracture_event_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_frame_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_get_bodies(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], handles: Optional[Pointer[Int64, MutAnyOrigin]], poses7: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_bubble_events(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_counters(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], values: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_get_entities(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_events(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_events_ex(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_fracture_events(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_fragments(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_hash(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
+- `def ld_world_instantiate(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rows: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64, parent: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_joint_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_world_kept_body(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
+- `def ld_world_kept_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
+- `def ld_world_kept_joint(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
 - `def ld_world_last_error(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_load(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], data: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64) -> Int32`
 - `def ld_world_overlap_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cx: Float32, cy: Float32, cz: Float32, hx: Float32, hy: Float32, hz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, mask: UInt32, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
@@ -2710,13 +2832,15 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_remove_system(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
 - `def ld_world_save(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_save_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_world_scene_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_set_gravity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], gx: Float32, gy: Float32, gz: Float32) -> Int32`
 - `def ld_world_set_poses(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], handles: Optional[Pointer[Int64, MutAnyOrigin]], poses7: Optional[Pointer[Float32, MutAnyOrigin]], n: Int64) -> Int64`
 - `def ld_world_set_solver(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], iterations: Int32, substeps: Int32) -> Int32`
 - `def ld_world_set_unit_scale(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], per_meter: Float32) -> Int32`
 - `def ld_world_step(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], frame_dt: Float64) -> Int32`
 - `def ld_world_step_ticks(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], n: Int32) -> Int32`
-- `def ld_world_subscribe_contacts(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], kind_mask: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], Pointer[Int64, MutAnyOrigin], Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_world_subscribe_contacts(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], kind_mask: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], I64Ptr, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_world_subscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], at: Int64, kind_mask: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], I64Ptr, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_sweep_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, dx: Float32, dy: Float32, dz: Float32, max_t: Float32, mask: UInt32, out_body: Optional[Pointer[Int64, MutAnyOrigin]], out_hit8: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_world_sweep_sphere(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, r: Float32, dx: Float32, dy: Float32, dz: Float32, max_t: Float32, mask: UInt32, out_body: Optional[Pointer[Int64, MutAnyOrigin]], out_hit8: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_world_tick(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
@@ -2724,7 +2848,31 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_transfer_save(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], registered: Optional[Pointer[UInt8, MutAnyOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_transfer_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], registered: Optional[Pointer[UInt8, MutAnyOrigin]]) -> Int64`
 - `def ld_world_unsubscribe(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
-- aliases: `ContactFn`, `F32Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
+- `def ld_world_unsubscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
+- aliases: `ContactFn`, `EntityEventFn`, `F32Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `LD_EVENT_STOP`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
+
+### `embed/entities.mojo`
+The entities of an `EmbedWorld` (ROADMAP 17.97, slice 2; docs/design/17.97-hierarchy-levels.md).
+- struct `BodyLocal` : ComponentType — 0 methods
+- struct `EntityDim` : ComponentType — 0 methods
+- struct `EntityEvent` — 0 methods
+- struct `EntityLayer` — 17 methods
+- struct `EntityPersistent` : ComponentType — 0 methods
+- struct `EntityPose` — 4 methods
+- struct `EntityTags` : ComponentType — 0 methods
+- struct `EntityWalk` — 1 methods
+- struct `FollowPlan` — 0 methods
+- struct `LevelMap` — 0 methods
+- `def check_dim(dim: Int, plane: Int, what: String)`
+- `def pack_entity(e: Entity) -> Int64`
+- aliases: `Backend`, `EV_SENT`, `ID`, `NOWHERE`, `NO_ENTITY`
+
+### `embed/levels.mojo`
+Replacing the level of a world (ROADMAP 17.97, slice 5; docs/design/17.97-hierarchy-levels.md).
+- struct `LevelChange` — 0 methods
+- `def change_level(mut world: EmbedWorld, doc: SceneDoc) -> LevelChange`
+- `def instantiate(mut world: EmbedWorld, doc: SceneDoc, parent: Int64 = Int64(-1)) -> List[Int64]`
+- `def load_level(mut world: EmbedWorld, mut director: LevelDirector, cmd: LoadLevel, doc: SceneDoc, mut log: ObjectiveLog) -> LevelChange`
 
 ### `embed/navigation.mojo`
 Navmesh for the embedding boundary (ROADMAP 12.1): bake from a triangle soup, find a smoothed path.
@@ -2742,33 +2890,37 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - struct `SceneBody` — 1 methods
 - struct `SceneChange` — 0 methods
 - struct `SceneDoc` — 0 methods
+- struct `SceneEntity` — 1 methods
 - struct `SceneField` — 0 methods
 - struct `SceneJoint` — 5 methods
 - struct `SceneMaterial` — 0 methods
-- `def add_body_record(mut world: EmbedWorldOf, s: SceneBody) -> Int64`
+- struct `SceneMember` — 0 methods
+- `def add_body_record(mut world: EmbedWorld, s: SceneBody) -> Int64`
 - `def body_equal(a: SceneBody, b: SceneBody) -> Bool`
-- `def body_record(world: EmbedWorldOf, h: Int64) -> SceneBody`
-- `def export_body(world: EmbedWorldOf, i: Int) -> SceneBody`
-- `def export_scene(world: EmbedWorldOf) -> SceneDoc`
-- `def import_scene(mut world: EmbedWorldOf, doc: SceneDoc)`
-- `def refresh_flags(mut world: EmbedWorldOf)`
-- `def restore_body(mut world: EmbedWorldOf, h: Int64, s: SceneBody)`
+- `def body_record(world: EmbedWorld, h: Int64) -> SceneBody`
+- `def export_body(world: EmbedWorld, i: Int) -> SceneBody`
+- `def export_scene(world: EmbedWorld) -> SceneDoc`
+- `def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPose, entities: Bool) -> List[Int64]`
+- `def import_scene(mut world: EmbedWorld, doc: SceneDoc)`
+- `def refresh_flags(mut world: EmbedWorld)`
+- `def restore_body(mut world: EmbedWorld, h: Int64, s: SceneBody)`
 - `def same_shape(a: SceneBody, b: SceneBody) -> Bool`
 - `def scene_apply(base: List[SceneField], changes: List[SceneChange]) -> List[SceneField]`
 - `def scene_diff(a: List[SceneField], b: List[SceneField]) -> List[SceneChange]`
 - `def scene_from_fields(fields: List[SceneField]) -> SceneDoc`
 - `def scene_to_fields(doc: SceneDoc) -> List[SceneField]`
-- `def write_body_record(mut world: EmbedWorldOf, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True)`
+- `def validate_scene(doc: SceneDoc)`
+- `def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True)`
 - aliases: `BODY_BOX`, `BODY_CAPSULE`, `BODY_SPHERE`, `CHANGE_ADDED`, `CHANGE_CHANGED`, `CHANGE_REMOVED`, `SCENE_FORMAT_VERSION`
 
 ### `embed/transfer.mojo`
 Hand a world to a new module instance (ROADMAP 17.91, ludens-core #84).
 - struct `TransferInfo` — 0 methods
-- `def settings_hash(world: EmbedWorldOf) -> UInt64`
-- `def transfer_check(world: EmbedWorldOf, blob: List[UInt8], registered: List[String]) -> Int`
+- `def settings_hash(world: EmbedWorld) -> UInt64`
+- `def transfer_check(world: EmbedWorld, blob: List[UInt8], registered: List[String]) -> Int`
 - `def transfer_info(blob: List[UInt8]) -> TransferInfo`
-- `def transfer_load(mut world: EmbedWorldOf, blob: List[UInt8], registered: List[String])`
-- `def transfer_save(world: EmbedWorldOf, registered: List[String]) -> List[UInt8]`
+- `def transfer_load(mut world: EmbedWorld, blob: List[UInt8], registered: List[String])`
+- `def transfer_save(world: EmbedWorld, registered: List[String]) -> List[UInt8]`
 - `def transfer_status_name(status: Int) -> String`
 - aliases: `TRANSFER_MAGIC`, `TRANSFER_VERSION`, `XFER_CORRUPT`, `XFER_MAGIC`, `XFER_OK`, `XFER_REGISTRATION`, `XFER_SCALAR`, `XFER_SETTINGS`, `XFER_TRUNCATED`, `XFER_VERSION`
 
@@ -2780,14 +2932,14 @@ Undo and redo for edits to a world's bodies (ROADMAP 17.43, ludens-core #83).
 - struct `SolverFlags` — 0 methods
 - struct `Transaction` — 3 methods
 - struct `UndoLog` — 14 methods
-- `def read_flags(world: EmbedWorldOf) -> SolverFlags`
-- `def write_flags(mut world: EmbedWorldOf, f: SolverFlags)`
+- `def read_flags(world: EmbedWorld) -> SolverFlags`
+- `def write_flags(mut world: EmbedWorld, f: SolverFlags)`
 
 ### `embed/world.mojo`
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
 - struct `BodyState` — 0 methods
 - struct `BubbleRec` — 0 methods
-- struct `EmbedWorldOf` — 60 methods
+- struct `EmbedWorldOf` — 93 methods
 - struct `FractureRec` — 0 methods
 - struct `RayResult` — 0 methods
 - struct `SweepResult` — 0 methods
@@ -2846,6 +2998,6 @@ Closed triangle meshes used as fixtures by the fracture tests and bench (ROADMAP
 
 ### `harness/runner.mojo`
 A tiny test harness for ludens-core.
-- struct `Suite` — 6 methods
+- struct `Suite` — 7 methods
 - `def fuzz_seed(default: UInt64) -> UInt64`
 - aliases: `DEVICE_TAG`

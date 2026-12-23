@@ -35,8 +35,8 @@ from gameplay.replay import SimState, take, restore, checksum
 from gameplay.character import CharacterController
 from physics.solver6 import ContactScene6
 from scheduler.rng import SplitMix64
-from procedural.anim_state import AnimTransition, Cond, COND_GT, TRANS_INERTIAL
-from procedural.tween import EASE_LINEAR
+from procedural.anim_state import AnimTransition, Cond, AnimSwitch
+from procedural.tween import Ease
 
 comptime DT: Real = 1.0 / 60.0
 comptime AR = AnimatorRef[3]
@@ -101,11 +101,11 @@ def _run(yaw: Real) raises -> Tuple[Vec3, Int, Int, Real]:
 
 def _sim() raises -> SimState:
     var st = SimState(ContactScene6[QuatBody6](), CharacterController(Vec3(0, 0.92, 0, 0)), SplitMix64.seeded(1))
-    var g = AnimGraph(2, TRANS_INERTIAL)
+    var g = AnimGraph(2, AnimSwitch.inertial)
     var idle = g.add_state(1)
     var walk = g.add_state(0)
     var go = g.add_float(0)
-    g.add_transition(AnimTransition(idle, walk, [Cond(COND_GT, go, 0.5)], -1, 0.5, EASE_LINEAR, True))
+    g.add_transition(AnimTransition(idle, walk, [Cond.greater(go, 0.5)], -1, 0.5, Ease.linear, True))
     _ = st.anims.add(g^, -1)
     return st^
 

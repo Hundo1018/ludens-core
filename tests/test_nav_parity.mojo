@@ -24,7 +24,7 @@ from geometry.vec import Real, Vec3
 from scheduler.rng import SplitMix64, Rng
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import NavMesh, bake_navmesh
-from nav.path import NavPath, PathFinder, PolyFunnel, GridAStar, FlowFieldPath, PATH_OFFMESH
+from nav.path import NavPath, PathFinder, PolyFunnel, GridAStar, FlowFieldPath, PathLink
 from nav.hpa import HierFunnel
 
 
@@ -93,7 +93,7 @@ def maze_scene() -> Scene:
 
 def _valid(mesh: NavMesh, p: NavPath) -> Bool:
     for i in range(1, len(p.points)):
-        if p.flags[i - 1] == PATH_OFFMESH:
+        if p.flags[i - 1] == PathLink.offmesh:
             continue
         if not mesh.raycast(p.points[i - 1], p.points[i]):
             return False

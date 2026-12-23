@@ -22,7 +22,7 @@ from std.math import pi, sin, cos, log
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid import MacFluid2
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from fluid.d3q19 import equilibrium
 
 comptime N = 32
@@ -80,7 +80,7 @@ def main() raises:
     print("  MAC 32^2: amplitude", a0, "->", a1, " decay rate", rate_mac, " analytic", want_mac, " worst divergence", worst_div, "(U/dx", U0 / dx, ")")
     s.check(abs(rate_mac / want_mac - 1) < 0.03 and all_conv and worst_div < 1e-4 * U0 / dx, "MAC: Taylor-Green decays at 2 nu k^2 (3 %), divergence-free")
 
-    var l = Lbm(N, N, 1, NU, BC_PERIODIC)
+    var l = Lbm(N, N, 1, NU, Boundary.periodic)
     var kl = 2 * Real(pi) / Real(N)
     for j in range(N):
         for i in range(N):
