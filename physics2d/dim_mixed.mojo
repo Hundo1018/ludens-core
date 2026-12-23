@@ -92,6 +92,10 @@ collision filter when its dimension or its plane changes (`_Rules`,
 `_Locks`); a lock the other dimension cannot express refuses the change
 (`DIM_REFUSED_LOCKS`).
 
+`events_on` fills `events` with the contacts of every world and between
+them, by entity and in world coordinates. The collision filter holds between
+the dimensions too.
+
 Not done yet for these cross-dimension contacts: restitution, and sleep
 (bodies touching across dimensions are kept awake).
 """
@@ -99,6 +103,7 @@ Not done yet for these cross-dimension contacts: restitution, and sleep
 from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize, tangent_basis
 from geometry.quat import Quat
+from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
 from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
@@ -298,6 +303,7 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
     var can_sleep: Bool
     var fixed_rot: Bool
     var one_way: Bool
+    var sensor: Bool
 
     def __init__[D: Int](out self, w: World[D], i: Int):
         self.material = w._material(i)
@@ -309,6 +315,7 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
         self.can_sleep = w.can_sleep[i]
         self.fixed_rot = w.fixed_rot[i]
         self.one_way = w.one_way[i]
+        self.sensor = w.sensor[i]
 
     def put[D: Int](self, mut w: World[D], i: Int):
         w._surface[i] = self.material
@@ -323,6 +330,8 @@ struct _Rules(Copyable, ImplicitlyCopyable, Movable):
         w.mask[i] = self.mask
         w.can_sleep[i] = self.can_sleep
         w.one_way[i] = self.one_way
+        w.sensor[i] = self.sensor
+        w._sensors = w._sensors or self.sensor
         if self.fixed_rot:
             w.fixed_rot[i] = True
             w._update_mass(i)
@@ -634,6 +643,9 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var id: UInt32  # feature key of the 2D manifold point, for warm starting
     var ha: Real  # height of the point above the 3D body's centre, along the plane's normal
     var stick: Bool  # it has the pair's static friction this tick
+    var approach: Real  # closing speed when the tick began
+    var total: Real  # normal and tangent impulse of the tick so far
+    var total_t: Real
 
 
 comptime FACE_DEPTH: Real = Real(4) * LINEAR_SLOP
@@ -668,6 +680,9 @@ struct _Face(Copyable, ImplicitlyCopyable, Movable):
     var id: Int  # which point of the pair: a vertex of the 3D shape, or FACE_MARK + a mark of the 2D shape
     var gen_a: UInt32  # generations of the two slots, so a reused slot is not taken for the old body
     var gen_b: UInt32
+    var approach: Real  # closing speed when the tick began
+    var total: Real  # normal and tangent impulse of the tick so far
+    var total_t: Vec2
 
 
 comptime FACE_MARK: Int = 512
@@ -795,6 +810,12 @@ struct MixedWorld(Movable):
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
+    var events_on: Bool  # fill `events` every step
+    var events: List[ContactEvent]  # of the last step, world coordinates; body numbers are entity indices, -1 - plane a tile grid
+    var _sensed: List[Touch]  # sensor overlaps between the dimensions: 3D slot, 2D slot, plane
+    var _last: List[Touch]
+    var _last_dt: Real
+    var _log: TouchLog
     var faces: List[_Face]  # this tick's contacts along a plane's normal
 
     def __init__(out self, gravity: Vec3):
@@ -823,6 +844,12 @@ struct MixedWorld(Movable):
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
         self.default = 0
+        self.events_on = False
+        self.events = List[ContactEvent]()
+        self._sensed = List[Touch]()
+        self._last = List[Touch]()
+        self._last_dt = 1
+        self._log = TouchLog()
         self.faces = List[_Face]()
         _ = self.add_plane(Plane3.xy(0))
 
@@ -927,7 +954,7 @@ struct MixedWorld(Movable):
         var shadow = shadow_of(e.shape, q_rel)
         var pos = Vec2(pc[0], pc[1])
         var placed = shape_place[2](shadow, pos, Rot2.identity())
-        if self.w2s[plane].overlaps(placed) or self._overlaps_section(plane, placed, i):
+        if not rules.sensor and (self.w2s[plane].overlaps(placed) or self._overlaps_section(plane, placed, i)):
             return self._refuse(DIM_REFUSED_OVERLAP)
         var v = self.w3.v[i]
         var w = self.w3.w[i]
@@ -997,7 +1024,7 @@ struct MixedWorld(Movable):
     def _overlaps_section_on(self, pl: Plane3, placed: Poly2, ignore: Int, dynamic_only: Bool) raises -> Bool:
         var pb = placed.bounds()
         for i in range(len(self.w3.alive)):
-            if not self.w3.alive[i] or i == ignore:
+            if not self.w3.alive[i] or i == ignore or self.w3.sensor[i]:
                 continue
             if dynamic_only and self.w3.motion[i] != MOTION_DYNAMIC:
                 continue
@@ -1071,7 +1098,7 @@ struct MixedWorld(Movable):
         var vel = p3.vel
         var ang = p3.ang
         var placed = shape_place[3](e.shape, pos, q)
-        if self.w3.overlaps(placed):
+        if not self.w2s[e.plane].sensor[i] and self.w3.overlaps(placed):
             return self._refuse(DIM_REFUSED_OCCUPIED)
         var b = self.w3.add_body_mass(e.shape, pos, q, e.motion, e.mass, e.inertia)
         self.w3.set_velocity(b, vel, ang)
@@ -1197,10 +1224,12 @@ struct MixedWorld(Movable):
         if not same_set:
             for a in range(len(moved)):
                 var ba = moved[a].placed.bounds()
+                if moved[a].rules.sensor:
+                    continue
                 if not moved[a].is_static and self._overlaps_section_on(to, moved[a].placed, -1, True):
                     return self._refuse(DIM_REFUSED_OVERLAP)
                 for b in range(a + 1, len(moved)):
-                    if moved[a].is_static and moved[b].is_static:
+                    if moved[b].rules.sensor or (moved[a].is_static and moved[b].is_static):
                         continue
                     var bb = moved[b].placed.bounds()
                     if bb[0][0] > ba[1][0] or bb[1][0] < ba[0][0] or bb[0][1] > ba[1][1] or bb[1][1] < ba[0][1]:
@@ -1279,7 +1308,7 @@ struct MixedWorld(Movable):
             if e.native == 2:
                 return self._refuse(DIM_REFUSED_IN_USE)
             var p3 = self._pose3(e)
-            if self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
+            if not self.w2s[plane].sensor[e.body.slot] and self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
                 return self._refuse(DIM_REFUSED_OCCUPIED)
             on.append(ei)
         for k in range(len(on)):
@@ -1429,6 +1458,10 @@ struct MixedWorld(Movable):
             out[q + 1] = key
         self.pair_tests += len(out)
 
+    def _filter_ok(self, pk: Int, i: Int, j: Int) -> Bool:
+        """The collision filter between 3D body i and 2D body j."""
+        return (self.w3.category[i] & self.w2s[pk].mask[j]) != 0 and (self.w2s[pk].category[j] & self.w3.mask[i]) != 0
+
     def _belt(self, pk: Int, i: Int, j: Int) -> Vec2:
         """Surface velocity of 2D body j relative to 3D body i's, in plane pk."""
         if not self.w3._rich and not self.w2s[pk]._rich:
@@ -1499,6 +1532,7 @@ struct MixedWorld(Movable):
             self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
         self.cross.clear()
         self.cross_points.clear()
+        self._sensed.clear()
         var near = List[Int]()
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
@@ -1508,7 +1542,8 @@ struct MixedWorld(Movable):
                 var pc = pl.to_plane(self.w3.c[i])
                 if abs(pc[2]) >= _reach(self.w3.shape[i]):
                     continue  # does not cross the plane
-                if _extent(self.w3.world_shape[i], pl.n) - abs(pc[2]) < FACE_DEPTH:
+                var zone = self.w3.sensor[i]
+                if not zone and _extent(self.w3.world_shape[i], pl.n) - abs(pc[2]) < FACE_DEPTH:
                     continue  # at the plane's face: `_face_collide`
                 var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
                 var section: Poly2
@@ -1528,6 +1563,13 @@ struct MixedWorld(Movable):
                 self._bp_query(pk, sb[0][0] - reach2, sb[1][0] + reach2, near)
                 for nk in range(len(near)):
                     var j = near[nk]
+                    if not self._filter_ok(pk, i, j):
+                        continue
+                    if zone or self.w2s[pk].sensor[j]:
+                        var still = self.w3.motion[i] == MOTION_STATIC and self.w2s[pk].motion[j] == MOTION_STATIC
+                        if self.events_on and not still and collide(placed, self.w2s[pk].world_shape[j], Real(0)).count > 0:
+                            self._sensed.append(Touch(i, j, pk, sensor=True))
+                        continue
                     var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
                     if not a_dyn and not b_dyn:
                         continue
@@ -1591,11 +1633,11 @@ struct MixedWorld(Movable):
                                 var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
                                 var nearer = there - mid
                                 self.cross_points.append(
-                                    _CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, cp.id | (UInt32(end) << 16), ch[end] - pc[2], False)
+                                    _CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, cp.id | (UInt32(end) << 16), ch[end] - pc[2], False, 0, 0, 0)
                                 )
                             npts += 2
                         else:
-                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, 0, False))
+                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, 0, False, 0, 0, 0))
                             npts += 1
                     self.cross.append(
                         _Cross(
@@ -1652,6 +1694,9 @@ struct MixedWorld(Movable):
                 id,
                 self.w3.gen[i],
                 self.w2s[pk].gen[j],
+                max(-dot(self.w3.v[i] + cross(self.w3.w[i], r), toward), Real(0)),
+                0,
+                Vec2(0, 0),
             )
         )
 
@@ -1673,7 +1718,7 @@ struct MixedWorld(Movable):
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
             for i in range(n3):
-                if not self.w3.alive[i] or self.w3.motion[i] != MOTION_DYNAMIC:
+                if not self.w3.alive[i] or self.w3.motion[i] != MOTION_DYNAMIC or self.w3.sensor[i]:
                     continue
                 var pc = pl.to_plane(self.w3.c[i])
                 if pc[2] == 0:
@@ -1696,16 +1741,24 @@ struct MixedWorld(Movable):
                     var q3 = pl.to_plane(self.w3.c[i] + r)
                     var probe = Poly2.circle(Vec2(q3[0], q3[1]), Real(0.5) * LINEAR_SLOP)
                     self._bp_query(pk, q3[0], q3[0], near)
+                    var found = False  # one support a point; the sensors after it are still looked at
                     for nk in range(len(near)):
                         var j = near[nk]
+                        if (found and not self.w2s[pk].sensor[j]) or not self._filter_ok(pk, i, j):
+                            continue
                         var ob = self.w2s[pk].world_shape[j].bounds()
                         if q3[0] < ob[0][0] or q3[0] > ob[1][0] or q3[1] < ob[0][1] or q3[1] > ob[1][1]:
                             continue
                         if not distance(probe, self.w2s[pk].world_shape[j]).overlap:
                             continue
+                        if self.w2s[pk].sensor[j]:
+                            # a body standing on the plane is on a sensor there
+                            if self.events_on and hp <= SPECULATIVE:
+                                self._sensed.append(Touch(i, j, pk, sensor=True))
+                            continue
                         self._face_add(pk, i, j, r, toward, side * q3[2], pi)
                         held[i] = True
-                        break
+                        found = True
                 if self.w3.shape[i].kind == SHAPE3_SPHERE:
                     continue
                 # a box wider than a 2D body has no vertex over it: the 2D
@@ -1715,6 +1768,8 @@ struct MixedWorld(Movable):
                 self._bp_query(pk, pc[0] - reach, pc[0] + reach, near)
                 for nk in range(len(near)):
                     var j = near[nk]
+                    if not self._filter_ok(pk, i, j):
+                        continue
                     var ws = self.w2s[pk].world_shape[j]
                     var ob = ws.bounds()
                     if pc[0] + reach < ob[0][0] or pc[0] - reach > ob[1][0] or pc[1] + reach < ob[0][1] or pc[1] - reach > ob[1][1]:
@@ -1743,6 +1798,10 @@ struct MixedWorld(Movable):
                         var r = start + toward * t_in
                         var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
                         if t_in + min(vp, Real(0)) * dt > SPECULATIVE:
+                            continue
+                        if self.w2s[pk].sensor[j]:
+                            if self.events_on and t_in <= SPECULATIVE:
+                                self._sensed.append(Touch(i, j, pk, sensor=True))
                             continue
                         self._face_add(pk, i, j, r, toward, t_in, FACE_MARK + mi)
                         held[i] = True
@@ -1943,6 +2002,8 @@ struct MixedWorld(Movable):
                 var rtb = cross2(sp.rb, t)
                 var kt = self.w3._im_along(ct.a, ma, t3) + self.w2s[ct.plane]._im_along(ct.b, mb, t) + dot(ctn, self.w3.inv_i[ct.a].matvec(ctn)) * sa + ib * rtb * rtb
                 sp.tangent_mass = Real(1) / kt if kt > 0 else Real(0)
+                if self.events_on:
+                    sp.approach = max(-dot2(self._cross_dv(ct.plane, ct.a, ct.b, sp.ra, sp.rb, sp.ha), n), Real(0))
                 if ct.mat.static_friction != ct.mat.friction:
                     var slide = dot2(self._cross_dv(ct.plane, ct.a, ct.b, sp.ra, sp.rb, sp.ha) + ct.belt, t)
                     sp.stick = abs(slide) < STICK_SPEED
@@ -2045,6 +2106,9 @@ struct MixedWorld(Movable):
             return
         self._apply_pending()
         self._wake_stirred()
+        self.w3._tally = self.events_on
+        for pk in range(len(self.planes)):
+            self.w2s[pk]._tally = self.events_on
         var np = len(self.planes)
         # one substep count for every world: plane 0's
         var substeps = self.w2s[0].substeps
@@ -2100,13 +2164,126 @@ struct MixedWorld(Movable):
             self.w3._solve(inv_h, soft3, static3, False)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], False)
+            if self.events_on:
+                self._book_impulses()
         self.w3._restitution()
         self.w3._finalize(dt)
-        self.w3.step_count += 1
         for pk in range(np):
             self.w2s[pk]._restitution()
             self.w2s[pk]._finalize(dt)
+        if self.events_on:
+            self._last = self._log.advance(self._touches(), dt, self.events)
+            self._last_dt = dt
+        elif len(self.events) > 0:
+            self.events.clear()
+        self.w3.step_count += 1
+        for pk in range(np):
             self.w2s[pk].step_count += 1
+
+    def _book_impulses(mut self):
+        self.w3._book_impulses()
+        for pk in range(len(self.w2s)):
+            self.w2s[pk]._book_impulses()
+        for p in range(len(self.cross_points)):
+            self.cross_points[p].total += self.cross_points[p].normal_impulse
+            self.cross_points[p].total_t += self.cross_points[p].tangent_impulse
+        for k in range(len(self.faces)):
+            if self.w3.awake[self.faces[k].a]:
+                self.faces[k].total += self.faces[k].normal_impulse
+                self.faces[k].total_t += self.faces[k].tangent_impulse
+
+    def _touches(mut self) -> List[Touch]:
+        """The touches of every world and between them, by entity and in
+        world coordinates. Two entities are one pair whichever world holds
+        them, so their contact goes on when their dimension changes. Bodies
+        added to `w3` or `w2s` directly are no entities and not reported."""
+        var of3 = List[Int](length=len(self.w3.alive), fill=-1)
+        var of2 = List[List[Int]]()
+        for pk in range(len(self.w2s)):
+            of2.append(List[Int](length=len(self.w2s[pk].alive), fill=-1))
+        for ei in range(len(self.entities)):
+            var e = self.entities[ei]
+            if e.dim == 3:
+                of3[e.body.slot] = ei
+            elif self.plane_alive[e.plane]:
+                of2[e.plane][e.body.slot] = ei
+        var out = List[Touch]()
+        self.w3._last = self.w3._touches()
+        for k in range(len(self.w3._last)):
+            var t = self.w3._last[k]
+            _put_touch(out, t, of3[t.a], of3[t.b])
+        for pk in range(len(self.w2s)):
+            var pl = self.planes[pk]
+            self.w2s[pk]._last = self.w2s[pk]._touches()
+            for k in range(len(self.w2s[pk]._last)):
+                var t = self.w2s[pk]._last[k]
+                var grid = t.a < 0
+                t.point = pl.from_plane(t.point[0], t.point[1], 0)
+                t.normal = pl.dir_from_plane(t.normal[0], t.normal[1], 0)
+                t.tvel = pl.dir_from_plane(t.tvel[0], t.tvel[1], 0)
+                t.push = pl.dir_from_plane(t.push[0], t.push[1], 0)
+                var eb = of2[pk][t.b]
+                if grid and eb >= 0:
+                    t.a = -1 - pk
+                    t.b = eb
+                    out.append(t)
+                elif not grid:
+                    _put_touch(out, t, of2[pk][t.a], eb)
+        for k in range(len(self._sensed)):
+            var t = self._sensed[k]
+            var pk = t.feat
+            t.feat = 0
+            _put_touch(out, t, of3[t.a], of2[pk][t.b])
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            var pl = self.planes[ct.plane]
+            var t = Touch(ct.a, ct.b, 0, sensor=False, sure=False)
+            var n = ct.normal
+            var tn = right_perp(n)
+            var best = ct.first
+            var gap = Real.MAX
+            var push = Vec2(0, 0)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                t.impulse += sp.total
+                t.approach = max(t.approach, sp.approach)
+                gap = min(gap, sp.adjusted_sep + dot2(sp.rb - sp.ra, n))
+                push = push + n * sp.total + tn * sp.total_t
+                if sp.total > self.cross_points[best].total:
+                    best = p
+            t.sure = t.impulse > 0 or gap <= 0
+            if not t.sure and gap > SPECULATIVE:
+                continue
+            var sp = self.cross_points[best]
+            var slide = dot2(self._cross_dv(ct.plane, ct.a, ct.b, sp.ra, sp.rb, sp.ha), tn)
+            t.point = self.w3.c0[ct.a] + pl.dir_from_plane(sp.ra[0], sp.ra[1], sp.ha)
+            t.normal = pl.dir_from_plane(n[0], n[1], 0)
+            t.tvel = pl.dir_from_plane(tn[0] * slide, tn[1] * slide, 0)
+            t.push = pl.dir_from_plane(push[0], push[1], 0)
+            _put_touch(out, t, of3[ct.a], of2[ct.plane][ct.b])
+        for k in range(len(self.faces)):
+            var f = self.faces[k]
+            var pl = self.planes[f.plane]
+            var t = Touch(f.a, f.b, 0, sensor=False, sure=f.total > 0 or f.sep <= 0)
+            var va = pl.dir_to_plane(self.w3.v[f.a] + cross(self.w3.w[f.a], f.r))
+            var vb = self.w2s[f.plane].v[f.b] + cross_sv(self.w2s[f.plane].w[f.b], f.rb)
+            t.impulse = f.total
+            t.approach = f.approach
+            t.point = self.w3.c0[f.a] + f.r
+            t.normal = -f.normal  # from the 3D body to the 2D one
+            t.tvel = pl.dir_from_plane(vb[0] - va[0], vb[1] - va[1], 0)
+            t.push = pl.dir_from_plane(f.total_t[0], f.total_t[1], 0) - f.normal * f.total
+            _put_touch(out, t, of3[f.a], of2[f.plane][f.b])
+        return out^
+
+    def contacts_of(self, id: EntityId) -> List[Touch]:
+        """What the entity touched in the last step (`events_on`), seen from it."""
+        return touches_of(self._last, id.index)
+
+    def net_contact_force(self, id: EntityId) -> Vec3:
+        """The force of all its contacts on the entity over the last step,
+        world axes, friction included (`events_on`)."""
+        return net_push(self._last, id.index) * (Real(1) / self._last_dt)
 
     def hash(self) -> UInt64:
         """Every world and what is stored for the lowered entities."""
@@ -2124,6 +2301,16 @@ struct MixedWorld(Movable):
             var r = self.pending[k]
             h = (h ^ UInt64(r.index * 4 + r.dim + r.plane * 1048576)) * 0x100000001B3
         return h
+
+
+def _put_touch(mut out: List[Touch], t: Touch, a: Int, b: Int):
+    """Appends `t` between entities a and b, the lower index first."""
+    if a < 0 or b < 0:
+        return
+    var u = t
+    u.a = a
+    u.b = b
+    out.append(u if a < b else u.flipped())
 
 
 def _reach(s: Shape3) -> Real:
