@@ -7,6 +7,8 @@ A root with a child whose `Link` component holds the root's handle, plus a bysta
      redo chain.
   2. If a spawn took the freed id after the delete, undo returns False, the newcomer is untouched and the step stays.
   3. Delete of a dead entity raises; undo and redo on empty stacks return False.
+  4. Deleting the middle of a tree (ROADMAP 17.97) is one step: undo brings back its descendants, every parent link and
+     every other edge, siblings in their old order; redo takes the whole subtree again.
 """
 
 from harness.runner import Suite
@@ -21,6 +23,7 @@ from ecs.chunked_backend import ChunkedBackend
 from ecs.component import ComponentType
 from ecs.entity import Entity
 from ecs.entity_undo import EntityUndo
+from ecs.relations import CHILD_OF
 
 
 @fieldwise_init
@@ -89,6 +92,49 @@ def scenario[B: StorageBackend]() raises -> List[Int]:
     return o^
 
 
+def tree_state[B: StorageBackend](w: World[B], es: List[Entity]) raises -> List[Int]:
+    """Alive flag and value of every entity, then every edge list in its order."""
+    var o = List[Int]()
+    for e in es:
+        o.append(w.get[Pos](e).x if w.is_alive(e) else -1)
+    for rel in [CHILD_OF, 5]:
+        for e in es:
+            for x in w.rels.targets(rel, e):
+                o.append(1000 * rel + 100 + x.id)
+            for x in w.rels.sources(rel, e):
+                o.append(1000 * rel + 200 + x.id)
+            o.append(-2)
+    return o^
+
+
+def tree_check[B: StorageBackend](mut s: Suite, tag: String) raises:
+    var w = World[B]()
+    var eu = EntityUndo[B, Pos, Link, Tag]()
+    var es = List[Entity]()
+    for i in range(8):
+        es.append(w.spawn1(Pos(i, i)))
+    # 0 -> (1, 2 -> (4, 5 -> 6), 3); 7 alone
+    for p in [(1, 0), (2, 0), (3, 0), (4, 2), (5, 2), (6, 5)]:
+        w.set_parent(es[p[0]], es[p[1]])
+    for p in [(7, 4), (7, 6), (7, 1), (6, 7), (4, 4), (1, 6), (3, 6)]:
+        w.relate(5, es[p[0]], es[p[1]])
+    var before = tree_state(w, es)
+    eu.delete(w, es[2])
+    var after = tree_state(w, es)
+    s.eqi(w.entity_count(), 4, tag + ": the subtree of 4 is deleted")
+    s.eqi(eu.steps(), 1, tag + ": as one step")
+    s.check(eu.undo(w) and tree_state(w, es) == before, tag + ": undo restores entities, parents, edges and their order")
+    s.check(eu.redo(w) and tree_state(w, es) == after, tag + ": redo takes the same subtree")
+    s.check(eu.undo(w) and tree_state(w, es) == before, tag + ": and undo again")
+    eu.delete(w, es[0])
+    s.eqi(w.entity_count(), 1, tag + ": deleting the root leaves the lone entity")
+    s.check(eu.undo(w) and tree_state(w, es) == before, tag + ": and comes back whole")
+    eu.delete(w, es[2])
+    var thief = w.spawn1(Pos(9, 9))
+    var held = tree_state(w, es)
+    s.check(not eu.undo(w) and tree_state(w, es) == held and w.is_alive(thief), tag + ": a reused id refuses the whole step")
+
+
 def cap_check[B: StorageBackend]() raises -> List[Int]:
     """Depth cap: with max_steps 2, four deletes keep two undoable steps and release the two dropped graveyard entities."""
     var o = List[Int]()
@@ -138,4 +184,6 @@ def main() raises:
     compare(s, "reactive", scenario[ReactiveBackend[Pos, Link, Tag]](), reference)
     compare(s, "naive", scenario[NaiveBackend[Pos, Link, Tag]](), reference)
     compare(s, "chunked", scenario[ChunkedBackend[Pos, Link, Tag]](), reference)
+    tree_check[SparseSetBackend[Pos, Link, Tag]](s, "tree, sparse")
+    tree_check[ArchetypeBackend[Pos, Link, Tag]](s, "tree, archetype")
     s.finish()

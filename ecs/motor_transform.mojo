@@ -10,7 +10,7 @@ identically on the same tree.
 Motors are rigid motions: no scale. Use the matrix path where scale matters;
 this path exists for pure rigid hierarchies (bones, physics bodies), where a
 motor is smaller than a Mat4 (8 vs 16 floats) and composes in one geometric
-product. Reuses `Parent`/`Hierarchy` unchanged.
+product. Reuses `Hierarchy` unchanged.
 """
 
 from .component import ComponentType
