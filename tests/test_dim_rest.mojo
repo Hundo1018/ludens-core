@@ -468,7 +468,7 @@ def check_nan_mixed(mut s: Suite) raises:
         var heavy = kind >= 2
         var tag = "3D ball at 3e38 m/s on a 2D floor" if kind % 2 == 0 else "2D ball at 3e38 m/s on a 3D floor"
         if heavy:
-            tag = "heavy rolling " + tag
+            tag = String("heavy rolling ", tag)
         var dense: Real = 100 if heavy else 1
         var rough = Material(friction=0.6)
         if heavy:
