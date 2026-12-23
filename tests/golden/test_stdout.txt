@@ -393,7 +393,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   scaled, resting box, 1 iteration: largest / smallest point impulse GS 1.2910757 ;  block 1.0002246
   scaled, box at rest, 2 s: GS y 0.4997162 ;  block y 0.49972403
   scaled, 100 kg on 1 kg, 4 iters, 3 s: penetration GS 0.0031239986 m;  block 0.0030393004
-[PASS] contact_block - 11 / 11 checks
+[PASS] contact_block - 10 / 10 checks
 --- tests/test_contact_model.mojo ---
   30 deg slope, mu 0.3, 1 s: analytic 1.1769427  pyramid 45 deg analytic 0.6496251
     elliptic: along axis 1.1818476  diagonal 1.1982864    pyramid: along axis 1.1818461  diagonal 0.6523326
@@ -1543,8 +1543,8 @@ released box fell 1.9906697 m in 0.5 s
 --- tests/test_replay.mojo ---
 [PASS] replay - 8 / 8 checks
 --- tests/test_resources.mojo ---
-  bytes per body 329  predicted for 5000 more 1645000  measured 1645000
-  report: bodies 1488000 B, colliders 486000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1974000 B
+  bytes per body 302  predicted for 5000 more 1510000  measured 1510000
+  report: bodies 1326000 B, colliders 486000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1812000 B
   one 2-triangle mesh: shapes 0 -> 314 bytes
   over the cap: check_room: 13 bodies would exceed max_bodies 12
   10 boxes on a floor, cap 3: cache 3  dropped over 60 steps 238
@@ -1712,7 +1712,7 @@ water : hash differs after one more tick
 --- tests/test_scene_io.mojo ---
 [PASS] scene_io - 44 / 44 checks
 --- tests/test_scene_joints.mojo ---
-[PASS] scene_joints - 34 / 34 checks
+[PASS] scene_joints - 33 / 33 checks
 --- tests/test_scene_kinematic.mojo ---
 [PASS] scene_kinematic - 21 / 21 checks
 --- tests/test_scene_materials.mojo ---
@@ -2429,9 +2429,9 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
 --- tests/test_hull_rest.mojo ---
 [PASS] hull_rest - 6 / 6 checks
 --- tests/test_snapshot_corrupt.mojo ---
-  A (rigid shapes, joint, drive, compound): 4972 bytes; 250 files with 1-4 flipped bits: loaded and stepped 185  raised 65  crashed 0
+  A (rigid shapes, joint, drive, compound): 4972 bytes; 250 files with 1-4 flipped bits: loaded and stepped 173  raised 77  crashed 0
   B (mesh, heightfield, soft body): 6424 bytes; 250 files with 1-4 flipped bits: loaded and stepped 72  raised 178  crashed 0
-  C (hinge ext, D6): 1904 bytes; 250 files with 1-4 flipped bits: loaded and stepped 167  raised 83  crashed 0
+  C (hinge ext, D6): 1904 bytes; 250 files with 1-4 flipped bits: loaded and stepped 143  raised 107  crashed 0
 [PASS] snapshot_corrupt - 12 / 12 checks
 --- tests/test_ccd_gate.mojo ---
   car at 60 m/s over the crack: lowest chassis bottom 0.1889 final x 127.4554 up 0.9997 | CCD off: 0.1889 127.4554
