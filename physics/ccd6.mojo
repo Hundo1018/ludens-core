@@ -7,6 +7,8 @@ from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat
 from geometry.aabb import AABB
+from geometry.gjk_distance import ConvexDistance, support_distance
+from geometry.support import SupportCapsule
 from collision.collider_set import (
     ColliderSet,
     Pose3,
@@ -31,6 +33,8 @@ comptime CCD_PAR_MIN = 64
 """Fewest fast movers for which `ccd_advance` fans out (ROADMAP 17.54)."""
 
 
+comptime _CORE_SHARE: Real = 0.25  # core sphere radius / smallest half extent (Box2D's core fraction)
+comptime _CORE_TOL: Real = 1e-4  # the core counts as touching this close (m)
 comptime _CA_TOL: Real = 0.005  # stop conservative advancement this far from contact
 comptime _CA_ITERS = 32
 comptime _CCD_BACKOFF: Real = 0.01  # clamped fraction is backed off by this much (of the substep)
@@ -181,6 +185,65 @@ def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, h: 
         if t >= 1:
             return 1
     return t
+
+
+def _core_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, h: Real) -> Real:
+    """Fraction of the substep the CORE of body `i` -- a sphere of
+    `_CORE_SHARE` of its smallest half extent around its centre -- may travel
+    before it touches static `j` (1 = never). The shape-level sweeps leave a
+    pair that already touches to the contact solver, and in a pile-up the
+    solver can be pushed back a little every substep until the centre is
+    through the wall; the core still has a clear path then, so this bound
+    holds however deep the shape is pressed in (Box2D v3 sweeps the same core
+    circle when a shape starts in contact; ROADMAP 17.46). The centre moves
+    in a straight line, so rotation does not enter. A body at rest on `j` has
+    its core clear of it and is never held."""
+    var k = cs.shape[i]
+    if k == SHAPE_COMPOUND or cs.shape[j] == SHAPE_SDF:
+        return 1
+    var hi = cs.half[i]
+    var r = hi[0] if k == SHAPE_SPHERE or k == SHAPE_CAPSULE else min(hi[0], min(hi[1], hi[2]))
+    r *= _CORE_SHARE
+    var c = bset.bodies[i].position()
+    var disp = bset.bodies[i].linear_velocity() * h
+    var reach = length(disp) + r
+    if cs.shape[j] == SHAPE_BOX:
+        var d = c - bset.bodies[j].position()
+        var ax = bset.axes(j)
+        for a in range(3):
+            if abs(dot(d, ax[a])) - cs.half[j][a] > reach:
+                return 1
+    var best = Real(1)
+    var tris = List[Int]()
+    var mesh = _is_static_mesh(cs.shape[j])
+    var pj = bset.pose3(j)
+    if mesh:
+        var g = Vec3(reach, reach, reach, 0)
+        cs.mesh_candidates(j, AABB[3](c - g, c + g), tris)
+    for q in range(len(tris) if mesh else cs.kid_count(j)):
+        var t = Real(0)
+        for _ in range(_CA_ITERS):
+            var p = SupportCapsule(c + disp * t, Vec3(0, 1, 0, 0), 0, 0)
+            var dn: ConvexDistance
+            if mesh:
+                dn = support_distance(p, 0, cs.mesh_tri(j, tris[q]), 0)
+            else:
+                dn = kid_distance(cs, p, 0, cs.kid(j, q), cs.kid_pose(j, q, pj))
+            if dn.overlap:
+                t = 1  # the centre is already inside: no side to hold it on
+                break
+            var closing = dot(disp, dn.normal)
+            if closing <= 1e-12:
+                t = 1
+                break
+            # (the radius stays out of the query: its `overlap` counts it)
+            if dn.dist - r <= _CORE_TOL:
+                break
+            t += (dn.dist - r) / closing
+            if t >= 1:
+                break
+        best = min(best, t)
+    return best
 
 
 def ccd_advance[B: Body6](
@@ -341,6 +404,8 @@ def _mover_frac[B: Body6](
         var vj = Vec3(0, 0, 0, 0)
         if not bset.inactive(j):
             vj = bset.bodies[j].linear_velocity()
+        if bset.inactive(j):
+            best = min(best, _core_fraction(bset, colliders, i, j, h))
         var rel = (vi - vj) * h
         var ha = colliders.half[i]
         var hb = colliders.half[j]

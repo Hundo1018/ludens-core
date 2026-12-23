@@ -12,6 +12,9 @@
      contact cache is involved), bit for bit.
   3. Extreme: a sphere carries too; a static body and a removed entity
      raise.
+  4. Tree (ROADMAP 17.97): `Runtime.despawn` of a parent removes the bodies of
+     its descendants with them; with one of those bodies held by a joint it
+     raises and nothing is removed. An entity with children is not carried.
 """
 
 from harness.runner import Suite
@@ -20,6 +23,8 @@ from ecs.sparse_backend import SparseSetBackend
 from ecs.transform import Transform
 from ecs.entity import Entity
 from physics.rigid6 import Inertia3, QuatBody6
+from physics.body_set import BodyId
+from physics.joints6 import Joint6
 from gameplay.runtime import Runtime, RigidBodyRef
 
 comptime DT: Real = 1.0 / 60.0
@@ -58,6 +63,49 @@ def same_state(a: Rt, ea: Entity, b: Rt, eb: Entity) raises -> Bool:
     var qa = ba.rotation()
     var qb = bb.rotation()
     return qa.x == qb.x and qa.y == qb.y and qa.z == qb.z and qa.w == qb.w
+
+
+def tree(mut s: Suite) raises:
+    var rt = level()
+    var es = List[Entity]()
+    for i in range(5):
+        var ball = QuatBody6.at_rest(Vec3(Real(i), 5, 0, 0), Inertia3.sphere(1, 0.25))
+        es.append(rt.spawn_sphere(ball^, 0.25, False))
+    # 0 -> (group -> 1, 2); 3 and 4 alone, 2 jointed to 3
+    var group = rt.world.spawn()
+    rt.world.set_parent(group, es[0])
+    rt.world.set_parent(es[1], group)
+    rt.world.set_parent(es[2], es[0])
+    var ids = List[BodyId]()
+    for e in es:
+        ids.append(rt.body_of(e))
+    var j = rt.scene.add_joint(
+        Joint6.distance(ids[2].index(), ids[3].index(), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 1)
+    )
+    var raised = 0
+    try:
+        rt.despawn(es[0])
+    except:
+        raised += 1
+    var whole = True
+    for k in range(5):
+        whole = whole and rt.world.is_alive(es[k]) and rt.scene.bset.is_valid(ids[k])
+    s.check(raised == 1 and whole and rt.world.parent_of(es[1]) == group, "a jointed descendant refuses the delete, nothing removed")
+    rt.scene.remove_joint(j)
+    var other = level()
+    try:
+        _ = rt.carry_to(es[0], other)
+    except:
+        raised += 1
+    s.check(raised == 2 and rt.world.is_alive(es[0]), "an entity with children is not carried")
+    rt.despawn(es[0])
+    var gone = 0
+    for k in range(5):
+        gone += Int(not rt.world.is_alive(es[k]) and not rt.scene.bset.is_valid(ids[k]))
+    s.check(gone == 3 and not rt.world.is_alive(group), "deleting the parent removes the bodies of its descendants")
+    for _ in range(30):
+        _ = rt.advance(Float64(DT))
+    s.check(rt.scene.bset.bodies[ids[3].index()].position()[1] < 4.5, "the rest of the scene steps on")
 
 
 def main() raises:
@@ -105,4 +153,5 @@ def main() raises:
     except:
         raised += 1
     s.check(raised == 2, "static body and an entity no longer here raise")
+    tree(s)
     s.finish()

@@ -6,7 +6,7 @@ A `CommandBuffer` records the structural intent during iteration and `apply`
 executes everything at a safe sync point, in recording order — deterministic
 by construction.
 
-Covered: despawn (with relation cleanup), relation add/remove, and DEFERRED
+Covered: despawn (`World.despawn`: descendants and relations go too), relation add/remove, and DEFERRED
 COMPONENT SET (`SetBuffer`, ROADMAP 4.4): per-component-type queues behind
 type-erased heap slots (the backends' `Slot` idiom — this nightly cannot store
 a heterogeneous `List[C]` directly), plus a global order log so `apply`
@@ -19,7 +19,6 @@ from .entity import Entity
 from .component import ComponentType
 from .world import World
 from .storage import StorageBackend
-from .relations import RelationStore
 
 comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
@@ -49,19 +48,18 @@ struct CommandBuffer(Movable, Deinitable):
     def unrelate(mut self, rel: Int, src: Entity, dst: Entity):
         self.rel_cmds.append(_RelCmd(False, rel, src, dst))
 
-    def apply[B: StorageBackend](
-        mut self, mut w: World[B], mut rels: RelationStore
-    ) raises:
-        """Execute at the sync point: relation edits in recording order, then
-        despawns (each scrubbing its relations first). Buffers reset."""
+    def apply[B: StorageBackend](mut self, mut w: World[B]) raises:
+        """Execute at the sync point: relation edits in recording order, then despawns. An edge to an entity that died
+        in the meantime is dropped, and so is a despawn of one (its parent may have taken it). Buffers reset."""
         for i in range(len(self.rel_cmds)):
             var c = self.rel_cmds[i]
+            if not w.is_alive(c.src) or not w.is_alive(c.dst):
+                continue
             if c.add:
-                rels.relate(c.rel, c.src, c.dst)
+                w.relate(c.rel, c.src, c.dst)
             else:
-                rels.unrelate(c.rel, c.src, c.dst)
+                w.unrelate(c.rel, c.src, c.dst)
         for i in range(len(self.despawns)):
-            rels.clear_entity(self.despawns[i])
             w.despawn(self.despawns[i])
         self.despawns = List[Entity]()
         self.rel_cmds = List[_RelCmd]()

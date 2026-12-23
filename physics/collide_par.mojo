@@ -43,7 +43,7 @@ struct _NarrowTask(Task):
     var col: Pointer[ColliderSet, MutUnsafeUntrackedOrigin]
     var poses: Pointer[List[Pose3], MutUnsafeUntrackedOrigin]
     var vels: Pointer[List[Vec3], MutUnsafeUntrackedOrigin]
-    var spins: Pointer[List[Real], MutUnsafeUntrackedOrigin]
+    var omegas: Pointer[List[Vec3], MutUnsafeUntrackedOrigin]
     var ci: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var cj: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var outs: Pointer[List[List[RawContact]], MutUnsafeUntrackedOrigin]
@@ -59,7 +59,7 @@ struct _NarrowTask(Task):
         mut col: ColliderSet,
         mut poses: List[Pose3],
         mut vels: List[Vec3],
-        mut spins: List[Real],
+        mut omegas: List[Vec3],
         mut ci: List[Int],
         mut cj: List[Int],
         mut outs: List[List[RawContact]],
@@ -73,7 +73,7 @@ struct _NarrowTask(Task):
         self.col = Pointer(to=col).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.poses = Pointer(to=poses).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.vels = Pointer(to=vels).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
-        self.spins = Pointer(to=spins).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.omegas = Pointer(to=omegas).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.ci = Pointer(to=ci).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.cj = Pointer(to=cj).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.outs = Pointer(to=outs).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
@@ -97,7 +97,7 @@ struct _NarrowTask(Task):
             try_pair(
                 self.col[], i, j, self.poses[][i], self.poses[][j],
                 self.vels[][i], self.vels[][j], self.spec_dt, o, so, self.margin_base,
-                self.spins[][i], self.spins[][j],
+                self.omegas[][i], self.omegas[][j],
             )
             self.counts[][c] = len(o) - n0
             self.scounts[][c] = len(so) - s0
@@ -119,13 +119,13 @@ def narrow_parallel(
     mut scounts: List[Int],
     workers: Int,
     dispatch: Dispatch,
-    mut spins: List[Real],
+    mut omegas: List[Vec3],
 ):
     """`try_pair` over candidates (ci[c], cj[c]) in chunks, appended to
     `raws` / `sraws` in candidate order (bit-identical to the serial loop).
     `counts[c]` / `scounts[c]` (pre-sized to the candidate count) receive
     how many contacts candidate c produced. `colliders`, `poses`, `vels` and
-    `spins` (the |w| r part of each vel's length, 17.100) are only read."""
+    `omegas` (the |w| r part of each vel's length, 17.100) are only read."""
     var n = len(ci)
     if n == 0:
         return
@@ -136,7 +136,7 @@ def narrow_parallel(
     for _ in range(nchunk):
         outs.append(List[RawContact]())
         souts.append(List[RawContact]())
-    var task = _NarrowTask(colliders, poses, vels, spins, ci, cj, outs, souts, counts, scounts, chunk, spec_dt, margin_base)
+    var task = _NarrowTask(colliders, poses, vels, omegas, ci, cj, outs, souts, counts, scounts, chunk, spec_dt, margin_base)
     dispatch_for(dispatch, task, nchunk, workers)
     for k in range(nchunk):
         for c in range(len(outs[k])):
