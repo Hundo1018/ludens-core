@@ -781,7 +781,7 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var stick: Bool
     var turn: Vec3  # accumulated impulses of the rolling and spin rows, world axes
     var held_still: Bool  # the 2D body does not move: it takes no impulse
-    var scale_a: Real  # contact mass scale of each body in this tick (`World._cs`); 1 when `level`: nothing is wedged then
+    var scale_a: Real  # contact mass scale of each body in this tick (`World._cs`)
     var scale_b: Real
     var tangent_impulse: Vec2  # along t1 and t2
     var tangent_mass: Vec2
@@ -2854,9 +2854,8 @@ struct MixedWorld(Movable):
     def _face_prepare(mut self):
         for k in range(len(self.faces)):
             var f = self.faces[k]
-            if not f.level:
-                f.scale_a = self.w3._cs(f.a)
-                f.scale_b = self.w2s[f.plane]._cs(f.b)
+            f.scale_a = self.w3._cs(f.a)
+            f.scale_b = self.w2s[f.plane]._cs(f.b)
             var ma = self.w3.inv_m[f.a] * f.scale_a
             var mb: Real = 0
             var ib: Real = 0
@@ -2990,9 +2989,9 @@ struct MixedWorld(Movable):
         mass / `max_mass_ratio`, and so do the 2D bodies stacked with it.
         Called before the worlds' `_prepare`, which reads it.
 
-        A 3D body on the rim of a plate wedges it aside, and counts as well; one
-        that lies on the plate does not push it along (scaled rows there kept
-        a stack of 100 kg on a board of 0.2 kg awake for 7 s, not 0.9 s).
+        A 3D body on the rim of a plate wedges it aside, and counts as well.
+        One that lies flat does not push the plate along, and a plate never
+        weighs on what lies on it.
 
         One hop only: the partner's own mass counts, not that of the group
         it is stacked in. An impact (closing faster than
@@ -3029,14 +3028,11 @@ struct MixedWorld(Movable):
                 self._heavier(pk, a, b)
         for k in range(len(self.faces)):
             ref f = self.faces[k]
-            if f.level or f.held_still or self.w2s[f.plane].motion[f.b] != MOTION_DYNAMIC:
+            if f.level or f.held_still or self.w2s[f.plane].motion[f.b] != MOTION_DYNAMIC or self.w3.mass[f.a] <= self.w2s[f.plane].mass[f.b]:
                 continue
-            var light_is_3d = self.w3.mass[f.a] < self.w2s[f.plane].mass[f.b]
             var thr = self.w2s[f.plane].restitution_threshold
-            if f.approach > thr:
-                var own = dot(self.w3.v[f.a], f.normal) if light_is_3d else dot2(self.w2s[f.plane].v[f.b], f.n2)
-                if abs(own) > thr and not self._was_scaled(f.plane, f.a, f.b):
-                    continue
+            if f.approach > thr and abs(dot2(self.w2s[f.plane].v[f.b], f.n2)) > thr and not self._was_scaled(f.plane, f.a, f.b):
+                continue
             var pk = f.plane
             var a = f.a
             var b = f.b
@@ -3276,13 +3272,16 @@ struct MixedWorld(Movable):
                 self.w2s[pk]._warm_start_joints()
             self._cross_warm_start()
             self._face_warm_start()
-            # 3D-2D contacts first, each world's own contacts after them: what
-            # is solved last is kept best, and those include the floors.
-            # Joints before all contacts, as in `World.step`
+            # What is solved last is kept best. So the contacts beside a 2D
+            # body come first, each world's own after them: those include the
+            # floors. A 2D body is a floor to what lies on it, and comes after
+            # the 3D world's contacts: before them, 100 kg on a board of 1 kg on
+            # a light plate rocked for 13 s. Joints before all contacts, as in
+            # `World.step`
             self._solve_joints(h, True)
             self._cross_solve(inv_h, True)
-            self._face_solve(inv_h, static3, True)
             self.w3._solve(inv_h, soft3, static3, True)
+            self._face_solve(inv_h, static3, True)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], True)
             self.w3._integrate_positions(h)
@@ -3290,8 +3289,8 @@ struct MixedWorld(Movable):
                 self.w2s[pk]._integrate_positions(h)
             self._solve_joints(h, False)
             self._cross_solve(inv_h, False)
-            self._face_solve(inv_h, static3, False)
             self.w3._solve(inv_h, soft3, static3, False)
+            self._face_solve(inv_h, static3, False)
             for pk in range(np):
                 self.w2s[pk]._solve(inv_h, self.softs[pk * 2], self.softs[pk * 2 + 1], False)
             if self.events_on:

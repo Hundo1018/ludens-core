@@ -63,8 +63,13 @@ them on a plane of any orientation, on either side of it.
  14. Bodies much heavier than a dynamic plate. A ball and a cube on its edge,
      500 kg, wedged in the gap between two plates of 1 kg that walls hold, stay
      as high as between static plates within 5 mm and sleep, the plates less
-     than 5 mm in the walls. 100 and 5000 kg on a board of 0.2 kg on a narrow
-     plate of 0.5 kg stay in place and sleep.
+     than 5 mm in the walls. 1 to 10000 kg on boards of 0.2 to 5 kg, on a
+     narrow and a wide plate, static and dynamic, stay in place and sleep
+     within 1.5 s; awake and asleep, the force on the plate is within 1 % of
+     that on a 3D body of its size. (A light body in a pile acts with a tenth
+     of the heaviest one's mass, so under 5000 kg it is 1.1 times the weight.)
+     A plank of 0.2 kg across a dynamic bar of 480 kg presses on it with its
+     own weight.
  15. A plank that tips over the rim without sliding (friction 20) turns as fast
      as a rigid body about a hinge there, by its energy: within 3 % at 60 Hz
      and 1 % at 240 Hz, from 5 to 40 degrees.
@@ -132,6 +137,23 @@ struct Table(Movable):
 
     def push(mut self, e: EntityId, v: Vec3):
         self.w.w3.v[self.w.body(e).slot] = self.pl.dir_from_plane(v[0], self.side * v[1], self.side * v[2])
+
+    def support(mut self, kind: Int) raises -> EntityId:
+        """What a pile stands on: a bar 0.4 wide (even) or a floor (odd); a 3D
+        body (0, 1), a static (2, 3) or a dynamic 2D plate (4, 5)."""
+        if kind < 2:
+            var h = Shape3.box(0.2, 0.6, 0.05) if kind == 0 else Shape3.box(2, 2, 0.05)
+            return self.put(h, Vec3(0, 0, -0.05, 0), Quat.identity(), MOTION_STATIC)
+        return self.plate(Poly2.box(0.2, 0.6) if kind & 1 == 0 else Poly2.box(2, 2), 0, 0, 0, MOTION_STATIC if kind < 4 else MOTION_DYNAMIC)
+
+    def press(self, e: EntityId) -> Real:
+        """The force along the normal with which the entity holds up what lies
+        on it, in the last tick (`events_on`)."""
+        var f: Real = 0
+        var all = self.w.contacts_of(e)  # seen from it: `push` is on the other
+        for k in range(len(all)):
+            f += self.side * dot(all[k].push, self.pl.n) / DT
+        return f
 
     def run(mut self, ticks: Int):
         for _ in range(ticks):
@@ -571,18 +593,47 @@ def main() raises:
                 what + " of 500 kg asleep in the gap between two plates of 1 kg that walls hold: its height is "
                 + String(t.at(e)[2]) + ", on static plates " + String(rest) + "; the plates went " + String(gone) + " m into the walls",
             )
-    for heavy in [Real(100), Real(5000)]:
-        var t = Table()
-        _ = t.plate(Poly2.box(0.2, 0.6), 0, 0, 0, MOTION_DYNAMIC)
-        var light = t.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 1)
-        var top = t.put(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.7, 0), Quat.identity(), MOTION_DYNAMIC, heavy)
-        t.run(600)
-        s.check(
-            abs(t.at(light)[2] - 0.1) < 0.005 and abs(t.at(top)[2] - 0.7) < 0.01 and t.w.is_sleeping(top),
-            String(heavy) + " kg on a board of 0.2 kg on a narrow dynamic plate of 0.5 kg asleep: the board at "
-            + String(t.at(light)[2]) + ", the load at " + String(t.at(top)[2]),
-        )
-
+    var slowest = 0
+    var moved: Real = 0
+    var force_off: Real = 0
+    for heavy in [Real(1), Real(100), Real(5000), Real(10000)]:
+        for board in [Real(1), Real(5), Real(25)]:
+            var push = Array[Real, 2](fill=0)  # on a 3D body, narrow and wide
+            for on in range(6):
+                var t = Table()
+                t.w.events_on = True
+                var under = t.support(on)
+                var light = t.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, board)
+                var top = t.put(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.7, 0), Quat.identity(), MOTION_DYNAMIC, heavy)
+                var ticks = 0
+                while ticks < 600 and not t.w.is_sleeping(top):
+                    t.run(1)
+                    ticks += 1
+                slowest = max(slowest, ticks)
+                moved = max(moved, max(abs(t.at(light)[2] - 0.1), abs(t.at(top)[2] - 0.7)))
+                t.w.set_can_sleep(light, False)
+                for awake in range(2):
+                    if awake == 1:
+                        t.run(120)
+                    var f = t.press(under)
+                    if on < 2:
+                        push[on] = f
+                    force_off = max(force_off, abs(f / push[on & 1] - 1))
+    s.check(
+        slowest <= 90 and moved < 0.01,
+        "1 to 10000 kg on boards of 0.2 to 5 kg on plates: asleep after at most " + String(slowest) + " ticks, " + String(moved) + " m from where they were put",
+    )
+    s.check(force_off < 0.01, "and the force on the plate is that on a 3D body of its size, off by at most " + String(force_off * 100) + " %")
+    var across = Table()
+    across.w.events_on = True
+    var beam = across.w.add_2d(Poly2.box(0.2, 0.6), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1000, 1)
+    var light = across.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0.02, 0.03, 0.12, 0), about_y(2), MOTION_DYNAMIC, 1)
+    across.w.set_can_sleep(light, False)
+    across.run(240)
+    s.check(
+        abs(across.press(beam) - 2) < 0.02 and abs(across.at(light)[2] - 0.1) < 0.005,
+        "0.2 kg set down 2 degrees off level across a dynamic bar of 480 kg presses on it with " + String(across.press(beam)) + " N, its weight is 2 N",
+    )
     # 15. tipping over the rim, against the energy of a body on a hinge
     for k in range(4):
         var a = [Real(0.5), 0.5, 2, 0.5][k]  # half length
