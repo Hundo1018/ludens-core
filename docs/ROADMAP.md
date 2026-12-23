@@ -1002,8 +1002,13 @@
 > 2D 9.23 → 0.21 ms。同時叫醒全部的那一步(2,000 個,指令數)3D 1.244 → 1.045 億,2D 0.492 → 0.386 億;醒著的一步 3D 1.278 → 1.074 億,2D 0.498 → 0.389 億。
 > 每一步的雜湊與改動前相同(12 個房間 × 960 tick,x86-64 與 skylake)。`tests/test_dyn_tree.mojo` 64 / 64、`tests/test_dim_rest.mojo` 144 / 144。
 > 一起修了一個原本就有的錯:一顆球的位置是 NaN 或速度到 3e38 m/s 時,靜態地板的角速度變成 NaN,旁邊的方塊陷入 0.37 m。
-> 剩第 2 部分:開著接觸事件時的成本(3D 1 萬個 3.2 ms)、靜止的運動學平台上不會睡、3D 與 2D 實體相碰時不會睡、移走支撐時睡著的物體停在空中、
-> 睡著的接觸回報衝量 0。做法與參考在 `docs/design/17.107-dimension-param.md`。
+> 做法與參考在 `docs/design/17.107-dimension-param.md`。
+> **進度(2026-12-23,第 2 部分)**:`World[D]` 什麼會叫醒、睡著時回報什麼。速度 0 的運動學物體等於靜態物體;支撐被移走、移動或放進來時,碰著它的睡著物體會醒;
+> 睡著的接觸與關節保留最後一步的力。`wake`、`is_sleeping`、`set_can_sleep`、`set_sleep_thresholds`、`set_transform`、`move_to`、`set_velocity`、施力、衝量、
+> `set_filter`、`drop_through`、`set_tile` 等函式與 `World2`、`solver6` 同名同義。開著接觸事件、1 萬個全睡著、一顆球在飛,每步對醒著的一步:3D 3.6 → 1.2–1.3 %、2D 8.0 → 3.7–4.2 %。
+> 一起修了 `World2` 也有的錯:並排、互不相推的物體輪流叫醒對方,永遠不睡(54 個物體靜置 13 秒,速度很慢卻還醒著的最多 31 → 4 個);`World2` 與 `World[2]` 的雜湊仍相同,值是新的。
+> `tests/test_dim_sleep.mojo` 413 / 413、`tests/test_dim_body_calls.mojo` 197 / 197、`tests/test_touch_log.mojo` 18 / 18、`tests/test_dim_rest.mojo` 148 / 148(x86-64 與 skylake)。
+> 剩第 3 部分:3D 與 2D 實體相碰時不會睡。
 
 
 #### 17.106 2D 物理
@@ -1116,6 +1121,7 @@
 > `solver6` 的關節測試;每種都有平面上的對應。`tests/test_dim_joint_kinds.mojo` 94 / 94、`tests/test_dim_joint_group.mojo` 270 / 270(x86-64 與 skylake)。
 > 關節還剩存檔,等 `World[D]` 做存檔時一起做。
 > **進度(2026-12-23,第 3 項的睡眠,第 1 部分)**:靜止的物體不再重算,見 17.103。
+> **進度(2026-12-23,第 3 項的睡眠,第 2 部分)**:什麼會叫醒、睡著時回報什麼,以及移動、施力、叫醒單一物體的函式,見 17.103。
 
 ---
 

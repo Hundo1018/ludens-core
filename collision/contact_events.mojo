@@ -135,6 +135,18 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
     def key(self) -> Int:
         return pack_key(self.a & 0x1FFFFF, self.b & 0x1FFFFF, self.feat)
 
+    def add(mut self, o: Self):
+        """Counts another touch of the same key in: point, normal and slide
+        are those of the larger impulse."""
+        if o.impulse > self.impulse:
+            self.point = o.point
+            self.normal = o.normal
+            self.tvel = o.tvel
+        self.impulse += o.impulse
+        self.push = self.push + o.push
+        self.approach = max(self.approach, o.approach)
+        self.sure = self.sure or o.sure
+
     def flipped(self) -> Self:
         var t = self
         t.a = self.b
@@ -177,72 +189,101 @@ struct TouchLog(Movable):
 
     def advance(mut self, touches: List[Touch], dt: Real, mut events: List[ContactEvent]) -> List[Touch]:
         """Writes this step's events in key order (those of removed bodies
-        first) and returns the touches that count, one per pair and
-        feature: several of one key are added up."""
+        first) and returns the touches that count, in key order too, one per
+        pair and feature: several of one key are added up.
+
+        The contacts of sleeping bodies are those the last call returned, so
+        they come in key order at the end of `touches`. Only what comes before
+        that sorted end is sorted; then both are walked beside the keys of the
+        last step. (`tests/test_touch_log.mojo` has the version with two
+        dictionaries, which looked every contact up in each step.)"""
         events.clear()
         for i in range(len(self.gone)):
-            events.append(_unpack_event(self.gone[i], EV_ENDED))
-            events[i].peak = self.gone_peaks[i]
+            _append_ended(events, self.gone[i], self.gone_peaks[i])
         self.gone.clear()
         self.gone_peaks.clear()
-        var before = Dict[Int, Real]()
-        for i in range(len(self.keys)):
-            before[self.keys[i]] = self.peaks[i]
-        var at = Dict[Int, Int]()
-        var merged = List[Touch]()
-        for i in range(len(touches)):
+        var n = len(touches)
+        var keys = List[Int](capacity=n)
+        for i in range(n):
+            keys.append(touches[i].key())
+        var run = max(n - 1, 0)  # first of the sorted end
+        while run > 0 and keys[run - 1] <= keys[run]:
+            run -= 1
+        var front = List[_Keyed](capacity=run)
+        for i in range(run):
+            front.append(_Keyed(keys[i], i))
+        sort(front, _cmp_keyed)
+        var out = List[Touch](capacity=n)
+        var cur = List[Int](capacity=n)
+        var peaks = List[Real](capacity=n)
+        var p = 0  # in `front`
+        var q = run  # in the sorted end
+        var o = 0  # in the keys of the last step
+        while p < run or q < n:
+            var i = q
+            if p < run and (q >= n or front[p].key <= keys[q]):
+                i = front[p].i
+                p += 1
+            else:
+                q += 1
+            var k = keys[i]
             var t = touches[i]
-            var k = t.key()
-            var m = at.get(k, -1)
-            if m < 0:
-                at[k] = len(merged)
-                merged.append(t)
+            while True:
+                if p < run and front[p].key == k:
+                    t.add(touches[front[p].i])
+                    p += 1
+                elif q < n and keys[q] == k:
+                    t.add(touches[q])
+                    q += 1
+                else:
+                    break
+            while o < len(self.keys) and self.keys[o] < k:
+                _append_ended(events, self.keys[o], self.peaks[o])
+                o += 1
+            var before = o < len(self.keys) and self.keys[o] == k
+            if not before and not t.sure:
                 continue
-            var u = merged[m]
-            if t.impulse > u.impulse:
-                u.point = t.point
-                u.normal = t.normal
-                u.tvel = t.tvel
-            u.impulse += t.impulse
-            u.push = u.push + t.push
-            u.approach = max(u.approach, t.approach)
-            u.sure = u.sure or t.sure
-            merged[m] = u
-        var out = List[Touch](capacity=len(merged))
-        var cur = List[Int](capacity=len(merged))
-        for i in range(len(merged)):
-            var k = merged[i].key()
-            if merged[i].sure or k in before:
-                at[k] = len(out)
-                out.append(merged[i])
-                cur.append(k)
-        sort(cur)
-        var first = len(events)
-        diff_events(cur, self.keys, events)
-        self.peaks.clear()
-        for e in range(first, len(events)):
-            var ev = events[e]
-            var k = pack_key(ev.a, ev.b, ev.feat)
-            var peak = before.get(k, Real(0))
-            if ev.kind != EV_ENDED:
-                var t = out[at.get(k, 0)]
-                ev.impulse = t.impulse
-                ev.force = t.impulse / dt
-                ev.point = t.point
-                ev.normal = t.normal
-                ev.approach = t.approach
-                ev.tvel = t.tvel
-                peak = max(peak, t.impulse)
-                self.peaks.append(peak)
-            ev.peak = peak
-            events[e] = ev
+            var ev = _unpack_event(k, EV_STAY if before else EV_BEGAN)
+            ev.a = t.a
+            ev.b = t.b
+            ev.impulse = t.impulse
+            ev.force = t.impulse / dt
+            ev.point = t.point
+            ev.normal = t.normal
+            ev.approach = t.approach
+            ev.tvel = t.tvel
+            ev.peak = max(self.peaks[o] if before else Real(0), t.impulse)
+            o += Int(before)
+            events.append(ev)
+            out.append(t)
+            cur.append(k)
+            peaks.append(ev.peak)
+        while o < len(self.keys):
+            _append_ended(events, self.keys[o], self.peaks[o])
+            o += 1
         self.keys = cur^
-        for e in range(len(events)):
-            if events[e].a >= _GRID_FIRST:
-                events[e].a -= 0x200000
-            if events[e].b >= _GRID_FIRST:
-                events[e].b -= 0x200000
+        self.peaks = peaks^
         return out^
+
+
+@fieldwise_init
+struct _Keyed(Copyable, ImplicitlyCopyable, Movable):
+    var key: Int
+    var i: Int
+
+
+def _cmp_keyed(a: _Keyed, b: _Keyed) -> Bool:
+    return a.key < b.key or (a.key == b.key and a.i < b.i)
+
+
+def _append_ended(mut events: List[ContactEvent], key: Int, peak: Real):
+    var ev = _unpack_event(key, EV_ENDED)
+    if ev.a >= _GRID_FIRST:
+        ev.a -= 0x200000
+    if ev.b >= _GRID_FIRST:
+        ev.b -= 0x200000
+    ev.peak = peak
+    events.append(ev)
 
 
 comptime _GRID_FIRST: Int = 0x1FFFFF - 1023
