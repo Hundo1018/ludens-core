@@ -885,7 +885,7 @@ Easing curves and a generic value tween, screw-interpolated for motors.
 - `def lerp_vec3(a: SIMD[.float32, 4], b: SIMD[.float32, 4], t: Float32) -> Vec3`
 - aliases: `EASE_BACK_IN`, `EASE_BACK_INOUT`, `EASE_BACK_OUT`, `EASE_BOUNCE_IN`, `EASE_BOUNCE_INOUT`, `EASE_BOUNCE_OUT`, `EASE_CIRC_IN`, `EASE_CIRC_INOUT`, `EASE_CIRC_OUT`, `EASE_COUNT`, `EASE_CUBIC_IN`, `EASE_CUBIC_INOUT`, `EASE_CUBIC_OUT`, `EASE_ELASTIC_IN`, `EASE_ELASTIC_INOUT`, `EASE_ELASTIC_OUT`, `EASE_EXPO_IN`, `EASE_EXPO_INOUT`, `EASE_EXPO_OUT`, `EASE_LINEAR`, `EASE_QUAD_IN`, `EASE_QUAD_INOUT`, `EASE_QUAD_OUT`, `EASE_QUART_IN`, `EASE_QUART_INOUT`, `EASE_QUART_OUT`, `EASE_QUINT_IN`, `EASE_QUINT_INOUT`, `EASE_QUINT_OUT`, `EASE_SINE_IN`, `EASE_SINE_INOUT`, `EASE_SINE_OUT`, `PI`, `Value`
 
-## spatial (layer 2) — 7 modules, 14 public declarations
+## spatial (layer 2) — 8 modules, 16 public declarations
 
 ### `spatial/bvh.mojo`
 A static bounding-volume hierarchy over `AABB[dim]`, dimension-generic.
@@ -896,6 +896,11 @@ A static bounding-volume hierarchy over `AABB[dim]`, dimension-generic.
 ### `spatial/cell_sort.mojo`
 Points grouped by grid cell with a stable counting sort.
 - struct `CellSort` — 1 methods
+
+### `spatial/dyn_tree.mojo`
+A bounding-volume tree whose boxes come and go one at a time.
+- struct `DynNode` — 0 methods
+- struct `DynTree` : Sized — 5 methods
 
 ### `spatial/gpu_lbvh.mojo`
 GPU-side LBVH front half: Morton codes and the sort, on the device.
@@ -921,7 +926,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 22 modules, 173 public declarations
+## collision (layer 3) — 23 modules, 183 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -980,9 +985,13 @@ Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
 ### `collision/contact_events.mojo`
 Contact events: began/stay/ended diff over two frames' contact sets (audit cluster 2).
 - struct `ContactEvent` — 0 methods
+- struct `Touch` — 3 methods
+- struct `TouchLog` — 2 methods
 - `def diff_events(cur: List[Int], prev: List[Int], mut out: List[ContactEvent])`
 - `def impacts(events: List[ContactEvent], min_impulse: Float32) -> List[ContactEvent]`
+- `def net_push(touches: List[Touch], body: Int) -> Vec3`
 - `def pack_key(a: Int, b: Int, feat: Int) -> Int`
+- `def touches_of(touches: List[Touch], body: Int) -> List[Touch]`
 - aliases: `EV_BEGAN`, `EV_ENDED`, `EV_STAY`
 
 ### `collision/contact_gen.mojo`
@@ -1032,6 +1041,11 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: SIMD[.float32, 4]) -> List[Int]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: SIMD[.float32, 4]) -> Tuple[Array[Int, Int(4)], Int]`
 - aliases: `Axes3`, `MAX`, `dim`
+
+### `collision/material.mojo`
+Per-body physics materials: combine modes (ROADMAP 17.23).
+- `def combine(a: Float32, b: Float32, mode_a: Int, mode_b: Int) -> Real`
+- aliases: `COMBINE_AVERAGE`, `COMBINE_GEOMETRIC`, `COMBINE_MAX`, `COMBINE_MIN`, `COMBINE_MULTIPLY`
 
 ### `collision/narrow_batch.mojo`
 Batched narrowphase on flat arrays (ROADMAP 17.17): the per-thread body of the GPU narrowphase kernel, also run on the host.
@@ -1368,7 +1382,7 @@ Utility AI (ROADMAP 17.15).
 - struct `UtilityAI` — 4 methods
 - aliases: `CURVE_LINEAR`, `CURVE_LOGISTIC`, `CURVE_POLY`, `CURVE_STEP`, `CURVE_STEP_BELOW`
 
-## physics (layer 4) — 92 modules, 524 public declarations
+## physics (layer 4) — 91 modules, 519 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1811,11 +1825,6 @@ Mass properties of a compound body (ROADMAP 17.44).
 - `def hull_mass(verts: List[Float32], density: Float32) -> Tuple[Float32, SIMD[.float32, 4], Mat3x3]`
 - `def quat_from_mat(r: Mat3x3) -> Quat`
 
-### `physics/material.mojo`
-Per-body physics materials: combine modes (ROADMAP 17.23).
-- `def combine(a: Float32, b: Float32, mode_a: Int, mode_b: Int) -> Real`
-- aliases: `COMBINE_AVERAGE`, `COMBINE_MAX`, `COMBINE_MIN`, `COMBINE_MULTIPLY`
-
 ### `physics/mpm.mojo`
 MLS-MPM — the hybrid particle/grid solver, for materials the others cannot do.
 - struct `MpmParticle` — 0 methods
@@ -2056,7 +2065,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: SIMD[.float32, 4], dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: SIMD[.float32, 4], water: W, t: Float32, density: Float32, gravity: SIMD[.float32, 4], drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 8 modules, 128 public declarations
+## physics2d (layer 4) — 10 modules, 201 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2069,53 +2078,94 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def collide_polygons(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
 - aliases: `LINEAR_SLOP`, `SPECULATIVE`
 
-### `physics2d/dim_mixed.mojo`
-Entities that each have their own dimension (ROADMAP 17.107, step 2).
-- struct `EntityId` — 0 methods
-- struct `MixedWorld` — 21 methods
-- struct `Plane3` — 10 methods
-- `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
-- `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
-- `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MIXED_MASS_RATIO`
+### `physics2d/dim_joint.mojo`
+Joints between two bodies, written over the dimension `D` (ROADMAP 17.107).
+- struct `AxisDrive` — 8 methods
+- struct `Joint` — 12 methods
+- struct `JointBody` — 4 methods
+- struct `JointDef` — 13 methods
+- `def has_angle(turn: Int) -> Bool`
+- `def has_travel(link: Int) -> Bool`
+- `def joint_down(j: Joint[Int(3)], pa: SIMD[.float32, 4], qa: Quat, pb: SIMD[.float32, 4], qb: Quat, o: SIMD[.float32, 4], u: SIMD[.float32, 4], v: SIMD[.float32, 4], n: SIMD[.float32, 4]) -> Tuple[Joint[Int(2)], Float32]`
+- `def joint_up(full: Joint[Int(3)], start: Joint[Int(2)], now: Joint[Int(2)], sign: Float32, u: SIMD[.float32, 4], v: SIMD[.float32, 4], n: SIMD[.float32, 4]) -> Joint[Int(3)]`
+- aliases: `B`, `Body`, `LINK_AXES`, `LINK_AXIS`, `LINK_FREE`, `LINK_LENGTH`, `LINK_POINT`, `LINK_PULLEY`, `LOCKED_ROW`, `MAX_TURN_BACK`, `NB`, `ON_PLANE`, `R`, `SHORTEST`, `TURN_AXES`, `TURN_AXIS`, `TURN_CONE`, `TURN_CROSS`, `TURN_FREE`, `TURN_GEAR`, `TURN_LOCKED`, `V`
 
-### `physics2d/dim_world.mojo`
-One rigid-body world written over the dimension `D` (ROADMAP 17.107).
-- struct `BodyId` — 0 methods
-- struct `Contact` — 0 methods
-- struct `Shape3` — 5 methods
-- struct `SolverPoint` — 0 methods
-- struct `World` — 11 methods
+### `physics2d/dim_math.mojo`
+What depends on the dimension in the rigid-body code written over `D` (ROADMAP 17.107): the types of vectors, angular quantities and rotations, and the leaf functions on them, each a `comptime if D == 2 ...
+- struct `Soft` — 1 methods
 - `def ang_accel[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, torque: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
 - `def ang_cross[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], r: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
 - `def ang_finite[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Bool`
 - `def ang_speed[D: Int](w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
+- `def as_vec3[D: Int](v: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Vec3`
+- `def bdot[D: Int](a: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
 - `def biv_recip[D: Int](inertia: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
 - `def inv_i_apply[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def inv_i_free[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, free: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float32 if (D == Int(2)) else Mat3x3`
 - `def inv_i_quad[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, b: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Real`
+- `def inv_i_trace[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3) -> Real`
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
-- `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
-- `def man_id[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> UInt32`
-- `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
+- `def kinetic[D: Int](mass: Float32, inertia: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], q: Rot2 if (D == Int(2)) else Quat, v: SIMD[.float32, Int(4) if (D == Int(3)) else D], w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float64`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_integrate[D: Int](q: Rot2 if (D == Int(2)) else Quat, w: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], h: Float32) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_inv[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_log[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def rot_mul[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
+- `def rot_onto[D: Int](axis: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_rotate[D: Int](q: Rot2 if (D == Int(2)) else Quat, v: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
-- `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
-- `def shape_collide[D: Int](a: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3, spec: Float32) -> Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]`
-- `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
-- `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: SIMD[.float32, Int(4) if (D == Int(3)) else D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- `def rot_same[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Bool`
+- `def solve_symmetric[n: Int, W: Int](k: Array[SIMD[.float32, W], n], r: SIMD[.float32, W]) -> SIMD[.float32, W]`
 - `def tangent[D: Int](n: SIMD[.float32, Int(4) if (D == Int(3)) else D], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def turn_rate[D: Int](turn: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)], n: Int, h: Float32) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
+- `def unit_axis[D: Int](k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
 - `def vdot[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D], b: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
 - `def vfinite[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Bool`
 - `def vlen[D: Int](a: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
 - `def vsplat[D: Int](s: Float32) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
 - `def wedge[D: Int](r: SIMD[.float32, Int(4) if (D == Int(3)) else D], j: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]`
 - `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]) -> Float32 if (D == Int(2)) else Mat3x3`
-- aliases: `B`, `BT`, `BivW`, `II`, `InvIT`, `M`, `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`, `ManT`, `R`, `RotT`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `ShapeT`, `TT`, `TanW`, `V`, `VT`
+- aliases: `BT`, `BivW`, `InvIT`, `RotT`, `TT`, `TanW`, `VT`
+
+### `physics2d/dim_mixed.mojo`
+Entities that each have their own dimension (ROADMAP 17.107, step 2).
+- struct `EntityId` — 0 methods
+- struct `MixedJointId` — 0 methods
+- struct `MixedWorld` — 42 methods
+- struct `Plane3` — 10 methods
+- `def inertia_about_z(inertia_body: SIMD[.float32, 4], q: Quat) -> Real`
+- `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
+- `def shadow_of(s: Shape3, q: Quat) -> Poly2`
+- aliases: `DIM_ALREADY`, `DIM_OK`, `DIM_REFUSED_INVALID`, `DIM_REFUSED_IN_USE`, `DIM_REFUSED_JOINTS`, `DIM_REFUSED_LOCKS`, `DIM_REFUSED_NATIVE_2D`, `DIM_REFUSED_OCCUPIED`, `DIM_REFUSED_OVERLAP`, `FACE_DEPTH`, `FACE_MARK`, `MEETS_ACROSS`, `MEETS_FACE`, `MEETS_NOT`, `MIXED_MASS_RATIO`
+
+### `physics2d/dim_world.mojo`
+One rigid-body world written over the dimension `D` (ROADMAP 17.107).
+- trait `Anchored` — 0 methods
+- struct `BodyId` — 0 methods
+- struct `Contact` — 0 methods
+- struct `JointId` — 0 methods
+- struct `Material` : Equatable — 2 methods
+- struct `PairMaterial` — 0 methods
+- struct `Shape3` — 5 methods
+- struct `SolverPoint` : Anchored — 1 methods
+- struct `World` — 44 methods
+- `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
+- `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
+- `def man_id[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> UInt32`
+- `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> SIMD[.float32, Int(4) if (D == Int(3)) else D]`
+- `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
+- `def match_points[T: Anchored](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, 8]`
+- `def shape_ball[D: Int](center: SIMD[.float32, Int(4) if (D == Int(3)) else D], r: Float32) -> Poly2 if (D == Int(2)) else Shape3`
+- `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
+- `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: SIMD[.float32, Int(4) if (D == Int(3)) else D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
+- `def shape_collide[D: Int](a: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3, spec: Float32) -> Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]`
+- `def shape_inner_radius[D: Int](s: Poly2 if (D == Int(2)) else Shape3, center: SIMD[.float32, Int(4) if (D == Int(3)) else D]) -> Real`
+- `def shape_inset[D: Int](s: Poly2 if (D == Int(2)) else Shape3, by: Float32) -> Poly2 if (D == Int(2)) else Shape3`
+- `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
+- `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: SIMD[.float32, Int(4) if (D == Int(3)) else D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- aliases: `AT_MOVE`, `AT_NONE`, `AT_SLEEP`, `AT_STATIC`, `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `MOTION_DYNAMIC`, `MOTION_KINEMATIC`, `MOTION_STATIC`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
