@@ -60,13 +60,13 @@ are added to `OUTBOX_DROPPED`."""
 from std.time import perf_counter_ns
 from ecs.world import World
 from ecs.storage import StorageBackend
-from ecs.component import ComponentType
 from ecs.entity import Entity
 from ecs.transform import Transform
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import Body6, Pose6
 from physics.body_set import BodyId
+from physics.body_ref import RigidBodyRef
 from physics.solver6 import ContactScene6, FORCE_MODE_FORCE
 from physics.solver_config import SolverConfig
 from physics.lod import SimBudget
@@ -95,18 +95,6 @@ struct StepHandle(Copyable, ImplicitlyCopyable, Movable):
 
     var ticks: Int
     var serial: Int
-
-
-@fieldwise_init
-struct RigidBodyRef(ComponentType):
-    """Links an entity to a scene body. `id` is a stable `BodyId` (slot +
-    generation, `physics.body_set`): after `Runtime.despawn`, the id this
-    component held reads `is_valid() == False` on `scene.bset` -- the same
-    stale-handle contract `ecs.entity.Entity` already gives every other
-    component."""
-
-    comptime ID: Int = 2  # Transform is 0; 1 is free
-    var id: BodyId
 
 
 struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):

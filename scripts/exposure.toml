@@ -48,8 +48,8 @@
 "ecs.bitset_backend" = { status = "pending", issue = 159 }
 "ecs.chunked_backend" = { status = "pending", issue = 159 }
 "ecs.commands" = { status = "pending", issue = 159 }
-"ecs.component" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
-"ecs.entity" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"ecs.component" = { status = "exposed" }
+"ecs.entity" = { status = "exposed" }
 "ecs.entity_undo" = { status = "pending", issue = 159 }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
@@ -58,15 +58,15 @@
 "ecs.pool" = { status = "pending", issue = 159 }
 "ecs.query" = { status = "pending", issue = 159 }
 "ecs.reactive_backend" = { status = "pending", issue = 159 }
-"ecs.relations" = { status = "pending", issue = 159 }
+"ecs.relations" = { status = "exposed" }
 "ecs.schema" = { status = "pending", issue = 159 }
-"ecs.sparse_backend" = { status = "pending", issue = 159 }
+"ecs.sparse_backend" = { status = "exposed" }
 "ecs.sparse_set" = { status = "pending", issue = 159 }
 "ecs.storage" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "ecs.system" = { status = "pending", issue = 159 }
-"ecs.transform" = { status = "pending", issue = 159 }
+"ecs.transform" = { status = "exposed" }
 "ecs.transform_systems" = { status = "pending", issue = 159 }
-"ecs.world" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"ecs.world" = { status = "exposed" }
 "fluid.d3q19" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "fluid.lbm" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "fluid.lbm_cumulant" = { status = "pending", issue = 159 }
@@ -95,11 +95,11 @@
 "gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
 "gameplay.large_world" = { status = "pending", issue = 159 }
-"gameplay.level_flow" = { status = "pending", issue = 159 }
+"gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
 "gameplay.movement" = { status = "pending", issue = 159 }
 "gameplay.netcode" = { status = "pending", issue = 159 }
-"gameplay.objectives" = { status = "pending", issue = 159 }
+"gameplay.objectives" = { status = "exposed" }
 "gameplay.phys_character" = { status = "pending", issue = 159 }
 "gameplay.projectile" = { status = "pending", issue = 159 }
 "gameplay.ragdoll" = { status = "pending", issue = 159 }
@@ -193,6 +193,7 @@
 "physics.actuator" = { status = "pending", issue = 159 }
 "physics.adjoint" = { status = "pending", issue = 159 }
 "physics.artic_batch" = { status = "pending", issue = 159 }
+"physics.body_ref" = { status = "exposed" }
 "physics.body_set" = { status = "exposed" }
 "physics.capture" = { status = "exposed" }
 "physics.ccd6" = { status = "exposed" }
@@ -282,7 +283,7 @@
 "physics.thermal_smoke" = { status = "pending", issue = 159 }
 "physics.vbd_cloth" = { status = "pending", issue = 159 }
 "physics.water" = { status = "pending", issue = 159 }
-"physics2d.dim_mixed" = { status = "pending", issue = 194 }
+"physics2d.dim_mixed" = { status = "exposed" }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
 "physics2d.distance2d" = { status = "pending", issue = 173 }

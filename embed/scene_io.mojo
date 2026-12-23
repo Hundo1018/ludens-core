@@ -7,6 +7,7 @@ format. The file format is the host's: ludens-engine defines it (ludens-engine #
 
   `export_scene(world)`            -> `SceneDoc`        what an editor shows
   `import_scene(world, doc)`       fills an EMPTY world; bit-exact against the snapshot path (test_scene_io)
+  `instantiate(world, doc, parent)` (embed/levels.mojo) adds the scene to a world that has something in it
   `scene_to_fields` / `scene_from_fields`   the doc as (path, canonical text) rows, and back
   `scene_diff` / `scene_apply`     the rows that differ between two scenes, and applying them (prefab overrides)
 
@@ -17,11 +18,18 @@ else a world can hold (joints, kinematic bodies, other shapes, softs, rules, fra
 inertia tensors, per-body gravity zones, frozen bodies, pending forces) is REFUSED by `export_scene` with a
 message that names it, never dropped silently. The next slices add them one by one.
 
+Entities (ROADMAP 17.97) are in the document when the world has more than one plain entity per body: `entities`, each
+with its parent, its body or a local pose, dimension, tags and persistent mark, and `members`, who is in which group.
+
 Real numbers are written as `Float64` text, which round-trips every `Real` bit for bit, so
 document -> text -> document changes nothing.
 """
 from std.math import isfinite
 from collision.collider_set import SHAPE_BOX, SHAPE_CAPSULE, SHAPE_SPHERE
+from ecs.entity import Entity
+from ecs.relations import CHILD_OF, MEMBER_OF
+from ecs.transform import Transform
+from embed.entities import BodyLocal, EntityDim, EntityPersistent, EntityPose, NO_ENTITY, check_dim, pack_entity
 from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
@@ -120,6 +128,8 @@ struct SceneDoc(Copyable, Movable):
     var bodies: List[SceneBody]
     var materials: List[SceneMaterial]
     var joints: List[SceneJoint]
+    var entities: List[SceneEntity]  # empty: one plain entity per body
+    var members: List[SceneMember]
 
     def __init__(out self):
         self.version = SCENE_FORMAT_VERSION
@@ -130,6 +140,36 @@ struct SceneDoc(Copyable, Movable):
         self.bodies = List[SceneBody]()
         self.materials = List[SceneMaterial]()
         self.joints = List[SceneJoint]()
+        self.entities = List[SceneEntity]()
+        self.members = List[SceneMember]()
+
+
+@fieldwise_init
+struct SceneEntity(Copyable, Movable):
+    """An entity of the scene, named by its position in `SceneDoc.entities`. A parent comes before its children, and
+    children are in the order they were attached. The pose of one with a body is the body's; the pose here is that of an
+    entity without one, in its parent's frame."""
+
+    var parent: Int  # position in `entities`, -1 for a root
+    var body: Int  # position in `bodies`, -1 for none
+    var pos: Vec3
+    var rot: Quat
+    var dim: Int
+    var plane: Int
+    var tags: UInt64
+    var persistent: Bool
+
+    @staticmethod
+    def plain(parent: Int, body: Int) -> Self:
+        return Self(parent, body, Vec3(0, 0, 0, 0), Quat.identity(), 3, -1, 0, False)
+
+
+@fieldwise_init
+struct SceneMember(Copyable, ImplicitlyCopyable, Movable):
+    """`entity` is in the group `group`, both positions in `SceneDoc.entities`; listed in an order they can have joined."""
+
+    var entity: Int
+    var group: Int
 
 
 @fieldwise_init
@@ -268,7 +308,16 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
     for i in range(len(world.scene.bset.bodies)):
         if world.scene.bset.is_removed(i):
             continue
-        doc.bodies.append(export_body(world, i))
+        var rec = export_body(world, i)
+        var owner = world.ents.slot_entity(i)
+        if owner.id >= 0 and world.ents.ecs.has[BodyLocal](owner) and world.ents.ecs.get[BodyLocal](owner).fixed and rec.kinematic:
+            # a static body that its parent moved: static is what was authored, moving along is what the parent does
+            rec.kinematic = False
+            rec.is_static = True
+            rec.mass = 0
+            rec.vel = Vec3(0, 0, 0, 0)
+            rec.omega = Vec3(0, 0, 0, 0)
+        doc.bodies.append(rec^)
     var doc_index = List[Int]()  # body slot -> position in doc.bodies, -1 for removed slots
     var pos = 0
     for i in range(len(world.scene.bset.bodies)):
@@ -301,7 +350,95 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
         var ze = sc.material_zeta[m] if m < len(sc.material_zeta) else Real(0)
         if mu >= 0 or hz > 0:
             doc.materials.append(SceneMaterial(m, mu, hz if hz > 0 else Real(-1), ze if hz > 0 else Real(0)))
+    if world.has_groups():
+        _export_entities(world, doc_index, doc)
     return doc^
+
+
+def _export_entities(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+    ref ecs = world.ents.ecs
+    var at = Dict[Int, Int]()  # entity id -> position in doc.entities
+    var order = List[Entity]()
+    var listed = List[Bool](length=len(doc.bodies), fill=False)
+    for id in range(len(ecs.backend.gens)):
+        var root = Entity(id, ecs.backend.gens[id])
+        if not ecs.is_alive(root) or ecs.parent_of(root).id >= 0:
+            continue
+        for e in ecs.rels.subtree(root):
+            if not world.entity_alive(pack_entity(e)):
+                continue
+            var up = ecs.parent_of(e)
+            var r = SceneEntity.plain(at[up.id] if up.id >= 0 else -1, -1)
+            var slot = world.ents.body(e).slot
+            if slot >= 0:
+                r.body = doc_index[slot]
+                listed[r.body] = True
+            else:
+                var t = ecs.get[Transform](e)
+                r.pos = t.translation
+                r.rot = t.rotation
+            var d = ecs.get[EntityDim](e)
+            r.dim = d.dim
+            r.plane = d.plane
+            r.tags = world.ents.tags(e)
+            r.persistent = ecs.has[EntityPersistent](e)
+            at[e.id] = len(doc.entities)
+            order.append(e)
+            doc.entities.append(r^)
+    for b in range(len(doc.bodies)):  # added since the last entity call: its entity is made when asked for
+        if not listed[b]:
+            doc.entities.append(SceneEntity.plain(-1, b))
+    # who joined what, in an order that gives every group its members and every member its groups in the order they are
+    # in now: an edge is written once the ones before it in both lists are
+    var ids = List[Int]()
+    for rel in ecs.rels.rel_ids:
+        if rel != CHILD_OF and rel != MEMBER_OF and len(ecs.rels.pairs(rel)) > 0:
+            raise Error("export_scene: the world has a relation of its own kind " + String(rel) + " (not representable in scene v1)")
+    for g in order:  # by place in the document, not by id: the same scene gives the same rows in any world
+        for m in ecs.rels.sources(MEMBER_OF, g):
+            if m.id in at:
+                ids.append(m.id)
+                ids.append(g.id)
+    var n = len(ids) // 2
+    var chained = Dict[Int, Bool]()
+    var next = List[List[Int]]()
+    var waits = List[Int](length=n, fill=0)
+    var of_edge = Dict[Int, Int]()  # source id << 32 | group id -> edge
+    for k in range(n):
+        next.append(List[Int]())
+        of_edge[(ids[2 * k] << 32) | ids[2 * k + 1]] = k
+    for k in range(n):
+        var src = ids[2 * k]
+        var dst = ids[2 * k + 1]
+        if k + 1 < n and ids[2 * k + 3] == dst:  # the next member of the same group
+            next[k].append(k + 1)
+            waits[k + 1] += 1
+        var last = -1
+        if src in chained:
+            continue
+        chained[src] = True
+        for g in ecs.rels.targets(MEMBER_OF, Entity(src, ecs.backend.gens[src])):
+            var key = (src << 32) | g.id
+            if key not in of_edge:
+                continue
+            var m = of_edge[key]
+            if last >= 0:
+                next[last].append(m)
+                waits[m] += 1
+            last = m
+    var ready = List[Int]()
+    for k in reversed(range(n)):
+        if waits[k] == 0:
+            ready.append(k)
+    while len(ready) > 0:
+        var k = ready.pop()
+        doc.members.append(SceneMember(at[ids[2 * k]], at[ids[2 * k + 1]]))
+        for m in next[k]:
+            waits[m] -= 1
+            if waits[m] == 0:
+                ready.append(m)
+    if len(doc.members) != n:
+        raise Error("export_scene: the group lists disagree")
 
 
 # ------------------------------------------------------------------ import
@@ -339,8 +476,47 @@ def _validate_props(p: BodyProps, at: String) raises:
         raise Error(at + "locks must be a 6-bit mask")
 
 
-def _validate(doc: SceneDoc) raises:
+def _validate_entities(doc: SceneDoc) raises:
+    var used = List[Bool](length=len(doc.bodies), fill=False)
+    for k in range(len(doc.entities)):
+        ref e = doc.entities[k]
+        var at = "import_scene: entity " + String(k) + ": "
+        if e.parent < -1 or e.parent >= k:
+            raise Error(at + "the parent must be an earlier entity, or -1")
+        if e.body < -1 or e.body >= len(doc.bodies):
+            raise Error(at + "body index out of range")
+        check_dim(e.dim, e.plane, at + "dimension")
+        if e.body >= 0:
+            if used[e.body]:
+                raise Error(at + "body " + String(e.body) + " belongs to another entity already")
+            used[e.body] = True
+            continue
+        var n2 = e.rot.x * e.rot.x + e.rot.y * e.rot.y + e.rot.z * e.rot.z + e.rot.w * e.rot.w
+        if not _finite3(e.pos) or not isfinite(n2) or n2 < Real(0.99) or n2 > Real(1.01):
+            raise Error(at + "the pose must be finite with a unit quaternion")
+    if len(doc.entities) > 0:
+        for b in range(len(used)):
+            if not used[b]:
+                raise Error("import_scene: body " + String(b) + " has no entity (a scene lists none or all)")
+    var seen = Dict[Int, Bool]()
+    for k in range(len(doc.members)):
+        var m = doc.members[k]
+        var at = "import_scene: member " + String(k) + ": "
+        if m.entity < 0 or m.entity >= len(doc.entities) or m.group < 0 or m.group >= len(doc.entities) or m.entity == m.group:
+            raise Error(at + "must name two different entities")
+        var key = m.entity * len(doc.entities) + m.group
+        if key in seen:
+            raise Error(at + "is listed twice")
+        seen[key] = True
+
+
+def validate_scene(doc: SceneDoc) raises:
     """Every check import needs, before it touches the world, so a bad document changes nothing."""
+    _validate_entities(doc)
+    _validate(doc)
+
+
+def _validate(doc: SceneDoc) raises:
     if doc.version != SCENE_FORMAT_VERSION:
         raise Error("import_scene: scene version " + String(doc.version) + " (this build reads " + String(SCENE_FORMAT_VERSION) + ")")
     if not (doc.dt > 0) or not isfinite(doc.dt):
@@ -481,18 +657,60 @@ def add_body_record(mut world: EmbedWorld, s: SceneBody) raises -> Int64:
 def import_scene(mut world: EmbedWorld, doc: SceneDoc) raises:
     """Fill an empty world with `doc`. The rotation is stored as it is, not renormalized, so a document made by
     `export_scene` gives back the exact state it came from."""
-    _validate(doc)
+    validate_scene(doc)
     if len(world.scene.bset.bodies) != 0 or world.fracture_on or world.water_on:
         raise Error("import_scene: the world must be empty")
+    if world.ents.on and world.ents.ecs.entity_count() > 0:
+        raise Error("import_scene: the world must be empty (it has entities)")
     world.set_gravity(doc.gravity)
     world.set_solver(doc.iters, doc.substeps)
     world.dt = doc.dt
+    var at = EntityPose(Vec3(0, 0, 0, 0), Quat.identity())
+    _ = fill_scene(world, doc, NO_ENTITY, at, len(doc.entities) > 0)
+
+
+def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPose, entities: Bool) raises -> List[Int64]:
+    """Add everything in a valid `doc` but its settings, seen from `at`, the world pose of `parent`. With `entities`, the
+    roots go under `parent` and the result is the entity of each `doc.entities`, or of each body when it lists none."""
+    var out = List[Int64]()
+    if entities:
+        world._sync_entities()
+    var still = EntityPose(Vec3(0, 0, 0, 0), Quat.identity())
+    var moved = not at.same(still)  # at the origin the numbers of the document are kept bit for bit
+    var slot = List[Int](capacity=len(doc.bodies))
     for i in range(len(doc.bodies)):
-        _ = add_body_record(world, doc.bodies[i])
+        var rec = doc.bodies[i].copy()
+        if moved:
+            var p = at.then(EntityPose(rec.pos, rec.rot))
+            rec.pos = p.pos
+            rec.rot = p.rot
+            rec.vel = at.rot.rotate(rec.vel)
+            rec.omega = at.rot.rotate(rec.omega)
+        slot.append(unpack_body(add_body_record(world, rec)).index())
+    if entities:
+        var es = List[Entity]()
+        var up = world.ents.unpack(parent)
+        for k in range(len(doc.entities) if len(doc.entities) > 0 else len(doc.bodies)):
+            var r = doc.entities[k].copy() if len(doc.entities) > 0 else SceneEntity.plain(-1, k)
+            var e = world.ents.spawn(r.dim, r.plane)
+            es.append(e)
+            out.append(pack_entity(e))
+            if r.body >= 0:
+                world.ents.link(e, world.scene.bset.id_of(slot[r.body]))
+            else:
+                world.ents.set_local(e, EntityPose(r.pos, r.rot))
+            world.ents.set_tags(e, r.tags)
+            if r.persistent:
+                world.ents.ecs.set(e, EntityPersistent())
+            var p = es[r.parent] if r.parent >= 0 else up
+            if p.id >= 0:
+                world.set_entity_parent(out[k], pack_entity(p))
+        for m in doc.members:
+            world.ents.ecs.relate(MEMBER_OF, es[m.entity], es[m.group])
     for k in range(len(doc.joints)):
         ref j = doc.joints[k]
         var zero = Vec3(0, 0, 0, 0)
-        var c = world.scene.add_joint(Joint6(j.kind, j.a, j.b, j.la, j.lb, j.rest, j.axis_a, j.axis_b, zero, zero, 1))
+        var c = world.scene.add_joint(Joint6(j.kind, slot[j.a], slot[j.b], j.la, j.lb, j.rest, j.axis_a, j.axis_b, zero, zero, 1))
         # the scene's own setters, not EmbedWorld's (those also wake the bodies), so this path equals load(save())
         if j.has_limit():
             world.scene.set_joint_limits(c, j.lo, j.hi)
@@ -510,6 +728,7 @@ def import_scene(mut world: EmbedWorld, doc: SceneDoc) raises:
             world.set_material_friction(m.id, m.mu)
         if m.hertz > 0:
             world.set_material_softness(m.id, m.hertz, m.zeta)
+    return out^
 
 
 # ------------------------------------------------------------------ fields
@@ -633,6 +852,31 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
             _push(out, p + "friction", _t(doc.materials[k].mu))
             _push(out, p + "hertz", _t(doc.materials[k].hertz))
             _push(out, p + "zeta", _t(doc.materials[k].zeta))
+    if len(doc.entities) > 0:  # only written when the scene lists them, so scenes of plain bodies keep their rows
+        _push(out, "entities.count", String(len(doc.entities)))
+        for k in range(len(doc.entities)):
+            var p = "entity." + String(k) + "."
+            ref e = doc.entities[k]
+            _push(out, p + "parent", String(e.parent))
+            _push(out, p + "body", String(e.body))
+            _push(out, p + "dim", String(e.dim))
+            _push(out, p + "plane", String(e.plane))
+            if e.body < 0:
+                _push_vec(out, p + "pos", e.pos)
+                _push(out, p + "rot.x", _t(e.rot.x))
+                _push(out, p + "rot.y", _t(e.rot.y))
+                _push(out, p + "rot.z", _t(e.rot.z))
+                _push(out, p + "rot.w", _t(e.rot.w))
+            if e.tags != 0:
+                _push(out, p + "tags", String(e.tags))
+            if e.persistent:
+                _push(out, p + "persistent", "true")
+    if len(doc.members) > 0:
+        _push(out, "members.count", String(len(doc.members)))
+        for k in range(len(doc.members)):
+            var p = "member." + String(k) + "."
+            _push(out, p + "entity", String(doc.members[k].entity))
+            _push(out, p + "group", String(doc.members[k].group))
     return out^
 
 
@@ -780,6 +1024,31 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
         for k in range(nm):
             var p = "material." + String(k) + "."
             doc.materials.append(SceneMaterial(rows.int(p + "id"), rows.real(p + "friction"), rows.real(p + "hertz"), rows.real(p + "zeta")))
+    if rows.has("planes.count") and rows.int("planes.count") != 0:
+        raise Error("scene_from_fields: the scene has planes, which this world cannot hold yet (ROADMAP 17.107)")
+    if rows.has("entities.count"):
+        var ne = rows.int("entities.count")
+        if ne < 0:
+            raise Error("scene_from_fields: entities.count must be >= 0")
+        for k in range(ne):
+            var p = "entity." + String(k) + "."
+            var e = SceneEntity.plain(rows.int(p + "parent"), rows.int(p + "body"))
+            e.dim = rows.int(p + "dim")
+            e.plane = rows.int(p + "plane")
+            if e.body < 0:
+                e.pos = rows.vec(p + "pos")
+                e.rot = Quat(rows.real(p + "rot.x"), rows.real(p + "rot.y"), rows.real(p + "rot.z"), rows.real(p + "rot.w"))
+            if rows.has(p + "tags"):
+                e.tags = rows.uint(p + "tags")
+            e.persistent = rows.has(p + "persistent") and rows.flag(p + "persistent")
+            doc.entities.append(e^)
+    if rows.has("members.count"):
+        var nm = rows.int("members.count")
+        if nm < 0:
+            raise Error("scene_from_fields: members.count must be >= 0")
+        for k in range(nm):
+            var p = "member." + String(k) + "."
+            doc.members.append(SceneMember(rows.int(p + "entity"), rows.int(p + "group")))
     return doc^
 
 

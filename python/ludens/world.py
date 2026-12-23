@@ -17,12 +17,22 @@ Vec = tuple
 BodyState = namedtuple("BodyState", "pos rot vel omega")
 Hit = namedtuple("Hit", "body t point normal")
 ContactEvent = namedtuple("ContactEvent", "tick a b kind feature")
+EntityEvent = namedtuple("EntityEvent", "tick target at other kind code value")
 
 PRE = C.LD_PHASE_PRE
 POST = C.LD_PHASE_POST
 BEGAN = C.LD_EVENT_BEGAN
 STAY = C.LD_EVENT_STAY
 ENDED = C.LD_EVENT_ENDED
+SENT = C.LD_EVENT_SENT
+STOP = C.LD_EVENT_STOP  # an entity subscriber returns it to keep the event from going further up
+
+DIM_OK = C.LD_DIM_OK
+DIM_ALREADY = C.LD_DIM_ALREADY
+DIM_REFUSED_OVERLAP = C.LD_DIM_REFUSED_OVERLAP
+DIM_REFUSED_OCCUPIED = C.LD_DIM_REFUSED_OCCUPIED
+DIM_REFUSED_NATIVE = C.LD_DIM_REFUSED_NATIVE
+DIM_REFUSED_INVALID = C.LD_DIM_REFUSED_INVALID
 
 
 class LudensError(Exception):
@@ -92,6 +102,12 @@ def _bh(b):
     return int(b.handle) if isinstance(b, Body) else int(b)
 
 
+def _quat(r):
+    if len(r) != 4:
+        raise ArgumentError("rot must be a quaternion x, y, z, w")
+    return tuple(map(float, r))
+
+
 def _f3(v, name):
     try:
         x, y, z = v
@@ -102,6 +118,151 @@ def _f3(v, name):
 
 _get_state = C.lib.ld_body_get_state
 _STATE13 = struct.Struct("13f")
+
+
+class Entity:
+    """An entity of a world (ABI 0.10): a body (`Body.entity`) or a place without one (`World.spawn_entity`): a group, a
+    mount point, a level root. A child is placed in its parent's frame and follows it."""
+
+    __slots__ = ("world", "handle")
+
+    def __init__(self, world, handle):
+        self.world = world
+        self.handle = handle
+
+    def __eq__(self, other):
+        return isinstance(other, Entity) and other.world is self.world and other.handle == self.handle
+
+    def __hash__(self):
+        return hash(self.handle)
+
+    def __repr__(self):
+        return "Entity(id=%d, gen=%d)" % (self.handle & 0xFFFFFFFF, self.handle >> 32)
+
+    def _get(self, fn, ctype):
+        out = ctype(0)
+        self.world._check(fn(self.world._h, self.handle, byref(out)))
+        return out.value
+
+    @property
+    def alive(self):
+        return self.world._check(C.lib.ld_entity_alive(self.world._h, self.handle)) == 1
+
+    def despawn(self):
+        """Remove the entity and everything below it, with their bodies."""
+        self.world._check(C.lib.ld_entity_despawn(self.world._h, self.handle))
+
+    @property
+    def parent(self):
+        """The parent `Entity`, or None. Set it to move the entity: one without a body keeps its local pose, a body its
+        world pose."""
+        h = self._get(C.lib.ld_entity_get_parent, c_int64)
+        return None if h == C.LD_NO_ENTITY else Entity(self.world, h)
+
+    @parent.setter
+    def parent(self, other):
+        h = C.LD_NO_ENTITY if other is None else other.handle
+        self.world._check(C.lib.ld_entity_set_parent(self.world._h, self.handle, h))
+
+    def children(self):
+        """In the order they were attached."""
+        return self.world._entity_list(C.lib.ld_entity_children, self.handle)
+
+    @property
+    def body(self):
+        h = self._get(C.lib.ld_entity_get_body, c_int64)
+        return None if h < 0 else Body(self.world, h)
+
+    def _pose(self, space):
+        out = (c_float * 7)()
+        self.world._check(C.lib.ld_entity_get_pose(self.world._h, self.handle, space, out))
+        return tuple(out[:3]), tuple(out[3:])
+
+    def pose(self):
+        """(position xyz, rotation xyzw) in the world."""
+        return self._pose(C.LD_SPACE_WORLD)
+
+    def local_pose(self):
+        """(position xyz, rotation xyzw) in the parent's frame."""
+        return self._pose(C.LD_SPACE_LOCAL)
+
+    def set_local_pose(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Place an entity without a body, or a static or kinematic body with a parent, in the parent's frame. Bodies
+        get there in the next tick, moving. A dynamic body is placed with `Body.teleport`."""
+        self.world._check(C.lib.ld_entity_set_local_pose(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
+
+    def teleport(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Put it at a world pose at once, with the static and kinematic bodies below it."""
+        self.world._check(C.lib.ld_entity_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
+
+    @property
+    def dim(self):
+        """2 or 3."""
+        out = c_int32(0)
+        self.world._check(C.lib.ld_entity_get_dim(self.world._h, self.handle, byref(out), None))
+        return out.value
+
+    @property
+    def plane(self):
+        """Index of the plane a 2D entity is on, None for a 3D one."""
+        out = c_int32(0)
+        self.world._check(C.lib.ld_entity_get_dim(self.world._h, self.handle, None, byref(out)))
+        return None if out.value < 0 else out.value
+
+    def request_lower(self, plane=-1):
+        """Ask for the entity's shadow on a plane (-1: the default one). A `DIM_*` code; refused until the 2D world is
+        behind `World`."""
+        return self.world._check(C.lib.ld_entity_request_lower(self.world._h, self.handle, int(plane)))
+
+    def request_raise(self):
+        """Ask for the entity's 3D shape back. A `DIM_*` code."""
+        return self.world._check(C.lib.ld_entity_request_raise(self.world._h, self.handle))
+
+    # -- events, tags, groups
+
+    def subscribe(self, fn, kinds=(BEGAN, ENDED, SENT)):
+        """Register `fn(world, EntityEvent)` for events of this entity and of everything below it; returns its id
+        (`World.unsubscribe_entity`)."""
+        return self.world._subscribe_entity(self.handle, fn, kinds)
+
+    def send(self, code, value=0):
+        """Send it an event with two integers of your own. It is delivered in the next tick."""
+        self.world._check(C.lib.ld_entity_send_event(self.world._h, self.handle, int(code), int(value)))
+
+    @property
+    def tags(self):
+        """64 bits whose meaning is yours."""
+        return self._get(C.lib.ld_entity_get_tags, c_uint64)
+
+    @tags.setter
+    def tags(self, bits):
+        if not 0 <= int(bits) < 1 << 64:
+            raise ArgumentError("tags: 64 bits")
+        self.world._check(C.lib.ld_entity_set_tags(self.world._h, self.handle, int(bits)))
+
+    def join(self, group):
+        """Become a member of `group`, an `Entity`. A member keeps its parent, and stays when the group is removed."""
+        self.world._check(C.lib.ld_entity_join(self.world._h, self.handle, group.handle))
+
+    def leave(self, group):
+        self.world._check(C.lib.ld_entity_leave(self.world._h, self.handle, group.handle))
+
+    def members(self):
+        """The members of this group, in the order they joined."""
+        return self.world._entity_list(C.lib.ld_entity_members, self.handle)
+
+    def groups(self):
+        """The groups it is in, in the order it joined them."""
+        return self.world._entity_list(C.lib.ld_entity_groups, self.handle)
+
+    @property
+    def persistent(self):
+        """Stays, with everything below it, when the level changes (`World.change_level`)."""
+        return self.world._check(C.lib.ld_entity_get_persistent(self.world._h, self.handle)) == 1
+
+    @persistent.setter
+    def persistent(self, on):
+        self.world._check(C.lib.ld_entity_set_persistent(self.world._h, self.handle, int(bool(on))))
 
 
 class Body:
@@ -126,6 +287,11 @@ class Body:
     def alive(self):
         return self.world._check(C.lib.ld_body_alive(self.world._h, self.handle)) == 1
 
+    @property
+    def entity(self):
+        """The `Entity` this body is (ABI 0.10)."""
+        return Entity(self.world, self.world._check(C.lib.ld_body_entity(self.world._h, self.handle)))
+
     def state(self):
         w = self.world
         out = w._st
@@ -142,9 +308,7 @@ class Body:
         self.world._check(C.lib.ld_body_apply_impulse(self.world._h, self.handle, *_f3(j, "impulse")))
 
     def teleport(self, pos, rot=(0.0, 0.0, 0.0, 1.0)):
-        if len(rot) != 4:
-            raise ArgumentError("rot must be a quaternion x, y, z, w")
-        self.world._check(C.lib.ld_body_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *map(float, rot)))
+        self.world._check(C.lib.ld_body_teleport(self.world._h, self.handle, *_f3(pos, "pos"), *_quat(rot)))
 
     def remove(self):
         self.world._check(C.lib.ld_body_remove(self.world._h, self.handle))
@@ -197,6 +361,7 @@ class World:
         self._st = (c_float * 13)()  # reused by Body.state (one world = one thread, see ludens.h)
         self._callbacks = {}  # id -> ctypes thunk (kept alive while registered)
         self._subs = {}
+        self._entity_subs = {}
         self._pending = None
         self.dt = float(dt)
 
@@ -208,6 +373,7 @@ class World:
             self._h = None
             self._callbacks.clear()
             self._subs.clear()
+            self._entity_subs.clear()
 
     def __enter__(self):
         return self
@@ -313,6 +479,19 @@ class World:
 
     def set_joint_break(self, joint, force, torque):
         self._check(C.lib.ld_joint_set_break(self._h, int(joint), float(force), float(torque)))
+
+    def spawn_entity(self, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0, 1.0), parent=None, dim=3, plane=None):
+        """An `Entity` without a body, placed in the frame of `parent` (an `Entity`) or in the world (ABI 0.10)."""
+        ph = C.LD_NO_ENTITY if parent is None else parent.handle
+        h = C.lib.ld_entity_spawn(self._h, ph, *_f3(pos, "pos"), *_quat(rot), int(dim), -1 if plane is None else int(plane))
+        return Entity(self, self._check(h))
+
+    def entities(self):
+        """Every entity, bodies included, in id order (ABI 0.10)."""
+        n = self._check(C.lib.ld_world_entity_count(self._h))
+        out = (c_int64 * max(n, 1))()
+        n = self._check(C.lib.ld_world_get_entities(self._h, out, n))
+        return [Entity(self, out[i]) for i in range(n)]
 
     def add_hull(self, pos, verts, mass=1.0, static=False):
         """A convex body from the hull of verts (around pos); its origin is the hull's centre of mass (ABI 0.9)."""
@@ -491,6 +670,92 @@ class World:
     def unsubscribe(self, sid):
         self._check(C.lib.ld_world_unsubscribe(self._h, int(sid)))
         self._subs.pop(sid, None)
+
+    def subscribe_world(self, fn, kinds=(BEGAN, ENDED, SENT)):
+        """Register `fn(world, EntityEvent)` for the events of every entity that no subscriber on the way up stopped
+        (ABI 0.10)."""
+        return self._subscribe_entity(C.LD_NO_ENTITY, fn, kinds)
+
+    def _subscribe_entity(self, at, fn, kinds):
+        mask = 0
+        for k in kinds:
+            mask |= 1 << int(k)
+
+        def thunk(_w, ev, _user):
+            e = ev.contents
+            try:
+                who = [None if h == C.LD_NO_ENTITY else Entity(self, h) for h in (e.target, e.at, e.other)]
+                return int(fn(self, EntityEvent(e.tick, *who, e.kind, e.code, e.value)) or 0)
+            except BaseException as ex:  # noqa: BLE001
+                self._pending = ex
+                return -1
+
+        cb = C.ENTITY_EVENT_FN(thunk)
+        sid = self._check(C.lib.ld_world_subscribe_entity(self._h, at, mask, cb, None))
+        self._entity_subs[sid] = cb
+        return sid
+
+    def unsubscribe_entity(self, sid):
+        self._check(C.lib.ld_world_unsubscribe_entity(self._h, int(sid)))
+        self._entity_subs.pop(sid, None)
+
+    def entities_tagged(self, all_of):
+        """The entities with every bit of `all_of` in their tags, in id order (ABI 0.10)."""
+        return self._entity_list(C.lib.ld_world_entities_tagged, int(all_of))
+
+    def export_scene(self):
+        """The world as scene rows, a list of (path, text) (ABI 0.10). Raises `StateError` when it holds something a
+        scene cannot describe."""
+        n = self._check(C.lib.ld_world_scene_size(self._h))
+        buf = (c_uint8 * max(n, 1))()
+        n = self._check(C.lib.ld_world_export_scene(self._h, buf, n))
+        parts = bytes(buf[:n]).decode().split("\0")[:-1]
+        return [(parts[i], parts[i + 1]) for i in range(0, len(parts), 2)]
+
+    @staticmethod
+    def _scene(rows):
+        flat = [str(x) for row in rows for x in row]
+        if any("\0" in x for x in flat):
+            raise ArgumentError("scene rows must not contain NULs")
+        data = "".join(x + "\0" for x in flat).encode()
+        count = {k: int(v) for k, v in rows if k in ("entities.count", "bodies.count")}
+        return data, (c_int64 * max(1, *count.values()))() if count else (c_int64 * 1)()
+
+    def instantiate(self, rows, parent=None):
+        """Add a scene below `parent` (an `Entity`), in its frame. Returns its entities in the scene's order."""
+        data, out = self._scene(rows)
+        ph = C.LD_NO_ENTITY if parent is None else parent.handle
+        n = self._check(C.lib.ld_world_instantiate(self._h, data, len(data), ph, out, len(out)))
+        return [Entity(self, out[i]) for i in range(n)]
+
+    def change_level(self, rows):
+        """Remove everything that is not persistent and add the scene below a new root. Returns (root, entities).
+        Every `Entity`, `Body` and joint from before is stale: `kept` gives the new one."""
+        data, out = self._scene(rows)
+        root = c_int64(0)
+        n = self._check(C.lib.ld_world_change_level(self._h, data, len(data), byref(root), out, len(out)))
+        return Entity(self, root.value), [Entity(self, out[i]) for i in range(n)]
+
+    def clear_level(self):
+        """Remove everything that is not persistent."""
+        self._check(C.lib.ld_world_clear_level(self._h))
+
+    def kept(self, old):
+        """What an `Entity`, `Body` or joint index from before the last level change is now, or None if it went."""
+        if isinstance(old, Entity):
+            fn, h, make = C.lib.ld_world_kept_entity, old.handle, lambda x: Entity(self, x)
+        elif isinstance(old, Body):
+            fn, h, make = C.lib.ld_world_kept_body, old.handle, lambda x: Body(self, x)
+        else:
+            fn, h, make = C.lib.ld_world_kept_joint, int(old), int
+        to = fn(self._h, h)
+        return None if to == C.LD_ERR_STALE else make(self._check(to))
+
+    def _entity_list(self, fn, arg):
+        n = self._check(fn(self._h, arg, None, 0))
+        out = (c_int64 * max(n, 1))()
+        n = self._check(fn(self._h, arg, out, n))
+        return [Entity(self, out[i]) for i in range(n)]
 
     def step(self, frame_dt=None):
         """Advance by frame_dt seconds (default: one dt); returns ticks run."""

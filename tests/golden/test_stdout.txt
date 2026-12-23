@@ -157,8 +157,8 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   target past the end (x 20.000086 ): camera x 11.999986  s 24.00001 of 24.00002
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (86 functions);  rust host hash ad6bbe22848fdff7  c host hash ad6bbe22848fdff7
-[PASS] capi - 110 / 110 checks
+  gen_bindings: up to date (122 functions);  rust host hash ad6bbe22848fdff7  c host hash ad6bbe22848fdff7
+[PASS] capi - 129 / 129 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63088 bytes ( 516 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -1487,7 +1487,7 @@ falloff: health 960 975 990  total 75  events 3
   lead: direction [0.9949875, 0.0, 0.1, 0.0]  closest approach 0.00075149536 m;  outrun: [0.0, 0.0, 0.0, 0.0]
 [PASS] projectile_pen - 9 / 9 checks
 --- tests/test_python_binding.mojo ---
-[PASS] python_binding - 15 / 15 checks
+[PASS] python_binding - 16 / 16 checks
 --- tests/test_quad_tree.mojo ---
 [PASS] quad_tree - 7 / 7 checks
 --- tests/test_quat.mojo ---
@@ -1532,7 +1532,7 @@ released box fell 1.9906697 m in 0.5 s
 --- tests/test_reactive_backend.mojo ---
 [PASS] reactive_backend - 9 / 9 checks
 --- tests/test_relations.mojo ---
-[PASS] relations - 19 / 19 checks
+[PASS] relations - 20 / 20 checks
 --- tests/test_replay.mojo ---
 [PASS] replay - 8 / 8 checks
 --- tests/test_resources.mojo ---
@@ -1692,12 +1692,16 @@ joint : hash differs | save -> load restores
 hull : hash differs | save -> load restores
 trimesh : hash differs | save -> load restores
 heightfield : hash differs | save -> load restores
+entity : hash differs | save -> load restores
 joint_limits : hash differs | save -> load restores
 joint_motor : hash differs | save -> load restores
 joint_spring : hash differs | save -> load restores
 joint_break : hash differs | save -> load restores
+entity_tags : hash differs | save -> load restores
+entity_group : hash differs | save -> load restores
+entity_sent : hash differs | save -> load restores
 water : hash differs after one more tick
-[PASS] save_coverage - 21 / 21 checks
+[PASS] save_coverage - 25 / 25 checks
 --- tests/test_scene_io.mojo ---
 [PASS] scene_io - 44 / 44 checks
 --- tests/test_scene_joints.mojo ---
@@ -2420,3 +2424,16 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] key_index - 8 / 8 checks
 --- tests/test_scratch_block.mojo ---
 [PASS] scratch_block - 52 / 52 checks
+--- tests/test_snapshot_handles.mojo ---
+[PASS] snapshot_handles - 12 / 12 checks
+--- tests/test_embed_entities.mojo ---
+[PASS] embed_entities - 67 / 67 checks
+--- tests/test_entity_follow.mojo ---
+  crate on the deck: largest gap 0.0006876886
+  box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
+[PASS] entity_follow - 46 / 46 checks
+--- tests/test_entity_events.mojo ---
+  random pile: 56382 deliveries, 853 parent changes, 28 entities left
+[PASS] entity_events - 49 / 49 checks
+--- tests/test_levels.mojo ---
+[PASS] levels - 72 / 72 checks

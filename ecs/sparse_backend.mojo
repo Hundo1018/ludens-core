@@ -32,6 +32,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
     # dead. Without this a reused id would silently resurrect stale handles —
     # the case `test_backend_parity` now checks on every backend.
     var free_ids: List[Int]
+    var gen_new: Int  # generation of an id that was never used
     var gens: List[Int]
 
     def __init__(out self):
@@ -45,6 +46,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
         self.alive = SparseSet[Int]()
         self.counter = 0
         self.free_ids = List[Int]()
+        self.gen_new = 0
         self.gens = List[Int]()
 
     def __deinit__(deinit self):
@@ -67,7 +69,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
     # --- lifecycle ---
     def _ensure_gen(mut self, id: Int):
         while len(self.gens) <= id:
-            self.gens.append(0)
+            self.gens.append(self.gen_new)
 
     def spawn(mut self) -> Entity:
         var id: Int
@@ -99,6 +101,27 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
             return False
         self.alive.set(e.id, e.gen)
         return True
+
+    def restore_ids(mut self, var gens: List[Int], var free_ids: List[Int]) raises:
+        """Put back the id allocator of a saved world (`gens`, `free_ids`): ids not on the free list are alive, without
+        components. Later spawns then give the handles the saved world would have given. Only on a backend that never
+        spawned; raises for a free id that is out of range or listed twice, and for a negative generation."""
+        if self.counter != 0:
+            raise Error("restore_ids: the backend has entities already")
+        var is_free = List[Bool](length=len(gens), fill=False)
+        for id in free_ids:
+            if id < 0 or id >= len(gens) or is_free[id]:
+                raise Error("restore_ids: bad free list")
+            is_free[id] = True
+        for g in gens:
+            if g < 0:
+                raise Error("restore_ids: bad generation")
+        for id in range(len(gens)):
+            if not is_free[id]:
+                self.alive.set(id, gens[id])
+        self.counter = len(gens)
+        self.gens = gens^
+        self.free_ids = free_ids^
 
     def despawn(mut self, e: Entity):
         if not self.is_alive(e):

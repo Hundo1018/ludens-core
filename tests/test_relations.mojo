@@ -6,6 +6,7 @@ from ecs.sparse_backend import SparseSetBackend
 from ecs.component import ComponentType
 from ecs.relations import RelationStore, CHILD_OF
 from ecs.commands import CommandBuffer
+from scheduler.rng import SplitMix64, range_i
 
 comptime LIKES = 1
 
@@ -14,6 +15,33 @@ comptime LIKES = 1
 struct Tag(ComponentType, Copyable, ImplicitlyCopyable, Movable):
     comptime ID: Int = 0
     var v: Int
+
+
+def _same_store(a: RelationStore, b: RelationStore, n: Int) raises -> Bool:
+    """Same edges in the same order, from both sides and in the wildcard lists."""
+    for rel in range(3):
+        var pa = a.pairs(rel)
+        var pb = b.pairs(rel)
+        if len(pa) != len(pb):
+            return False
+        for i in range(len(pa)):
+            if pa[i].src != pb[i].src or pa[i].dst != pb[i].dst:
+                return False
+        for id in range(n):
+            var e = Entity(id, 1)
+            var ta = a.targets(rel, e)
+            var tb = b.targets(rel, e)
+            var sa = a.sources(rel, e)
+            var sb = b.sources(rel, e)
+            if len(ta) != len(tb) or len(sa) != len(sb):
+                return False
+            for i in range(len(ta)):
+                if ta[i] != tb[i]:
+                    return False
+            for i in range(len(sa)):
+                if sa[i] != sb[i]:
+                    return False
+    return True
 
 
 def main() raises:
@@ -92,5 +120,44 @@ def main() raises:
             if pa[i].src != pb[i].src or pa[i].dst != pb[i].dst:
                 same = False
     s.check(same, "identical runs enumerate identically")
+
+    # clearing many at once is clearing them one by one: random graphs with self edges, none / some / all removed
+    var rng = SplitMix64.seeded(97)
+    var rounds_same = 0
+    var left = 0
+    for round in range(200):
+        var one = RelationStore()
+        var many = RelationStore()
+        var n = 2 + range_i(rng, 0, 14)
+        for _ in range(range_i(rng, 0, 60)):
+            var rel = 1 + range_i(rng, 0, 2)
+            var a = Entity(range_i(rng, 0, n), 1)
+            var b = Entity(range_i(rng, 0, n), 1)
+            one.relate(rel, a, b)
+            many.relate(rel, a, b)
+        for id in range(1, n):
+            if range_i(rng, 0, 2) == 0:
+                var up = Entity(range_i(rng, 0, id), 1)
+                one.relate(CHILD_OF, Entity(id, 1), up)
+                many.relate(CHILD_OF, Entity(id, 1), up)
+        var gone = List[Entity]()
+        for id in range(n):
+            if round % 10 == 0 or range_i(rng, 0, 4) == 0:
+                gone.append(Entity(id, 1))
+        for e in gone:
+            one.clear_entity(e)
+        many.clear_entities(gone)
+        # an edge added afterwards and removed again finds consistent indexes in both
+        var x = Entity(range_i(rng, 0, n), 1)
+        var y = Entity(range_i(rng, 0, n), 1)
+        one.relate(LIKES, x, y)
+        many.relate(LIKES, x, y)
+        var ok = _same_store(one, many, n)
+        one.clear_entity(x)
+        many.clear_entities([x])
+        if ok and _same_store(one, many, n):
+            rounds_same += 1
+        left += len(many.pairs(LIKES))
+    s.check(rounds_same == 200 and left > 200, "clear_entities is clear_entity for each, on 200 random graphs")
 
     s.finish()

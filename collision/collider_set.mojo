@@ -249,6 +249,9 @@ struct ColliderSet(Movable, Deinitable):
     # cannot disagree about what was filtered.
     var category: List[UInt32]
     var mask: List[UInt32]
+    # ROADMAP 17.97: collider -> the one it is carried by (-1: none), empty when nothing is carried. The two do not
+    # collide: a kinematic body placed relative to a dynamic one would push its own carrier.
+    var carrier: List[Int]
     # A sensor reports overlap and never receives an impulse.
     var sensor: List[Bool]
     # ROADMAP 17.19: merge coplanar triangle manifolds of a convex body
@@ -274,6 +277,7 @@ struct ColliderSet(Movable, Deinitable):
         self.world_aabb = List[AABB[3]]()
         self.category = List[UInt32]()
         self.mask = List[UInt32]()
+        self.carrier = List[Int]()
         self.sensor = List[Bool]()
         self.reduce_mesh = False
 
@@ -689,7 +693,21 @@ struct ColliderSet(Movable, Deinitable):
 
     # --------------------------------------------------------- predicates
 
+    def set_carriers(mut self, var to: List[Int]):
+        """Replace `carrier` (as long as the registry, or empty)."""
+        if len(to) != len(self.carrier):
+            self.epoch += 1
+        else:
+            for i in range(len(to)):
+                if to[i] != self.carrier[i]:
+                    self.epoch += 1
+                    break
+        self.carrier = to^
+
     def should_collide(self, i: Int, j: Int) -> Bool:
+        var n = len(self.carrier)
+        if n > 0 and ((i < n and self.carrier[i] == j) or (j < n and self.carrier[j] == i)):
+            return False
         return (self.category[i] & self.mask[j]) != 0 and (
             self.category[j] & self.mask[i]
         ) != 0

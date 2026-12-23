@@ -22,6 +22,7 @@ from std.collections import Dict
 from .entity import Entity
 
 comptime CHILD_OF: Int = 0  # relation id: source is a child of target (one parent, no cycle)
+comptime MEMBER_OF: Int = 1  # relation id: source is a member of the group entity target (any number, no ownership)
 
 comptime _SHIFT: Int = 1 << 32
 
@@ -184,6 +185,72 @@ struct RelationStore(Movable, Deinitable):
                 out.append(RelPair(src, entry.value[i]))
         return out^
 
+    # ------------------------------------------------------------------ saving
+
+    def edges(self) -> List[EdgeAt]:
+        """Every edge, ordered by relation, then target id, then place in the target's source list: the same list for
+        two stores with the same edges in the same order, whatever happened before. `restore` takes it back."""
+        var keys = List[Int]()
+        for k in self.rev.keys():
+            keys.append(k)
+        sort(keys)
+        var out = List[EdgeAt]()
+        try:
+            for k in keys:
+                var rel = k // _SHIFT
+                var dst = self.known[k % _SHIFT]
+                ref srcs = self.rev[k]
+                for i in range(len(srcs)):
+                    out.append(EdgeAt(rel, srcs[i], dst, _place(self.fwd[_pack(rel, srcs[i].id)], dst.id), i))
+        except err:
+            debug_assert(False, "RelationStore.edges: the relation indexes disagree")
+        return out^
+
+    def restore(mut self, edges: List[EdgeAt]) raises:
+        """Fill an empty store from `edges()`. Raises for a list that `edges` cannot give: an edge twice, a source with
+        two parents, a `CHILD_OF` cycle, places that do not fit. The store is then unusable; drop it."""
+        if not self.is_empty():
+            raise Error("RelationStore.restore: the store is not empty")
+        for e in edges:
+            if e.rel < 0 or e.rel >= _SHIFT // 4:
+                raise Error("RelationStore.restore: bad relation id")
+            self._insert(EdgeAt(e.rel, e.src, e.dst, -1, -1))
+        # places in the target lists: a permutation of what is there, or the list is refused
+        var filled = Dict[Int, Int]()
+        for e in edges:
+            var k = _pack(e.rel, e.src.id)
+            var n = len(self.fwd[k])
+            if n == 1 and e.fwd_at == 0:
+                continue
+            if e.rel == CHILD_OF:
+                raise Error("RelationStore.restore: an entity has two parents")
+            if e.fwd_at < 0 or e.fwd_at >= n:
+                raise Error("RelationStore.restore: bad place in a target list")
+            self.fwd[k][e.fwd_at] = e.dst
+            filled[k] = n
+        for k in filled.keys():
+            ref ts = self.fwd[k]
+            var ids = List[Int]()
+            for t in ts:
+                ids.append(t.id)
+            sort(ids)
+            for i in range(1, len(ids)):
+                if ids[i] == ids[i - 1]:
+                    raise Error("RelationStore.restore: an edge or a place is listed twice")
+        # every child is reached from a root, or its ancestors are a cycle
+        var children = 0
+        var reached = 0
+        var roots = Dict[Int, Bool]()
+        for e in edges:
+            if e.rel != CHILD_OF:
+                continue
+            children += 1
+            if self.parent_of(e.dst).id < 0 and e.dst.id not in roots:
+                roots[e.dst.id] = True
+                reached += len(self.subtree(e.dst)) - 1
+        if reached != children:
+            raise Error("RelationStore.restore: CHILD_OF has a cycle")
+
     # ------------------------------------------------------------------ the tree of CHILD_OF
 
     def parent_of(self, e: Entity) raises -> Entity:
@@ -236,6 +303,54 @@ struct RelationStore(Movable, Deinitable):
             if k in self.rev:
                 _ = self.rev.pop(k)
         _ = self.known.pop(e.id)
+
+    def clear_entities(mut self, gone: List[Entity]) raises:
+        """`clear_entity` for many at once. Costs their edges plus one pass over each list they leave, so a group whose
+        n members go together costs n and not n * n."""
+        var dead = Dict[Int, Bool]()
+        for e in gone:
+            dead[e.id] = True
+        var lists = Dict[Int, Bool]()  # pack(rel, other) * 2 + 1 for its `fwd` list, + 0 for its `rev` list
+        var others = Dict[Int, Bool]()
+        for e in gone:
+            if e.id not in self.touch:
+                continue
+            for t in self.touch[e.id]:
+                var other = (t // 2) % _SHIFT
+                if other not in dead:
+                    lists[t] = True
+                    others[other] = True
+        for item in lists.items():
+            var k = item.key // 2
+            ref index = self.rev if item.key % 2 == 0 else self.fwd
+            var kept = List[Entity]()
+            for x in index[k]:
+                if x.id not in dead:
+                    kept.append(x)
+            if len(kept) == 0:
+                _ = index.pop(k)
+            else:
+                index[k] = kept^
+        for item in others.items():
+            var kept = List[Int]()
+            for t in self.touch[item.key]:
+                if (t // 2) % _SHIFT not in dead:
+                    kept.append(t)
+            if len(kept) == 0:
+                _ = self.touch.pop(item.key)
+            else:
+                self.touch[item.key] = kept^
+        for e in gone:
+            if e.id not in self.touch:
+                continue
+            _ = self.touch.pop(e.id)
+            for rel in self.rel_ids:
+                var k = _pack(rel, e.id)
+                if k in self.fwd:
+                    _ = self.fwd.pop(k)
+                if k in self.rev:
+                    _ = self.rev.pop(k)
+            _ = self.known.pop(e.id)
 
     def detach(mut self, e: Entity) raises -> List[EdgeAt]:
         """Remove every edge touching `e` and return them, so `attach_back` can restore each at its old place (undo)."""

@@ -4775,7 +4775,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):剩餘的主要工作。設計已定案(設計筆記),未做的是切片 1–5:實體、`ChildOf`、事件冒泡、群組、換關卡。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;未做的是 17.12 剩下的凸殼與網格場景列、能力開放順序 B 的其餘各項。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4810,7 +4810,27 @@
 > `EmbedWorld` 丟棄的幀時間原本記在沒人讀的 `debt_dropped`,改記入 `scene.counters[GAMELOOP_DEBT_DROPPED]`(`ld_world_get_counters` 讀得到)。
 > **待決(已回答,2026-11-22)**:網格 / 高度場在 `scene_io` 的表示:以資產引用 `@<asset id>` 表示,不直接寫入列([ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md))。B 批(繩、布料、角色控制、
 > 世界分區)排在設計筆記切片 1–2(實體、`ChildOf`)之後。
-> **未做**:實體、`ChildOf`、事件冒泡、群組、換關卡(設計筆記的工作切片 1–5)。
+> **進度註(2026-12-22,切片 2:`EmbedWorld` 內含實體)**:每個剛體是一個實體,另有無剛體的實體(群組、掛點、關卡根);`ChildOf` 父子、連帶刪除、
+> 局部 / 世界姿態、`dim` / `plane` 欄位(`dim` = 2 目前拒絕,規則見 17.107 施工順序第 5 項);存檔、讀檔、雜湊帶實體與關係。C-ABI 0.10 共 15 個函式
+> (綁定 86 → 101),Python `Entity`。`test_embed_entities` 67/67、`test_capi` 118/118(C 與 Mojo 同場景雜湊相同)、`test_python_binding` 16/16、
+> `test_save_coverage` 加 `entity` 一項。一萬個剛體每 tick 20.80 → 21.29 ms(每剛體一個實體)/ 21.85 ms(全掛一個根);沒用實體的世界存檔位元組不變。
+> 修正既有錯誤:快照沒存剛體世代編號、已刪除的格位載入後不再重用,使 handle 在載入後失效或指到別的剛體(快照格式 8,只在刪過剛體時使用;
+> `test_snapshot_handles` 12/12)。
+> **進度註(2026-12-22,切片 3:座標規則)**:靜態與運動學剛體跟著會動的父走(父動時子成為運動學剛體並帶速度,父停時速度歸零);動態子維持世界座標。
+> 新函式 `EmbedWorld.teleport_entity`、`ld_entity_teleport`(C-ABI 0.10,綁定 102 個函式)、Python `Entity.teleport`。高度場與 SDF 不能跟著走,拒絕並記入
+> `error`。`test_entity_follow` 46/46(關掉跟隨時 20 項失敗);用到 `EmbedWorld` 或碰撞過濾的 27 個測試檔全部通過,`test_capi` 119/119(C 與 Mojo 同場景雜湊相同)、
+> `test_python_binding` 16/16。每 tick 成本(55 tick 取最小,跑 3 次):一萬個子剛體,父靜止 2.1–2.5 ms、沒用實體 2.2–3.6 ms;父每 tick 移動 9.5–11.6 ms、
+> 宿主自己逐一設定運動學姿態 8.3–10.2 ms。
+> **進度註(2026-12-22,切片 4:事件與群組)**:接觸與宿主送出的事件由目標實體沿 `ChildOf` 傳到根,再到世界,任一層可停止;處理途中送出的事件等下一個 tick。
+> 64 個標籤位元與 `MEMBER_OF` 群組;存檔、讀檔、雜湊都帶。C-ABI 0.10 加 10 個函式(綁定 112 個),Python `Entity.subscribe` / `send` / `tags` / `join`。
+> `test_entity_events` 47/47、`test_capi` 124/124、`test_python_binding` 16/16、`test_save_coverage` 25/25(新 3 項);`RelationStore.clear_entities` 與逐一清除在
+> 200 個隨機圖上結果相同(`test_relations` 20/20)。一萬個事件、目標以上 1 層:0.92–0.95 ms;8 層:11.0–11.1 ms。刪除一萬個同群組的實體 4.1–4.5 ms。
+> **進度註(2026-12-22,切片 5:換關卡)**:`EmbedWorld.set_persistent` / `clear_level`、`embed/levels.mojo` 的 `instantiate` / `change_level` / `load_level`
+> (接 `LevelDirector`);場景帶實體列(父子、標籤、群組、常駐)。換完的世界與重新建立的世界逐位相同,回傳新舊 handle 對照表。C-ABI 0.10 加 10 個函式
+> (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 72/72(A → B → A,每次之後 300 tick
+> 每 tick 雜湊相同;隨機關卡 12 次)、`test_capi` 129/129(C 與 Mojo 雜湊相同)、`test_python_binding` 16/16、wasm gate 新場景 `levels` 原生等於 wasm64。
+> 替換 1000 / 10000 個剛體的關卡 2.2 / 24.4 ms(同場景一個 tick 8.3 / 89 ms)。
+> **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

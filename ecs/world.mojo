@@ -81,9 +81,7 @@ struct World[B: StorageBackend](Movable, Deinitable):
             return
         try:
             var gone = self.rels.subtree(e)
-            # edges from the top down: a cleared parent has no list left to search for each of its children
-            for i in range(len(gone)):
-                self.rels.clear_entity(gone[i])
+            self.rels.clear_entities(gone)
             for i in reversed(range(len(gone))):
                 self._despawn_one(gone[i])
         except err:

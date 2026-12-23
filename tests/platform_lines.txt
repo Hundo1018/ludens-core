@@ -25,6 +25,7 @@ tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
 tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
 tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
 tests/test_diffsim.mojo	  gradcheck h # : error #  skipped (branch crossed) #
+tests/test_entity_events.mojo	  random pile: # deliveries, # parent changes, # entities left
 tests/test_erosion.mojo	sloped tile: height change lower quarter #  upper half #  max |change| #
 tests/test_fem_ccd.mojo	block at # m/s: nodes below the plate without CCD # of # ;  with CCD #  swept #  lowest #  top #
 tests/test_fem_nh_implicit.mojo	E = # cantilever, dt #/#: sag at # s NH #  corotational # ;  at # s NH #  corotational # ;  worst MINRES iterations #  dropped # ;  explicit NH tip after # s #
