@@ -175,7 +175,7 @@ def main() raises:
     var sfar = ContactScene6[QuatBody6]()
     _ = far.update(sfar, far.local(WorldPos(1.0e7, 0, -1.0e7)), 0)
     stack_local(sfar, far.local(WorldPos(1.0e7, 0, -1.0e7)))
-    var rf = settle_stats(sfar, 240)
+    _ = settle_stats(sfar, 240)
     s.check(same_bits(sfar, at_origin), "stack at (1e7, 0, -1e7) m: bit-identical to the origin stack")
     # 4b. rebase on the tick a fast sphere would tunnel
     var ccd_cfg = cfg()

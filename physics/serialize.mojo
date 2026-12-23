@@ -357,7 +357,7 @@ def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: Lis
     var gen = sc.bset.gen_new
     for i in range(len(sc.bset.generation)):
         gen = max(gen, sc.bset.generation[i], sc.bset.gen_hwm[i])
-    if gen == UInt32.MAX:
+    if gen == UInt32.max:
         raise Error("keep_bodies: out of body generations")
     gen += 1
     var w = BinWriter()

@@ -5,7 +5,7 @@
 README.md:SkinVert  # history: the struct wrapper, stated as removed
 collision/hull.mojo:SkinVert  # history: the removed SkinVert mitigation
 geometry/skinning.mojo:SkinVert  # history: "used to live here"
-diag/arena.mojo:UntrackedOrigin  # quoted from the mojo-syntax skill text
+diag/arena.mojo:UnsafeUntrackedOrigin  # quoted from the mojo-syntax skill text
 docs/CATEGORY.md:FrameAllocator  # considered and rejected design, stated as such
 experiments/exp_tier_phases.mojo:BroadPhase.update_moved  # proposed method this experiment measured; not built (ROADMAP 17.85)
 gameplay/objectives.mojo:ItemPickedUp  # example event type in prose

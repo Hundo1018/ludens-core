@@ -6,6 +6,7 @@
 # aarch64 and darwin-arm64 goldens (core 1e77d46); regenerate with
 #   python3 scripts/golden_tol.py skiplist tests/golden/test_stdout.txt <normalized arm64 run>
 # Add a line only for a platform difference, never to hide a regression.
+tests/test_abc_file.mojo	  spray + hair: # frames, ## points, # strands x #, # bytes; fnv#a #
 tests/test_active_edges.mojo	  heightfield # m cells, # m/s: vx without flags #  max|vy| #   with #  max|vy| #
 tests/test_active_edges.mojo	  speed #  n #  vx without flags #  with #  max|vy| with #
 tests/test_active_edges.mojo	  wall at x = #: final x #  vx #
@@ -13,6 +14,7 @@ tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
 tests/test_bike.mojo	balanced at # m/s #  at # m/s #
 tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
 tests/test_ccd_gate.mojo	  #-body train at # m/s: crossed # | # bodies, CCD off: crossed # | largest speed # off #
+tests/test_ccd_gate.mojo	  debris: # fragments; crossed the wall with CCD # , without #
 tests/test_cloth_air.mojo	after # s: sheet vy one-way #  two-way #  (terminal one-way # )
 tests/test_cloth_air_parts.mojo	  after # s, vertex # vy: ratio # EXPLICIT #  ratio # #
 tests/test_cloth_mesh.mojo	  clamped strip, free-end sag: soft bending #  stiff #
@@ -67,6 +69,7 @@ tests/test_numerics_deep.mojo	  bicgstab + jacobi iters #
 tests/test_numerics_deep.mojo	  convection-diffusion n=# (non-symmetric): bicgstab converged True true residual # iters # error #   cg converged False iters # error #
 tests/test_numerics_deep.mojo	  convection-dominated c=#, no reaction: bicgstab converged False true residual # error #
 tests/test_pbf.mojo	  dam-break KE: early #  late #
+tests/test_pbf_unified.mojo	  density # released # cm above the floor, under water: centroid y # -> #  surface #  draft fraction #
 tests/test_pbf_unified.mojo	  dropped from above: draft fraction density # #  # #  slope #  offset #  (ideal: slope #, offset #)
 tests/test_pcg.mojo	  box on the generated heightfield: y #  terrain under it #  speed #
 tests/test_predicates.mojo	  naive cyclic-invariance violations (of #): #
@@ -84,4 +87,5 @@ tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #
 tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
+tests/test_world2d.mojo	  scene hash #
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm

@@ -61,10 +61,10 @@ def _cube(density: Real) raises -> Tuple[Real, Real, Real]:
     return (sb.top_y(), sb.bottom_y(), sb.max_speed())
 
 
-def _sheet(thickness: Real, secs: Real, bend: Real = 0) raises -> Tuple[Real, Real]:
+def _sheet(thickness: Real, secs: Real) raises -> Tuple[Real, Real]:
     """(mean vertical velocity, flatness: max |y - mean y|)."""
     var mesh = grid_mesh(10, 10, 0.5, 0.5, Vec3(-0.25, -1.0, -0.25, 0))
-    var c = MeshCloth(mesh[0].copy(), mesh[1].copy(), 1.0, 0, bend)
+    var c = MeshCloth(mesh[0].copy(), mesh[1].copy(), 1.0, 0, 0)
     var pool = _pool()
     for _ in range(Int(secs / DT)):
         cloth_water(c, pool, G, DT, 1.0, thickness)
@@ -96,7 +96,6 @@ def main() raises:
     var a = _sheet(0, 2)
     var b = _sheet(0.0005, 2)
     var up = _sheet(0.002, 1)
-    var soft = _sheet(0, 2, 1e-3)
     print("  horizontal sheet 1 kg/m^2 after 2 s: vy", a[0], " (terminal", -v_t, ")  flatness", a[1], ";  0.5 mm thick:", b[0], " (", -v_t * Real(sqrt(0.5)), ");  2 mm thick:", up[0])
     s.check(abs(a[0] / -v_t - 1) < 0.05 and abs(b[0] / (-v_t * Real(sqrt(0.5))) - 1) < 0.05, "a sinking sheet reaches the quadratic-drag terminal velocity (5 %)")
     s.check(up[0] > 0, "a sheet lighter than the water it displaces rises")

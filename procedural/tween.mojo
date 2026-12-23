@@ -216,11 +216,8 @@ def lerp_vec3(a: Vec3, b: Vec3, t: Real) -> Vec3:
 
 trait Interpolator(Copyable, Movable, Deinitable):
     """What `Tween` interpolates with: `lerp(a, b, t)` for `t` in `[0, 1]` over
-    `Value`. It is a trait implemented by empty structs rather than a
-    function-typed parameter because Mojo 1.2.0 fails to compile a struct
-    that stores one (`Tween[T, type_of(f), K]` -> "'kgen.call' op callee
-    argument #4 expected type ... but operation argument has type ...");
-    an empty struct field compiles and is as free."""
+    `Value`. It is a trait implemented by empty structs, so that an
+    interpolation carries its value type with it."""
 
     comptime Value: Copyable & Deinitable
 

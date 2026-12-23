@@ -59,7 +59,7 @@ def _run_serial(kind: Int) raises -> Int:
     for _ in range(N):
         sink.append(0)
     var p = sink.unsafe_ptr()
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for i in range(N):
@@ -80,7 +80,7 @@ def _run_static(kind: Int, workers: Int) raises -> Int:
     def body(i: Int) {imm p, imm kind}:
         p[unsafe_offset=i] = _spin(i, kind)
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         parallelize(body, N, workers)
@@ -100,7 +100,7 @@ def _run_steal(kind: Int, workers: Int) raises -> Int:
     def body(i: Int) {imm p, imm kind}:
         p[unsafe_offset=i] = _spin(i, kind)
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         ws_parallel_for(body, N, workers)

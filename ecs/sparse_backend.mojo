@@ -18,7 +18,7 @@ from .sparse_set import SparseSet
 from .storage import StorageBackend, Filter, SlotMask, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
@@ -40,7 +40,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
         self.slots = List[Slot](capacity=Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[SparseSet[T]](Layout[SparseSet[T]](count=1)).unsafe_leak()
+            var p = alloc[SparseSet[T]](Layout[SparseSet[T]](length=1)).unsafe_leak()
             p.unsafe_write(SparseSet[T]())
             self.slots.append(p.unsafe_bitcast[NoneType]())
         self.alive = SparseSet[Int]()
@@ -63,7 +63,7 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[SparseSet[C]](Layout[SparseSet[C]](count=1)).unsafe_leak()):
+    def _store[C: ComponentType](self) -> type_of(alloc[SparseSet[C]](Layout[SparseSet[C]](length=1)).unsafe_leak()):
         return self.slots[Self._slot_of[C]()].unsafe_bitcast[SparseSet[C]]()
 
     # --- lifecycle ---

@@ -57,7 +57,7 @@ def _cpu_row(mut t: BenchTable, items: List[BoxProxy[3]], n: Int) raises:
     for i in range(n):
         boxes.append(items[i].box)
         prox.append(items[i].proxy)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var b = BVH[3]()
@@ -72,7 +72,7 @@ def _cpu_row(mut t: BenchTable, items: List[BoxProxy[3]], n: Int) raises:
 def _gpu_row[N: Int, NPAD: Int](
     mut t: BenchTable, mut ctx: DeviceContext, items: List[BoxProxy[3]]
 ) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var order = List[Int]()
@@ -99,7 +99,7 @@ def _cpu_sort_ns(items: List[BoxProxy[3]], n: Int) raises -> Int:
     var boxes = List[AABB[3]]()
     for i in range(n):
         boxes.append(items[i].box)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var o = morton_order[3](boxes)
@@ -114,7 +114,7 @@ def _gpu_sort_ns[N: Int, NPAD: Int](
     mut ctx: DeviceContext, items: List[BoxProxy[3]]
 ) raises -> Int:
     """GPU Morton + bitonic sort ALONE, including transfer."""
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var order = List[Int]()

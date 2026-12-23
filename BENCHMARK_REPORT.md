@@ -351,31 +351,31 @@ the brute column has already become unusable.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| brute cand=3200 | 1922 | midphase | 243689.25 | 0.00 | 124.77 |
-| bvh cand=3200 | 1922 | midphase | 643.99 | 1.55 | 0.33 |
-| heightfield cand=3202 | 1922 | midphase | 234.37 | 4.27 | 0.12 |
-| brute cand=3256 | 7938 | midphase | 998578.34 | 0.00 | 511.27 |
-| bvh cand=3256 | 7938 | midphase | 1229.32 | 0.81 | 0.63 |
-| heightfield cand=3254 | 7938 | midphase | 161.42 | 6.20 | 0.08 |
-| brute cand=3278 | 32258 | midphase | 4583581.93 | 0.00 | 2346.79 |
-| bvh cand=3278 | 32258 | midphase | 2010.00 | 0.50 | 1.03 |
-| heightfield cand=3278 | 32258 | midphase | 208.24 | 4.80 | 0.11 |
+| brute cand=3200 | 1922 | midphase | 161401.10 | 0.01 | 82.64 |
+| bvh cand=3200 | 1922 | midphase | 595.75 | 1.68 | 0.31 |
+| heightfield cand=3202 | 1922 | midphase | 96.46 | 10.37 | 0.05 |
+| brute cand=3256 | 7938 | midphase | 705579.78 | 0.00 | 361.26 |
+| bvh cand=3256 | 7938 | midphase | 1957.61 | 0.51 | 1.00 |
+| heightfield cand=3254 | 7938 | midphase | 205.18 | 4.87 | 0.11 |
+| brute cand=3278 | 32258 | midphase | 4654288.38 | 0.00 | 2383.00 |
+| bvh cand=3278 | 32258 | midphase | 1741.77 | 0.57 | 0.89 |
+| heightfield cand=3278 | 32258 | midphase | 218.97 | 4.57 | 0.11 |
 
 
 ### Static level geometry: full solver step (64 crates)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| step trimesh (bvh) | 7938 | step | 2276084.83 | 0.00 | 273.13 |
-| step heightfield | 7938 | step | 2353969.81 | 0.00 | 282.48 |
+| step trimesh (bvh) | 7938 | step | 1417752.01 | 0.00 | 170.13 |
+| step heightfield | 7938 | step | 1802348.78 | 0.00 | 216.28 |
 
 
 ### Mesh contact reduction: 100 crates on a flat 0.25 m heightfield (17.19)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| reduce off m=38 | 100 | step | 87295133.13 | 0.00 | 5237.71 |
-| reduce on  m=1 | 100 | step | 34582908.80 | 0.00 | 2074.97 |
+| reduce off m=38 | 100 | step | 34816378.00 | 0.00 | 2088.98 |
+| reduce on  m=1 | 100 | step | 15958797.58 | 0.00 | 957.53 |
 
 
 ## Collision — mesh baking and mesh SDFs (17.45)
@@ -1317,30 +1317,30 @@ propagated by pure motor composition (`test_motor_transform` parity);
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| full | 4000 | move-all | 49.52 | 20.19 | 5.94 |
-| dirty | 4000 | move-all | 54.76 | 18.26 | 6.57 |
-| full | 4000 | move-leaves | 48.01 | 20.83 | 5.76 |
-| dirty | 4000 | move-leaves | 38.56 | 25.93 | 4.63 |
-| motor | 4000 | move-all | 40.12 | 24.92 | 4.81 |
-| motor | 4000 | move-leaves | 43.00 | 23.25 | 5.16 |
-| ChildOf | 1000 | attach, binary tree | 424.74 | 2.35 | 2.12 |
-| ChildOf | 1000 | build order, binary tree | 40.99 | 24.39 | 0.20 |
-| ChildOf | 1000 | despawn tree, binary tree | 234.09 | 4.27 | 1.17 |
-| ChildOf | 1000 | attach, one root | 182.09 | 5.49 | 0.91 |
-| ChildOf | 1000 | build order, one root | 28.39 | 35.22 | 0.14 |
-| ChildOf | 1000 | despawn tree, one root | 141.09 | 7.09 | 0.71 |
-| ChildOf | 4000 | attach, binary tree | 521.01 | 1.92 | 10.42 |
-| ChildOf | 4000 | build order, binary tree | 36.50 | 27.40 | 0.73 |
-| ChildOf | 4000 | despawn tree, binary tree | 267.92 | 3.73 | 5.36 |
-| ChildOf | 4000 | attach, one root | 225.01 | 4.44 | 4.50 |
-| ChildOf | 4000 | build order, one root | 39.07 | 25.60 | 0.78 |
-| ChildOf | 4000 | despawn tree, one root | 155.57 | 6.43 | 3.11 |
-| ChildOf | 10000 | attach, binary tree | 660.28 | 1.51 | 33.01 |
-| ChildOf | 10000 | build order, binary tree | 48.90 | 20.45 | 2.44 |
-| ChildOf | 10000 | despawn tree, binary tree | 405.72 | 2.46 | 20.29 |
-| ChildOf | 10000 | attach, one root | 253.20 | 3.95 | 12.66 |
-| ChildOf | 10000 | build order, one root | 51.84 | 19.29 | 2.59 |
-| ChildOf | 10000 | despawn tree, one root | 222.60 | 4.49 | 11.13 |
+| full | 4000 | move-all | 43.04 | 23.23 | 5.17 |
+| dirty | 4000 | move-all | 39.90 | 25.06 | 4.79 |
+| full | 4000 | move-leaves | 39.94 | 25.04 | 4.79 |
+| dirty | 4000 | move-leaves | 34.95 | 28.61 | 4.19 |
+| motor | 4000 | move-all | 35.56 | 28.12 | 4.27 |
+| motor | 4000 | move-leaves | 35.44 | 28.22 | 4.25 |
+| ChildOf | 1000 | attach, binary tree | 384.24 | 2.60 | 1.92 |
+| ChildOf | 1000 | build order, binary tree | 18.66 | 53.58 | 0.09 |
+| ChildOf | 1000 | despawn tree, binary tree | 223.45 | 4.48 | 1.12 |
+| ChildOf | 1000 | attach, one root | 225.33 | 4.44 | 1.13 |
+| ChildOf | 1000 | build order, one root | 26.84 | 37.26 | 0.13 |
+| ChildOf | 1000 | despawn tree, one root | 170.84 | 5.85 | 0.85 |
+| ChildOf | 4000 | attach, binary tree | 426.63 | 2.34 | 8.53 |
+| ChildOf | 4000 | build order, binary tree | 20.92 | 47.80 | 0.42 |
+| ChildOf | 4000 | despawn tree, binary tree | 221.45 | 4.52 | 4.43 |
+| ChildOf | 4000 | attach, one root | 210.67 | 4.75 | 4.21 |
+| ChildOf | 4000 | build order, one root | 24.27 | 41.20 | 0.49 |
+| ChildOf | 4000 | despawn tree, one root | 189.72 | 5.27 | 3.79 |
+| ChildOf | 10000 | attach, binary tree | 600.53 | 1.67 | 30.03 |
+| ChildOf | 10000 | build order, binary tree | 34.93 | 28.63 | 1.75 |
+| ChildOf | 10000 | despawn tree, binary tree | 373.08 | 2.68 | 18.65 |
+| ChildOf | 10000 | attach, one root | 207.23 | 4.83 | 10.36 |
+| ChildOf | 10000 | build order, one root | 28.72 | 34.81 | 1.44 |
+| ChildOf | 10000 | despawn tree, one root | 200.97 | 4.98 | 10.05 |
 
 
 ## Foundation — PRNG throughput (xorshift vs pcg vs splitmix)
@@ -1412,12 +1412,12 @@ winning and losing.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| cpu lbvh (morton+radix, full build) | 1024 | build | 197997.00 | 0.01 | 0.20 |
-| cpu lbvh (morton+radix, full build) | 4096 | build | 816998.00 | 0.00 | 0.82 |
-| cpu lbvh (morton+radix, full build) | 16384 | build | 4135311.00 | 0.00 | 4.14 |
-| cpu lbvh (morton+radix, full build) | 65536 | build | 17160945.00 | 0.00 | 17.16 |
-| cpu sort only (morton+radix) | 16384 | sort | 2037989.00 | 0.00 | 2.04 |
-| cpu sort only (morton+radix) | 65536 | sort | 8020751.00 | 0.00 | 8.02 |
+| cpu lbvh (morton+radix, full build) | 1024 | build | 100928.00 | 0.01 | 0.10 |
+| cpu lbvh (morton+radix, full build) | 4096 | build | 585081.00 | 0.00 | 0.59 |
+| cpu lbvh (morton+radix, full build) | 16384 | build | 2050234.00 | 0.00 | 2.05 |
+| cpu lbvh (morton+radix, full build) | 65536 | build | 12027690.00 | 0.00 | 12.03 |
+| cpu sort only (morton+radix) | 16384 | sort | 551157.00 | 0.00 | 0.55 |
+| cpu sort only (morton+radix) | 65536 | sort | 3330002.00 | 0.00 | 3.33 |
 
 
 ## Collision — batched GPU raycast vs the CPU BVH
@@ -1449,10 +1449,10 @@ the build and would largely disappear against a persistent tree.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| cpu bvh (build+cast) | 256 | ray | 21644.45 | 0.05 | 5.54 |
-| cpu bvh (build+cast) | 2048 | ray | 3765.10 | 0.27 | 7.71 |
-| cpu bvh (build+cast) | 16384 | ray | 1714.29 | 0.58 | 28.09 |
-| cpu bvh (build+cast) | 65536 | ray | 1233.66 | 0.81 | 80.85 |
+| cpu bvh (build+cast) | 256 | ray | 10234.20 | 0.10 | 2.62 |
+| cpu bvh (build+cast) | 2048 | ray | 1936.78 | 0.52 | 3.97 |
+| cpu bvh (build+cast) | 16384 | ray | 837.57 | 1.19 | 13.72 |
+| cpu bvh (build+cast) | 65536 | ray | 712.95 | 1.40 | 46.72 |
 
 
 ## Collision — GPU all-pairs broadphase vs the CPU structures
@@ -1493,22 +1493,22 @@ and one context per instance is the pattern that hangs on this nightly.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| cpu brute p=72 | 512 | frame | 432803.00 | 0.00 | 0.43 |
-| cpu hashgrid p=517 | 512 | frame | 494844.00 | 0.00 | 0.49 |
-| cpu bvh p=72 | 512 | frame | 553021.00 | 0.00 | 0.55 |
-| cpu sap p=72 | 512 | frame | 288978.00 | 0.00 | 0.29 |
-| cpu brute p=275 | 2048 | frame | 7626960.00 | 0.00 | 7.63 |
-| cpu hashgrid p=2074 | 2048 | frame | 1947188.00 | 0.00 | 1.95 |
-| cpu bvh p=275 | 2048 | frame | 3300884.00 | 0.00 | 3.30 |
-| cpu sap p=275 | 2048 | frame | 3556110.00 | 0.00 | 3.56 |
-| cpu brute p=1235 | 8192 | frame | 94391933.00 | 0.00 | 94.39 |
-| cpu hashgrid p=9476 | 8192 | frame | 7318037.00 | 0.00 | 7.32 |
-| cpu bvh p=1235 | 8192 | frame | 16675649.00 | 0.00 | 16.68 |
-| cpu sap p=1235 | 8192 | frame | 62081594.00 | 0.00 | 62.08 |
-| cpu brute p=4892 | 32768 | frame | 1272774165.00 | 0.00 | 1272.77 |
-| cpu hashgrid p=38845 | 32768 | frame | 47396227.00 | 0.00 | 47.40 |
-| cpu bvh p=4892 | 32768 | frame | 97625804.00 | 0.00 | 97.63 |
-| cpu sap p=4892 | 32768 | frame | 1040834916.00 | 0.00 | 1040.83 |
+| cpu brute p=72 | 512 | frame | 248477.00 | 0.00 | 0.25 |
+| cpu hashgrid p=517 | 512 | frame | 370429.00 | 0.00 | 0.37 |
+| cpu bvh p=72 | 512 | frame | 367886.00 | 0.00 | 0.37 |
+| cpu sap p=72 | 512 | frame | 180139.00 | 0.01 | 0.18 |
+| cpu brute p=275 | 2048 | frame | 3703330.00 | 0.00 | 3.70 |
+| cpu hashgrid p=2074 | 2048 | frame | 1457722.00 | 0.00 | 1.46 |
+| cpu bvh p=275 | 2048 | frame | 2082574.00 | 0.00 | 2.08 |
+| cpu sap p=275 | 2048 | frame | 2375111.00 | 0.00 | 2.38 |
+| cpu brute p=1235 | 8192 | frame | 54018502.00 | 0.00 | 54.02 |
+| cpu hashgrid p=9476 | 8192 | frame | 7393194.00 | 0.00 | 7.39 |
+| cpu bvh p=1235 | 8192 | frame | 11951150.00 | 0.00 | 11.95 |
+| cpu sap p=1235 | 8192 | frame | 35586588.00 | 0.00 | 35.59 |
+| cpu brute p=4892 | 32768 | frame | 786023465.00 | 0.00 | 786.02 |
+| cpu hashgrid p=38845 | 32768 | frame | 41863185.00 | 0.00 | 41.86 |
+| cpu bvh p=4892 | 32768 | frame | 75265887.00 | 0.00 | 75.27 |
+| cpu sap p=4892 | 32768 | frame | 620105396.00 | 0.00 | 620.11 |
 
 
 ## Collision — sweep-and-prune vs the other broadphases, by motion speed
@@ -1632,12 +1632,12 @@ builds on one chart.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| QuatBody6 (world Newton-Euler) | 1 | step | 175.12 | 5.71 | 17.51 |
-| ScrewBody6 (motor Lie-Poisson) | 1 | step | 216.24 | 4.62 | 21.62 |
-| EulerSpin | 1 | spin step | 75.54 | 13.24 | 7.55 |
-| Rk2Spin | 1 | spin step | 75.58 | 13.23 | 7.56 |
-| MidpointSpin (implicit) | 1 | spin step | 105.01 | 9.52 | 10.50 |
-| LgvciSpin (variational) | 1 | spin step | 195.28 | 5.12 | 19.53 |
+| QuatBody6 (world Newton-Euler) | 1 | step | 184.82 | 5.41 | 18.48 |
+| ScrewBody6 (motor Lie-Poisson) | 1 | step | 183.39 | 5.45 | 18.34 |
+| EulerSpin | 1 | spin step | 67.56 | 14.80 | 6.76 |
+| Rk2Spin | 1 | spin step | 65.45 | 15.28 | 6.54 |
+| MidpointSpin (implicit) | 1 | spin step | 86.63 | 11.54 | 8.66 |
+| LgvciSpin (variational) | 1 | spin step | 159.79 | 6.26 | 15.98 |
 
 
 ### Dzhanibekov drift after 1e5 steps (dt=0.001)
@@ -1815,24 +1815,24 @@ costs.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| corotational 4x2x2 rot-err=0.00 | 80 | tet | 1222.14 | 0.82 | 0.10 |
-| linear (R=I) 4x2x2 rot-err=83.64 | 80 | tet | 189.70 | 5.27 | 0.02 |
-| corotational 8x4x4 rot-err=0.00 | 640 | tet | 1262.52 | 0.79 | 0.81 |
-| linear (R=I) 8x4x4 rot-err=83.64 | 640 | tet | 189.16 | 5.29 | 0.12 |
-| corotational 12x6x6 rot-err=0.00 | 2160 | tet | 1216.32 | 0.82 | 2.63 |
-| linear (R=I) 12x6x6 rot-err=83.64 | 2160 | tet | 183.68 | 5.44 | 0.40 |
+| corotational 4x2x2 rot-err=0.00 | 80 | tet | 959.78 | 1.04 | 0.08 |
+| linear (R=I) 4x2x2 rot-err=83.64 | 80 | tet | 131.24 | 7.62 | 0.01 |
+| corotational 8x4x4 rot-err=0.00 | 640 | tet | 959.50 | 1.04 | 0.61 |
+| linear (R=I) 8x4x4 rot-err=83.64 | 640 | tet | 144.57 | 6.92 | 0.09 |
+| corotational 12x6x6 rot-err=0.00 | 2160 | tet | 974.64 | 1.03 | 2.11 |
+| linear (R=I) 12x6x6 rot-err=83.64 | 2160 | tet | 142.30 | 7.03 | 0.31 |
 
 
 ### FEM implicit step: linear solver seam (17.84)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CG 6x2x2 iters/step=39 | 189 | step | 1908308.23 | 0.00 | 57.25 |
-| Cholesky 6x2x2 iters/step=1 | 189 | step | 1775866.60 | 0.00 | 53.28 |
-| IC(0)-PCG 6x2x2 iters/step=11 | 189 | step | 2336294.93 | 0.00 | 70.09 |
-| CG 12x4x4 iters/step=56 | 975 | step | 22906147.33 | 0.00 | 687.18 |
-| Cholesky 12x4x4 iters/step=1 | 975 | step | 29895949.53 | 0.00 | 896.88 |
-| IC(0)-PCG 12x4x4 iters/step=16 | 975 | step | 22595481.93 | 0.00 | 677.86 |
+| CG 6x2x2 iters/step=39 | 189 | step | 1415642.53 | 0.00 | 42.47 |
+| Cholesky 6x2x2 iters/step=1 | 189 | step | 1090356.67 | 0.00 | 32.71 |
+| IC(0)-PCG 6x2x2 iters/step=11 | 189 | step | 1130757.43 | 0.00 | 33.92 |
+| CG 12x4x4 iters/step=56 | 975 | step | 13737414.23 | 0.00 | 412.12 |
+| Cholesky 12x4x4 iters/step=1 | 975 | step | 12913828.70 | 0.00 | 387.41 |
+| IC(0)-PCG 12x4x4 iters/step=16 | 975 | step | 10814857.80 | 0.00 | 324.45 |
 
 
 ## Physics — FEM constitutive models (17.58)
@@ -1948,21 +1948,21 @@ for identical settled density.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| sph dt=1/2000 rho=1.02 v=0.12 | 216 | sim-second | 653622742.00 | 0.00 | 653.62 |
-| sph dt=1/500 rho=1.02 v=0.12 | 216 | sim-second | 158476597.00 | 0.00 | 158.48 |
-| sph dt=1/120 rho=1.01 v=0.12 | 216 | sim-second | 36622174.00 | 0.00 | 36.62 |
-| sph dt=1/60 rho=1.76 v=21.32  UNSTABLE | 216 | sim-second | 14885658.00 | 0.00 | 14.89 |
-| pbf dt=1/120 it=4 rho=1.00 v=1.64 | 216 | sim-second | 189300066.00 | 0.00 | 189.30 |
-| pbf dt=1/60 it=4 rho=1.02 v=0.70 | 216 | sim-second | 123092288.00 | 0.00 | 123.09 |
-| pbf dt=1/30 it=4 rho=1.06 v=0.37 | 216 | sim-second | 65791764.00 | 0.00 | 65.79 |
-| pbf dt=1/30 it=8 rho=1.04 v=0.61 | 216 | sim-second | 94972696.00 | 0.00 | 94.97 |
+| sph dt=1/2000 rho=1.02 v=0.12 | 216 | sim-second | 412674923.00 | 0.00 | 412.67 |
+| sph dt=1/500 rho=1.02 v=0.12 | 216 | sim-second | 110207702.00 | 0.00 | 110.21 |
+| sph dt=1/120 rho=1.01 v=0.12 | 216 | sim-second | 28334383.00 | 0.00 | 28.33 |
+| sph dt=1/60 rho=1.76 v=21.32  UNSTABLE | 216 | sim-second | 11772432.00 | 0.00 | 11.77 |
+| pbf dt=1/120 it=4 rho=1.00 v=1.64 | 216 | sim-second | 125388318.00 | 0.00 | 125.39 |
+| pbf dt=1/60 it=4 rho=1.02 v=0.70 | 216 | sim-second | 62782240.00 | 0.00 | 62.78 |
+| pbf dt=1/30 it=4 rho=1.06 v=0.37 | 216 | sim-second | 36221934.00 | 0.00 | 36.22 |
+| pbf dt=1/30 it=8 rho=1.04 v=0.61 | 216 | sim-second | 58259392.00 | 0.00 | 58.26 |
 
 
 ### SPH <-> rigid coupled step (17.59)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| sph_rigid_step, 1152 particles + box (216 samples) | 1152 | step | 8543715.03 | 0.00 | 854.37 |
+| sph_rigid_step, 1152 particles + box (216 samples) | 1152 | step | 2895180.98 | 0.00 | 289.52 |
 
 
 ## Physics — Position-Based Fluids
@@ -2003,14 +2003,14 @@ fluid that was wrong:
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| pbf it=2 rho/rest=0.99 | 216 | particle-step | 4994.69 | 0.20 | 129.46 |
-| pbf it=3 rho/rest=0.99 | 216 | particle-step | 3566.70 | 0.28 | 92.45 |
-| pbf it=4 rho/rest=0.99 | 216 | particle-step | 5780.25 | 0.17 | 149.82 |
-| pbf it=6 rho/rest=0.99 | 216 | particle-step | 7099.89 | 0.14 | 184.03 |
-| pbf it=10 rho/rest=1.00 | 216 | particle-step | 15219.82 | 0.07 | 394.50 |
-| pbf it=6 rho/rest=1.00 | 512 | particle-step | 15486.09 | 0.06 | 951.47 |
-| pbf it=6 rho/rest=1.00 | 1000 | particle-step | 13687.18 | 0.07 | 1642.46 |
-| pbf it=6 rho/rest=1.00 | 1728 | particle-step | 20392.40 | 0.05 | 4228.57 |
+| pbf it=2 rho/rest=0.99 | 216 | particle-step | 2059.42 | 0.49 | 53.38 |
+| pbf it=3 rho/rest=0.99 | 216 | particle-step | 2310.55 | 0.43 | 59.89 |
+| pbf it=4 rho/rest=0.99 | 216 | particle-step | 3678.06 | 0.27 | 95.34 |
+| pbf it=6 rho/rest=0.99 | 216 | particle-step | 4520.01 | 0.22 | 117.16 |
+| pbf it=10 rho/rest=1.00 | 216 | particle-step | 7569.92 | 0.13 | 196.21 |
+| pbf it=6 rho/rest=1.00 | 512 | particle-step | 6718.85 | 0.15 | 412.81 |
+| pbf it=6 rho/rest=1.00 | 1000 | particle-step | 10531.67 | 0.09 | 1263.80 |
+| pbf it=6 rho/rest=1.00 | 1728 | particle-step | 14055.80 | 0.07 | 2914.61 |
 
 
 
@@ -2079,57 +2079,57 @@ regime at all. Worth noting the two converge to nearly the same sag (1.136 vs
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CPU xpbd 32x32 it=2 err=0.00% | 1024 | step | 190073.45 | 0.01 | 11.40 |
-| CPU vbd 32x32 it=2 err=10.26% | 1024 | step | 264700.02 | 0.00 | 15.88 |
-| CPU xpbd 32x32 it=5 err=0.00% | 1024 | step | 425164.28 | 0.00 | 25.51 |
-| CPU vbd 32x32 it=5 err=1.51% | 1024 | step | 583868.17 | 0.00 | 35.03 |
-| CPU xpbd 32x32 it=10 err=0.00% | 1024 | step | 821671.97 | 0.00 | 49.30 |
-| CPU vbd 32x32 it=10 err=0.03% | 1024 | step | 1071038.85 | 0.00 | 64.26 |
+| CPU xpbd 32x32 it=2 err=0.00% | 1024 | step | 41459.70 | 0.02 | 2.49 |
+| CPU vbd 32x32 it=2 err=10.26% | 1024 | step | 114500.45 | 0.01 | 6.87 |
+| CPU xpbd 32x32 it=5 err=0.00% | 1024 | step | 88489.03 | 0.01 | 5.31 |
+| CPU vbd 32x32 it=5 err=1.51% | 1024 | step | 291255.83 | 0.00 | 17.48 |
+| CPU xpbd 32x32 it=10 err=0.00% | 1024 | step | 215395.13 | 0.00 | 12.92 |
+| CPU vbd 32x32 it=10 err=0.03% | 1024 | step | 596588.60 | 0.00 | 35.80 |
 
 
 ### Cloth solvers: XPBD vs VBD (60 steps, err = worst edge stretch)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CPU xpbd 32x32 it=2 err=0.00% | 1024 | step | 190073.45 | 0.01 | 11.40 |
-| CPU vbd 32x32 it=2 err=10.26% | 1024 | step | 264700.02 | 0.00 | 15.88 |
-| CPU xpbd 32x32 it=5 err=0.00% | 1024 | step | 425164.28 | 0.00 | 25.51 |
-| CPU vbd 32x32 it=5 err=1.51% | 1024 | step | 583868.17 | 0.00 | 35.03 |
-| CPU xpbd 32x32 it=10 err=0.00% | 1024 | step | 821671.97 | 0.00 | 49.30 |
-| CPU vbd 32x32 it=10 err=0.03% | 1024 | step | 1071038.85 | 0.00 | 64.26 |
+| CPU xpbd 32x32 it=2 err=0.00% | 1024 | step | 41459.70 | 0.02 | 2.49 |
+| CPU vbd 32x32 it=2 err=10.26% | 1024 | step | 114500.45 | 0.01 | 6.87 |
+| CPU xpbd 32x32 it=5 err=0.00% | 1024 | step | 88489.03 | 0.01 | 5.31 |
+| CPU vbd 32x32 it=5 err=1.51% | 1024 | step | 291255.83 | 0.00 | 17.48 |
+| CPU xpbd 32x32 it=10 err=0.00% | 1024 | step | 215395.13 | 0.00 | 12.92 |
+| CPU vbd 32x32 it=10 err=0.03% | 1024 | step | 596588.60 | 0.00 | 35.80 |
 
 
 ### Cloth solver stability vs timestep (it=5 fixed, err = worst edge stretch)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| xpbd dt=1/120 err=0.00% | 1024 | step | 436323.12 | 0.00 | 26.18 |
-| vbd  dt=1/120 err=0.00% | 1024 | step | 575912.53 | 0.00 | 34.55 |
-| xpbd dt=1/60 err=0.00% | 1024 | step | 424045.30 | 0.00 | 25.44 |
-| vbd  dt=1/60 err=1.51% | 1024 | step | 589284.80 | 0.00 | 35.36 |
-| xpbd dt=1/30 err=0.00% | 1024 | step | 440645.92 | 0.00 | 26.44 |
-| vbd  dt=1/30 err=9.73% | 1024 | step | 594320.62 | 0.00 | 35.66 |
-| xpbd dt=1/15 err=0.00% | 1024 | step | 438889.15 | 0.00 | 26.33 |
-| vbd  dt=1/15 err=23.58% | 1024 | step | 582876.55 | 0.00 | 34.97 |
-| xpbd dt=1/8 err=0.00% | 1024 | step | 442822.68 | 0.00 | 26.57 |
-| vbd  dt=1/8 err=47.72% | 1024 | step | 583451.87 | 0.00 | 35.01 |
+| xpbd dt=1/120 err=0.00% | 1024 | step | 131489.75 | 0.01 | 7.89 |
+| vbd  dt=1/120 err=0.00% | 1024 | step | 306226.97 | 0.00 | 18.37 |
+| xpbd dt=1/60 err=0.00% | 1024 | step | 123787.57 | 0.01 | 7.43 |
+| vbd  dt=1/60 err=1.51% | 1024 | step | 308596.10 | 0.00 | 18.52 |
+| xpbd dt=1/30 err=0.00% | 1024 | step | 135399.53 | 0.01 | 8.12 |
+| vbd  dt=1/30 err=9.73% | 1024 | step | 311541.28 | 0.00 | 18.69 |
+| xpbd dt=1/15 err=0.00% | 1024 | step | 132990.48 | 0.01 | 7.98 |
+| vbd  dt=1/15 err=23.58% | 1024 | step | 304927.02 | 0.00 | 18.30 |
+| xpbd dt=1/8 err=0.00% | 1024 | step | 133540.15 | 0.01 | 8.01 |
+| vbd  dt=1/8 err=47.72% | 1024 | step | 309070.17 | 0.00 | 18.54 |
 
 
-  converged sag (200 iters):  xpbd 1.1362473  vbd 1.1300227
+  converged sag (200 iters):  xpbd 1.1362473  vbd 1.1300226
 ### Cloth solver convergence rate (shape vs iterations, VBD's predicted regime)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| xpbd it=2 shape=0% of converged | 1024 | step | 128860.15 | 0.01 | 7.73 |
-| vbd  it=2 shape=0% of converged | 1024 | step | 198147.28 | 0.01 | 11.89 |
-| xpbd it=5 shape=0% of converged | 1024 | step | 256522.10 | 0.00 | 15.39 |
-| vbd  it=5 shape=2% of converged | 1024 | step | 461346.23 | 0.00 | 27.68 |
-| xpbd it=10 shape=0% of converged | 1024 | step | 585997.05 | 0.00 | 35.16 |
-| vbd  it=10 shape=34% of converged | 1024 | step | 891314.00 | 0.00 | 53.48 |
-| xpbd it=20 shape=30% of converged | 1024 | step | 1141712.13 | 0.00 | 68.50 |
-| vbd  it=20 shape=61% of converged | 1024 | step | 1719725.15 | 0.00 | 103.18 |
-| xpbd it=40 shape=65% of converged | 1024 | step | 1865945.32 | 0.00 | 111.96 |
-| vbd  it=40 shape=77% of converged | 1024 | step | 3907522.90 | 0.00 | 234.45 |
+| xpbd it=2 shape=0% of converged | 1024 | step | 59750.50 | 0.02 | 3.59 |
+| vbd  it=2 shape=0% of converged | 1024 | step | 132233.95 | 0.01 | 7.93 |
+| xpbd it=5 shape=0% of converged | 1024 | step | 136752.77 | 0.01 | 8.21 |
+| vbd  it=5 shape=2% of converged | 1024 | step | 310859.75 | 0.00 | 18.65 |
+| xpbd it=10 shape=0% of converged | 1024 | step | 257327.12 | 0.00 | 15.44 |
+| vbd  it=10 shape=34% of converged | 1024 | step | 596543.25 | 0.00 | 35.79 |
+| xpbd it=20 shape=30% of converged | 1024 | step | 368600.18 | 0.00 | 22.12 |
+| vbd  it=20 shape=61% of converged | 1024 | step | 1209241.47 | 0.00 | 72.55 |
+| xpbd it=40 shape=65% of converged | 1024 | step | 884700.10 | 0.00 | 53.08 |
+| vbd  it=40 shape=77% of converged | 1024 | step | 2349568.97 | 0.00 | 140.97 |
 
 
 
@@ -2371,12 +2371,12 @@ dt, which is why the test compares two.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| step + bare torque vector | 2 | step | 1394.61 | 0.72 | 0.56 |
-| step + n position actuators | 2 | step | 1437.09 | 0.70 | 0.57 |
-| step + bare torque vector | 8 | step | 5326.41 | 0.19 | 2.13 |
-| step + n position actuators | 8 | step | 4908.22 | 0.20 | 1.96 |
-| step + bare torque vector | 16 | step | 13705.28 | 0.07 | 5.48 |
-| step + n position actuators | 16 | step | 13813.20 | 0.07 | 5.53 |
+| step + bare torque vector | 2 | step | 1589.82 | 0.63 | 0.64 |
+| step + n position actuators | 2 | step | 1705.91 | 0.59 | 0.68 |
+| step + bare torque vector | 8 | step | 5484.95 | 0.18 | 2.19 |
+| step + n position actuators | 8 | step | 5454.37 | 0.18 | 2.18 |
+| step + bare torque vector | 16 | step | 12328.30 | 0.08 | 4.93 |
+| step + n position actuators | 16 | step | 12867.84 | 0.08 | 5.15 |
 
 
 ### High-gain stability: direct PD vs an actuator with internal dynamics
@@ -2453,36 +2453,36 @@ differences nothing.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| IMU x1, one sweep each | 2 | read | 568.65 | 1.76 | 0.11 |
-| IMU x1, shared sweep | 2 | read | 647.69 | 1.54 | 0.13 |
-| IMU x2, one sweep each | 2 | read | 592.17 | 1.69 | 0.24 |
-| IMU x2, shared sweep | 2 | read | 349.68 | 2.86 | 0.14 |
-| IMU x8, one sweep each | 2 | read | 610.68 | 1.64 | 0.98 |
-| IMU x8, shared sweep | 2 | read | 119.71 | 8.35 | 0.19 |
-| IMU x1, one sweep each | 8 | read | 1431.98 | 0.70 | 0.29 |
-| IMU x1, shared sweep | 8 | read | 1504.04 | 0.66 | 0.30 |
-| IMU x8, one sweep each | 8 | read | 893.67 | 1.12 | 1.43 |
-| IMU x8, shared sweep | 8 | read | 126.52 | 7.90 | 0.20 |
-| IMU x32, one sweep each | 8 | read | 884.19 | 1.13 | 5.66 |
-| IMU x32, shared sweep | 8 | read | 38.08 | 26.26 | 0.24 |
-| IMU x1, one sweep each | 24 | read | 1917.82 | 0.52 | 0.38 |
-| IMU x1, shared sweep | 24 | read | 2051.82 | 0.49 | 0.41 |
-| IMU x24, one sweep each | 24 | read | 1967.52 | 0.51 | 9.44 |
-| IMU x24, shared sweep | 24 | read | 175.41 | 5.70 | 0.84 |
-| IMU x96, one sweep each | 24 | read | 1966.70 | 0.51 | 37.76 |
-| IMU x96, shared sweep | 24 | read | 29.63 | 33.75 | 0.57 |
+| IMU x1, one sweep each | 2 | read | 221.85 | 4.51 | 0.04 |
+| IMU x1, shared sweep | 2 | read | 243.43 | 4.11 | 0.05 |
+| IMU x2, one sweep each | 2 | read | 223.17 | 4.48 | 0.09 |
+| IMU x2, shared sweep | 2 | read | 133.22 | 7.51 | 0.05 |
+| IMU x8, one sweep each | 2 | read | 224.23 | 4.46 | 0.36 |
+| IMU x8, shared sweep | 2 | read | 41.37 | 24.17 | 0.07 |
+| IMU x1, one sweep each | 8 | read | 580.20 | 1.72 | 0.12 |
+| IMU x1, shared sweep | 8 | read | 601.38 | 1.66 | 0.12 |
+| IMU x8, one sweep each | 8 | read | 602.38 | 1.66 | 0.96 |
+| IMU x8, shared sweep | 8 | read | 86.31 | 11.59 | 0.14 |
+| IMU x32, one sweep each | 8 | read | 625.30 | 1.60 | 4.00 |
+| IMU x32, shared sweep | 8 | read | 26.29 | 38.03 | 0.17 |
+| IMU x1, one sweep each | 24 | read | 1330.09 | 0.75 | 0.27 |
+| IMU x1, shared sweep | 24 | read | 1355.51 | 0.74 | 0.27 |
+| IMU x24, one sweep each | 24 | read | 1377.82 | 0.73 | 6.61 |
+| IMU x24, shared sweep | 24 | read | 64.37 | 15.53 | 0.31 |
+| IMU x96, one sweep each | 24 | read | 1427.63 | 0.70 | 27.41 |
+| IMU x96, shared sweep | 24 | read | 20.18 | 49.55 | 0.39 |
 
 
 ### Sensor rig against the dynamics step it instruments
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| dynamics step (no sensors) | 2 | step | 1338.13 | 0.75 | 0.40 |
-| full rig (IMU+torque+touch+range) | 2 | read | 2388.36 | 0.42 | 0.72 |
-| dynamics step (no sensors) | 8 | step | 8127.59 | 0.12 | 2.44 |
-| full rig (IMU+torque+touch+range) | 8 | read | 11786.54 | 0.08 | 3.54 |
-| dynamics step (no sensors) | 24 | step | 51375.26 | 0.02 | 15.41 |
-| full rig (IMU+torque+touch+range) | 24 | read | 27313.81 | 0.04 | 8.19 |
+| dynamics step (no sensors) | 2 | step | 892.98 | 1.12 | 0.27 |
+| full rig (IMU+torque+touch+range) | 2 | read | 1100.43 | 0.91 | 0.33 |
+| dynamics step (no sensors) | 8 | step | 3272.29 | 0.31 | 0.98 |
+| full rig (IMU+torque+touch+range) | 8 | read | 4248.12 | 0.24 | 1.27 |
+| dynamics step (no sensors) | 24 | step | 14922.01 | 0.07 | 4.48 |
+| full rig (IMU+torque+touch+range) | 24 | read | 21473.37 | 0.05 | 6.44 |
 
 
 
@@ -2546,46 +2546,46 @@ where the Jacobian work is small enough for the test to show.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| analytic arms, 2 sites | 1 | eval | 1986.61 | 0.50 | 0.79 |
-| finite-difference arms, 2 sites | 1 | eval | 900.96 | 1.11 | 0.36 |
-| analytic arms, 8 sites | 1 | eval | 7529.00 | 0.13 | 3.01 |
-| finite-difference arms, 8 sites | 1 | eval | 3207.12 | 0.31 | 1.28 |
-| analytic arms, 2 sites | 2 | eval | 3404.76 | 0.29 | 1.36 |
-| finite-difference arms, 2 sites | 2 | eval | 2791.47 | 0.36 | 1.12 |
-| analytic arms, 8 sites | 2 | eval | 13399.94 | 0.07 | 5.36 |
-| finite-difference arms, 8 sites | 2 | eval | 10280.59 | 0.10 | 4.11 |
-| analytic arms, 2 sites | 8 | eval | 7778.03 | 0.13 | 3.11 |
-| finite-difference arms, 2 sites | 8 | eval | 25063.50 | 0.04 | 10.03 |
-| analytic arms, 8 sites | 8 | eval | 30607.83 | 0.03 | 12.24 |
-| finite-difference arms, 8 sites | 8 | eval | 97812.67 | 0.01 | 39.13 |
-| analytic arms, 2 sites | 24 | eval | 16516.99 | 0.06 | 6.61 |
-| finite-difference arms, 2 sites | 24 | eval | 167530.93 | 0.01 | 67.01 |
-| analytic arms, 8 sites | 24 | eval | 63894.89 | 0.02 | 25.56 |
-| finite-difference arms, 8 sites | 24 | eval | 424413.40 | 0.00 | 169.77 |
+| analytic arms, 2 sites | 1 | eval | 790.44 | 1.27 | 0.32 |
+| finite-difference arms, 2 sites | 1 | eval | 345.53 | 2.89 | 0.14 |
+| analytic arms, 8 sites | 1 | eval | 3220.94 | 0.31 | 1.29 |
+| finite-difference arms, 8 sites | 1 | eval | 1627.39 | 0.61 | 0.65 |
+| analytic arms, 2 sites | 2 | eval | 1834.29 | 0.55 | 0.73 |
+| finite-difference arms, 2 sites | 2 | eval | 1531.60 | 0.65 | 0.61 |
+| analytic arms, 8 sites | 2 | eval | 6920.99 | 0.14 | 2.77 |
+| finite-difference arms, 8 sites | 2 | eval | 4982.74 | 0.20 | 1.99 |
+| analytic arms, 2 sites | 8 | eval | 4337.88 | 0.23 | 1.74 |
+| finite-difference arms, 2 sites | 8 | eval | 14153.85 | 0.07 | 5.66 |
+| analytic arms, 8 sites | 8 | eval | 16918.16 | 0.06 | 6.77 |
+| finite-difference arms, 8 sites | 8 | eval | 33641.21 | 0.03 | 13.46 |
+| analytic arms, 2 sites | 24 | eval | 5843.83 | 0.17 | 2.34 |
+| finite-difference arms, 2 sites | 24 | eval | 68487.58 | 0.01 | 27.40 |
+| analytic arms, 8 sites | 24 | eval | 29041.02 | 0.03 | 11.62 |
+| finite-difference arms, 8 sites | 24 | eval | 251773.14 | 0.00 | 100.71 |
 
 
 ### Wrap routing: what a disengaged obstacle costs
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 4 sites, no obstacle | 2 | eval | 3117.71 | 0.32 | 1.25 |
-| 4 sites, obstacle present | 2 | eval | 3454.01 | 0.29 | 1.38 |
-| 4 sites, no obstacle | 8 | eval | 7526.88 | 0.13 | 3.01 |
-| 4 sites, obstacle present | 8 | eval | 7020.02 | 0.14 | 2.81 |
-| 4 sites, no obstacle | 24 | eval | 15667.56 | 0.06 | 6.27 |
-| 4 sites, obstacle present | 24 | eval | 14956.54 | 0.07 | 5.98 |
+| 4 sites, no obstacle | 2 | eval | 2302.84 | 0.43 | 0.92 |
+| 4 sites, obstacle present | 2 | eval | 2370.62 | 0.42 | 0.95 |
+| 4 sites, no obstacle | 8 | eval | 5624.70 | 0.18 | 2.25 |
+| 4 sites, obstacle present | 8 | eval | 5716.77 | 0.17 | 2.29 |
+| 4 sites, no obstacle | 24 | eval | 18326.79 | 0.05 | 7.33 |
+| 4 sites, obstacle present | 24 | eval | 20337.35 | 0.05 | 8.13 |
 
 
 ### Fixed vs spatial tendons at the same joint count
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| fixed tendon (arms are the coefficients) | 2 | apply | 5.35 | 186.92 | 0.00 |
-| spatial tendon (path + Jacobians) | 2 | apply | 1438.54 | 0.70 | 0.58 |
-| fixed tendon (arms are the coefficients) | 8 | apply | 21.25 | 47.07 | 0.01 |
-| spatial tendon (path + Jacobians) | 8 | apply | 14557.87 | 0.07 | 5.82 |
-| fixed tendon (arms are the coefficients) | 24 | apply | 69.79 | 14.33 | 0.03 |
-| spatial tendon (path + Jacobians) | 24 | apply | 104202.27 | 0.01 | 41.68 |
+| fixed tendon (arms are the coefficients) | 2 | apply | 2.50 | 400.00 | 0.00 |
+| spatial tendon (path + Jacobians) | 2 | apply | 1965.48 | 0.51 | 0.79 |
+| fixed tendon (arms are the coefficients) | 8 | apply | 5.47 | 182.98 | 0.00 |
+| spatial tendon (path + Jacobians) | 8 | apply | 19056.06 | 0.05 | 7.62 |
+| fixed tendon (arms are the coefficients) | 24 | apply | 16.61 | 60.20 | 0.01 |
+| spatial tendon (path + Jacobians) | 24 | apply | 86359.40 | 0.01 | 34.54 |
 
 
 
@@ -2650,30 +2650,30 @@ angle that has no inverse.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| quaternion floating base | 2 | solve | 4658.79 | 0.21 | 0.93 |
-| six pseudo-joints (Euler) | 2 | solve | 5298.66 | 0.19 | 1.06 |
-| quaternion floating base | 6 | solve | 6917.92 | 0.14 | 1.38 |
-| six pseudo-joints (Euler) | 6 | solve | 8656.84 | 0.12 | 1.73 |
-| quaternion floating base | 16 | solve | 22156.33 | 0.05 | 4.43 |
-| six pseudo-joints (Euler) | 16 | solve | 28259.80 | 0.04 | 5.65 |
+| quaternion floating base | 2 | solve | 2610.52 | 0.38 | 0.52 |
+| six pseudo-joints (Euler) | 2 | solve | 4680.89 | 0.21 | 0.94 |
+| quaternion floating base | 6 | solve | 5678.70 | 0.18 | 1.14 |
+| six pseudo-joints (Euler) | 6 | solve | 7818.87 | 0.13 | 1.56 |
+| quaternion floating base | 16 | solve | 14857.41 | 0.07 | 2.97 |
+| six pseudo-joints (Euler) | 16 | solve | 18291.94 | 0.05 | 3.66 |
 
 
 ### Where the floating solve spends its time
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| assemble H by CRBA | 2 | call | 1120.80 | 0.89 | 0.22 |
-| assemble H by unit accelerations | 2 | call | 7550.98 | 0.13 | 1.51 |
-| bias (one RNEA sweep) | 2 | call | 982.66 | 1.02 | 0.20 |
-| assemble H + dense solve | 2 | call | 1761.45 | 0.57 | 0.35 |
-| assemble H by CRBA | 6 | call | 2029.57 | 0.49 | 0.41 |
-| assemble H by unit accelerations | 6 | call | 22501.72 | 0.04 | 4.50 |
-| bias (one RNEA sweep) | 6 | call | 2035.98 | 0.49 | 0.41 |
-| assemble H + dense solve | 6 | call | 5479.67 | 0.18 | 1.10 |
-| assemble H by CRBA | 16 | call | 7907.92 | 0.13 | 1.58 |
-| assemble H by unit accelerations | 16 | call | 72928.45 | 0.01 | 14.59 |
-| bias (one RNEA sweep) | 16 | call | 3298.28 | 0.30 | 0.66 |
-| assemble H + dense solve | 16 | call | 21028.14 | 0.05 | 4.21 |
+| assemble H by CRBA | 2 | call | 775.42 | 1.29 | 0.16 |
+| assemble H by unit accelerations | 2 | call | 7406.89 | 0.14 | 1.48 |
+| bias (one RNEA sweep) | 2 | call | 953.36 | 1.05 | 0.19 |
+| assemble H + dense solve | 2 | call | 1222.43 | 0.82 | 0.24 |
+| assemble H by CRBA | 6 | call | 1891.21 | 0.53 | 0.38 |
+| assemble H by unit accelerations | 6 | call | 24576.66 | 0.04 | 4.92 |
+| bias (one RNEA sweep) | 6 | call | 2125.67 | 0.47 | 0.43 |
+| assemble H + dense solve | 6 | call | 3226.57 | 0.31 | 0.65 |
+| assemble H by CRBA | 16 | call | 7033.38 | 0.14 | 1.41 |
+| assemble H by unit accelerations | 16 | call | 76600.25 | 0.01 | 15.32 |
+| bias (one RNEA sweep) | 16 | call | 3806.31 | 0.26 | 0.76 |
+| assemble H + dense solve | 16 | call | 11290.02 | 0.09 | 2.26 |
 
 
 
@@ -2742,27 +2742,27 @@ Separate passes vs one system: worst remaining violation, equal work
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2 contacts, pyramidal | 6 | solve | 9133.02 | 0.11 | 0.55 |
-| 2 contacts, elliptic | 6 | solve | 8671.65 | 0.12 | 0.52 |
-| 2 contacts, pyramidal | 6 | solve | 9131.75 | 0.11 | 0.55 |
-| 2 contacts, elliptic | 6 | solve | 8531.12 | 0.12 | 0.51 |
-| 2 contacts, pyramidal | 18 | solve | 57591.33 | 0.02 | 3.46 |
-| 2 contacts, elliptic | 18 | solve | 53893.27 | 0.02 | 3.23 |
-| 6 contacts, pyramidal | 18 | solve | 165842.05 | 0.01 | 9.95 |
-| 6 contacts, elliptic | 18 | solve | 176639.08 | 0.01 | 10.60 |
-| 2 contacts, pyramidal | 48 | solve | 745151.12 | 0.00 | 44.71 |
-| 2 contacts, elliptic | 48 | solve | 744418.10 | 0.00 | 44.67 |
-| 16 contacts, pyramidal | 48 | solve | 5644539.62 | 0.00 | 338.67 |
-| 16 contacts, elliptic | 48 | solve | 5864599.33 | 0.00 | 351.88 |
+| 2 contacts, pyramidal | 6 | solve | 7297.15 | 0.14 | 0.44 |
+| 2 contacts, elliptic | 6 | solve | 7535.85 | 0.13 | 0.45 |
+| 2 contacts, pyramidal | 6 | solve | 7320.23 | 0.14 | 0.44 |
+| 2 contacts, elliptic | 6 | solve | 7092.58 | 0.14 | 0.43 |
+| 2 contacts, pyramidal | 18 | solve | 27002.20 | 0.04 | 1.62 |
+| 2 contacts, elliptic | 18 | solve | 26547.12 | 0.04 | 1.59 |
+| 6 contacts, pyramidal | 18 | solve | 76179.13 | 0.01 | 4.57 |
+| 6 contacts, elliptic | 18 | solve | 75233.38 | 0.01 | 4.51 |
+| 2 contacts, pyramidal | 48 | solve | 327870.78 | 0.00 | 19.67 |
+| 2 contacts, elliptic | 48 | solve | 327982.62 | 0.00 | 19.68 |
+| 16 contacts, pyramidal | 48 | solve | 2190523.33 | 0.00 | 131.43 |
+| 16 contacts, elliptic | 48 | solve | 1504496.12 | 0.00 | 90.27 |
 
 
 Solver x cone at matched accuracy (|qd - Newton reference| < 1e-6)
-  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 5.9929833 | Newton rounds 5 Newton us/solve 8.035283 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 14.090099
-  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 118.69966 | Newton rounds 5 Newton us/solve 149.08043 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 158.61177
-  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 4384.766 | Newton rounds 5 Newton us/solve 5793.192 | Newton-BiCGStab rounds 5 gap 2.9042692e-07 us/solve 5663.389
-  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 697.647 | Newton rounds 3 Newton us/solve 6.7794166 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 10.3574
-  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 4947.4453 | Newton rounds 3 Newton us/solve 129.45933 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 134.3021
-  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 41825.355 | Newton rounds 3 Newton us/solve 5706.032 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 5652.771
+  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 4.1095667 | Newton rounds 5 Newton us/solve 4.8139167 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 7.277283
+  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 41.767117 | Newton rounds 5 Newton us/solve 43.2884 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 47.56825
+  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 1487.856 | Newton rounds 5 Newton us/solve 1547.8353 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 1550.6909
+  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 362.67432 | Newton rounds 3 Newton us/solve 6.118067 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 8.31825
+  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 2643.2705 | Newton rounds 3 Newton us/solve 62.22185 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 68.00257
+  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 20804.33 | Newton rounds 3 Newton us/solve 2255.3838 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 2255.653
 
 ## Physics — differentiating through RIGID contact
 
@@ -2803,18 +2803,18 @@ denormals. A vanishing gradient is expensive as well as uninformative.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| rigid rollout (value only) | 180 | rollout | 896.41 | 1.12 | 0.18 |
-| rigid rollout + forward AD | 180 | rollout | 1043.20 | 0.96 | 0.21 |
-| soft rollout (value only) | 180 | rollout | 1012.08 | 0.99 | 0.20 |
-| soft rollout + forward AD | 180 | rollout | 1351.07 | 0.74 | 0.27 |
-| rigid rollout (value only) | 720 | rollout | 3595.35 | 0.28 | 0.72 |
-| rigid rollout + forward AD | 720 | rollout | 4267.89 | 0.23 | 0.85 |
-| soft rollout (value only) | 720 | rollout | 4448.72 | 0.22 | 0.89 |
-| soft rollout + forward AD | 720 | rollout | 5771.98 | 0.17 | 1.15 |
-| rigid rollout (value only) | 2880 | rollout | 16030.22 | 0.06 | 3.21 |
-| rigid rollout + forward AD | 2880 | rollout | 18083.62 | 0.06 | 3.62 |
-| soft rollout (value only) | 2880 | rollout | 19933.12 | 0.05 | 3.99 |
-| soft rollout + forward AD | 2880 | rollout | 283414.05 | 0.00 | 56.68 |
+| rigid rollout (value only) | 180 | rollout | 720.68 | 1.39 | 0.14 |
+| rigid rollout + forward AD | 180 | rollout | 881.22 | 1.13 | 0.18 |
+| soft rollout (value only) | 180 | rollout | 831.35 | 1.20 | 0.17 |
+| soft rollout + forward AD | 180 | rollout | 1018.05 | 0.98 | 0.20 |
+| rigid rollout (value only) | 720 | rollout | 2926.55 | 0.34 | 0.59 |
+| rigid rollout + forward AD | 720 | rollout | 3656.99 | 0.27 | 0.73 |
+| soft rollout (value only) | 720 | rollout | 3508.96 | 0.28 | 0.70 |
+| soft rollout + forward AD | 720 | rollout | 4310.48 | 0.23 | 0.86 |
+| rigid rollout (value only) | 2880 | rollout | 12464.57 | 0.08 | 2.49 |
+| rigid rollout + forward AD | 2880 | rollout | 14622.22 | 0.07 | 2.92 |
+| soft rollout (value only) | 2880 | rollout | 14132.53 | 0.07 | 2.83 |
+| soft rollout + forward AD | 2880 | rollout | 200319.29 | 0.00 | 40.06 |
 
 
 
@@ -3020,31 +3020,31 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| flat | 200000 | query | 0.00 | 3703703.70 | 0.00 |
-| gerstner 4 waves, Q = 0 | 200000 | query | 534.11 | 1.87 | 106.82 |
-| gerstner 4 waves, Q = 0.6 | 200000 | query | 536.23 | 1.86 | 107.25 |
-| shallow-water grid 128^2 (sample) | 200000 | query | 6.57 | 152.30 | 1.31 |
-| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 37.80 | 26.46 | 7.56 |
-| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 115094.97 | 0.01 | 23.02 |
-| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 326.41 | 3.06 | 6.53 |
-| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 593885.60 | 0.00 | 11.88 |
+| flat | 200000 | query | 0.00 | 2272727.27 | 0.00 |
+| gerstner 4 waves, Q = 0 | 200000 | query | 583.21 | 1.71 | 116.64 |
+| gerstner 4 waves, Q = 0.6 | 200000 | query | 563.09 | 1.78 | 112.62 |
+| shallow-water grid 128^2 (sample) | 200000 | query | 5.02 | 199.36 | 1.00 |
+| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 41.42 | 24.14 | 8.28 |
+| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 115087.33 | 0.01 | 23.02 |
+| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 305.20 | 3.28 | 6.10 |
+| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 596055.05 | 0.00 | 11.92 |
 
 
 ### FFT ocean update (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 58695.50 | 0.02 | 1.17 |
-| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 352256.55 | 0.00 | 7.05 |
-| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 1061595.30 | 0.00 | 21.23 |
+| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 45891.65 | 0.02 | 0.92 |
+| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 201697.40 | 0.00 | 4.03 |
+| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 868025.45 | 0.00 | 17.36 |
 
 
 ### Shallow-water step and float_body (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.71 | 212.28 | 7.72 |
-| float_body 4^3 samples on the 4-wave sea | 1 | body | 42444.07 | 0.02 | 84.89 |
+| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.48 | 223.12 | 7.34 |
+| float_body 4^3 samples on the 4-wave sea | 1 | body | 41199.17 | 0.02 | 82.40 |
 
 
 
@@ -3052,9 +3052,9 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| isotropic splat | 7208 | particle | 2870.45 | 0.35 | 20.69 |
-| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 16024.83 | 0.06 | 115.51 |
-| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 721.95 | 1.39 | 269.46 |
+| isotropic splat | 7208 | particle | 4693.57 | 0.21 | 33.83 |
+| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 25177.09 | 0.04 | 181.48 |
+| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 1087.90 | 0.92 | 406.06 |
 
 
 
@@ -3068,36 +3068,36 @@ cost grows with resolution because the PCG iteration count does.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 1300.52 | 0.77 | 66.59 |
-| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 619.84 | 1.61 | 31.74 |
-| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 326.12 | 3.07 | 16.70 |
-| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 2271.40 | 0.44 | 465.18 |
-| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 591.81 | 1.69 | 121.20 |
-| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 263.38 | 3.80 | 53.94 |
+| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 811.79 | 1.23 | 41.56 |
+| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 507.97 | 1.97 | 26.01 |
+| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 299.22 | 3.34 | 15.32 |
+| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 1530.83 | 0.65 | 313.51 |
+| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 520.98 | 1.92 | 106.70 |
+| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 304.48 | 3.28 | 62.36 |
 
 
 ### FLIP water: FLIP 0.95 vs APIC transfers (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 515.41 | 1.94 | 20.62 |
-| dam break 80 x 24, APIC | 800 | particle-step | 538.61 | 1.86 | 21.54 |
-| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 668.40 | 1.50 | 46.20 |
-| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1448.10 | 0.69 | 57.92 |
+| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 447.53 | 2.23 | 17.90 |
+| dam break 80 x 24, APIC | 800 | particle-step | 385.75 | 2.59 | 15.43 |
+| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 648.34 | 1.54 | 44.81 |
+| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1344.22 | 0.74 | 53.77 |
 
 
 ### Rope per frame: XPBD rope vs distance-joint link chain; rope collision on/off
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| XPBD rope (8 substeps x 8 iters) | 16 | frame | 24272.57 | 0.04 | 0.73 |
-| distance-joint link chain (8 x 8) | 16 | frame | 153253.30 | 0.01 | 4.60 |
-| XPBD rope (8 substeps x 8 iters) | 64 | frame | 98625.73 | 0.01 | 2.96 |
-| distance-joint link chain (8 x 8) | 64 | frame | 709130.07 | 0.00 | 21.27 |
-| XPBD rope (8 substeps x 8 iters) | 256 | frame | 413549.60 | 0.00 | 12.41 |
-| distance-joint link chain (8 x 8) | 256 | frame | 3120708.33 | 0.00 | 93.62 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 21035.17 | 0.05 | 0.63 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 82892.20 | 0.01 | 2.49 |
+| XPBD rope (8 substeps x 8 iters) | 16 | frame | 17147.67 | 0.06 | 0.51 |
+| distance-joint link chain (8 x 8) | 16 | frame | 123833.23 | 0.01 | 3.71 |
+| XPBD rope (8 substeps x 8 iters) | 64 | frame | 76971.17 | 0.01 | 2.31 |
+| distance-joint link chain (8 x 8) | 64 | frame | 557359.63 | 0.00 | 16.72 |
+| XPBD rope (8 substeps x 8 iters) | 256 | frame | 365949.93 | 0.00 | 10.98 |
+| distance-joint link chain (8 x 8) | 256 | frame | 2414210.40 | 0.00 | 72.43 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 14775.10 | 0.07 | 0.44 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 65201.67 | 0.02 | 1.96 |
 
 
 ## Physics — hair strands and Hill muscles (17.57)
@@ -3145,26 +3145,26 @@ rows to its travel limit, the cone-twist a swing row to its twist limit.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ball (no ext pass), iters 4 | 64 | step | 498622.47 | 0.00 | 29.92 |
-| hinge + limit, iters 4 | 64 | step | 1028946.70 | 0.00 | 61.74 |
-| cone-twist + cone + twist, iters 4 | 64 | step | 1031791.50 | 0.00 | 61.91 |
-| slider + travel, iters 4 | 64 | step | 1035434.32 | 0.00 | 62.13 |
-| ball (no ext pass), iters 8 | 64 | step | 763577.70 | 0.00 | 45.81 |
-| hinge + limit, iters 8 | 64 | step | 1571260.07 | 0.00 | 94.28 |
-| cone-twist + cone + twist, iters 8 | 64 | step | 1690920.85 | 0.00 | 101.46 |
-| slider + travel, iters 8 | 64 | step | 1616471.72 | 0.00 | 96.99 |
+| ball (no ext pass), iters 4 | 64 | step | 509331.28 | 0.00 | 30.56 |
+| hinge + limit, iters 4 | 64 | step | 1131471.40 | 0.00 | 67.89 |
+| cone-twist + cone + twist, iters 4 | 64 | step | 980830.60 | 0.00 | 58.85 |
+| slider + travel, iters 4 | 64 | step | 1023201.40 | 0.00 | 61.39 |
+| ball (no ext pass), iters 8 | 64 | step | 811213.55 | 0.00 | 48.67 |
+| hinge + limit, iters 8 | 64 | step | 1615640.35 | 0.00 | 96.94 |
+| cone-twist + cone + twist, iters 8 | 64 | step | 1523225.48 | 0.00 | 91.39 |
+| slider + travel, iters 8 | 64 | step | 1440394.37 | 0.00 | 86.42 |
 
 
 ### Crater edit + bounds refresh: block summary vs full rescan
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| crater + block-summary bounds | 4096 | edit | 1458.15 | 0.69 | 0.29 |
-| crater + full-rescan bounds | 4096 | edit | 10187.44 | 0.10 | 2.04 |
-| crater + block-summary bounds | 65536 | edit | 2340.79 | 0.43 | 0.47 |
-| crater + full-rescan bounds | 65536 | edit | 144737.05 | 0.01 | 28.95 |
-| crater + block-summary bounds | 1048576 | edit | 12959.33 | 0.08 | 2.59 |
-| crater + full-rescan bounds | 1048576 | edit | 2277760.29 | 0.00 | 455.55 |
+| crater + block-summary bounds | 4096 | edit | 1207.25 | 0.83 | 0.24 |
+| crater + full-rescan bounds | 4096 | edit | 9181.85 | 0.11 | 1.84 |
+| crater + block-summary bounds | 65536 | edit | 1863.12 | 0.54 | 0.37 |
+| crater + full-rescan bounds | 65536 | edit | 129711.32 | 0.01 | 25.94 |
+| crater + block-summary bounds | 1048576 | edit | 11187.61 | 0.09 | 2.24 |
+| crater + full-rescan bounds | 1048576 | edit | 2009339.64 | 0.00 | 401.87 |
 
 
 ## Physics — LOD, budget and deterministic replay (17.31 / 17.39)
@@ -3181,29 +3181,29 @@ as a full re-run bit for bit; the snapshot interval sets the seek latency.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 81828.52 | 0.01 | 9.82 |
-| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 91629.88 | 0.01 | 11.00 |
-| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 112162.88 | 0.01 | 13.46 |
-| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 155468.60 | 0.01 | 18.66 |
-| crates, all awake | 256 | frame | 1890699.90 | 0.00 | 56.72 |
-| crates, half frozen | 256 | frame | 946770.90 | 0.00 | 28.40 |
-| crates, all awake | 1024 | frame | 8242585.13 | 0.00 | 247.28 |
-| crates, half frozen | 1024 | frame | 3905984.80 | 0.00 | 117.18 |
+| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 61666.28 | 0.02 | 7.40 |
+| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 68291.37 | 0.01 | 8.19 |
+| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 84940.48 | 0.01 | 10.19 |
+| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 121776.22 | 0.01 | 14.61 |
+| crates, all awake | 256 | frame | 1326625.30 | 0.00 | 39.80 |
+| crates, half frozen | 256 | frame | 745543.77 | 0.00 | 22.37 |
+| crates, all awake | 1024 | frame | 5651991.93 | 0.00 | 169.56 |
+| crates, half frozen | 1024 | frame | 2659880.37 | 0.00 | 79.80 |
 
 
 ### Replay: seek to tick 590 of 600 -- full re-run vs nearest snapshot
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| record 600 ticks, snapshot every 600 | 600 | tick | 47986.67 | 0.02 | 28.79 |
-| seek via snapshots (interval 600) | 600 | seek | 20193199.00 | 0.00 | 20.19 |
-| record 600 ticks, snapshot every 120 | 600 | tick | 35385.32 | 0.03 | 21.23 |
-| seek via snapshots (interval 120) | 600 | seek | 3381881.00 | 0.00 | 3.38 |
-| record 600 ticks, snapshot every 30 | 600 | tick | 36614.60 | 0.03 | 21.97 |
-| seek via snapshots (interval 30) | 600 | seek | 650817.00 | 0.00 | 0.65 |
-| record 600 ticks, snapshot every 10 | 600 | tick | 39778.63 | 0.03 | 23.87 |
-| seek via snapshots (interval 10) | 600 | seek | 122974.00 | 0.01 | 0.12 |
-| full re-run from tick 0 | 600 | seek | 20863207.00 | 0.00 | 20.86 |
+| record 600 ticks, snapshot every 600 | 600 | tick | 35804.16 | 0.03 | 21.48 |
+| seek via snapshots (interval 600) | 600 | seek | 18235157.00 | 0.00 | 18.24 |
+| record 600 ticks, snapshot every 120 | 600 | tick | 33567.30 | 0.03 | 20.14 |
+| seek via snapshots (interval 120) | 600 | seek | 2870157.00 | 0.00 | 2.87 |
+| record 600 ticks, snapshot every 30 | 600 | tick | 28254.62 | 0.04 | 16.95 |
+| seek via snapshots (interval 30) | 600 | seek | 725068.00 | 0.00 | 0.73 |
+| record 600 ticks, snapshot every 10 | 600 | tick | 40083.00 | 0.02 | 24.05 |
+| seek via snapshots (interval 10) | 600 | seek | 157016.00 | 0.01 | 0.16 |
+| full re-run from tick 0 | 600 | seek | 15653537.00 | 0.00 | 15.65 |
 
 
 ## Gameplay — save games vs snapshots (17.40)
@@ -3293,24 +3293,24 @@ matrix the schema faithfully includes.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| schema write (634 B/value) | 16 | value | 763.31 | 1.31 | 0.01 |
-| schema read | 16 | value | 1637.56 | 0.61 | 0.03 |
-| schema batch write (147 B/value) | 16 | value | 198.88 | 5.03 | 0.00 |
-| schema batch read | 16 | value | 424.50 | 2.36 | 0.01 |
-| hand-written write (48 B/value) | 16 | value | 47.19 | 21.19 | 0.00 |
-| hand-written read | 16 | value | 20.81 | 48.05 | 0.00 |
-| schema write (634 B/value) | 1024 | value | 712.08 | 1.40 | 0.73 |
-| schema read | 1024 | value | 1672.15 | 0.60 | 1.71 |
-| schema batch write (114 B/value) | 1024 | value | 111.63 | 8.96 | 0.11 |
-| schema batch read | 1024 | value | 342.16 | 2.92 | 0.35 |
-| hand-written write (48 B/value) | 1024 | value | 18.25 | 54.80 | 0.02 |
-| hand-written read | 1024 | value | 19.57 | 51.11 | 0.02 |
-| schema write (634 B/value) | 65536 | value | 935.34 | 1.07 | 61.30 |
-| schema read | 65536 | value | 1037.87 | 0.96 | 68.02 |
-| schema batch write (114 B/value) | 65536 | value | 78.98 | 12.66 | 5.18 |
-| schema batch read | 65536 | value | 251.10 | 3.98 | 16.46 |
-| hand-written write (48 B/value) | 65536 | value | 20.31 | 49.24 | 1.33 |
-| hand-written read | 65536 | value | 16.43 | 60.88 | 1.08 |
+| schema write (634 B/value) | 16 | value | 443.25 | 2.26 | 0.01 |
+| schema read | 16 | value | 938.88 | 1.07 | 0.02 |
+| schema batch write (147 B/value) | 16 | value | 126.94 | 7.88 | 0.00 |
+| schema batch read | 16 | value | 197.81 | 5.06 | 0.00 |
+| hand-written write (48 B/value) | 16 | value | 30.94 | 32.32 | 0.00 |
+| hand-written read | 16 | value | 4.75 | 210.53 | 0.00 |
+| schema write (634 B/value) | 1024 | value | 460.64 | 2.17 | 0.47 |
+| schema read | 1024 | value | 666.63 | 1.50 | 0.68 |
+| schema batch write (114 B/value) | 1024 | value | 87.49 | 11.43 | 0.09 |
+| schema batch read | 1024 | value | 92.59 | 10.80 | 0.09 |
+| hand-written write (48 B/value) | 1024 | value | 9.53 | 104.89 | 0.01 |
+| hand-written read | 1024 | value | 1.88 | 531.95 | 0.00 |
+| schema write (634 B/value) | 65536 | value | 981.14 | 1.02 | 64.30 |
+| schema read | 65536 | value | 757.98 | 1.32 | 49.68 |
+| schema batch write (114 B/value) | 65536 | value | 117.71 | 8.50 | 7.71 |
+| schema batch read | 65536 | value | 103.75 | 9.64 | 6.80 |
+| hand-written write (48 B/value) | 65536 | value | 27.25 | 36.69 | 1.79 |
+| hand-written read | 65536 | value | 4.12 | 242.50 | 0.27 |
 
 
 ## Physics — the contact solver, differentiable and batched (17.20 / 17.18)
@@ -3345,21 +3345,21 @@ for everyone).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| scalar worlds, sequential | 1 | world-step | 3409.50 | 0.29 | 0.10 |
-| BatchReal[8] lanes, sequential | 1 | world-step | 3548.00 | 0.28 | 0.11 |
-| BatchReal[8] lanes x cores | 1 | world-step | 6371.60 | 0.16 | 0.19 |
-| scalar worlds, sequential | 8 | world-step | 5265.67 | 0.19 | 1.26 |
-| BatchReal[8] lanes, sequential | 8 | world-step | 672.54 | 1.49 | 0.16 |
-| BatchReal[8] lanes x cores | 8 | world-step | 829.75 | 1.21 | 0.20 |
-| scalar worlds, sequential | 64 | world-step | 5844.43 | 0.17 | 11.22 |
-| BatchReal[8] lanes, sequential | 64 | world-step | 801.59 | 1.25 | 1.54 |
-| BatchReal[8] lanes x cores | 64 | world-step | 215.68 | 4.64 | 0.41 |
-| scalar worlds, sequential | 512 | world-step | 5749.26 | 0.17 | 88.31 |
-| BatchReal[8] lanes, sequential | 512 | world-step | 778.60 | 1.28 | 11.96 |
-| BatchReal[8] lanes x cores | 512 | world-step | 198.53 | 5.04 | 3.05 |
-| scalar worlds, sequential | 4096 | world-step | 5204.24 | 0.19 | 639.50 |
-| BatchReal[8] lanes, sequential | 4096 | world-step | 684.53 | 1.46 | 84.11 |
-| BatchReal[8] lanes x cores | 4096 | world-step | 184.23 | 5.43 | 22.64 |
+| scalar worlds, sequential | 1 | world-step | 2537.97 | 0.39 | 0.08 |
+| BatchReal[8] lanes, sequential | 1 | world-step | 2358.17 | 0.42 | 0.07 |
+| BatchReal[8] lanes x cores | 1 | world-step | 2985.20 | 0.33 | 0.09 |
+| scalar worlds, sequential | 8 | world-step | 2717.87 | 0.37 | 0.65 |
+| BatchReal[8] lanes, sequential | 8 | world-step | 287.39 | 3.48 | 0.07 |
+| BatchReal[8] lanes x cores | 8 | world-step | 411.78 | 2.43 | 0.10 |
+| scalar worlds, sequential | 64 | world-step | 3286.40 | 0.30 | 6.31 |
+| BatchReal[8] lanes, sequential | 64 | world-step | 452.17 | 2.21 | 0.87 |
+| BatchReal[8] lanes x cores | 64 | world-step | 144.20 | 6.93 | 0.28 |
+| scalar worlds, sequential | 512 | world-step | 2854.97 | 0.35 | 43.85 |
+| BatchReal[8] lanes, sequential | 512 | world-step | 441.51 | 2.26 | 6.78 |
+| BatchReal[8] lanes x cores | 512 | world-step | 156.16 | 6.40 | 2.40 |
+| scalar worlds, sequential | 4096 | world-step | 5230.44 | 0.19 | 642.72 |
+| BatchReal[8] lanes, sequential | 4096 | world-step | 478.39 | 2.09 | 58.78 |
+| BatchReal[8] lanes x cores | 4096 | world-step | 121.15 | 8.25 | 14.89 |
 
 
 
@@ -3367,26 +3367,26 @@ for everyone).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| central FD (2·NP rollouts) | 1 | gradient | 101073.00 | 0.01 | 0.10 |
-| forward DualReal (NP rollouts) | 1 | gradient | 147180.00 | 0.01 | 0.15 |
-| forward DualBatch (NP/4 rollouts) | 1 | gradient | 199698.00 | 0.01 | 0.20 |
-| reverse RevReal (1 rollout + sweep) | 1 | gradient | 1270663.00 | 0.00 | 1.27 |
-| central FD (2·NP rollouts) | 2 | gradient | 753646.00 | 0.00 | 0.75 |
-| forward DualReal (NP rollouts) | 2 | gradient | 1094843.00 | 0.00 | 1.09 |
-| forward DualBatch (NP/4 rollouts) | 2 | gradient | 635209.00 | 0.00 | 0.64 |
-| reverse RevReal (1 rollout + sweep) | 2 | gradient | 7594460.00 | 0.00 | 7.59 |
-| central FD (2·NP rollouts) | 4 | gradient | 3133100.00 | 0.00 | 3.13 |
-| forward DualReal (NP rollouts) | 4 | gradient | 4726674.00 | 0.00 | 4.73 |
-| forward DualBatch (NP/4 rollouts) | 4 | gradient | 1576339.00 | 0.00 | 1.58 |
-| reverse RevReal (1 rollout + sweep) | 4 | gradient | 33546061.00 | 0.00 | 33.55 |
-| central FD (2·NP rollouts) | 8 | gradient | 22656374.00 | 0.00 | 22.66 |
-| forward DualReal (NP rollouts) | 8 | gradient | 40344621.00 | 0.00 | 40.34 |
-| forward DualBatch (NP/4 rollouts) | 8 | gradient | 12119386.00 | 0.00 | 12.12 |
-| reverse RevReal (1 rollout + sweep) | 8 | gradient | 185818439.00 | 0.00 | 185.82 |
-| central FD (2·NP rollouts) | 16 | gradient | 306977936.00 | 0.00 | 306.98 |
-| forward DualReal (NP rollouts) | 16 | gradient | 290169834.00 | 0.00 | 290.17 |
-| forward DualBatch (NP/4 rollouts) | 16 | gradient | 99541451.00 | 0.00 | 99.54 |
-| reverse RevReal (1 rollout + sweep) | 16 | gradient | 575511488.00 | 0.00 | 575.51 |
+| central FD (2·NP rollouts) | 1 | gradient | 93114.00 | 0.01 | 0.09 |
+| forward DualReal (NP rollouts) | 1 | gradient | 109475.00 | 0.01 | 0.11 |
+| forward DualBatch (NP/4 rollouts) | 1 | gradient | 61725.00 | 0.02 | 0.06 |
+| reverse RevReal (1 rollout + sweep) | 1 | gradient | 1626575.00 | 0.00 | 1.63 |
+| central FD (2·NP rollouts) | 2 | gradient | 539324.00 | 0.00 | 0.54 |
+| forward DualReal (NP rollouts) | 2 | gradient | 947738.00 | 0.00 | 0.95 |
+| forward DualBatch (NP/4 rollouts) | 2 | gradient | 262094.00 | 0.00 | 0.26 |
+| reverse RevReal (1 rollout + sweep) | 2 | gradient | 11675334.00 | 0.00 | 11.68 |
+| central FD (2·NP rollouts) | 4 | gradient | 4216850.00 | 0.00 | 4.22 |
+| forward DualReal (NP rollouts) | 4 | gradient | 7236572.00 | 0.00 | 7.24 |
+| forward DualBatch (NP/4 rollouts) | 4 | gradient | 1251304.00 | 0.00 | 1.25 |
+| reverse RevReal (1 rollout + sweep) | 4 | gradient | 51205187.00 | 0.00 | 51.21 |
+| central FD (2·NP rollouts) | 8 | gradient | 32743895.00 | 0.00 | 32.74 |
+| forward DualReal (NP rollouts) | 8 | gradient | 55532424.00 | 0.00 | 55.53 |
+| forward DualBatch (NP/4 rollouts) | 8 | gradient | 8426332.00 | 0.00 | 8.43 |
+| reverse RevReal (1 rollout + sweep) | 8 | gradient | 214554240.00 | 0.00 | 214.55 |
+| central FD (2·NP rollouts) | 16 | gradient | 260430098.00 | 0.00 | 260.43 |
+| forward DualReal (NP rollouts) | 16 | gradient | 436858708.00 | 0.00 | 436.86 |
+| forward DualBatch (NP/4 rollouts) | 16 | gradient | 71764330.00 | 0.00 | 71.76 |
+| reverse RevReal (1 rollout + sweep) | 16 | gradient | 548258833.00 | 0.00 | 548.26 |
 
 
 
@@ -3394,8 +3394,8 @@ for everyone).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 8 x RevReal (8 rollouts + 8 sweeps) | 8 | world-gradient | 2427723.50 | 0.00 | 19.42 |
-| RevBatch[8] (1 rollout + 1 sweep) | 8 | world-gradient | 1449240.00 | 0.00 | 11.59 |
+| 8 x RevReal (8 rollouts + 8 sweeps) | 8 | world-gradient | 2916743.75 | 0.00 | 23.33 |
+| RevBatch[8] (1 rollout + 1 sweep) | 8 | world-gradient | 1215552.88 | 0.00 | 9.72 |
 
 
 ## Physics — reduced-coordinate contact (articulated bodies that can touch)
@@ -3431,41 +3431,41 @@ the split, and below it after (`test_chain_contact` gates exactly that).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| step only | 2 | step | 1383.40 | 0.72 | 0.28 |
-| step + ground contact (dense solve per impulse) | 2 | step | 22720.20 | 0.04 | 4.54 |
-| step + ground contact (H factored once per pass, 17.51) | 2 | step | 19505.13 | 0.05 | 3.90 |
-| step only | 4 | step | 2222.79 | 0.45 | 0.44 |
-| step + ground contact (dense solve per impulse) | 4 | step | 17506.20 | 0.06 | 3.50 |
-| step + ground contact (H factored once per pass, 17.51) | 4 | step | 16304.73 | 0.06 | 3.26 |
-| step only | 8 | step | 5281.61 | 0.19 | 1.06 |
-| step + ground contact (dense solve per impulse) | 8 | step | 8728.22 | 0.11 | 1.75 |
-| step + ground contact (H factored once per pass, 17.51) | 8 | step | 8422.32 | 0.12 | 1.68 |
-| step only | 16 | step | 14052.18 | 0.07 | 2.81 |
-| step + ground contact (dense solve per impulse) | 16 | step | 25145.83 | 0.04 | 5.03 |
-| step + ground contact (H factored once per pass, 17.51) | 16 | step | 25253.15 | 0.04 | 5.05 |
-| step only | 32 | step | 58308.85 | 0.02 | 11.66 |
-| step + ground contact (dense solve per impulse) | 32 | step | 103052.04 | 0.01 | 20.61 |
-| step + ground contact (H factored once per pass, 17.51) | 32 | step | 101726.94 | 0.01 | 20.35 |
+| step only | 2 | step | 902.83 | 1.11 | 0.18 |
+| step + ground contact (dense solve per impulse) | 2 | step | 15361.62 | 0.07 | 3.07 |
+| step + ground contact (H factored once per pass, 17.51) | 2 | step | 14541.29 | 0.07 | 2.91 |
+| step only | 4 | step | 1707.06 | 0.59 | 0.34 |
+| step + ground contact (dense solve per impulse) | 4 | step | 12480.91 | 0.08 | 2.50 |
+| step + ground contact (H factored once per pass, 17.51) | 4 | step | 12174.62 | 0.08 | 2.43 |
+| step only | 8 | step | 3215.53 | 0.31 | 0.64 |
+| step + ground contact (dense solve per impulse) | 8 | step | 5556.84 | 0.18 | 1.11 |
+| step + ground contact (H factored once per pass, 17.51) | 8 | step | 5544.66 | 0.18 | 1.11 |
+| step only | 16 | step | 7855.81 | 0.13 | 1.57 |
+| step + ground contact (dense solve per impulse) | 16 | step | 15340.61 | 0.07 | 3.07 |
+| step + ground contact (H factored once per pass, 17.51) | 16 | step | 15472.42 | 0.06 | 3.09 |
+| step only | 32 | step | 25108.39 | 0.04 | 5.02 |
+| step + ground contact (dense solve per impulse) | 32 | step | 51246.47 | 0.02 | 10.25 |
+| step + ground contact (H factored once per pass, 17.51) | 32 | step | 52405.26 | 0.02 | 10.48 |
 
 
 ### Reduced-coordinate contact, every link touching (17.51): dense solve per impulse vs one Cholesky factor per pass vs ABA response
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| all tips on the floor: dense solve per impulse | 4 | step | 72100.60 | 0.01 | 2.88 |
-| all tips on the floor: H factored once per pass | 4 | step | 92076.18 | 0.01 | 3.68 |
-| all tips on the floor: articulated-body response per impulse, O(n) | 4 | step | 230457.08 | 0.00 | 9.22 |
-| all tips on the floor: dense solve per impulse | 8 | step | 261069.83 | 0.00 | 10.44 |
-| all tips on the floor: H factored once per pass | 8 | step | 205083.58 | 0.00 | 8.20 |
-| all tips on the floor: articulated-body response per impulse, O(n) | 8 | step | 636181.50 | 0.00 | 25.45 |
-| all tips on the floor: dense solve per impulse | 16 | step | 1712189.25 | 0.00 | 68.49 |
-| all tips on the floor: H factored once per pass | 16 | step | 1228494.63 | 0.00 | 49.14 |
-| all tips on the floor: articulated-body response per impulse, O(n) | 16 | step | 2147078.45 | 0.00 | 85.88 |
-| all tips on the floor: dense solve per impulse | 32 | step | 16689538.13 | 0.00 | 667.58 |
-| all tips on the floor: H factored once per pass | 32 | step | 3017796.90 | 0.00 | 120.71 |
-| all tips on the floor: articulated-body response per impulse, O(n) | 32 | step | 8124115.23 | 0.00 | 324.96 |
-| all tips on the floor: H factored once per pass | 64 | step | 15756380.43 | 0.00 | 630.26 |
-| all tips on the floor: articulated-body response per impulse, O(n) | 64 | step | 33732583.98 | 0.00 | 1349.30 |
+| all tips on the floor: dense solve per impulse | 4 | step | 43581.25 | 0.02 | 1.74 |
+| all tips on the floor: H factored once per pass | 4 | step | 40679.63 | 0.02 | 1.63 |
+| all tips on the floor: articulated-body response per impulse, O(n) | 4 | step | 130665.33 | 0.01 | 5.23 |
+| all tips on the floor: dense solve per impulse | 8 | step | 145033.25 | 0.01 | 5.80 |
+| all tips on the floor: H factored once per pass | 8 | step | 123671.85 | 0.01 | 4.95 |
+| all tips on the floor: articulated-body response per impulse, O(n) | 8 | step | 451452.23 | 0.00 | 18.06 |
+| all tips on the floor: dense solve per impulse | 16 | step | 652607.73 | 0.00 | 26.10 |
+| all tips on the floor: H factored once per pass | 16 | step | 419862.83 | 0.00 | 16.79 |
+| all tips on the floor: articulated-body response per impulse, O(n) | 16 | step | 1590839.58 | 0.00 | 63.63 |
+| all tips on the floor: dense solve per impulse | 32 | step | 4699818.20 | 0.00 | 187.99 |
+| all tips on the floor: H factored once per pass | 32 | step | 1629740.58 | 0.00 | 65.19 |
+| all tips on the floor: articulated-body response per impulse, O(n) | 32 | step | 5756510.80 | 0.00 | 230.26 |
+| all tips on the floor: H factored once per pass | 64 | step | 7432184.60 | 0.00 | 297.29 |
+| all tips on the floor: articulated-body response per impulse, O(n) | 64 | step | 27215306.33 | 0.00 | 1088.61 |
 
 
 ## Physics — articulated chain: reduced (CRBA+RNEA) vs maximal coordinates
@@ -3506,46 +3506,46 @@ for 960 steps, not merely to be inside range once.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| inverse dynamics (RNEA) | 2 | step | 759.27 | 1.32 | 0.46 |
-| forward dynamics (CRBA+solve) | 2 | step | 1392.80 | 0.72 | 0.84 |
-| inverse dynamics (RNEA) | 8 | step | 1846.74 | 0.54 | 1.11 |
-| forward dynamics (CRBA+solve) | 8 | step | 5501.07 | 0.18 | 3.30 |
-| inverse dynamics (RNEA) | 24 | step | 4059.13 | 0.25 | 2.44 |
-| forward dynamics (CRBA+solve) | 24 | step | 45673.99 | 0.02 | 27.40 |
-| inverse dynamics (RNEA) | 64 | step | 9178.33 | 0.11 | 5.51 |
-| forward dynamics (CRBA+solve) | 64 | step | 392331.02 | 0.00 | 235.40 |
+| inverse dynamics (RNEA) | 2 | step | 878.74 | 1.14 | 0.53 |
+| forward dynamics (CRBA+solve) | 2 | step | 1714.05 | 0.58 | 1.03 |
+| inverse dynamics (RNEA) | 8 | step | 2263.70 | 0.44 | 1.36 |
+| forward dynamics (CRBA+solve) | 8 | step | 6291.46 | 0.16 | 3.77 |
+| inverse dynamics (RNEA) | 24 | step | 5288.57 | 0.19 | 3.17 |
+| forward dynamics (CRBA+solve) | 24 | step | 27534.78 | 0.04 | 16.52 |
+| inverse dynamics (RNEA) | 64 | step | 10028.46 | 0.10 | 6.02 |
+| forward dynamics (CRBA+solve) | 64 | step | 231080.95 | 0.00 | 138.65 |
 
 
 ### Joint kinds and limits: step cost
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| revolute only | 4 | step | 2600.78 | 0.38 | 1.56 |
-| mixed revolute+prismatic | 4 | step | 2445.66 | 0.41 | 1.47 |
-| revolute + limit pass | 4 | step | 2509.59 | 0.40 | 1.51 |
-| revolute only | 8 | step | 5429.33 | 0.18 | 3.26 |
-| mixed revolute+prismatic | 8 | step | 4962.31 | 0.20 | 2.98 |
-| revolute + limit pass | 8 | step | 5392.96 | 0.19 | 3.24 |
-| revolute only | 16 | step | 15374.45 | 0.07 | 9.22 |
-| mixed revolute+prismatic | 16 | step | 14800.10 | 0.07 | 8.88 |
-| revolute + limit pass | 16 | step | 24513.88 | 0.04 | 14.71 |
+| revolute only | 4 | step | 3475.84 | 0.29 | 2.09 |
+| mixed revolute+prismatic | 4 | step | 3782.37 | 0.26 | 2.27 |
+| revolute + limit pass | 4 | step | 3945.75 | 0.25 | 2.37 |
+| revolute only | 8 | step | 6254.22 | 0.16 | 3.75 |
+| mixed revolute+prismatic | 8 | step | 6675.35 | 0.15 | 4.01 |
+| revolute + limit pass | 8 | step | 6904.82 | 0.14 | 4.14 |
+| revolute only | 16 | step | 17177.31 | 0.06 | 10.31 |
+| mixed revolute+prismatic | 16 | step | 14878.89 | 0.07 | 8.93 |
+| revolute + limit pass | 16 | step | 17168.23 | 0.06 | 10.30 |
 
 
 ### articulated chain: reduced (CRBA+RNEA) vs maximal (soft joints)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| reduced n=4 | 4 | step | 3277.29 | 0.31 | 1.97 |
-| aba n=4 | 4 | step | 2823.78 | 0.35 | 1.69 |
-| maximal n=4 | 4 | step | 120170.08 | 0.01 | 72.10 |
-| reduced n=8 | 8 | step | 7670.91 | 0.13 | 4.60 |
-| aba n=8 | 8 | step | 5143.73 | 0.19 | 3.09 |
-| maximal n=8 | 8 | step | 263450.59 | 0.00 | 158.07 |
-| reduced n=16 | 16 | step | 25891.67 | 0.04 | 15.54 |
-| aba n=16 | 16 | step | 13395.42 | 0.07 | 8.04 |
-| maximal n=16 | 16 | step | 606595.02 | 0.00 | 363.96 |
-| reduced n=64 | 64 | step | 511533.09 | 0.00 | 306.92 |
-| aba n=64 | 64 | step | 30635.43 | 0.03 | 18.38 |
+| reduced n=4 | 4 | step | 3234.30 | 0.31 | 1.94 |
+| aba n=4 | 4 | step | 3709.98 | 0.27 | 2.23 |
+| maximal n=4 | 4 | step | 61459.90 | 0.02 | 36.88 |
+| reduced n=8 | 8 | step | 6163.86 | 0.16 | 3.70 |
+| aba n=8 | 8 | step | 6618.55 | 0.15 | 3.97 |
+| maximal n=8 | 8 | step | 79177.92 | 0.01 | 47.51 |
+| reduced n=16 | 16 | step | 15162.20 | 0.07 | 9.10 |
+| aba n=16 | 16 | step | 12462.48 | 0.08 | 7.48 |
+| maximal n=16 | 16 | step | 243691.47 | 0.00 | 146.21 |
+| reduced n=64 | 64 | step | 191548.17 | 0.01 | 114.93 |
+| aba n=64 | 64 | step | 30047.74 | 0.03 | 18.03 |
 
 
 ## Physics — island-parallel solver (serial vs worker threads)
@@ -3586,25 +3586,25 @@ hyperthread set.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| serial 16 towers x4 | 64 | step | 418025.90 | 0.00 | 125.41 |
-| parallel 16 towers x4 | 64 | step | 322268.40 | 0.00 | 96.68 |
-| serial 1 tower x8 | 8 | step | 54662.91 | 0.02 | 16.40 |
-| parallel 1 tower x8 | 8 | step | 68290.22 | 0.01 | 20.49 |
+| serial 16 towers x4 | 64 | step | 200231.03 | 0.00 | 60.07 |
+| parallel 16 towers x4 | 64 | step | 183281.22 | 0.01 | 54.98 |
+| serial 1 tower x8 | 8 | step | 22320.30 | 0.04 | 6.70 |
+| parallel 1 tower x8 | 8 | step | 33546.23 | 0.03 | 10.06 |
 
 
 ### island-parallel core scaling: 16 islands at pinned worker counts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| serial (no fan-out) | 64 | step | 434352.41 | 0.00 | 130.31 |
-| workers=1 | 64 | step | 385190.68 | 0.00 | 115.56 |
-| workers=2 | 64 | step | 290835.53 | 0.00 | 87.25 |
-| workers=4 | 64 | step | 262602.08 | 0.00 | 78.78 |
-| workers=6 | 64 | step | 257186.29 | 0.00 | 77.16 |
-| workers=8 | 64 | step | 254563.31 | 0.00 | 76.37 |
-| workers=12 | 64 | step | 310887.56 | 0.00 | 93.27 |
-| workers=16 | 64 | step | 330313.99 | 0.00 | 99.09 |
-| workers=20 | 64 | step | 272829.08 | 0.00 | 81.85 |
+| serial (no fan-out) | 64 | step | 159269.56 | 0.01 | 47.78 |
+| workers=1 | 64 | step | 170025.88 | 0.01 | 51.01 |
+| workers=2 | 64 | step | 166836.22 | 0.01 | 50.05 |
+| workers=4 | 64 | step | 174643.01 | 0.01 | 52.39 |
+| workers=6 | 64 | step | 197067.95 | 0.01 | 59.12 |
+| workers=8 | 64 | step | 206599.28 | 0.00 | 61.98 |
+| workers=12 | 64 | step | 212345.75 | 0.00 | 63.70 |
+| workers=16 | 64 | step | 215457.34 | 0.00 | 64.64 |
+| workers=20 | 64 | step | 206006.63 | 0.00 | 61.80 |
 
 
 ## Physics — within-island parallelism (graph coloring vs plain Gauss-Seidel)
@@ -3627,27 +3627,27 @@ colored path needs more workers before it beats its own serial baseline.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| serial GS it4 120 | 120 | step | 7912047.23 | 0.00 | 474.72 |
-| colored serial it4 120 | 120 | step | 8304412.95 | 0.00 | 498.26 |
-| colored par it4 120 | 120 | step | 6220271.37 | 0.00 | 373.22 |
-| colored par it8 120 | 120 | step | 8048250.27 | 0.00 | 482.90 |
-| serial GS it4 21 | 21 | step | 1089554.45 | 0.00 | 65.37 |
-| colored par it4 21 | 21 | step | 1774733.75 | 0.00 | 106.48 |
+| serial GS it4 120 | 120 | step | 2711563.62 | 0.00 | 162.69 |
+| colored serial it4 120 | 120 | step | 3369754.20 | 0.00 | 202.19 |
+| colored par it4 120 | 120 | step | 6304052.30 | 0.00 | 378.24 |
+| colored par it8 120 | 120 | step | 7777375.25 | 0.00 | 466.64 |
+| serial GS it4 21 | 21 | step | 333188.00 | 0.00 | 19.99 |
+| colored par it4 21 | 21 | step | 1894092.70 | 0.00 | 113.65 |
 
 
 ### colored solver core scaling: one big island at pinned worker counts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| colored serial (no fan-out) | 120 | step | 7081007.18 | 0.00 | 424.86 |
-| workers=1 | 120 | step | 7725721.92 | 0.00 | 463.54 |
-| workers=2 | 120 | step | 6566043.87 | 0.00 | 393.96 |
-| workers=4 | 120 | step | 5206098.08 | 0.00 | 312.37 |
-| workers=6 | 120 | step | 5537173.98 | 0.00 | 332.23 |
-| workers=8 | 120 | step | 5170513.67 | 0.00 | 310.23 |
-| workers=12 | 120 | step | 5556580.50 | 0.00 | 333.39 |
-| workers=16 | 120 | step | 5701002.92 | 0.00 | 342.06 |
-| workers=20 | 120 | step | 5866896.07 | 0.00 | 352.01 |
+| colored serial (no fan-out) | 120 | step | 3741945.00 | 0.00 | 224.52 |
+| workers=1 | 120 | step | 3346550.77 | 0.00 | 200.79 |
+| workers=2 | 120 | step | 5593118.75 | 0.00 | 335.59 |
+| workers=4 | 120 | step | 4916578.47 | 0.00 | 294.99 |
+| workers=6 | 120 | step | 5278078.17 | 0.00 | 316.68 |
+| workers=8 | 120 | step | 4406996.55 | 0.00 | 264.42 |
+| workers=12 | 120 | step | 4810590.82 | 0.00 | 288.64 |
+| workers=16 | 120 | step | 5795290.93 | 0.00 | 347.72 |
+| workers=20 | 120 | step | 4801677.82 | 0.00 | 288.10 |
 
 
 ## Physics — solver pair collection (brute O(n²) vs the full `BroadPhase` seam)
@@ -3770,28 +3770,28 @@ broadphase on, 4 x 4 (the default) and 4 x 1; best of 3 runs of 120 ticks. Both 
 sorted pair list, so the printed scene hashes must be equal. With `-D LUDENS_TRACE` the bench also prints the
 "broadphase" span's share of the traced step.
 
-  4x4 N=50 hash bvh 0x98873274d2ccab4f dbvh 0x98873274d2ccab4f
-  4x1 N=50 hash bvh 0x9e54149562da8532 dbvh 0x9e54149562da8532
-  4x4 N=200 hash bvh 0xec31b7ebee764711 dbvh 0xec31b7ebee764711
-  4x1 N=200 hash bvh 0xb4c8ae2d568adf2 dbvh 0xb4c8ae2d568adf2
-  4x4 N=1000 hash bvh 0x5fb7221758a1b556 dbvh 0x5fb7221758a1b556
-  4x1 N=1000 hash bvh 0x318e7167487145f4 dbvh 0x318e7167487145f4
+  4x4 N=50 hash bvh 0xee2cbc07b455f04e dbvh 0xee2cbc07b455f04e
+  4x1 N=50 hash bvh 0xed41b5a3da45067f dbvh 0xed41b5a3da45067f
+  4x4 N=200 hash bvh 0x5af7cc8a61c4cb88 dbvh 0x5af7cc8a61c4cb88
+  4x1 N=200 hash bvh 0xef405007d3c8928b dbvh 0xef405007d3c8928b
+  4x4 N=1000 hash bvh 0xca913128c25152a7 dbvh 0xca913128c25152a7
+  4x1 N=1000 hash bvh 0xdd778be82261e5e9 dbvh 0xdd778be82261e5e9
 ### 17.100 item 5: rebuilt BVH vs persistent DBVH in step(cfg), falling pile, best of 3
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| bvh  4x4 N=50 | 50 | tick | 282285.85 | 0.00 | 33.87 |
-| dbvh 4x4 N=50 | 50 | tick | 255675.80 | 0.00 | 30.68 |
-| bvh  4x1 N=50 | 50 | tick | 243527.89 | 0.00 | 29.22 |
-| dbvh 4x1 N=50 | 50 | tick | 223042.63 | 0.00 | 26.77 |
-| bvh  4x4 N=200 | 200 | tick | 1657821.99 | 0.00 | 198.94 |
-| dbvh 4x4 N=200 | 200 | tick | 1575598.13 | 0.00 | 189.07 |
-| bvh  4x1 N=200 | 200 | tick | 1265083.27 | 0.00 | 151.81 |
-| dbvh 4x1 N=200 | 200 | tick | 1093821.57 | 0.00 | 131.26 |
-| bvh  4x4 N=1000 | 1000 | tick | 9393084.57 | 0.00 | 1127.17 |
-| dbvh 4x4 N=1000 | 1000 | tick | 7893932.75 | 0.00 | 947.27 |
-| bvh  4x1 N=1000 | 1000 | tick | 6978083.06 | 0.00 | 837.37 |
-| dbvh 4x1 N=1000 | 1000 | tick | 5638708.20 | 0.00 | 676.64 |
+| bvh  4x4 N=50 | 50 | tick | 179506.35 | 0.01 | 21.54 |
+| dbvh 4x4 N=50 | 50 | tick | 171394.73 | 0.01 | 20.57 |
+| bvh  4x1 N=50 | 50 | tick | 198920.16 | 0.01 | 23.87 |
+| dbvh 4x1 N=50 | 50 | tick | 190660.73 | 0.01 | 22.88 |
+| bvh  4x4 N=200 | 200 | tick | 1106527.06 | 0.00 | 132.78 |
+| dbvh 4x4 N=200 | 200 | tick | 1084422.36 | 0.00 | 130.13 |
+| bvh  4x1 N=200 | 200 | tick | 833467.35 | 0.00 | 100.02 |
+| dbvh 4x1 N=200 | 200 | tick | 732268.23 | 0.00 | 87.87 |
+| bvh  4x4 N=1000 | 1000 | tick | 5691865.83 | 0.00 | 683.02 |
+| dbvh 4x4 N=1000 | 1000 | tick | 5433834.98 | 0.00 | 652.06 |
+| bvh  4x1 N=1000 | 1000 | tick | 4471612.79 | 0.00 | 536.59 |
+| dbvh 4x1 N=1000 | 1000 | tick | 3723598.20 | 0.00 | 446.83 |
 
 
 hashes equal across backends: True
@@ -3810,11 +3810,11 @@ after each substep is the same in every column.
 | stack 10 | top height lost m | 5.2452087e-05 | 0.00028944016 | 0.0013422966 |
 | pyramid 20 rows | worst drift m | 0.003979592 | 0.0104313055 | 0.017793998 |
 | pyramid 20 rows | worst height lost m | 4.386902e-05 | 0.00024986267 | 0.0011205673 |
-| pyramid 20 rows | ms / tick | 6.9211917 | 5.590678 | 5.264275 |
+| pyramid 20 rows | ms / tick | 4.266534 | 3.6943774 | 3.487006 |
 | chain 20 + 100 kg | length change % | -1.2117574 | -1.2121335 | -1.2117037 |
 | 100 kg on 1 kg | worst overlap m | 0.0032192469 | 0.0032189488 | 0.0032183677 |
-| pile 200 | ms / tick | 1.5569137 | 1.2370089 | 1.1124337 |
-| pile 1000 | ms / tick | 7.967128 | 6.516128 | 5.946734 |
+| pile 200 | ms / tick | 2.218601 | 1.7429458 | 1.5818133 |
+| pile 1000 | ms / tick | 11.10273 | 8.173375 | 7.3220563 |
 
 ## Physics — solver variants on one table, and warm starting (2.1 / 2.2)
 
@@ -4101,24 +4101,24 @@ Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 328946.10 | 0.00 | 98.68 |
-| locked, settled (ticks 300-599) | 100 | step | 152165.90 | 0.01 | 45.65 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 3490835.69 | 0.00 | 1047.25 |
-| locked, settled (ticks 300-599) | 500 | step | 3959427.46 | 0.00 | 1187.83 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 22133608.43 | 0.00 | 6640.08 |
-| locked, settled (ticks 300-599) | 2000 | step | 23301824.29 | 0.00 | 6990.55 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 307304.66 | 0.00 | 92.19 |
+| locked, settled (ticks 300-599) | 100 | step | 103380.65 | 0.01 | 31.01 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 2522903.92 | 0.00 | 756.87 |
+| locked, settled (ticks 300-599) | 500 | step | 2632814.15 | 0.00 | 789.84 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 18001107.27 | 0.00 | 5400.33 |
+| locked, settled (ticks 300-599) | 2000 | step | 18431588.60 | 0.00 | 5529.48 |
 
 
 ### 2D world on the same scene (17.106)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 83168.09 | 0.01 | 24.95 |
-| World2, settled (ticks 300-599), 1 awake | 100 | step | 12350.77 | 0.08 | 3.71 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 706746.80 | 0.00 | 212.02 |
-| World2, settled (ticks 300-599), 491 awake | 500 | step | 853143.23 | 0.00 | 255.94 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 3587251.44 | 0.00 | 1076.18 |
-| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 4646143.79 | 0.00 | 1393.84 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 42750.30 | 0.02 | 12.83 |
+| World2, settled (ticks 300-599), 1 awake | 100 | step | 5135.05 | 0.19 | 1.54 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 372926.50 | 0.00 | 111.88 |
+| World2, settled (ticks 300-599), 491 awake | 500 | step | 482199.79 | 0.00 | 144.66 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 2085994.86 | 0.00 | 625.80 |
+| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 3140977.88 | 0.00 | 942.29 |
 
 
 ## Physics — step-impulse report (ROADMAP 17.49)
@@ -4188,52 +4188,52 @@ close the build gap and restore the classical trade-off.
   [clustered] Σarea median 977014.0  SAH 651650.1875  LBVH 701393.25  (SAH/median 0.6669814224770576 , LBVH/median 0.7178947793992717 )
   [clustered] nodes visited per ray  median 30.0005  SAH 20.1565  LBVH 21.6405 | per box query  median 281.414  SAH 256.145  LBVH 311.887
   [clustered] avg leaf depth  median 10.97599983215332  SAH 12.84000015258789  LBVH 14.808500289916992
-  [clustered] SAH repays its build vs median after ~ 406 rays
-  [clustered] SAH repays its build vs LBVH after ~ 35092 rays
+  [clustered] SAH repays its build vs median after ~ 610 rays
+  [clustered] SAH repays its build vs LBVH after ~ 50315 rays
   [clustered] LBVH DOMINATES median (cheaper build and no slower)
   [uniform] Σarea median 1279621.0  SAH 1132919.625  LBVH 1236453.875  (SAH/median 0.8853556052925046 , LBVH/median 0.9662656950769016 )
   [uniform] nodes visited per ray  median 36.4425  SAH 32.4325  LBVH 35.255 | per box query  median 25.523  SAH 24.285  LBVH 25.283
   [uniform] avg leaf depth  median 10.97599983215332  SAH 11.133000373840332  LBVH 11.277999877929688
   [uniform] SAH DOMINATES median (cheaper build and faster queries)
-  [uniform] SAH repays its build vs LBVH after ~ 56211 rays
-  [uniform] LBVH DOMINATES median (cheaper build and no slower)
+  [uniform] SAH repays its build vs LBVH after ~ 7479 rays
+  [uniform] median repays its build vs LBVH after ~ 10359 rays
   [mixed sizes] Σarea median 2270992.0  SAH 1977135.75  LBVH 2248583.25  (SAH/median 0.8706044539126514 , LBVH/median 0.9901326160550104 )
   [mixed sizes] nodes visited per ray  median 41.571  SAH 36.6395  LBVH 41.4925 | per box query  median 43.745  SAH 39.098  LBVH 43.051
   [mixed sizes] avg leaf depth  median 10.97599983215332  SAH 11.245499610900879  LBVH 11.277999877929688
   [mixed sizes] SAH DOMINATES median (cheaper build and faster queries)
-  [mixed sizes] SAH repays its build vs LBVH after ~ 3994 rays
-  [mixed sizes] median repays its build vs LBVH after ~ 6816 rays
+  [mixed sizes] SAH repays its build vs LBVH after ~ 19551 rays
+  [mixed sizes] LBVH DOMINATES median (cheaper build and no slower)
 ### BVH build heuristic: median vs binned SAH vs LBVH
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| clustered build median | 2000 | build | 2097811.00 | 0.00 | 2.10 |
-| clustered build SAH | 2000 | build | 2221565.00 | 0.00 | 2.22 |
-| clustered build LBVH (morton+radix) | 2000 | build | 455544.00 | 0.00 | 0.46 |
-| clustered raycast median | 4000 | ray | 1039.53 | 0.96 | 4.16 |
-| clustered raycast SAH | 4000 | ray | 735.31 | 1.36 | 2.94 |
-| clustered raycast LBVH | 4000 | ray | 785.64 | 1.27 | 3.14 |
-| clustered self-overlap median | 2000 | box query | 4974.21 | 0.20 | 9.95 |
-| clustered self-overlap SAH | 2000 | box query | 4750.32 | 0.21 | 9.50 |
-| clustered self-overlap LBVH | 2000 | box query | 5845.58 | 0.17 | 11.69 |
-| uniform build median | 2000 | build | 2700851.00 | 0.00 | 2.70 |
-| uniform build SAH | 2000 | build | 2198804.00 | 0.00 | 2.20 |
-| uniform build LBVH (morton+radix) | 2000 | build | 394163.00 | 0.00 | 0.39 |
-| uniform raycast median | 4000 | ray | 1262.85 | 0.79 | 5.05 |
-| uniform raycast SAH | 4000 | ray | 1161.20 | 0.86 | 4.64 |
-| uniform raycast LBVH | 4000 | ray | 1193.30 | 0.84 | 4.77 |
-| uniform self-overlap median | 2000 | box query | 405.00 | 2.47 | 0.81 |
-| uniform self-overlap SAH | 2000 | box query | 431.04 | 2.32 | 0.86 |
-| uniform self-overlap LBVH | 2000 | box query | 391.30 | 2.56 | 0.78 |
-| mixed sizes build median | 2000 | build | 2281744.00 | 0.00 | 2.28 |
-| mixed sizes build SAH | 2000 | build | 1881945.00 | 0.00 | 1.88 |
-| mixed sizes build LBVH (morton+radix) | 2000 | build | 321705.00 | 0.00 | 0.32 |
-| mixed sizes raycast median | 4000 | ray | 1188.07 | 0.84 | 4.75 |
-| mixed sizes raycast SAH | 4000 | ray | 1085.04 | 0.92 | 4.34 |
-| mixed sizes raycast LBVH | 4000 | ray | 1475.59 | 0.68 | 5.90 |
-| mixed sizes self-overlap median | 2000 | box query | 884.16 | 1.13 | 1.77 |
-| mixed sizes self-overlap SAH | 2000 | box query | 776.37 | 1.29 | 1.55 |
-| mixed sizes self-overlap LBVH | 2000 | box query | 807.27 | 1.24 | 1.61 |
+| clustered build median | 2000 | build | 1009558.00 | 0.00 | 1.01 |
+| clustered build SAH | 2000 | build | 1082415.00 | 0.00 | 1.08 |
+| clustered build LBVH (morton+radix) | 2000 | build | 145925.00 | 0.01 | 0.15 |
+| clustered raycast median | 4000 | ray | 388.03 | 2.58 | 1.55 |
+| clustered raycast SAH | 4000 | ray | 268.71 | 3.72 | 1.07 |
+| clustered raycast LBVH | 4000 | ray | 287.32 | 3.48 | 1.15 |
+| clustered self-overlap median | 2000 | box query | 2293.72 | 0.44 | 4.59 |
+| clustered self-overlap SAH | 2000 | box query | 2228.16 | 0.45 | 4.46 |
+| clustered self-overlap LBVH | 2000 | box query | 2685.55 | 0.37 | 5.37 |
+| uniform build median | 2000 | build | 1104496.00 | 0.00 | 1.10 |
+| uniform build SAH | 2000 | build | 1045278.00 | 0.00 | 1.05 |
+| uniform build LBVH (morton+radix) | 2000 | build | 148094.00 | 0.01 | 0.15 |
+| uniform raycast median | 4000 | ray | 514.15 | 1.94 | 2.06 |
+| uniform raycast SAH | 4000 | ray | 486.52 | 2.06 | 1.95 |
+| uniform raycast LBVH | 4000 | ray | 606.47 | 1.65 | 2.43 |
+| uniform self-overlap median | 2000 | box query | 226.53 | 4.41 | 0.45 |
+| uniform self-overlap SAH | 2000 | box query | 202.08 | 4.95 | 0.40 |
+| uniform self-overlap LBVH | 2000 | box query | 190.91 | 5.24 | 0.38 |
+| mixed sizes build median | 2000 | build | 1254670.00 | 0.00 | 1.25 |
+| mixed sizes build SAH | 2000 | build | 1021009.00 | 0.00 | 1.02 |
+| mixed sizes build LBVH (morton+radix) | 2000 | build | 130766.00 | 0.01 | 0.13 |
+| mixed sizes raycast median | 4000 | ray | 565.56 | 1.77 | 2.26 |
+| mixed sizes raycast SAH | 4000 | ray | 505.15 | 1.98 | 2.02 |
+| mixed sizes raycast LBVH | 4000 | ray | 550.68 | 1.82 | 2.20 |
+| mixed sizes self-overlap median | 2000 | box query | 410.36 | 2.44 | 0.82 |
+| mixed sizes self-overlap SAH | 2000 | box query | 376.35 | 2.66 | 0.75 |
+| mixed sizes self-overlap LBVH | 2000 | box query | 392.84 | 2.55 | 0.79 |
 
 
 ## ECS — chunked (paged) columns vs one growable column
@@ -4289,16 +4289,16 @@ that could plausibly win, and is not what these rows rule out.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| naive (growable) growth | 60000 | spawn | 48.11 | 20.79 | 2.89 |
-| chunked (paged) growth | 60000 | spawn | 106.19 | 9.42 | 6.37 |
-| archetype growth | 60000 | spawn | 268.43 | 3.73 | 16.11 |
-| sparse growth | 60000 | spawn | 49.97 | 20.01 | 3.00 |
-| naive (growable) iterate | 60000 | entity | 3.32 | 300.80 | 1.99 |
-| chunked (paged) iterate | 60000 | entity | 9.05 | 110.55 | 5.43 |
-| archetype iterate | 60000 | entity | 0.91 | 1098.95 | 0.55 |
-| naive (growable) churn | 60000 | op | 35.68 | 28.03 | 4.28 |
-| chunked (paged) churn | 60000 | op | 77.96 | 12.83 | 9.36 |
-| archetype churn | 60000 | op | 179.19 | 5.58 | 21.50 |
+| naive (growable) growth | 60000 | spawn | 33.82 | 29.57 | 2.03 |
+| chunked (paged) growth | 60000 | spawn | 72.48 | 13.80 | 4.35 |
+| archetype growth | 60000 | spawn | 165.54 | 6.04 | 9.93 |
+| sparse growth | 60000 | spawn | 31.45 | 31.80 | 1.89 |
+| naive (growable) iterate | 60000 | entity | 1.96 | 509.28 | 1.18 |
+| chunked (paged) iterate | 60000 | entity | 5.14 | 194.53 | 3.08 |
+| archetype iterate | 60000 | entity | 0.85 | 1172.86 | 0.51 |
+| naive (growable) churn | 60000 | op | 22.42 | 44.61 | 2.69 |
+| chunked (paged) churn | 60000 | op | 48.72 | 20.52 | 5.85 |
+| archetype churn | 60000 | op | 97.93 | 10.21 | 11.75 |
 
 
   [spread-death N=240000] cells held after 90% die: chunked 481280 of naive's 480000 = 100 %  (peak 481280 )
@@ -4307,14 +4307,14 @@ that could plausibly win, and is not what these rows rule out.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| spread-death chunked shrink+compact | 240000 | op | 70.46 | 14.19 | 16.91 |
-| spread-death naive   shrink | 240000 | op | 31.23 | 32.02 | 7.50 |
-| spread-death chunked regrow 50% | 240000 | op | 89.30 | 11.20 | 10.72 |
-| spread-death naive   regrow 50% | 240000 | op | 42.06 | 23.78 | 5.05 |
-| region-death chunked shrink+compact | 240000 | op | 65.65 | 15.23 | 15.76 |
-| region-death naive   shrink | 240000 | op | 36.98 | 27.04 | 8.87 |
-| region-death chunked regrow 50% | 240000 | op | 92.30 | 10.83 | 11.08 |
-| region-death naive   regrow 50% | 240000 | op | 42.73 | 23.40 | 5.13 |
+| spread-death chunked shrink+compact | 240000 | op | 47.55 | 21.03 | 11.41 |
+| spread-death naive   shrink | 240000 | op | 20.59 | 48.58 | 4.94 |
+| spread-death chunked regrow 50% | 240000 | op | 59.12 | 16.92 | 7.09 |
+| spread-death naive   regrow 50% | 240000 | op | 27.46 | 36.42 | 3.29 |
+| region-death chunked shrink+compact | 240000 | op | 41.58 | 24.05 | 9.98 |
+| region-death naive   shrink | 240000 | op | 19.18 | 52.15 | 4.60 |
+| region-death chunked regrow 50% | 240000 | op | 57.34 | 17.44 | 6.88 |
+| region-death naive   regrow 50% | 240000 | op | 27.36 | 36.55 | 3.28 |
 
 
   chunked pages allocated for N=60000: 118
@@ -4353,33 +4353,33 @@ other side.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| uniform serial | 512 | task | 1231.19 | 0.81 | 0.63 |
-| uniform static   w=2 | 512 | task | 1262.14 | 0.79 | 0.65 |
-| uniform stealing w=2 | 512 | task | 908.89 | 1.10 | 0.47 |
-| uniform static   w=4 | 512 | task | 649.46 | 1.54 | 0.33 |
-| uniform stealing w=4 | 512 | task | 524.48 | 1.91 | 0.27 |
-| uniform static   w=8 | 512 | task | 574.86 | 1.74 | 0.29 |
-| uniform stealing w=8 | 512 | task | 494.24 | 2.02 | 0.25 |
-| uniform static   w=12 | 512 | task | 562.18 | 1.78 | 0.29 |
-| uniform stealing w=12 | 512 | task | 543.80 | 1.84 | 0.28 |
-| skewed serial | 512 | task | 2665.54 | 0.38 | 1.36 |
-| skewed static   w=2 | 512 | task | 3448.01 | 0.29 | 1.77 |
-| skewed stealing w=2 | 512 | task | 1780.34 | 0.56 | 0.91 |
-| skewed static   w=4 | 512 | task | 1861.31 | 0.54 | 0.95 |
-| skewed stealing w=4 | 512 | task | 923.26 | 1.08 | 0.47 |
-| skewed static   w=8 | 512 | task | 1100.06 | 0.91 | 0.56 |
-| skewed stealing w=8 | 512 | task | 955.79 | 1.05 | 0.49 |
-| skewed static   w=12 | 512 | task | 1378.06 | 0.73 | 0.71 |
-| skewed stealing w=12 | 512 | task | 977.88 | 1.02 | 0.50 |
-| spiky serial | 512 | task | 1918.21 | 0.52 | 0.98 |
-| spiky static   w=2 | 512 | task | 909.62 | 1.10 | 0.47 |
-| spiky stealing w=2 | 512 | task | 601.46 | 1.66 | 0.31 |
-| spiky static   w=4 | 512 | task | 414.04 | 2.42 | 0.21 |
-| spiky stealing w=4 | 512 | task | 427.68 | 2.34 | 0.22 |
-| spiky static   w=8 | 512 | task | 473.27 | 2.11 | 0.24 |
-| spiky stealing w=8 | 512 | task | 415.18 | 2.41 | 0.21 |
-| spiky static   w=12 | 512 | task | 483.81 | 2.07 | 0.25 |
-| spiky stealing w=12 | 512 | task | 407.35 | 2.45 | 0.21 |
+| uniform serial | 512 | task | 1036.35 | 0.96 | 0.53 |
+| uniform static   w=2 | 512 | task | 704.12 | 1.42 | 0.36 |
+| uniform stealing w=2 | 512 | task | 657.15 | 1.52 | 0.34 |
+| uniform static   w=4 | 512 | task | 421.12 | 2.37 | 0.22 |
+| uniform stealing w=4 | 512 | task | 361.21 | 2.77 | 0.18 |
+| uniform static   w=8 | 512 | task | 405.51 | 2.47 | 0.21 |
+| uniform stealing w=8 | 512 | task | 417.19 | 2.40 | 0.21 |
+| uniform static   w=12 | 512 | task | 408.29 | 2.45 | 0.21 |
+| uniform stealing w=12 | 512 | task | 423.92 | 2.36 | 0.22 |
+| skewed serial | 512 | task | 3685.03 | 0.27 | 1.89 |
+| skewed static   w=2 | 512 | task | 1962.33 | 0.51 | 1.00 |
+| skewed stealing w=2 | 512 | task | 1386.83 | 0.72 | 0.71 |
+| skewed static   w=4 | 512 | task | 1049.67 | 0.95 | 0.54 |
+| skewed stealing w=4 | 512 | task | 654.04 | 1.53 | 0.33 |
+| skewed static   w=8 | 512 | task | 807.58 | 1.24 | 0.41 |
+| skewed stealing w=8 | 512 | task | 682.69 | 1.46 | 0.35 |
+| skewed static   w=12 | 512 | task | 812.63 | 1.23 | 0.42 |
+| skewed stealing w=12 | 512 | task | 698.54 | 1.43 | 0.36 |
+| spiky serial | 512 | task | 1290.38 | 0.77 | 0.66 |
+| spiky static   w=2 | 512 | task | 502.34 | 1.99 | 0.26 |
+| spiky stealing w=2 | 512 | task | 470.07 | 2.13 | 0.24 |
+| spiky static   w=4 | 512 | task | 298.20 | 3.35 | 0.15 |
+| spiky stealing w=4 | 512 | task | 278.68 | 3.59 | 0.14 |
+| spiky static   w=8 | 512 | task | 295.00 | 3.39 | 0.15 |
+| spiky stealing w=8 | 512 | task | 277.30 | 3.61 | 0.14 |
+| spiky static   w=12 | 512 | task | 301.19 | 3.32 | 0.15 |
+| spiky stealing w=12 | 512 | task | 285.63 | 3.50 | 0.15 |
 
 
 ## Concurrency — false sharing (cache-line contention)
@@ -4418,34 +4418,34 @@ which is what makes the serial 60% the right thing to attack next.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| atomic  w=2 stride=1 | 2 | incr | 31.56 | 31.69 | 0.63 |
-| atomic  w=2 stride=2 | 2 | incr | 30.51 | 32.78 | 0.61 |
-| atomic  w=2 stride=8 (1/line) | 2 | incr | 8.31 | 120.35 | 0.17 |
-| atomic  w=2 stride=16 | 2 | incr | 8.21 | 121.87 | 0.16 |
-| plain   w=2 stride=1 | 2 | incr | 1.04 | 959.69 | 0.02 |
-| plain   w=2 stride=8 (1/line) | 2 | incr | 1.04 | 958.73 | 0.02 |
-| local   w=2 (store once) | 2 | incr | 1.00 | 999.00 | 0.02 |
-| atomic  w=4 stride=1 | 4 | incr | 72.86 | 13.72 | 1.46 |
-| atomic  w=4 stride=2 | 4 | incr | 72.03 | 13.88 | 1.44 |
-| atomic  w=4 stride=8 (1/line) | 4 | incr | 8.15 | 122.71 | 0.16 |
-| atomic  w=4 stride=16 | 4 | incr | 8.29 | 120.61 | 0.17 |
-| plain   w=4 stride=1 | 4 | incr | 1.37 | 727.35 | 0.03 |
-| plain   w=4 stride=8 (1/line) | 4 | incr | 1.29 | 774.02 | 0.03 |
-| local   w=4 (store once) | 4 | incr | 0.90 | 1108.77 | 0.02 |
-| atomic  w=8 stride=1 | 8 | incr | 141.69 | 7.06 | 2.83 |
-| atomic  w=8 stride=2 | 8 | incr | 100.81 | 9.92 | 2.02 |
-| atomic  w=8 stride=8 (1/line) | 8 | incr | 15.23 | 65.67 | 0.30 |
-| atomic  w=8 stride=16 | 8 | incr | 14.72 | 67.94 | 0.29 |
-| plain   w=8 stride=1 | 8 | incr | 2.71 | 369.43 | 0.05 |
-| plain   w=8 stride=8 (1/line) | 8 | incr | 2.64 | 379.04 | 0.05 |
-| local   w=8 (store once) | 8 | incr | 1.64 | 609.24 | 0.03 |
-| atomic  w=12 stride=1 | 12 | incr | 165.88 | 6.03 | 3.32 |
-| atomic  w=12 stride=2 | 12 | incr | 156.73 | 6.38 | 3.13 |
-| atomic  w=12 stride=8 (1/line) | 12 | incr | 25.01 | 39.98 | 0.50 |
-| atomic  w=12 stride=16 | 12 | incr | 25.60 | 39.07 | 0.51 |
-| plain   w=12 stride=1 | 12 | incr | 4.22 | 236.80 | 0.08 |
-| plain   w=12 stride=8 (1/line) | 12 | incr | 3.99 | 250.49 | 0.08 |
-| local   w=12 (store once) | 12 | incr | 2.52 | 397.46 | 0.05 |
+| atomic  w=2 stride=1 | 2 | incr | 20.62 | 48.49 | 0.41 |
+| atomic  w=2 stride=2 | 2 | incr | 53.44 | 18.71 | 1.07 |
+| atomic  w=2 stride=8 (1/line) | 2 | incr | 5.53 | 180.70 | 0.11 |
+| atomic  w=2 stride=16 | 2 | incr | 5.49 | 182.18 | 0.11 |
+| plain   w=2 stride=1 | 2 | incr | 0.67 | 1486.22 | 0.01 |
+| plain   w=2 stride=8 (1/line) | 2 | incr | 0.62 | 1614.07 | 0.01 |
+| local   w=2 (store once) | 2 | incr | 0.62 | 1617.99 | 0.01 |
+| atomic  w=4 stride=1 | 4 | incr | 115.57 | 8.65 | 2.31 |
+| atomic  w=4 stride=2 | 4 | incr | 135.18 | 7.40 | 2.70 |
+| atomic  w=4 stride=8 (1/line) | 4 | incr | 6.46 | 154.87 | 0.13 |
+| atomic  w=4 stride=16 | 4 | incr | 6.27 | 159.41 | 0.13 |
+| plain   w=4 stride=1 | 4 | incr | 0.86 | 1163.20 | 0.02 |
+| plain   w=4 stride=8 (1/line) | 4 | incr | 0.97 | 1026.75 | 0.02 |
+| local   w=4 (store once) | 4 | incr | 0.71 | 1402.13 | 0.01 |
+| atomic  w=8 stride=1 | 8 | incr | 301.78 | 3.31 | 6.04 |
+| atomic  w=8 stride=2 | 8 | incr | 200.16 | 5.00 | 4.00 |
+| atomic  w=8 stride=8 (1/line) | 8 | incr | 13.82 | 72.35 | 0.28 |
+| atomic  w=8 stride=16 | 8 | incr | 13.98 | 71.53 | 0.28 |
+| plain   w=8 stride=1 | 8 | incr | 1.25 | 799.26 | 0.03 |
+| plain   w=8 stride=8 (1/line) | 8 | incr | 1.34 | 745.52 | 0.03 |
+| local   w=8 (store once) | 8 | incr | 1.23 | 816.23 | 0.02 |
+| atomic  w=12 stride=1 | 12 | incr | 326.15 | 3.07 | 6.52 |
+| atomic  w=12 stride=2 | 12 | incr | 172.51 | 5.80 | 3.45 |
+| atomic  w=12 stride=8 (1/line) | 12 | incr | 22.32 | 44.80 | 0.45 |
+| atomic  w=12 stride=16 | 12 | incr | 21.26 | 47.04 | 0.43 |
+| plain   w=12 stride=1 | 12 | incr | 1.86 | 536.74 | 0.04 |
+| plain   w=12 stride=8 (1/line) | 12 | incr | 1.87 | 535.23 | 0.04 |
+| local   w=12 (store once) | 12 | incr | 1.92 | 521.70 | 0.04 |
 
 
   every stride agrees on the total (atomic + local): True
@@ -4560,41 +4560,41 @@ few % or less" bar this table exists to check.
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
 | no call (baseline) | 200000 | call | 0.00 | 6451612.90 | 0.00 |
-| disabled level (TRACE) | 200000 | call | 0.00 | 6250000.00 | 0.00 |
-| enabled level (ERROR) | 200000 | call | 12.50 | 80.01 | 2.50 |
+| disabled level (TRACE) | 200000 | call | 0.00 | 6666666.67 | 0.00 |
+| enabled level (ERROR) | 200000 | call | 9.36 | 106.84 | 1.87 |
 
 
 ### diag: FrameArena vs List-per-frame (N sweep, allocation-dominated regime)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| List per-frame | 64 | record | 5.92 | 168.88 | 0.15 |
-| FrameArena per-frame | 64 | record | 0.00 | 914285.71 | 0.00 |
-| List per-frame | 256 | record | 2.59 | 386.23 | 0.27 |
-| FrameArena per-frame | 256 | record | 0.00 | 3103030.30 | 0.00 |
-| List per-frame | 1024 | record | 1.88 | 530.73 | 0.39 |
-| FrameArena per-frame | 1024 | record | 0.00 | 6206060.61 | 0.00 |
-| List per-frame | 4096 | record | 2.08 | 480.29 | 0.85 |
-| FrameArena per-frame | 4096 | record | 0.00 | 11377777.78 | 0.00 |
-| List per-frame | 16384 | record | 1.44 | 693.65 | 1.18 |
+| List per-frame | 64 | record | 4.91 | 203.53 | 0.13 |
+| FrameArena per-frame | 64 | record | 0.00 | 752941.18 | 0.00 |
+| List per-frame | 256 | record | 2.55 | 392.17 | 0.26 |
+| FrameArena per-frame | 256 | record | 0.00 | 3303225.81 | 0.00 |
+| List per-frame | 1024 | record | 1.72 | 581.14 | 0.35 |
+| FrameArena per-frame | 1024 | record | 0.00 | 6400000.00 | 0.00 |
+| List per-frame | 4096 | record | 1.62 | 618.97 | 0.66 |
+| FrameArena per-frame | 4096 | record | 0.00 | 13212903.23 | 0.00 |
+| List per-frame | 16384 | record | 1.59 | 630.40 | 1.30 |
 | FrameArena per-frame | 16384 | record | 0.00 | 26425806.45 | 0.00 |
-| List per-frame | 65536 | record | 1.78 | 562.70 | 2.33 |
-| FrameArena per-frame | 65536 | record | 0.00 | 46811428.57 | 0.00 |
+| List per-frame | 65536 | record | 3.20 | 312.41 | 4.20 |
+| FrameArena per-frame | 65536 | record | 0.00 | 42281290.32 | 0.00 |
 
 
 ### diag: DrawQueue push+tick throughput
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| DrawQueue push+tick | 10000 | cmd | 4.43 | 225.89 | 2.21 |
+| DrawQueue push+tick | 10000 | cmd | 8.25 | 121.15 | 4.13 |
 
 
 ### diag: trace span overhead per solver-phase-sized span, traced (off) vs untraced -- rerun with -D LUDENS_TRACE for the other value
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| traced (off) | 40000000 | op | 1.40 | 712.68 | 56.13 |
-| untraced baseline | 40000000 | op | 1.38 | 722.23 | 55.38 |
+| traced (off) | 40000000 | op | 2.22 | 451.42 | 88.61 |
+| untraced baseline | 40000000 | op | 2.05 | 488.28 | 81.92 |
 
 
 
@@ -4619,51 +4619,51 @@ disabled, enabled); its result is in ROADMAP 17.10.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| disabled, work 0 | 2000 | span | 13.07 | 76.53 | 0.03 |
-| enabled, work 0 | 2000 | span | 77.25 | 12.94 | 0.15 |
-| disabled, work 200 | 2000 | span | 247.86 | 4.03 | 0.50 |
-| enabled, work 200 | 2000 | span | 311.22 | 3.21 | 0.62 |
-| disabled, work 2000 | 2000 | span | 2515.92 | 0.40 | 5.03 |
-| enabled, work 2000 | 2000 | span | 2586.75 | 0.39 | 5.17 |
-| disabled, work 20000 | 2000 | span | 25760.36 | 0.04 | 51.52 |
-| enabled, work 20000 | 2000 | span | 26256.98 | 0.04 | 52.51 |
+| disabled, work 0 | 2000 | span | 12.90 | 77.54 | 0.03 |
+| enabled, work 0 | 2000 | span | 74.84 | 13.36 | 0.15 |
+| disabled, work 200 | 2000 | span | 312.33 | 3.20 | 0.62 |
+| enabled, work 200 | 2000 | span | 371.09 | 2.69 | 0.74 |
+| disabled, work 2000 | 2000 | span | 2260.15 | 0.44 | 4.52 |
+| enabled, work 2000 | 2000 | span | 2396.32 | 0.42 | 4.79 |
+| disabled, work 20000 | 2000 | span | 22950.83 | 0.04 | 45.90 |
+| enabled, work 20000 | 2000 | span | 23433.32 | 0.04 | 46.87 |
 
 
 ### trace (17.10): span overhead summary (median of 41 per-round ratios enabled / disabled, and their range)
 
 | work per span (ops) | ns per span (median) | overhead (median) | per-round range |
 |---:|---:|---:|---|
-| 0 | 65 | 496.96 % | 208.79 % .. 969.48 % |
-| 200 | 68 | 27.55 % | 11.31 % .. 48.00 % |
-| 2000 | 79 | 3.13 % | -26.99 % .. 67.73 % |
-| 20000 | 121 | 0.47 % | -18.12 % .. 30.26 % |
+| 0 | 56 | 432.38 % | 112.92 % .. 668.00 % |
+| 200 | 56 | 17.95 % | -7.30 % .. 48.98 % |
+| 2000 | 39 | 1.71 % | -37.82 % .. 65.87 % |
+| 20000 | 228 | 0.99 % | -7.41 % .. 46.57 % |
 
 ### trace (17.10): ContactScene6 step, enabled vs disabled, interleaved (best of 41 rounds)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| disabled, 256 resting boxes | 257 | step | 1941243.00 | 0.00 | 1.94 |
-| enabled, 256 resting boxes | 257 | step | 1971548.00 | 0.00 | 1.97 |
-| disabled, 1024 resting boxes | 1025 | step | 7573096.00 | 0.00 | 7.57 |
-| enabled, 1024 resting boxes | 1025 | step | 7573756.00 | 0.00 | 7.57 |
-| disabled, 1000-box pile falling | 1001 | step | 14805863.00 | 0.00 | 14.81 |
-| enabled, 1000-box pile falling | 1001 | step | 15161327.00 | 0.00 | 15.16 |
+| disabled, 256 resting boxes | 257 | step | 1219361.00 | 0.00 | 1.22 |
+| enabled, 256 resting boxes | 257 | step | 1235172.00 | 0.00 | 1.24 |
+| disabled, 1024 resting boxes | 1025 | step | 5136322.00 | 0.00 | 5.14 |
+| enabled, 1024 resting boxes | 1025 | step | 5279452.00 | 0.00 | 5.28 |
+| disabled, 1000-box pile falling | 1001 | step | 6460842.00 | 0.00 | 6.46 |
+| enabled, 1000-box pile falling | 1001 | step | 6520817.00 | 0.00 | 6.52 |
 
 
 ### trace (17.10): solver step overhead summary
 
 | scene | spans recorded | µs per step (disabled, best) | overhead (median) | per-round range | same snapshot |
 |---|---:|---:|---:|---|---|
-| 256 resting boxes | 832 | 1941 | -0.48 % | -37.75 % .. 45.05 % | yes |
-| 1024 resting boxes | 832 | 7573 | 2.27 % | -28.92 % .. 20.88 % | yes |
-| 1000-box pile falling | 592 | 14806 | 0.21 % | -9.30 % .. 10.28 % | yes |
+| 256 resting boxes | 832 | 1219 | 0.46 % | -44.19 % .. 67.51 % | yes |
+| 1024 resting boxes | 832 | 5136 | 1.82 % | -27.80 % .. 33.82 % | yes |
+| 1000-box pile falling | 592 | 6461 | -0.35 % | -45.18 % .. 14.92 % | yes |
 
 ### trace (17.10): extreme span counts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 1e6 spans into a 4,096 ring | 1000000 | span | 130.71 | 7.65 | 130.71 |
-| spans nested 64 deep | 128000 | span | 110.99 | 9.01 | 14.21 |
+| 1e6 spans into a 4,096 ring | 1000000 | span | 92.07 | 10.86 | 92.07 |
+| spans nested 64 deep | 128000 | span | 82.08 | 12.18 | 10.51 |
 
 
 
@@ -5759,21 +5759,21 @@ wall held together by 155 breakable welds.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| split | 2592 | L slab res 24: 2 parts, excess 0.000 | 836205584.00 | 0.00 | 836.21 |
-| cluster | 2592 | L slab res 24: 3 parts, excess 0.000 | 112017627.00 | 0.00 | 112.02 |
-| split | 2500 | U slab res 30: 3 parts, excess 0.020 | 2479155473.00 | 0.00 | 2479.16 |
-| cluster | 2500 | U slab res 30: 4 parts, excess 0.045 | 171475391.00 | 0.00 | 171.48 |
+| split | 2592 | L slab res 24: 2 parts, excess 0.000 | 189272074.00 | 0.00 | 189.27 |
+| cluster | 2592 | L slab res 24: 3 parts, excess 0.000 | 20666598.00 | 0.00 | 20.67 |
+| split | 2500 | U slab res 30: 3 parts, excess 0.020 | 446100392.00 | 0.00 | 446.10 |
+| cluster | 2500 | U slab res 30: 4 parts, excess 0.045 | 54570132.00 | 0.00 | 54.57 |
 
 
 ### Fracture pipeline (17.5)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| voronoi | 100 | pre-fracture 100 seeds | 343544.19 | 0.00 | 34.35 |
-| voronoi | 1000 | pre-fracture 1000 seeds | 849670.41 | 0.00 | 849.67 |
-| cut | 1000 | 27 planes -> pieces (geometry) | 136932.08 | 0.01 | 136.93 |
-| spawn | 1000 | fragments -> hull bodies | 11432.27 | 0.09 | 11.43 |
-| step | 40 | bonded wall, 155 welds, awake (soft step) | 3047752.80 | 0.00 | 182.87 |
+| voronoi | 100 | pre-fracture 100 seeds | 333311.97 | 0.00 | 33.33 |
+| voronoi | 1000 | pre-fracture 1000 seeds | 563326.41 | 0.00 | 563.33 |
+| cut | 1000 | 27 planes -> pieces (geometry) | 61177.76 | 0.02 | 61.18 |
+| spawn | 1000 | fragments -> hull bodies | 4157.08 | 0.24 | 4.16 |
+| step | 40 | bonded wall, 155 welds, awake (soft step) | 1593168.98 | 0.00 | 95.59 |
 
 
 
@@ -5867,15 +5867,15 @@ the navmesh slide after the linear program breaks reciprocity).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| Orca (arrived 96 %, mean t 11 s, deepest overlap 0 mm, replans 6) | 64 | agent-tick | 270.40 | 3.70 | 20.75 |
-| SampledRvo (arrived 95 %, mean t 11 s, deepest overlap 0 mm, replans 6) | 64 | agent-tick | 2540.63 | 0.39 | 194.96 |
-| SocialForce (arrived 100 %, mean t 11 s, deepest overlap 0 mm, replans 15) | 64 | agent-tick | 281.20 | 3.56 | 21.58 |
-| Orca (arrived 99 %, mean t 10 s, deepest overlap 2 mm, replans 38) | 256 | agent-tick | 389.98 | 2.56 | 119.70 |
-| SampledRvo (arrived 100 %, mean t 10 s, deepest overlap 0 mm, replans 54) | 256 | agent-tick | 7088.37 | 0.14 | 2175.73 |
-| SocialForce (arrived 99 %, mean t 12 s, deepest overlap 0 mm, replans 90) | 256 | agent-tick | 399.20 | 2.50 | 122.53 |
-| Orca (arrived 96 %, mean t 12 s, deepest overlap 34 mm, replans 472) | 1024 | agent-tick | 1173.29 | 0.85 | 1440.53 |
-| SampledRvo (arrived 99 %, mean t 12 s, deepest overlap 512 mm, replans 753) | 1024 | agent-tick | 13380.21 | 0.07 | 16427.89 |
-| SocialForce (arrived 91 %, mean t 19 s, deepest overlap 43 mm, replans 1074) | 1024 | agent-tick | 1533.95 | 0.65 | 1883.35 |
+| Orca (arrived 96 %, mean t 11 s, deepest overlap 0 mm, replans 6) | 64 | agent-tick | 174.29 | 5.74 | 13.37 |
+| SampledRvo (arrived 95 %, mean t 11 s, deepest overlap 0 mm, replans 6) | 64 | agent-tick | 2457.12 | 0.41 | 188.55 |
+| SocialForce (arrived 100 %, mean t 11 s, deepest overlap 0 mm, replans 15) | 64 | agent-tick | 263.80 | 3.79 | 20.24 |
+| Orca (arrived 99 %, mean t 10 s, deepest overlap 2 mm, replans 38) | 256 | agent-tick | 482.61 | 2.07 | 148.13 |
+| SampledRvo (arrived 100 %, mean t 10 s, deepest overlap 0 mm, replans 54) | 256 | agent-tick | 5686.75 | 0.18 | 1745.51 |
+| SocialForce (arrived 99 %, mean t 12 s, deepest overlap 0 mm, replans 90) | 256 | agent-tick | 273.52 | 3.66 | 83.96 |
+| Orca (arrived 96 %, mean t 12 s, deepest overlap 34 mm, replans 472) | 1024 | agent-tick | 956.71 | 1.05 | 1174.62 |
+| SampledRvo (arrived 99 %, mean t 12 s, deepest overlap 512 mm, replans 753) | 1024 | agent-tick | 9746.49 | 0.10 | 11966.51 |
+| SocialForce (arrived 91 %, mean t 19 s, deepest overlap 43 mm, replans 1074) | 1024 | agent-tick | 966.83 | 1.03 | 1187.06 |
 
 
 
@@ -6159,8 +6159,8 @@ ticks, process start included.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| x86-64 (reference, no FMA; 1012-body hash 0x27240daf65efad83) | 1012 | tick | 2715755.54 | 0.00 | 977.67 |
-| skylake (speed variant, AVX2 + FMA; 1012-body hash 0xfe2cbe690611e464) | 1012 | tick | 2226506.48 | 0.00 | 801.54 |
+| x86-64 (reference, no FMA; 1012-body hash 0x186fb2aa17ede6ee) | 1012 | tick | 855451.29 | 0.00 | 307.96 |
+| skylake (speed variant, AVX2 + FMA; 1012-body hash 0xa69310993c60f2c4) | 1012 | tick | 874689.34 | 0.00 | 314.89 |
 
 
 

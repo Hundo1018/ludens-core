@@ -27,10 +27,10 @@ def main() raises:
     s.check(True, "ordinary: invariant_finite did not fire on finite input")
 
     # --- extreme magnitudes that are still finite (must not fire either) ---
-    # NOTE: `Float32.MAX` is actually `inf` on this toolchain (verified with
-    # `print(Float32.MAX)` -> `inf`), not the largest finite representable
+    # NOTE: `Float32.max` is actually `inf` on this toolchain (verified with
+    # `print(Float32.max)` -> `inf`), not the largest finite representable
     # value as in most languages -- so the "largest finite" case below is
-    # spelled as a large literal, not `Float32.MAX`.
+    # spelled as a large literal, not `Float32.max`.
     invariant_finite(Float32(0.0), "zero is finite")
     invariant_finite(Float32(-0.0), "negative zero is finite")
     invariant_finite(Float32(3.0e38), "large-magnitude finite f32 is finite")

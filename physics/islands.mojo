@@ -28,7 +28,7 @@ def island_count[B: Body6](bset: BodySet[B]) -> Int:
     return len(seen)
 
 
-def find_root(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
+def find_root(parent: Span[Int, MutUnsafeUntrackedOrigin], i: Int) -> Int:
     var r = i
     while parent[r] != r:
         var pr = parent[r]
@@ -39,7 +39,7 @@ def find_root(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
 
 
 def refresh_islands[B: Body6](
-    mut bset: BodySet[B], edges: Span[Int, MutUntrackedOrigin], n_contacts: Int, mut scratch: FrameArena
+    mut bset: BodySet[B], edges: Span[Int, MutUnsafeUntrackedOrigin], n_contacts: Int, mut scratch: FrameArena
 ):
     """Union-find over the constraint graph, then the wake rule: an island
     with ANY awake member wakes entirely. `edges` is the flat list

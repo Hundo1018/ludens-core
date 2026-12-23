@@ -75,7 +75,7 @@ def pair_kernel[LT: TensorLayout, ILT: TensorLayout, CLT: TensorLayout](
             continue
         # one atomic claim per hit; overflow is detected on the host by
         # comparing the cursor against the capacity
-        var slot = Int(Atomic.fetch_add(cursor.ptr, Int32(1)))
+        var slot = Int(Atomic.fetch_add(cursor.unsafe_ptr(), Int32(1)))
         if slot < ncap:
             out_a[slot] = rebind[out_a.ElementType](Int32(Int(i)))
             out_b[slot] = rebind[out_b.ElementType](Int32(j))

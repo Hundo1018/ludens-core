@@ -68,7 +68,7 @@ def _run(workers: Int, stride: Int, mode: Int) raises -> Int:
                     acc += Int64((w + k) & 3)
                 base.unsafe_store(acc)
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         for i in range(len(slots)):
             slots[i] = 0

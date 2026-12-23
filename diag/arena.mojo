@@ -22,8 +22,8 @@ via `unsafe_offset` + `unsafe_bitcast[T]()`, and returns them as a `Span[T]`.
 (the compiler's own fixit says so) since neither this package nor any other
 in the engine had needed them before.
 
-Origin note: the returned `Span[T]` is declared `MutUntrackedOrigin` (per the
-`mojo-syntax` skill: "use `UntrackedOrigin` if lifetime is managed
+Origin note: the returned `Span[T]` is declared `MutUnsafeUntrackedOrigin` (per the
+`mojo-syntax` skill: "use `UnsafeUntrackedOrigin` if lifetime is managed
 explicitly"), not tied to `origin_of(self)`. That is a deliberate, documented
 unsafety: `Allocation.unsafe_ptr()` returns a pointer whose tracked origin is
 the `Allocation`'s OWN internal field (one level deeper than `self`), which
@@ -71,7 +71,7 @@ struct FrameArena(Movable):
     host must keep it alive while the arena is in use."""
 
     var _alloc: Allocation[UInt8]
-    var _block: Span[UInt8, MutUntrackedOrigin]
+    var _block: Span[UInt8, MutUnsafeUntrackedOrigin]
     var capacity: Int
     var offset: Int
     var overflow_count: Int
@@ -83,9 +83,9 @@ struct FrameArena(Movable):
         self._owned = True
         self._spill = List[List[UInt8]]()
         self._demand = 0
-        self._alloc = alloc(Layout[UInt8](count=max(capacity, 1)))
-        self._block = Span[UInt8, MutUntrackedOrigin](
-            unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](),
+        self._alloc = alloc(Layout[UInt8](length=max(capacity, 1)))
+        self._block = Span[UInt8, MutUnsafeUntrackedOrigin](
+            unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](),
             length=capacity,
         )
         self.capacity = capacity
@@ -93,7 +93,7 @@ struct FrameArena(Movable):
         self.overflow_count = 0
 
     @staticmethod
-    def from_block(block: Span[UInt8, MutUntrackedOrigin]) -> Self:
+    def from_block(block: Span[UInt8, MutUnsafeUntrackedOrigin]) -> Self:
         """An arena over host memory: `block` is used as-is, never freed by
         the arena. Only a one-byte placeholder is allocated of its own."""
         var a = Self(0)
@@ -114,16 +114,16 @@ struct FrameArena(Movable):
             self._spill.clear()
             if self._owned:
                 var want = _align_up(self._demand + self._demand // 2, 4096)
-                var fresh = alloc(Layout[UInt8](count=want))
+                var fresh = alloc(Layout[UInt8](length=want))
                 swap(self._alloc, fresh)
                 dealloc(fresh^)
-                self._block = Span[UInt8, MutUntrackedOrigin](
-                    unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](), length=want
+                self._block = Span[UInt8, MutUnsafeUntrackedOrigin](
+                    unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](), length=want
                 )
                 self.capacity = want
         self._demand = 0
 
-    def _take(mut self, need: Int, align: Int) -> Pointer[UInt8, MutUntrackedOrigin]:
+    def _take(mut self, need: Int, align: Int) -> Pointer[UInt8, MutUnsafeUntrackedOrigin]:
         """`need` bytes at an address that is a multiple of `align`, valid until the next `reset`: from the block, or
         spilled when they do not fit."""
         self._demand = _align_up(self._demand, align) + need
@@ -135,15 +135,15 @@ struct FrameArena(Movable):
         if not self._owned:
             self.overflow_count += 1
         self._spill.append(List[UInt8](capacity=need + align))
-        var q = self._spill[len(self._spill) - 1].unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin]()
+        var q = self._spill[len(self._spill) - 1].unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         return q.unsafe_offset(-Int(q) & (align - 1))
 
-    def scratch[T: TrivialRegisterPassable](mut self, n: Int, fill: T) -> Span[T, MutUntrackedOrigin]:
+    def scratch[T: TrivialRegisterPassable](mut self, n: Int, fill: T) -> Span[T, MutUnsafeUntrackedOrigin]:
         """`n` elements set to `fill`, valid until the next `reset`. Never raises: what does not fit is allocated on its
         own and freed at the next `reset`. On a host block (which cannot grow) each such request counts in
         `overflow_count`."""
         var p = self._take(max(n, 0) * size_of[T](), align_of[T]())
-        var out = Span[T, MutUntrackedOrigin](unsafe_ptr=p.unsafe_bitcast[T](), length=max(n, 0))
+        var out = Span[T, MutUnsafeUntrackedOrigin](unsafe_ptr=p.unsafe_bitcast[T](), length=max(n, 0))
         for i in range(len(out)):
             out[i] = fill
         return out
@@ -151,7 +151,7 @@ struct FrameArena(Movable):
     def used(self) -> Int:
         return self.offset
 
-    def alloc[T: AnyType](mut self, n: Int) raises -> Span[T, MutUntrackedOrigin]:
+    def alloc[T: AnyType](mut self, n: Int) raises -> Span[T, MutUnsafeUntrackedOrigin]:
         """Carve `n` uninitialized, `align_of[T]()`-aligned elements of `T` out
         of the arena's remaining space. Raises (and counts
         `overflow_count`) if `n` elements do not fit in what's left before the
@@ -174,8 +174,8 @@ struct FrameArena(Movable):
         self.offset = start + need
         var p = self._block.unsafe_ptr().unsafe_offset(start).unsafe_bitcast[
             T
-        ]().unsafe_origin_cast[MutUntrackedOrigin]()
-        return Span[T, MutUntrackedOrigin](unsafe_ptr=p, length=n)
+        ]().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        return Span[T, MutUnsafeUntrackedOrigin](unsafe_ptr=p, length=n)
 
 
 struct ScratchList[T: Copyable & Deinitable](Movable, Sized):
@@ -183,15 +183,15 @@ struct ScratchList[T: Copyable & Deinitable](Movable, Sized):
     larger piece of the arena, so it dies with the arena's next `reset`. Built without an arena it owns ordinary heap
     memory (a worker task has no arena of its own). Elements must need no destructor: in an arena none runs."""
 
-    var _p: Pointer[Self.T, MutUntrackedOrigin]
+    var _p: Pointer[Self.T, MutUnsafeUntrackedOrigin]
     var _n: Int
     var _cap: Int
-    var _arena: Optional[Pointer[FrameArena, MutUntrackedOrigin]]
+    var _arena: Optional[Pointer[FrameArena, MutUnsafeUntrackedOrigin]]
     var _heap: List[Self.T]
 
     def __init__(out self):
         self._heap = List[Self.T]()
-        self._p = self._heap.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin]()
+        self._p = self._heap.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self._n = 0
         self._cap = 0
         self._arena = None
@@ -202,19 +202,19 @@ struct ScratchList[T: Copyable & Deinitable](Movable, Sized):
         self._n = 0
         self._cap = max(capacity, 4)
         self._p = arena._take(self._cap * size_of[Self.T](), align_of[Self.T]()).unsafe_bitcast[Self.T]()
-        self._arena = Pointer(to=arena).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._arena = Pointer(to=arena).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
 
     def __len__(self) -> Int:
         return self._n
 
-    def __getitem__(self, i: Int) -> ref[MutUntrackedOrigin] Self.T:
+    def __getitem__(self, i: Int) -> ref[MutUnsafeUntrackedOrigin] Self.T:
         debug_assert(0 <= i and i < self._n, "ScratchList: index out of range")
         return self._p.unsafe_offset(i)[]
 
     def append(mut self, var v: Self.T):
         if not self._arena:
             self._heap.append(v^)
-            self._p = self._heap.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin]()
+            self._p = self._heap.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
             self._n += 1
             return
         if self._n == self._cap:

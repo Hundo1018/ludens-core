@@ -103,7 +103,7 @@ def bench_id(n: Int) raises -> Int:
     var qdd = List[Real]()
     for i in range(n):
         qdd.append(Real(i) * 0.02)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(3):
         var t0 = Int(perf_counter_ns())
         for _ in range(STEPS):
@@ -134,7 +134,7 @@ def bench_kind(n: Int, prismatic: Bool, limits: Bool) raises -> Int:
     var zero = List[Real]()
     for _ in range(n):
         zero.append(0)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(3):
         var t0 = Int(perf_counter_ns())
         for _ in range(STEPS):

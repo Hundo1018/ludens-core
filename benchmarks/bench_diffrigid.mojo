@@ -35,7 +35,7 @@ comptime E: Real = 0.6
 
 def _rows(mut t: BenchTable, steps: Int) raises:
     var dt = Real(1.0 / 480.0)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -48,7 +48,7 @@ def _rows(mut t: BenchTable, steps: Int) raises:
             best = d
     t.add("rigid rollout (value only)", steps, "rollout", best, ITERS)
 
-    var b2 = Int.MAX
+    var b2 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -62,7 +62,7 @@ def _rows(mut t: BenchTable, steps: Int) raises:
             b2 = d
     t.add("rigid rollout + forward AD", steps, "rollout", b2, ITERS)
 
-    var b3 = Int.MAX
+    var b3 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -75,7 +75,7 @@ def _rows(mut t: BenchTable, steps: Int) raises:
             b3 = d
     t.add("soft rollout (value only)", steps, "rollout", b3, ITERS)
 
-    var b4 = Int.MAX
+    var b4 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):

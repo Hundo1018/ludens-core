@@ -71,7 +71,7 @@ struct Rope(Copyable, Movable, ContinuumSolver):
         self.tension = List[Real](length=segments, fill=0)
         self.alpha = alpha
         self.radius = radius
-        self.break_tension = Real.MAX
+        self.break_tension = Real.max
         self.end_body = List[Int](length=2, fill=-1)
         self.end_local = List[Vec3](length=2, fill=Vec3(0, 0, 0, 0))
         self.damping = 0.999
@@ -95,7 +95,7 @@ struct Rope(Copyable, Movable, ContinuumSolver):
         self.prev[i] = p
         self.w[i] = 0
 
-    def tie(mut self, mut sc: ContactScene6[QuatBody6], break_tension: Real = Real.MAX) raises -> Int:
+    def tie(mut self, mut sc: ContactScene6[QuatBody6], break_tension: Real = Real.max) raises -> Int:
         """Give the rope a load path in the solver: a distance joint of the
         rope's rest length between its two ends (a pinned end gets a
         static, non-colliding anchor body). The joint carries whatever hangs
@@ -122,8 +122,8 @@ struct Rope(Copyable, Movable, ContinuumSolver):
         for s in range(len(self.rest)):
             total += self.rest[s]
         self.tie_joint = sc.add_joint(Joint6.distance(ids[0], ids[1], loc[0], loc[1], total))
-        if break_tension < Real.MAX:
-            sc.set_joint_break(self.tie_joint, break_tension, Real.MAX)
+        if break_tension < Real.max:
+            sc.set_joint_break(self.tie_joint, break_tension, Real.max)
         return self.tie_joint
 
     def length(self) -> Real:

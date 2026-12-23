@@ -41,16 +41,16 @@ parallel (`bench_collide_par`)."""
 
 
 struct _NarrowTask(Task):
-    var col: Pointer[ColliderSet, MutUntrackedOrigin]
-    var poses: Pointer[List[Pose3], MutUntrackedOrigin]
-    var vels: Pointer[List[Vec3], MutUntrackedOrigin]
-    var omegas: Pointer[List[Vec3], MutUntrackedOrigin]
-    var ci: Pointer[ScratchList[Int], MutUntrackedOrigin]
-    var cj: Pointer[ScratchList[Int], MutUntrackedOrigin]
-    var outs: Pointer[List[ScratchList[RawContact]], MutUntrackedOrigin]
-    var souts: Pointer[List[ScratchList[RawContact]], MutUntrackedOrigin]
-    var counts: Pointer[List[Int], MutUntrackedOrigin]
-    var scounts: Pointer[List[Int], MutUntrackedOrigin]
+    var col: Pointer[ColliderSet, MutUnsafeUntrackedOrigin]
+    var poses: Pointer[List[Pose3], MutUnsafeUntrackedOrigin]
+    var vels: Pointer[List[Vec3], MutUnsafeUntrackedOrigin]
+    var omegas: Pointer[List[Vec3], MutUnsafeUntrackedOrigin]
+    var ci: Pointer[ScratchList[Int], MutUnsafeUntrackedOrigin]
+    var cj: Pointer[ScratchList[Int], MutUnsafeUntrackedOrigin]
+    var outs: Pointer[List[ScratchList[RawContact]], MutUnsafeUntrackedOrigin]
+    var souts: Pointer[List[ScratchList[RawContact]], MutUnsafeUntrackedOrigin]
+    var counts: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var scounts: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var chunk: Int
     var spec_dt: Real
     var margin_base: Real
@@ -71,16 +71,16 @@ struct _NarrowTask(Task):
         spec_dt: Real,
         margin_base: Real,
     ):
-        self.col = Pointer(to=col).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.poses = Pointer(to=poses).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.vels = Pointer(to=vels).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.omegas = Pointer(to=omegas).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.ci = Pointer(to=ci).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.cj = Pointer(to=cj).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.outs = Pointer(to=outs).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.souts = Pointer(to=souts).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.counts = Pointer(to=counts).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.scounts = Pointer(to=scounts).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.col = Pointer(to=col).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.poses = Pointer(to=poses).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.vels = Pointer(to=vels).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.omegas = Pointer(to=omegas).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.ci = Pointer(to=ci).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.cj = Pointer(to=cj).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.outs = Pointer(to=outs).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.souts = Pointer(to=souts).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.counts = Pointer(to=counts).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.scounts = Pointer(to=scounts).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.chunk = chunk
         self.spec_dt = spec_dt
         self.margin_base = margin_base
@@ -147,12 +147,12 @@ def narrow_parallel(
 
 
 struct _PrepTask[B: Body6](Task):
-    var bset: Pointer[BodySet[Self.B], MutUntrackedOrigin]
-    var col: Pointer[ColliderSet, MutUntrackedOrigin]
-    var cache: Pointer[List[ContactConstraint], MutUntrackedOrigin]
-    var cidx: Pointer[KeyIndex, MutUntrackedOrigin]
-    var raws: Pointer[ScratchList[RawContact], MutUntrackedOrigin]
-    var out: Pointer[List[ContactConstraint], MutUntrackedOrigin]
+    var bset: Pointer[BodySet[Self.B], MutUnsafeUntrackedOrigin]
+    var col: Pointer[ColliderSet, MutUnsafeUntrackedOrigin]
+    var cache: Pointer[List[ContactConstraint], MutUnsafeUntrackedOrigin]
+    var cidx: Pointer[KeyIndex, MutUnsafeUntrackedOrigin]
+    var raws: Pointer[ScratchList[RawContact], MutUnsafeUntrackedOrigin]
+    var out: Pointer[List[ContactConstraint], MutUnsafeUntrackedOrigin]
     var warm: Bool
     var match_scale: Real
 
@@ -167,12 +167,12 @@ struct _PrepTask[B: Body6](Task):
         warm: Bool,
         match_scale: Real,
     ):
-        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.col = Pointer(to=col).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.cache = Pointer(to=cache).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.cidx = Pointer(to=cidx).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.raws = Pointer(to=raws).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.col = Pointer(to=col).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.cache = Pointer(to=cache).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.cidx = Pointer(to=cidx).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.raws = Pointer(to=raws).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.warm = warm
         self.match_scale = match_scale
 
@@ -203,11 +203,11 @@ def prep_parallel[B: Body6](
 
 
 struct _BpTask[BP: BroadPhase](Task):
-    var bp: Pointer[Self.BP, MutUntrackedOrigin]
-    var boxes: Pointer[List[AABB[Self.BP.dim]], MutUntrackedOrigin]
-    var statics: Pointer[List[Bool], MutUntrackedOrigin]
-    var outs: Pointer[List[List[Pair]], MutUntrackedOrigin]
-    var skip: Pointer[List[Bool], MutUntrackedOrigin]
+    var bp: Pointer[Self.BP, MutUnsafeUntrackedOrigin]
+    var boxes: Pointer[List[AABB[Self.BP.dim]], MutUnsafeUntrackedOrigin]
+    var statics: Pointer[List[Bool], MutUnsafeUntrackedOrigin]
+    var outs: Pointer[List[List[Pair]], MutUnsafeUntrackedOrigin]
+    var skip: Pointer[List[Bool], MutUnsafeUntrackedOrigin]
     var chunk: Int
 
     def __init__(
@@ -219,11 +219,11 @@ struct _BpTask[BP: BroadPhase](Task):
         mut skip: List[Bool],
         chunk: Int,
     ):
-        self.skip = Pointer(to=skip).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.bp = Pointer(to=bp).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.boxes = Pointer(to=boxes).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.statics = Pointer(to=statics).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.outs = Pointer(to=outs).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.skip = Pointer(to=skip).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.bp = Pointer(to=bp).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.boxes = Pointer(to=boxes).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.statics = Pointer(to=statics).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.outs = Pointer(to=outs).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.chunk = chunk
 
     def run(self, k: Int):

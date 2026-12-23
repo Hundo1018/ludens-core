@@ -91,8 +91,8 @@ def main() raises:
     var host = List[UInt8](capacity=64)
     for _ in range(64):
         host.append(0xAB)
-    var block = Span[UInt8, MutUntrackedOrigin](
-        unsafe_ptr=host.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](), length=64
+    var block = Span[UInt8, MutUnsafeUntrackedOrigin](
+        unsafe_ptr=host.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](), length=64
     )
     var hosted = FrameArena.from_block(block)
     s.eqi(hosted.capacity, 64, "host block: capacity is the block length")
@@ -149,7 +149,7 @@ def main() raises:
     s.eqi(sc.overflow_count, 0, "scratch: a spill of an arena that can grow is not an overflow")
     var hostb = List[UInt8](length=64, fill=0xAB)
     var hs = FrameArena.from_block(
-        Span[UInt8, MutUntrackedOrigin](unsafe_ptr=hostb.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](), length=64)
+        Span[UInt8, MutUnsafeUntrackedOrigin](unsafe_ptr=hostb.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](), length=64)
     )
     for _ in range(2):
         hs.reset()

@@ -95,7 +95,7 @@ def collide_poly_circle(p: Poly2, c: Poly2, speculative: Real) -> Manifold2:
         var n = d / dist if dist > Real(1e-9) else p.norm(0)
         return _one(n, q + n * p.radius, center - n * c.radius, 0)
     var best = 0
-    var sep = -Real.MAX
+    var sep = -Real.max
     for i in range(p.count):
         var s = dot2(p.norm(i), center - p.vert(i))
         if s > sep:
@@ -128,11 +128,11 @@ def collide_poly_circle(p: Poly2, c: Poly2, speculative: Real) -> Manifold2:
 
 def _max_separation(p1: Poly2, p2: Poly2) -> Tuple[Int, Real]:
     var best = 0
-    var max_sep = -Real.MAX
+    var max_sep = -Real.max
     for i in range(p1.count):
         var n = p1.norm(i)
         var v1 = p1.vert(i)
-        var si = Real.MAX
+        var si = Real.max
         for j in range(p2.count):
             var sij = dot2(n, p2.vert(j) - v1)
             if sij < si:
@@ -284,7 +284,7 @@ def collide_polygons(a: Poly2, b: Poly2, speculative: Real) -> Manifold2:
     if sep_b > sep_a + Real(0.1) * LINEAR_SLOP:
         flip = True
         var dir = b.norm(edge_b)
-        var min_dot = Real.MAX
+        var min_dot = Real.max
         edge_a = 0
         for i in range(a.count):
             var d = dot2(dir, a.norm(i))
@@ -294,7 +294,7 @@ def collide_polygons(a: Poly2, b: Poly2, speculative: Real) -> Manifold2:
     else:
         flip = False
         var dir = a.norm(edge_a)
-        var min_dot = Real.MAX
+        var min_dot = Real.max
         edge_b = 0
         for i in range(b.count):
             var d = dot2(dir, b.norm(i))
@@ -345,7 +345,7 @@ def collide_face(a: Vec2, b: Vec2, body: Poly2, speculative: Real) -> Manifold2:
         return _one(n, c - n * (body.radius + s), c - n * body.radius, 0)
     var dir = face.norm(0)
     var edge_b = 0
-    var min_dot = Real.MAX
+    var min_dot = Real.max
     for i in range(body.count):
         var d = dot2(dir, body.norm(i))
         if d < min_dot:

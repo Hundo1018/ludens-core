@@ -48,7 +48,7 @@ def _pile() -> ContactScene6[QuatBody6]:
 
 
 def time_pile():
-    var best = Int.MAX
+    var best = Int.max
     var g = Vec3(0, -9.8, 0, 0)
     var last = _pile()
     for _ in range(REPS):
@@ -72,7 +72,7 @@ def time_pile():
 
 
 def time_motor():
-    var best = Int.MAX
+    var best = Int.max
     var acc = Vec3(0, 0, 0, 0)
     for _ in range(REPS):
         var m = Motor3.identity()

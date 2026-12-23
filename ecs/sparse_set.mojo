@@ -25,10 +25,9 @@ struct _SparseSetIter[
     var index: Int
     var src: Pointer[SparseSet[Self.T], Self.origin]
 
-    def __has_next__(self) -> Bool:
-        return self.index < len(self.src[])
-
-    def __next__(mut self) -> Self.T:
+    def __next__(mut self) raises StopIteration -> Self.T:
+        if self.index >= len(self.src[]):
+            raise StopIteration()
         var val = self.src[]._data[self.index]
         self.index += 1
         return val

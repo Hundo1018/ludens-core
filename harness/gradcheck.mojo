@@ -44,7 +44,7 @@ struct GradReport(Copyable, Movable):
         self.errors = List[Float64]()
         self.crossings = List[Int]()
         self.best_step = 0
-        self.best_error = Float64.MAX
+        self.best_error = Float64.max
 
     def passed(self, tol: Float64) -> Bool:
         return self.best_error <= tol

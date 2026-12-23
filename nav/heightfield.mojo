@@ -325,6 +325,11 @@ struct CompactField(Movable):
         self.h = List[Int]()
         self.cx = List[Int]()
         self.cz = List[Int]()
+        self.con = List[Int]()
+        self.avail = List[Bool]()
+        self.blocked = List[Bool]()
+        self.walk = List[Bool]()
+        self.dist = List[Int]()
         for z in range(hf.depth):
             for x in range(hf.width):
                 var col = x + z * hf.width

@@ -480,8 +480,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if j.a < 0 or j.a >= n or j.b < 0 or j.b >= n:
             raise Error("ContactScene6.add_joint: body index out of range")
         self.joints.append(j)
-        self.break_force.append(Real.MAX)
-        self.break_torque.append(Real.MAX)
+        self.break_force.append(Real.max)
+        self.break_torque.append(Real.max)
         self.peak_force.append(0)
         self.peak_torque.append(0)
         self._ensure_ext()
@@ -547,7 +547,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         A scene can describe such a joint by its kind, bodies and anchors alone."""
         if not self.joint_has_creation_frame(c):
             return False
-        if self.break_force[c] < Real.MAX or self.break_torque[c] < Real.MAX:
+        if self.break_force[c] < Real.max or self.break_torque[c] < Real.max:
             return False
         ref e = self.jext[c]
         return not e.active() and e.lim_on == self._new_ext(self.joints[c]).lim_on
@@ -1330,8 +1330,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         / spring cleared, collide flag kept."""
         var c = self._ext_index(j, "reset_joint_ext")
         var keep = self.jext[c].collide
-        self.jext[c] = self._new_ext(self.joints[c])
-        self.jext[c].collide = keep
+        var fresh = self._new_ext(self.joints[c])
+        fresh.collide = keep
+        self.jext[c] = fresh^
         self._ensure_ext()
 
     def set_joint_limits(mut self, j: Int, lo: Real, hi: Real) raises:
@@ -2010,7 +2011,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         _ = len(dirs)
         return out^
 
-    def _constraint_edges(mut self, pairs: List[ContactConstraint]) -> Span[Int, MutUntrackedOrigin]:
+    def _constraint_edges(mut self, pairs: List[ContactConstraint]) -> Span[Int, MutUnsafeUntrackedOrigin]:
         """The flat `(a, b)` edge list `islands.refresh_islands` takes:
         this step's contacts first, then the joints -- the order the island
         union-find has always merged them in."""
@@ -2352,7 +2353,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             self.counters.incr(ARENA_OVERFLOW, Int64(self._scratch.overflow_count))
             self._scratch.overflow_count = 0
 
-    def use_scratch_block(mut self, block: Span[UInt8, MutUntrackedOrigin]):
+    def use_scratch_block(mut self, block: Span[UInt8, MutUnsafeUntrackedOrigin]):
         """Take the step's temporaries (candidate pairs, raw contacts, boxes, island and support-graph arrays) from the
         host's memory (ROADMAP 17.75): it must outlive the scene and is never freed here. What does not fit is allocated
         for that step alone and counted in `ARENA_OVERFLOW`; the result of the step does not depend on the block."""
@@ -2468,7 +2469,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         island writes only its own slot."""
         # an untracked pointer: `self` methods below (`_apply_locks`) would
         # otherwise invalidate a reference into `self.island_sweeps`
-        var scp = Pointer(to=self.island_sweeps[slot]).unsafe_origin_cast[MutUntrackedOrigin]()
+        var scp = Pointer(to=self.island_sweeps[slot]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         prepare_into(scp[], self.bset, pairs, plo, phi)
         for sub in range(substeps):
             # gravity: DYNAMIC members of this island only. A kinematic body
@@ -2865,7 +2866,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         cfg.max_mass_ratio = max_mass_ratio
         self.step(dt, gravity, cfg)
 
-    def _own_excess(mut self, gravity: Vec3) -> Span[Real, MutUntrackedOrigin]:
+    def _own_excess(mut self, gravity: Vec3) -> Span[Real, MutUnsafeUntrackedOrigin]:
         """ROADMAP 17.19 A2: per body, the upward force its scaled mass adds
         to each of its supports. The solver weighs a scaled body as m_c > m,
         so its contacts carry (m_c - m) * |a| more than its true weight, where
@@ -2886,7 +2887,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             own[i] = (mc - m) * (Real(0) - dot(a, up))
         return own
 
-    def _report_excess(mut self, mut pairs: List[ContactConstraint], own: Span[Real, MutUntrackedOrigin], gravity: Vec3):
+    def _report_excess(mut self, mut pairs: List[ContactConstraint], own: Span[Real, MutUnsafeUntrackedOrigin], gravity: Vec3):
         """ROADMAP 17.19 A2: moves each scaled body's excess weight from the
         solved impulses into the report (`contacts_of`, `joint_reaction`);
         the solve itself is unchanged, so the default path and the golden are too.
@@ -3360,7 +3361,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._finish_step(pairs^, own, dt, gravity, cfg)
 
     def _finish_step(
-        mut self, var pairs: List[ContactConstraint], own: Span[Real, MutUntrackedOrigin], dt: Real, gravity: Vec3, cfg: SolverConfig
+        mut self, var pairs: List[ContactConstraint], own: Span[Real, MutUnsafeUntrackedOrigin], dt: Real, gravity: Vec3, cfg: SolverConfig
     ):
         """The end of every solve path (serial, island-parallel, tiered): sleep,
         NaN quarantine, the report's excess and held loads, debug draw, events,
@@ -3548,11 +3549,11 @@ struct _RayTask(Task):
     """A chunk of rays per item, each written to its own slot of `out`
     (17.53)."""
 
-    var cs: Pointer[ColliderSet, ImmUntrackedOrigin]
-    var idx: Pointer[QueryIndex, ImmUntrackedOrigin]
-    var origins: Pointer[List[Vec3], ImmUntrackedOrigin]
-    var dirs: Pointer[List[Vec3], ImmUntrackedOrigin]
-    var out: Pointer[List[Hit], MutUntrackedOrigin]
+    var cs: Pointer[ColliderSet, ImmUnsafeUntrackedOrigin]
+    var idx: Pointer[QueryIndex, ImmUnsafeUntrackedOrigin]
+    var origins: Pointer[List[Vec3], ImmUnsafeUntrackedOrigin]
+    var dirs: Pointer[List[Vec3], ImmUnsafeUntrackedOrigin]
+    var out: Pointer[List[Hit], MutUnsafeUntrackedOrigin]
     var max_t: Real
     var f: QueryFilter
 
@@ -3560,11 +3561,11 @@ struct _RayTask(Task):
         out self, cs: ColliderSet, idx: QueryIndex, origins: List[Vec3], dirs: List[Vec3],
         mut out: List[Hit], max_t: Real, f: QueryFilter,
     ):
-        self.cs = Pointer(to=cs).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.idx = Pointer(to=idx).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.origins = Pointer(to=origins).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.dirs = Pointer(to=dirs).unsafe_origin_cast[ImmUntrackedOrigin]()
-        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.cs = Pointer(to=cs).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.idx = Pointer(to=idx).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.origins = Pointer(to=origins).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.dirs = Pointer(to=dirs).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.max_t = max_t
         self.f = f
 
@@ -3593,14 +3594,14 @@ struct _TierTask[BB: Body6, PBP: BroadPhase](Task):
     """One due island of the tiered step per item (17.85, 17.100 item 6):
     `todo[j]` is the island ordinal, its tier gives period, substeps, iters."""
 
-    var scene: Pointer[ContactScene6[Self.BB, Self.PBP], MutUntrackedOrigin]
-    var pairs2: Pointer[List[ContactConstraint], MutUntrackedOrigin]
-    var plo: Pointer[List[Int], MutUntrackedOrigin]
-    var labels: Pointer[List[Int], MutUntrackedOrigin]
-    var members: Pointer[List[Int], MutUntrackedOrigin]
-    var mcnt: Pointer[List[Int], MutUntrackedOrigin]
-    var itier: Pointer[List[Int], MutUntrackedOrigin]
-    var todo: Pointer[List[Int], MutUntrackedOrigin]
+    var scene: Pointer[ContactScene6[Self.BB, Self.PBP], MutUnsafeUntrackedOrigin]
+    var pairs2: Pointer[List[ContactConstraint], MutUnsafeUntrackedOrigin]
+    var plo: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var labels: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var members: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var mcnt: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var itier: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var todo: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var dt: Real
     var gravity: Vec3
     var hertz: Real
@@ -3620,14 +3621,14 @@ struct _TierTask[BB: Body6, PBP: BroadPhase](Task):
         mut todo: List[Int],
         dt: Real, gravity: Vec3, hertz: Real, zeta: Real, mu: Real, rest_threshold: Real,
     ):
-        self.scene = Pointer(to=scene).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.plo = Pointer(to=plo).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.labels = Pointer(to=labels).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.members = Pointer(to=members).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.mcnt = Pointer(to=mcnt).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.itier = Pointer(to=itier).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.todo = Pointer(to=todo).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.scene = Pointer(to=scene).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.plo = Pointer(to=plo).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.labels = Pointer(to=labels).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.members = Pointer(to=members).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.mcnt = Pointer(to=mcnt).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.itier = Pointer(to=itier).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.todo = Pointer(to=todo).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.dt = dt
         self.gravity = gravity
         self.hertz = hertz
@@ -3656,13 +3657,13 @@ struct _TierTask[BB: Body6, PBP: BroadPhase](Task):
 struct _IslandTask[BB: Body6, PBP: BroadPhase](Task):
     """One island per item: islands write disjoint bodies and pairs."""
 
-    var scene: Pointer[ContactScene6[Self.BB, Self.PBP], MutUntrackedOrigin]
-    var pairs2: Pointer[List[ContactConstraint], MutUntrackedOrigin]
-    var plo: Pointer[List[Int], MutUntrackedOrigin]
-    var phi: Pointer[List[Int], MutUntrackedOrigin]
-    var labels: Pointer[List[Int], MutUntrackedOrigin]
-    var members: Pointer[List[Int], MutUntrackedOrigin]
-    var mstart: Pointer[List[Int], MutUntrackedOrigin]
+    var scene: Pointer[ContactScene6[Self.BB, Self.PBP], MutUnsafeUntrackedOrigin]
+    var pairs2: Pointer[List[ContactConstraint], MutUnsafeUntrackedOrigin]
+    var plo: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var phi: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var labels: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var members: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var mstart: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var gravity: Vec3
     var h: Real
     var substeps: Int
@@ -3674,7 +3675,7 @@ struct _IslandTask[BB: Body6, PBP: BroadPhase](Task):
     var rest_threshold: Real
     var ccd: Bool
     var ccd_all: Bool
-    var times: Pointer[List[Int], MutUntrackedOrigin]  # [2k] start, [2k + 1] end per island (17.80 (c))
+    var times: Pointer[List[Int], MutUnsafeUntrackedOrigin]  # [2k] start, [2k + 1] end per island (17.80 (c))
     var timed: Bool
 
     def __init__(
@@ -3691,17 +3692,17 @@ struct _IslandTask[BB: Body6, PBP: BroadPhase](Task):
         mut times: List[Int], timed: Bool,
         ccd: Bool = False, ccd_all: Bool = False,
     ):
-        self.scene = Pointer(to=scene).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.times = Pointer(to=times).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.scene = Pointer(to=scene).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.times = Pointer(to=times).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.timed = timed
         self.ccd = ccd
         self.ccd_all = ccd_all
-        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.plo = Pointer(to=plo).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.phi = Pointer(to=phi).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.labels = Pointer(to=labels).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.members = Pointer(to=members).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.mstart = Pointer(to=mstart).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.plo = Pointer(to=plo).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.phi = Pointer(to=phi).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.labels = Pointer(to=labels).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.members = Pointer(to=members).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.mstart = Pointer(to=mstart).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.gravity = gravity
         self.h = h
         self.substeps = substeps
@@ -3926,6 +3927,8 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
                         out.wi(len(kh.v))
                         for v in range(len(kh.v)):
                             out.wf(kh.v[v])
+            case _:
+                pass
     out.wi(len(pick.joints))
     for j in pick.joints:
         var jt = sc.joints[j]
@@ -4227,7 +4230,7 @@ def _cap(n: Int) -> Int:
 def _finite(x: Real) raises -> Real:
     """A geometry value read from a snapshot (hull, mesh, heightfield):
     NaN or infinity there breaks the collision code, so it raises (#207)."""
-    if not (x == x) or x > Real.MAX or x < -Real.MAX:
+    if not (x == x) or x > Real.max or x < -Real.max:
         raise Error("physics.serialize: corrupt snapshot (non-finite geometry)")
     return x
 
@@ -4415,6 +4418,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 sc.colliders.mesh_id[bi] = len(sc.colliders.comp_first)
                 sc.colliders.comp_first.append(f0)
                 sc.colliders.comp_n.append(nk)
+            case _:
+                pass
     # removed slots go back on the free list, after every slot is pushed (a push takes a free slot): otherwise the
     # next body added after a load got another slot than in the world that was saved
     for i in range(nb):
@@ -4441,8 +4446,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             raise Error("physics.serialize: corrupt snapshot (joint kind)")
         sc.joints.append(Joint6(kind, a, b, la, lb, rest, axa, axb, acc, acca, ratio))
         # break thresholds are read after the island labels (format 4)
-        sc.break_force.append(Real.MAX)
-        sc.break_torque.append(Real.MAX)
+        sc.break_force.append(Real.max)
+        sc.break_torque.append(Real.max)
         sc.peak_force.append(0)
         sc.peak_torque.append(0)
     var ns = r.ri()
@@ -4759,7 +4764,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             sc.bset.any_bullet = True
 
 
-def _uf_find(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
+def _uf_find(parent: Span[Int, MutUnsafeUntrackedOrigin], i: Int) -> Int:
     var r = i
     while parent[r] != r:
         r = parent[r]
@@ -4771,7 +4776,7 @@ def _uf_find(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
     return r
 
 
-def _uf_union(parent: Span[Int, MutUntrackedOrigin], a: Int, b: Int):
+def _uf_union(parent: Span[Int, MutUnsafeUntrackedOrigin], a: Int, b: Int):
     var ra = _uf_find(parent, a)
     var rb = _uf_find(parent, b)
     if ra != rb:

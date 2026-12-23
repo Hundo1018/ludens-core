@@ -374,7 +374,7 @@ def _saved(mut s: Suite) raises:
     w.add_to_group(floor, g)
     w.add_to_group(kid, g)
     w.set_entity_tags(kid, UInt64(1) << 63)
-    w.send_event(kid, Int64.MIN, Int64.MAX)
+    w.send_event(kid, Int64.min, Int64.max)
     w.send_event(floor, 2, 3)
     var bytes = w.save()
     var c = EmbedWorld(1.0 / 60.0, Vec3(0, -9.81, 0, 0))

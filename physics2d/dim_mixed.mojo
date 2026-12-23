@@ -913,7 +913,7 @@ struct _Tie(Copyable, ImplicitlyCopyable, Movable):
 
 def _entry(box: Shape3, start: Vec3, along: Vec3) -> Real:
     """How far along the unit vector `along` a line enters the placed box; it
-    starts at `start` from the box's centre. `Real.MAX` when it misses."""
+    starts at `start` from the box's centre. `Real.max` when it misses."""
     var t_in: Real = -1e30
     var t_out: Real = 1e30
     for ax in range(3):
@@ -922,13 +922,13 @@ def _entry(box: Shape3, start: Vec3, along: Vec3) -> Real:
         var d = dot(along, axis)
         if abs(d) < 1e-9:
             if abs(o) > box.h[ax]:
-                return Real.MAX
+                return Real.max
             continue
         var t0 = (-box.h[ax] - o) / d
         var t1 = (box.h[ax] - o) / d
         t_in = max(t_in, min(t0, t1))
         t_out = min(t_out, max(t0, t1))
-    return t_in if t_in <= t_out else Real.MAX
+    return t_in if t_in <= t_out else Real.max
 
 
 def _resting_near[D: Int](w: World[D], broadphase: Bool, tree: Int, box: AABB[D], mut out: List[Int]) -> Int:
@@ -2079,7 +2079,7 @@ struct MixedWorld(Movable):
         for k in range(len(marks)):
             var start = self.planes[s.plane].from_plane(marks[k][0], marks[k][1], 0) - box.c
             var height = _entry(box, start, s.toward)
-            if height > -FACE_DEPTH and height < Real.MAX and self._soon(s, start + s.toward * height, height, dt) < within:
+            if height > -FACE_DEPTH and height < Real.max and self._soon(s, start + s.toward * height, height, dt) < within:
                 return True
         return False
 
@@ -2515,7 +2515,7 @@ struct MixedWorld(Movable):
         var p = 0
         var c = 0
         while p < len(pairs) or c < len(seers):
-            var i = pairs[p] >> 32 if p < len(pairs) else Int.MAX
+            var i = pairs[p] >> 32 if p < len(pairs) else Int.max
             var sees = c < len(seers) and seers[c] <= i
             if sees:
                 i = seers[c]
@@ -2771,7 +2771,7 @@ struct MixedWorld(Movable):
             for mi in range(len(marks)):
                 var start = pl.from_plane(marks[mi][0], marks[mi][1], 0) - box.c
                 var height = _entry(box, start, s.toward)
-                if height <= -FACE_DEPTH or height == Real.MAX:
+                if height <= -FACE_DEPTH or height == Real.max:
                     continue
                 var r = start + s.toward * height
                 if self._soon(s, r, height, dt) > SPECULATIVE:
@@ -3248,7 +3248,7 @@ struct MixedWorld(Movable):
             var n = ct.normal
             var tn = right_perp(n)
             var best = ct.first
-            var gap = Real.MAX
+            var gap = Real.max
             var push = Vec2(0, 0)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]

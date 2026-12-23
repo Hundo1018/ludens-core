@@ -29,7 +29,7 @@ from max.algorithm import parallelize
 from .build_opts import SERIAL_ONLY
 from .workstealing import ws_parallel_for
 
-comptime Opaque = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Opaque = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 # void task(void* data, int64_t i)
 comptime TaskFn = def(Opaque, Int64) thin abi("C") -> None
 # void host_parallel_for(void* ctx, int64_t n, task_fn task, void* data)
@@ -90,7 +90,7 @@ def dispatch_for[T: Task](d: Dispatch, mut task: T, n: Int, workers: Int = 0):
                 i -= 1
         elif d.kind == DISPATCH_HOST and d.host:
             var p = Pointer(to=task)
-            d.host.value()(d.ctx, Int64(n), _task_trampoline[T], p.unsafe_bitcast[NoneType]().unsafe_origin_cast[MutUntrackedOrigin]())
+            d.host.value()(d.ctx, Int64(n), _task_trampoline[T], p.unsafe_bitcast[NoneType]().unsafe_origin_cast[MutUnsafeUntrackedOrigin]())
         else:
             for i in range(n):
                 task.run(i)
@@ -105,7 +105,7 @@ def dispatch_for[T: Task](d: Dispatch, mut task: T, n: Int, workers: Int = 0):
             i -= 1
     elif d.kind == DISPATCH_HOST and d.host:
         var p = Pointer(to=task)
-        d.host.value()(d.ctx, Int64(n), _task_trampoline[T], p.unsafe_bitcast[NoneType]().unsafe_origin_cast[MutUntrackedOrigin]())
+        d.host.value()(d.ctx, Int64(n), _task_trampoline[T], p.unsafe_bitcast[NoneType]().unsafe_origin_cast[MutUnsafeUntrackedOrigin]())
     elif d.kind == DISPATCH_WORK_STEALING:
         def steal_work(i: Int) {imm task}:
             task.run(i)

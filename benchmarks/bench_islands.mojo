@@ -99,7 +99,7 @@ def main() raises:
     comptime REPS = 3
 
     def _best(parallel: Bool, workers: Int) raises -> Int:
-        var best = Int.MAX
+        var best = Int.max
         for _ in range(REPS):
             var sc = _towers(16, 4)
             var ns = _run(sc, parallel, workers)

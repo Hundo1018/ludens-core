@@ -36,7 +36,7 @@ from .entity import Entity
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 # 16 KB target page, matching Unity DOTS' chunk size.
 comptime CHUNK_BYTES = 16384
@@ -127,7 +127,7 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
         self.slots = List[Slot](capacity=Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[_Column[T]](Layout[_Column[T]](count=1)).unsafe_leak()
+            var p = alloc[_Column[T]](Layout[_Column[T]](length=1)).unsafe_leak()
             p.unsafe_write(_Column[T]())
             self.slots.append(p.unsafe_bitcast[NoneType]())
         self.live = List[Bool]()
@@ -149,7 +149,7 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _col[C: ComponentType](self) -> type_of(alloc[_Column[C]](Layout[_Column[C]](count=1)).unsafe_leak()):
+    def _col[C: ComponentType](self) -> type_of(alloc[_Column[C]](Layout[_Column[C]](length=1)).unsafe_leak()):
         return self.slots[Self._slot_of[C]()].unsafe_bitcast[_Column[C]]()
 
     def compact(mut self):

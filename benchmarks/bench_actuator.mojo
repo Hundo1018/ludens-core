@@ -38,7 +38,7 @@ def _chain(n: Int) -> Chain:
 
 
 def _cost(mut t: BenchTable, n: Int, with_acts: Bool) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var c = _chain(n)
         var bank = ActuatorBank()
@@ -103,7 +103,8 @@ def _fmt(v: Real) -> String:
     var f = x % 100
     var fs = String(f)
     if f < 10:
-        fs = "0" + fs
+        var padded = "0" + fs
+        fs = padded^
     return String(x // 100) + "." + fs
 
 

@@ -25,7 +25,7 @@ from .large_world import WorldPartition, WorldPos
 
 
 struct _TileTask(Task):
-    var out: Pointer[List[List[Real]], MutUntrackedOrigin]
+    var out: Pointer[List[List[Real]], MutUnsafeUntrackedOrigin]
     var txs: List[Int]
     var tzs: List[Int]
     var nx: Int
@@ -34,7 +34,7 @@ struct _TileTask(Task):
     var p: TerrainParams
 
     def __init__(out self, mut out: List[List[Real]], txs: List[Int], tzs: List[Int], nx: Int, nz: Int, cell: Real, p: TerrainParams):
-        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.txs = txs.copy()
         self.tzs = tzs.copy()
         self.nx = nx

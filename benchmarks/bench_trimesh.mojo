@@ -143,7 +143,7 @@ def bench_step(mut table: BenchTable, grid: Int, nb: Int, steps: Int, as_field: 
         var ii = List[Int](capacity=len(m.idx))
         for i in range(len(m.idx)):
             ii.append(m.idx[i])
-        _ = sc.add_trimesh(floor_body, vv^, ii^)
+        _ = sc.add_trimesh(floor_body, vv, ii)
         label = "step trimesh (bvh)"
     for i in range(nb):
         var u = Real((i * 7919) % 1000) / 1000.0
@@ -171,7 +171,7 @@ def bench_reduce(mut table: BenchTable, reduce: Bool) raises:
     var hs = List[Real]()
     for _ in range(81 * 81):
         hs.append(0)
-    var hid = sc.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs^, 81, 81, 0.25, -10, -10)
+    var hid = sc.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs, 81, 81, 0.25, -10, -10)
     sc.colliders.fields[sc.colliders.mesh_id[hid.index()]].set_active_angle(0.1)
     for i in range(10):
         for j in range(10):

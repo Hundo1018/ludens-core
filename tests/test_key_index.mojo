@@ -20,7 +20,7 @@ def main() raises:
     ix.reset(0)
     s.eqi(ix.get(0, -1), -1, "key 0 is not in an empty index (slots are zero-filled)")
 
-    var extreme = [0, -1, Int.MAX, Int.MIN, 1 << 32, (1 << 62) + 1]
+    var extreme = [0, -1, Int.max, Int.min, 1 << 32, (1 << 62) + 1]
     ix.reset(len(extreme))
     for i in range(len(extreme)):
         ix.put(extreme[i], i)

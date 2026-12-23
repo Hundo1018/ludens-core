@@ -49,7 +49,7 @@ def _con(w: Optional[Handle], ev: I64Ptr, user: Optional[Handle]) abi("C") -> In
 
 
 def callback_hash() -> UInt64:
-    var slot = alloc[Handle](Layout[Handle](count=1)).unsafe_leak()
+    var slot = alloc[Handle](Layout[Handle](length=1)).unsafe_leak()
     if ld_world_create(1.0 / 60.0, 0, -9.81, 0, rebind[HandlePtr](slot)) != 0:
         return 0
     var w: Optional[Handle] = slot[]
@@ -61,7 +61,7 @@ def callback_hash() -> UInt64:
     var sid = ld_world_add_system(w, 0, _sys, token)
     var cid = ld_world_subscribe_contacts(w, 7, _con, token)
     var rc = ld_world_step_ticks(w, 120)
-    var out = alloc[UInt64](Layout[UInt64](count=1)).unsafe_leak()
+    var out = alloc[UInt64](Layout[UInt64](length=1)).unsafe_leak()
     _ = ld_world_hash(w, rebind[U64Ptr](out))
     var h = out[] ^ UInt64(Int(rc) + 3 * Int(sid) + 7 * Int(cid))
     _ = ld_world_destroy(w)

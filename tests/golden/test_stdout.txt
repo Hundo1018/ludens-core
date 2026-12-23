@@ -6,7 +6,10 @@
   double pendulum via ABA: energy drift: 0.0029375432430075224
 [PASS] aba - 3 / 3 checks
 --- tests/test_abc_file.mojo ---
+  cloth: 25 vertices, 16 quads; 12 frames 6210 bytes, 1 frame 1590 bytes; fnv1a 0x7d3ba8ea4b10240b
   cloth: bytes per extra frame 420 (positions 300 B)
+  fan: 8 frames, 1..8 triangles, 3568 bytes; fnv1a 0x617263b7ce43ff1c
+  spray + hair: 6 frames, 3..13 points, 3 strands x 4, 4819 bytes; fnv1a 0x768fe4a38c0caee0
   empty archive 276 bytes
 [PASS] abc_file - 14 / 14 checks
 --- tests/test_abilities.mojo ---
@@ -34,7 +37,7 @@ channel: on True  re-cast while channelling 3  cancel True False  uncancelled en
 [PASS] actor - 24 / 24 checks
 --- tests/test_actuator.mojo ---
   servo vs hand-written PD, worst divergence: 1.1920929e-07  final q = 0.59999794
-  velocity servo settled rate: 1.4999997  (want 1.5)
+  velocity servo settled rate: 1.4999996  (want 1.5)
   muscle rise steps 10  fall steps 24
   muscle force at negative command: 1.4703255e-35
 [PASS] actuator - 9 / 9 checks
@@ -84,7 +87,7 @@ channel: on True  re-cast while channelling 3  cancel True False  uncancelled en
 [PASS] anim_runtime - 14 / 14 checks
 --- tests/test_animator.mojo ---
   walk clip, 3 s: box at x 2.999972 z 6.911175e-10  events 3 (tagged 3 ) root x in pose 0.0
-  turned 90 deg about y: box at x -5.5879355e-07 z -2.9999948
+  turned 90 deg about y: box at x -5.5879354e-07 z -2.9999948
   two animators without bodies, 2 s: events speed 1 2  speed 2 4
   SimState with an animator, snapshot 10 ticks into a 0.5 s transition: checksum uninterrupted 7769961127015832253  restored 7769961127015832253
 [PASS] animator - 7 / 7 checks
@@ -218,7 +221,7 @@ spinning CCD bullet dropped on the floor: asleep at step 65  y 0.050004505
   requested dv 1.7  achieved 1.6999999
   worst penetration below the floor: 4.7683716e-07
   peak joint speed: free 9.286505  with contact 5.8686247
-  ABA (O(n)) vs factored contact response, 8 links on the floor, 120 steps: max |dq| 1.9016017e-06
+  ABA (O(n)) vs factored contact response, 8 links on the floor, 120 steps: max |dq| 1.9016016e-06
   factored vs dense contact solve (2 links swinging 1200 steps, 8 links lying on the floor 120 steps): max |dq| 2.1008484e-06
   block sliding at 3 m/s: mu 0.5 stops after 0.92370856 m (analytic 0.9174498 ); mu 0 after 1 s 3.000007 m
 [PASS] chain_contact - 11 / 11 checks
@@ -250,11 +253,11 @@ spinning CCD bullet dropped on the floor: asleep at step 65  y 0.050004505
   0.25 m step: x 2.9963021  bottom 0.26005
   0.5 m step: x 1.68995  bottom 0.010049999
   centre 0.2 m past a ledge, 1 s: box bottom 1.01005  x 0.2  | capsule bottom 0.93364745  x 0.2
-  spawned 0.04 m into the floor: bottom after one update 0.0049999952
+  spawned 0.04 m into the floor: bottom after one update 0.004999995
   rounding 0 (sharp box): x 0.9999997  bottom 0.010049999
 [PASS] character_box - 10 / 10 checks
 --- tests/test_character_up.mojo ---
-  capsule: up +y ends at [0.0, 1.11, 3.9485808, 0.0]  up +x ends at [1.11, 0.0, 3.9485808, 0.0]  (rotated back, apart 0.0 m)
+  capsule: up +y ends at [0.0, 1.11, 3.9485807, 0.0]  up +x ends at [1.11, 0.0, 3.9485807, 0.0]  (rotated back, apart 0.0 m)
   box: up +y ends at [7.950252e-29, 1.1100501, 3.9963012, 0.0]  up +x ends at [1.11005, 2.7700702e-17, 3.9963012, 0.0]  (rotated back, apart 1.1920929e-07 m)
   jump at 4 m/s: peak height along up  +y 1.76  +x 1.76
   mover, double jump + pad + fly: +y ends at [0.0, 6.1224055, 6.135001, 0.0] peak 6.1224055 jumps 2 ; +x rotated back [-0.0, 6.1224055, 6.135001, 0.0] peak 6.1224055 jumps 2
@@ -308,10 +311,10 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   torn edges: break force 0.5 N 206  default 0
 [PASS] cloth_mesh - 10 / 10 checks
 --- tests/test_cloth_models.mojo ---
-  flat sheet scaled 10 % in plane, one step: largest move  cross-edge bending 0.07823587  dihedral 4.9321944e-21
+  flat sheet scaled 10 % in plane, one step: largest move  cross-edge bending 0.07823587  dihedral 4.9321945e-21
   clamped strip, dihedral bending: sag soft 0.14162515  stiff 0.0064808116
   soft sheet from two corners, 2 s: largest edge ratio  free 1.6757417  capped at 1.1 1.1000004
-  vertical sheet hung 2 s: mean vertical edge ratio  stiff vertical axis 1.0002802  stiff horizontal axis 1.8502674
+  vertical sheet hung 2 s: mean vertical edge ratio  stiff vertical axis 1.0002801  stiff horizontal axis 1.8502674
   0.2 kg sheet at -2 m/s onto a free 1 kg box, 0.5 s: one-way cloth 0.0 box 0.0 ;  two-way cloth 0.0 box -0.39999968  (initial -0.39999986 )
   two sheets dropped on a floor, 1.5 s: mean height gap  without self-collision 1.3245477e-08  with (0.01 m) 0.009146064
   16 x 16 sheet from two corners, 1.5 s, bend model 0 : colours bending 8 stretch 8 ; lowest y sweep 0.14801905  coloured 0.13427153 ; edge ratio sweep 1.0264295  coloured 1.0267061
@@ -344,7 +347,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 [PASS] combustion - 13 / 13 checks
 --- tests/test_compound.mojo ---
   box + sphere: mass 73.51033 want 73.51032163829112  com 0.22792937 0.13675761 want 0.22792936346530543 0.13675761807918324
-  principal moments 1.3993801 9.605963 10.202511  hand sum 1.3993802 9.605963 10.202511  product of inertia -2.7351523
+  principal moments 1.3993801 9.605963 10.202511  hand sum 1.3993802 9.605963 10.202511  product of inertia -2.7351522
   L after 4 s: lowest corner y -0.00017470121  speed 7.862445e-08
   single child vs plain box after 2 s: y 0.19964671 0.19964671
   two halves y 0.24984786  whole box y 0.24958688
@@ -410,7 +413,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 [PASS] contact_rules - 9 / 9 checks
 --- tests/test_continuum.mojo ---
   soft body: NaN particle -> nonfinite 1  CONTINUUM_NAN 1  particle 0 y after 1 s hanging from the pinned particle 0.52814436  pinned particle y 0.8
-  rope: NaN particle -> nonfinite 1  CONTINUUM_NAN 1  pinned at [0.6, 2.0, 0.0, 0.0]  free end y 0.77454496
+  rope: NaN particle -> nonfinite 1  CONTINUUM_NAN 1  pinned at [0.6, 2.0, 0.0, 0.0]  free end y 0.77454495
   FEM: NaN node -> nonfinite 1  CONTINUUM_NAN 1  pinned inv_m 0.0
   MPM: nonfinite 1  escaped 1  particles 65 -> 63
   MPM control: one NaN particle, plain advance -> nonfinite 64 of 64
@@ -426,14 +429,14 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 --- tests/test_cosserat_rod.mojo ---
   clamped, end turned by pi: total twist 3.1415925  per joint 0.16534698  worst relative deviation 0.006084323  max off-axis 0.0
   end released: total twist after 5 s 4.1167217e-12
-  cantilever tip sag: bend compliance 1 0.87331855  0.01 0.38251636
+  cantilever tip sag: bend compliance 1 0.87331855  0.01 0.38251635
 [PASS] cosserat_rod - 5 / 5 checks
 --- tests/test_couple_snapshot.mojo ---
 SPH: box y after 360 steps 0.25504145 restored 0.25504145  force 44.2775 44.2775
 MPM: box y after 360 steps 0.38334212 restored 0.38334212  material force on it -4.5148427e-05
 [PASS] couple_snapshot - 3 / 3 checks
 --- tests/test_coupler.mojo ---
-weak coupling (kc 1e-3, 2 s): max |dxA| 0.0  |dxB| 6.676162e-06
+weak coupling (kc 1e-3, 2 s): max |dxA| 0.0  |dxB| 6.6761622e-06
    400.0 | 2 | 1.0379584 | 0.28803927 | 3.4203978
    400.0 | 4 | 0.4765501 | 0.25577563 | 1.1289079
    400.0 | 8 | 0.26820636 | 0.21381074 | 0.51474166
@@ -628,7 +631,7 @@ block at 3 m/s: nodes below the plate without CCD 27 of 27 ;  with CCD 0  swept 
 resting block with CCD: lowest 0.007  top 0.10666735  swept 0
 [PASS] fem_ccd - 4 / 4 checks
 --- tests/test_fem_incompressible.mojo ---
-patch nu 0.499: F / (E eps A) standard 1.0118259  averaged 1.0130913 ;  lateral / axial standard 0.5029559  averaged 0.5029082
+patch nu 0.499: F / (E eps A) standard 1.0118259  averaged 1.0130913 ;  lateral / axial standard 0.5029559  averaged 0.50290823
 cylinder u(a) / Lame: nu 0.3 standard 1.0873679  averaged 1.0975244 ;  nu 0.499 standard 1.0375721  averaged 1.0582982
 at rest: largest nodal force 0.0024999997 N;  cantilever E 1e6 nu 0.3: tip sag standard 0.06471108  averaged 0.07395667  Euler-Bernoulli 0.08573044
 [PASS] fem_incompressible - 4 / 4 checks
@@ -650,7 +653,7 @@ E = 1e7 cantilever, dt 1/60: sag at 3.3 s NH 0.0065027475  corotational 0.004246
 inverted element: det F -0.2 -> 1.0019029 ;  capped solve converged False  counter 1
 [PASS] fem_nh_implicit - 7 / 7 checks
 --- tests/test_fem_pd.mojo ---
-  free body at rest, 1 s: max |v| unrotated 0.00015671027  turned 90 degrees 0.00015784681
+  free body at rest, 1 s: max |v| unrotated 0.00015671027  turned 90 degrees 0.0001578468
   dt 0.1, 10 iterations, 10 s: tip y -0.04036709  (not converged per step: one local-global pass per iteration)
 [PASS] fem_pd - 6 / 6 checks
 --- tests/test_fem_plastic.mojo ---
@@ -782,7 +785,7 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
 --- tests/test_fluid_solid.mojo ---
   solid face max |u| after 120 steps 0.0
   fluid divergence max over the run 4.005432e-05 (bound 0.032)
-  mean u in front 0.20709181 behind -0.034194197
+  mean u in front 0.20709181 behind -0.034194198
   all-fluid mask vs unmasked, max |du| after 10 steps 1.1920929e-07
 [PASS] fluid_solid - 7 / 7 checks
 --- tests/test_force_elements.mojo ---
@@ -791,7 +794,7 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
   tilted surface y = 0.1 x: centroid x flat plane 0.0  tilted plane 0.26666668  closed form 0.26667  volume 4.0 (4)
   keeled hull (GM > 0 upright, < 0 inverted) from 150 deg: up.y 1.0    tall hull (GM < 0) from 3 deg: up.y 1.5497208e-06
   wing 2 m^2 at 5 deg, 20 m/s: lift 268.67267  q A 2 pi alpha 268.6726  drag 17.165813
-  CL: 14.3 deg 1.5707964  stall 1.6329999 1.6324913  end of blend 0.66020864 0.65953505  30 deg 0.8624042
+  CL: 14.3 deg 1.5707964  stall 1.6329999 1.6324914  end of blend 0.66020864 0.65953505  30 deg 0.8624042
   half-throttle 100 N on 10 kg for 1 s: v 5.0
   boat with a 2 kN propeller on a 0.3 m swell, 10 s: x 32.359863  heave 0.91604257
   rudder 0.3 m^2 at 3 m/s: lateral 0 deg 0.0  +10 deg -1480.4408  -10 deg 1480.4408  want |F_z| q A 2 pi d 1480.4408
@@ -851,7 +854,7 @@ after 120 more ticks: events 40 / 40 live welds 29 / 29
 --- tests/test_gpu_broadphase.mojo ---
 [PASS] gpu_broadphase - 0 / 0 checks
 --- tests/test_gpu_cloth.mojo ---
-  max horizontal neighbour distance: 0.05000007152551727
+  max horizontal neighbour distance: 0.05000007152557374
 [PASS] gpu_cloth - 4 / 4 checks
 --- tests/test_gpu_contact.mojo ---
 [PASS] gpu_contact - 0 / 0 checks
@@ -876,7 +879,7 @@ hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997857  tail thrust -3.2666419 ( 3
   health after hits 46 0  events 2 amounts 54 46  killed 1  bone 5 source 7
   knockback 3 m/s along x while walking 2 m/s along z: slid 0.97416574 m in 1 s, walking vz 2.0
   blast at the origin: pushed 1 ; open mover ext [5.0, 0.0, 0.0, 0.0]  behind the wall [0.0, 0.0, 0.0, 0.0] ;  zero radius pushed 0
-  shockwave at 40 m/s: crate at 2.2 m pushed at tick 4 , at 19.5 m at tick 30 ;  pushes 2  far crate vz 1.1000002
+  shockwave at 40 m/s: crate at 2.2 m pushed at tick 4 , at 19.5 m at tick 30 ;  pushes 2  far crate vz 1.1000001
   blast reached 12 fragments, largest impulse 3106.246
   bonded wall, 1 s: bonds broken without blast 0 , with the blast 23
 [PASS] hit_pipeline - 7 / 7 checks
@@ -905,8 +908,8 @@ query_host[Tag](Health, Mana): 13 entities
 [PASS] hull_irregular - 13 / 13 checks
 --- tests/test_hvp.mojo ---
 Rosenbrock: H v worst relative error 1.7881325e-06  gradient -215.60004 -88.000015
-GA motor x'^3: H v 40.88824 -23.359139  central difference of RevReal gradients 40.874863 -23.35763
-sphere collision: gradient -0.021412198 1.1984232 RevReal -0.021412198 1.1984232  H v 0.18116811 -0.9924573  w.Hv -0.9020319  v.Hw -0.9020345 ;  difference of gradients (first entry)  h=0.1: 0.030469177 h=0.01: -0.50218964 h=0.001: -18.951368
+GA motor x'^3: H v 40.88824 -23.359138  central difference of RevReal gradients 40.874863 -23.35763
+sphere collision: gradient -0.021412198 1.1984231 RevReal -0.021412198 1.1984231  H v 0.18116811 -0.9924573  w.Hv -0.9020319  v.Hw -0.9020345 ;  difference of gradients (first entry)  h=0.1: 0.030469177 h=0.01: -0.50218964 h=0.001: -18.951368
 [PASS] hvp - 4 / 4 checks
 --- tests/test_ik.mojo ---
 [PASS] ik - 27 / 27 checks
@@ -993,7 +996,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
 --- tests/test_joint_parity.mojo ---
   free swing 0.3 rad, 4 s: max |q_max - q_red| 0.009914003  periods 1.6500001 1.6500001  (analytic 1.6408293 )
   2 N m with damping, 20 s: maximal 0.42431363  reduced 0.4204412  (analytic 0.42044118 )
-  6 N m against a 0.5 rad stop, 5 s: final maximal 0.49997822  reduced 0.5  overshoot 0.0032688975 0.0
+  6 N m against a 0.5 rad stop, 5 s: final maximal 0.4999782  reduced 0.5  overshoot 0.0032688975 0.0
 [PASS] joint_parity - 5 / 5 checks
 --- tests/test_joints6.mojo ---
   ball pendulum: period frames = 122.0 gap = 0.001547149964608252
@@ -1009,7 +1012,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   vertical slider travel [-1, 0]: y -1.0002742  x 0.3  z -0.2  rot w 1.0
   cone-twist 30 deg cone, started at 60: worst swing after 1/3 s 30.14076 deg  worst twist 0.19999795
   rope 2 m: ball rests at y 2.9997275
-  thrown up at 4 m/s: peak 3.8075621  free flight 3.8163266
+  thrown up at 4 m/s: peak 3.807562  free flight 3.8163266
   jointed overlapping boxes, collide False : top moved 0.0
   jointed overlapping boxes, collide True : top moved 0.09792017
 [PASS] joints_ext - 18 / 18 checks
@@ -1041,7 +1044,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
 --- tests/test_lbm.mojo ---
   moments — sum w 1.0000002  w*cx 0.0  w*cx^2 0.33333337  w*cx*cy 0.0
   uniform after 50 steps — mass 511.99997  u 0.04999998
-  Poiseuille — analytic umax 0.0045124995  worst error 1.3577286e-05  relative 0.003008817
+  Poiseuille — analytic umax 0.0045124996  worst error 1.3577286e-05  relative 0.003008817
   tunnel obstacle cells: 56
   inside solid u 0.05000001  wake u 0.020494543  freestream u 0.06343788
   worst y-asymmetry in the wake: 4.284084e-08
@@ -1067,7 +1070,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   periodic box with an interpolated sphere: relative mass drift 0.000111298505
 [PASS] lbm_bounce - 5 / 5 checks
 --- tests/test_lbm_cumulant.mojo ---
-  Taylor-Green 32^3, nu 0.02, 400 steps: E/E0 cumulant 0.2877954  bgk 0.2876596  analytic 0.2912129090685657
+  Taylor-Green 32^3, nu 0.02, 400 steps: E/E0 cumulant 0.2877954  bgk 0.2876596  analytic 0.2912129090687301
   mass drift after 100 steps (16^3): 1.2500094956247379e-07
   Galilean error at u0 = 0.05 / 0.1 / 0.2: cumulant uncorrected 0.013448119 0.05517912 0.24503386  corrected -0.0003710389 7.879734e-05 0.026818275  bgk 0.008756757 0.035560966 0.15054452
   double shear layer, nu 1e-4: BGK survives 465 steps, cumulant 1963 (of 3000)
@@ -1077,7 +1080,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   still fluid force: 2.2351742e-08 2.30968e-07 4.61936e-07
   sphere in tunnel — Fx 0.17174572  Fy 6.491318e-08  Fz -4.7590582e-08
   doubling u: force ratio 2.583645  (u^2 would give 4)
-  r=3  Re 15.000001  Cd 4.4472117  Schiller-Naumann 3.1423605  rel err 0.4152456
+  r=3  Re 15.000001  Cd 4.4472117  Schiller-Naumann 3.1423604  rel err 0.4152456
   r=5  Re 25.0  Cd 2.8826485  Schiller-Naumann 2.2744596  rel err 0.26739928
   zero free stream — Fx 0.0  Cd 0.0
   blockage ~55% — Cd 42.35231
@@ -1119,7 +1122,7 @@ double shear layer, tau 0.50051 : BGK diverged by step 999  MRT finite after 200
 --- tests/test_lbm_trt.mojo ---
   Poiseuille relative error, tau 0.8 / 2.0 / 3.5: BGK 0.011945074 0.110792585 0.5304076 ;  TRT 3/16 0.0055184886 0.024884997 0.05127477
   shear wave under TRT: nu measured 0.030157331  input 0.03
-  TRT with tau- = tau vs BGK, 200 steps: worst population difference 1.8626452e-07
+  TRT with tau- = tau vs BGK, 200 steps: worst population difference 1.8626451e-07
 [PASS] lbm_trt - 3 / 3 checks
 --- tests/test_lbm_trt_guo.mojo ---
 Poiseuille relative error with Guo forcing, tau 0.8 / 2.0 / 3.5: 0.00097524415 0.0011723454 0.00024993363
@@ -1127,7 +1130,7 @@ x-driven vs z-driven profile: largest difference 2.9802322e-08  peak 0.000202264
 [PASS] lbm_trt_guo - 3 / 3 checks
 --- tests/test_lbm_validation.mojo ---
   shear wave — amplitude 0.010000001 -> 0.0062675313
-    nu measured 0.030296011  input 0.03  tau-derived 0.029999992  rel err 0.009867053
+    nu measured 0.03029601  input 0.03  tau-derived 0.029999992  rel err 0.009867053
   sound peak at x = 44  after 20  steps -> cs 0.6  theory 0.57735026
   Poiseuille ny = 11  relative error 0.011945074
   Poiseuille ny = 31  relative error 0.002076063
@@ -1249,7 +1252,7 @@ squash (1, 0.5, 1) about y = 1: heights 0.5 1.25 1.5
   wall at 0.4 model 0 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
   wall at 0.7 model 0 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
   wall at 0.4 model 1 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
-  wall at 0.7 model 1 : peak 2.2274995 pushing 2.2274993  model speed into the wall 0.0
+  wall at 0.7 model 1 : peak 2.2274995 pushing 2.2274992  model speed into the wall 0.0
   wall at 0.4 model 2 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
   wall at 0.7 model 2 : peak 2.2274995 pushing 2.2274995  model speed into the wall 0.0
 [PASS] movement - 15 / 15 checks
@@ -1267,7 +1270,7 @@ jump off the ladder: lands at x 0.27499968  foot y 0.00999999  grounded True
 slide: ticks sliding 30 / 30  moved 1.1544465  speed along slope 3.279331  analytic 3.3462574  without slide_angle moved 0.0
 glide: worst sink -2.0  landed after 9.500001 s;  free fall 1.95 s
 crush: first crushed at gap 1.8000003  (character 1.8 m)  highest head 3.0049996  ceiling top 3.5
-crawl: upright stops at x 1.1900001   lying reaches x 4.500008  (foot y 0.0072777867 )  stand under the bar refused True  stands after True
+crawl: upright stops at x 1.19   lying reaches x 4.500008  (foot y 0.0072777867 )  stand under the bar refused True  stands after True
 sphere character: x 2.9511297  foot y 0.20999998  grounded True
 [PASS] movement_more - 11 / 11 checks
 --- tests/test_mpm.mojo ---
@@ -1278,7 +1281,7 @@ sphere character: x 2.9511297  foot y 0.20999998  grounded True
 [PASS] mpm - 8 / 8 checks
 --- tests/test_mpm_contact.mojo ---
   slide with mu 0.6 by floor top (Coulomb 0.340): 0.2 -> 0.33853933; 0.19 -> 0.3390005; 0.2125 -> 0.3393499; 0.225 -> 0.3392163; 0.2375 -> 0.33898896; 
-  heap cone angle at 20 degrees of friction, floor top 0.2 / 0.19 / 0.2375 m: 22.92996 24.638975 24.688246
+  heap cone angle at 20 degrees of friction, floor top 0.2 / 0.19 / 0.2375 m: 22.929903 24.638887 24.68824
 [PASS] mpm_contact - 3 / 3 checks
 --- tests/test_mpm_domain.mojo ---
 [PASS] mpm_domain - 9 / 9 checks
@@ -1300,8 +1303,8 @@ mushy shear: solid |v| max 0.008365335  P1 rel. err 1.4783362e-07  isotropic |v|
 --- tests/test_mpm_sand.mojo ---
   block at 2 m/s on the obstacle floor: slides 0.3343085 m with mu 0.6 (v^2/2 mu g = 0.340); 0.82738733 m with mu 0
   sand poured on a box: particles deeper than half a cell inside 0  resting on its top 288 of 288
-  column 0.42 m after 0.3 s, top / spread: elastic 0.40453243 0.21032828 ; sand 30 deg 0.15510021 0.40591997 ; 60 deg 0.26789266 0.3008814 ; 85 deg 0.3693784 0.22801721
-  heap from a 0.24 m block, equal-volume cone angle: friction 20 -> 22.92996 ; 40 -> 32.569477
+  column 0.42 m after 0.3 s, top / spread: elastic 0.40453243 0.21032828 ; sand 30 deg 0.15510036 0.40591997 ; 60 deg 0.26789272 0.3008815 ; 85 deg 0.3693784 0.22801733
+  heap from a 0.24 m block, equal-volume cone angle: friction 20 -> 22.929903 ; 40 -> 32.569435
 [PASS] mpm_sand - 7 / 7 checks
 --- tests/test_multidof.mojo ---
   universal vs ball, swing about z, 2 s: max tip distance 3.475518e-07
@@ -1338,7 +1341,7 @@ reach to 0.8 rad: loss 0.4685369818122158 -> 2.2737367586674853e-15  final angle
 --- tests/test_muscle_hill.mojo ---
   identity curves vs plain muscle after 2 s: q 0.40190712 0.40190712
   force-length peak at q 0.5 (fiber = l_opt at 0.5)  fl at +30 % 0.81873095
-  force-velocity: half vmax 0.16666667  vmax 0.0  fast lengthening 1.7971304
+  force-velocity: half vmax 0.16666667  vmax 0.0  fast lengthening 1.7971303
   passive: at l_opt 0.0  shortened 0.0  +60 % 0.9999983   torque at q=-1 with no activation 3.9999928
   hill flexor at activation 0.5: q 1.6815168  arm * F 4.869989  m g r sin q 4.869996  qd -5.0333206e-06
 [PASS] muscle_hill - 9 / 9 checks
@@ -1346,7 +1349,7 @@ reach to 0.8 rad: loss 0.4685369818122158 -> 2.2737367586674853e-15  final angle
 rigid tendon vs ActuatorBank.muscle_force: worst relative difference 1.10158155e-07
 isometric step 0 -> 1: rigid 99.5705 N at once;  compliant 100.172874 N after 0.5 s, 90 % at 0.062000003 s;  fiber 0.10198618 vs rigid 0.11 ;  balance 1.0017288 1.0017653 ;  stiff tendon 99.606804
 path unit: force 49.010746 N;  tau -3.651585e-07 10.117843  vs -F dL/dq -0.0029212679 10.116351 ;  joint-1 arm at q1 0.8 -0.20641087 at 0.2 -0.113799945
-driven 2-link arm, 1 s: q -3.0983281 0.7116923  force 4.6576066
+driven 2-link arm, 1 s: q -3.098328 0.7116923  force 4.6576066
 [PASS] muscle_tendon - 6 / 6 checks
 --- tests/test_naive_backend.mojo ---
 [PASS] naive_backend - 11 / 11 checks
@@ -1413,7 +1416,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   |x| at 1e-4: crossings per step 1 1 0 0 0 0  best error 0.0
   convection-diffusion n=200 (non-symmetric): bicgstab converged True true residual 9.0207726e-07 iters 80 error 2.6345252990722656e-05   cg converged False iters 800 error 139.15306091308594
   bicgstab + jacobi iters 98
-  convection-dominated c=4, no reaction: bicgstab converged False true residual 45530390.0 error 470068866.25
+  convection-dominated c=4, no reaction: bicgstab converged False true residual 45530388.0 error 470068866.25
   poisson n=64: cg iters 32 True 0.0  bicgstab iters 38 True 7.417845e-06  max |dx| 3.0517578125e-05
   cond_1 Hilbert(5) 942644.7983134902  Hilbert(6) 28124505.365830958
   Hilbert(5): residual before 1.6071039613531627e-08 after 3 rounds 4.8622906864903464e-17   error vs f64 solve: plain 0.002043485641479492 refined 0.0
@@ -1565,7 +1568,7 @@ shear: w 0.0 -1.99976 0.0  v 0.0 0.0 0.0  (ideal w_y = -2)
 books: sum j -0.001923576 0.18504383 0.111759886  m dv -0.0019235744 0.18504384 0.111759886 ; sum r x j -0.014721882 0.04296598 -0.039763838
 [PASS] rigid_air_part - 7 / 7 checks
 --- tests/test_rigid_air_scene.mojo ---
-rigid in air, 0.3 s: v 0.13973546 0.18008771 6.20904e-09  w_z 3.7921658  max imbalance 0.0  per-step impulse up to 4.8192727e-05
+rigid in air, 0.3 s: v 0.13973546 0.18008772 6.20904e-09  w_z 3.7921658  max imbalance 0.0  per-step impulse up to 4.8192727e-05
   air momentum change -0.00072150305  body received 0.0007203465  mismatch 1.158007e-06 (1.3e-6 at 100, 300 and 600 steps: a fixed offset, not drift)
 [PASS] rigid_air_scene - 3 / 3 checks
 --- tests/test_rigid_params.mojo ---
@@ -1636,7 +1639,7 @@ errors: rules_table: line 1: unknown key 'colour' | rules_table: line 1: unknown
 --- tests/test_runtime_budget.mojo ---
 [PASS] runtime_budget - 5 / 5 checks
 --- tests/test_runtime_carry.mojo ---
-  carried at frame 20; after 30 more frames: y 2.6302242  vx 1.5585727
+  carried at frame 20; after 30 more frames: y 2.6302242  vx 1.5585726
 [PASS] runtime_carry - 10 / 10 checks
 --- tests/test_runtime_fired.mojo ---
   fired over 13 ticks: (7 @ 3) (9 @ 5) (9 @ 9) (9 @ 13)
@@ -1726,7 +1729,7 @@ water : hash differs after one more tick
 [PASS] sdf3 - 11 / 11 checks
 --- tests/test_sdf_grid.mojo ---
   24^3 grid, cell 0.13043478  diagonal 0.22591966
-  worst |sdf - exact mesh distance| 0.012123406  worst |sdf - (|p| - 1)| 0.023916542
+  worst |sdf - exact mesh distance| 0.012123406  worst |sdf - (|p| - 1)| 0.023916543
   open hemisphere winding at its centre 0.5000000247874431
   BVH bake vs brute, res 20: closed 512-tri sphere, open 256-tri hemisphere, 128-tri sphere: identical True
 [PASS] sdf_grid - 11 / 11 checks
@@ -1741,13 +1744,13 @@ water : hash differs after one more tick
 --- tests/test_sediment.mojo ---
 Stokes rate 1086.7925 /s  settling speed 0.0056145834 m/s   grain vy after 0.1 s -0.0056145834
 upward flow 2 x settling: height change 0.0028018467   0.5 x: -0.0014009234  (expected 0.0028072917 / -0.0014036458 )
-cloud of 400 grains, 0.3 s: sank one-way 0.0016791671  two-way 0.0034571327
+cloud of 400 grains, 0.3 s: sank one-way 0.0016791672  two-way 0.0034571327
   fluid momentum change y -0.000125894  impulse -0.00012589146  grains' drag impulse 0.00012589146
 [PASS] sediment - 8 / 8 checks
 --- tests/test_self_collide.mojo ---
   PBD closest non-neighbour pair — off 0.00033688545  on 0.05998787  (thickness 0.06 )
-  VBD closest — off 0.0081858775  on 0.059999984
-  height span — off 2.0  on 2.0000599
+  VBD closest — off 0.008185877  on 0.059999984
+  height span — off 2.0  on 2.0000598
   coincident pair — hits 1  separation after 0.059999943
 [PASS] self_collide - 12 / 12 checks
 --- tests/test_sensors.mojo ---
@@ -1777,8 +1780,8 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791671  two-way 0.0034571327
   island 1.5 m in a 1 m lake, 2 s: surface dev 2.3841858e-07  max |u| 5.2409706e-07  island top depth 0.0  volume 360.25 -> 360.25
 [PASS] shallow_bed - 4 / 4 checks
 --- tests/test_shallow_fv.mojo ---
-  Stoker 1 / 0.5 m, 20 s: plateau h 0.725981 u 0.9195093  analytic 0.7269205 0.9228935 ;  bore at 259  analytic 259.12824 ;  volume 300.0 -> 300.00003
-  Ritter dry dam break, 10 s, 1.0 m cells: quarter-depth point at 218.37676  analytic 215.65248 ;  1 mm tip at 246.5  analytic 259.64008
+  Stoker 1 / 0.5 m, 20 s: plateau h 0.725981 u 0.9195093  analytic 0.7269205 0.9228935 ;  bore at 259  analytic 259.12823 ;  volume 300.0 -> 300.00003
+  Ritter dry dam break, 10 s, 1.0 m cells: quarter-depth point at 218.37675  analytic 215.65248 ;  1 mm tip at 246.5  analytic 259.64008
   Ritter dry dam break, 10 s, 0.5 m cells: quarter-depth point at 217.31065  analytic 215.65248 ;  1 mm tip at 247.75  analytic 259.64008
   lake at rest, 50 steps: max deviation 0.0  surface 0.0  velocity [0.0, 0.0, 0.0, 0.0]
 [PASS] shallow_fv - 5 / 5 checks
@@ -1854,7 +1857,7 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 [PASS] sleep_api - 30 / 30 checks
 --- tests/test_smoke.mojo ---
   hot blob, 2 s: centroid y 0.1999999 -> 0.6203499 ;  buoyancy 0: max |velocity| 0.0
-  net vertical momentum after one step -0.00074163696 of 3.249638 ;  after 2 s 12.796483 of 403.86826 ;  confinement / none: kinetic energy 1.1503058  enstrophy 1.3789481
+  net vertical momentum after one step -0.00074163696 of 3.249638 ;  after 2 s 12.796483 of 403.86826 ;  confinement / none: kinetic energy 1.1503057  enstrophy 1.3789481
   temperature range 0.0 0.97720605 -> 2.527206e-33 0.17426212
 [PASS] smoke - 4 / 4 checks
 --- tests/test_smoke_drag.mojo ---
@@ -1863,14 +1866,14 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 [PASS] smoke_drag - 3 / 3 checks
 --- tests/test_smooth_positive.mojo ---
   d x(1 s) / d drop height: central differences 0.2708435 ;  sharp switch 0.5 (bias 0.2291565 )
-    smooth k 30.0 : gradient 0.49688151  bias vs differences 0.22603801  x(1 s) 2.3142386
+    smooth k 30.0 : gradient 0.4968815  bias vs differences 0.22603801  x(1 s) 2.3142385
     smooth k 100.0 : gradient 0.5  bias vs differences 0.2291565  x(1 s) 2.31424
     smooth k 300.0 : gradient 0.5  bias vs differences 0.2291565  x(1 s) 2.31424
     smooth k 1000.0 : gradient 0.5  bias vs differences 0.2291565  x(1 s) 2.31424
     smooth k 10000.0 : gradient 0.5  bias vs differences 0.2291565  x(1 s) 2.31424
   sharp model central differences at h = 1e-3 / 3e-3 / 1e-2: 0.2708435 0.4005035 0.41043758 ;  continuous-time estimate 0.433
-    clamp_k 10.0 : gradient 0.39005446  own central difference (h 3e-3) 0.39633116  x(1 s) 2.3137477
-    clamp_k 30.0 : gradient 0.44723928  own central difference (h 3e-3) 0.40090084  x(1 s) 2.3142448
+    clamp_k 10.0 : gradient 0.39005446  own central difference (h 3e-3) 0.39633116  x(1 s) 2.3137476
+    clamp_k 30.0 : gradient 0.44723928  own central difference (h 3e-3) 0.40090084  x(1 s) 2.3142447
     clamp_k 100.0 : gradient 0.5538619  own central difference (h 3e-3) 0.4005035  x(1 s) 2.3142445
     clamp_k 1000.0 : gradient 0.5  own central difference (h 3e-3) 0.4005035  x(1 s) 2.31424
     clamp_k 10000.0 : gradient 0.5  own central difference (h 3e-3) 0.4005035  x(1 s) 2.31424
@@ -1905,8 +1908,8 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
    trimesh wall: max particle x without ccd 9.205572128295898  with ccd -0.9995356798171997
 [PASS] softccd - 8 / 8 checks
 --- tests/test_softcouple.mojo ---
-  sphere drape: min gap -2.9802322387695313e-08 cube top 0.720029890537262 mean x 0.04987536501721479
-  capsule drape: min gap -2.9802322387695313e-08 mean x 0.04987536501721479
+  sphere drape: min gap -2.9802322387695312e-08 cube top 0.720029890537262 mean x 0.04987536501721479
+  capsule drape: min gap -2.9802322387695312e-08 mean x 0.04987536501721479
   momentum: total px 1.9996431700419635 sphere vx 0.871486485004425
   sphere bullet: no-ccd max x 14.459271430969238 ccd max x 0.33850985765457153 min dist 0.3300403356552124
   capsule bullet: no-ccd max x 14.459271430969238 ccd max x -0.6340691447257996 min dist 0.6742339134216309
@@ -1944,7 +1947,7 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 [PASS] solver_stress - 11 / 11 checks
 --- tests/test_solvers.mojo ---
   Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 4.10527e-06 ;  IC(0)-PCG 22 iterations error 5.170703e-06 shifted 0
-  shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1324882e-06 1.1324882e-06
+  shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1324883e-06 1.1324883e-06
   convection-diffusion n 1024: GMRES(30) 120 steps error 6.9856644e-05 ;  + Jacobi 120 error 6.914139e-05 ;  BiCGStab + Jacobi converged True error 6.4373016e-05
   saddle point n 288 : CG converged False error 7.0232973 ;  MINRES 110 steps error 4.172325e-06 residual 9.622034e-07 ;  + |diag| 97 error 3.4570694e-06 ;  GMRES(30) 236 steps converged True
 [PASS] solvers - 11 / 11 checks
@@ -1984,14 +1987,14 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
   tip drop after 1 s: bend 0 0.55754864  bend 0.5 0.0798651
   ponytail on a still head: largest particle speed in the tenth second 0.00026137938
   head turn 90 deg in 0.2 s: tip swing peak 0.4484276  after 6 s 8.7219805e-06
-  32 strands draped over a 10 cm head: deepest particle -1.8393621e-08  max stretch 0.004261136
+  32 strands draped over a 10 cm head: deepest particle -1.839362e-08  max stretch 0.004261136
   wind 5 m/s: tip x 0.04709979
   100 m root jump: with teleport, shape differs from an unmoved twin by 5.3697136e-06   without: tip v 10056.955
 [PASS] strand - 13 / 13 checks
 --- tests/test_strand_air.mojo ---
 after 0.4 s: mean tip shift +x  one-way 0.12034011  two-way 0.055487275
   two-way: air momentum change x -0.010494236  air impulse -0.010493106  strand impulse 0.010493106
-  air vx downstream of the brush 0.06843912  beside it 0.38641805   one-way air momentum change 7.0780516e-08
+  air vx downstream of the brush 0.06843912  beside it 0.38641804   one-way air momentum change 7.0780516e-08
 [PASS] strand_air - 7 / 7 checks
 --- tests/test_strand_air_twist.mojo ---
   x shift  twisted 0.10694788  untwisted 0.009013556
@@ -2111,7 +2114,7 @@ after moving 1 km: removed 12 of 12  now 11 colliders, 11 loaded
 --- tests/test_timers_cancel.mojo ---
 [PASS] timers_cancel - 23 / 23 checks
 --- tests/test_thermal_refresh.mojo ---
-conductance / (s x rest) worst rel. error 1.1920929e-07   max_dt 0.8333333 -> 0.7440474  ratio 1.1200003
+conductance / (s x rest) worst rel. error 1.1920929e-07   max_dt 0.8333333 -> 0.7440474  ratio 1.1200002
 insulated expanded beam: heat drift 3.234674922691916e-06
 [PASS] thermal_refresh - 6 / 6 checks
 --- tests/test_thermal_smoke.mojo ---
@@ -2184,12 +2187,18 @@ observer at x = 100: proxies 13
   s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.2533071041107178
 [PASS] unit_scale - 12 / 12 checks
 --- tests/test_vbd_cloth.mojo ---
-  max horizontal neighbour distance: 0.05003960536909161
-  xpbd same-budget max distance: 0.05000007152551727
+  max horizontal neighbour distance: 0.05003960536914813
+  xpbd same-budget max distance: 0.05000007152557374
 [PASS] vbd_cloth - 5 / 5 checks
 --- tests/test_vdb_file.mojo ---
   sphere: active voxels 7674 leaves 51
+  sphere: bytes 111429 fnv1a 0x38794fb0f53b39dc
+  sphere_raw: bytes 1364837 fnv1a 0x71bd8b458bd7aafb
   far: active voxels 5 leaves 5
+  far: bytes 47123 fnv1a 0x3f13d7437b2943cb
+  far_raw: bytes 794631 fnv1a 0x3598965166a8aa44
+  empty: bytes 312 fnv1a 0x155af3f4692f348a
+  empty_raw: bytes 320 fnv1a 0x6e3c0146564f95ca
 [PASS] vdb_file - 26 / 26 checks
 --- tests/test_vdb_zip.mojo ---
 [PASS] vdb_zip - 14 / 14 checks
@@ -2207,7 +2216,7 @@ observer at x = 100: proxies 13
 [PASS] vehicle_drive - 62 / 62 checks
 --- tests/test_vehicle_element.mojo ---
 330 steps: direct update x 15.644561  z 18.485863 ; as an element x 15.644561  z 18.485863
-coasting from 5 m/s, 1 s: without rocket -0.107894614  with 3 kN rocket 1.6183064  gain 1.7262011  F t / m 2.5
+coasting from 5 m/s, 1 s: without rocket -0.107894614  with 3 kN rocket 1.6183064  gain 1.726201  F t / m 2.5
 [PASS] vehicle_element - 2 / 2 checks
 --- tests/test_vehicle_kinds.mojo ---
 mixer: roll torque 0.39999998 (0.4)  total 8.0   yaw reaction 0.05 (0.05)
@@ -2281,7 +2290,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   slide max |vy| 5.2283052e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
-  platform x 4.0 box - platform -0.3291087
+  platform x 4.0 box - platform -0.32910872
+  scene hash 0x4337b44f4a728cad
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2290,6 +2300,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   ramp: airborne up 0 down 0 max feet error 0.0034358501
   platform drift 5.1498413e-05
   crate moved 6.655398
+  final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks

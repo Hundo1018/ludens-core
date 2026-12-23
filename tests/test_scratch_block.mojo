@@ -57,8 +57,8 @@ def main() raises:
             var host = List[UInt8](length=sizes[z] + 3, fill=0xAB)
             var sc = scene()
             sc.use_scratch_block(
-                Span[UInt8, MutUntrackedOrigin](
-                    unsafe_ptr=host.unsafe_ptr().unsafe_offset(1).unsafe_origin_cast[MutUntrackedOrigin](), length=sizes[z]
+                Span[UInt8, MutUnsafeUntrackedOrigin](
+                    unsafe_ptr=host.unsafe_ptr().unsafe_offset(1).unsafe_origin_cast[MutUnsafeUntrackedOrigin](), length=sizes[z]
                 )
             )
             for _ in range(120):

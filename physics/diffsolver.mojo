@@ -476,12 +476,12 @@ struct SphereWorld[F: SolverField](Movable):
 
 
 struct _WorldsTask[W: Int](Task):
-    var worlds: Pointer[List[SphereWorld[BatchReal[Self.W]]], MutUntrackedOrigin]
+    var worlds: Pointer[List[SphereWorld[BatchReal[Self.W]]], MutUnsafeUntrackedOrigin]
     var dt: Real
     var frames: Int
 
     def __init__(out self, mut worlds: List[SphereWorld[BatchReal[Self.W]]], dt: Real, frames: Int):
-        self.worlds = Pointer(to=worlds).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.worlds = Pointer(to=worlds).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.dt = dt
         self.frames = frames
 

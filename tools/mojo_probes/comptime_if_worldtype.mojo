@@ -1,6 +1,6 @@
 # expect: REJECTED
 # mode: must-fail
-# Mojo 1.2.0: a define-selected WorldType loses the static floating-point proof sin() needs ("lacking evidence to
+# Mojo 1.3.0: a define-selected WorldType loses the static floating-point proof sin() needs ("lacking evidence to
 # prove correctness"), and `mojo precompile` refuses -D; so scripts/build_f64.sh keeps rewriting the source line.
 from std.math import sin
 from std.sys import is_defined
