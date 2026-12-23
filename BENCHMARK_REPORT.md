@@ -8,7 +8,7 @@ performance-competitive. Timings are wall-clock ns via `perf_counter_ns`
 with `keep()` guarding against dead-code elimination; absolute numbers are
 machine-specific, so read the *relative* columns.
 
-Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-22 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
+Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-23 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
 
 
 ## Engine implementations — movement workload
@@ -1317,30 +1317,30 @@ propagated by pure motor composition (`test_motor_transform` parity);
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| full | 4000 | move-all | 49.52 | 20.19 | 5.94 |
-| dirty | 4000 | move-all | 54.76 | 18.26 | 6.57 |
-| full | 4000 | move-leaves | 48.01 | 20.83 | 5.76 |
-| dirty | 4000 | move-leaves | 38.56 | 25.93 | 4.63 |
-| motor | 4000 | move-all | 40.12 | 24.92 | 4.81 |
-| motor | 4000 | move-leaves | 43.00 | 23.25 | 5.16 |
-| ChildOf | 1000 | attach, binary tree | 424.74 | 2.35 | 2.12 |
-| ChildOf | 1000 | build order, binary tree | 40.99 | 24.39 | 0.20 |
-| ChildOf | 1000 | despawn tree, binary tree | 234.09 | 4.27 | 1.17 |
-| ChildOf | 1000 | attach, one root | 182.09 | 5.49 | 0.91 |
-| ChildOf | 1000 | build order, one root | 28.39 | 35.22 | 0.14 |
-| ChildOf | 1000 | despawn tree, one root | 141.09 | 7.09 | 0.71 |
-| ChildOf | 4000 | attach, binary tree | 521.01 | 1.92 | 10.42 |
-| ChildOf | 4000 | build order, binary tree | 36.50 | 27.40 | 0.73 |
-| ChildOf | 4000 | despawn tree, binary tree | 267.92 | 3.73 | 5.36 |
-| ChildOf | 4000 | attach, one root | 225.01 | 4.44 | 4.50 |
-| ChildOf | 4000 | build order, one root | 39.07 | 25.60 | 0.78 |
-| ChildOf | 4000 | despawn tree, one root | 155.57 | 6.43 | 3.11 |
-| ChildOf | 10000 | attach, binary tree | 660.28 | 1.51 | 33.01 |
-| ChildOf | 10000 | build order, binary tree | 48.90 | 20.45 | 2.44 |
-| ChildOf | 10000 | despawn tree, binary tree | 405.72 | 2.46 | 20.29 |
-| ChildOf | 10000 | attach, one root | 253.20 | 3.95 | 12.66 |
-| ChildOf | 10000 | build order, one root | 51.84 | 19.29 | 2.59 |
-| ChildOf | 10000 | despawn tree, one root | 222.60 | 4.49 | 11.13 |
+| full | 4000 | move-all | 43.04 | 23.23 | 5.17 |
+| dirty | 4000 | move-all | 39.90 | 25.06 | 4.79 |
+| full | 4000 | move-leaves | 39.94 | 25.04 | 4.79 |
+| dirty | 4000 | move-leaves | 34.95 | 28.61 | 4.19 |
+| motor | 4000 | move-all | 35.56 | 28.12 | 4.27 |
+| motor | 4000 | move-leaves | 35.44 | 28.22 | 4.25 |
+| ChildOf | 1000 | attach, binary tree | 384.24 | 2.60 | 1.92 |
+| ChildOf | 1000 | build order, binary tree | 18.66 | 53.58 | 0.09 |
+| ChildOf | 1000 | despawn tree, binary tree | 223.45 | 4.48 | 1.12 |
+| ChildOf | 1000 | attach, one root | 225.33 | 4.44 | 1.13 |
+| ChildOf | 1000 | build order, one root | 26.84 | 37.26 | 0.13 |
+| ChildOf | 1000 | despawn tree, one root | 170.84 | 5.85 | 0.85 |
+| ChildOf | 4000 | attach, binary tree | 426.63 | 2.34 | 8.53 |
+| ChildOf | 4000 | build order, binary tree | 20.92 | 47.80 | 0.42 |
+| ChildOf | 4000 | despawn tree, binary tree | 221.45 | 4.52 | 4.43 |
+| ChildOf | 4000 | attach, one root | 210.67 | 4.75 | 4.21 |
+| ChildOf | 4000 | build order, one root | 24.27 | 41.20 | 0.49 |
+| ChildOf | 4000 | despawn tree, one root | 189.72 | 5.27 | 3.79 |
+| ChildOf | 10000 | attach, binary tree | 600.53 | 1.67 | 30.03 |
+| ChildOf | 10000 | build order, binary tree | 34.93 | 28.63 | 1.75 |
+| ChildOf | 10000 | despawn tree, binary tree | 373.08 | 2.68 | 18.65 |
+| ChildOf | 10000 | attach, one root | 207.23 | 4.83 | 10.36 |
+| ChildOf | 10000 | build order, one root | 28.72 | 34.81 | 1.44 |
+| ChildOf | 10000 | despawn tree, one root | 200.97 | 4.98 | 10.05 |
 
 
 ## Foundation — PRNG throughput (xorshift vs pcg vs splitmix)
@@ -1632,12 +1632,12 @@ builds on one chart.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| QuatBody6 (world Newton-Euler) | 1 | step | 78.02 | 12.82 | 7.80 |
-| ScrewBody6 (motor Lie-Poisson) | 1 | step | 100.30 | 9.97 | 10.03 |
-| EulerSpin | 1 | spin step | 61.55 | 16.25 | 6.16 |
-| Rk2Spin | 1 | spin step | 64.17 | 15.58 | 6.42 |
-| MidpointSpin (implicit) | 1 | spin step | 90.69 | 11.03 | 9.07 |
-| LgvciSpin (variational) | 1 | spin step | 240.64 | 4.16 | 24.06 |
+| QuatBody6 (world Newton-Euler) | 1 | step | 184.82 | 5.41 | 18.48 |
+| ScrewBody6 (motor Lie-Poisson) | 1 | step | 183.39 | 5.45 | 18.34 |
+| EulerSpin | 1 | spin step | 67.56 | 14.80 | 6.76 |
+| Rk2Spin | 1 | spin step | 65.45 | 15.28 | 6.54 |
+| MidpointSpin (implicit) | 1 | spin step | 86.63 | 11.54 | 8.66 |
+| LgvciSpin (variational) | 1 | spin step | 159.79 | 6.26 | 15.98 |
 
 
 ### Dzhanibekov drift after 1e5 steps (dt=0.001)
