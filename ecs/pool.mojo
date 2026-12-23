@@ -246,7 +246,8 @@ struct Pool[B: StorageBackend, DID: Int](Movable, Deinitable):
         of the template set, no id churn). Programmer errors terminate
         (ARCHITECTURE.md §2): releasing a handle this pool never issued, or
         releasing one already released (a stale `epoch`, including a double
-        release of the exact same handle)."""
+        release of the exact same handle). The entity's relations end here, as
+        they would on a despawn, but its children live on as roots."""
         debug_assert(
             self.owned.contains(h.entity.id), "Pool.release: entity not owned by this pool"
         )
@@ -263,6 +264,10 @@ struct Pool[B: StorageBackend, DID: Int](Movable, Deinitable):
             "Pool.release: stale handle (already released, or held across a release/re-acquire cycle)",
         )
         self.epoch[slot] += 1
+        try:
+            world.rels.clear_entity(h.entity)
+        except err:
+            debug_assert(False, "Pool.release: the relation indexes disagree")
         world.set(h.entity, Disabled[Self.DID]())
         self.free_slots.append(slot)
 
