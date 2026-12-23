@@ -8,25 +8,24 @@ ATTRIBUTES. Values are fixed point, 1/1000 units in `Int` (`FX`): integer
 addition commutes exactly, which is what lets the incremental evaluator
 equal the full recompute after any sequence (floating-point sums would
 drift with the order). A modifier is (attribute, op, value, source):
-`OP_ADD` adds, `OP_MUL` adds a percentage (sum of percents, applied once:
-base x (1000 + sum) / 1000), `OP_OVERRIDE` replaces (the highest priority
+`ModOp.add` adds, `ModOp.mul` adds a percentage (sum of percents, applied once:
+base x (1000 + sum) / 1000), `ModOp.override` replaces (the highest priority
 wins, ties by the newest). current = override if any else
 (base + sum add) x (1000 + sum mul) / 1000, clamped to [min, max].
 
-Three evaluators behind one observable (`value`): `EVAL_FULL` rescans the
-modifier list, `EVAL_INCREMENTAL` keeps running sums updated on add /
-remove, `EVAL_DIRTY` recomputes on first read after a change. They agree on
+Three evaluators behind one observable (`value`): `Evaluator.full` rescans the
+modifier list, `Evaluator.incremental` keeps running sums updated on add /
+remove, `Evaluator.dirty` recomputes on first read after a change. They agree on
 every value after any (seeded) sequence (`test_rules`).
 
 TAGS. Hierarchical names (`State.Burning.Fire`) are interned to ids; a tag
 set is a `UInt64` bitset (`Actor.tags`), and adding a tag also sets its parents, so
 `has(State.Burning)` is true for a burning-by-fire entity.
 
-EFFECTS. instant (applied once to the base), duration (modifiers until
-expiry), infinite, periodic (an instant every `period` ticks while active).
-Stacking: `STACK_REFRESH` (one instance, duration reset), `STACK_COUNT`
-(up to `max_stacks` independent instances, the oldest replaced), per
-source. Effects grant tags while active and are blocked by `immune` tags.
+EFFECTS. `EffectKind`: instant (applied once to the base), lasting (a
+modifier until expiry), infinite, periodic (an instant every so many ticks
+while active). `Stacking`: refresh (one instance, duration reset) or count
+(up to so many independent instances, the oldest replaced), per source. Effects grant tags while active and are blocked by `immune` tags.
 
 DAMAGE. `damage(target, amount, type)`: resistance per type (fixed point
 percent, capped at 100 %), then shield, then health; returns the health
@@ -35,27 +34,81 @@ lost; a target at 0 health is reported once in `deaths`.
 
 comptime FX = 1000  # fixed point: 1.0 == 1000
 
-comptime OP_ADD = 0
-comptime OP_MUL = 1
-comptime OP_OVERRIDE = 2
 
-comptime EVAL_FULL = 0
-comptime EVAL_INCREMENTAL = 1
-comptime EVAL_DIRTY = 2
+enum ModOp(Equatable, ImplicitlyCopyable, Writable):
+    """What a modifier does to its attribute. `code` is the number in `actor_to_bytes`."""
 
-comptime KIND_INSTANT = 0
-comptime KIND_DURATION = 1
-comptime KIND_INFINITE = 2
-comptime KIND_PERIODIC = 3
+    case add
+    case mul
+    case override
 
-comptime STACK_REFRESH = 0
-comptime STACK_COUNT = 1
+    def code(self) -> Int:
+        match self:
+            case .add:
+                return 0
+            case .mul:
+                return 1
+            case .override:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .add
+            case 1:
+                return .mul
+            case 2:
+                return .override
+            case _:
+                raise Error(String("rules: unknown modifier op ", code))
+
+
+enum Evaluator(Equatable, ImplicitlyCopyable, Writable):
+    """How `Attributes.value` is computed. `code` is the number in `actor_to_bytes`."""
+
+    case full
+    case incremental
+    case dirty
+
+    def code(self) -> Int:
+        match self:
+            case .full:
+                return 0
+            case .incremental:
+                return 1
+            case .dirty:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .full
+            case 1:
+                return .incremental
+            case 2:
+                return .dirty
+            case _:
+                raise Error(String("rules: unknown evaluator ", code))
+
+
+union EffectKind(Equatable, ImplicitlyCopyable, Writable):
+    case instant()
+    case lasting(Int)  # duration in ticks
+    case infinite()
+    case periodic(Int, Int)  # duration, period in ticks
+
+
+union Stacking(Equatable, ImplicitlyCopyable, Writable):
+    case refresh()
+    case count(Int)  # instances per source
 
 
 @fieldwise_init
 struct Modifier(Copyable, ImplicitlyCopyable, Movable):
     var attr: Int
-    var op: Int
+    var op: ModOp
     var value: Int  # fixed point (add) or per-mille (mul) or fixed point (override)
     var source: Int  # handle returned by add_modifier
     var priority: Int
@@ -100,16 +153,13 @@ struct TagRegistry(Movable):
 
 @fieldwise_init
 struct EffectDef(Copyable, ImplicitlyCopyable, Movable):
-    var kind: Int
-    var duration: Int  # ticks (duration / periodic)
-    var period: Int  # ticks (periodic)
+    var kind: EffectKind
     var attr: Int
-    var op: Int
+    var op: ModOp
     var value: Int
     var grants: UInt64  # tag bits while active
     var immune_if: UInt64  # blocked when the target has any of these
-    var stacking: Int
-    var max_stacks: Int
+    var stacking: Stacking
 
 
 @fieldwise_init
@@ -118,7 +168,7 @@ struct EffectInst(Copyable, ImplicitlyCopyable, Movable):
     var source: Int  # who applied it (stacking per source)
     var expires: Int  # tick; -1 = never
     var next_period: Int
-    var handle: Int  # modifier handle (duration / infinite), -1 otherwise
+    var handle: Int  # modifier handle (lasting / infinite), -1 otherwise
     var started: Int
 
 
@@ -127,7 +177,7 @@ struct Attributes(Copyable, Movable):
     var lo: List[Int]
     var hi: List[Int]
     var mods: List[Modifier]
-    var mode: Int
+    var mode: Evaluator
     var add_sum: List[Int]
     var mul_sum: List[Int]
     var cache: List[Int]
@@ -140,7 +190,7 @@ struct Attributes(Copyable, Movable):
     var slot: Dict[Int, Int]
     var dead: Int
 
-    def __init__(out self, n: Int, mode: Int = EVAL_INCREMENTAL):
+    def __init__(out self, n: Int, mode: Evaluator = .incremental):
         self.base = List[Int](length=n, fill=0)
         self.lo = List[Int](length=n, fill=-(1 << 60))
         self.hi = List[Int](length=n, fill=1 << 60)
@@ -178,17 +228,17 @@ struct Attributes(Copyable, Movable):
         self.hi[a] = hi
         self.dirty[a] = True
 
-    def add_modifier(mut self, attr: Int, op: Int, value: Int, priority: Int = 0) -> Int:
+    def add_modifier(mut self, attr: Int, op: ModOp, value: Int, priority: Int = 0) -> Int:
         var h = self.next_handle
         self.next_handle += 1
         self.slot[h] = len(self.mods)
         self.mods.append(Modifier(attr, op, value, h, priority))
         match op:
-            case == OP_ADD:
+            case .add:
                 self.add_sum[attr] += value
-            case == OP_MUL:
+            case .mul:
                 self.mul_sum[attr] += value
-            case _:
+            case .override:
                 self.ov_count[attr] += 1
         self.dirty[attr] = True
         return h
@@ -201,11 +251,11 @@ struct Attributes(Copyable, Movable):
         _ = self.slot.pop(handle, -1)
         var m = self.mods[i]
         match m.op:
-            case == OP_ADD:
+            case .add:
                 self.add_sum[m.attr] -= m.value
-            case == OP_MUL:
+            case .mul:
                 self.mul_sum[m.attr] -= m.value
-            case _:
+            case .override:
                 self.ov_count[m.attr] -= 1
         self.dirty[m.attr] = True
         self.mods[i].attr = -1  # tombstone: matches no attribute
@@ -223,7 +273,7 @@ struct Attributes(Copyable, Movable):
         var best_p = 0
         var v = 0
         for m in self.mods:
-            if m.attr == a and m.op == OP_OVERRIDE and (not found or m.priority >= best_p):
+            if m.attr == a and m.op == .override and (not found or m.priority >= best_p):
                 found = True
                 best_p = m.priority
                 v = m.value
@@ -235,22 +285,27 @@ struct Attributes(Copyable, Movable):
         return min(max(v, self.lo[a]), self.hi[a])
 
     def value(mut self, a: Int) -> Int:
-        if self.mode == EVAL_FULL:
-            var add = 0
-            var mul = 0
-            for m in self.mods:
-                if m.attr == a:
-                    if m.op == OP_ADD:
-                        add += m.value
-                    elif m.op == OP_MUL:
-                        mul += m.value
-            return self._combine(a, add, mul)
-        if self.mode == EVAL_INCREMENTAL:
-            return self._combine(a, self.add_sum[a], self.mul_sum[a])
-        if self.dirty[a]:
-            self.cache[a] = self._combine(a, self.add_sum[a], self.mul_sum[a])
-            self.dirty[a] = False
-        return self.cache[a]
+        match self.mode:
+            case .full:
+                var add = 0
+                var mul = 0
+                for m in self.mods:
+                    if m.attr == a:
+                        match m.op:
+                            case .add:
+                                add += m.value
+                            case .mul:
+                                mul += m.value
+                            case .override:
+                                pass
+                return self._combine(a, add, mul)
+            case .incremental:
+                return self._combine(a, self.add_sum[a], self.mul_sum[a])
+            case .dirty:
+                if self.dirty[a]:
+                    self.cache[a] = self._combine(a, self.add_sum[a], self.mul_sum[a])
+                    self.dirty[a] = False
+                return self.cache[a]
 
 
 struct Actor(Copyable, Movable):
@@ -263,7 +318,7 @@ struct Actor(Copyable, Movable):
     var resist: List[Int]  # per damage type, per mille
     var dead: Bool
 
-    def __init__(out self, n_attrs: Int, n_types: Int, mode: Int = EVAL_INCREMENTAL):
+    def __init__(out self, n_attrs: Int, n_types: Int, mode: Evaluator = .incremental):
         self.attrs = Attributes(n_attrs, mode)
         self.tags = 0
         self.effects = List[EffectInst]()
@@ -302,28 +357,42 @@ struct Rules(Movable):
         var d = self.defs[def_id]
         if a.dead or (a.all_tags(self.defs) & d.immune_if) != 0:
             return False
-        if d.kind == KIND_INSTANT:
-            a.attrs.set_base(d.attr, a.attrs.base[d.attr] + d.value)
-            return True
-        var expires = -1 if d.kind == KIND_INFINITE else self.tick + d.duration
+        var expires = -1
+        var next_period = self.tick
+        var periodic = False
+        match d.kind:
+            case .instant():
+                a.attrs.set_base(d.attr, a.attrs.base[d.attr] + d.value)
+                return True
+            case .lasting(duration):
+                expires = self.tick + duration
+            case .infinite():
+                pass
+            case .periodic(duration, period):
+                expires = self.tick + duration
+                next_period += period
+                periodic = True
         # stacking
         var same = List[Int]()
         for i in range(len(a.effects)):
             if a.effects[i].def_id == def_id and a.effects[i].source == source:
                 same.append(i)
-        if d.stacking == STACK_REFRESH and len(same) > 0:
-            a.effects[same[0]].expires = expires
-            return True
-        if d.stacking == STACK_COUNT and len(same) >= d.max_stacks:
-            var oldest = same[0]
-            for i in same:
-                if a.effects[i].started < a.effects[oldest].started:
-                    oldest = i
-            self._end(a, oldest)
+        match d.stacking:
+            case .refresh():
+                if len(same) > 0:
+                    a.effects[same[0]].expires = expires
+                    return True
+            case .count(most):
+                if len(same) >= most and len(same) > 0:
+                    var oldest = same[0]
+                    for i in same:
+                        if a.effects[i].started < a.effects[oldest].started:
+                            oldest = i
+                    self._end(a, oldest)
         var h = -1
-        if d.kind != KIND_PERIODIC:
+        if not periodic:
             h = a.attrs.add_modifier(d.attr, d.op, d.value)
-        a.effects.append(EffectInst(def_id, source, expires, self.tick + d.period, h, self.tick))
+        a.effects.append(EffectInst(def_id, source, expires, next_period, h, self.tick))
         return True
 
     def _end(mut self, mut a: Actor, i: Int):
@@ -365,12 +434,13 @@ struct Rules(Movable):
             while i < len(actors[k].effects):
                 var e = actors[k].effects[i]
                 var d = self.defs[e.def_id]
-                if d.kind == KIND_PERIODIC and self.tick >= e.next_period and (e.expires < 0 or self.tick <= e.expires):
-                    if d.attr == self.health_attr and d.value < 0:
-                        _ = self.damage(actors[k], k, -d.value, 0)
-                    else:
-                        actors[k].attrs.set_base(d.attr, actors[k].attrs.base[d.attr] + d.value)
-                    actors[k].effects[i].next_period = self.tick + d.period
+                if case .periodic(_, period) = d.kind:
+                    if self.tick >= e.next_period and self.tick <= e.expires:
+                        if d.attr == self.health_attr and d.value < 0:
+                            _ = self.damage(actors[k], k, -d.value, 0)
+                        else:
+                            actors[k].attrs.set_base(d.attr, actors[k].attrs.base[d.attr] + d.value)
+                        actors[k].effects[i].next_period = self.tick + period
                 if e.expires >= 0 and self.tick >= e.expires:
                     self._end(actors[k], i)
                     continue
@@ -406,12 +476,12 @@ def actor_to_bytes(a: Actor) -> List[UInt8]:
         if m.attr < 0:
             continue
         _put(b, m.attr)
-        _put(b, m.op)
+        _put(b, m.op.code())
         _put(b, m.value)
         _put(b, m.source)
         _put(b, m.priority)
     _put(b, a.attrs.next_handle)
-    _put(b, a.attrs.mode)
+    _put(b, a.attrs.mode.code())
     _put(b, Int(a.tags))
     _put(b, len(a.effects))
     for e in a.effects:
@@ -445,7 +515,7 @@ def actor_from_bytes(b: List[UInt8]) raises -> Actor:
     var mods = List[Modifier]()
     for _ in range(nm):
         var attr = _get(b, at)
-        var op = _get(b, at)
+        var op = ModOp.from_code(_get(b, at))
         var value = _get(b, at)
         var src = _get(b, at)
         var pri = _get(b, at)
@@ -453,18 +523,18 @@ def actor_from_bytes(b: List[UInt8]) raises -> Actor:
             raise Error("rules: modifier on a missing attribute")
         mods.append(Modifier(attr, op, value, src, pri))
     var nh = _get(b, at)
-    var mode = _get(b, at)
+    var mode = Evaluator.from_code(_get(b, at))
     var a = Actor(n, 0, mode)
     a.attrs.base = base^
     a.attrs.lo = lo^
     a.attrs.hi = hi^
     for m in mods:
         match m.op:
-            case == OP_ADD:
+            case .add:
                 a.attrs.add_sum[m.attr] += m.value
-            case == OP_MUL:
+            case .mul:
                 a.attrs.mul_sum[m.attr] += m.value
-            case _:
+            case .override:
                 a.attrs.ov_count[m.attr] += 1
     a.attrs.mods = mods^
     a.attrs._reindex()

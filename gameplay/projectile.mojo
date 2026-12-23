@@ -8,9 +8,9 @@ round cannot skip a thin wall between ticks (no CCD needed). A hit stops
 the projectile, is reported, and optionally hands `mass x velocity` to the
 body as an impulse at the hit point.
 
-Drag: DRAG_LINEAR (acceleration -k v) is integrated exactly per step (the
+Drag: Drag.linear (acceleration -k v) is integrated exactly per step (the
 closed form, so the landing point matches the analytic trajectory for any
-dt); DRAG_QUADRATIC (-k |v| v) has no closed form with gravity and uses one
+dt); Drag.quadratic (-k |v| v) has no closed form with gravity and uses one
 RK4 step per tick.
 
 Optional behaviours (ROADMAP 17.71, all off by default):
@@ -46,13 +46,19 @@ from collision.broadphase import BroadPhase
 from physics.rigid6 import Body6
 from physics.solver6 import ContactScene6
 
-comptime DRAG_LINEAR = 0
-comptime DRAG_QUADRATIC = 1
 
-comptime HIT_STOP = 0
-comptime HIT_PENETRATE = 1
-comptime HIT_RICOCHET = 2
-comptime HIT_FUSE = 3
+enum Drag(Equatable, ImplicitlyCopyable, Writable):
+    case linear
+    case quadratic
+
+
+enum ProjectileEnd(Equatable, ImplicitlyCopyable, Writable):
+    """What a hit did to the projectile."""
+
+    case stop
+    case penetrate
+    case ricochet
+    case fuse
 
 
 @fieldwise_init
@@ -62,7 +68,7 @@ struct ProjectileHit(Copyable, ImplicitlyCopyable, Movable):
     var point: Vec3
     var normal: Vec3
     var velocity: Vec3
-    var kind: Int  # HIT_STOP / HIT_PENETRATE / HIT_RICOCHET / HIT_FUSE
+    var kind: ProjectileEnd  # ProjectileEnd.stop / ProjectileEnd.penetrate / ProjectileEnd.ricochet / ProjectileEnd.fuse
     var travelled: Real  # metres flown before this hit
 
 
@@ -99,7 +105,7 @@ struct ProjectileSet(Movable):
     var vel: List[Vec3]
     var alive: List[Bool]
     var capacity: Int
-    var drag_kind: Int
+    var drag_kind: Drag
     var k: Real
     var mass: Real
     var dropped: Int
@@ -115,7 +121,7 @@ struct ProjectileSet(Movable):
     var fuse_radius: Real
     var fuse_targets: List[Int]
 
-    def __init__(out self, capacity: Int, drag_kind: Int = DRAG_LINEAR, k: Real = 0, mass: Real = 0) raises:
+    def __init__(out self, capacity: Int, drag_kind: Drag = .linear, k: Real = 0, mass: Real = 0) raises:
         if capacity < 1:
             raise Error("ProjectileSet: capacity must be >= 1")
         self.pos = List[Vec3]()
@@ -163,12 +169,12 @@ struct ProjectileSet(Movable):
                 n += 1
         return n
 
-    def spawn(mut self, p: Vec3, v: Vec3) -> Int:
-        """Index of the new projectile, or -1 (counted in `dropped`) when the
+    def spawn(mut self, p: Vec3, v: Vec3) -> Optional[Int]:
+        """Index of the new projectile, or None (counted in `dropped`) when the
         pool is full or the input is not finite."""
         if not (isfinite(p[0]) and isfinite(p[1]) and isfinite(p[2]) and isfinite(v[0]) and isfinite(v[1]) and isfinite(v[2])):
             self.dropped += 1
-            return -1
+            return None
         for i in range(len(self.alive)):
             if not self.alive[i]:
                 self.pos[i] = p
@@ -181,7 +187,7 @@ struct ProjectileSet(Movable):
                 return i
         if len(self.alive) >= self.capacity:
             self.dropped += 1
-            return -1
+            return None
         self.pos.append(p)
         self.vel.append(v)
         self.alive.append(True)
@@ -198,7 +204,7 @@ struct ProjectileSet(Movable):
         """One step of free flight (no collision)."""
         if self.k <= 0:
             return (p + v * dt + g * (0.5 * dt * dt), v + g * dt)
-        if self.drag_kind == DRAG_LINEAR:
+        if self.drag_kind == .linear:
             var e = exp(-self.k * dt)
             var vt = g / self.k  # terminal velocity
             return (p + (v - vt) * ((1 - e) / self.k) + vt * dt, (v - vt) * e + vt)
@@ -281,7 +287,7 @@ struct ProjectileSet(Movable):
                 var fz = self._fuse(sc, self.pos[i], seg, l)
                 if fz[0] >= 0 and (not h.hit or fz[1] <= h.t):
                     var fp = self.pos[i] + d * fz[1]
-                    hits.append(ProjectileHit(i, fz[0], fp, Vec3(0, 0, 0, 0), self.vel[i], HIT_FUSE, self.travelled[i] + fz[1]))
+                    hits.append(ProjectileHit(i, fz[0], fp, Vec3(0, 0, 0, 0), self.vel[i], .fuse, self.travelled[i] + fz[1]))
                     self.alive[i] = False
                     continue
                 if h.hit:
@@ -291,7 +297,7 @@ struct ProjectileSet(Movable):
                     # ricochet: grazing angle to the surface
                     if self.ricochet_deg > 0 and abs(dot(d, h.normal)) < cos((90 - self.ricochet_deg) * 0.017453292519943295):
                         var vr = (v - h.normal * (2 * dot(v, h.normal))) * self.restitution
-                        hits.append(ProjectileHit(i, h.body, at, h.normal, v, HIT_RICOCHET, flown))
+                        hits.append(ProjectileHit(i, h.body, at, h.normal, v, .ricochet, flown))
                         self.pos[i] = at + h.normal * 1e-4
                         self.vel[i] = vr
                         self.travelled[i] = flown
@@ -304,7 +310,7 @@ struct ProjectileSet(Movable):
                         if th * r <= self.pen[i]:
                             var left = self.pen[i] - th * r
                             var scale = sqrt(left / self.pen[i])
-                            hits.append(ProjectileHit(i, h.body, at, h.normal, v, HIT_PENETRATE, flown))
+                            hits.append(ProjectileHit(i, h.body, at, h.normal, v, .penetrate, flown))
                             if push and self.mass > 0 and sc.bset.is_dynamic(h.body):
                                 sc.apply_impulse(sc.bset.id_of(h.body), v * (self.mass * (1 - scale)), at)
                             self.pen[i] = left
@@ -314,7 +320,7 @@ struct ProjectileSet(Movable):
                             if not (left > 0) or not (scale > 0):
                                 self.alive[i] = False
                             continue
-                    hits.append(ProjectileHit(i, h.body, at, h.normal, v, HIT_STOP, flown))
+                    hits.append(ProjectileHit(i, h.body, at, h.normal, v, .stop, flown))
                     if push and self.mass > 0 and h.body >= 0 and sc.bset.is_dynamic(h.body):
                         sc.apply_impulse(sc.bset.id_of(h.body), v * self.mass, at)
                     self.alive[i] = False

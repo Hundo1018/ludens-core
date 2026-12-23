@@ -15,19 +15,7 @@ from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
 from scheduler.rng import SplitMix64, Rng
 from ai.steering import (
-    seek,
-    flee,
-    arrive,
-    pursue,
-    evade,
-    wander,
-    follow_path,
-    Flock,
-    FlockParams,
-    Formation,
-    FORMATION_LINE,
-    FORMATION_COLUMN,
-    FORMATION_WEDGE,
+    seek, flee, arrive, pursue, evade, wander, follow_path, Flock, FlockParams, Formation, FormationKind,
 )
 
 comptime DT: Real = 1.0 / 30.0
@@ -173,15 +161,15 @@ def main() raises:
     s.check(abs(lone.pos[0][0] - DT) < 1e-6, "flock of one keeps its velocity")
 
     # formations: leader at origin facing +x
-    var w = Formation(FORMATION_WEDGE, 2)
+    var w = Formation(FormationKind.wedge, 2)
     var s0 = w.slot_world(_v(0, 0, 0), _v(1, 0, 0), 0)
     var s1 = w.slot_world(_v(0, 0, 0), _v(1, 0, 0), 1)
     s.check(s0[0] < 0 and s1[0] < 0, "wedge slots are behind the leader")
     s.check(abs(s0[2] + s1[2]) < 1e-6 and abs(s0[2]) > 1, "wedge slots mirror left / right")
-    var col = Formation(FORMATION_COLUMN, 1.5)
+    var col = Formation(FormationKind.column, 1.5)
     var c2 = col.slot_world(_v(5, 0, 5), _v(0, 0, 1), 2)
     s.check(_len(c2 - _v(5, 0, 0.5)) < 1e-5, "column slot 2 is 4.5 m behind")
-    var line = Formation(FORMATION_LINE, 1)
+    var line = Formation(FormationKind.line, 1)
     var l0 = line.slot_world(_v(0, 0, 0), _v(0, 0, 1), 0)
     s.check(abs(l0[2]) < 1e-6 and abs(abs(l0[0]) - 1) < 1e-6, "line slot beside the leader")
     # followers arrive at wedge slots while the leader walks

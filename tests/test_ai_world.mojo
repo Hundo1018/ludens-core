@@ -24,7 +24,7 @@ from physics.solver6 import ContactScene6
 from collision.world_query import QueryFilter
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import bake_navmesh
-from ai.blackboard import Blackboard, CMP_TRUE, CMP_SET, CMP_LT
+from ai.blackboard import Blackboard, Cmp
 from ai.bt import BehaviorTree
 from ai.decision import BtDecider
 from ai.perception import Perception, SenseConfig
@@ -72,11 +72,11 @@ def guard_tree() raises -> BtDecider:
     var root = t.selector(reactive=True)
     var chase = t.sequence(reactive=True)
     t.add_child(root, chase)
-    t.add_child(chase, t.condition(K_VIS, CMP_TRUE))
+    t.add_child(chase, t.condition(K_VIS, Cmp.is_true))
     t.add_child(chase, t.action(CHASE))
     var search = t.sequence(reactive=True)
     t.add_child(root, search)
-    t.add_child(search, t.condition(K_POS, CMP_SET))
+    t.add_child(search, t.condition(K_POS, Cmp.is_set))
     t.add_child(search, t.action(SEARCH))
     t.add_child(root, t.action(PATROL))
     return BtDecider(t^)
@@ -159,7 +159,7 @@ def main() raises:
     var order = q.run()
     s.check(len(order) > 0, "EQS found candidate points")
     var best = q.pts[order[0]]
-    s.check(mesh.find_span(best) >= 0, "best point is on the navmesh")
+    s.check(mesh.find_span(best) is not None, "best point is on the navmesh")
     s.check(not (best[0] > 14.25 and best[0] < 15.75 and best[2] > 3.75 and best[2] < 16.25), "not inside the wall")
     s.check(_len(best - lkp) <= 1.5, "close to the last known position")
 

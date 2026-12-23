@@ -23,15 +23,21 @@ from std.math import sqrt
 from geometry.vec import Real, Vec3, length, dot, normalize
 from geometry.distance_field import DistanceField3
 
-comptime KIND_SPHERE = 0
-comptime KIND_BOX = 1
-comptime KIND_PLANE = 2
-comptime KIND_CAPSULE = 3
 
-comptime OP_NONE = 0
-comptime OP_UNION = 1
-comptime OP_INTERSECT = 2
-comptime OP_SUBTRACT = 3
+enum SdfKind(Equatable, ImplicitlyCopyable, Writable):
+    case sphere
+    case box
+    case plane
+    case capsule
+
+
+enum Csg(Equatable, ImplicitlyCopyable, Writable):
+    """How the second primitive changes the first."""
+
+    case none
+    case merge
+    case intersect
+    case subtract
 
 
 @fieldwise_init
@@ -44,12 +50,12 @@ struct Sdf3(Copyable, ImplicitlyCopyable, Movable, DistanceField3):
     enough to build the cases that distinguish SDF behaviour from primitives
     (a box with a sphere bitten out, a capped intersection)."""
 
-    var kind: Int
+    var kind: SdfKind
     var center: Vec3
     var extent: Vec3  # sphere: (r,-,-) | box: half | plane: normal | capsule: (r, halfy, -)
     var d: Real  # plane offset
-    var op: Int
-    var kind2: Int
+    var op: Csg
+    var kind2: SdfKind
     var center2: Vec3
     var extent2: Vec3
     var d2: Real
@@ -57,32 +63,32 @@ struct Sdf3(Copyable, ImplicitlyCopyable, Movable, DistanceField3):
     @staticmethod
     def sphere(c: Vec3, r: Real) -> Self:
         return Self(
-            KIND_SPHERE, c, Vec3(r, 0, 0, 0), 0,
-            OP_NONE, 0, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
+            .sphere, c, Vec3(r, 0, 0, 0), 0,
+            .none, .sphere, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
         )
 
     @staticmethod
     def box(c: Vec3, half: Vec3) -> Self:
         return Self(
-            KIND_BOX, c, half, 0,
-            OP_NONE, 0, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
+            .box, c, half, 0,
+            .none, .sphere, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
         )
 
     @staticmethod
     def plane(n: Vec3, d: Real) -> Self:
         return Self(
-            KIND_PLANE, Vec3(0, 0, 0, 0), normalize(n), d,
-            OP_NONE, 0, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
+            .plane, Vec3(0, 0, 0, 0), normalize(n), d,
+            .none, .sphere, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
         )
 
     @staticmethod
     def capsule(c: Vec3, r: Real, half_y: Real) -> Self:
         return Self(
-            KIND_CAPSULE, c, Vec3(r, half_y, 0, 0), 0,
-            OP_NONE, 0, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
+            .capsule, c, Vec3(r, half_y, 0, 0), 0,
+            .none, .sphere, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), 0,
         )
 
-    def combined(self, op: Int, o: Self) -> Self:
+    def combined(self, op: Csg, o: Self) -> Self:
         """CSG with a second primitive (the second shape's own `op` is ignored)."""
         return Self(
             self.kind, self.center, self.extent, self.d,
@@ -90,12 +96,12 @@ struct Sdf3(Copyable, ImplicitlyCopyable, Movable, DistanceField3):
         )
 
     @staticmethod
-    def _prim(kind: Int, c: Vec3, e: Vec3, d: Real, p: Vec3) -> Real:
-        if kind == KIND_SPHERE:
+    def _prim(kind: SdfKind, c: Vec3, e: Vec3, d: Real, p: Vec3) -> Real:
+        if kind == .sphere:
             return length(p - c) - e[0]
-        if kind == KIND_PLANE:
+        if kind == .plane:
             return dot(p, e) - d  # e holds the unit normal
-        if kind == KIND_CAPSULE:
+        if kind == .capsule:
             # segment along local Y through `c`, half-length e[1], radius e[0]
             var q = p - c
             var ty = q[1]
@@ -121,12 +127,12 @@ struct Sdf3(Copyable, ImplicitlyCopyable, Movable, DistanceField3):
 
     def distance(self, p: Vec3) -> Real:
         var a = Self._prim(self.kind, self.center, self.extent, self.d, p)
-        if self.op == OP_NONE:
+        if self.op == .none:
             return a
         var b = Self._prim(self.kind2, self.center2, self.extent2, self.d2, p)
-        if self.op == OP_UNION:
+        if self.op == .merge:
             return a if a < b else b
-        if self.op == OP_INTERSECT:
+        if self.op == .intersect:
             return a if a > b else b
         # subtract: a \ b  ==  intersect(a, complement(b))
         var nb = -b

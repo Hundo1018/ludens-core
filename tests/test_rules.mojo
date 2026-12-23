@@ -21,9 +21,8 @@
 
 from harness.runner import Suite
 from gameplay.rules import (
-    FX, OP_ADD, OP_MUL, OP_OVERRIDE, EVAL_FULL, EVAL_INCREMENTAL, EVAL_DIRTY,
-    KIND_INSTANT, KIND_DURATION, KIND_INFINITE, KIND_PERIODIC, STACK_REFRESH, STACK_COUNT,
-    Attributes, Actor, Rules, EffectDef, TagRegistry, actor_to_bytes, actor_from_bytes,
+    FX, ModOp, Evaluator, EffectKind, Stacking, Attributes, Actor, Rules, EffectDef, TagRegistry, actor_to_bytes,
+    actor_from_bytes,
 )
 
 comptime HEALTH = 0
@@ -50,11 +49,11 @@ def main() raises:
     s.check((bits >> UInt64(burning)) & 1 == 1 and (bits >> UInt64(reg.intern("State"))) & 1 == 1, "Fire implies Burning implies State")
 
     var r = Rules(HEALTH)
-    var buff = r.define(EffectDef(KIND_DURATION, 300, 0, SPEED, OP_MUL, 200, 0, 0, STACK_REFRESH, 1))
-    var dot = r.define(EffectDef(KIND_PERIODIC, 300, 30, HEALTH, OP_ADD, -10 * FX, reg.with_parents(fire), reg.with_parents(immune_fire), STACK_REFRESH, 1))
-    var cool = r.define(EffectDef(KIND_DURATION, 60, 0, ARMOR, OP_ADD, 0, reg.with_parents(cd), reg.with_parents(cd), STACK_REFRESH, 1))
-    var stack3 = r.define(EffectDef(KIND_INFINITE, 0, 0, ARMOR, OP_ADD, 2 * FX, 0, 0, STACK_COUNT, 3))
-    var zero = r.define(EffectDef(KIND_DURATION, 0, 0, ARMOR, OP_ADD, 7 * FX, 0, 0, STACK_REFRESH, 1))
+    var buff = r.define(EffectDef(.lasting(300), SPEED, .mul, 200, 0, 0, .refresh()))
+    var dot = r.define(EffectDef(.periodic(300, 30), HEALTH, .add, -10 * FX, reg.with_parents(fire), reg.with_parents(immune_fire), .refresh()))
+    var cool = r.define(EffectDef(.lasting(60), ARMOR, .add, 0, reg.with_parents(cd), reg.with_parents(cd), .refresh()))
+    var stack3 = r.define(EffectDef(.infinite(), ARMOR, .add, 2 * FX, 0, 0, .count(3)))
+    var zero = r.define(EffectDef(.lasting(0), ARMOR, .add, 7 * FX, 0, 0, .refresh()))
 
     var actors = List[Actor]()
     actors.append(_actor())
@@ -106,9 +105,9 @@ def main() raises:
     s.check(r.stacks(sl[0], buff) == 1 and sl[0].effects[0].expires == exp0 + 100, "STACK_REFRESH extends instead of stacking")
 
     # ---- evaluator parity --------------------------------------------------------------------------
-    var full = Attributes(6, EVAL_FULL)
-    var inc = Attributes(6, EVAL_INCREMENTAL)
-    var dirty = Attributes(6, EVAL_DIRTY)
+    var full = Attributes(6, Evaluator.full)
+    var inc = Attributes(6, Evaluator.incremental)
+    var dirty = Attributes(6, Evaluator.dirty)
     var handles = List[Int]()
     var x = UInt64(12345)
     var agree = True
@@ -119,7 +118,7 @@ def main() raises:
         var a = Int((x >> 20) % 6)
         var v = Int((x >> 40) % 2001) - 1000
         if op < 4:
-            var kind = OP_ADD if op < 2 else (OP_MUL if op == 2 else OP_OVERRIDE)
+            var kind = ModOp.add if op < 2 else (ModOp.mul if op == 2 else ModOp.override)
             var h1 = full.add_modifier(a, kind, v * 7, op)
             _ = inc.add_modifier(a, kind, v * 7, op)
             _ = dirty.add_modifier(a, kind, v * 7, op)
@@ -181,11 +180,11 @@ def main() raises:
     im.tags |= reg.with_parents(immune_fire)
     s.check(not r.apply(im, dot, 1), "immune actor refuses the fire DoT")
     var at = Attributes(1)
-    var h = at.add_modifier(0, OP_ADD, 5)
+    var h = at.add_modifier(0, ModOp.add, 5)
     s.check(at.remove_modifier(h) and not at.remove_modifier(h), "removing a modifier twice: second is False")
-    _ = at.add_modifier(0, OP_OVERRIDE, 11, 1)
-    _ = at.add_modifier(0, OP_OVERRIDE, 99, 5)
-    _ = at.add_modifier(0, OP_OVERRIDE, 22, 2)
+    _ = at.add_modifier(0, ModOp.override, 11, 1)
+    _ = at.add_modifier(0, ModOp.override, 99, 5)
+    _ = at.add_modifier(0, ModOp.override, 22, 2)
     s.check(at.value(0) == 99, "override: the highest priority wins")
     var z = List[Actor]()
     z.append(_actor())

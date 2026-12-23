@@ -21,7 +21,7 @@ EXTREME     a body entirely inside a wall, zero free-stream velocity, and a
 from std.math import sqrt, pi
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 
 def schiller_naumann(re: Real) -> Real:
@@ -34,7 +34,7 @@ def schiller_naumann(re: Real) -> Real:
 def sphere_cd(
     nx: Int, ny: Int, r: Real, u: Real, nu: Real, steps: Int, avg: Int
 ) -> Real:
-    var t = Lbm(nx, ny, ny, nu, BC_TUNNEL)
+    var t = Lbm(nx, ny, ny, nu, Boundary.tunnel)
     t.init_uniform(1.0, u, 0, 0)
     t.inlet_u = u
     t.set_solid_sphere(Real(nx) * 0.3, Real(ny - 1) * 0.5, Real(ny - 1) * 0.5, r)
@@ -53,7 +53,7 @@ def main() raises:
     var s = Suite("lbm_force")
 
     # ---- ORDINARY ----
-    var still = Lbm(16, 16, 16, Real(0.05), BC_PERIODIC)
+    var still = Lbm(16, 16, 16, Real(0.05), Boundary.periodic)
     still.init_uniform(1.0, 0, 0, 0)
     still.set_solid_sphere(8, 8, 8, 3)
     for _ in range(50):
@@ -66,7 +66,7 @@ def main() raises:
         "a body in still fluid feels no force",
     )
 
-    var t = Lbm(48, 24, 24, Real(0.02), BC_TUNNEL)
+    var t = Lbm(48, 24, 24, Real(0.02), Boundary.tunnel)
     t.init_uniform(1.0, 0.05, 0, 0)
     t.inlet_u = 0.05
     t.set_solid_sphere(14, 11.5, 11.5, 3.5)
@@ -93,7 +93,7 @@ def main() raises:
     )
 
     # drag scales as u^2: doubling the free stream must roughly quadruple Fx
-    var t2 = Lbm(48, 24, 24, Real(0.02), BC_TUNNEL)
+    var t2 = Lbm(48, 24, 24, Real(0.02), Boundary.tunnel)
     t2.init_uniform(1.0, 0.1, 0, 0)
     t2.inlet_u = 0.1
     t2.set_solid_sphere(14, 11.5, 11.5, 3.5)
@@ -144,7 +144,7 @@ def main() raises:
     )
 
     # ---- EXTREME ----
-    var buried = Lbm(24, 16, 16, Real(0.03), BC_TUNNEL)
+    var buried = Lbm(24, 16, 16, Real(0.03), Boundary.tunnel)
     buried.init_uniform(1.0, 0.04, 0, 0)
     buried.inlet_u = 0.04
     buried.set_solid_box(Vec3(0, 0, 0, 0), Vec3(23, 15, 15, 0))
@@ -155,7 +155,7 @@ def main() raises:
         "a solid with no fluid neighbours feels nothing: there are no links",
     )
 
-    var zero_u = Lbm(32, 16, 16, Real(0.03), BC_TUNNEL)
+    var zero_u = Lbm(32, 16, 16, Real(0.03), Boundary.tunnel)
     zero_u.init_uniform(1.0, 0, 0, 0)
     zero_u.inlet_u = 0
     zero_u.set_solid_sphere(10, 7.5, 7.5, 3)
@@ -173,7 +173,7 @@ def main() raises:
     )
 
     # blockage approaching one: the body nearly fills the tunnel
-    var blocked = Lbm(32, 12, 12, Real(0.03), BC_TUNNEL)
+    var blocked = Lbm(32, 12, 12, Real(0.03), Boundary.tunnel)
     blocked.init_uniform(1.0, 0.04, 0, 0)
     blocked.inlet_u = 0.04
     blocked.set_solid_sphere(12, 5.5, 5.5, 5.0)

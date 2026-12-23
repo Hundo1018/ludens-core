@@ -20,7 +20,7 @@ from harness.bench import BenchTable, measure
 from scheduler.rng import SplitMix64, Rng
 from geometry.vec import Real, Vec3, length
 from geometry.shape import Sphere
-from geometry.sdf3 import Sdf3, sdf_contact, OP_SUBTRACT
+from geometry.sdf3 import Sdf3, sdf_contact, Csg
 
 comptime N = 512
 
@@ -71,7 +71,7 @@ def main() raises:
     # CSG: a box with a sphere bitten out, against a probe sphere. There is no
     # analytic row to put beside this one — that absence is the capability.
     var bitten = Sdf3.box(Vec3(0, 0, 0, 0), Vec3(1, 1, 1, 0)).combined(
-        OP_SUBTRACT, Sdf3.sphere(Vec3(1, 0, 0, 0), 0.7)
+        Csg.subtract, Sdf3.sphere(Vec3(1, 0, 0, 0), 0.7)
     )
 
     def csg_pair() {imm ca, imm bitten}:

@@ -23,7 +23,7 @@ from std.math import sin, cos
 from std.os import makedirs
 from harness.runner import Suite
 from geometry.vec import Real
-from geometry.abc_file import AbcArchive, abc_read, ABC_MESH, ABC_POINTS, ABC_CURVES
+from geometry.abc_file import AbcArchive, abc_read, AbcKind
 
 
 def _fnv(b: List[UInt8]) -> UInt64:
@@ -261,7 +261,7 @@ def main() raises:
     s.check(r == 6, "duplicate / empty name, 1-vertex curve, missing ids, wrong kind, fps 0 raise")
     # 4. round trip: `abc_read` reads back what `bytes` wrote
     var objs = abc_read(b)
-    var cloth_ok = len(objs) == 1 and objs[0].name == "cloth" and objs[0].kind == ABC_MESH and len(objs[0].pos) == 12
+    var cloth_ok = len(objs) == 1 and objs[0].name == "cloth" and objs[0].kind == AbcKind.mesh and len(objs[0].pos) == 12
     if cloth_ok:
         for t in range(12):
             var want = _cloth(t)
@@ -286,14 +286,14 @@ def main() raises:
     pa.curves_frame(strand_obj, cp, cc)
     var pb = pa.bytes()
     var po = abc_read(pb)
-    var pts_ok = len(po) == 2 and po[0].name == "dust" and po[0].kind == ABC_POINTS
+    var pts_ok = len(po) == 2 and po[0].name == "dust" and po[0].kind == AbcKind.points
     if pts_ok:
         pts_ok = len(po[0].pos) == 2 and _eqi(po[0].indices[0], ids0) and _eqi(po[0].indices[1], ids1)
         for i in range(len(pp1)):
             if Float32(pp1[i]) != po[0].pos[1][i]:
                 pts_ok = False
     s.check(pts_ok, "round trip: points, ids per frame, count changing between frames")
-    var curves_ok = len(po) == 2 and po[1].name == "strand" and po[1].kind == ABC_CURVES
+    var curves_ok = len(po) == 2 and po[1].name == "strand" and po[1].kind == AbcKind.curves
     if curves_ok:
         curves_ok = len(po[1].pos) == 1 and _eqi(po[1].counts[0], cc) and len(po[1].pos[0]) == 9
         for i in range(len(cp)):

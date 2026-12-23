@@ -14,8 +14,8 @@
 [PASS] abc_file - 14 / 14 checks
 --- tests/test_abilities.mojo ---
 fireball: mana 70000  target hp 75000 80000  cues 3
-cooldown: refused with 4  allowed again at tick 60
-channel: on True  re-cast while channelling 3  cancel True False  uncancelled ends after 90 ticks
+cooldown: refused with Refusal.cooldown  allowed again at tick 60
+channel: on True  re-cast while channelling Refusal.blocked_tag  cancel True False  uncancelled ends after 90 ticks
 [PASS] abilities - 8 / 8 checks
 --- tests/test_active_edges.mojo ---
   speed 2  n 80  vx without flags 0.18459061  with 2.0  max|vy| with 1.9649044e-05
@@ -67,9 +67,9 @@ channel: on True  re-cast while channelling 3  cancel True False  uncancelled en
 --- tests/test_ai_world.mojo ---
 [PASS] ai_world - 15 / 15 checks
 --- tests/test_anim.mojo ---
-  blend mode 0  endpoint error w=0 0.0  w=1 5.9604645e-08
-  blend mode 1  endpoint error w=0 0.0  w=1 1.1920929e-07
-  blend mode 2  endpoint error w=0 0.0  w=1 0.0
+  blend mode PoseBlend.linear  endpoint error w=0 0.0  w=1 5.9604645e-08
+  blend mode PoseBlend.dlb  endpoint error w=0 0.0  w=1 1.1920929e-07
+  blend mode PoseBlend.geodesic  endpoint error w=0 0.0  w=1 0.0
   w=0.25 blend z — linear 0.28284955  geodesic 0.3193088  constant-speed exact 0.3193088
   q vs -q half-blend, worst deviation from identity: 0.0
 [PASS] anim - 34 / 34 checks
@@ -338,11 +338,11 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 [PASS] colored - 6 / 6 checks
 --- tests/test_combat.mojo ---
   2 cm shield at 0.6 rad: slow swing hits (discrete, linear, arc) 1 1 1   fast (72 m/s tip) 0 0 1
-  hitscan: head ray -> box 1 t 3.85   torso ray -> box 0 t 4.799998
+  hitscan: head ray -> box 1 t 3.8499975   torso ray -> box 0 t 4.799998
   linear drag landing x: closed form 32.09159  stepped 32.09144
   pool of 100, 150 spawns: live 100  dropped 50
   explosion: exposure open / walled / half 1.0 -1.0 0.22222222   open crate vx 11.993711  half-hidden |w| 13.191128  was asleep True
-[PASS] combat - 16 / 16 checks
+[PASS] combat - 19 / 19 checks
 --- tests/test_combustion.mojo ---
 [PASS] combustion - 13 / 13 checks
 --- tests/test_compound.mojo ---
@@ -1281,7 +1281,7 @@ sphere character: x 2.9511297  foot y 0.20999998  grounded True
 [PASS] mpm - 8 / 8 checks
 --- tests/test_mpm_contact.mojo ---
   slide with mu 0.6 by floor top (Coulomb 0.340): 0.2 -> 0.33853933; 0.19 -> 0.3390005; 0.2125 -> 0.3393499; 0.225 -> 0.3392163; 0.2375 -> 0.33898896; 
-  heap cone angle at 20 degrees of friction, floor top 0.2 / 0.19 / 0.2375 m: 22.929903 24.638887 24.68824
+  heap cone angle at 20 degrees of friction, floor top 0.2 / 0.19 / 0.2375 m: 22.929886 24.639036 24.688341
 [PASS] mpm_contact - 3 / 3 checks
 --- tests/test_mpm_domain.mojo ---
 [PASS] mpm_domain - 9 / 9 checks
@@ -1303,8 +1303,8 @@ mushy shear: solid |v| max 0.008365335  P1 rel. err 1.4783362e-07  isotropic |v|
 --- tests/test_mpm_sand.mojo ---
   block at 2 m/s on the obstacle floor: slides 0.3343085 m with mu 0.6 (v^2/2 mu g = 0.340); 0.82738733 m with mu 0
   sand poured on a box: particles deeper than half a cell inside 0  resting on its top 288 of 288
-  column 0.42 m after 0.3 s, top / spread: elastic 0.40453243 0.21032828 ; sand 30 deg 0.15510036 0.40591997 ; 60 deg 0.26789272 0.3008815 ; 85 deg 0.3693784 0.22801733
-  heap from a 0.24 m block, equal-volume cone angle: friction 20 -> 22.929903 ; 40 -> 32.569435
+  column 0.42 m after 0.3 s, top / spread: elastic 0.40453243 0.21032828 ; sand 30 deg 0.15510012 0.40591997 ; 60 deg 0.26789248 0.30088162 ; 85 deg 0.36937833 0.22801727
+  heap from a 0.24 m block, equal-volume cone angle: friction 20 -> 22.929886 ; 40 -> 32.56937
 [PASS] mpm_sand - 7 / 7 checks
 --- tests/test_multidof.mojo ---
   universal vs ball, swing about z, 2 s: max tip distance 3.475518e-07
@@ -1486,11 +1486,11 @@ CG n 16384 : serial 154 iterations, parallel 154
 falloff: health 960 975 990  total 75  events 3
 [PASS] projectile_damage - 5 / 5 checks
 --- tests/test_projectile_pen.mojo ---
-  hits 2 : kind 1 body 0 at x 4.95  then kind 0 body 1 at x 9.95 after 9.9499 m;  speed after wall 1 244.94893
-  10 deg graze: 1 hits, first kind 2 ;  45 deg: kind 0 ;  ricochet off: kind 0
+  hits 2 : kind ProjectileEnd.penetrate body 0 at x 4.95  then kind ProjectileEnd.stop body 1 at x 9.95 after 9.9499 m;  speed after wall 1 244.94893
+  10 deg graze: 1 hits, first kind ProjectileEnd.ricochet ;  45 deg: kind ProjectileEnd.stop ;  ricochet off: kind ProjectileEnd.stop
   ricochet: in [49.240387, -8.682409, 0.0, 0.0]  out [29.544233, 5.209446, 0.0, 0.0]
   target at right angles: hit without homing False , with 3 rad/s homing True
-  fuse: 1 hit, kind 3 body 0 at [10.0, 0.0, 0.0, 0.0]
+  fuse: 1 hit, kind ProjectileEnd.fuse body 0 at [10.0, 0.0, 0.0, 0.0]
   lead: direction [0.9949875, 0.0, 0.1, 0.0]  closest approach 0.00075149536 m;  outrun: [0.0, 0.0, 0.0, 0.0]
 [PASS] projectile_pen - 9 / 9 checks
 --- tests/test_python_binding.mojo ---
@@ -1529,7 +1529,7 @@ falloff: health 960 975 990  total 75  events 3
 [PASS] ragdoll - 14 / 14 checks
 --- tests/test_ragdoll_ctl.mojo ---
 ragdoll body masses 9.999999 19.999998
-get-up blend: 0.5 0.25 0.0  mode at end 0
+get-up blend: 0.5 0.25 0.0  mode at end RagdollMode.active
 assist: COM x 0.0 -> 0.09939742  (support centre 0.1)
 after a 60 N s push: capture point x 0.8691257  margin -0.6191257  need step True
 after 1 steps: margin 0.14997095  COM x 0.86903346  (support centre 0.8691257 )  speed 0.00016682946
@@ -2338,6 +2338,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_sleep_mixed - 276 / 276 checks
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
+--- tests/test_dim_plate.mojo ---
+[PASS] dim_plate - 63 / 63 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---

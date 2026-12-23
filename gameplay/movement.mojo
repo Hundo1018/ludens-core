@@ -11,10 +11,10 @@ external velocity. `Mover` wraps it:
     character bobbing at the surface from flickering between modes); in the
     water gravity is scaled by `1 - buoyancy`, vertical wish moves the
     swimmer and `water_drag` damps it. FLY ignores gravity.
-  * velocity models (a seam, `MoveConfig.model`): MODEL_DIRECT sets the
-    wish velocity (the controller's old behaviour); MODEL_ACCEL moves toward
+  * velocity models (a seam, `MoveConfig.model`): MoveModel.direct sets the
+    wish velocity (the controller's old behaviour); MoveModel.accel moves toward
     it at `accel` (`decel` when there is no wish; times `air_control` in the
-    air); MODEL_QUAKE is Quake's PM_Friction + PM_Accelerate (friction on
+    air); MoveModel.quake is Quake's PM_Friction + PM_Accelerate (friction on
     the ground, then add speed along the wish direction up to the wish
     speed). On flat ground all three settle at the wish speed.
   * jump feel, counted in ticks so it replays exactly: coyote time (a jump
@@ -58,15 +58,40 @@ from physics.fields import WaterVolume
 from collision.world_query import QueryFilter
 from .character import CharacterController
 
-comptime MODE_WALK = 0
-comptime MODE_FALL = 1
-comptime MODE_SWIM = 2
-comptime MODE_FLY = 3
-comptime MODE_CLIMB = 4  # pulling up onto a ledge or vaulting a low wall (17.67)
-comptime MODE_DRIVE = 5  # riding a vehicle seat (17.67)
-comptime MODE_LADDER = 6  # on a ladder volume (17.67)
-comptime MODE_SLIDE = 7  # sliding down a steep slope (17.67)
-comptime MODE_GLIDE = 8  # gliding: falling with the sink speed capped (17.67)
+
+enum MoveMode(Equatable, ImplicitlyCopyable, Writable):
+    """What the character is doing. `code` is the number the replay hash mixes in."""
+
+    case walk
+    case fall
+    case swim
+    case fly
+    case climb  # pulling up onto a ledge or vaulting a low wall (17.67)
+    case drive  # riding a vehicle seat (17.67)
+    case ladder  # on a ladder volume (17.67)
+    case slide  # sliding down a steep slope (17.67)
+    case glide  # gliding: falling with the sink speed capped (17.67)
+
+    def code(self) -> Int:
+        match self:
+            case .walk:
+                return 0
+            case .fall:
+                return 1
+            case .swim:
+                return 2
+            case .fly:
+                return 3
+            case .climb:
+                return 4
+            case .drive:
+                return 5
+            case .ladder:
+                return 6
+            case .slide:
+                return 7
+            case .glide:
+                return 8
 
 
 @fieldwise_init
@@ -79,17 +104,19 @@ struct Ladder(Copyable, ImplicitlyCopyable, Movable):
     var face: Vec3
     var speed: Real
 
-comptime MODEL_DIRECT = 0
-comptime MODEL_ACCEL = 1
-comptime MODEL_QUAKE = 2
+
+enum MoveModel(Equatable, ImplicitlyCopyable, Writable):
+    case direct
+    case accel
+    case quake
 
 
 @fieldwise_init
 struct MoveConfig(Copyable, ImplicitlyCopyable, Movable):
-    var model: Int
-    var accel: Real  # m/s^2 (MODEL_ACCEL); 1/s x wish speed (MODEL_QUAKE)
-    var decel: Real  # m/s^2 braking with no wish (MODEL_ACCEL)
-    var friction: Real  # 1/s ground friction (MODEL_QUAKE)
+    var model: MoveModel
+    var accel: Real  # m/s^2 (.accel); 1/s x wish speed (MoveModel.quake)
+    var decel: Real  # m/s^2 braking with no wish (MoveModel.accel)
+    var friction: Real  # 1/s ground friction (MoveModel.quake)
     var air_control: Real  # fraction of accel in the air
     var jump_speed: Real
     var jump_cut: Real  # upward speed kept when jump is released while rising
@@ -104,7 +131,7 @@ struct MoveConfig(Copyable, ImplicitlyCopyable, Movable):
 
     @staticmethod
     def default() -> Self:
-        return Self(MODEL_DIRECT, 20, 20, 6, 0.3, 5, 0.5, 6, 6, 1, 0.6, 0.4, 0.95, 2, 3)
+        return Self(.direct, 20, 20, 6, 0.3, 5, 0.5, 6, 6, 1, 0.6, 0.4, 0.95, 2, 3)
 
 
 def _toward(v: Vec3, target: Vec3, step: Real) -> Vec3:
@@ -118,7 +145,7 @@ def _toward(v: Vec3, target: Vec3, step: Real) -> Vec3:
 struct Mover(Copyable, Movable):
     var cc: CharacterController
     var cfg: MoveConfig
-    var mode: Int
+    var mode: MoveMode
     var vel: Vec3  # horizontal model velocity
     var ext: Vec3  # external velocity, decaying
     var air_ticks: Int  # ticks since last on the ground
@@ -141,7 +168,7 @@ struct Mover(Copyable, Movable):
     var drive_seat: Vec3  # seat point in the vehicle body's frame
     # ROADMAP 17.67: ladders, sliding, gliding (all off by default)
     var ladders: List[Ladder]
-    var ladder: Int  # the ladder being climbed (-1 = none)
+    var ladder: Optional[Int]  # the ladder being climbed
     var slide_angle: Real  # radians; 0 = no sliding mode
     var slide_friction: Real
     var glide_sink: Real  # m/s; 0 = no gliding
@@ -149,7 +176,7 @@ struct Mover(Copyable, Movable):
     def __init__(out self, var cc: CharacterController, cfg: MoveConfig = MoveConfig.default()):
         self.cc = cc^
         self.cfg = cfg
-        self.mode = MODE_FALL
+        self.mode = .fall
         self.vel = Vec3(0, 0, 0, 0)
         self.ext = Vec3(0, 0, 0, 0)
         self.air_ticks = 1 << 30
@@ -170,7 +197,7 @@ struct Mover(Copyable, Movable):
         self.drive_body = -1
         self.drive_seat = Vec3(0, 0, 0, 0)
         self.ladders = List[Ladder]()
-        self.ladder = -1
+        self.ladder = None
         self.slide_angle = 0
         self.slide_friction = 0.2
         self.glide_sink = 0
@@ -180,28 +207,28 @@ struct Mover(Copyable, Movable):
             self.ext = self.ext + dv
 
     def enter_vehicle[B: Body6](mut self, sc: ContactScene6[B], body: Int, seat_local: Vec3) raises:
-        """Ride body `body` at `seat_local` (its frame): MODE_DRIVE until
+        """Ride body `body` at `seat_local` (its frame): MoveMode.drive until
         `exit_vehicle`; the character follows the seat and does not collide."""
         if body < 0 or body >= len(sc.bset.bodies) or sc.bset.is_removed(body):
             raise Error("Mover.enter_vehicle: body out of range")
         self.drive_body = body
         self.drive_seat = seat_local
-        self._set_mode(MODE_DRIVE)
+        self._set_mode(.drive)
         self.cc.position = sc.bset.bodies[body].act(seat_local)
         self.cc.on_ground = False
         self.cc.ground_body = -1
 
     def exit_vehicle[B: Body6](mut self, sc: ContactScene6[B], exit_local: Vec3) raises:
         """Leave the vehicle at `exit_local` (its frame) with its velocity
-        there; the character falls from there (MODE_FALL)."""
-        if self.mode != MODE_DRIVE:
+        there; the character falls from there (MoveMode.fall)."""
+        if self.mode != .drive:
             raise Error("Mover.exit_vehicle: not driving")
         ref b = sc.bset.bodies[self.drive_body]
         var at = b.act(exit_local)
         self.cc.teleport(at)
         self.cc.velocity = b.velocity_at(at)
         self.drive_body = -1
-        self._set_mode(MODE_FALL)
+        self._set_mode(.fall)
 
     def _try_ledge[B: Body6](mut self, sc: ContactScene6[B], dir: Vec3) -> Bool:
         """Blocked by a wall along `dir`: find its top; pull up onto it when
@@ -246,7 +273,7 @@ struct Mover(Copyable, Movable):
             self.climb_mid = self.climb_mid + dir * (ahead + self.vault_depth * 0.5)
         else:
             self.climbs += 1
-        self._set_mode(MODE_CLIMB)
+        self._set_mode(.climb)
         self.cc.velocity = Vec3(0, 0, 0, 0)
         self.vel = Vec3(0, 0, 0, 0)
         return True
@@ -259,14 +286,14 @@ struct Mover(Copyable, Movable):
         else:
             self.cc.position = self.climb_mid + (self.climb_to - self.climb_mid) * ((u - 0.5) * 2)
         if u >= 1:
-            self._set_mode(MODE_FALL)
+            self._set_mode(.fall)
             self.cc.on_ground = False
 
-    def _ladder_at(self) -> Int:
+    def _ladder_at(self) -> Optional[Int]:
         """The ladder whose volume the character stands in: its centre
         within the box horizontally (grown by the radius), its foot between
         the bottom and the top (a centre test let go 0.6 m below the top,
-        leaving the character hanging on the ledge edge). -1 when none."""
+        leaving the character hanging on the ledge edge)."""
         var p = self.cc.position
         var f = self.cc.foot()[1]
         var r = self.cc.cfg.radius
@@ -274,24 +301,24 @@ struct Mover(Copyable, Movable):
             ref l = self.ladders[i]
             if p[0] >= l.lo[0] - r and p[0] <= l.hi[0] + r and p[2] >= l.lo[2] - r and p[2] <= l.hi[2] + r and f >= l.lo[1] - r and f <= l.hi[1]:
                 return i
-        return -1
+        return None
 
     def _ladder_step[B: Body6](mut self, mut sc: ContactScene6[B], wish: Vec3, jump_pressed: Bool, dt: Real, gravity: Vec3):
-        var l = self.ladders[self.ladder]
+        var l = self.ladders[self.ladder.value()]
         var wl = length(self.cc._h(wish))
         var into = Real(0)
         if wl > 1e-6:
             into = min(max(dot(self.cc._h(wish) / wl, -l.face), Real(-1)), Real(1)) * min(wl, Real(1))
         if jump_pressed:
-            self.ladder = -1
-            self._set_mode(MODE_FALL)
+            self.ladder = None
+            self._set_mode(.fall)
             self.cc.velocity = l.face * 3 + self.cc.up * (self.cfg.jump_speed * 0.5)
             self.cc.on_ground = False
             self.cc.update(sc, l.face * 3, 0, dt, gravity)
             return
         var foot = self._vy(self.cc.foot())
         if into > 0 and foot >= l.hi[1] - 0.05:
-            # over the top: the ledge climb (MODE_CLIMB) lifts the foot just
+            # over the top: the ledge climb (MoveMode.climb) lifts the foot just
             # above the top and moves the capsule past the wall face onto it
             # (walking forward left its lower half hooked on the edge)
             var lift = self.cc.up * (l.hi[1] - foot + 0.02)
@@ -306,13 +333,13 @@ struct Mover(Copyable, Movable):
             self.climb_mid = self.cc.position + lift
             self.climb_to = self.climb_mid + into_dir * fwd
             self.climb_t = 0
-            self.ladder = -1
+            self.ladder = None
             self.cc.velocity = Vec3(0, 0, 0, 0)
-            self._set_mode(MODE_CLIMB)
+            self._set_mode(.climb)
             return
         if into < 0 and self.cc.on_ground:
-            self.ladder = -1
-            self._set_mode(MODE_WALK)
+            self.ladder = None
+            self._set_mode(.walk)
             self.cc.update(sc, Vec3(0, 0, 0, 0), 0, dt, gravity)
             return
         self.cc.velocity = self._with_vy(Vec3(0, 0, 0, 0), into * l.speed)
@@ -322,10 +349,10 @@ struct Mover(Copyable, Movable):
         self.cc.update(sc, Vec3(0, 0, 0, 0), up, dt, Vec3(0, 0, 0, 0))
         # left the volume sideways or below it: let go
         if self._ladder_at() != self.ladder:
-            self.ladder = -1
-            self._set_mode(MODE_FALL)
+            self.ladder = None
+            self._set_mode(.fall)
 
-    def _set_mode(mut self, m: Int):
+    def _set_mode(mut self, m: MoveMode):
         if m != self.mode:
             self.mode = m
             self.mode_changes += 1
@@ -352,17 +379,17 @@ struct Mover(Copyable, Movable):
 
     def _model(mut self, wish: Vec3, grounded: Bool, dt: Real):
         var w = self.cc._h(wish)
-        if self.cfg.model == MODEL_DIRECT:
+        if self.cfg.model == .direct:
             self.vel = w
             return
         var ctrl = Real(1) if grounded else self.cfg.air_control
-        if self.cfg.model == MODEL_ACCEL:
+        if self.cfg.model == .accel:
             if length(w) > 0:
                 self.vel = _toward(self.vel, w, self.cfg.accel * ctrl * dt)
             elif grounded:
                 self.vel = _toward(self.vel, Vec3(0, 0, 0, 0), self.cfg.decel * dt)
             return
-        # MODEL_QUAKE: friction, then accelerate along the wish direction
+        # .quake: friction, then accelerate along the wish direction
         if grounded:
             var sp = length(self.vel)
             if sp > 0:
@@ -387,47 +414,46 @@ struct Mover(Copyable, Movable):
         var wish = wish_in
         if not (isfinite(wish[0]) and isfinite(wish[1]) and isfinite(wish[2])):
             wish = Vec3(0, 0, 0, 0)
-        if self.mode == MODE_DRIVE:
+        if self.mode == .drive:
             ref b = sc.bset.bodies[self.drive_body]
             self.cc.position = b.act(self.drive_seat)
             self.cc.velocity = b.velocity_at(self.cc.position)
             return
-        if self.mode == MODE_CLIMB:
+        if self.mode == .climb:
             self._climb_step(dt)
             return
-        if self.mode == MODE_LADDER:
+        if self.mode == .ladder:
             self._ladder_step(sc, wish, jump_pressed, dt, gravity)
             return
-        if len(self.ladders) > 0 and self.mode != MODE_FLY:
-            var li = self._ladder_at()
-            if li >= 0:
+        if len(self.ladders) > 0 and self.mode != .fly:
+            if case .some(li) = self._ladder_at():
                 var wl0 = length(self.cc._h(wish))
                 if wl0 > 1e-6 and dot(self.cc._h(wish) / wl0, -self.ladders[li].face) > 0.5:
                     self.ladder = li
-                    self._set_mode(MODE_LADDER)
+                    self._set_mode(.ladder)
                     self._ladder_step(sc, wish, False, dt, gravity)
                     return
         var grounded = self.cc.on_ground
         # ledge climb / vault when walking or falling into a wall
-        if self.climb_height > 0 and self.mode != MODE_FLY and self.mode != MODE_SWIM:
+        if self.climb_height > 0 and self.mode != .fly and self.mode != .swim:
             var wl = length(self.cc._h(wish))
             if wl > 1e-6 and self._try_ledge(sc, self.cc._h(wish) / wl):
                 return
         # mode
         var sub = self._submerged(waters)
-        if self.mode == MODE_FLY:
+        if self.mode == .fly:
             pass
-        elif self.mode == MODE_SWIM:
+        elif self.mode == .swim:
             if sub < self.cfg.swim_exit:
-                self._set_mode(MODE_WALK if grounded else MODE_FALL)
+                self._set_mode(MoveMode.walk if grounded else MoveMode.fall)
         elif sub > self.cfg.swim_enter:
-            self._set_mode(MODE_SWIM)
+            self._set_mode(.swim)
         elif grounded and self.slide_angle > 0 and dot(self.cc.ground_normal, self.cc.up) < cos(self.slide_angle):
-            self._set_mode(MODE_SLIDE)
+            self._set_mode(.slide)
         elif not grounded and self.glide_sink > 0 and jump_held and not self.rising_jump and self._vy(self.cc.velocity) <= 0:
-            self._set_mode(MODE_GLIDE)
+            self._set_mode(.glide)
         else:
-            self._set_mode(MODE_WALK if grounded else MODE_FALL)
+            self._set_mode(MoveMode.walk if grounded else MoveMode.fall)
         # jump bookkeeping (ticks)
         if grounded:
             self.air_ticks = 0
@@ -439,7 +465,7 @@ struct Mover(Copyable, Movable):
         else:
             self.press_ticks += 1
         # horizontal model (a slide ignores the wish: the slope drives it)
-        if self.mode == MODE_SLIDE:
+        if self.mode == .slide:
             var n = self.cc.ground_normal
             var c = dot(n, self.cc.up)
             var gt = gravity - n * dot(gravity, n)  # gravity along the slope
@@ -462,23 +488,23 @@ struct Mover(Copyable, Movable):
         var g = gravity
         var jump = Real(0)
         match self.mode:
-            case == MODE_SWIM:
+            case .swim:
                 g = gravity * (1 - self.cfg.buoyancy)
                 var vy = self._vy(self.cc.velocity) * exp(-self.cfg.water_drag * dt) + self._vy(wish) * (1 - exp(-self.cfg.water_drag * dt))
                 self.cc.velocity = self._with_vy(self.cc.velocity, vy)
                 self.rising_jump = False
-            case == MODE_GLIDE:
+            case .glide:
                 # gravity integrated here and the sink speed clamped, so the
                 # controller (given no gravity) never exceeds it
                 var vy = max(self._vy(self.cc.velocity) + self._vy(gravity) * dt, -self.glide_sink)
                 self.cc.velocity = self._with_vy(self.cc.velocity, vy)
                 g = Vec3(0, 0, 0, 0)
-            case == MODE_FLY:
+            case .fly:
                 g = Vec3(0, 0, 0, 0)
                 self.cc.velocity = self._with_vy(self.cc.velocity, self._vy(wish))
                 if grounded and self._vy(wish) > 0:
                     jump = self._vy(wish)
-            case _:
+            case .walk | .fall | .climb | .drive | .ladder | .slide:
                 var ground_ok = grounded or self.air_ticks <= self.cfg.coyote_ticks
                 var pending = self.press_ticks <= self.cfg.buffer_ticks
                 var fire = False

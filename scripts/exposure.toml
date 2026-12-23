@@ -156,6 +156,7 @@
 "geometry.quat" = { status = "exposed" }
 "geometry.quickhull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.ray" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"geometry.ray_capsule" = { status = "internal", reason = "角色與命中判定共用的射線函式；宿主經由 gameplay 使用" }
 "geometry.sat" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.sdf" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.sdf3" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -286,6 +287,7 @@
 "physics2d.dim_mixed" = { status = "exposed" }
 "physics2d.dim_joint" = { status = "pending", issue = 194 }
 "physics2d.dim_math" = { status = "pending", issue = 194 }
+"physics2d.dim_over" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
 "physics2d.distance2d" = { status = "pending", issue = 173 }

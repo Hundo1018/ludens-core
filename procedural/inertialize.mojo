@@ -19,12 +19,15 @@ from geometry.quat import Quat, slerp
 from geometry.motor import Motor3
 from geometry.galie import exp_screw3, log_motor3
 
-comptime INERT_SPLIT = 0
-"""Offset as a translation plus a rotation, decayed separately (default)."""
-comptime INERT_MOTOR = 1
-"""Offset as one rigid motion (motor), decayed along its screw: a bone
-rotated about a pivot away from its origin swings back on the arc around
-that pivot instead of cutting the chord."""
+
+enum PoseSpace(Equatable, ImplicitlyCopyable, Writable):
+    """How a rigid offset is split into the numbers that decay: `Inertializer`'s pose offset, `CamSpring`'s error.
+
+    `motor` moves along the screw: a bone rotated about a pivot away from its origin swings back on the arc around
+    that pivot instead of cutting the chord."""
+
+    case split  # a translation and a rotation, each on its own (default)
+    case motor  # one rigid motion (motor)
 
 
 def _decay(u: Real) -> Real:
@@ -42,10 +45,10 @@ struct Inertializer(Copyable, Movable):
     var elapsed: Real
     var duration: Real
     var active: Bool
-    var space: Int  # INERT_SPLIT / INERT_MOTOR
-    var off_m: List[Motor3]  # per bone (INERT_MOTOR)
+    var space: PoseSpace
+    var off_m: List[Motor3]  # per bone (PoseSpace.motor)
 
-    def __init__(out self, bones: Int, space: Int = INERT_SPLIT):
+    def __init__(out self, bones: Int, space: PoseSpace = .split):
         self.bones = bones
         self.off_p = List[Real](length=3 * bones, fill=0)
         self.off_q = List[Real](length=4 * bones, fill=0)
@@ -73,7 +76,7 @@ struct Inertializer(Copyable, Movable):
             self.off_q[4 * b + 1] = off.y
             self.off_q[4 * b + 2] = off.z
             self.off_q[4 * b + 3] = off.w
-            if self.space == INERT_MOTOR:
+            if self.space == .motor:
                 var ms = Motor3.from_quat_translation(qs, Vec3(src_pos[3 * b], src_pos[3 * b + 1], src_pos[3 * b + 2], 0))
                 var md = Motor3.from_quat_translation(qd, Vec3(dst_pos[3 * b], dst_pos[3 * b + 1], dst_pos[3 * b + 2], 0))
                 self.off_m[b] = (ms * md.reverse()).normalized()
@@ -95,7 +98,7 @@ struct Inertializer(Copyable, Movable):
         var k = _decay(self.elapsed / self.duration)
         if k <= 0:
             return
-        if self.space == INERT_MOTOR:
+        if self.space == .motor:
             for b in range(self.bones):
                 var q = Quat(rot[4 * b], rot[4 * b + 1], rot[4 * b + 2], rot[4 * b + 3])
                 var md = Motor3.from_quat_translation(q, Vec3(pos[3 * b], pos[3 * b + 1], pos[3 * b + 2], 0))

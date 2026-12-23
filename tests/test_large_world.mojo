@@ -29,16 +29,7 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from gameplay.large_world import (
-    WorldPos,
-    AbsoluteF32,
-    RebasedF32,
-    Rebaser,
-    WorldPartition,
-    BodySpec,
-    SPEC_BOX,
-    EV_LOAD,
-    EV_UNLOAD,
-    save_large_world,
+    WorldPos, AbsoluteF32, RebasedF32, Rebaser, WorldPartition, BodySpec, BodyShape, CellChange, save_large_world,
     load_large_world,
 )
 
@@ -218,8 +209,8 @@ def main() raises:
     var scene = ContactScene6[QuatBody6]()
     var origin = WorldPos(0, 0, 0)
     for i in range(12):
-        _ = wp.add(BodySpec(SPEC_BOX, _v(4, 0.5, 4), 0, True, WorldPos(Float64(i) * 32 + 16, -0.5, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
-        _ = wp.add(BodySpec(SPEC_BOX, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(i) * 32 + 16, 0.25, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
+        _ = wp.add(BodySpec(BodyShape.box, _v(4, 0.5, 4), 0, True, WorldPos(Float64(i) * 32 + 16, -0.5, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
+        _ = wp.add(BodySpec(BodyShape.box, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(i) * 32 + 16, 0.25, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
     var obs = List[WorldPos]()
     obs.append(WorldPos(16, 1, 16))
     wp.update(scene, origin, obs, 0)
@@ -300,7 +291,7 @@ def walk() raises -> String:
     var wp = WorldPartition(32, 40, 70)
     var scene = ContactScene6[QuatBody6]()
     for i in range(12):
-        _ = wp.add(BodySpec(SPEC_BOX, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(i) * 32 + 16, 0.25, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
+        _ = wp.add(BodySpec(BodyShape.box, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(i) * 32 + 16, 0.25, 16), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
     var obs = List[WorldPos]()
     obs.append(WorldPos(0, 1, 16))
     var c = cfg()
