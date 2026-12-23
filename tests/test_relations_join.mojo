@@ -6,7 +6,7 @@ answered by nested loops over the list:
   - `has` for every (rel, src, dst) of live entities;
   - `targets` / `sources` for every (rel, entity), in insertion order (the list keeps insertion order too);
   - `pairs(rel)` as a set (the store groups it by source, the list does not);
-  - two joins: "x and z with x CHILD_OF y and y LIKES z" and "x with x CHILD_OF p and x LIKES t" (siblings sharing a
+  - two joins: "x and z with x PART_OF y and y LIKES z" and "x with x PART_OF p and x LIKES t" (siblings sharing a
     toy), built from `sources` / `targets` against the same joins over the list.
 Despawned entities must leave no edge in either direction; a respawned id (new generation) starts with none."""
 from harness.runner import Suite
@@ -17,9 +17,10 @@ from ecs.component import ComponentType
 from ecs.relations import RelationStore, RelPair
 from scheduler.rng import SplitMix64, Rng
 
-comptime CHILD_OF = 0
-comptime LIKES = 1
-comptime OWNS = 2
+# not `CHILD_OF` (0), which takes one target only: tests/test_hierarchy.mojo
+comptime PART_OF = 1
+comptime LIKES = 2
+comptime OWNS = 3
 comptime RELS = 3
 comptime N = 60
 comptime BATCHES = 40
@@ -107,7 +108,7 @@ def main() raises:
     for _ in range(BATCHES):
         for _ in range(OPS):
             var op = Int(rng.next_u64() % 100)
-            var r = Int(rng.next_u64() % RELS)
+            var r = 1 + Int(rng.next_u64() % RELS)
             var a = live[Int(rng.next_u64() % UInt64(len(live)))]
             var b = live[Int(rng.next_u64() % UInt64(len(live)))]
             if op < 60:
@@ -134,16 +135,16 @@ def main() raises:
                 for i in range(len(live)):
                     if live[i] == a:
                         live[i] = w.spawn()
-                        for rr in range(RELS):
+                        for rr in range(1, RELS + 1):
                             if len(rels.targets(rr, live[i])) + len(rels.sources(rr, live[i])) != 0:
                                 bad_dead += 1
                         break
-                for rr in range(RELS):
+                for rr in range(1, RELS + 1):
                     for x in live:
                         if rels.has(rr, x, a) or rels.has(rr, a, x):
                             bad_dead += 1
         # every query against the list
-        for r in range(RELS):
+        for r in range(1, RELS + 1):
             for x in live:
                 if not same_list(rels.targets(r, x), naive_targets(edges, r, x)):
                     bad_order += 1
@@ -162,15 +163,15 @@ def main() raises:
                     want.append(key(e.src, e.dst))
             if not same_set(got^, want^):
                 bad_pairs += 1
-        # join 1: (x, z) with x CHILD_OF y and y LIKES z
+        # join 1: (x, z) with x PART_OF y and y LIKES z
         var j1 = List[Int]()
         for x in live:
-            for y in rels.targets(CHILD_OF, x):
+            for y in rels.targets(PART_OF, x):
                 for z in rels.targets(LIKES, y):
                     j1.append(key(x, z))
         var n1 = List[Int]()
         for e1 in edges:
-            if e1.rel != CHILD_OF:
+            if e1.rel != PART_OF:
                 continue
             for e2 in edges:
                 if e2.rel == LIKES and e2.src == e1.dst:
@@ -178,16 +179,16 @@ def main() raises:
         join_rows += len(n1)
         if not same_set(j1^, n1^):
             bad_join1 += 1
-        # join 2: x with x CHILD_OF p and x LIKES t, for every (p, t), from the reverse indexes
+        # join 2: x with x PART_OF p and x LIKES t, for every (p, t), from the reverse indexes
         var j2 = List[Int]()
         for p in live:
             for t in live:
-                for x in rels.sources(CHILD_OF, p):
+                for x in rels.sources(PART_OF, p):
                     if rels.has(LIKES, x, t):
                         j2.append((x.id * 1000 + x.gen) * 1000000007 + key(p, t))
         var n2 = List[Int]()
         for e1 in edges:
-            if e1.rel != CHILD_OF:
+            if e1.rel != PART_OF:
                 continue
             for e2 in edges:
                 if e2.rel == LIKES and e2.src == e1.src:
@@ -200,7 +201,7 @@ def main() raises:
     s.eqi(bad_has, 0, "has == list for every (rel, src, dst)")
     s.eqi(bad_order, 0, "targets / sources == list, insertion order")
     s.eqi(bad_pairs, 0, "pairs(rel) == list, as a set")
-    s.eqi(bad_join1, 0, "join CHILD_OF . LIKES == nested loops")
-    s.eqi(bad_join2, 0, "join CHILD_OF x LIKES on the same source == nested loops")
+    s.eqi(bad_join1, 0, "join PART_OF . LIKES == nested loops")
+    s.eqi(bad_join2, 0, "join PART_OF x LIKES on the same source == nested loops")
     s.eqi(bad_dead, 0, "a despawned entity keeps no edge; a respawned id starts with none")
     s.finish()
