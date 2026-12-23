@@ -919,6 +919,20 @@ struct ColliderSet(Movable, Deinitable):
         var ka = da.kind
         var kb = db.kind
         var m: ContactManifold[3]
+        # A FAST pair (the box-box rule below, for every kind): inflating a
+        # box or a box-like hull by the speculative margin moves its corners
+        # out by up to the relative travel per step (33 m at 2000 m/s), so
+        # the SAT axis and the contact points come from a body that is not
+        # there -- a capsule and a cube hull 8 cm apart got a z normal and a
+        # 0.21 m "depth" and never stopped closing (ROADMAP 17.46, #273).
+        # A fast pair keeps the real box / hull and passes the margin as the
+        # speculative distance; a round side may still grow by the whole
+        # margin (a ball offset is exact).
+        var thin_ab = min(min(da.half[0], min(da.half[1], da.half[2])), min(db.half[0], min(db.half[1], db.half[2])))
+        # (unlike box-box, the rotational share counts here: a capsule
+        # spinning at 2000 rad/s inflated a wall by 2.8 m and was pushed
+        # through it)
+        var fast = infl[0] > max(keep, keep * 0.5 + thin_ab * 0.25)
         if kb == SHAPE_ELLIPSOID:
             # ROADMAP 17.52: the largest kind, so always `b` here; computed
             # from the ellipsoid's side (exact shapes, the whole margin)
@@ -947,17 +961,25 @@ struct ColliderSet(Movable, Deinitable):
             )
         elif ka == SHAPE_BOX and kb == SHAPE_SPHERE:
             # sphere_box normal is sphere->box == b->a: flip once more
-            m = sphere_box_manifold(
-                pb.position, db.half[0] + mr,
-                pa.position, pa.axes, da.half + infl,
-            )
+            if fast:
+                m = sphere_box_manifold(pb.position, db.half[0] + mr + infl[0], pa.position, pa.axes, da.half)
+            else:
+                m = sphere_box_manifold(
+                    pb.position, db.half[0] + mr,
+                    pa.position, pa.axes, da.half + infl,
+                )
             m.normal = -m.normal
         elif ka == SHAPE_BOX and kb == SHAPE_CAPSULE:
-            m = capsule_box_manifold(
-                pb.position, pb.axes[1],
-                db.half[1], db.half[0] + mr,
-                pa.position, pa.axes, da.half + infl,
-            )
+            if fast:
+                m = capsule_box_manifold(
+                    pb.position, pb.axes[1], db.half[1], db.half[0] + mr + infl[0], pa.position, pa.axes, da.half,
+                )
+            else:
+                m = capsule_box_manifold(
+                    pb.position, pb.axes[1],
+                    db.half[1], db.half[0] + mr,
+                    pa.position, pa.axes, da.half + infl,
+                )
             m.normal = -m.normal
         elif ka == SHAPE_SPHERE and kb == SHAPE_SPHERE:
             m = sphere_sphere_manifold(
@@ -988,11 +1010,11 @@ struct ColliderSet(Movable, Deinitable):
             var ma = mr
             var ib = infl
             var mb = mr
-            if self.hull_is_bent_by_inflation_d(da):
+            if fast or self.hull_is_bent_by_inflation_d(da):
                 ia = zero
                 ma = Real(0)
                 spec += infl[0]
-            if self.hull_is_bent_by_inflation_d(db):
+            if fast or self.hull_is_bent_by_inflation_d(db):
                 ib = zero
                 mb = Real(0)
                 spec += infl[0]
@@ -1011,11 +1033,12 @@ struct ColliderSet(Movable, Deinitable):
             # an end cap on the box stays on the hull path.
             if ka == SHAPE_BOX and self.round_radius_d(db) > 0 and m.hit:
                 if abs(dot(m.normal, pb.axes[1])) < 0.5:
-                    m = capsule_box_manifold(
-                        pb.position, pb.axes[1],
-                        db.half[1], self.round_radius_d(db) + mr,
-                        pa.position, pa.axes, da.half + infl,
-                    )
+                    var ri = self.round_radius_d(db) + mr
+                    var bi = da.half + infl
+                    if fast:
+                        ri += infl[0]
+                        bi = da.half
+                    m = capsule_box_manifold(pb.position, pb.axes[1], db.half[1], ri, pa.position, pa.axes, bi)
                     m.normal = -m.normal
         elif ka == SHAPE_CAPSULE and kb == SHAPE_CAPSULE:
             m = capsule_capsule_manifold(
