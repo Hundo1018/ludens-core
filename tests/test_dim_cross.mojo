@@ -43,6 +43,18 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
      and the plate stays out of the floor. A light fast 3D sphere that hits
      a 2D box 100 times its mass is not made heavier: the in-plane momentum
      of the pair is kept.
+  9. Stacks of 2 or 4 3D cubes on 0 to 2 2D boxes, cut by the plane at three
+     heights and turned 0, 0.002, 0.3 or 0.785 rad about the vertical: in
+     10 s no cube moves 8 mm along the normal and none sinks 3 cm. Before the
+     contact's ends were taken from inside the section and each end had its
+     own separation, they moved 5 mm to 14 cm or fell over.
+ 10. Columns of 4 and 8 boxes, 3D and 2D in turn, either kind at the bottom,
+     on a 2D and on a 3D floor, none of which may sleep: after 10 s no body
+     moves faster than 1 mm/s up or down (0.05 mm/s measured). When the
+     points of a contact were matched with last tick's by feature id, the
+     corners of the cross-section changed their numbers with the sign of a
+     lean of 1e-7, the pair started from no load, and the top went up and
+     down at 12 to 87 mm/s for good.
 """
 
 from std.math import sqrt
@@ -95,6 +107,52 @@ def on_plate(density: Real, drop: Real) raises -> MixedWorld:
     _ = w.add_2d(Poly2.box(1.0, 0.005), Vec2(0, 0.005), Rot2.identity(), MOTION_DYNAMIC)
     _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5 + drop, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, density)
     return w^
+
+
+def _stack_drift(z: Real, n2: Int, n3: Int, yaw: Real) raises -> Vec2:
+    """n3 3D cubes on n2 2D boxes on a 2D floor for 10 s: the largest drift of
+    a cube along the plane's normal, and the largest sink below its place."""
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    for i in range(n2):
+        _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, Real(i) + 0.5), Rot2.identity(), MOTION_DYNAMIC)
+    for i in range(n3):
+        _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(n2 + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), MOTION_DYNAMIC, 4)
+    var drift: Real = 0
+    var sink: Real = 0
+    for _ in range(600):
+        w.step(DT)
+        for i in range(n3):
+            drift = max(drift, abs(w.w3.c[i][2] - z))
+            sink = max(sink, Real(n2 + i) + 0.5 - w.w3.c[i][1])
+    return Vec2(drift, sink)
+
+
+def _unrest(high: Int, first3: Bool, on3: Bool) raises -> Real:
+    """The fastest vertical motion in a column between 10 s and 11 s."""
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    if on3:
+        _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    else:
+        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    for h in range(high):
+        var y = Real(h) + 0.5
+        if (h % 2 == 0) == first3:
+            var b = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, y, 0, 0), Quat.identity(), MOTION_DYNAMIC))
+            w.w3.set_can_sleep(b, False)
+        else:
+            var b = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, y), Rot2.identity(), MOTION_DYNAMIC))
+            w.w2s[0].set_can_sleep(b, False)
+    var worst: Real = 0
+    for t in range(660):
+        w.step(DT)
+        if t < 600:
+            continue
+        for i in range(len(w.w3.v)):
+            worst = max(worst, abs(w.w3.v[i][1]))
+        for i in range(len(w.w2s[0].v)):
+            worst = max(worst, abs(w.w2s[0].v[i][1]))
+    return worst
 
 
 def main() raises:
@@ -331,4 +389,29 @@ def main() raises:
     # row does not keep momentum exactly (measured 3e-5 of it per tick)
     s.check(abs(bp - bp0) < 1e-2 * abs(bp0), "in-plane momentum within 1 % one second later")
     s.check(bw.w2s[0].v[0][0] > 0 and bw.w2s[0].v[0][0] < 2 * bp0 / bm2 + 0.01, "the box gets at most the speed of an elastic hit")
+
+    # 9. stacks do not shear apart along the normal, wherever the plane cuts
+    # them and however they are turned about the vertical (worst measured
+    # 6.5 mm, reached in the first seconds; the same stacks in `World[3]`
+    # shift by up to 39 mm)
+    for yaw in [Real(0), Real(0.002), Real(0.3), Real(0.7853982)]:
+        for n2 in range(3):
+            for n3 in [2, 4]:
+                var worst: Real = 0
+                var low: Real = 0
+                for z in [Real(0), Real(0.1), Real(0.3)]:
+                    var got = _stack_drift(z, n2, n3, yaw)
+                    worst = max(worst, got[0])
+                    low = max(low, got[1])
+                var what = String(n3) + " 3D cubes on " + String(n2) + " 2D boxes, yaw " + String(yaw)
+                s.check(worst < 0.008, what + ": no cube drifts 8 mm along the normal in 10 s, worst " + String(worst))
+                s.check(low < 0.03, what + ": the stack stands, lowest by " + String(low))
+
+    # 10. a column whose points keep their load comes to rest
+    for kind in range(8):
+        var high = 4 if kind < 4 else 8
+        var first3 = kind % 2 == 0
+        var on3 = kind % 4 >= 2
+        var fast = _unrest(high, first3, on3)
+        s.check(fast < 0.001, String(high) + " boxes, " + ("3D" if first3 else "2D") + " at the bottom, on a " + ("3D" if on3 else "2D") + " floor: at rest after 10 s awake, fastest " + String(fast) + " m/s")
     s.finish()
