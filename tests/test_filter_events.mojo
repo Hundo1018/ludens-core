@@ -25,7 +25,7 @@ from geometry.vec import Real, Vec3, length
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from collision.contact_events import ContactEvent
+from collision.contact_events import ContactEvent, ContactPhase
 from physics.serialize import scene_to_string, scene_from_string
 
 comptime DT: Real = 1.0 / 60.0
@@ -44,7 +44,7 @@ def _crate(x: Real, y: Real) -> QuatBody6:
     return QuatBody6.at_rest(Vec3(x, y, 0, 0), Inertia3.box(2, 0.25, 0.25, 0.25))
 
 
-def _count(sc: ContactScene6[QuatBody6], kind: Int) -> Int:
+def _count(sc: ContactScene6[QuatBody6], kind: ContactPhase) -> Int:
     var n = 0
     for e in range(len(sc.events)):
         if sc.events[e].kind == kind:
@@ -82,8 +82,8 @@ def case_sensor() raises -> List[Real]:
     var y30 = Real(0)
     for k in range(120):
         sc.step_soft(DT, G)
-        began += _count(sc, 0)
-        ended += _count(sc, 2)
+        began += _count(sc, .began)
+        ended += _count(sc, .ended)
         if k == 29:
             y30 = sc.bset.bodies[b].position()[1]
     var out = List[Real](capacity=4)
@@ -121,17 +121,17 @@ def case_event_order() -> List[Real]:
     for _ in range(40):
         sc.step_soft(DT, G)
         if len(sc.events) > 0 and first:
-            b1 = _count(sc, 0)
-            s1 = _count(sc, 1)
+            b1 = _count(sc, .began)
+            s1 = _count(sc, .stay)
             first = False
         elif not first and b2 == 0 and s2 == 0:
-            b2 = _count(sc, 0)
-            s2 = _count(sc, 1)
+            b2 = _count(sc, .began)
+            s2 = _count(sc, .stay)
     # teleport the crate far away: the contact must END
     sc.bset.bodies[b].pos = Vec3(0, 40, 0, 0)
     sc.bset.sleeping[b] = False
     sc.step_soft(DT, G)
-    var ended = _count(sc, 2)
+    var ended = _count(sc, .ended)
     var out = List[Real](capacity=5)
     out.append(Real(b1))
     out.append(Real(s1))
@@ -216,7 +216,7 @@ def case_mesh_events() raises -> List[Real]:
     var began = 0
     for _ in range(180):
         sc.step(DT, G, cfg)
-        began += _count(sc, 0)
+        began += _count(sc, .began)
     var out = List[Real](capacity=2)
     out.append(Real(len(sc.events)))
     out.append(Real(began))

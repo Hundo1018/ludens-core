@@ -17,7 +17,7 @@ Extreme:
   4. Three thin walls inside one step (120 m/s, 2 m a step, walls 0.3 m
      apart): the bullet stops at the first.
   5. A wall of one triangle.
-  6. Zero displacement: a CCD_BULLET body at rest beside a wall is bit-for-
+  6. Zero displacement: a CcdMode.bullet body at rest beside a wall is bit-for-
      bit the same with CCD on and off.
   7. A 1000-body train (boxes, spheres, capsules, hulls in turn, 0.3 m
      apart) at 600 m/s into a wall, and four of 300 with other spacings: none crosses it, every position finite,
@@ -35,7 +35,7 @@ from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.fracture import FractureSet
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from diag.counters import NAN_QUARANTINED
 from gameplay.vehicle import Vehicle, VehicleConfig, VehicleInput, spawn_chassis
 from gameplay.vehicle_wheel import RayWheel
@@ -194,7 +194,7 @@ def _rest(ccd: Bool) raises -> List[Vec3]:
     _ = sc.add(_st(Vec3(0.3, 1, 0, 0)), Vec3(0.025, 1, 2, 0), True)
     var b = QuatBody6.at_rest(Vec3(0.17, 0.1, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1))
     var bi = sc.add_hull(b^, _cube_verts(0.1), False)
-    sc.set_ccd_mode(bi, CCD_BULLET)
+    sc.set_ccd_mode(bi, CcdMode.bullet)
     var out = List[Vec3]()
     for _ in range(120):
         sc.step_soft(DT, G, ccd=ccd)
@@ -316,7 +316,7 @@ def main() raises:
     for k in range(len(ra)):
         if ra[k][0] != rb[k][0] or ra[k][1] != rb[k][1] or ra[k][2] != rb[k][2]:
             same = False
-    s.check(same, "a CCD_BULLET body at rest beside a wall: CCD on == off, bit for bit, 120 steps")
+    s.check(same, "a CcdMode.bullet body at rest beside a wall: CCD on == off, bit for bit, 120 steps")
 
     # 7. 1000-body train; the control needs only 100 bodies to show crossings
     var t = _train(TRAIN, True)

@@ -35,12 +35,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, ScrewBody6, Inertia3
-from physics.solver6 import (
-    ContactScene6,
-    FORCE_MODE_FORCE,
-    FORCE_MODE_IMPULSE,
-    FORCE_MODE_ACCELERATION,
-)
+from physics.solver6 import ContactScene6, ForceMode
 from physics.serialize import scene_to_string, scene_from_string
 from diag.counters import VELOCITY_CLAMPED
 
@@ -115,10 +110,10 @@ def main() raises:
     var fb = sf.add_sphere(_ball(Vec3(5, 0, 0, 0)), 0.5, False)
     var fc = sf.add_sphere(_ball(Vec3(10, 0, 0, 0), 5), 0.5, False)
     var fd = sf.add_sphere(_ball(Vec3(15, 0, 0, 0)), 0.5, False)
-    sf.add_force(fa, Vec3(60, 0, 0, 0), FORCE_MODE_FORCE)
-    sf.add_force(fb, Vec3(1, 0, 0, 0), FORCE_MODE_IMPULSE)
-    sf.add_force(fc, Vec3(60, 0, 0, 0), FORCE_MODE_ACCELERATION)
-    sf.add_force_at(fd, Vec3(0, 60, 0, 0), Vec3(15.5, 0, 0, 0), FORCE_MODE_FORCE)
+    sf.add_force(fa, Vec3(60, 0, 0, 0), ForceMode.force)
+    sf.add_force(fb, Vec3(1, 0, 0, 0), ForceMode.impulse)
+    sf.add_force(fc, Vec3(60, 0, 0, 0), ForceMode.acceleration)
+    sf.add_force_at(fd, Vec3(0, 60, 0, 0), Vec3(15.5, 0, 0, 0), ForceMode.force)
     sf.step_soft(DT, ZERO)
     print("  60 N for 1/60 s:", sf.velocity(fa)[0], " impulse 1:", sf.velocity(fb)[0], " accel 60 on 5 kg:", sf.velocity(fc)[0])
     s.check(abs(sf.velocity(fa)[0] - 1) < 1e-6 and abs(sf.velocity(fb)[0] - 1) < 1e-6, "FORCE 60 N x 1/60 s == IMPULSE 1 N s")
@@ -254,7 +249,7 @@ def main() raises:
     s.eqi(raised, 5, "invalid id, mass 0, mass NaN, negative damping, density on a hull: all raise")
     var st = ContactScene6[QuatBody6]()
     var sid = st.add(QuatBody6.at_rest(ZERO, Inertia3.box(1, 1, 1, 1)), Vec3(1, 1, 1, 0), True)
-    st.add_force(sid, Vec3(100, 0, 0, 0), FORCE_MODE_IMPULSE)
+    st.add_force(sid, Vec3(100, 0, 0, 0), ForceMode.impulse)
     st.add_torque(sid, Vec3(0, 100, 0, 0))
     st.step_soft(DT, G)
     s.check(st.velocity(sid)[0] == 0 and st.angular_velocity(sid)[1] == 0, "static bodies ignore forces and torques")
@@ -285,12 +280,12 @@ def main() raises:
     for _ in range(120):
         sk.step_soft(DT, G)
     var was_asleep = sk.bset.sleeping[sleeper.index()]
-    sk.add_force(sleeper, Vec3(0, 0, 30, 0), FORCE_MODE_IMPULSE)
+    sk.add_force(sleeper, Vec3(0, 0, 30, 0), ForceMode.impulse)
     s.check(was_asleep and not sk.bset.sleeping[sleeper.index()] and sk.velocity(sleeper)[2] > 29, "a force on a sleeping body wakes it and acts")
     var kin = QuatBody6.at_rest(Vec3(5, 2, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
     var ki = sk.add(kin^, Vec3(0.25, 0.25, 0.25, 0), False)
     sk.set_kinematic(ki)
-    sk.add_force(ki, Vec3(100, 0, 0, 0), FORCE_MODE_IMPULSE)
+    sk.add_force(ki, Vec3(100, 0, 0, 0), ForceMode.impulse)
     s.check(sk.velocity(ki)[0] == 0, "kinematic bodies ignore forces (their velocity is caller-set)")
 
     # ---- Body6 parity: the same parameters on ScrewBody6 ------------------

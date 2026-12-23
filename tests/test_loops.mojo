@@ -26,9 +26,7 @@ from std.math import isfinite
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.chain import Chain, ChainLink
-from physics.constraints import (
-    ConstraintSet, LoopClosure, resolve_loops, SOLVE_PGS, SOLVE_DIRECT, SOLVE_CG,
-)
+from physics.constraints import ConstraintSet, LoopClosure, resolve_loops, RowSolver
 
 comptime DT: Real = 1.0 / 120.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -121,7 +119,7 @@ def main() raises:
     s.check(res[2] < 3e-5 and res[3] < 3e-5 and res[0] > 5 * res[2], "direct and CG solves reach the f32 floor (< 3e-5; x86-64 no-FMA measures 1.4e-5); PGS 20 leaves over 5x that")
 
     var gaps = List[Real]()
-    for mode in [SOLVE_PGS, SOLVE_DIRECT, SOLVE_CG]:
+    for mode in [RowSolver.pgs, RowSolver.direct, RowSolver.cg]:
         var c = _heavy_loop()
         var z10 = List[Real](length=10, fill=0)
         var worst = Real(0)
@@ -141,7 +139,7 @@ def main() raises:
     var g2 = Real(0)
     for _ in range(60):
         rd.step(DT, zero3, G)
-        g2 = max(g2, resolve_loops(rd, twice, DT, SOLVE_DIRECT))
+        g2 = max(g2, resolve_loops(rd, twice, DT, RowSolver.direct))
     s.check(isfinite(rd.q[0]) and isfinite(rd.q[2]) and g2 < 1e-3, "a closure added twice (redundant rows) stays finite and closed")
     var raised = 0
     var cf = ConstraintSet(3)

@@ -27,7 +27,7 @@ from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_STAY, EV_ENDED
+from collision.contact_events import ContactEvent, ContactPhase
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, TILE_SOLID
 from physics2d.dim_world import (
@@ -70,7 +70,7 @@ def add[D: Int](mut w: World[D], s: ShapeT[D], x: Real, y: Real, motion: Int = M
     return w.add_body(s, vec[D](x, y), rot_identity[D](), motion)
 
 
-def count(ev: List[ContactEvent], kind: Int, a: Int = -9, b: Int = -9) -> Int:
+def count(ev: List[ContactEvent], kind: ContactPhase, a: Int = -9, b: Int = -9) -> Int:
     var n = 0
     for i in range(len(ev)):
         if ev[i].kind == kind and (a == -9 or (ev[i].a == a and ev[i].b == b)):
@@ -97,12 +97,12 @@ def landing[D: Int](mut s: Suite, d: String, e: Real) raises:
         w.step(DT)
         for i in range(len(w.events)):
             var ev = w.events[i]
-            if ev.kind == EV_BEGAN:
+            if ev.kind == ContactPhase.began:
                 began += 1
                 hit = ev.impulse
                 speed = ev.approach
                 up = ev.normal[1]
-            elif ev.kind == EV_ENDED:
+            elif ev.kind == ContactPhase.ended:
                 ended += 1
                 peak = ev.peak
     var want = w.mass[b.slot] * 5 * (1 + e)
@@ -126,7 +126,7 @@ def both[D: Int](mut s: Suite) raises:
     for _ in range(300):
         w.step(DT)
     var mg = w.mass[1] * 10
-    s.check(count(w.events, EV_STAY) == 3 and len(w.events) == 3, d + "a tower of three: three STAY a tick")
+    s.check(count(w.events, ContactPhase.stay) == 3 and len(w.events) == 3, d + "a tower of three: three STAY a tick")
     for i in range(len(w.events)):
         var ev = w.events[i]
         var want = Real(3 - ev.a) * mg
@@ -144,27 +144,27 @@ def both[D: Int](mut s: Suite) raises:
     for _ in range(180):
         var awake = w.awake_count() > 0
         w.step(DT)
-        ended += count(w.events, EV_ENDED)
-        began += count(w.events, EV_BEGAN)
+        ended += count(w.events, ContactPhase.ended)
+        began += count(w.events, ContactPhase.began)
         if awake and len(w.events) == 3:
             for i in range(3):
                 live[i] = w.events[i].impulse
     s.check(w.awake_count() == 0 and ended == 0 and began == 0, d + "the tower falls asleep without an ENDED or BEGAN")
-    var kept = count(w.events, EV_STAY) == 3
+    var kept = count(w.events, ContactPhase.stay) == 3
     for i in range(3):
         kept = kept and w.events[i].impulse == live[i] and live[i] > 0
     s.check(kept, d + "asleep: three STAY with the impulses of the last step awake")
     w._wake(1)
     w.step(DT)
-    s.check(count(w.events, EV_STAY) == 3 and len(w.events) == 3 and w.events[0].impulse > 0, d + "woken: STAY with impulse again")
+    s.check(count(w.events, ContactPhase.stay) == 3 and len(w.events) == 3 and w.events[0].impulse > 0, d + "woken: STAY with impulse again")
     w.remove_body(BodyId(3, w.gen[3]))
     var fresh = add(w, box[D](0.5, 0.5), 0, 2.5)
     w.step(DT)
-    s.check(fresh.slot == 3 and count(w.events, EV_ENDED, 2, 3) == 1, d + "a removed body ends its contact")
-    var again = count(w.events, EV_BEGAN, 2, 3)
+    s.check(fresh.slot == 3 and count(w.events, ContactPhase.ended, 2, 3) == 1, d + "a removed body ends its contact")
+    var again = count(w.events, ContactPhase.began, 2, 3)
     for _ in range(10):
         w.step(DT)
-        again += count(w.events, EV_BEGAN, 2, 3)
+        again += count(w.events, ContactPhase.began, 2, 3)
     s.eqi(again, 1, d + "a new body in its slot begins its own")
 
     # 4.
@@ -182,8 +182,8 @@ def both[D: Int](mut s: Suite) raises:
     for _ in range(200):
         with_zone.step(DT)
         without.step(DT)
-        enter += count(with_zone.events, EV_BEGAN, zone.slot, p.slot)
-        leave += count(with_zone.events, EV_ENDED, zone.slot, p.slot)
+        enter += count(with_zone.events, ContactPhase.began, zone.slot, p.slot)
+        leave += count(with_zone.events, ContactPhase.ended, zone.slot, p.slot)
         for i in range(len(with_zone.events)):
             if with_zone.events[i].a == zone.slot:
                 pushed = max(pushed, with_zone.events[i].impulse)
@@ -196,11 +196,11 @@ def both[D: Int](mut s: Suite) raises:
     var seen = 0
     for _ in range(120):
         with_zone.step(DT)
-        seen += count(with_zone.events, EV_BEGAN, p.slot, low.slot)
-    s.check(seen == 1 and not with_zone.awake[p.slot] and count(with_zone.events, EV_STAY, p.slot, low.slot) == 1, d + "a zone put over a sleeping body reports it and lets it sleep")
+        seen += count(with_zone.events, ContactPhase.began, p.slot, low.slot)
+    s.check(seen == 1 and not with_zone.awake[p.slot] and count(with_zone.events, ContactPhase.stay, p.slot, low.slot) == 1, d + "a zone put over a sleeping body reports it and lets it sleep")
     with_zone.mask[low.slot] = 0
     with_zone.step(DT)
-    s.eqi(count(with_zone.events, EV_ENDED, p.slot, low.slot), 1, d + "a mask of 0 ends it")
+    s.eqi(count(with_zone.events, ContactPhase.ended, p.slot, low.slot), 1, d + "a mask of 0 ends it")
     s.check(not with_zone.overlaps(box_at[D](0, 3)), d + "a sensor does not occupy its place")
 
     # 5.
@@ -235,10 +235,10 @@ def both[D: Int](mut s: Suite) raises:
             var ev = on.events[i]
             var key = ev.a * 1000 + ev.b
             var have = open.get(key, 0)
-            if (ev.kind == EV_BEGAN) == (have == 1):
+            if (ev.kind == ContactPhase.began) == (have == 1):
                 bad += 1
-            open[key] = 0 if ev.kind == EV_ENDED else 1
-            total += 1 if ev.kind == EV_BEGAN else 0
+            open[key] = 0 if ev.kind == ContactPhase.ended else 1
+            total += 1 if ev.kind == ContactPhase.began else 0
     s.check(bad == 0 and total > 60, d + "60 bodies: " + String(total) + " contacts began, none out of order")
     s.check(on.hash() == off.hash() and len(off.events) == 0, d + "the same hash with events off")
 
@@ -264,7 +264,7 @@ def tiles(mut s: Suite) raises:
     for _ in range(120):
         w.step(DT)
         for i in range(len(w.events)):
-            if w.events[i].kind == EV_BEGAN:
+            if w.events[i].kind == ContactPhase.began:
                 began += 1
                 cell = w.events[i].feat
                 s.check(w.events[i].a == -1 and w.events[i].b == b.slot, "the tile grid is body -1")
@@ -291,12 +291,12 @@ def across(mut s: Suite) raises:
             w.w3.gravity_scale[0] = 0
             w.w3.set_velocity(w.body(e), up * Real(-5), Vec3(0, 0, 0, 0))
             var began = 0
-            var hit = ContactEvent(0, 0, 0, 0)
+            var hit = ContactEvent(0, 0, 0, .began)
             var m = w.w3.mass[0]
             for _ in range(30):
                 w.step(DT)
                 for i in range(len(w.events)):
-                    if w.events[i].kind == EV_BEGAN:
+                    if w.events[i].kind == ContactPhase.began:
                         began += 1
                         hit = w.events[i]
             s.check(began == 1 and hit.a == f.index and hit.b == e.index, name + ": a 3D ball lands on a 2D entity, " + String(began) + " BEGAN between the two entities")
@@ -336,8 +336,8 @@ def across(mut s: Suite) raises:
         var ended = 0
         for _ in range(90):
             w.step(DT)
-            began += count(w.events, EV_BEGAN, zone.index, e.index)
-            ended += count(w.events, EV_ENDED, zone.index, e.index)
+            began += count(w.events, ContactPhase.began, zone.index, e.index)
+            ended += count(w.events, ContactPhase.ended, zone.index, e.index)
         var y = w.w3.c[w.body(e).slot][1] if kind == 0 else w.w2s[0].c[w.body(e).slot][1]
         var free = Real(3) - Real(10) * (DT / 4) * (DT / 4) * 360 * 361 / 2  # 4 substeps a tick
         s.check(began == 1 and ended == 1, name + ": entered " + String(began) + ", left " + String(ended))
@@ -357,9 +357,9 @@ def across(mut s: Suite) raises:
     var lost = 0
     for _ in range(120):
         top.step(DT)
-        on += count(top.events, EV_BEGAN, plate.index, walker.index)
-        gone += count(top.events, EV_ENDED, plate.index, walker.index)
-        lost += count(top.events, EV_ENDED, ground.index, walker.index)
+        on += count(top.events, ContactPhase.began, plate.index, walker.index)
+        gone += count(top.events, ContactPhase.ended, plate.index, walker.index)
+        lost += count(top.events, ContactPhase.ended, ground.index, walker.index)
     s.check(on == 1 and gone == 1 and lost == 0, "a 3D box walks over a 2D pressure plate: on " + String(on) + ", off " + String(gone) + ", floor contact lost " + String(lost))
     s.check(abs(top.w3.c[0][2] - 0.5) < 0.01, "and the plate does not lift it")
 
@@ -373,17 +373,17 @@ def changes(mut s: Suite) raises:
     var b = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 1.5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
     for _ in range(60):
         w.step(DT)
-    s.check(count(w.events, EV_STAY, a.index, b.index) == 1 and count(w.events, EV_STAY, f.index, a.index) == 1, "two 3D boxes on a 2D floor touch")
+    s.check(count(w.events, ContactPhase.stay, a.index, b.index) == 1 and count(w.events, ContactPhase.stay, f.index, a.index) == 1, "two 3D boxes on a 2D floor touch")
     var broken = 0
     w.request_lower(a)
     w.request_lower(b)
     for _ in range(30):
         w.step(DT)
-        broken += count(w.events, EV_ENDED) + count(w.events, EV_BEGAN)
+        broken += count(w.events, ContactPhase.ended) + count(w.events, ContactPhase.began)
     s.check(w.dimension(a) == 2 and w.dimension(b) == 2 and broken == 0, "both lowered: still touching, " + String(broken) + " ENDED or BEGAN")
     w.request_raise(b)
     w.step(DT)
-    s.check(w.dimension(b) == 3 and count(w.events, EV_ENDED) == 0, "one raised again: still touching across the dimensions")
+    s.check(w.dimension(b) == 3 and count(w.events, ContactPhase.ended) == 0, "one raised again: still touching across the dimensions")
 
     var zone = w.add_2d(Poly2.box(1, 1), Vec2(10, 0), Rot2.identity(), MOTION_STATIC)
     w.w2s[0].set_sensor(w.body(zone), True)

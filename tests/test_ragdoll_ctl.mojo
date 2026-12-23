@@ -29,7 +29,7 @@ from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from physics.serialize import BinWriter, BinReader
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from gameplay.ragdoll import Ragdoll
 from gameplay.ragdoll_ctl import segment_masses, RagdollModes, balance_assist, grab, release, RagdollMode
 from gameplay.balance import center_of_mass
@@ -157,7 +157,7 @@ def main() raises:
     for _ in range(10):
         gs.step(DT, Vec3(0, -9.8, 0, 0), cfg)
     # `broken_joints` lists only the last step's breaks; the kind stays
-    var broke = gs.joints[j2].kind == JOINT_BROKEN
+    var broke = gs.joints[j2].kind == JointKind.broken
     s.check(broke, "a 500 kg load breaks a 500 N weld")
     release(gs, j)
     var y0 = gs.bset.bodies[box.index()].position()[1]

@@ -5,13 +5,7 @@ semantic parity with manual polling on the reactive backend."""
 from harness.runner import Suite
 from ecs.world import World
 from ecs.component import ComponentType
-from ecs.reactive_backend import (
-    ReactiveBackend,
-    ObsEvent,
-    EV_ADD,
-    EV_SET,
-    EV_REMOVE,
-)
+from ecs.reactive_backend import ReactiveBackend, ObsEvent, ComponentEvent
 
 
 @fieldwise_init
@@ -50,21 +44,21 @@ def main() raises:
 
     var w = World[RB]()
     var h_all = w.backend.observe2[Position, Velocity](
-        (1 << EV_ADD) | (1 << EV_SET) | (1 << EV_REMOVE)
+        ComponentEvent.added.bit() | ComponentEvent.written.bit() | ComponentEvent.removed.bit()
     )
-    var h_vel = w.backend.observe1[Velocity](1 << EV_ADD)
+    var h_vel = w.backend.observe1[Velocity](ComponentEvent.added.bit())
     var ev = _scenario(w, h_all, h_vel)
 
     # Exact expected stream (kinds/slots/order derived by hand from the
     # script above; entity ids are 0 and 1 by construction).
     var want_kind = [
-        EV_ADD, EV_SET,  # e0 P
-        EV_ADD, EV_SET,  # e1 P
-        EV_ADD, EV_SET,  # e0 V
-        EV_SET,  # e0 P overwrite
-        EV_REMOVE,  # e0 V
-        EV_ADD, EV_SET,  # e1 V
-        EV_REMOVE, EV_REMOVE,  # e1 despawn: P then V (slot order)
+        ComponentEvent.added, ComponentEvent.written,  # e0 P
+        ComponentEvent.added, ComponentEvent.written,  # e1 P
+        ComponentEvent.added, ComponentEvent.written,  # e0 V
+        ComponentEvent.written,  # e0 P overwrite
+        ComponentEvent.removed,  # e0 V
+        ComponentEvent.added, ComponentEvent.written,  # e1 V
+        ComponentEvent.removed, ComponentEvent.removed,  # e1 despawn: P then V (slot order)
     ]
     var want_slot = [0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 1]
     var want_id = [0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1]
@@ -88,7 +82,7 @@ def main() raises:
     s.eqi(len(vev), 2, "filtered observer: two velocity adds")
     s.check(
         len(vev) == 2
-        and vev[0].kind == EV_ADD
+        and vev[0].kind == ComponentEvent.added
         and vev[0].slot == 1
         and vev[0].id == 0
         and vev[1].id == 1,
@@ -102,9 +96,9 @@ def main() raises:
     # event list.
     var w2 = World[RB]()
     var h2_all = w2.backend.observe2[Position, Velocity](
-        (1 << EV_ADD) | (1 << EV_SET) | (1 << EV_REMOVE)
+        ComponentEvent.added.bit() | ComponentEvent.written.bit() | ComponentEvent.removed.bit()
     )
-    var h2_vel = w2.backend.observe1[Velocity](1 << EV_ADD)
+    var h2_vel = w2.backend.observe1[Velocity](ComponentEvent.added.bit())
     var ev2 = _scenario(w2, h2_all, h2_vel)
     var same = len(ev) == len(ev2)
     if same:
@@ -121,7 +115,7 @@ def main() raises:
     # Polling parity: replaying ADD/REMOVE events reconstructs exactly the
     # membership the polled query reports.
     var w3 = World[RB]()
-    var h3 = w3.backend.observe1[Velocity]((1 << EV_ADD) | (1 << EV_REMOVE))
+    var h3 = w3.backend.observe1[Velocity](ComponentEvent.added.bit() | ComponentEvent.removed.bit())
     var a = w3.spawn1(Position(0, 0))
     var b = w3.spawn1(Position(1, 1))
     var c = w3.spawn1(Position(2, 2))
@@ -132,7 +126,7 @@ def main() raises:
     var members = List[Int]()  # replay: ADD appends, REMOVE deletes
     var ev3 = w3.backend.drain(h3)
     for i in range(len(ev3)):
-        if ev3[i].kind == EV_ADD:
+        if ev3[i].kind == ComponentEvent.added:
             members.append(ev3[i].id)
         else:
             var out = List[Int]()

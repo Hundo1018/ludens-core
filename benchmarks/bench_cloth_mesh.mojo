@@ -15,7 +15,7 @@ from std.time import perf_counter_ns
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.cloth import MeshCloth, grid_mesh, BEND_DIHEDRAL
+from physics.cloth import MeshCloth, grid_mesh, BendModel
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -25,7 +25,7 @@ def _time(n: Int, collide: Bool, wind: Bool, variant: Int = 0) raises -> Int:
     var m = grid_mesh(n, n, 1, 1, Vec3(-0.5, 0.8, -0.5, 0))
     var c = MeshCloth(m[0], m[1], 0.2)
     if variant == 1:
-        c.set_bend_model(BEND_DIHEDRAL)
+        c.set_bend_model(BendModel.dihedral)
     elif variant == 2:
         c.set_max_stretch(1.1)
     elif variant == 3:

@@ -30,9 +30,8 @@ from std.time import perf_counter_ns
 from std.math import sqrt
 from harness.bench import BenchTable
 from geometry.vec import Real
-from physics.constraints import (
-    ConstraintSet, CONE_PYRAMIDAL, CONE_ELLIPTIC
-)
+from physics.constraints import ConstraintSet
+from physics.solver_config import ConeModel
 
 comptime REPS = 3
 comptime ITERS = 60
@@ -54,7 +53,7 @@ def _vec(n: Int) -> List[Real]:
     return v^
 
 
-def _contacts(n: Int, pairs: Int, cone: Int) raises -> ConstraintSet:
+def _contacts(n: Int, pairs: Int, cone: ConeModel) raises -> ConstraintSet:
     var cs = ConstraintSet(n)
     cs.cone = cone
     for k in range(pairs):
@@ -72,7 +71,7 @@ def _contacts(n: Int, pairs: Int, cone: Int) raises -> ConstraintSet:
 
 def _cone_rows(mut t: BenchTable, n: Int, pairs: Int) raises:
     for c in range(2):
-        var cone = CONE_PYRAMIDAL if c == 0 else CONE_ELLIPTIC
+        var cone = ConeModel.pyramidal if c == 0 else ConeModel.elliptic
         var best = Int.max
         for _ in range(REPS):
             var t0 = Int(perf_counter_ns())
@@ -190,7 +189,7 @@ def _gap(a: List[Real], b: List[Real]) -> Real:
     return worst
 
 
-def _matched(n: Int, pairs: Int, cone: Int) raises:
+def _matched(n: Int, pairs: Int, cone: ConeModel) raises:
     """Solver x cone at matched accuracy (13.5): the reference is the Newton
     solution converged to 200 rounds; PGS is charged the smallest power-of-two
     iteration count that reaches it to 1e-6, and both are timed on that
@@ -247,7 +246,7 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
         var dk = Int(perf_counter_ns()) - t2
         if dk < krylov_best:
             krylov_best = dk
-    var label = "pyramidal" if cone == CONE_PYRAMIDAL else "elliptic"
+    var label = "pyramidal" if cone == ConeModel.pyramidal else "elliptic"
     var pgs_note = String(need) if need > 0 else ">4096 (stalls at gap " + String(last_gap) + ")"
     print(
         "  " + label + ", n=" + String(n_) + ", " + String(pairs) + " contacts:",
@@ -263,7 +262,7 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
 
 def _matched_compare() raises:
     print("Solver x cone at matched accuracy (|qd - Newton reference| < 1e-6)")
-    for cone in [CONE_PYRAMIDAL, CONE_ELLIPTIC]:
+    for cone in [ConeModel.pyramidal, ConeModel.elliptic]:
         _matched(6, 2, cone)
         _matched(18, 6, cone)
         _matched(48, 16, cone)

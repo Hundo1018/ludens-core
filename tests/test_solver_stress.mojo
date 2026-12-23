@@ -36,7 +36,7 @@ from geometry.vec import Real, Vec3, length
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from geometry.quat import Quat
 from physics.solver6 import ContactScene6
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from physics.joints6 import Joint6
 from physics.solver_config import SolverConfig
 from physics.body_set import BodyId
@@ -159,7 +159,7 @@ def _mixed(ratio: Real) raises -> Tuple[Int, Bool, Real, Real, Int]:
     var bb = QuatBody6.at_rest(Vec3(-3, 0.25, 0, 0), Inertia3.box(0.2, 0.05, 0.05, 0.05))
     bb.set_velocity(Vec3(80, 0, 0, 0), Vec3(0, 0, 0, 0))
     var bul = sc.add(bb^, Vec3(0.05, 0.05, 0.05, 0), False)
-    sc.set_ccd_mode(bul, CCD_BULLET)
+    sc.set_ccd_mode(bul, CcdMode.bullet)
     var woke = False
     var far = Real(-3)
     var sink = Real(0)

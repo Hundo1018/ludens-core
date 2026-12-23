@@ -9,13 +9,13 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from collision.material import combine, COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
+from collision.material import combine, Combine
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
 
 
-def _slide_scene(f_ground: Real, f_box: Real, mode: Int) raises -> ContactScene6[QuatBody6]:
+def _slide_scene(f_ground: Real, f_box: Real, mode: Combine) raises -> ContactScene6[QuatBody6]:
     var sc = ContactScene6[QuatBody6]()
     var ground = sc.add(
         QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 50, 0.5, 5)),
@@ -35,7 +35,7 @@ def _slide_scene(f_ground: Real, f_box: Real, mode: Int) raises -> ContactScene6
     return sc^
 
 
-def _slide_distance(f_ground: Real, f_box: Real, mode: Int, steps: Int) raises -> Float64:
+def _slide_distance(f_ground: Real, f_box: Real, mode: Combine, steps: Int) raises -> Float64:
     var sc = _slide_scene(f_ground, f_box, mode)
     var x0 = Float64(sc.bset.bodies[1].pos[0])
     for _ in range(steps):
@@ -49,27 +49,27 @@ def main() raises:
     # 1. Ordinary: each mode's raw arithmetic on a pair (0.2, 0.8), plus the
     #    PhysX pair rule -- when the two bodies disagree, the HIGHER-valued
     #    mode decides, regardless of which body (a or b) it came from.
-    s.check(combine(0.2, 0.8, COMBINE_MIN, COMBINE_MIN) == 0.2, "MIN(0.2, 0.8) == 0.2")
-    s.check(combine(0.2, 0.8, COMBINE_MAX, COMBINE_MAX) == 0.8, "MAX(0.2, 0.8) == 0.8")
+    s.check(combine(0.2, 0.8, Combine.minimum, Combine.minimum) == 0.2, "MIN(0.2, 0.8) == 0.2")
+    s.check(combine(0.2, 0.8, Combine.maximum, Combine.maximum) == 0.8, "MAX(0.2, 0.8) == 0.8")
     s.check(
-        abs(Float64(combine(0.2, 0.8, COMBINE_MULTIPLY, COMBINE_MULTIPLY)) - 0.16) < 1e-6,
+        abs(Float64(combine(0.2, 0.8, Combine.multiply, Combine.multiply)) - 0.16) < 1e-6,
         "MULTIPLY(0.2, 0.8) == 0.16",
     )
     s.check(
-        abs(Float64(combine(0.2, 0.8, COMBINE_AVERAGE, COMBINE_AVERAGE)) - 0.5) < 1e-6,
+        abs(Float64(combine(0.2, 0.8, Combine.average, Combine.average)) - 0.5) < 1e-6,
         "AVERAGE(0.2, 0.8) == 0.5",
     )
     s.check(
-        combine(0.2, 0.8, COMBINE_AVERAGE, COMBINE_MAX) == 0.8,
+        combine(0.2, 0.8, Combine.average, Combine.maximum) == 0.8,
         "disagreement: a=AVERAGE, b=MAX -> MAX wins (higher mode)",
     )
     s.check(
-        abs(Float64(combine(0.2, 0.8, COMBINE_MULTIPLY, COMBINE_MIN)) - 0.16) < 1e-6,
+        abs(Float64(combine(0.2, 0.8, Combine.multiply, Combine.minimum)) - 0.16) < 1e-6,
         "disagreement: a=MULTIPLY, b=MIN -> MULTIPLY wins (higher mode)",
     )
     s.check(
-        combine(0.2, 0.8, COMBINE_MAX, COMBINE_AVERAGE)
-        == combine(0.2, 0.8, COMBINE_AVERAGE, COMBINE_MAX),
+        combine(0.2, 0.8, Combine.maximum, Combine.average)
+        == combine(0.2, 0.8, Combine.average, Combine.maximum),
         "pair rule is symmetric in which body supplies the winning mode",
     )
 
@@ -78,7 +78,7 @@ def main() raises:
     #    `combine(mu, mu, AVERAGE, AVERAGE) == mu` bit-exactly.
     var mu_default: Real = 0.5
     s.check(
-        combine(mu_default, mu_default, COMBINE_AVERAGE, COMBINE_AVERAGE) == mu_default,
+        combine(mu_default, mu_default, Combine.average, Combine.average) == mu_default,
         "AVERAGE of two equal unset-default coefficients is bit-exact (identity gate)",
     )
 
@@ -87,7 +87,7 @@ def main() raises:
     #    formula (1*1==1==min(1,1)==max(1,1)==(1+1)*0.5), so the four
     #    simulated runs use the EXACT SAME pair_mu every step and must come
     #    out bit-identical, not merely close.
-    var modes = [COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX]
+    var modes = [Combine.average, Combine.minimum, Combine.multiply, Combine.maximum]
     var x_ref = Float64(0)
     var all_parity = True
     for mi in range(4):
@@ -106,18 +106,18 @@ def main() raises:
     #    should be monotonically non-increasing in that same order.
     comptime F_ICE: Real = 0.05
     comptime F_RUBBER: Real = 0.8
-    var mu_avg = combine(F_ICE, F_RUBBER, COMBINE_AVERAGE, COMBINE_AVERAGE)
-    var mu_min = combine(F_ICE, F_RUBBER, COMBINE_MIN, COMBINE_MIN)
-    var mu_mul = combine(F_ICE, F_RUBBER, COMBINE_MULTIPLY, COMBINE_MULTIPLY)
-    var mu_max = combine(F_ICE, F_RUBBER, COMBINE_MAX, COMBINE_MAX)
+    var mu_avg = combine(F_ICE, F_RUBBER, Combine.average, Combine.average)
+    var mu_min = combine(F_ICE, F_RUBBER, Combine.minimum, Combine.minimum)
+    var mu_mul = combine(F_ICE, F_RUBBER, Combine.multiply, Combine.multiply)
+    var mu_max = combine(F_ICE, F_RUBBER, Combine.maximum, Combine.maximum)
     s.check(
         mu_mul <= mu_min and mu_min <= mu_avg and mu_avg <= mu_max,
         "combined mu ordering: MULTIPLY <= MIN <= AVERAGE <= MAX for coefficients in [0,1]",
     )
-    var d_avg = _slide_distance(F_ICE, F_RUBBER, COMBINE_AVERAGE, 60)
-    var d_min = _slide_distance(F_ICE, F_RUBBER, COMBINE_MIN, 60)
-    var d_mul = _slide_distance(F_ICE, F_RUBBER, COMBINE_MULTIPLY, 60)
-    var d_max = _slide_distance(F_ICE, F_RUBBER, COMBINE_MAX, 60)
+    var d_avg = _slide_distance(F_ICE, F_RUBBER, Combine.average, 60)
+    var d_min = _slide_distance(F_ICE, F_RUBBER, Combine.minimum, 60)
+    var d_mul = _slide_distance(F_ICE, F_RUBBER, Combine.multiply, 60)
+    var d_max = _slide_distance(F_ICE, F_RUBBER, Combine.maximum, 60)
     print("  slide distances -- multiply:", d_mul, " min:", d_min, " average:", d_avg, " max:", d_max)
     s.check(d_mul >= d_min, "lower combined mu (MULTIPLY) slides at least as far as MIN")
     s.check(d_min >= d_avg, "MIN slides at least as far as AVERAGE")
@@ -155,21 +155,17 @@ def main() raises:
     # the combine setters validate their input (they were unchecked writes into the per-body arrays)
     var bad = 0
     try:
-        scr.set_friction_combine(9999, COMBINE_MAX)
+        scr.set_friction_combine(9999, Combine.maximum)
     except:
         bad += 1
     try:
-        scr.set_restitution_combine(-1, COMBINE_MAX)
+        scr.set_restitution_combine(-1, Combine.maximum)
     except:
         bad += 1
     try:
-        scr.set_friction_combine(0, 7)
+        scr.set_restitution_combine(0, .geometric)
     except:
         bad += 1
-    try:
-        scr.set_restitution_combine(0, -1)
-    except:
-        bad += 1
-    s.check(bad == 4, "set_*_combine: an out-of-range body and an unknown mode raise")
+    s.check(bad == 3, "set_*_combine: an out-of-range body and the geometric mode raise")
 
     s.finish()

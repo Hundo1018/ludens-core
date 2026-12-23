@@ -1,4 +1,4 @@
-"""Body identity (audit finding F5): `BodyId`, the `MOTION_*` motion
+"""Body identity (audit finding F5): `BodyId`, the `BodyMotion`
 constants, and `BodySet`.
 
 Before this, a body was a raw `Int` index into 6 parallel `List`s living
@@ -32,25 +32,79 @@ from geometry.vec import Real, Vec3
 from collision.manifold import Axes3
 from collision.collider_set import Pose3
 from .rigid6 import Body6
-from collision.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import Combine
+from .solver_config import ConeModel
 
-# Motion type (replaces `statics: List[Bool]`, 54 references before this
-# commit). The values below are stable ABI for `physics/serialize.mojo`'s
-# on-disk format -- appended, never inserted, never renumbered.
-comptime MOTION_STATIC = 0
-comptime MOTION_DYNAMIC = 1
-comptime MOTION_REMOVED = 2
-"""A tombstoned slot: `BodySet.remove` sets this so the body is not
-integrated, not collided, and not placed in an island -- the removal
-equivalent of "static", but also excluded from `is_valid`."""
-comptime MOTION_KINEMATIC = 3
-"""ROADMAP 17.24: infinite mass for impulses (never receives one, never
-gets gravity), but its pose still integrates every substep from a velocity
-the CALLER sets (`ContactScene6.set_velocity`/`move_to`) rather than one
-the solver derives -- an elevator or moving platform. Appended after
-`MOTION_REMOVED` (17.0g-1's stable-ABI promise): a saved-before-this-commit
-snapshot's `MOTION_STATIC`/`MOTION_DYNAMIC`/`MOTION_REMOVED` values are
-untouched."""
+enum CcdMode(Equatable, ImplicitlyCopyable, Writable):
+    """When continuous collision sweeps one body (ROADMAP 17.46). `code` is the number in snapshots."""
+
+    case auto  # when the step's cfg.ccd is on
+    case off  # never clamped (still an obstacle for others)
+    case bullet  # always, even with cfg.ccd off, every candidate
+
+    def code(self) -> Int:
+        match self:
+            case .auto:
+                return 0
+            case .off:
+                return 1
+            case .bullet:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.auto
+            case 1:
+                return Self.off
+            case 2:
+                return Self.bullet
+            case _:
+                return None
+
+
+enum BodyMotion(Equatable, ImplicitlyCopyable, Writable):
+    """What moves a body."""
+
+    case static
+    case dynamic
+    # a tombstoned slot: `BodySet.remove` sets this so the body is not
+    # integrated, not collided, and not placed in an island -- like static, but
+    # also excluded from `is_valid`
+    case removed
+    # ROADMAP 17.24: infinite mass for impulses (never receives one, never gets
+    # gravity), but its pose still integrates every substep from a velocity the
+    # CALLER sets (`ContactScene6.set_velocity` / `move_to`) -- an elevator or
+    # a moving platform
+    case kinematic
+
+    def code(self) -> Int:
+        """The number `physics/serialize.mojo` writes: never renumbered."""
+        match self:
+            case .static:
+                return 0
+            case .dynamic:
+                return 1
+            case .removed:
+                return 2
+            case .kinematic:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        """None for a number no case has."""
+        match code:
+            case 0:
+                return Self.static
+            case 1:
+                return Self.dynamic
+            case 2:
+                return Self.removed
+            case 3:
+                return Self.kinematic
+            case _:
+                return None
 
 
 @fieldwise_init
@@ -78,8 +132,7 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
 
 
 struct BodySet[B: Body6](Movable, Deinitable, Sized):
-    """Per-body SoA: `bodies`, `motion` (`MOTION_STATIC`/`MOTION_DYNAMIC`/
-    `MOTION_REMOVED`), `sleeping`, `sleep_timer`, `island`, `restitution`,
+    """Per-body SoA: `bodies`, `motion`, `sleeping`, `sleep_timer`, `island`, `restitution`,
     plus the generation counter and free list backing `BodyId`.
 
     Dense index == slot: `remove` tombstones and frees the slot for the next
@@ -91,7 +144,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     not in the lists' live length, since removed slots are reused."""
 
     var bodies: List[Self.B]
-    var motion: List[Int]
+    var motion: List[BodyMotion]
     var sleeping: List[Bool]
     var sleep_timer: List[Real]
     var island: List[Int]  # island label per body (last step; -1 = static)
@@ -110,8 +163,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # `set_friction` behaves EXACTLY like today's single shared `mu`, not
     # like an explicit friction of 0.
     var friction: List[Real]
-    var friction_combine: List[Int]
-    var restitution_combine: List[Int]
+    var friction_combine: List[Combine]
+    var restitution_combine: List[Combine]
     var generation: List[UInt32]
     # ROADMAP 17.27: a per-body gravity replacing the step's global one
     # (gravity zones). `grav_on` false = use the global gravity; the solver
@@ -120,10 +173,10 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var grav_on: List[Bool]
     var grav: List[Vec3]
     var any_grav: Bool
-    # ROADMAP 17.31: a frozen body is temporarily MOTION_STATIC; this keeps
-    # the motion type it had (-1 = not frozen). Its velocity fields are
+    # ROADMAP 17.31: a frozen body is temporarily static; this keeps
+    # the motion type it had (None = not frozen). Its velocity fields are
     # untouched while frozen, so unfreezing resumes exactly where it was.
-    var frozen_motion: List[Int]
+    var frozen_motion: List[Optional[BodyMotion]]
     # ROADMAP 17.48 per-body parameters. Every default is the old behaviour,
     # and the solver only reads them when `any_props` is set, so a scene that
     # never calls a 17.48 setter takes exactly the old path (golden identity).
@@ -142,10 +195,10 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # only for pairs touching a flagged body (PhysX eNOTIFY_* per actor).
     var report: List[Bool]
     var any_report: Bool
-    # ROADMAP 17.46: per-body CCD mode (physics.ccd6 CCD_AUTO / CCD_OFF /
-    # CCD_BULLET); `any_bullet` turns the CCD stage on for the flagged
+    # ROADMAP 17.46: per-body CCD mode (physics.ccd6 CcdMode.auto / CcdMode.off /
+    # CcdMode.bullet); `any_bullet` turns the CCD stage on for the flagged
     # bodies even when the step's cfg.ccd is off
-    var ccd_mode: List[UInt8]
+    var ccd_mode: List[CcdMode]
     var any_bullet: Bool
     # ROADMAP 17.50 contact model: per-body static friction (< 0 = same as
     # the kinetic `friction`), rolling and spin resistance (m: the torque
@@ -161,8 +214,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var contact_hertz: List[Real]
     var contact_zeta: List[Real]
     var adhesion: List[Real]
-    var cone: Int
-    var block: Bool  # ROADMAP 17.50: CONTACT_BLOCK normal solve
+    var cone: ConeModel
+    var block: Bool  # ROADMAP 17.50: `ContactSolve.block`
     # ROADMAP 17.19: contact mass ratio limit of the current step (0 = off)
     # and each body's contact / joint inverse-mass scale (<= 1), set by `step`
     var mass_ratio: Real
@@ -183,7 +236,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
 
     def __init__(out self):
         self.bodies = List[Self.B]()
-        self.motion = List[Int]()
+        self.motion = List[BodyMotion]()
         self.sleeping = List[Bool]()
         self.sleep_timer = List[Real]()
         self.island = List[Int]()
@@ -191,13 +244,13 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.restitution = List[Real]()
         self.can_sleep = List[Bool]()
         self.friction = List[Real]()
-        self.friction_combine = List[Int]()
-        self.restitution_combine = List[Int]()
+        self.friction_combine = List[Combine]()
+        self.restitution_combine = List[Combine]()
         self.generation = List[UInt32]()
         self.grav_on = List[Bool]()
         self.grav = List[Vec3]()
         self.any_grav = False
-        self.frozen_motion = List[Int]()
+        self.frozen_motion = List[Optional[BodyMotion]]()
         self.lin_damping = List[Real]()
         self.ang_damping = List[Real]()
         self.gravity_scale = List[Real]()
@@ -211,7 +264,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.any_props = False
         self.report = List[Bool]()
         self.any_report = False
-        self.ccd_mode = List[UInt8]()
+        self.ccd_mode = List[CcdMode]()
         self.any_bullet = False
         self.static_friction = List[Real]()
         self.rolling = List[Real]()
@@ -219,7 +272,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.contact_hertz = List[Real]()
         self.contact_zeta = List[Real]()
         self.adhesion = List[Real]()
-        self.cone = 0
+        self.cone = .pyramidal
         self.block = False
         self.mass_ratio = 0
         self.cscale = List[Real]()
@@ -262,7 +315,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         _ = self.free.pop()
         return slot
 
-    def push(mut self, var b: Self.B, motion: Int) -> BodyId:
+    def push(mut self, var b: Self.B, motion: BodyMotion) -> BodyId:
         """The ONE append site: every per-body list grows here, in lockstep,
         so a per-body attribute added later cannot be forgotten by a call
         site the way `physics/serialize.mojo` used to be able to (F5)."""
@@ -283,11 +336,11 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.restitution[slot] = 0
             self.can_sleep[slot] = True
             self.friction[slot] = -1
-            self.friction_combine[slot] = COMBINE_AVERAGE
-            self.restitution_combine[slot] = COMBINE_MAX
+            self.friction_combine[slot] = Combine.average
+            self.restitution_combine[slot] = Combine.maximum
             self.grav_on[slot] = False
             self.grav[slot] = Vec3(0, 0, 0, 0)
-            self.frozen_motion[slot] = -1
+            self.frozen_motion[slot] = None
             self.lin_damping[slot] = 0
             self.ang_damping[slot] = 0
             self.gravity_scale[slot] = 1
@@ -299,7 +352,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.sleep_lin[slot] = -1
             self.sleep_ang[slot] = -1
             self.report[slot] = False
-            self.ccd_mode[slot] = 0
+            self.ccd_mode[slot] = .auto
             self.static_friction[slot] = -1
             self.rolling[slot] = 0
             self.spinning[slot] = 0
@@ -318,11 +371,11 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.restitution.append(0)
         self.can_sleep.append(True)
         self.friction.append(-1)
-        self.friction_combine.append(COMBINE_AVERAGE)
-        self.restitution_combine.append(COMBINE_MAX)
+        self.friction_combine.append(Combine.average)
+        self.restitution_combine.append(Combine.maximum)
         self.grav_on.append(False)
         self.grav.append(Vec3(0, 0, 0, 0))
-        self.frozen_motion.append(-1)
+        self.frozen_motion.append(None)
         self.lin_damping.append(0)
         self.ang_damping.append(0)
         self.gravity_scale.append(1)
@@ -334,7 +387,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.sleep_lin.append(-1)
         self.sleep_ang.append(-1)
         self.report.append(False)
-        self.ccd_mode.append(0)
+        self.ccd_mode.append(.auto)
         self.static_friction.append(-1)
         self.rolling.append(0)
         self.spinning.append(0)
@@ -346,7 +399,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         return BodyId(slot, self.gen_new)
 
     def remove(mut self, id: BodyId):
-        """Tombstone the slot (`MOTION_REMOVED`) and bump its generation, so
+        """Tombstone the slot (`removed`) and bump its generation, so
         a `BodyId` captured before this call reads `is_valid() == False`
         afterwards instead of silently aliasing whatever `push` later
         reuses the slot for. A stale `id` is a programmer error (the caller
@@ -355,7 +408,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         (docs/ARCHITECTURE.md S2)."""
         debug_assert(self.is_valid(id), "BodySet.remove: stale BodyId")
         var slot = id.slot
-        self.motion[slot] = MOTION_REMOVED
+        self.motion[slot] = .removed
         self.sleeping[slot] = False
         self.sleep_timer[slot] = 0
         self.island[slot] = -1
@@ -375,34 +428,34 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             return False
         if self.generation[id.slot] != id.gen:
             return False
-        return self.motion[id.slot] != MOTION_REMOVED
+        return self.motion[id.slot] != .removed
 
     def is_static(self, i: Int) -> Bool:
-        return self.motion[i] == MOTION_STATIC
+        return self.motion[i] == .static
 
     def is_dynamic(self, i: Int) -> Bool:
-        """True only for `MOTION_DYNAMIC` -- the gate for everything that
+        """True only for `dynamic` -- the gate for everything that
         needs a FINITE mass: gravity, receiving an impulse, contributing an
         inverse-mass term to a Gauss-Seidel denominator, joining a dynamic
-        island. `MOTION_KINEMATIC` (infinite mass, ROADMAP 17.24) reads
+        island. `kinematic` (infinite mass, ROADMAP 17.24) reads
         `False` here even though it moves -- see `moves`."""
-        return self.motion[i] == MOTION_DYNAMIC
+        return self.motion[i] == .dynamic
 
     def is_kinematic(self, i: Int) -> Bool:
-        return self.motion[i] == MOTION_KINEMATIC
+        return self.motion[i] == .kinematic
 
     def is_removed(self, i: Int) -> Bool:
-        return self.motion[i] == MOTION_REMOVED
+        return self.motion[i] == .removed
 
     def moves(self, i: Int) -> Bool:
-        """True for `MOTION_DYNAMIC` OR `MOTION_KINEMATIC` -- the gate for
+        """True for `dynamic` OR `kinematic` -- the gate for
         everything that needs the body's CURRENT velocity/pose read (contact
         relative-velocity, `velocity_at`, pose integration) regardless of
         whether it has finite mass. A kinematic body reads `True` here (its
         velocity carries into contacts, its pose advances every substep) and
         `False` from `is_dynamic` (it never receives the impulse response)
         -- that split is the whole of 17.24's solver-side behaviour."""
-        return self.motion[i] == MOTION_DYNAMIC or self.motion[i] == MOTION_KINEMATIC
+        return self.motion[i] == .dynamic or self.motion[i] == .kinematic
 
     def eff_friction(self, i: Int, default_mu: Real) -> Real:
         """Body `i`'s friction coefficient, or `default_mu` (the step's

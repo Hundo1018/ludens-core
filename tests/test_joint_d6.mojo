@@ -25,7 +25,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
 from physics.joints6 import Joint6
-from physics.joint_ext import D6_FREE, D6_LOCKED, D6_LIMITED
+from physics.joint_ext import D6Axis
 from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -76,7 +76,7 @@ def main() raises:
     var hj = sh.add_joint(Joint6.hinge(0, 1, ZERO, sh.bset.bodies[1].to_local(ZERO), Z))
     sh.set_collide_connected(hj, False)
     var dj = s6.add_joint(Joint6.d6(0, 1, ZERO, s6.bset.bodies[1].to_local(ZERO)))
-    s6.set_d6_axis(dj, 5, D6_FREE)
+    s6.set_d6_axis(dj, 5, D6Axis.free)
     var dq = Real(0)
     var amp = Real(0)
     for _ in range(120):
@@ -94,7 +94,7 @@ def main() raises:
     var bob = ss.add(QuatBody6.at_rest(ZERO, Inertia3.box(1, 0.1, 0.1, 0.1)), Vec3(0.1, 0.1, 0.1, 0), False)
     ss.set_can_sleep(bob, False)
     var sj = ss.add_joint(Joint6.d6(0, 1, ZERO, ZERO))
-    ss.set_d6_axis(sj, 0, D6_FREE)
+    ss.set_d6_axis(sj, 0, D6Axis.free)
     for _ in range(60):
         ss.step_soft(DT, g30)
     var vx = ss.velocity(bob)[0]
@@ -108,7 +108,7 @@ def main() raises:
     var lb = sl.add(QuatBody6.at_rest(ZERO, Inertia3.box(1, 0.1, 0.1, 0.1)), Vec3(0.1, 0.1, 0.1, 0), False)
     sl.set_can_sleep(lb, False)
     var lj = sl.add_joint(Joint6.d6(0, 1, ZERO, ZERO))
-    sl.set_d6_axis(lj, 0, D6_LIMITED, -0.2, 0.2)
+    sl.set_d6_axis(lj, 0, D6Axis.limited, -0.2, 0.2)
     var over = Real(0)
     for _ in range(180):
         sl.add_force(lb, Vec3(20, 0, 0, 0))
@@ -120,7 +120,7 @@ def main() raises:
     # ---- angular limit -----------------------------------------------------------------------------------------
     var sa = _bar_scene(0)
     var aj = sa.add_joint(Joint6.d6(0, 1, ZERO, sa.bset.bodies[1].to_local(ZERO)))
-    sa.set_d6_axis(aj, 5, D6_LIMITED, -0.5, 0.5)
+    sa.set_d6_axis(aj, 5, D6Axis.limited, -0.5, 0.5)
     for _ in range(300):
         sa.add_torque(sa.bset.id_of(1), Z * 6)
         sa.step_soft(DT, G)
@@ -130,9 +130,9 @@ def main() raises:
     # ---- snapshot ------------------------------------------------------------------------------------------------
     var sn = _bar_scene(0.2)
     var nj = sn.add_joint(Joint6.d6(0, 1, ZERO, sn.bset.bodies[1].to_local(ZERO)))
-    sn.set_d6_axis(nj, 5, D6_LIMITED, -0.3, 0.3)
-    sn.set_d6_axis(nj, 1, D6_LIMITED, -0.05, 0.05)
-    sn.set_d6_axis(nj, 3, D6_FREE)
+    sn.set_d6_axis(nj, 5, D6Axis.limited, -0.3, 0.3)
+    sn.set_d6_axis(nj, 1, D6Axis.limited, -0.05, 0.05)
+    sn.set_d6_axis(nj, 3, D6Axis.free)
     for _ in range(20):
         sn.step_soft(DT, G)
     var back = scene_from_bytes(scene_to_bytes(sn))
@@ -146,22 +146,22 @@ def main() raises:
     # ---- extremes -----------------------------------------------------------------------------------------------------
     var raised = 0
     try:
-        sh.set_d6_axis(hj, 0, D6_FREE)
+        sh.set_d6_axis(hj, 0, D6Axis.free)
     except:
         raised += 1
     try:
-        s6.set_d6_axis(dj, 6, D6_FREE)
+        s6.set_d6_axis(dj, 6, D6Axis.free)
     except:
         raised += 1
     try:
-        s6.set_d6_axis(dj, 0, D6_LIMITED, 1, -1)
+        s6.set_d6_axis(dj, 0, D6Axis.limited, 1, -1)
     except:
         raised += 1
     s.check(raised == 3, "a hinge, axis 6 and lo > hi raise")
     var sf = _bar_scene(0)
     var fj = sf.add_joint(Joint6.d6(0, 1, ZERO, sf.bset.bodies[1].to_local(ZERO)))
     for k in range(6):
-        sf.set_d6_axis(fj, k, D6_FREE)
+        sf.set_d6_axis(fj, k, D6Axis.free)
     for _ in range(30):
         sf.step_soft(DT, G)
     print("  all axes free: v_y after 0.5 s", sf.velocity(sf.bset.id_of(1))[1], " (free fall -4.9)")

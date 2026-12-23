@@ -28,9 +28,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP
+from physics.solver_config import SolverConfig, ImpulseEstimate
 from physics.joints6 import Joint6
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_STAY, EV_ENDED, impacts
+from collision.contact_events import ContactEvent, ContactPhase, impacts
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -40,13 +40,13 @@ def _floor(mut sc: ContactScene6[QuatBody6]) -> Int:
     return sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 20, 0.5, 20)), Vec3(20, 0.5, 20, 0), True).index()
 
 
-def _cfg(est: Int) -> SolverConfig:
+def _cfg(est: ImpulseEstimate) -> SolverConfig:
     var c = SolverConfig()
     c.impulse_estimator = est
     return c^
 
 
-def _drop(e: Real, est: Int, v0: Real) raises -> Tuple[Real, Real, Real]:
+def _drop(e: Real, est: ImpulseEstimate, v0: Real) raises -> Tuple[Real, Real, Real]:
     """(began impulse, approach speed, speed just before contact)."""
     var sc = ContactScene6[QuatBody6]()
     var f = _floor(sc)
@@ -61,12 +61,12 @@ def _drop(e: Real, est: Int, v0: Real) raises -> Tuple[Real, Real, Real]:
         var vbefore = -sc.bset.bodies[id.index()].vel[1]
         sc.step(DT, G, cfg)
         for k in range(len(sc.events)):
-            if sc.events[k].kind == EV_BEGAN:
+            if sc.events[k].kind == ContactPhase.began:
                 return (sc.events[k].impulse, sc.events[k].approach, vbefore)
     return (Real(-1), Real(-1), Real(-1))
 
 
-def _stack(est: Int) raises -> ContactScene6[QuatBody6]:
+def _stack(est: ImpulseEstimate) raises -> ContactScene6[QuatBody6]:
     var sc = ContactScene6[QuatBody6]()
     _ = _floor(sc)
     sc.events_on = True
@@ -82,7 +82,7 @@ def _stack(est: Int) raises -> ContactScene6[QuatBody6]:
 def _stay_force(sc: ContactScene6[QuatBody6], a: Int, b: Int) -> Real:
     for k in range(len(sc.events)):
         ref ev = sc.events[k]
-        if ev.kind == EV_STAY and ((ev.a == a and ev.b == b) or (ev.a == b and ev.b == a)):
+        if ev.kind == ContactPhase.stay and ((ev.a == a and ev.b == b) or (ev.a == b and ev.b == a)):
             return ev.force
     return -1
 
@@ -94,14 +94,14 @@ def main() raises:
     # ---- 1. ball drop: began impulse = (1 + e) m v + m g dt ------------------
     for ei in range(2):
         var e = Real(0.5) * Real(ei)
-        var r = _drop(e, IMPULSE_SUBSTEP_SUM, 5)
+        var r = _drop(e, ImpulseEstimate.substep_sum, 5)
         var want = (1 + e) * r[2] + mg * DT
         print("  drop e =", e, ": began impulse", r[0], " want (1+e) m v + m g dt =", want, " approach", r[1], " v", r[2])
         s.check(abs(r[0] - want) < 0.03 * want, "drop, e = " + String(e) + ": began impulse = (1 + e) m v + m g dt (3 %)")
         s.check(abs(r[1] - r[2]) < 0.05 * r[2], "drop, e = " + String(e) + ": approach speed = v")
 
     # ---- stack: stay forces --------------------------------------------------
-    var st = _stack(IMPULSE_SUBSTEP_SUM)
+    var st = _stack(ImpulseEstimate.substep_sum)
     var f0 = _stay_force(st, 0, 1)
     var f1 = _stay_force(st, 1, 2)
     var f2 = _stay_force(st, 2, 3)
@@ -118,8 +118,8 @@ def main() raises:
     # and the stack kicked every few seconds (2.05 N sideways at step 180)
     var worst_side = Real(0)
     var worst_w = Real(0)
-    var cfg0 = _cfg(IMPULSE_SUBSTEP_SUM)
-    var ld = _stack(IMPULSE_SUBSTEP_SUM)
+    var cfg0 = _cfg(ImpulseEstimate.substep_sum)
+    var ld = _stack(ImpulseEstimate.substep_sum)
     for _ in range(480):
         ld.step(DT, G, cfg0)
         var nf = ld.net_contact_force(ld.bset.id_of(3))
@@ -145,12 +145,12 @@ def main() raises:
     s.check(abs(jr[0][1] - 2 * mg) < 0.01 * 2 * mg, "joint_reaction = 19.6 N up, no break threshold set")
 
     # ---- 2. estimator seam -----------------------------------------------------
-    var sl = _stack(IMPULSE_LAST_SUBSTEP)
+    var sl = _stack(ImpulseEstimate.last_substep)
     var fl = _stay_force(sl, 0, 1)
     print("  at rest, last-substep estimate floor-1", fl, " vs sum", f0)
     s.check(abs(fl - f0) < 0.01 * f0, "at rest both estimators read the weight")
-    var hit_sum = _drop(0, IMPULSE_SUBSTEP_SUM, 5)
-    var hit_last = _drop(0, IMPULSE_LAST_SUBSTEP, 5)
+    var hit_sum = _drop(0, ImpulseEstimate.substep_sum, 5)
+    var hit_last = _drop(0, ImpulseEstimate.last_substep, 5)
     var want0 = hit_sum[2] + mg * DT
     print("  impact 5 m/s: substep sum", hit_sum[0], " last substep x 4", hit_last[0], " momentum change", want0)
     s.check(abs(hit_sum[0] - want0) < abs(hit_last[0] - want0), "at an impact the substep sum is the estimate that matches the momentum change")
@@ -176,7 +176,7 @@ def main() raises:
     _ = ids
 
     # ---- serial vs island-parallel payload -----------------------------------
-    var pa = _stack(IMPULSE_SUBSTEP_SUM)
+    var pa = _stack(ImpulseEstimate.substep_sum)
     var pb = ContactScene6[QuatBody6]()
     _ = _floor(pb)
     pb.events_on = True
@@ -242,7 +242,7 @@ def main() raises:
     var stays = 0
     var stay_imp = Real(0)
     for k in range(len(sz.events)):
-        if sz.events[k].kind == EV_STAY:
+        if sz.events[k].kind == ContactPhase.stay:
             stays += 1
             stay_imp += sz.events[k].impulse
     print("  sleeping box: asleep", asleep, " stay events", stays, " their impulse", stay_imp)
@@ -262,9 +262,9 @@ def main() raises:
     for _ in range(40):
         se.step_soft(DT, G)
         for k in range(len(se.events)):
-            if se.events[k].kind == EV_BEGAN and began_imp == 0:
+            if se.events[k].kind == ContactPhase.began and began_imp == 0:
                 began_imp = se.events[k].impulse
-            if se.events[k].kind == EV_ENDED and ended_peak < 0:
+            if se.events[k].kind == ContactPhase.ended and ended_peak < 0:
                 ended_peak = se.events[k].peak
     print("  bouncing ball: began impulse", began_imp, " ended peak", ended_peak)
     s.check(ended_peak > 0 and ended_peak >= began_imp, "ENDED carries the contact's peak impulse")
@@ -286,7 +286,7 @@ def main() raises:
     var tot = Real(0)
     var finite = True
     for k in range(len(sm.events)):
-        if sm.events[k].kind == EV_STAY:
+        if sm.events[k].kind == ContactPhase.stay:
             tris += 1
             tot += sm.events[k].impulse
         if not (sm.events[k].impulse == sm.events[k].impulse and sm.events[k].force == sm.events[k].force):

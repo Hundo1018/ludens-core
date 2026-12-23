@@ -27,21 +27,21 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.body_set import BodyId
 from physics.rigid6 import Inertia3, Pose6, QuatBody6
-from physics.joints6 import JOINT_BROKEN, Joint6
+from physics.joints6 import JointKind, Joint6
 from physics.solver6 import ContactScene6, StatePick
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
 from physics.solver_config import SolverConfig, UnitScale
 from physics.serialize import keep_bodies, scene_to_bytes, scene_from_bytes
 from physics.capture import Capture
-from physics.fracture import FractureSet, EVENT_BOND_BROKEN
+from physics.fracture import FractureSet
 from physics.flip import FlipWater2
 from physics.flip_diffuse import DiffuseParticles
 from geometry.polytope import Polytope
 from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
 from collision.world_query import QueryFilter, QueryShape, pose3_of
 from collision.collider_set import CompoundSpec, SHAPE_HEIGHTFIELD, SHAPE_SDF, SHAPE_TRIMESH
-from physics.joint_ext import MOTOR_NONE, MOTOR_VELOCITY, MOTOR_POSITION
+from physics.joint_ext import MotorMode
 from physics.mass_props import hull_mass
 from collision.contact_events import ContactEvent
 from ecs.entity import Entity
@@ -70,7 +70,7 @@ comptime LD_ERR_THREAD = -8  # called from a thread other than the one bound by 
 comptime PHASE_PRE = 0  # before the physics tick
 comptime PHASE_POST = 1  # after the physics tick (this tick's contact events visible)
 
-# Contact event kinds (same values as collision.contact_events EV_*).
+# Contact event kinds (same values as collision.contact_events.ContactPhase).
 comptime EVENT_BEGAN = 0
 comptime EVENT_STAY = 1
 comptime EVENT_ENDED = 2
@@ -525,7 +525,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene.set_joint_limits(j, lo, hi)
         self._wake_joint(j)
 
-    def set_joint_motor(mut self, j: Int, mode: Int, target: Real, max_force: Real, hertz: Real = 5, zeta: Real = 1) raises:
+    def set_joint_motor(mut self, j: Int, mode: MotorMode, target: Real, max_force: Real, hertz: Real = 5, zeta: Real = 1) raises:
         """Mode 0 off, 1 velocity (target in rad/s), 2 position (target in rad, a spring of hertz / zeta);
         max_force caps the motor's force or torque."""
         self._joint_ok(j, "set_joint_motor")
@@ -638,7 +638,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                         raise Error("despawn: a body below this entity is a welded fragment of the fractured object")
             for j in range(len(self.scene.joints)):
                 ref jt = self.scene.joints[j]
-                if jt.kind != JOINT_BROKEN and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
+                if jt.kind != JointKind.broken and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
                     self.scene.remove_joint(j)
             for id in ids:
                 self.scene.remove_body(id)
@@ -1197,7 +1197,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if not self.ents.plan.carried[k]:
                 continue
             var i = self.ents.plan.slot[k]
-            if self.scene.bset.frozen_motion[i] >= 0:
+            if self.scene.bset.frozen_motion[i]:
                 continue
             var base = self.ents.plan.base[k]
             if base >= 0 and self.scene.bset.is_dynamic(base):
@@ -1225,7 +1225,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if not self.ents.plan.carried[k]:
                 continue
             var i = self.ents.plan.slot[k]
-            if self.scene.bset.frozen_motion[i] >= 0:
+            if self.scene.bset.frozen_motion[i]:
                 quiet = False  # it catches up when it is unfrozen
                 continue
             ref b = self.scene.bset.bodies[i]
@@ -1578,7 +1578,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 Int64(self.tick),
                 pack_body(self.scene.bset.id_of(e.a)),
                 pack_body(self.scene.bset.id_of(e.b)),
-                Int64(e.kind),
+                Int64(e.kind.code()),
                 Int64(e.feat),
                 Float32(e.impulse),
                 Float32(e.force),
@@ -1595,14 +1595,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if self.fracture_on:
             _ = self.fracture.poll(self.scene)
             for k in range(len(self.fracture.events)):
-                var fe = self.fracture.events[k]
+                var fe = self.fracture.events[k].row()
                 self.frame_fracture.append(
                     FractureRec(
                         Int64(self.tick),
-                        Int64(fe.kind),
-                        Int64(fe.bond),
-                        self._frag_handle(fe.frag_a),
-                        self._frag_handle(fe.frag_b),
+                        Int64(fe[0]),
+                        Int64(fe[1]),
+                        self._frag_handle(fe[2]),
+                        self._frag_handle(fe[3]),
                     )
                 )
         if self.water_on:

@@ -17,8 +17,8 @@ PUSH-BASED OBSERVERS (ROADMAP 4.4): `observe1`/`observe2` register a filter
 (event-kind mask × component set); every mutation then delivers a compact
 `ObsEvent` into each matching observer's inbox AT THE MUTATION SITE — the poll
 moves from O(world) scanning to O(inbox) draining. Semantics follow flecs:
-`EV_ADD` fires when the component was absent, `EV_SET` on every write
-(including the first), `EV_REMOVE` on remove and on despawn (despawn scrubs
+`added` fires when the component was absent, `written` on every write
+(including the first), `removed` on remove and on despawn (despawn scrubs
 components in slot order, so the event order is deterministic). Trigger order
 is mutation order — replaying a scenario yields a bit-identical event list
 (`test_observers`).
@@ -45,16 +45,29 @@ struct _Group(Movable, Deinitable):
         self.members = SparseSet[Int]()
 
 
-comptime EV_ADD = 0  # component appeared on the entity
-comptime EV_SET = 1  # component written (every set, including the first)
-comptime EV_REMOVE = 2  # component removed (explicitly or by despawn)
+enum ComponentEvent(Equatable, ImplicitlyCopyable, Writable):
+    """What happened to a component."""
+
+    case added  # it appeared on the entity
+    case written  # every set, including the first
+    case removed  # explicitly or by despawn
+
+    def bit(self) -> Int:
+        """Its bit in an observer's `kind_mask`."""
+        match self:
+            case .added:
+                return 1
+            case .written:
+                return 2
+            case .removed:
+                return 4
 
 
 @fieldwise_init
 struct ObsEvent(Copyable, ImplicitlyCopyable, Movable):
     """One delivered component event (inbox order = trigger order)."""
 
-    var kind: Int  # EV_ADD / EV_SET / EV_REMOVE
+    var kind: ComponentEvent
     var slot: Int  # component slot index in the backend's CTs pack
     var id: Int  # entity id
 
@@ -62,7 +75,7 @@ struct ObsEvent(Copyable, ImplicitlyCopyable, Movable):
 struct _Observer(Movable, Deinitable):
     """A push subscription: kind/component filter plus the event inbox."""
 
-    var kind_mask: Int  # OR of (1 << EV_*)
+    var kind_mask: Int  # OR of `ComponentEvent.bit`
     var comp_mask: Int  # OR of (1 << slot)
     var inbox: List[ObsEvent]
 
@@ -115,7 +128,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
 
     # --- push-based observers ---
     def observe1[C: ComponentType](mut self, kind_mask: Int) -> Int:
-        """Subscribe to `kind_mask` events (OR of 1 << EV_*) on component C;
+        """Subscribe to `kind_mask` events (OR of `ComponentEvent.bit`) on component C;
         returns the observer handle for `drain`."""
         self.observers[].append(
             _Observer(kind_mask, 1 << Self._slot_of[C]())
@@ -139,11 +152,11 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self.observers[][h].inbox = List[ObsEvent]()
         return out^
 
-    def _emit(self, kind: Int, slot: Int, id: Int):
+    def _emit(self, kind: ComponentEvent, slot: Int, id: Int):
         var obs = self.observers
         for oi in range(len(obs[])):
             if (
-                obs[][oi].kind_mask & (1 << kind) != 0
+                obs[][oi].kind_mask & kind.bit() != 0
                 and obs[][oi].comp_mask & (1 << slot) != 0
             ):
                 obs[][oi].inbox.append(ObsEvent(kind, slot, id))
@@ -245,7 +258,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
             if self._store[T]()[].contains(e.id):
-                self._emit(EV_REMOVE, i, e.id)  # slot order: deterministic
+                self._emit(ComponentEvent.removed, i, e.id)  # slot order: deterministic
             self._store[T]()[].remove(e.id)
         self._update_groups(e.id)  # mask now 0 -> drops from all groups
         self.alive.remove(e.id)
@@ -265,8 +278,8 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self._store[C]()[].set(e.id, value)
         self._update_groups(e.id)
         if not existed:
-            self._emit(EV_ADD, Self._slot_of[C](), e.id)
-        self._emit(EV_SET, Self._slot_of[C](), e.id)
+            self._emit(ComponentEvent.added, Self._slot_of[C](), e.id)
+        self._emit(ComponentEvent.written, Self._slot_of[C](), e.id)
 
     def has[C: ComponentType](self, e: Entity) -> Bool:
         return self._store[C]()[].contains(e.id)
@@ -279,7 +292,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
         self._store[C]()[].remove(e.id)
         self._update_groups(e.id)
         if existed:
-            self._emit(EV_REMOVE, Self._slot_of[C](), e.id)
+            self._emit(ComponentEvent.removed, Self._slot_of[C](), e.id)
 
     # --- queries: read cached groups ---
     def _has_slot(self, s: Int, id: Int) -> Bool:

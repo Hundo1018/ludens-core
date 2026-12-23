@@ -32,8 +32,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.solver_config import SolverConfig, FRICTION_PYRAMID, FRICTION_ELLIPTIC
-from physics.contact6 import ContactRule, RULE_FRICTION
+from physics.solver_config import SolverConfig, ConeModel
+from physics.contact6 import ContactRule
 from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -51,14 +51,14 @@ def _gravity(theta: Real, dx: Real, dz: Real) -> Vec3:
     return Vec3(s * dx / l, -G * cos(theta), s * dz / l, 0)
 
 
-def _cfg(mu: Real, cone: Int) -> SolverConfig:
+def _cfg(mu: Real, cone: ConeModel) -> SolverConfig:
     var c = SolverConfig()
     c.default_friction = mu
     c.friction_cone = cone
     return c
 
 
-def _slide(theta: Real, dx: Real, dz: Real, mu: Real, cone: Int, steps: Int, v0: Real = 0, mu_s: Real = -1) raises -> Real:
+def _slide(theta: Real, dx: Real, dz: Real, mu: Real, cone: ConeModel, steps: Int, v0: Real = 0, mu_s: Real = -1) raises -> Real:
     """Distance a 0.25-half cube slides downhill in `steps` steps."""
     var sc = ContactScene6[QuatBody6]()
     _floor(sc)
@@ -109,10 +109,10 @@ def main() raises:
     var t = Real(1)
     var want = 0.5 * G * (sin(th) - mu * cos(th)) * t * t
     var want_pyr45 = 0.5 * G * (sin(th) - sqrt(Real(2)) * mu * cos(th)) * t * t
-    var e0 = _slide(th, 1, 0, mu, FRICTION_ELLIPTIC, 60)
-    var e45 = _slide(th, 1, 1, mu, FRICTION_ELLIPTIC, 60)
-    var p0 = _slide(th, 1, 0, mu, FRICTION_PYRAMID, 60)
-    var p45 = _slide(th, 1, 1, mu, FRICTION_PYRAMID, 60)
+    var e0 = _slide(th, 1, 0, mu, ConeModel.elliptic, 60)
+    var e45 = _slide(th, 1, 1, mu, ConeModel.elliptic, 60)
+    var p0 = _slide(th, 1, 0, mu, ConeModel.pyramidal, 60)
+    var p45 = _slide(th, 1, 1, mu, ConeModel.pyramidal, 60)
     print("  30 deg slope, mu 0.3, 1 s: analytic", want, " pyramid 45 deg analytic", want_pyr45)
     print("    elliptic: along axis", e0, " diagonal", e45, "   pyramid: along axis", p0, " diagonal", p45)
     s.check(abs(e0 - want) < 0.03 * want and abs(e45 - want) < 0.03 * want, "elliptic cone: analytic slide on the axis and on the diagonal (3 %)")
@@ -144,9 +144,9 @@ def main() raises:
 
     # ---- static vs kinetic ---------------------------------------------------
     var th2 = 25 * DEG
-    var held = _slide(th2, 1, 0, 0.3, FRICTION_PYRAMID, 120, 0, 0.6)
-    var slips = _slide(th2, 1, 0, 0.3, FRICTION_PYRAMID, 120)
-    var moving = _slide(th2, 1, 0, 0.3, FRICTION_PYRAMID, 60, 1, 0.6)
+    var held = _slide(th2, 1, 0, 0.3, ConeModel.pyramidal, 120, 0, 0.6)
+    var slips = _slide(th2, 1, 0, 0.3, ConeModel.pyramidal, 120)
+    var moving = _slide(th2, 1, 0, 0.3, ConeModel.pyramidal, 60, 1, 0.6)
     var want_k = 1.0 + 0.5 * G * (sin(th2) - 0.3 * cos(th2))
     print("  25 deg slope, mu_k 0.3: with mu_s 0.6 moved", held, " without", slips, "  started at 1 m/s:", moving, "(kinetic analytic", want_k, ")")
     s.check(held < 1e-3, "static friction holds the box (< 1 mm in 2 s)")
@@ -163,12 +163,12 @@ def main() raises:
     ra.set_can_sleep(ia, False)
     rb.set_can_sleep(ib, False)
     for _ in range(60):  # landing (friction may reach its cap) under one cone
-        ra.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, FRICTION_PYRAMID))
-        rb.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, FRICTION_PYRAMID))
+        ra.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, ConeModel.pyramidal))
+        rb.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, ConeModel.pyramidal))
     var worst_rest = Real(0)
     for _ in range(90):
-        ra.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, FRICTION_PYRAMID))
-        rb.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, FRICTION_ELLIPTIC))
+        ra.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, ConeModel.pyramidal))
+        rb.step(DT, Vec3(0, -G, 0, 0), _cfg(0.5, ConeModel.elliptic))
         var dd = ra.pose(ia).pos - rb.pose(ib).pos
         worst_rest = max(worst_rest, sqrt(dot(dd, dd)))
     print("  resting box, pyramid vs elliptic: worst position gap", worst_rest)
@@ -181,12 +181,12 @@ def main() raises:
     var bu = ru.add(QuatBody6.at_rest(Vec3(0, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
     ru.set_can_sleep(bu, False)
     ru.set_static_friction(bu.index(), 0.9)
-    _ = ru.add_contact_rule(ContactRule(RULE_FRICTION, bu.index(), Vec3(0, 0, 0, 0), 0.05))
+    _ = ru.add_contact_rule(ContactRule(bu.index(), .friction(0.05)))
     for _ in range(10):
-        ru.step(DT, Vec3(0, -G, 0, 0), _cfg(0.3, FRICTION_PYRAMID))
+        ru.step(DT, Vec3(0, -G, 0, 0), _cfg(0.3, ConeModel.pyramidal))
     var u0 = ru.pose(bu).pos
     for _ in range(60):
-        ru.step(DT, _gravity(th2, 1, 0), _cfg(0.3, FRICTION_PYRAMID))
+        ru.step(DT, _gravity(th2, 1, 0), _cfg(0.3, ConeModel.pyramidal))
     var du = ru.pose(bu).pos - u0
     print("  rule friction 0.05 over mu_s 0.9 on 25 deg: moved", sqrt(dot(du, du)))
     s.check(sqrt(dot(du, du)) > 1, "a ContactRule friction override replaces the static coefficient too")
@@ -223,13 +223,7 @@ def main() raises:
         sa.set_spinning_resistance(99, 0.1)
     except:
         raised += 1
-    var bad = SolverConfig()
-    bad.friction_cone = 7
-    try:
-        _ = bad.validated()
-    except:
-        raised += 1
-    s.check(raised == 4, "negative coefficients, bad index and unknown cone raise")
+    s.check(raised == 3, "negative coefficients and a bad index raise")
 
     # ---- per-body softness ------------------------------------------------------
     var pen = List[Real]()
@@ -274,10 +268,10 @@ def main() raises:
     s.check(drops[1] > 1, "adhesion 5 N does not (it falls)")
 
     # ---- extremes -------------------------------------------------------------
-    var z0 = _slide(th, 1, 1, 0, FRICTION_PYRAMID, 60)
-    var z1 = _slide(th, 1, 1, 0, FRICTION_ELLIPTIC, 60)
+    var z0 = _slide(th, 1, 1, 0, ConeModel.pyramidal, 60)
+    var z1 = _slide(th, 1, 1, 0, ConeModel.elliptic, 60)
     s.check(z0 == z1, "mu 0: both cones bit-identical")
-    var big = _slide(th, 1, 1, 1e3, FRICTION_ELLIPTIC, 60)
+    var big = _slide(th, 1, 1, 1e3, ConeModel.elliptic, 60)
     print("  mu 0: slide", z0, "   mu 1e3 elliptic: slide", big)
     s.check(big < 1e-3, "mu 1e3 under the elliptic cone holds the box")
     var st = ContactScene6[QuatBody6]()

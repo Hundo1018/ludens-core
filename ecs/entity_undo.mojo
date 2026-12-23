@@ -30,8 +30,12 @@ from .relations import EdgeAt
 from .storage import StorageBackend
 from .world import World
 
-comptime STEP_DELETE = 0
-comptime STEP_CHANGE = 1
+
+enum UndoStep(Equatable, ImplicitlyCopyable, Writable):
+    """What a recorded step did."""
+
+    case deleted  # the entity
+    case changed  # one of its components
 
 
 @fieldwise_init
@@ -41,7 +45,7 @@ struct DelStep(Copyable, Movable):
 
     var gone: Entity
     var grave: Entity
-    var kind: Int
+    var kind: UndoStep
     var cid: Int
     var after: Entity
     var txn: Int  # steps of one transaction share this number and undo together
@@ -137,7 +141,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
                 self.grave.set(g, w.get[T](e))
         var edges = w.rels.detach(e)
         w.despawn(e)
-        return DelStep(e, g, STEP_DELETE, -1, Entity(-1, 0), txn, edges^)
+        return DelStep(e, g, .deleted, -1, Entity(-1, 0), txn, edges^)
 
     def _move_back(mut self, mut w: World[Self.B], s: DelStep) raises -> Bool:
         if not w.respawn(s.gone):
@@ -185,7 +189,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         if merge and len(self.past) > 0 and len(self.future) == 0:
             var top = self.past[len(self.past) - 1].copy()
             var same_txn = self.depth == 0 or top.txn == self.open_txn
-            if top.kind == STEP_CHANGE and top.gone == e and top.cid == C.ID and same_txn:
+            if top.kind == .changed and top.gone == e and top.cid == C.ID and same_txn:
                 self.grave.set(top.after, value.copy())
                 w.set(e, value^)
                 return
@@ -195,7 +199,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         var after = self.grave.spawn()
         self.grave.set(after, value.copy())
         w.set(e, value^)
-        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn(), List[EdgeAt]()))
+        self._record(DelStep(e, before, .changed, C.ID, after, self._txn(), List[EdgeAt]()))
 
     def remove[C: ComponentType](mut self, mut w: World[Self.B], e: Entity) raises:
         """Remove a component as one undo step. Removing one the entity does not have records nothing."""
@@ -207,7 +211,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         self.grave.set(before, w.get[C](e))
         var after = self.grave.spawn()  # holds nothing: the component is absent afterwards
         w.remove[C](e)
-        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn(), List[EdgeAt]()))
+        self._record(DelStep(e, before, .changed, C.ID, after, self._txn(), List[EdgeAt]()))
 
     # ------------------------------------------------------------------ undo / redo
 
@@ -219,7 +223,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         var k = len(self.past) - 1
         while k >= 0 and self.past[k].txn == txn:
             var s = self.past[k].copy()
-            if s.kind == STEP_DELETE:
+            if s.kind == .deleted:
                 if not self._move_back(w, s):
                     # put back what this call already undid, newest last, and refuse
                     var j = len(self.future) - 1
@@ -229,7 +233,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
                         j -= 1
                     return False
                 _ = self.past.pop()
-                self.future.append(DelStep(s.gone, Entity(-1, 0), STEP_DELETE, -1, Entity(-1, 0), txn, List[EdgeAt]()))
+                self.future.append(DelStep(s.gone, Entity(-1, 0), .deleted, -1, Entity(-1, 0), txn, List[EdgeAt]()))
             else:
                 if not w.is_alive(s.gone):
                     var j = len(self.future) - 1
@@ -245,7 +249,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         return True
 
     def _redo_one(mut self, mut w: World[Self.B], s: DelStep) raises:
-        if s.kind == STEP_DELETE:
+        if s.kind == .deleted:
             self.past.append(self._move_out(w, s.gone, s.txn))
         else:
             self._put(w, s.gone, s.cid, s.after)

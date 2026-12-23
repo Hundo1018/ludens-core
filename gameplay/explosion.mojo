@@ -11,7 +11,7 @@ body overlapping the blast sphere:
   * falloff: linear in centre distance, 1 at the centre, 0 at `radius`;
   * the impulse is applied at the mean of the exposed points along the
     direction from the centre to it, so a half-hidden body also spins
-    (`fields.FIELD_RADIAL` applies at the centre of mass: no torque);
+    (`ForceField.radial` applies at the centre of mass: no torque);
   * sleeping bodies are woken (`apply_impulse(..., wake=True)`).
 
 A body whose centre coincides with the blast centre (closer than 1e-9 m) is

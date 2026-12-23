@@ -21,7 +21,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_ENDED
+from collision.contact_events import ContactEvent, ContactPhase
 from scheduler.events import Channel
 
 comptime DT: Real = 1.0 / 60.0
@@ -69,9 +69,9 @@ def main() raises:
         var out = List[ContactEvent]()
         ch.read(r, out)
         for i in range(len(out)):
-            if out[i].kind == EV_BEGAN:
+            if out[i].kind == ContactPhase.began:
                 began_total += 1
-            elif out[i].kind == EV_ENDED:
+            elif out[i].kind == ContactPhase.ended:
                 ended_total += 1
             else:
                 stay_total += 1
@@ -94,7 +94,7 @@ def main() raises:
     var out2 = List[ContactEvent]()
     ch.read(r, out2)
     for i in range(len(out2)):
-        if out2[i].kind == EV_ENDED:
+        if out2[i].kind == ContactPhase.ended:
             ended_total += 1
     s.check(ended_total >= 1, "reader receives ENDED after the contact is broken by a teleport")
 

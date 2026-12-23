@@ -23,7 +23,7 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.joints6 import Joint6
-from physics.joint_ext import MOTOR_VELOCITY, MOTOR_NONE
+from physics.joint_ext import MotorMode
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -208,17 +208,17 @@ def main() raises:
         es_max = max(es_max, energy(ss, 0) + 0.5 * k_spring * x * x)
     s.check(es_max < es0 * 1.002, "zeta-0 spring on a slider: energy never above its start by 0.2 %")
 
-    # motor switched off: a wheel spun to 3 rad/s, then MOTOR_NONE, no gravity
+    # motor switched off: a wheel spun to 3 rad/s, then MotorMode.off, no gravity
     var sm = ContactScene6[QuatBody6]()
     var p1 = _pivot(sm, ZERO)
     var wheel = sm.add(QuatBody6.at_rest(ZERO, Inertia3.box(2, 0.5, 0.5, 0.1)), Vec3(0.5, 0.5, 0.1, 0), False)
     sm.set_can_sleep(wheel, False)
     var mj = sm.add_joint(Joint6.hinge(p1, wheel.index(), ZERO, ZERO, Vec3(0, 0, 1, 0)))
     sm.set_collide_connected(mj, False)
-    sm.set_joint_motor(mj, MOTOR_VELOCITY, 3, 100)
+    sm.set_joint_motor(mj, MotorMode.velocity, 3, 100)
     for _ in range(60):
         sm.step_soft(DT, ZERO)
-    sm.set_joint_motor(mj, MOTOR_NONE, 0, 0)
+    sm.set_joint_motor(mj, MotorMode.off, 0, 0)
     var em0 = energy(sm, 0)
     var em_max = em0
     for _ in range(600):
