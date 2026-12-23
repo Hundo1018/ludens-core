@@ -1,4 +1,4 @@
-/* ludens-core embedding API (ROADMAP 12.1), ABI v0.9.
+/* ludens-core embedding API (ROADMAP 12.1), ABI v0.10.
  *
  * Build the library with `pixi run capi` -> build/libludens.so.
  * Contract (docs/design/12.1-embedding.md):
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 9
+#define LD_ABI_MINOR 10
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -262,6 +262,95 @@ int32_t ld_joint_set_limits(ld_world* w, int64_t joint, float lo, float hi);
 int32_t ld_joint_set_motor(ld_world* w, int64_t joint, int32_t mode, float target, float max_force, float hertz, float zeta);
 int32_t ld_joint_set_spring(ld_world* w, int64_t joint, float hertz, float zeta, float rest);
 int32_t ld_joint_set_break(ld_world* w, int64_t joint, float force, float torque);
+
+/* ---- 0.10 (ROADMAP 17.97): entities. Every body is an entity (ld_body_entity); ld_entity_spawn adds one without a body
+ * (a group, a mount point, a level root). A child is placed in its parent's frame and follows it; despawning an entity
+ * or removing its body takes everything below it, with the bodies. An entity without a body keeps its local pose when
+ * its parent changes; a body keeps its world pose. From then on a static or kinematic body follows its parent: each tick
+ * it moves to its place in the parent's frame, and the two do not collide. ld_entity_set_local_pose changes that place
+ * (reached in the next tick, pushing what is in the way) and refuses dynamic bodies, which the solver moves;
+ * ld_entity_teleport puts an entity and the static and kinematic bodies below it at a world pose at once. dim is 3 with
+ * plane -1, or 2 with the index of a plane; until the 2D world is behind ld_world, dim 2 -> LD_ERR_ARG and ld_entity_request_lower refuses. The two requests return an LD_DIM_* code. Handles are not
+ * ld_body handles; they survive save and load. ld_entity_children and ld_world_get_entities only count with out ==
+ * NULL; a cap below the count -> LD_ERR_BUFFER. out_pose7 = position xyz, rotation xyzw. */
+typedef int64_t ld_entity; /* id | generation << 32; never negative */
+#define LD_NO_ENTITY (-1)
+#define LD_SPACE_WORLD 0
+#define LD_SPACE_LOCAL 1
+#define LD_DIM_OK 0
+#define LD_DIM_ALREADY 1          /* already in that dimension */
+#define LD_DIM_REFUSED_OVERLAP 2  /* lower: the shadow overlaps something on the plane */
+#define LD_DIM_REFUSED_OCCUPIED 3 /* raise: the place in 3D is taken */
+#define LD_DIM_REFUSED_NATIVE 4   /* raise: made in 2D, there is no 3D shape to go back to */
+#define LD_DIM_REFUSED_INVALID 5  /* no such entity or plane */
+ld_entity ld_body_entity(ld_world* w, ld_body b);
+ld_entity ld_entity_spawn(ld_world* w, ld_entity parent, float px, float py, float pz, float qx, float qy, float qz, float qw, int32_t dim, int32_t plane);
+int32_t ld_entity_despawn(ld_world* w, ld_entity e);
+int32_t ld_entity_alive(ld_world* w, ld_entity e);
+int32_t ld_entity_set_parent(ld_world* w, ld_entity e, ld_entity parent);
+int32_t ld_entity_get_parent(ld_world* w, ld_entity e, ld_entity* out);
+int64_t ld_entity_children(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
+int32_t ld_entity_get_body(ld_world* w, ld_entity e, ld_body* out);
+int32_t ld_entity_get_pose(ld_world* w, ld_entity e, int32_t space, float* out_pose7);
+int32_t ld_entity_set_local_pose(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_teleport(ld_world* w, ld_entity e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+int32_t ld_entity_get_dim(ld_world* w, ld_entity e, int32_t* out_dim, int32_t* out_plane);
+int32_t ld_entity_request_lower(ld_world* w, ld_entity e, int32_t plane);
+int32_t ld_entity_request_raise(ld_world* w, ld_entity e);
+int64_t ld_world_entity_count(ld_world* w);
+int64_t ld_world_get_entities(ld_world* w, ld_entity* out, int64_t cap);
+
+/* Events of entities. After the contact subscribers of a tick, each event goes to its target, then to each ancestor up
+ * to the root, then to the subscribers on LD_NO_ENTITY, the world. A contact is two events, one for each side. Events sent
+ * with ld_entity_send_event come first, in the order sent; one sent by an entity subscriber or later waits for the next
+ * tick. A subscriber returns 0, or LD_EVENT_STOP to keep the event from going further up (the other subscribers on that
+ * entity still get it); anything else fails the step. An entity removed on the way is skipped; an event whose target is
+ * gone when its turn comes is dropped. Subscriptions belong to the host (not saved) and end with their entity.
+ * Tags are 64 bits whose meaning is the host's; ld_world_entities_tagged lists, in id order, those with every bit of
+ * all_of. A group is any entity: members keep their parent, and stay when the group is removed; the order is the one
+ * they joined in. Tags, groups and events not delivered yet are saved. */
+#define LD_EVENT_SENT 3 /* ld_entity_event.kind of a sent event; contacts use LD_EVENT_BEGAN .. LD_EVENT_ENDED */
+#define LD_EVENT_STOP 1
+typedef struct ld_entity_event {
+    int64_t tick;
+    ld_entity target; /* whom it happened to */
+    ld_entity at;     /* whom it reaches now; LD_NO_ENTITY for the world */
+    ld_entity other;  /* contact: the other side; LD_NO_ENTITY when sent, or when that body is gone */
+    int64_t kind;
+    int64_t code;  /* contact: the feature id; sent: the host's */
+    int64_t value; /* contact: its index in ld_world_get_events; sent: the host's */
+} ld_entity_event;
+typedef int32_t (*ld_entity_event_fn)(ld_world* w, const ld_entity_event* ev, void* user);
+int64_t ld_world_subscribe_entity(ld_world* w, ld_entity at, int32_t kind_mask, ld_entity_event_fn fn, void* user);
+int32_t ld_world_unsubscribe_entity(ld_world* w, int64_t id);
+int32_t ld_entity_send_event(ld_world* w, ld_entity e, int64_t code, int64_t value);
+int32_t ld_entity_set_tags(ld_world* w, ld_entity e, uint64_t bits);
+int32_t ld_entity_get_tags(ld_world* w, ld_entity e, uint64_t* out);
+int64_t ld_world_entities_tagged(ld_world* w, uint64_t all_of, ld_entity* out, int64_t cap);
+int32_t ld_entity_join(ld_world* w, ld_entity e, ld_entity group);
+int32_t ld_entity_leave(ld_world* w, ld_entity e, ld_entity group);
+int64_t ld_entity_members(ld_world* w, ld_entity group, ld_entity* out, int64_t cap);
+int64_t ld_entity_groups(ld_world* w, ld_entity e, ld_entity* out, int64_t cap);
+
+/* Levels. A scene is rows of text, path NUL value NUL ..., as ld_world_export_scene writes them (LD_ERR_STATE when the
+ * world holds something a scene cannot describe; ld_world_last_error says what). ld_world_instantiate adds a scene below
+ * `parent` (or LD_NO_ENTITY), in its frame; ld_world_change_level removes everything that is not persistent and adds the
+ * scene below a new root. Both return the number of entities added and, unless `out` is NULL, their handles in the
+ * scene's order. A bad scene is LD_ERR_ARG; any error leaves the world as it was.
+ * An entity marked persistent stays, with everything below it, through ld_world_change_level and ld_world_clear_level.
+ * Afterwards EVERY earlier handle and joint index is stale: ld_world_kept_* give the new one, or LD_ERR_STALE for what
+ * went, until the next change or load. Entity subscriptions go along with entities that stay. The world's gravity, step
+ * and solver settings are kept; the scene's material rows are applied. Not from a callback. */
+int32_t ld_entity_set_persistent(ld_world* w, ld_entity e, int32_t on);
+int32_t ld_entity_get_persistent(ld_world* w, ld_entity e);
+int64_t ld_world_scene_size(ld_world* w);
+int64_t ld_world_export_scene(ld_world* w, char* out, int64_t cap);
+int64_t ld_world_instantiate(ld_world* w, const char* rows, int64_t n, ld_entity parent, ld_entity* out, int64_t cap);
+int64_t ld_world_change_level(ld_world* w, const char* rows, int64_t n, ld_entity* out_root, ld_entity* out, int64_t cap);
+int32_t ld_world_clear_level(ld_world* w);
+int64_t ld_world_kept_entity(ld_world* w, ld_entity old);
+int64_t ld_world_kept_body(ld_world* w, ld_body old);
+int64_t ld_world_kept_joint(ld_world* w, int64_t old);
 
 #ifdef __cplusplus
 }

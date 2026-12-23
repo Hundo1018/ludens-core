@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The wasm gate (ROADMAP 17.89 W2 / #74): the C-ABI as wasm64 must hash like the
 # native reference build (`--target-cpu x86-64`, 17.89 floating-point policy c).
-#   - tools/wasm/scenes.py: seven C-ABI scenes (raycast, ccd, saveload, nav, fracture, events, water),
+#   - tools/wasm/scenes.py: eight C-ABI scenes (raycast, ccd, saveload, nav, fracture, events, water, levels),
 #     native library vs wasmtime; one hash each, also recorded in tests/golden/wasm_scenes.txt
 #   - tools/wasm/gate_entry.mojo: callbacks (system + contact subscriber) and a soft-body drop, run inside
 #     the module on wasmtime and node vs the native build of the same entry

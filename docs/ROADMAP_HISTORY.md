@@ -1725,6 +1725,17 @@ undo 歷史 UI、play-in-editor 的外殼。依架構分離定律,若要做,以�
 > - 交付「接 `chain`/`floating` + `anim`」與實作不符：進度註說明改建在 `ContactScene6` 最大座標關節上，chain 前置非必要。
 > - AngularDrive 是姿態驅動 + max_torque，不是速度馬達(9.1 狀態校正 2026-10-09);關節限制 / 馬達 / cone-twist 等最大座標關節缺口移至 17.47。
 
+> **進度(2026-12-22,稽核後補做「純 PD vs 逆動力學前饋」)**:
+> - `gameplay/ragdoll.mojo`:trait `JointFeed`,實作 `NoFeed`(即原本的 `follow`)與 `InverseDynamicsFeed`;`Ragdoll.follow_with(sc, anim_world, dt, gravity, feed)`。
+>   前饋以骨頭**目前的姿勢**加動畫的角加速度做 Newton-Euler,力矩加在關節兩端;驅動另依動畫的關節角速度提前目標,抵掉阻尼造成的落後。前饋與驅動合計不超過 `max_torque * strength`。
+>   做法參考 SIMBICON(預測力矩讓回授增益可以低)與機器人的 computed torque / PD 加前饋。
+> - **為什麼用目前的姿勢**:先試過用動畫姿勢計算,2 Hz 驅動追 1 Hz 擺動時誤差從 85.7° 變成 126.9°;改用目前姿勢後是 26.6°(兩者都還有相鄰骨頭互撞),關掉互撞是 2.7°。
+> - **追蹤誤差**(4 秒均方根,髖與膝各擺 30°、骨盆左右 0.3 m,上限 400 N·m,`collide_connected=False`),純 PD → 加前饋:
+>   8 Hz 驅動:靜止 3.81° → 0.02°、0.5 Hz 10.2° → 0.17°、1 Hz 93.8° → 1.7°、2 Hz 64.8° → 3.2°;20 Hz 驅動 2 Hz 84.0° → 3.1°;4 Hz 驅動 2 Hz 67.8° → 6.1°。
+> - **測試** `test_ragdoll_feed` 39/39(x86-64 與有 FMA 的目標):力矩對解析值、逐位 parity、極端(目標瞬間跳 90° 以上配 8 / 60 / 240 Hz、0.1 g 的小腿、每步切換前饋、換動畫後 `reset`)、模擬根節點不加力矩。注入 7 種錯誤都被抓到。質量剛好 0 的骨頭由剛體建立時拒絕。
+> - **成本** `bench_ragdoll`:16 與 128 條腿時每幀多 3–9%(三次執行)。
+> - **限制**:所需力矩超過上限時兩者都跟不上,前饋不保證比較好(上限 400、4 Hz 擺動:69° 對 141°;上限 4000 時前饋是 20°)。模擬的根節點沒有外力支撐,該布娃娃只得到速度領先、沒有力矩;站立平衡屬 17.66(已決議不排)。前饋記著前兩步的動畫,不在場景快照內,回捲時由呼叫端一起複製(`Copyable`)。
+
 ### 17.3 角色 IK — Wave B
 > **現況**:`experiments/exp_autodiff.mojo` 的 AD-IK probe(未接線);`physics/chain.mojo`
 > 的 `point_jacobian`(robotics 用,非 gameplay)。
@@ -1744,6 +1755,14 @@ undo 歷史 UI、play-in-editor 的外殼。依架構分離定律,若要做,以�
 > **2026-10-11 整理註**:
 > - 現況「`experiments/exp_autodiff.mojo` 的 AD-IK probe(未接線)」已過時：IK 以 `procedural/ik.mojo` 交付並接進範例 24(17.3 進度註)。
 > - seam 原規劃含 Jacobian-AD IK 變體;實際 parity 只做解析 two-bone vs FABRIK(17.3 進度註),AD-IK 未成為 seam 成員。
+
+> **進度(2026-12-22,稽核後補做 Jacobian-AD IK、可微 IK、移動中 foot-lock)**:
+> - `procedural/ik_ad.mojo`:`jacobian_ik`(帶阻尼的最小平方法;末端對各關節轉角的導數由鏈自己的前向運動學跑 `DualBatch` 得到)、`two_bone_field[F]`(閉式解對任意 `SolverField`)、`two_bone_grad`(膝與踝對兩段骨長、目標、pole 共 8 個參數的導數)。
+> - `procedural/foot_lock.mojo` `FootLock`:觸地期間踝固定在落地處,離地後偏移逐漸歸零;離動畫超過 `max_stretch` 就放開,到下一次觸地才再鎖;`carry` 給移動平台。
+> - **測試** `test_ik_ad` 31/31:200 個隨機目標三種解法末端相同(Jacobian 對閉式 < 0.1 mm,FABRIK < 1 mm),從 pole 平面內出發時膝也相同(< 2 mm);梯度 == 中央差分 == 反向模式;由 8 個觀測到的膝反推骨長到 0.1 mm;極端:不可達、太近、目標在根 / 關節上、直鏈且目標在同一線上、零長骨、NaN、pole 翻面。
+>   `test_foot_lock` 22/22:`CharacterController` 以動畫 1.3 倍速走 10 m,每次觸地滑動 143.8 mm → 0.001 mm;0.6 倍速、轉彎、±0.2 rad 斜坡上轉彎都 < 1 mm;觸地旗標每格閃爍時單格位移 < 10 cm。有無 FMA 都跑過。注入 10 種錯誤抓到 9 種,漏的一種已補測試。
+> - **成本** `bench_ik`(兩次執行):同一條腿閉式 22–23 ns、FABRIK 481–494 ns、Jacobian 1.2–1.6 µs,閉式加 8 個梯度 0.21–0.37 µs。4–64 個關節 Jacobian 都比 FABRIK 慢 1.3–3.5 倍(迭代 4–6 次對 9–38 次,每次較貴),**沒有交叉點**。
+> - **未做**(原遺留待辦):關節角度限制、全身 IK 的質心 / 平衡約束。
 
 ### 17.4 載具動力學 — Wave C
 > **現況**:無(與 17.1 同屬 SOTA_GAP §4 表第 8 列 ❌)。

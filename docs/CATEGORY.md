@@ -368,12 +368,13 @@ O(island size) 或常數(最後一段倍率略高於線性,讀作單次呼叫量
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
-| 兩段鏈 IK:解析(`two_bone`)vs 迭代(`fabrik`) | procedural/ik.mojo | 同一「末端到目標且保骨長」映射的閉式與不動點迭代兩實作;選哪個膝位置由 pole(解析)或起始姿勢(迭代)決定,末端與骨長相同 | `test_ik`(末端相同、骨長保持;極端:不可達、目標在根、pole 共線、零長骨、NaN) | `bench_ik`(解析 vs FABRIK 同腿;FABRIK 4/16/64 關節) |
+| 兩段鏈 IK:解析(`two_bone`)vs 迭代(`fabrik`)vs 自動微分 Jacobian(`jacobian_ik`) | procedural/ik.mojo、procedural/ik_ad.mojo | 同一「末端到目標且保骨長」映射的閉式與不動點迭代兩實作;選哪個膝位置由 pole(解析)或起始姿勢(迭代)決定,末端與骨長相同 | `test_ik`(末端相同、骨長保持;極端:不可達、目標在根、pole 共線、零長骨、NaN)、`test_ik_ad`(三種解法 200 個隨機目標末端相同;閉式解的梯度 == 有限差分 == 反向模式) | `bench_ik`(三種同腿;FABRIK 與 Jacobian 4–64 關節) |
 
 ### 2.11 主動布娃娃驅動(Phase 17.2,2026-09-29)
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
+| 布娃娃驅動的前饋:`NoFeed`(純 PD)vs `InverseDynamicsFeed` | gameplay/ragdoll.mojo(`JointFeed`) | 同一段動畫、同一組驅動,差別只在加到關節兩端的力矩(大小相等、方向相反)與速度領先量;`NoFeed` 是恆等 | `test_ragdoll_feed`(`NoFeed` == `follow` 逐位;上限為 0 時兩者逐位相同;九種擺動 × 剛性下誤差至少小 5 倍;力矩對解析值) | `bench_ragdoll`(驅動 vs 驅動 + 前饋) |
 | 關節驅動:無驅動 vs `AngularDrive`(強度 0..1) | physics/joints6.mojo、physics/solver6.mojo、gameplay/ragdoll.mojo | 驅動器是疊加在關節約束上的軟態射;力矩上限為 0 時為恆等(零衝量),逐骨權重 0/1 在姿態混合上是投影 | `test_ragdoll`(零上限 == 無驅動逐位;混合權重 0 == 動畫、1 == 物理) | `bench_ragdoll`(N 條腿,驅動 vs 僅關節) |
 
 ### 2.12 接觸修改與關節斷裂(Phase 17.26 / 17.29,2026-09-29)

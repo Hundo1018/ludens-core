@@ -27,6 +27,7 @@ tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
 tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
 tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
 tests/test_diffsim.mojo	  gradcheck h # : error #  skipped (branch crossed) #
+tests/test_entity_events.mojo	  random pile: # deliveries, # parent changes, # entities left
 tests/test_erosion.mojo	sloped tile: height change lower quarter #  upper half #  max |change| #
 tests/test_fem_ccd.mojo	block at # m/s: nodes below the plate without CCD # of # ;  with CCD #  swept #  lowest #  top #
 tests/test_fem_nh_implicit.mojo	E = # cantilever, dt #/#: sag at # s NH #  corotational # ;  at # s NH #  corotational # ;  worst MINRES iterations #  dropped # ;  explicit NH tip after # s #
@@ -52,6 +53,7 @@ tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in
 tests/test_lbm_tau_field.mojo	  two-layer channel: peak # at y # (centre # , zero shear y# # );  worst |u - analytic| #  = # of the peak
 tests/test_levelset_particles.mojo	  reseed every # steps: volume #  seed once #  particles # -> #
 tests/test_mac_multigrid.mojo	iterations over # steps: Jacobi PCG #  MGPCG #
+tests/test_mesh_two_sided.mojo	  room: left # largest |coordinate| #
 tests/test_multigrid.mojo	symmetry: <Mu, v> #  <u, Mv> #
 tests/test_multiphase.mojo	  t # s: oil - water mean height #   equal densities #
 tests/test_multiphase.mojo	mean pressure in the bottom two rows # Pa  (hydrostatic, both layers above them: # )
@@ -77,12 +79,13 @@ tests/test_serialize.mojo	  blob bytes: #
 tests/test_sim_cache.mojo	  cloth # points x # frames: cache # bytes vs raw # ( # % )  max error #
 tests/test_sim_cache_pack.mojo	  # mm plain # bytes (test_sim_cache records # on x## (no FMA) and # where the compiler contracts to FMA (aarch#)), version # ;  packed version #
 tests/test_skin_vectors.mojo	checksum DLB #  LBS #
-tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke True  bullet max x #  worst sink #  asleep again #
+tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke False  bullet max x #  worst sink #  asleep again #
 tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
+tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #
 tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
 tests/test_world2d.mojo	  scene hash #
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm

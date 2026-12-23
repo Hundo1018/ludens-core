@@ -18,7 +18,7 @@ from collision.collider_set import (
     SHAPE_COMPOUND,
 )
 from collision.world_query import ray_collider
-from .rigid6 import Body6
+from .rigid6 import Body6, Pose6
 from .body_set import BodySet
 from .softbody import SoftBody
 
@@ -56,6 +56,9 @@ def softbody_pass[B: Body6](
     iters: Int,
     ccd: Bool,
     step: Int = 0,
+    mesh_lead: Real = 0,
+    kin_mesh: List[Int] = List[Int](),
+    kin_at: List[Pose6] = List[Pose6](),
 ):
     """One XPBD substep for every soft body: predict, solve the lattice
     distance constraints, collide particles against every box (pushing
@@ -66,6 +69,15 @@ def softbody_pass[B: Body6](
     frame — first-order relative motion) is slab-tested against the
     inflated box, and a crossing snaps it back to the entry face. Slow
     paths never trigger the sweep, so ccd=False results are unchanged.
+
+    `kin_mesh` / `kin_at`: the kinematic triangle meshes and the pose their
+    vertices were last placed at. The scene places them once per step while
+    the bodies move every substep, so a particle is taken into the frame of
+    the placed vertices for the query and the answer back: the mesh then
+    moves with its body, a substep at a time, instead of a whole step at once
+    (which gave the particles it touched `substeps` times its speed).
+    `mesh_lead`: dt of the scene step in the first substep, 0 in the others;
+    a body with a period missed (period - 1) such steps of the mesh's motion.
 
     ROADMAP 17.85 per-object period: a soft body with `period` p > 1 runs
     only on scene steps where (step + phase) % p == 0, with p times the
@@ -108,12 +120,23 @@ def softbody_pass[B: Body6](
                     # which outranks the closest-point pushout (that one
                     # would push a particle past the midplane out the FAR
                     # side, the trap the box path below documents).
+                    var pv = Vec3(prev[i * 3], prev[i * 3 + 1], prev[i * 3 + 2], 0)
+                    var px = p.x
+                    var placed = -1
+                    if kind == SHAPE_TRIMESH and len(kin_mesh) > 0 and bset.is_kinematic(b):
+                        for k in range(len(kin_mesh)):
+                            if kin_mesh[k] == b:
+                                placed = k
+                    if placed >= 0:
+                        ref at = kin_at[placed]
+                        pv = pv + bset.bodies[b].velocity_at(pv) * (h_step + mesh_lead * Real(per - 1))
+                        px = at.rot.rotate(bset.bodies[b].to_local(px)) + at.pos
+                        pv = at.rot.rotate(bset.bodies[b].to_local(pv)) + at.pos
                     var res = colliders.soft_particle_contact(
-                        b, bset.pose3(b), p.x, r
+                        b, bset.pose3(b), px, pv, r
                     )
                     if ccd:
-                        var pv = Vec3(prev[i * 3], prev[i * 3 + 1], prev[i * 3 + 2], 0)
-                        var seg = p.x - pv
+                        var seg = px - pv
                         var sl = sqrt(dot(seg, seg))
                         if sl > r:
                             var hit = ray_collider(colliders, b, bset.pose3(b), pv, seg / sl, sl + r)
@@ -121,6 +144,11 @@ def softbody_pass[B: Body6](
                                 var back = max(hit.t - r, Real(0))
                                 res = (True, pv + seg * (back / sl) + hit.normal * Real(1e-4), hit.normal)
                     if res[0]:
+                        if placed >= 0:
+                            ref at = kin_at[placed]
+                            var inv = at.rot.conjugate()
+                            var n3 = bset.bodies[b].act(inv.rotate(res[2])) - bset.bodies[b].position()
+                            res = (True, bset.bodies[b].act(inv.rotate(res[1] - at.pos)), n3)
                         var nw3 = res[1]
                         if smu > 0:
                             nw3 = soft_fric(bset,

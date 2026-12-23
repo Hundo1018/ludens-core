@@ -2892,15 +2892,31 @@ target; the closed form is more than an order of magnitude cheaper and
 needs no tolerance, which is why legs and arms use it and FABRIK is kept for
 chains longer than two segments (tails, spines, multi-effector bodies).
 
-### IK: analytic two-bone vs FABRIK; FABRIK vs chain length
+The Jacobian solver (damped least squares, its Jacobian from automatic
+differentiation) needs about six iterations at any length where FABRIK's grow,
+but each costs a 3 x 3 solve and a pass per four turns, so it stays about two to
+three times slower than FABRIK from 4 to 64 joints: there is no length at which
+it wins on time. It serves as an independent check on the closed form and its
+gradients; those cost about ten to fifteen closed-form solves.
+
+### IK: analytic two-bone, FABRIK and Jacobian solver; the last two vs chain length
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| two-bone analytic | 3 | solve | 23.00 | 43.48 | 0.05 |
-| two-bone by FABRIK (4 iters avg) | 3 | solve | 455.83 | 2.19 | 0.91 |
-| FABRIK chain (17 iters avg) | 4 | solve | 1599.42 | 0.63 | 0.32 |
-| FABRIK chain (13 iters avg) | 16 | solve | 7450.32 | 0.13 | 1.49 |
-| FABRIK chain (38 iters avg) | 64 | solve | 85155.83 | 0.01 | 17.03 |
+| two-bone analytic | 3 | solve | 34.00 | 29.41 | 0.07 |
+| two-bone by FABRIK (4 iters avg) | 3 | solve | 376.24 | 2.66 | 0.75 |
+| two-bone by Jacobian (3 iters avg) | 3 | solve | 1385.93 | 0.72 | 2.77 |
+| two-bone analytic with its 8 gradients | 3 | solve | 329.73 | 3.03 | 0.66 |
+| FABRIK chain (17 iters avg) | 4 | solve | 1519.73 | 0.66 | 0.30 |
+| Jacobian chain (4 iters avg) | 4 | solve | 2860.17 | 0.35 | 0.57 |
+| FABRIK chain (9 iters avg) | 8 | solve | 2171.80 | 0.46 | 0.43 |
+| Jacobian chain (6 iters avg) | 8 | solve | 6009.42 | 0.17 | 1.20 |
+| FABRIK chain (13 iters avg) | 16 | solve | 6306.88 | 0.16 | 1.26 |
+| Jacobian chain (6 iters avg) | 16 | solve | 15104.61 | 0.07 | 3.02 |
+| FABRIK chain (22 iters avg) | 32 | solve | 21134.16 | 0.05 | 4.23 |
+| Jacobian chain (6 iters avg) | 32 | solve | 49732.41 | 0.02 | 9.95 |
+| FABRIK chain (38 iters avg) | 64 | solve | 74087.35 | 0.01 | 14.82 |
+| Jacobian chain (6 iters avg) | 64 | solve | 187029.84 | 0.01 | 37.41 |
 
 
 ## Physics — active ragdoll drives (17.2)
@@ -2911,16 +2927,25 @@ the same legs simulated with joints only; it is a fraction of the frame, not
 a multiple, because a drive is three scalar rows per joint while the contact
 and joint work around it is unchanged.
 
+The rows with a feed add `InverseDynamicsFeed`: one pass out and one back over
+the bones per frame, outside the solver. On the same swinging leg it takes the
+tracking error of 8 Hz drives from 10.2 to 0.17 degrees at 0.5 Hz and from 65
+to 3.2 at 2 Hz (`tests/test_ragdoll_feed.mojo` checks both variants on the same
+animation).
+
 ### Active ragdoll: N three-bone legs per frame, drives vs joints only
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| legs with drives | 1 | frame | 33472.53 | 0.03 | 2.01 |
-| legs, joints only | 1 | frame | 23631.53 | 0.04 | 1.42 |
-| legs with drives | 16 | frame | 582163.83 | 0.00 | 34.93 |
-| legs, joints only | 16 | frame | 548154.92 | 0.00 | 32.89 |
-| legs with drives | 128 | frame | 9475122.63 | 0.00 | 568.51 |
-| legs, joints only | 128 | frame | 7491728.82 | 0.00 | 449.50 |
+| legs with drives and feed | 1 | frame | 21998.13 | 0.05 | 1.32 |
+| legs with drives | 1 | frame | 19900.48 | 0.05 | 1.19 |
+| legs, joints only | 1 | frame | 16396.10 | 0.06 | 0.98 |
+| legs with drives and feed | 16 | frame | 355190.23 | 0.00 | 21.31 |
+| legs with drives | 16 | frame | 325318.10 | 0.00 | 19.52 |
+| legs, joints only | 16 | frame | 273280.12 | 0.00 | 16.40 |
+| legs with drives and feed | 128 | frame | 4707217.23 | 0.00 | 282.43 |
+| legs with drives | 128 | frame | 4546332.08 | 0.00 | 272.78 |
+| legs, joints only | 128 | frame | 4048259.25 | 0.00 | 242.90 |
 
 
 ## Physics — contact rules and breakable joints (17.26 / 17.29)
@@ -4107,25 +4132,29 @@ the run-to-run spread, and the interleaved A/B at N = 1024 puts the three
 extra accumulation passes of the sum estimator at a ratio of 1.003, not
 resolved (per-round 0.92 - 1.12). `test_impact_report` shows why the sum is
 the default: on a 5 m/s impact it reads 5.1633 N s (m v + m g dt exactly),
-the last-substep estimate 0.1633.
+the last-substep estimate 0.1633. At 100,000 resting contacts (2026-12-22)
+events on against off is not resolved either (per-round 0.97 - 1.07 of a
+1.0 s step).
 
 ### Step-impulse report (17.49): resting boxes, N contacts
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| substep sum, events off | 256 | step | 5695172.73 | 0.00 | 170.86 |
-| last substep, events off | 256 | step | 7479302.87 | 0.00 | 224.38 |
-| substep sum, events on | 256 | step | 5522676.53 | 0.00 | 165.68 |
-| substep sum, events off | 1024 | step | 28235646.73 | 0.00 | 847.07 |
-| last substep, events off | 1024 | step | 24385999.50 | 0.00 | 731.58 |
-| substep sum, events on | 1024 | step | 27688161.93 | 0.00 | 830.64 |
+| substep sum, events off | 256 | step | 3014586.20 | 0.00 | 90.44 |
+| last substep, events off | 256 | step | 2020308.00 | 0.00 | 60.61 |
+| substep sum, events on | 256 | step | 2042509.17 | 0.00 | 61.28 |
+| substep sum, events off | 1024 | step | 8492090.87 | 0.00 | 254.76 |
+| last substep, events off | 1024 | step | 6743824.50 | 0.00 | 202.31 |
+| substep sum, events on | 1024 | step | 7317757.47 | 0.00 | 219.53 |
 
 
-### Substep sum vs last substep, N = 1024, interleaved (21 rounds)
+### Interleaved A / B
 
-| A (last substep) ns/step | B (substep sum) ns/step | B / A | per-round range | resolved |
-|---:|---:|---:|---|---|
-| 19402719 | 20502533 | 1.0566834988436415 | 0.8968211011234514 - 1.2920154622979483 | False |
+| A vs B | N | A ns/step | B ns/step | B / A | per-round range | resolved |
+|---|---:|---:|---:|---:|---|---|
+| last substep vs substep sum | 1024 | 7162701 | 7261127 | 1.0137414642884017 | 0.9902324692411152 - 1.0720154991647193 | False |
+| events off vs on | 100000 | 1140440521 | 1171241424 | 1.0270078995202592 | 0.9948415949546681 - 1.0426846916639856 | False |
+| events off vs on for 100 boxes | 100000 | 1066368108 | 986177517 | 0.9248002726278082 | 0.8828411683596957 - 1.3402076248303965 | False |
 ## Collision — BVH build heuristic (median-split vs binned SAH)
 
 `test_sah` proves the two builds answer every query identically. Binned SAH

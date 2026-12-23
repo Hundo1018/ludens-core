@@ -60,11 +60,22 @@ namespace Ludens
         public float v;
         public long reserved;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ld_entity_event
+    {
+        public long tick;
+        public long target;
+        public long at;
+        public long other;
+        public long kind;
+        public long code;
+        public long value;
+    }
     public static unsafe class Native
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 9;
+        public const uint LD_ABI_MINOR = 10;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -91,6 +102,17 @@ namespace Ludens
         public const int LD_ERR_XFER_SETTINGS = -105;
         public const int LD_ERR_XFER_REGISTRATION = -106;
         public const int LD_ERR_XFER_CORRUPT = -107;
+        public const int LD_NO_ENTITY = -1;
+        public const int LD_SPACE_WORLD = 0;
+        public const int LD_SPACE_LOCAL = 1;
+        public const int LD_DIM_OK = 0;
+        public const int LD_DIM_ALREADY = 1;
+        public const int LD_DIM_REFUSED_OVERLAP = 2;
+        public const int LD_DIM_REFUSED_OCCUPIED = 3;
+        public const int LD_DIM_REFUSED_NATIVE = 4;
+        public const int LD_DIM_REFUSED_INVALID = 5;
+        public const int LD_EVENT_SENT = 3;
+        public const int LD_EVENT_STOP = 1;
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint ld_abi_version();
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -263,5 +285,77 @@ namespace Ludens
         public static extern int ld_joint_set_spring(ld_world* w, long joint, float hertz, float zeta, float rest);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ld_joint_set_break(ld_world* w, long joint, float force, float torque);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_body_entity(ld_world* w, long b);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_entity_spawn(ld_world* w, long parent, float px, float py, float pz, float qx, float qy, float qz, float qw, int dim, int plane);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_despawn(ld_world* w, long e);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_alive(ld_world* w, long e);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_set_parent(ld_world* w, long e, long parent);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_parent(ld_world* w, long e, long* @out);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_entity_children(ld_world* w, long e, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_body(ld_world* w, long e, long* @out);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_pose(ld_world* w, long e, int space, float* out_pose7);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_set_local_pose(ld_world* w, long e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_teleport(ld_world* w, long e, float px, float py, float pz, float qx, float qy, float qz, float qw);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_dim(ld_world* w, long e, int* out_dim, int* out_plane);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_request_lower(ld_world* w, long e, int plane);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_request_raise(ld_world* w, long e);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_entity_count(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_get_entities(ld_world* w, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_subscribe_entity(ld_world* w, long at, int kind_mask, delegate* unmanaged[Cdecl]<ld_world*, ld_entity_event*, void*, int> fn, void* user);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_unsubscribe_entity(ld_world* w, long id);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_send_event(ld_world* w, long e, long code, long value);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_set_tags(ld_world* w, long e, ulong bits);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_tags(ld_world* w, long e, ulong* @out);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_entities_tagged(ld_world* w, ulong all_of, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_join(ld_world* w, long e, long group);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_leave(ld_world* w, long e, long group);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_entity_members(ld_world* w, long group, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_entity_groups(ld_world* w, long e, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_set_persistent(ld_world* w, long e, int on);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_entity_get_persistent(ld_world* w, long e);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_scene_size(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_export_scene(ld_world* w, byte* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_instantiate(ld_world* w, byte* rows, long n, long parent, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_change_level(ld_world* w, byte* rows, long n, long* out_root, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_clear_level(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_entity(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_body(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_joint(ld_world* w, long old);
     }
 }

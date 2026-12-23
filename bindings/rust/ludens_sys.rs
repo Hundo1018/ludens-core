@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 9;
+pub const LD_ABI_MINOR: u32 = 10;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -30,8 +30,20 @@ pub const LD_ERR_XFER_SCALAR: i32 = -104;
 pub const LD_ERR_XFER_SETTINGS: i32 = -105;
 pub const LD_ERR_XFER_REGISTRATION: i32 = -106;
 pub const LD_ERR_XFER_CORRUPT: i32 = -107;
+pub const LD_NO_ENTITY: i32 = -1;
+pub const LD_SPACE_WORLD: i32 = 0;
+pub const LD_SPACE_LOCAL: i32 = 1;
+pub const LD_DIM_OK: i32 = 0;
+pub const LD_DIM_ALREADY: i32 = 1;
+pub const LD_DIM_REFUSED_OVERLAP: i32 = 2;
+pub const LD_DIM_REFUSED_OCCUPIED: i32 = 3;
+pub const LD_DIM_REFUSED_NATIVE: i32 = 4;
+pub const LD_DIM_REFUSED_INVALID: i32 = 5;
+pub const LD_EVENT_SENT: i32 = 3;
+pub const LD_EVENT_STOP: i32 = 1;
 
 pub type ld_body = i64;
+pub type ld_entity = i64;
 #[repr(C)]
 pub struct ld_world {
     _private: [u8; 0],
@@ -93,8 +105,20 @@ pub struct ld_bubble_event {
     pub v: f32,
     pub reserved: i64,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_entity_event {
+    pub tick: i64,
+    pub target: ld_entity,
+    pub at: ld_entity,
+    pub other: ld_entity,
+    pub kind: i64,
+    pub code: i64,
+    pub value: i64,
+}
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
+pub type ld_entity_event_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_entity_event, *mut core::ffi::c_void) -> i32>;
 
 extern "C" {
     pub fn ld_abi_version() -> u32;
@@ -183,4 +207,40 @@ extern "C" {
     pub fn ld_joint_set_motor(w: *mut ld_world, joint: i64, mode: i32, target: f32, max_force: f32, hertz: f32, zeta: f32) -> i32;
     pub fn ld_joint_set_spring(w: *mut ld_world, joint: i64, hertz: f32, zeta: f32, rest: f32) -> i32;
     pub fn ld_joint_set_break(w: *mut ld_world, joint: i64, force: f32, torque: f32) -> i32;
+    pub fn ld_body_entity(w: *mut ld_world, b: ld_body) -> ld_entity;
+    pub fn ld_entity_spawn(w: *mut ld_world, parent: ld_entity, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, dim: i32, plane: i32) -> ld_entity;
+    pub fn ld_entity_despawn(w: *mut ld_world, e: ld_entity) -> i32;
+    pub fn ld_entity_alive(w: *mut ld_world, e: ld_entity) -> i32;
+    pub fn ld_entity_set_parent(w: *mut ld_world, e: ld_entity, parent: ld_entity) -> i32;
+    pub fn ld_entity_get_parent(w: *mut ld_world, e: ld_entity, out: *mut ld_entity) -> i32;
+    pub fn ld_entity_children(w: *mut ld_world, e: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_get_body(w: *mut ld_world, e: ld_entity, out: *mut ld_body) -> i32;
+    pub fn ld_entity_get_pose(w: *mut ld_world, e: ld_entity, space: i32, out_pose7: *mut f32) -> i32;
+    pub fn ld_entity_set_local_pose(w: *mut ld_world, e: ld_entity, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32) -> i32;
+    pub fn ld_entity_teleport(w: *mut ld_world, e: ld_entity, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32) -> i32;
+    pub fn ld_entity_get_dim(w: *mut ld_world, e: ld_entity, out_dim: *mut i32, out_plane: *mut i32) -> i32;
+    pub fn ld_entity_request_lower(w: *mut ld_world, e: ld_entity, plane: i32) -> i32;
+    pub fn ld_entity_request_raise(w: *mut ld_world, e: ld_entity) -> i32;
+    pub fn ld_world_entity_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_get_entities(w: *mut ld_world, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_subscribe_entity(w: *mut ld_world, at: ld_entity, kind_mask: i32, r#fn: ld_entity_event_fn, user: *mut core::ffi::c_void) -> i64;
+    pub fn ld_world_unsubscribe_entity(w: *mut ld_world, id: i64) -> i32;
+    pub fn ld_entity_send_event(w: *mut ld_world, e: ld_entity, code: i64, value: i64) -> i32;
+    pub fn ld_entity_set_tags(w: *mut ld_world, e: ld_entity, bits: u64) -> i32;
+    pub fn ld_entity_get_tags(w: *mut ld_world, e: ld_entity, out: *mut u64) -> i32;
+    pub fn ld_world_entities_tagged(w: *mut ld_world, all_of: u64, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_join(w: *mut ld_world, e: ld_entity, group: ld_entity) -> i32;
+    pub fn ld_entity_leave(w: *mut ld_world, e: ld_entity, group: ld_entity) -> i32;
+    pub fn ld_entity_members(w: *mut ld_world, group: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_groups(w: *mut ld_world, e: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_entity_set_persistent(w: *mut ld_world, e: ld_entity, on: i32) -> i32;
+    pub fn ld_entity_get_persistent(w: *mut ld_world, e: ld_entity) -> i32;
+    pub fn ld_world_scene_size(w: *mut ld_world) -> i64;
+    pub fn ld_world_export_scene(w: *mut ld_world, out: *mut core::ffi::c_char, cap: i64) -> i64;
+    pub fn ld_world_instantiate(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, parent: ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_change_level(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, out_root: *mut ld_entity, out: *mut ld_entity, cap: i64) -> i64;
+    pub fn ld_world_clear_level(w: *mut ld_world) -> i32;
+    pub fn ld_world_kept_entity(w: *mut ld_world, old: ld_entity) -> i64;
+    pub fn ld_world_kept_body(w: *mut ld_world, old: ld_body) -> i64;
+    pub fn ld_world_kept_joint(w: *mut ld_world, old: i64) -> i64;
 }

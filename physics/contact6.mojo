@@ -251,7 +251,98 @@ def make_sensor_contact(rc: RawContact) -> ContactConstraint:
     )
 
 
-def cache_index(cache: List[ContactConstraint]) -> Dict[Int, Int]:
+struct KeyIndex(Movable):
+    """Contact key -> list position, rebuilt every step in memory it keeps (ROADMAP 17.79). A `Dict` built per step
+    allocates its table each time. Open addressing over a power-of-two table at most half full; `reset` empties it in
+    O(1) by moving to a new stamp. Lookups write nothing, so workers may share it."""
+
+    var _key: List[Int]
+    var _val: List[Int]
+    var _stamp: List[Int]
+    var _now: Int
+
+    def __init__(out self):
+        self._key = List[Int]()
+        self._val = List[Int]()
+        self._stamp = List[Int]()
+        self._now = 0
+
+    def reset(mut self, n: Int):
+        """Empty, with room for `n` different keys."""
+        self._now += 1
+        if len(self._key) >= 2 * n and len(self._key) > 0:
+            return
+        var cap = max(len(self._key), 16)
+        while cap < 2 * n:
+            cap *= 2
+        self._key = List[Int](length=cap, fill=0)
+        self._val = List[Int](length=cap, fill=0)
+        self._stamp = List[Int](length=cap, fill=0)
+        self._now = 1
+
+    @always_inline
+    def _slot(self, k: Int) -> Int:
+        """The slot that holds `k`, or the free one where it would go."""
+        var mask = len(self._key) - 1
+        var h = UInt64(k) * 0x9E3779B97F4A7C15
+        var s = Int(h ^ (h >> 32)) & mask
+        while self._stamp[s] == self._now and self._key[s] != k:
+            s = (s + 1) & mask
+        return s
+
+    def put(mut self, k: Int, v: Int):
+        """Set `k` to `v`, replacing what it held."""
+        var s = self._slot(k)
+        self._stamp[s] = self._now
+        self._key[s] = k
+        self._val[s] = v
+
+    def get(self, k: Int, default: Int) -> Int:
+        if len(self._key) == 0:
+            return default
+        var s = self._slot(k)
+        return self._val[s] if self._stamp[s] == self._now else default
+
+
+def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin]):
+    """Ascending sort by merging the runs already present, two at a time, through `tmp` (at least `len(keys)` long).
+    A step's contact keys come out of the pair loop nearly sorted, so one or two passes do; the standard `sort`
+    allocates (ROADMAP 17.79)."""
+    var n = len(keys)
+    while True:
+        var i = 0
+        var merges = 0
+        while i < n:
+            var mid = i + 1
+            while mid < n and keys[mid - 1] <= keys[mid]:
+                mid += 1
+            if mid == n:
+                break
+            var end = mid + 1
+            while end < n and keys[end - 1] <= keys[end]:
+                end += 1
+            # the first run moves to `tmp`; the write position never passes the second run's read position
+            for k in range(i, mid):
+                tmp[k - i] = keys[k]
+            var x = 0
+            var nx = mid - i
+            var y = mid
+            var w = i
+            while x < nx:
+                if y < end and keys[y] < tmp[x]:
+                    keys[w] = keys[y]
+                    y += 1
+                else:
+                    keys[w] = tmp[x]
+                    x += 1
+                w += 1
+            merges += 1
+            i = end
+        if merges == 0:
+            return
+
+
+def cache_index(cache: List[ContactConstraint], mut idx: KeyIndex):
     """First cache position `c` of each (a, b, feat) key, as `2 c`, or
     `2 c + 1` when the key occurs again later -- built once per frame so the
     warm-start match is a lookup instead of a scan per new contact (audit
@@ -259,15 +350,11 @@ def cache_index(cache: List[ContactConstraint]) -> Dict[Int, Int]:
     scan: a contact whose point count changed matches nothing, and used to
     walk to the end of the cache to find that out (400 bodies in a 600 m/s
     pile-up, 79519 cached contacts: one step took 19 s, ROADMAP 17.46)."""
-    var idx = Dict[Int, Int]()
+    idx.reset(len(cache))
     for c in range(len(cache)):
         var k = pack_key(cache[c].a, cache[c].b, cache[c].feat)
         var first = idx.get(k, -1)
-        if first < 0:
-            idx[k] = 2 * c
-        else:
-            idx[k] = first | 1
-    return idx^
+        idx.put(k, 2 * c if first < 0 else first | 1)
 
 
 def round_core[B: Body6](
@@ -353,7 +440,7 @@ def make_contact[B: Body6](
     bset: BodySet[B],
     colliders: ColliderSet,
     cache: List[ContactConstraint],
-    cidx: Dict[Int, Int],
+    cidx: KeyIndex,
     rc: RawContact,
     warm: Bool,
     match_scale: Real = 1,
