@@ -346,7 +346,7 @@ struct EntityLayer(Movable):
             return False
         if len(self.sent) > 0 or len(self.ecs.query1[EntityTags]()) > 0 or self.ecs.backend.gen_new != 0:
             return False
-        if len(self.ecs.query1[EntityPersistent]()) > 0:
+        if len(self.ecs.query1[EntityPersistent]()) > 0 or len(self.ecs.backend.retired.next) > 0:
             return False
         var k = 0
         for slot in range(len(bset.bodies)):
@@ -367,6 +367,8 @@ struct EntityLayer(Movable):
         the same order. Every id, those not used yet included, gets a generation this layer never gave out."""
         var gen = self.ecs.backend.gen_new
         for g in self.ecs.backend.gens:
+            gen = max(gen, g)
+        for g in self.ecs.backend.retired.next.values():
             gen = max(gen, g)
         gen += 1
         if gen >= 1 << 31:
@@ -413,7 +415,8 @@ struct EntityLayer(Movable):
 
     def to_words(self, bset: BodySet[QuatBody6]) -> List[UInt64]:
         """The layer as 64-bit words: planes of the level (none yet), ids and generations, free list, one record per live
-        entity in id order, edges, events sent and not taken yet."""
+        entity in id order, edges, events sent and not taken yet, and, when there are any, the ids whose entity came back
+        (undo) after a later one had them, with the generation to go on from."""
         var out = List[UInt64]()
         ref be = self.ecs.backend
         out.append(0)  # planes: they belong to the level (17.107); a 3D world has none
@@ -459,6 +462,12 @@ struct EntityLayer(Movable):
             out.append(UInt64(v.target))
             out.append(UInt64(v.code))
             out.append(UInt64(v.value))
+        var later = be.retired.ids()
+        if len(later) > 0:
+            out.append(UInt64(len(later)))
+            for id in later:
+                out.append(UInt64(id))
+                out.append(UInt64(be.retired.next.get(id, 0)))
         return out^
 
     @staticmethod
@@ -530,6 +539,16 @@ struct EntityLayer(Movable):
             var code = Int64(r.word())
             var value = Int64(r.word())
             out.sent.append(EntityEvent(target, NO_ENTITY, EV_SENT, code, value))
+        if r.at != len(w):
+            var last = -1
+            for _ in range(r.count(2)):
+                var id = r.below(n)
+                if id <= last:
+                    raise Error("load: entity part has a value out of range")
+                last = id
+                out.ecs.backend.restore_next(id, r.below(1 << 31))
+            if last < 0:
+                raise Error("load: entity part length mismatch")
         if r.at != len(w):
             raise Error("load: entity part length mismatch")
         for k in range(len(carried)):

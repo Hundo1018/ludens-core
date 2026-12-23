@@ -5,7 +5,7 @@
   rules     two contact rules and two surface materials; an entry another rule took meanwhile refuses the undo.
   mesh      edge flags, triangle materials, moved vertices, made kinematic and static, deleted after an edit in the same
             transaction; two equal meshes never share their data after an undo.
-  late      a body, its joint and its rule made before the log heard of any of them.
+  late      a body, its joint and its rule made before the log was told of any of them.
   merge     drags that change more than a body's pose (a mesh, a joint, a rule, a surface material) are one step.
   loaded    a load inside a transaction ends it with an error, and the log goes on.
 """
@@ -82,7 +82,7 @@ def test_drives(mut s: Suite) raises:
     run(w, 5)
     var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("cut the arm")
+    log.begin(w, "cut the arm")
     log.touch(w, hs[2])
     w.scene.drives.shrink(1)
     w.remove_joint(j1)
@@ -96,8 +96,7 @@ def test_drives(mut s: Suite) raises:
     s.check(w.scene.drives[0].target.y == turn(0.6).y and w.scene.drives[1].max_torque == 60, "the other one keeps its new target")
     _ = log.redo(w)
 
-    log.begin("motor")
-    log.touch_scene(w)
+    log.begin(w, "motor")
     _ = w.scene.add_drive(AngularDrive.make(1, 2, turn(0.3), 9, 1, 5))
     log.commit(w)
     before = bytes_of(w)
@@ -110,8 +109,7 @@ def test_drives(mut s: Suite) raises:
     w.scene.drives.shrink(2)
     s.check(refused and bytes_of(w) == before, "a drive added since, outside the log: refused, nothing changed")
     s.check(log.undo(w) and len(w.scene.drives) == 1, "without it the undo works")
-    log.begin("watch")
-    log.touch_scene(w)
+    log.begin(w, "watch")
     run(w, 3)
     var steps = log.steps()
     log.commit(w)
@@ -126,8 +124,7 @@ def test_rules(mut s: Suite) raises:
     _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 1, Vec3(0.5, 0, 0, 0), 0))
     var log = UndoLog()
     var before = bytes_of(w)
-    log.begin("belt")
-    log.touch_scene(w)
+    log.begin(w, "belt")
     w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 1, Vec3(0, 0, 2, 0), 0))
     _ = w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
     w.set_material_friction(3, 0.2)
@@ -136,7 +133,7 @@ def test_rules(mut s: Suite) raises:
     var after = bytes_of(w)
     s.check(back_and_forth(log, w, before, after), "two rules and two surface materials undone, redone, undone")
 
-    log.begin("delete")
+    log.begin(w, "delete")
     log.touch(w, a)
     w.remove(a)
     log.commit(w)
@@ -159,7 +156,7 @@ def test_mesh(mut s: Suite) raises:
     var id = unpack_body(h)
     var log = UndoLog()
     var before = bytes_of(w)
-    log.begin("edges")
+    log.begin(w, "edges")
     log.touch(w, h)
     w.scene.set_mesh_active_angle(id, 1.0)
     w.scene.set_triangle_materials(id, [2, 3])
@@ -168,7 +165,7 @@ def test_mesh(mut s: Suite) raises:
     s.check(painted != before and back_and_forth(log, w, before, painted), "edge flags and triangle materials")
     _ = log.redo(w)
 
-    log.begin("shift")
+    log.begin(w, "shift")
     log.touch(w, h)
     w.scene.colliders.move_trimesh(1, quad(0.5, 1.5))
     log.commit(w)
@@ -177,7 +174,7 @@ def test_mesh(mut s: Suite) raises:
     s.eqi(Int(w.scene.colliders.world_aabb[1].min[1] * 8), 8, "and its bounds")
 
     # all of it in one transaction that ends with the mesh deleted
-    log.begin("shift, paint, delete")
+    log.begin(w, "shift, paint, delete")
     log.touch(w, h)
     w.scene.colliders.move_trimesh(1, quad(-3, 2))
     w.scene.set_triangle_materials(id, [7, 7])
@@ -187,14 +184,14 @@ def test_mesh(mut s: Suite) raises:
     s.check(back_and_forth(log, w, painted, gone), "deleted after it was moved and painted: back as before the transaction")
 
     # a mesh that moves with its body
-    log.begin("carry")
+    log.begin(w, "carry")
     log.touch(w, h)
     w.set_kinematic(h)
     log.commit(w)
     var kinematic = bytes_of(w)
     s.check(back_and_forth(log, w, painted, kinematic) and len(w.scene.kin_mesh) == 0, "made kinematic")
     _ = log.redo(w)
-    log.begin("move")
+    log.begin(w, "move")
     log.touch(w, h)
     w.teleport(h, Vec3(0.5, 0.25, 0, 0), turn(0.5))
     log.commit(w)
@@ -202,13 +199,13 @@ def test_mesh(mut s: Suite) raises:
     var there = bytes_of(w)
     s.check(log.undo(w) and bytes_of(w) == kinematic, "moved: the vertices go back with the body")
     s.check(log.redo(w) and bytes_of(w) == there, "and there again")
-    log.begin("static")
+    log.begin(w, "static")
     log.touch(w, h)
     w.scene.set_static(id)
     log.commit(w)
     var fixed = bytes_of(w)
     s.check(back_and_forth(log, w, there, fixed), "made static and back")
-    log.begin("delete")
+    log.begin(w, "delete")
     log.touch(w, h)
     w.remove(h)
     log.commit(w)
@@ -221,7 +218,7 @@ def test_mesh(mut s: Suite) raises:
     # a box becomes a mesh that is painted before the commit
     var c = w.add_box(Vec3(6, 1, 0, 0), ONE, 1, False)
     before = bytes_of(w)
-    log.begin("box to mesh")
+    log.begin(w, "box to mesh")
     log.touch(w, c)
     w.remove(c)
     w.reserve_slot(c)
@@ -237,7 +234,7 @@ def test_mesh(mut s: Suite) raises:
         heights[i] += 0.04 * Real(i % 3)
     var f = w.add_heightfield(heights, 20, 18, 0.25, 10, 0)
     before = bytes_of(w)
-    log.begin("ground")
+    log.begin(w, "ground")
     log.touch(w, f)
     w.scene.set_mesh_active_angle(unpack_body(f), 0.5)
     w.scene.set_triangle_materials(unpack_body(f), List[Int](length=2 * 19 * 17, fill=6))
@@ -252,7 +249,7 @@ def test_equal_meshes(mut s: Suite) raises:
     var a = add_mesh(w, 0)
     var b = add_mesh(w, 0)
     var log = UndoLog()
-    log.begin("delete")
+    log.begin(w, "delete")
     log.touch(w, a)
     w.remove(a)
     log.commit(w)
@@ -272,9 +269,8 @@ def test_late(mut s: Suite) raises:
     var a = w.add_box(Vec3(0, 0.5, 0, 0), ONE, 1, False)
     run(w, 100)
     s.check(w.is_sleeping(a), "a box is asleep")
-    var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("add an arm")
+    log.begin(w, "add an arm")
     var b = w.add_box(Vec3(0, 2, 0, 0), ONE, 1, False)
     var j = w.add_hinge_joint(a, b, Vec3(0, 0.75, 0, 0), Vec3(0, -0.75, 0, 0), Vec3(0, 0, 1, 0))
     w.set_joint_break(j, 500, 500)
@@ -284,10 +280,10 @@ def test_late(mut s: Suite) raises:
     w.scene.set_damping(unpack_body(b), 0.5, 0.5)
     w.scene.set_rolling_resistance(2, 0.1)
     w.scene.set_contact_reporting(unpack_body(b), True)
-    log.created(w, b)  # the first thing the log hears
+    log.created(w, b)  # only now
     log.commit(w)
     var after = bytes_of(w)
-    _ = log.undo(w)
+    s.check(log.undo(w) and w.is_sleeping(a), "undone in the same tick: the box below sleeps again")
     s.check(not w.is_alive(b) and len(w.scene.rules) == 0 and len(w.scene.drives) == 0, "body, rule and drive are gone")
     s.eqi(w.scene.joints[j].kind, JOINT_BROKEN, "and the joint")
     ref bs = w.scene.bset
@@ -296,7 +292,6 @@ def test_late(mut s: Suite) raises:
     _ = log.undo(w)
     run(w, 60)
     s.check(w.is_sleeping(a) and w.state(a).pos[1] > 0.49, "what was there rests on")
-    _ = before
 
 
 def test_merge(mut s: Suite) raises:
@@ -314,7 +309,7 @@ def test_merge(mut s: Suite) raises:
     var before = bytes_of(w)
 
     for i in range(1, 6):
-        log.begin("drag a fixed mesh", 1)
+        log.begin(w, "drag a fixed mesh", 1)
         log.touch(w, fixed)
         w.scene.colliders.move_trimesh(1, quad(Real(i), 1))
         if i == 3:
@@ -325,7 +320,7 @@ def test_merge(mut s: Suite) raises:
     s.check(back_and_forth(log, w, before, after), "...undone, redone, undone")
 
     for i in range(1, 6):
-        log.begin("drag a kinematic mesh", 2)
+        log.begin(w, "drag a kinematic mesh", 2)
         log.touch(w, moving)
         w.teleport(moving, Vec3(Real(i), 0, 0, 0), turn(0.1 * Real(i)))
         log.commit(w)
@@ -335,8 +330,7 @@ def test_merge(mut s: Suite) raises:
     s.check(back_and_forth(log, w, before, after), "...undone, redone, undone")
 
     for i in range(1, 6):
-        log.begin("slider", 3)
-        log.touch_scene(w)
+        log.begin(w, "slider", 3)
         log.touch_joint(w, j)
         w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(Real(i), 0, 0, 0), 0))
         w.set_joint_motor(j, 1, Real(i), 10)
@@ -346,35 +340,33 @@ def test_merge(mut s: Suite) raises:
     s.eqi(log.steps(), 1, "five values of a belt's speed, a motor and two surface materials are one step")
     s.check(back_and_forth(log, w, before, after), "...undone, redone, undone")
 
-    log.begin("slider", 3)
-    log.touch_scene(w)
+    log.begin(w, "slider", 3)
     w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(1, 0, 0, 0), 0))
     log.commit(w)
-    log.begin("slider", 3)
-    log.touch_scene(w)
+    log.begin(w, "slider", 3)
     w.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 3, Vec3(0, 0, 0, 0), 0))
     log.commit(w)
     s.eqi(log.steps(), 0, "back where it began: no step")
 
     # what is not a drag stays apart, with the same key too
-    log.begin("add", 4)
+    log.begin(w, "add", 4)
     log.created(w, w.add_box(Vec3(0, 6, 0, 0), ONE, 1, False))
     log.commit(w)
-    log.begin("add", 4)
+    log.begin(w, "add", 4)
     log.created(w, w.add_box(Vec3(0, 8, 0, 0), ONE, 1, False))
     log.commit(w)
-    log.begin("joint", 5)
+    log.begin(w, "joint", 5)
     log.created_joint(w, w.add_distance_joint(a, b, O, O, 2))
     log.commit(w)
-    log.begin("joint", 5)
+    log.begin(w, "joint", 5)
     log.touch_joint(w, 1)
     w.remove_joint(1)
     log.commit(w)
-    log.begin("move", 6)
+    log.begin(w, "move", 6)
     log.touch(w, a)
     w.teleport(a, Vec3(0, 4, 0, 0), Quat.identity())
     log.commit(w)
-    log.begin("move", 6)
+    log.begin(w, "move", 6)
     log.touch(w, b)
     w.teleport(b, Vec3(2, 4, 0, 0), Quat.identity())
     log.commit(w)
@@ -400,17 +392,17 @@ def test_tiers(mut s: Suite) raises:
     w.scene.set_tier_table([4, 2], [4, 2], [1, 2])
     w.scene.set_body_tiers([0, 0])
     var log = UndoLog()
-    log.begin("far away")
+    log.begin(w, "far away")
     log.touch(w, a)
     w.scene.set_body_tiers([0, 1])
     log.commit(w)
     s.check(log.undo(w) and w.scene.body_tier(1) == 0 and log.redo(w) and w.scene.body_tier(1) == 1, "the solver tier of a body")
-    log.begin("delete")
+    log.begin(w, "delete")
     log.touch(w, a)
     w.remove(a)
     log.commit(w)
     s.check(log.undo(w) and w.scene.body_tier(1) == 1, "comes back with it")
-    log.begin("kinematic")
+    log.begin(w, "kinematic")
     log.touch(w, a)
     w.set_kinematic(a)
     log.commit(w)
@@ -421,15 +413,15 @@ def test_loaded(mut s: Suite) raises:
     var w = world()
     var a = w.add_box(Vec3(0, 1, 0, 0), ONE, 1, False)
     var log = UndoLog()
-    log.begin("move")
+    log.begin(w, "move")
     log.touch(w, a)
     w.teleport(a, Vec3(1, 1, 0, 0), Quat.identity())
     log.commit(w)
     var raised = 0
     for k in range(2):
-        log.begin("outer")
+        log.begin(w, "outer")
         log.touch(w, a)
-        log.begin("inner")
+        log.begin(w, "inner")
         log.touch(w, a)
         w.load(w.save())
         for _ in range(2):
@@ -450,7 +442,7 @@ def test_loaded(mut s: Suite) raises:
             if k == 0:
                 log.touch(w, a)
             elif k == 1:
-                log.touch_scene(w)
+                log.created_joint(w, 0)
             elif k == 2:
                 log.touch_joint(w, 0)
             elif k == 3:

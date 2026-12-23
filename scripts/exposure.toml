@@ -50,7 +50,7 @@
 "ecs.commands" = { status = "pending", issue = 159 }
 "ecs.component" = { status = "exposed" }
 "ecs.entity" = { status = "exposed" }
-"ecs.entity_undo" = { status = "pending", issue = 159 }
+"ecs.entity_undo" = { status = "exposed" }
 "ecs.field_diff" = { status = "exposed" }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
@@ -64,7 +64,7 @@
 "ecs.schema" = { status = "exposed" }
 "ecs.sparse_backend" = { status = "exposed" }
 "ecs.sparse_set" = { status = "pending", issue = 159 }
-"ecs.storage" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"ecs.storage" = { status = "exposed" }
 "ecs.system" = { status = "pending", issue = 159 }
 "ecs.transform" = { status = "exposed" }
 "ecs.transform_systems" = { status = "pending", issue = 159 }

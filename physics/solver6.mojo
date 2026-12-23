@@ -423,6 +423,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if t < 0 or t >= len(self.tier_period):
                 raise Error("set_body_tiers: tier out of range")
         self.tier_of = tiers.copy()
+        self._trim_tiers()
+
+    def _trim_tiers(mut self):
+        """No tier 0 at the end of `tier_of`: the list is as long as the last body with another tier needs."""
+        while len(self.tier_of) > 0 and self.tier_of[len(self.tier_of) - 1] == 0:
+            self.tier_of.shrink(len(self.tier_of) - 1)
+
+    def _set_tier(mut self, i: Int, tier: Int):
+        """The tier of the body in slot `i`."""
+        if self.body_tier(i) == tier:
+            return
+        while len(self.tier_of) <= i:
+            self.tier_of.append(0)
+        self.tier_of[i] = tier
+        self._trim_tiers()
 
     def clear_tiers(mut self):
         self.tier_iters = List[Int]()
@@ -630,7 +645,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """Drop rule `k`. The other rules keep their indices."""
         if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
             raise Error("ContactScene6.remove_contact_rule: no such rule")
-        self.rules[k].body = -1
+        self.rules[k] = ContactRule.free()
         self._trim_rules()
 
     def _trim_rules(mut self):
@@ -947,10 +962,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._drop_kin(i)
         for ref r in self.rules:
             if r.body == i:
-                r.body = -1
+                r = ContactRule.free()
         self._trim_rules()
-        if i < len(self.tier_of):
-            self.tier_of[i] = 0
+        self._set_tier(i, 0)
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
             if self.cache[c].a != i and self.cache[c].b != i:
@@ -4581,6 +4595,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         if t < 0 or t >= nt:
             raise Error("physics.serialize: corrupt snapshot (tier out of range)")
         sc.tier_of.append(t)
+    sc._trim_tiers()
     var nil = r.ri()
     if nil < 0 or nil > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")

@@ -17,6 +17,14 @@ struct Retired(Copyable, Defaultable, Movable):
     def __init__(out self):
         self.next = Dict[Int, Int]()
 
+    def ids(self) -> List[Int]:
+        """Those in `next`, in order."""
+        var out = List[Int]()
+        for id in self.next.keys():
+            out.append(id)
+        sort(out)
+        return out^
+
     def retire(mut self, mut gens: List[Int], mut free_ids: List[Int], e: Entity):
         """`e` was despawned: its id is free, and the next occupant's generation is past every one given out."""
         var g = e.gen + 1

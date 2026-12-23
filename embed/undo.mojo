@@ -2,31 +2,32 @@
 
 An editor groups its edits into transactions and names what it is going to change:
 
-    log.begin("move")
+    log.begin(world, "move")
     log.touch(world, h)          # before changing body h
     world.teleport(h, ...)
     log.commit(world)            # an edit that changed nothing leaves no step
 
-    log.begin("add")
+    log.begin(world, "add")
     var h = world.add_box(...)
     log.created(world, h)        # a body that did not exist before the transaction
     log.commit(world)
 
-    log.begin("delete")
+    log.begin(world, "delete")
     log.touch(world, h)
     world.remove_joint(j)        # joints of a named body, and contact rules, need no name of their own
     world.remove(h)
     log.commit(world)
 
-`touch_joint` / `created_joint` name a joint between bodies that are not named, `touch_terrain` a part of a heightfield,
-`touch_scene` an edit that belongs to no body (a contact rule, a surface material, a drive). A body can have any shape; the
-edit may change any of its properties, its collision layer, tier and host values, make it static or kinematic, move the
-vertices of its mesh, dig its heightfield, edit edge flags and triangle materials, or replace its shape.
+`touch_joint` / `created_joint` name a joint between bodies that are not named, `touch_terrain` a part of a heightfield.
+Edits that belong to no body (a contact rule, a surface material, a drive) are found without a name. A body can have any
+shape; the edit may change any of its properties, its collision layer, tier and host values, make it static or kinematic,
+move the vertices of its mesh, dig its heightfield, edit edge flags and triangle materials, or replace its shape.
 
 A step holds the fields that changed (`embed.undo_step`), so `undo` puts those back and leaves alone what the simulation
 did since. A removed body comes back under its old handle: the selection and references an editor holds are valid again.
-Right after the edit (no tick since) `undo` also puts back who was asleep, so the world's save is the one from before, byte
-for byte; later it wakes what it touches. The contact impulses of the last step are not kept.
+Right after the edit (no tick since, and none of the bodies it woke moved by others) `undo` also puts back who was asleep,
+so the world's save is the one from before, byte for byte; later it wakes what it touches. The contact impulses of the last
+step are not kept.
 
 Transactions nest: `commit` of an inner one makes its edits part of the outer one, `abort` takes back the innermost one.
 Consecutive transactions with the same non-zero `merge_key` on the same bodies merge into one step (a drag is one undo).
@@ -36,23 +37,97 @@ A new step ends the redo chain; the oldest steps are dropped past `max_steps` or
 of a removed one, a joint on a body that would go, a body of the step removed. The log goes on after `EmbedWorld.load` of a
 save of the same world (an editor's play and stop), but not across a load inside a transaction.
 
-It keeps no entity state (ROADMAP 17.97): touching a body whose entity has a parent or children raises, and a body brought
-back by an undo is a new entity.
+Entities (ROADMAP 17.97, `embed.undo_tree`): `touch` of a body also names what is below its entity, which moves and goes with
+it; `touch_entity` and `created_entity` name an entity with or without a body. A removed one comes back under its old handle,
+with its parent, children and groups in their old places in each list. An edit of the game's own components in the same step
+is `embed.history.History`.
 
-`SnapshotUndo` is the other implementation of the same contract: one deterministic snapshot (`EmbedWorld.save`) per step. It
-restores everything `save` holds and the host's materials, and costs memory in proportion to the world.
+Not part of a step: soft bodies, ropes, cloth, water, and the bonds of a fractured object.
+
+`SnapshotUndo` is the other implementation of the same contract, `EditLog`: one deterministic snapshot (`EmbedWorld.save`) on
+either side of a step. It restores everything `save` holds and the host's materials, and costs memory in proportion to the
+world.
 """
 
 from std.collections import Deque
 from collision.collider_set import SHAPE_HEIGHTFIELD
-from embed.undo_step import apply, check, close, field_of, Fields, join, Level, Step
+from ecs.entity import Entity
+from embed.entities import pack_entity
+from embed.undo_apply import apply, check, look
+from embed.undo_level import Level
+from embed.undo_rows import field_of, Fields
+from embed.undo_step import close, join, mark_rest, Step
 from embed.world import EmbedWorld, unpack_body
 from geometry.vec import Real
 
 comptime NO_LIMIT = 1 << 62
+# what became of a transaction (`UndoLog._commit`)
+comptime NOTHING = 0  # it changed nothing, or is part of the transaction around it
+comptime NEW = 1  # a step
+comptime JOINED = 2  # part of the step before it
+comptime GONE = 3  # so too, and that ended where it began: neither is left
 
 
-struct UndoLog(Movable):
+trait EditLog(Movable, Deinitable):
+    """What an editor needs of its history. `UndoLog` and `SnapshotUndo` give back the same worlds
+    (`tests/test_undo_parity.mojo`); code that is generic over this trait takes one of them when it is compiled."""
+
+    def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0) raises:
+        ...
+
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
+        ...
+
+    def created(mut self, world: EmbedWorld, h: Int64) raises:
+        ...
+
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+        ...
+
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+        ...
+
+    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
+        ...
+
+    def created_joint(mut self, world: EmbedWorld, slot: Int) raises:
+        ...
+
+    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
+        ...
+
+    def commit(mut self, mut world: EmbedWorld) raises:
+        ...
+
+    def abort(mut self, mut world: EmbedWorld) raises:
+        ...
+
+    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
+        ...
+
+    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
+        ...
+
+    def steps(self) -> Int:
+        ...
+
+    def bytes(self) -> Int:
+        ...
+
+    def can_undo(self) -> Bool:
+        ...
+
+    def can_redo(self) -> Bool:
+        ...
+
+    def undo_name(self) -> String:
+        ...
+
+    def redo_name(self) -> String:
+        ...
+
+
+struct UndoLog(EditLog):
     var past: Deque[Step]
     var future: List[Step]
     var levels: List[Level]  # open transactions, the outermost first
@@ -100,12 +175,18 @@ struct UndoLog(Movable):
             except:
                 debug_assert(False, "UndoLog: the stack is empty")
 
+    def drop_redo(mut self):
+        """Forget the steps that were undone."""
+        for k in range(len(self.future)):
+            self.held -= self.future[k].cost
+        self.future.clear()
+
     # ------------------------------------------------------------------ naming what an edit changes
 
-    def begin(mut self, name: String, merge_key: Int = 0):
+    def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0):
         """Open a transaction, inside the open one if there is one. A step has the name and the `merge_key` of the
         outermost; a key other than 0 lets it merge with the step before it."""
-        self.levels.append(Level(name, merge_key))
+        self.levels.append(Level(world, name, merge_key))
         self.depth += 1
 
     def _open(self, who: String) raises -> Int:
@@ -113,16 +194,25 @@ struct UndoLog(Movable):
             raise Error("UndoLog." + who + ": no open transaction")
         return self.depth - 1
 
-    def touch(mut self, world: EmbedWorld, h: Int64) raises:
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
         """Call before changing or removing body `h`. Touching a body twice in a transaction is harmless."""
         var n = self._open("touch")
-        if h in self.levels[n].body_at:
-            return
-        if not world.is_alive(h):
+        if world.is_alive(h):
+            var e = world.ents.entity_of(unpack_body(h))
+            if e.id >= 0:
+                self._name(world, e, below)
+            else:
+                self.levels[n].add_body(world, h, True)
+        elif h not in self.levels[n].body_at:
             raise Error("UndoLog.touch: the handle is not a live body")
-        if world.entity_linked(h):
-            raise Error("UndoLog.touch: the body's entity has a parent or children, which this log does not keep; use SnapshotUndo")
-        self.levels[n].add_body(world, h, True)
+
+    def _name(mut self, world: EmbedWorld, e: Entity, below: Bool) raises:
+        var n = self.depth - 1
+        if not below:
+            self.levels[n].add_entity(world, e, True)
+            return
+        for x in world.ents.ecs.rels.subtree(e):
+            self.levels[n].add_entity(world, x, True)
 
     def created(mut self, world: EmbedWorld, h: Int64) raises:
         """Call right after adding body `h` inside the transaction."""
@@ -132,7 +222,34 @@ struct UndoLog(Movable):
         for k in range(self.depth):
             if h in self.levels[k].body_at:
                 raise Error("UndoLog.created: the body is already in this transaction")
-        self.levels[n].add_body(world, h, False)
+        var e = world.ents.entity_of(unpack_body(h))
+        if e.id >= 0:
+            self.levels[n].add_entity(world, e, False)
+        else:
+            self.levels[n].add_body(world, h, False)
+
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+        """Call before changing or removing entity `e`, whether it has a body or not."""
+        var n = self._open("touch_entity")
+        if world.entity_alive(e):
+            self._name(world, world.ents.unpack(e), below)
+        elif e not in self.levels[n].ent_at:
+            raise Error("UndoLog.touch_entity: the handle is not a live entity")
+
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+        """Call right after making entity `e` inside the transaction. What was made below it is named too."""
+        var n = self._open("created_entity")
+        if not world.entity_alive(e):
+            raise Error("UndoLog.created_entity: the handle is not a live entity")
+        for k in range(self.depth):
+            if e in self.levels[k].ent_at:
+                raise Error("UndoLog.created_entity: the entity is already in this transaction")
+        for x in world.ents.ecs.rels.subtree(world.ents.unpack(e)):
+            var known = False
+            for k in range(self.depth):
+                known = known or pack_entity(x) in self.levels[k].ent_at
+            if not known:
+                self.levels[n].add_entity(world, x, False)
 
     def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
         """Call before changing or removing joint `slot`. Touching it twice is harmless."""
@@ -154,86 +271,129 @@ struct UndoLog(Movable):
         var n = self._open("touch_terrain")
         if not world.is_alive(h) or world.scene.colliders.shape[unpack_body(h).index()] != SHAPE_HEIGHTFIELD:
             raise Error("UndoLog.touch_terrain: the handle is not a live heightfield")
-        self.levels[n].look(world)
         self.levels[n].add_ground(world, h, world.scene.colliders.fields[field_of(world, h)].blocks_in(cx, cz, radius))
-
-    def touch_scene(mut self, world: EmbedWorld) raises:
-        """Call before an edit that belongs to no body: a contact rule, a surface material, a drive."""
-        self.levels[self._open("touch_scene")].look(world)
 
     # ------------------------------------------------------------------ closing a transaction
 
-    def commit(mut self, world: EmbedWorld) raises:
+    def commit(mut self, mut world: EmbedWorld) raises:
         """Close the innermost transaction. The outermost one becomes a step, unless it changed nothing: that leaves no
         step and keeps the redo chain."""
-        var n = self._open("commit")
-        var top = self.levels.pop()
-        self.depth = n
-        if n > 0:
-            self.levels[n - 1].absorb(top^)
-            return
-        var st = close(top, world, self.fields)
-        if not st.is_empty():
-            self._push(st^)
+        _ = self._commit(world, True)
 
-    def _push(mut self, var st: Step) raises:
-        for k in range(len(self.future)):
-            self.held -= self.future[k].cost
-        self.future.clear()
+    def _commit(mut self, mut world: EmbedWorld, may_join: Bool) raises -> Int:
+        """`commit`, and what became of the transaction. Without `may_join` it does not merge with the step before it."""
+        var n = self._open("commit")
+        var top = self._pop()
+        if top.loads != world.loads:
+            if n > 0:
+                self.levels[n - 1].absorb(top^)  # the outermost one says so, unless it named nothing at all
+            elif not top.names_nothing():
+                raise Error("UndoLog.commit: the world was loaded or cleared inside the transaction, which is forgotten")
+            return NOTHING
+        if n > 0:
+            world.ents.ecs.rels.unwatch(top.watch)
+            self.levels[n - 1].absorb(top^)
+            return NOTHING
+        try:
+            var st = _close(top, world, self.fields)
+            return NOTHING if st.is_empty() else self._push(st^, world, may_join)
+        finally:
+            world.ents.ecs.rels.unwatch(top.watch)
+
+    def _pop(mut self) raises -> Level:
+        self.depth -= 1
+        return self.levels.pop()
+
+    def _push(mut self, var st: Step, world: EmbedWorld, may_join: Bool) raises -> Int:
+        self.drop_redo()
         var n = len(self.past)
-        if n > 0 and join(self.past[n - 1], st, self.fields):
+        var came = NEW
+        if may_join and n > 0 and join(self.past[n - 1], st, self.fields):
             self.held -= self.past[n - 1].cost
             if self.past[n - 1].is_empty():
                 _ = self.past.pop()  # dragged back to where it started: no step at all
-                return
+                return GONE
+            mark_rest(self.past[n - 1], world, self.fields)
             self.past[n - 1].cost = self.past[n - 1].bytes()
             self.held += self.past[n - 1].cost
+            came = JOINED
         else:
             st.cost = st.bytes()
             self.held += st.cost
             self.past.append(st^)
         while len(self.past) > 1 and (len(self.past) > self.max_steps or self.held > self.max_bytes):
             self.drop_oldest()
+        return came
+
+    def is_forgotten(self, world: EmbedWorld) -> Bool:
+        """The world was loaded or cleared since the innermost `begin`: what that transaction names is not there any more."""
+        return self.depth > 0 and self.levels[self.depth - 1].loads != world.loads
 
     def abort(mut self, mut world: EmbedWorld) raises:
         """Take back what was done since the innermost `begin` and close that transaction. Raises, with the world and the
         transaction as they are, when something the transaction did not name is in the way."""
-        var n = self._open("abort")
-        if self.levels[n].seen and self.levels[n].loads != world.loads:
-            self.depth = n
-            _ = self.levels.pop()
-            raise Error("UndoLog.abort: the world was loaded or cleared inside the transaction, which is forgotten")
-        var st = close(self.levels[n], world, self.fields)
-        check(st, world, True)
+        _ = self._open("abort")
+        if self.is_forgotten(world):
+            if not self._pop().names_nothing():
+                raise Error("UndoLog.abort: the world was loaded or cleared inside the transaction, which is forgotten")
+            return
+        var st = self._way_back(world)
+        self._take_back(st, world)
+
+    def _way_back(self, mut world: EmbedWorld) raises -> Step:
+        """What the innermost transaction did. Raises when something is in the way of taking it back."""
+        var st = _close(self.levels[self.depth - 1], world, self.fields)
+        look(st, world)
+        check(st, world, True, self.fields)
+        return st^
+
+    def _take_back(mut self, mut st: Step, mut world: EmbedWorld) raises:
         apply(st, world, True, self.fields)
-        _ = self.levels.pop()
-        self.depth = n
+        world.ents.ecs.rels.unwatch(self._pop().watch)
 
     # ------------------------------------------------------------------ undo / redo
 
     def undo(mut self, mut world: EmbedWorld) raises -> Bool:
         """Undo the latest step. False when there is none. Raises, with nothing changed and the step still on the stack,
         when something done outside the log is in the way."""
-        if self.depth > 0:
-            raise Error("UndoLog.undo: a transaction is open")
-        var n = len(self.past) - 1
-        if n < 0:
+        if not self._ready(world, True):
             return False
-        check(self.past[n], world, True)
-        apply(self.past[n], world, True, self.fields)
-        self.future.append(self.past.pop())
+        self._go(world, True)
         return True
 
     def redo(mut self, mut world: EmbedWorld) raises -> Bool:
-        if self.depth > 0:
-            raise Error("UndoLog.redo: a transaction is open")
-        var n = len(self.future) - 1
-        if n < 0:
+        if not self._ready(world, False):
             return False
-        check(self.future[n], world, False)
-        apply(self.future[n], world, False, self.fields)
-        self.past.append(self.future.pop())
+        self._go(world, False)
         return True
+
+    def _ready(self, mut world: EmbedWorld, undo: Bool) raises -> Bool:
+        """Is there a step in that direction? Raises when something is in the way of it."""
+        if self.depth > 0:
+            raise Error("UndoLog." + ("undo" if undo else "redo") + ": a transaction is open")
+        if (len(self.past) if undo else len(self.future)) == 0:
+            return False
+        if undo:
+            look(self.past[len(self.past) - 1], world)
+            check(self.past[len(self.past) - 1], world, True, self.fields)
+        else:
+            look(self.future[len(self.future) - 1], world)
+            check(self.future[len(self.future) - 1], world, False, self.fields)
+        return True
+
+    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises:
+        if undo:
+            apply(self.past[len(self.past) - 1], world, True, self.fields)
+            self.future.append(self.past.pop())
+        else:
+            apply(self.future[len(self.future) - 1], world, False, self.fields)
+            self.past.append(self.future.pop())
+
+
+def _close(level: Level, mut world: EmbedWorld, f: Fields) raises -> Step:
+    if level.is_behind(world):
+        world._sync_entities()
+    return close(level, world, f)
 
 
 struct Snapshot(Copyable, Equatable, Movable):
@@ -265,68 +425,144 @@ struct Snapshot(Copyable, Equatable, Movable):
         return len(self.data) + 4 * (len(self.material) + len(self.material_gen))
 
 
-struct SnapshotUndo(Movable):
-    """The same contract with one deterministic snapshot per step: `begin` keeps the world, `commit` keeps the world after
-    the edit, `undo` / `redo` load them. Simple and complete (whatever `save` holds comes back), but each step costs two
-    snapshots, which is the whole world however small the edit, and takes back what the simulation did since too."""
+@fieldwise_init
+struct SnapshotStep(Copyable, Movable):
+    var name: String
+    var merge_key: Int
+    var named: List[Tuple[Int, Int64]]  # what the edit was said to change: `NAMED_*` and the handle or slot
+    var before: Snapshot
+    var after: Snapshot
 
-    var before: List[Snapshot]
-    var after: List[Snapshot]
-    var fbefore: List[Snapshot]
-    var fafter: List[Snapshot]
-    var pending: Snapshot
-    var open: Bool
+
+comptime NAMED_BODY = 0
+comptime NAMED_ENTITY = 1
+comptime NAMED_JOINT = 2
+comptime NAMED_NEW = 3  # something made: the step is not part of a drag
+
+
+struct SnapshotUndo(EditLog):
+    """The same contract with the whole world: `begin` keeps a snapshot, `commit` keeps the world after the edit, `undo` and
+    `redo` load them. Simple and complete (whatever `save` holds comes back), but each step costs two snapshots, however
+    small the edit, and takes back what the simulation did since too. The names are only used to tell a drag."""
+
+    var past: List[SnapshotStep]
+    var future: List[SnapshotStep]
+    var open: List[SnapshotStep]  # the outermost transaction first; `after` is empty
 
     def __init__(out self):
-        self.before = List[Snapshot]()
-        self.after = List[Snapshot]()
-        self.fbefore = List[Snapshot]()
-        self.fafter = List[Snapshot]()
-        self.pending = Snapshot()
-        self.open = False
+        self.past = List[SnapshotStep]()
+        self.future = List[SnapshotStep]()
+        self.open = List[SnapshotStep]()
 
     def can_undo(self) -> Bool:
-        return len(self.before) > 0
+        return len(self.past) > 0
 
     def can_redo(self) -> Bool:
-        return len(self.fbefore) > 0
+        return len(self.future) > 0
 
-    def begin(mut self, world: EmbedWorld) raises:
-        if self.open:
-            raise Error("SnapshotUndo.begin: a transaction is open")
-        self.pending = Snapshot(world)
-        self.open = True
+    def undo_name(self) -> String:
+        return self.past[len(self.past) - 1].name if len(self.past) > 0 else String()
 
-    def commit(mut self, world: EmbedWorld) raises:
-        if not self.open:
-            raise Error("SnapshotUndo.commit: no open transaction")
-        self.open = False
-        var now = Snapshot(world)
-        if now == self.pending:
-            return
-        self.fbefore.clear()
-        self.fafter.clear()
-        self.before.append(self.pending.copy())
-        self.after.append(now^)
+    def redo_name(self) -> String:
+        return self.future[len(self.future) - 1].name if len(self.future) > 0 else String()
 
-    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
-        if len(self.before) == 0:
-            return False
-        self.before[len(self.before) - 1].put_back(world)
-        self.fbefore.append(self.before.pop())
-        self.fafter.append(self.after.pop())
-        return True
-
-    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
-        if len(self.fbefore) == 0:
-            return False
-        self.fafter[len(self.fafter) - 1].put_back(world)
-        self.before.append(self.fbefore.pop())
-        self.after.append(self.fafter.pop())
-        return True
+    def steps(self) -> Int:
+        return len(self.past)
 
     def bytes(self) -> Int:
         var n = 0
-        for i in range(len(self.before)):
-            n += self.before[i].bytes() + self.after[i].bytes()
+        for st in self.past:
+            n += st.before.bytes() + st.after.bytes()
+        for st in self.future:
+            n += st.before.bytes() + st.after.bytes()
         return n
+
+    def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0):
+        self.open.append(SnapshotStep(name, merge_key, List[Tuple[Int, Int64]](), Snapshot(world), Snapshot()))
+
+    def _name(mut self, kind: Int, id: Int64, there: Bool) raises:
+        var n = len(self.open)
+        if n == 0:
+            raise Error("SnapshotUndo: no open transaction")
+        for x in self.open[n - 1].named:
+            if x[0] == kind and x[1] == id:
+                return
+        if not there:
+            raise Error("SnapshotUndo: the handle names nothing that is there")
+        self.open[n - 1].named.append((kind, id))
+
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
+        self._name(NAMED_BODY, h, world.is_alive(h))
+
+    def created(mut self, world: EmbedWorld, h: Int64) raises:
+        self._name(NAMED_NEW, h, world.is_alive(h))
+
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+        self._name(NAMED_ENTITY, e, world.entity_alive(e))
+
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+        self._name(NAMED_NEW, e, world.entity_alive(e))
+
+    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
+        self._name(NAMED_JOINT, Int64(slot), 0 <= slot < len(world.scene.joints))
+
+    def created_joint(mut self, world: EmbedWorld, slot: Int) raises:
+        self._name(NAMED_NEW, Int64(slot), 0 <= slot < len(world.scene.joints))
+
+    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
+        self._name(NAMED_BODY, h, world.is_alive(h))
+
+    def commit(mut self, mut world: EmbedWorld) raises:
+        if len(self.open) == 0:
+            raise Error("SnapshotUndo.commit: no open transaction")
+        var st = self.open.pop()
+        var n = len(self.open)
+        if n > 0:
+            for x in st.named:
+                self._name(x[0], x[1], True)
+            return
+        st.after = Snapshot(world)
+        if st.after == st.before:
+            return
+        self.future.clear()
+        n = len(self.past)
+        if n == 0 or not _is_drag(self.past[n - 1], st):
+            self.past.append(st^)
+            return
+        self.past[n - 1].after = st.after.copy()
+        if self.past[n - 1].after == self.past[n - 1].before:
+            _ = self.past.pop()
+
+    def abort(mut self, mut world: EmbedWorld) raises:
+        if len(self.open) == 0:
+            raise Error("SnapshotUndo.abort: no open transaction")
+        self.open.pop().before.put_back(world)
+
+    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
+        return self._go(world, True)
+
+    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
+        return self._go(world, False)
+
+    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises -> Bool:
+        if len(self.open) > 0:
+            raise Error("SnapshotUndo: a transaction is open")
+        if undo and len(self.past) > 0:
+            self.past[len(self.past) - 1].before.put_back(world)
+            self.future.append(self.past.pop())
+            return True
+        if not undo and len(self.future) > 0:
+            self.future[len(self.future) - 1].after.put_back(world)
+            self.past.append(self.future.pop())
+            return True
+        return False
+
+
+def _is_drag(a: SnapshotStep, b: SnapshotStep) -> Bool:
+    """`b` goes on with what `a` began: the same key and the same names, nothing made."""
+    if b.merge_key == 0 or a.merge_key != b.merge_key or len(a.named) != len(b.named):
+        return False
+    for i in range(len(a.named)):
+        if a.named[i][0] == NAMED_NEW or a.named[i][0] != b.named[i][0] or a.named[i][1] != b.named[i][1]:
+            return False
+    return True

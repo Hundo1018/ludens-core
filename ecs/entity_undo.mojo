@@ -112,6 +112,14 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
                 return i
         return -1
 
+    @staticmethod
+    def _row_of(cid: Int) -> Int:
+        comptime for i in range(Self.N):
+            comptime T = Self.Cs[i]
+            if T.ID == cid:
+                return i
+        return -1
+
     # ------------------------------------------------------------------ transactions
 
     def begin(mut self):
@@ -145,6 +153,75 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         self.depth -= 1
         if self.depth == 0:
             self.open_txn = -1
+
+    def forget(mut self) raises:
+        """Close the innermost transaction without a record: what was done since its `begin` stays and is not undone."""
+        if self.depth == 0:
+            raise Error("EntityUndo.forget: no transaction is open")
+        var mark = self.marks.pop()
+        while len(self.past) > mark:
+            self._forget(self.past.pop())
+        self.depth -= 1
+        if self.depth == 0:
+            self.open_txn = -1
+
+    def drop_redo(mut self):
+        """Forget the steps that were undone."""
+        while len(self.future) > 0:
+            self._forget(self.future.pop())
+
+    def join_last(mut self) raises -> Bool:
+        """Make the two latest steps one, with one record for a component that both changed. False when nothing is left of
+        them, because the second put back what the first had changed."""
+        if self.depth > 0 or self.closed < 2:
+            raise Error("EntityUndo.join_last: there are no two closed steps")
+        var late = List[DelStep]()
+        var txn = self.past[len(self.past) - 1].txn
+        while self.past[len(self.past) - 1].txn == txn:
+            late.append(self.past.pop())
+        txn = self.past[len(self.past) - 1].txn
+        self.closed -= 1
+        while len(late) > 0:
+            var s = late.pop()
+            s.txn = txn
+            self._join_record(s^)
+        if len(self.past) > 0 and self.past[len(self.past) - 1].txn == txn:
+            return True
+        self.closed -= 1
+        return False
+
+    def _join_record(mut self, var s: DelStep) raises:
+        """Put `s` on `past`: into the last record of its step that is about the same component of the same entity, when
+        that is one of the same kind."""
+        for k in reversed(range(len(self.past))):
+            var r = self.past[k].copy()
+            if r.txn != s.txn or s.cid < 0:
+                break
+            if r.gone != s.gone or (r.cid >= 0 and r.cid != s.cid):
+                continue
+            if r.kind != s.kind:
+                break
+            if s.kind == STEP_CHANGE:
+                swap(r.after, s.after)
+                self.past[k] = r^
+                self._forget(s)
+                return
+            var all = FieldDiffs()
+            _ = all.join(self.rows[Self._row_of(s.cid)], r.fields, r.span(), s.fields, s.span())
+            self.held -= self._cost(r) + self._cost(s)
+            if len(all.field) > 0:
+                r.fields = all^
+                self.held += self._cost(r)
+                self.past[k] = r^
+                return
+            var over = List[DelStep]()
+            while len(self.past) > k + 1:
+                over.append(self.past.pop())
+            _ = self.past.pop()
+            while len(over) > 0:
+                self.past.append(over.pop())
+            return
+        self.past.append(s^)
 
     def steps(self) -> Int:
         """Undo steps on the stack (a transaction counts once, an open one when it has edits)."""
@@ -207,8 +284,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
     def _close(mut self):
         """The records on top of `past` are a finished step."""
         self.closed += 1
-        while len(self.future) > 0:
-            self._forget(self.future.pop())
+        self.drop_redo()
         while self.closed > 1 and (self.closed > self.max_steps or self.held > self.max_bytes):
             self.drop_oldest()
 

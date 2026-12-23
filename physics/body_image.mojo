@@ -67,8 +67,8 @@ def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: Body
         _ = sc.bset.push(im.row.body.copy(), im.row.motion)
     sc.bset.set_row(i, im.row)
     sc.colliders.set_row(i, im.shape)
-    if i < len(sc.tier_of) and im.tier < len(sc.tier_period):
-        sc.tier_of[i] = im.tier
+    if im.tier < len(sc.tier_period):
+        sc._set_tier(i, im.tier)
     if len(im.kin) > 0:
         sc._put_kin(i, im.kin.copy(), im.kin_at)
     else:

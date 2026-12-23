@@ -133,7 +133,7 @@ def names(text: String) -> List[String]:
 
 
 def delete(mut log: UndoLog, mut w: EmbedWorld, h: Int64) raises:
-    log.begin("delete")
+    log.begin(w, "delete")
     log.touch(w, h)
     w.remove_joint(0)  # not named to the log: it finds the joints of what was deleted
     w.remove(h)
@@ -173,7 +173,7 @@ def test_shapes(mut s: Suite) raises:
         bad += Int(not log.undo(b)) + Int(bytes_of(b) != before)
         s.eqi(bad, 0, labels[k] + ": also with the world loaded in between")
 
-        log.begin("make")
+        log.begin(b, "make")
         var made = add_kind(b, k, 9)
         b.set_user(made, 5)
         log.created(b, made)
@@ -194,7 +194,7 @@ def test_replaced(mut s: Suite) raises:
     var before = bytes_of(a)
     var h = a.bodies()[3]
     var log = UndoLog()
-    log.begin("resize")
+    log.begin(a, "resize")
     log.touch(a, h)
     var rec = body_record(a, h)
     rec.size = Vec3(0.3, 0.25, 0.2, 0)
@@ -208,7 +208,7 @@ def test_replaced(mut s: Suite) raises:
     s.check(log.redo(a) and bytes_of(a) == after, "redo takes them")
 
     # a hull instead of the box: another shape with data of its own
-    log.begin("reshape")
+    log.begin(a, "reshape")
     log.touch(a, h)
     a.remove(h)
     a.reserve_slot(h)
@@ -230,7 +230,7 @@ def test_fields(mut s: Suite) raises:
     var q = plain.add_box(Vec3(3, 5, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1, False)
     var log = UndoLog()
 
-    log.begin("friction")
+    log.begin(a, "friction")
     log.touch(a, h)
     a.scene.set_friction(i, 0.33)
     a.set_material(h, 4)
@@ -249,7 +249,7 @@ def test_fields(mut s: Suite) raises:
 
     # the first property anyone sets switches a solver pass on; undo switches it off when nobody needs it
     var before = bytes_of(plain)
-    log.begin("damping")
+    log.begin(plain, "damping")
     log.touch(plain, p)
     plain.scene.set_damping(unpack_body(p), 2, 2)
     plain.scene.set_rolling_resistance(0, 0.1)
@@ -269,7 +269,7 @@ def test_fields(mut s: Suite) raises:
     before_break.set_joint_break(0, Real.MAX, Real.MAX)
     before_break.scene.any_break = False
     before = bytes_of(before_break)
-    log.begin("breakable")
+    log.begin(before_break, "breakable")
     log.touch_joint(before_break, c)
     before_break.set_joint_break(c, 50, 60)
     log.commit(before_break)
@@ -282,8 +282,7 @@ def test_scene(mut s: Suite) raises:
     var a = stage(4)
     var log = UndoLog()
     var before = bytes_of(a)
-    log.begin("belt")
-    log.touch_scene(a)
+    log.begin(a, "belt")
     a.scene.set_contact_rule(0, ContactRule(RULE_CONVEYOR, 1, Vec3(0, 0, 2, 0), 0))
     _ = a.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
     a.set_material_friction(3, 0.2)
@@ -294,7 +293,7 @@ def test_scene(mut s: Suite) raises:
     s.check(log.redo(a) and bytes_of(a) == after, "and redone")
 
     var h = a.bodies()[1]
-    log.begin("edges")
+    log.begin(a, "edges")
     log.touch(a, h)
     a.scene.set_mesh_active_angle(unpack_body(h), 1.0)
     a.scene.set_triangle_materials(unpack_body(h), [2, 3])
@@ -307,7 +306,7 @@ def test_scene(mut s: Suite) raises:
     a.set_kinematic(h)
     run(a, 3)
     var here = bytes_of(a)
-    log.begin("move")
+    log.begin(a, "move")
     log.touch(a, h)
     a.teleport(h, Vec3(0.5, 0.25, 0, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 0.5))
     log.commit(a)
@@ -317,7 +316,7 @@ def test_scene(mut s: Suite) raises:
     _ = log.redo(a)
     a.scene._refresh_kinematic_meshes()
     s.check(bytes_of(a) == there, "and there again")
-    log.begin("static")
+    log.begin(a, "static")
     log.touch(a, h)
     a.scene.set_static(unpack_body(h))
     log.commit(a)
@@ -337,7 +336,7 @@ def test_sleep(mut s: Suite) raises:
     s.eqi(asleep, 6, "two stacks of three are asleep")
     var before = bytes_of(a)
     var log = UndoLog()
-    log.begin("push")
+    log.begin(a, "push")
     log.touch(a, hs[1])
     a.set_velocity(hs[1], Vec3(0.5, 0, 0, 0), O)
     log.commit(a)
@@ -351,7 +350,7 @@ def test_sleep(mut s: Suite) raises:
 
     # a tick inside the transaction, and a drag over ticks: the recorded sleep state is of another time
     run(a, 300)
-    log.begin("drag", 3)
+    log.begin(a, "drag", 3)
     log.touch(a, hs[5])
     a.teleport(hs[5], Vec3(5, 2.6, 0, 0), Quat.identity())
     run(a, 1)
@@ -369,11 +368,11 @@ def test_nested(mut s: Suite) raises:
     def move(mut w: EmbedWorld, h: Int64, x: Real) raises:
         w.teleport(h, Vec3(x, 7, 0, 0), Quat.identity())
 
-    log.begin("outer")
+    log.begin(a, "outer")
     log.touch(a, hs[3])
     move(a, hs[3], 4)
     var middle = bytes_of(a)
-    log.begin("inner")
+    log.begin(a, "inner")
     log.touch(a, hs[3])
     log.touch(a, hs[1])
     move(a, hs[3], 5)
@@ -389,8 +388,8 @@ def test_nested(mut s: Suite) raises:
     s.eqi(log.steps(), 1, "the outer transaction is a step")
     s.check(log.undo(a) and bytes_of(a) == start, "whose undo takes the rest back")
 
-    log.begin("outer")
-    log.begin("inner")
+    log.begin(a, "outer")
+    log.begin(a, "inner")
     log.touch(a, hs[4])
     move(a, hs[4], 6)
     log.commit(a)
@@ -398,15 +397,15 @@ def test_nested(mut s: Suite) raises:
     log.touch(a, hs[3])
     move(a, hs[3], 9)
     var end = bytes_of(a)
-    log.begin("nothing")
+    log.begin(a, "nothing")
     log.abort(a)
     log.commit(a)
     s.check(log.undo(a) and bytes_of(a) == start and log.redo(a) and bytes_of(a) == end, "an inner commit is part of the outer step")
     _ = log.undo(a)
-    log.begin("outer")
+    log.begin(a, "outer")
     log.touch(a, hs[3])
     move(a, hs[3], 4)
-    log.begin("inner")
+    log.begin(a, "inner")
     log.touch(a, hs[1])
     move(a, hs[1], 5)
     log.commit(a)
@@ -440,7 +439,7 @@ def test_refused(mut s: Suite) raises:
     changed += Int(bytes_of(a) != before)
 
     log = UndoLog()
-    log.begin("make")
+    log.begin(a, "make")
     var made = add_kind(a, 3)
     log.created(a, made)
     log.commit(a)
@@ -451,7 +450,7 @@ def test_refused(mut s: Suite) raises:
     except:
         refused += 1
     changed += Int(bytes_of(a) != before)
-    log.begin("two bodies")
+    log.begin(a, "two bodies")
     log.touch(a, hs[3])
     log.touch(a, hs[4])
     a.set_user(hs[3], 1)
@@ -483,7 +482,7 @@ def test_limits(mut s: Suite) raises:
         tris.append(i + 50)
     for _ in range(5):
         var big = a.add_trimesh(O, v, tris)
-        log.begin("delete a mesh")
+        log.begin(a, "delete a mesh")
         log.touch(a, big)
         a.remove(big)
         log.commit(a)
@@ -491,26 +490,26 @@ def test_limits(mut s: Suite) raises:
     s.check(each > 1000 * 12 + 900 * 12, "a deleted mesh costs its vertices and triangles")
     s.eqi(log.steps(), 5, "no byte limit by default")
     log.max_bytes = each * 3 + each // 2
-    log.begin("small")
+    log.begin(a, "small")
     log.touch(a, h)
     a.set_user(h, 1)
     log.commit(a)
     s.eqi(log.steps(), 4, "past max_bytes the oldest steps go")
     s.check(log.bytes() <= log.max_bytes, "until the rest fits")
     log.max_bytes = 10
-    log.begin("small")
+    log.begin(a, "small")
     log.touch(a, h)
     a.set_user(h, 2)
     log.commit(a)
     s.check(log.steps() == 1 and log.undo(a) and a.get_user(h) == 1, "the latest step is kept whatever it costs")
     s.check(log.redo(a) and log.undo(a), "and stays usable")
-    log.begin("other")
+    log.begin(a, "other")
     log.touch(a, h)
     a.set_user(h, 7)
     log.commit(a)
     _ = log.undo(a)
     var held = log.bytes()
-    log.begin("other")
+    log.begin(a, "other")
     log.touch(a, h)
     a.set_user(h, 7)
     log.commit(a)

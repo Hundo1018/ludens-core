@@ -87,6 +87,36 @@ def main() raises:
     plain.remove_contact_rule(r)
     s.check(scene_to_bytes(plain) == old, "the last rule removed: the bytes from before")
 
+    # what is free, and tier 0, are written one way whatever was there before
+    var gone = List[List[UInt8]]()
+    for rule in [ContactRule(RULE_FRICTION, 1, O, 0.5), ContactRule(RULE_CONVEYOR, 1, Vec3(3, 0, 0, 0), 0)]:
+        var x = _scene(False, False)
+        x.set_contact_rule(1, rule)
+        x.remove_contact_rule(1)
+        gone.append(scene_to_bytes(x))
+        x = _scene(False, False)
+        x.set_contact_rule(1, rule)
+        x.remove_body(BodyId(1, 0))
+        gone.append(scene_to_bytes(x))
+    s.check(gone[0] == gone[2] and gone[1] == gone[3], "a free index does not tell which rule was there")
+    var tiered = List[List[UInt8]]()
+    for k in range(6):
+        var x = _scene(False, False)
+        x.set_tier_table([8, 4], [1, 1], [1, 2])
+        var of = List[Int](length=len(x.bset), fill=0)
+        if k == 1:
+            x.set_body_tiers(of)
+        elif k > 1:
+            of[4] = 1
+            of[6] = Int(k == 5)
+            x.set_body_tiers([0, 0, 0, 0, 1] if k == 2 else of^)
+        if k > 3:
+            x.remove_body(BodyId(6, 0))
+        tiered.append(scene_to_bytes(x))
+    s.check(tiered[0] == tiered[1], "tier 0 for all bodies, or no tiers")
+    s.check(tiered[2] == tiered[3], "tiers for the first bodies, or for all with 0 after those")
+    s.check(tiered[4] == tiered[5], "a removed last body with another tier, or without")
+
     # a rule follows its body into a scene of some bodies
     var sc = _scene(False, True)
     var some: List[Int] = [3, 2]

@@ -1162,16 +1162,56 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             else:
                 p.pose[k] = p.pose[p.up[k]].then(p.local[k]) if p.up[k] >= 0 else p.local[k]
 
+    def _make_plan(mut self) raises:
+        for e in self.ents.ecs.query1[BodyLocal]():
+            if self.scene.bset.is_dynamic(self.ents.body(e).index()):
+                self.ents.ecs.remove[BodyLocal](e)  # made dynamic through the scene: the solver's from now on
+        self.ents.make_plan()
+
+    def _put_carried(mut self, moved: List[Int], stay: Dict[Int, Bool]) raises:
+        """Put the carried bodies that are, or are below, the entities with the ids `moved` where they belong, at once
+        (undo). Those in `stay` are left where they are."""
+        if len(moved) == 0 or len(self.ents.ecs.query1[BodyLocal]()) == 0:
+            return
+        self._make_plan()
+        self._place(False)
+        var here = Dict[Int, Bool]()
+        for id in moved:
+            here[id] = True
+        var hit = List[Bool](length=len(self.ents.plan.ent), fill=False)
+        var ids = List[BodyId]()
+        var to = List[Pose6]()
+        for k in range(len(hit)):
+            var up = self.ents.plan.up[k]
+            hit[k] = self.ents.plan.ent[k].id in here or (up >= 0 and hit[up])
+            var i = self.ents.plan.slot[k]
+            if not hit[k] or not self.ents.plan.carried[k] or self.scene.bset.frozen_motion[i] >= 0:
+                continue
+            if self.ents.plan.ent[k].id in stay:
+                continue
+            var q = self.ents.plan.pose[k]
+            ref b = self.scene.bset.bodies[i]
+            if not EntityPose(b.position(), b.rotation()).same(q):
+                var s = self.scene.colliders.shape[i]
+                if not q.finite() or ((s == SHAPE_TRIMESH or s == SHAPE_HEIGHTFIELD or s == SHAPE_SDF) and not self._can_move(i)):
+                    continue
+                ids.append(self.scene.bset.id_of(i))
+                to.append(Pose6(q.pos, q.rot))
+            var e = self.ents.plan.ent[k]
+            var h = self.ents.ecs.get[BodyLocal](e)
+            h.at = q
+            self.ents.set_carried(e, h)
+        if len(ids) > 0:
+            self.scene.teleport_many(ids, to)
+            self.scene._refresh_kinematic_meshes()
+
     def _follow(mut self) raises:
         """Before the solver step: give every carried body the velocity that takes it, within this tick, to where its
         parent is going (a kinematic target: contacts see the motion). A static one becomes kinematic when it first has
         to move, so a level that stands still stays static; one whose parents all stand still costs a look at its
         motion type."""
         if not self.ents.plan.ok:
-            for e in self.ents.ecs.query1[BodyLocal]():
-                if self.scene.bset.is_dynamic(self.ents.body(e).index()):
-                    self.ents.ecs.remove[BodyLocal](e)  # made dynamic through the scene: the solver's from now on
-            self.ents.make_plan()
+            self._make_plan()
         var n = len(self.ents.plan.ent)
         var still = self.ents.plan.quiet
         for k in range(n):

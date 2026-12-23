@@ -1539,6 +1539,10 @@ struct ContactRule(Copyable, ImplicitlyCopyable, Movable):
     var dir: Vec3
     var value: Real
 
+    @staticmethod
+    def free() -> Self:
+        return Self(0, -1, Vec3(0, 0, 0, 0), 0)
+
 
 def apply_rules[B: Body6](
     bset: BodySet[B], rules: List[ContactRule], mut pairs: List[ContactConstraint]

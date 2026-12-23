@@ -309,7 +309,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
         if world.scene.bset.is_removed(i):
             continue
         var rec = export_body(world, i)
-        var owner = world.ents.slot_entity(i)
+        var owner = world.ents.entity_of(world.scene.bset.id_of(i))
         if owner.id >= 0 and world.ents.ecs.has[BodyLocal](owner) and world.ents.ecs.get[BodyLocal](owner).fixed and rec.kinematic:
             # a static body that its parent moved: static is what was authored, moving along is what the parent does
             rec.kinematic = False

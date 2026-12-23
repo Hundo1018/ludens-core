@@ -114,6 +114,13 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
         self.gens = gens^
         self.free_ids = free_ids^
 
+    def restore_next(mut self, id: Int, gen: Int) raises:
+        """After `restore_ids`: once the entity alive on `id` is gone, the next one there gets generation `gen`, because
+        those before it were given out (`retired`). Raises when they were not, or nobody is alive there."""
+        if id < 0 or id >= len(self.gens) or not self.is_alive(Entity(id, self.gens[id])) or gen <= self.gens[id] + 1:
+            raise Error("restore_next: bad generation")
+        self.retired.next[id] = gen
+
     def despawn(mut self, e: Entity):
         if not self.is_alive(e):
             return

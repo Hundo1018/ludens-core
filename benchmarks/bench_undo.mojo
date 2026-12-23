@@ -72,7 +72,7 @@ def body_row(n: Int, k: Int, label: String) raises:
     var lu = List[Int]()
     for _ in range(REPS):
         var t0 = perf_counter_ns()
-        log.begin("move")
+        log.begin(w, "move")
         for j in range(k):
             log.touch(w, moved[j])
         w.teleport_many(moved, to_pos, to_rot)
@@ -94,7 +94,7 @@ def body_row(n: Int, k: Int, label: String) raises:
     var snap_bytes = 0
     for _ in range(REPS):
         var t0 = perf_counter_ns()
-        snap.begin(ws)
+        snap.begin(ws, "move")
         ws.teleport_many(moved, to_pos, to_rot)
         snap.commit(ws)
         var t1 = perf_counter_ns()

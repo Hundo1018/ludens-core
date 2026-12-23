@@ -88,7 +88,7 @@ def test_places(mut s: Suite) raises:
         ref w = pair[0]
         var before = bytes_of(w)
         var log = UndoLog()
-        log.begin("dig")
+        log.begin(w, "dig")
         dig(log, w, pair[1], p[0], p[2], p[3], -1.5)
         log.commit(w)
         var after = bytes_of(w)
@@ -103,7 +103,7 @@ def test_places(mut s: Suite) raises:
     ref w = pair[0]
     var box = w.add_box(Vec3(3, 5, 3, 0), ONE, 1, False)
     var log = UndoLog()
-    log.begin("miss")
+    log.begin(w, "miss")
     dig(log, w, pair[1], 500, 500, 2, -1)
     dig(log, w, pair[1], 5, 5, 0, -1)
     dig(log, w, pair[1], 5, 5, -3, -1)
@@ -116,7 +116,7 @@ def test_places(mut s: Suite) raises:
             if k == 0:
                 log.touch_terrain(w, pair[1], 5, 5, 1)
             else:
-                log.begin("wrong")
+                log.begin(w, "wrong")
                 log.touch_terrain(w, box if k == 1 else Int64(77), 5, 5, 1)
         except:
             refused += 1
@@ -130,7 +130,7 @@ def test_size(mut s: Suite) raises:
     var w = EmbedWorld(DT, Vec3(0, -9.81, 0, 0))
     var h = add_ground(w, flat, 1024, 1024, 1, 0, 0)
     var log = UndoLog()
-    log.begin("dig")
+    log.begin(w, "dig")
     dig(log, w, h, 512, 512, 5, -2)
     log.commit(w)
     print("  one small dig on 1024 x 1024 corners:", log.bytes(), "bytes")
@@ -150,7 +150,7 @@ def test_strokes(mut s: Suite) raises:
     var east = add_ground(w, hills(48, 48), 48, 48, 1, 47, 0)
     var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("three dabs")
+    log.begin(w, "three dabs")
     dig(log, w, h, 14, 14, 3, -1)
     dig(log, w, h, 17, 14, 3, -1)
     dig(log, w, h, 40, 30, 5, 2)
@@ -159,7 +159,7 @@ def test_strokes(mut s: Suite) raises:
     s.check(log.steps() == 1 and back_and_forth(log, w, before, after), "overlapping dabs in one transaction")
 
     for i in range(12):
-        log.begin("stroke", 7)
+        log.begin(w, "stroke", 7)
         var x = Real(36 + 2 * i)
         dig(log, w, h, x, 20, 3, -0.5)
         dig(log, w, east, x, 20, 3, -0.5)
@@ -169,11 +169,11 @@ def test_strokes(mut s: Suite) raises:
     s.check(back_and_forth(log, w, before, after), "...undone, redone, undone")
 
     # a stroke with a dig of the game between its dabs, in the same block: what each side did is told apart
-    log.begin("stroke", 8)
+    log.begin(w, "stroke", 8)
     dig(log, w, h, 4, 4, 2, -1)
     log.commit(w)
     _ = w.scene.deform_heightfield(unpack_body(h), 11, 11, 2, 1)
-    log.begin("stroke", 8)
+    log.begin(w, "stroke", 8)
     dig(log, w, h, 5, 4, 2, -1)
     log.commit(w)
     after = bytes_of(w)
@@ -188,7 +188,7 @@ def test_strokes(mut s: Suite) raises:
         f.h[i] = 0  # so that adding and taking away is exact
     log = UndoLog()
     for by in [-1, 1]:
-        log.begin("stroke", 9)
+        log.begin(w, "stroke", 9)
         dig(log, w, h, 20, 20, 5, Real(by))
         log.commit(w)
     s.eqi(log.steps(), 0, "dug and filled up again: no step")
@@ -200,14 +200,14 @@ def test_whole(mut s: Suite) raises:
     var h = pair[1]
     var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("touched")
+    log.begin(w, "touched")
     log.touch(w, h)
     _ = w.scene.deform_heightfield(unpack_body(h), 9, 30, 6, -1)
     log.commit(w)
     var after = bytes_of(w)
     s.check(back_and_forth(log, w, before, after), "a dig after `touch`")
 
-    log.begin("dug, named, dug again")
+    log.begin(w, "dug, named, dug again")
     dig(log, w, h, 9, 9, 4, -1)
     log.touch(w, h)
     dig(log, w, h, 11, 9, 4, -1)
@@ -216,7 +216,7 @@ def test_whole(mut s: Suite) raises:
     after = bytes_of(w)
     s.check(back_and_forth(log, w, before, after), "`touch` after a dig keeps the heights from before the dig")
 
-    log.begin("dug, then deleted")
+    log.begin(w, "dug, then deleted")
     dig(log, w, h, 9, 9, 4, -1)
     log.touch(w, h)
     w.remove(h)
@@ -225,11 +225,11 @@ def test_whole(mut s: Suite) raises:
     s.check(log.redo(w) and not w.is_alive(h) and log.undo(w) and bytes_of(w) == before, "...again")
     s.check(boxes_fit(w, h), "...with its bounds")
 
-    log.begin("made and dug")
+    log.begin(w, "made and dug")
     var made = add_ground(w, hills(20, 20), 20, 20, 1, 100, 0)
     log.created(w, made)
     dig(log, w, made, 105, 5, 3, -1)
-    log.begin("inner")
+    log.begin(w, "inner")
     dig(log, w, made, 110, 5, 3, -1)
     log.commit(w)
     log.commit(w)
@@ -243,7 +243,7 @@ def test_whole(mut s: Suite) raises:
     # the save is loaded in between: the tables of the scene are new, the handles are the same
     pair = world(40, 40)
     log = UndoLog()
-    log.begin("dig")
+    log.begin(w, "dig")
     dig(log, pair[0], pair[1], 9, 9, 4, -1)
     log.commit(pair[0])
     after = bytes_of(pair[0])
@@ -267,7 +267,7 @@ def test_bodies(mut s: Suite) raises:
     s.check(asleep, "three bodies asleep on the ground")
     var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("dig")
+    log.begin(w, "dig")
     dig(log, w, h, 20, 20, 3, -2)
     log.commit(w)
     s.check(not w.scene.bset.sleeping[unpack_body(crate).index()], "a dig under a crate wakes it")
@@ -284,7 +284,7 @@ def test_bodies(mut s: Suite) raises:
 
     # the pole's middle is 4 m from the blocks that change
     log = UndoLog()
-    log.begin("dig")
+    log.begin(w, "dig")
     dig(log, w, h, 25, 20, 1.5, -1)
     log.commit(w)
     for _ in range(200):
@@ -300,7 +300,7 @@ def test_outside(mut s: Suite) raises:
     var other = EmbedWorld(DT, Vec3(0, -9.81, 0, 0))
     other.load(w.save())
     var log = UndoLog()
-    log.begin("dig")
+    log.begin(w, "dig")
     dig(log, w, h, 4, 4, 2, -1)
     log.commit(w)
     for x in [11, 30]:  # the same block, and another
@@ -332,22 +332,22 @@ def test_nested(mut s: Suite) raises:
     var h = pair[1]
     var before = bytes_of(w)
     var log = UndoLog()
-    log.begin("outer")
+    log.begin(w, "outer")
     dig(log, w, h, 10, 10, 4, -1)
     var middle = bytes_of(w)
-    log.begin("inner")
+    log.begin(w, "inner")
     dig(log, w, h, 12, 10, 4, -1)
     dig(log, w, h, 30, 30, 4, -1)
     log.abort(w)
     s.check(bytes_of(w) == middle, "the inner dig is taken back, the outer one stays")
-    log.begin("inner")
+    log.begin(w, "inner")
     dig(log, w, h, 12, 10, 4, 1)
     dig(log, w, h, 30, 30, 4, -1)
     log.commit(w)
     var after = bytes_of(w)
     log.commit(w)
     s.check(log.steps() == 1 and back_and_forth(log, w, before, after), "an inner dig becomes part of the outer step")
-    log.begin("outer")
+    log.begin(w, "outer")
     dig(log, w, h, 10, 10, 4, -1)
     log.abort(w)
     s.check(bytes_of(w) == before, "all taken back")
@@ -376,7 +376,7 @@ def test_random(mut s: Suite) raises:
             at += 1
         else:
             states.shrink(at + 1)
-            log.begin("dig")
+            log.begin(w, "dig")
             for k in range(1 + r % 3):
                 var u = Int(x >> UInt64(8 + 9 * k)) & 0x3FFF
                 dig(log, w, h, Real(u % 74) - 2, Real(u // 74 % 54) - 2, 0.6 + Real(u % 13), Real(u % 7) - 3.5)

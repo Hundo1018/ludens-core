@@ -21,6 +21,8 @@
      takes back only the inner part.
  11. spawned: undo of a spawn, redo of it with the same handle; "delete a, spawn b on a's id" back and forth.
  12. bytes() is 0 when nothing is held, max_bytes drops the oldest steps and always keeps the last one.
+ 13. For a history that has another part elsewhere (`embed.history`): two steps made one, a transaction closed without
+     a record, the redo chain dropped.
 """
 
 from harness.runner import Suite
@@ -325,6 +327,101 @@ def fields[B: StorageBackend]() raises -> List[Int]:
     return o^
 
 
+def shared[B: StorageBackend]() raises -> List[Int]:
+    var o = List[Int]()
+    var w = World[B]()
+    var eu = EntityUndo[B, Pos, Link, Tag, Note]()
+    var a = w.spawn2(Pos(1, 1), Tag(7))
+    var b = w.spawn1(Note("b"))
+    var c = w.spawn1(Pos(4, 4))
+    eu.begin()
+    eu.change(w, a, Pos(2, 1))
+    eu.change(w, b, Note("bb"))
+    eu.commit()
+    eu.begin()
+    eu.change(w, a, Pos(3, 5))
+    eu.change(w, b, Note("bbb"))
+    eu.change(w, a, Tag(8))
+    eu.commit()
+    o.append(b2i(eu.join_last()))  # 0
+    o.append(eu.steps() * 10 + len(eu.past))  # 1: 13, one step of three records
+    o.append(eu.grave.entity_count())  # 2: 2, the note before and after both
+    _ = eu.undo(w)
+    o.append(w.get[Pos](a).x * 100 + w.get[Pos](a).y * 10 + w.get[Tag](a).n)  # 3: 117
+    o.append(w.get[Note](b).text.byte_length())  # 4: 1
+    _ = eu.redo(w)
+    o.append(w.get[Pos](a).x * 100 + w.get[Pos](a).y * 10 + w.get[Tag](a).n)  # 5: 358
+    o.append(w.get[Note](b).text.byte_length())  # 6: 3
+    # the second step takes back the first: nothing is left
+    var held = eu.bytes()
+    eu.change(w, a, Pos(9, 9))
+    eu.change(w, a, Pos(3, 5))
+    o.append(b2i(not eu.join_last() and eu.steps() == 1 and eu.bytes() == held))  # 7
+    # a component taken away and given back is not one change of its fields
+    eu.remove[Tag](w, a)
+    eu.change(w, a, Tag(9))
+    eu.change(w, a, Tag(10))
+    o.append(b2i(eu.join_last() and eu.join_last()) * 10 + eu.steps())  # 8: 12
+    _ = eu.undo(w)
+    o.append(w.get[Tag](a).n)  # 9: 8
+    _ = eu.redo(w)
+    o.append(w.get[Tag](a).n)  # 10: 10
+    # what comes and goes: changed, then deleted; made, then changed
+    eu.change(w, c, Pos(5, 5))
+    eu.delete(w, c)
+    var d = w.spawn1(Pos(6, 6))
+    o.append(b2i(eu.join_last() and d.id == c.id))  # 11
+    eu.spawned(w, d)
+    eu.change(w, d, Pos(7, 7))
+    o.append(b2i(eu.join_last()) * 10 + eu.steps())  # 12: 14
+    _ = eu.undo(w)
+    o.append(b2i(not w.is_alive(d) and not w.is_alive(c)))  # 13
+    _ = eu.undo(w)
+    o.append(w.get[Pos](c).x)  # 14: 4
+    _ = eu.redo(w)
+    _ = eu.redo(w)
+    o.append(b2i(not w.is_alive(c)) * 10 + w.get[Pos](d).x)  # 15: 17
+    # a transaction closed without a record, inside another one and alone
+    held = eu.bytes()
+    var graves = eu.grave.entity_count()
+    eu.begin()
+    eu.change(w, a, Tag(1))
+    eu.begin()
+    eu.change(w, a, Pos(0, 0))
+    eu.change(w, b, Note(""))
+    eu.forget()
+    o.append(eu.depth)  # 16: 1
+    eu.abort(w)
+    o.append(w.get[Pos](a).x * 100 + w.get[Tag](a).n)  # 17: 10
+    eu.begin()
+    eu.change(w, b, Note("x"))
+    eu.forget()
+    o.append(b2i(eu.steps() == 4 and eu.bytes() == held and eu.grave.entity_count() == graves))  # 18
+    # the redo chain dropped
+    _ = eu.undo(w)
+    _ = eu.undo(w)
+    eu.drop_redo()
+    o.append(b2i(not eu.redo(w)) * 10 + eu.steps())  # 19: 12
+    var refused = 0
+    try:
+        eu.forget()
+    except:
+        refused += 1
+    eu.begin()
+    try:
+        _ = eu.join_last()
+    except:
+        refused += 1
+    eu.commit()
+    _ = eu.undo(w)
+    try:
+        _ = eu.join_last()
+    except:
+        refused += 1
+    o.append(refused)  # 20: 3, nothing open; one open; one step only
+    return o^
+
+
 def compare(mut s: Suite, name: String, got: List[Int], want: List[Int]):
     var same = len(got) == len(want)
     var bad = -1
@@ -364,6 +461,16 @@ def main() raises:
     ]:
         want4.append(v)
     compare(s, "fields, abort, spawn, bytes: sparse set (reference vs the expected values)", ref4, want4)
+    var ref5 = shared[SparseSetBackend[Pos, Link, Tag, Note]]()
+    var want5 = List[Int]()
+    for v in [1, 13, 2, 117, 1, 358, 3, 1, 12, 8, 10, 1, 14, 1, 4, 17, 1, 10, 1, 12, 3]:
+        want5.append(v)
+    compare(s, "joined, forgotten: sparse set (reference vs the expected values)", ref5, want5)
+    compare(s, "joined, forgotten: archetype", shared[ArchetypeBackend[Pos, Link, Tag, Note]](), want5)
+    compare(s, "joined, forgotten: bitset", shared[BitsetBackend[Pos, Link, Tag, Note]](), want5)
+    compare(s, "joined, forgotten: reactive", shared[ReactiveBackend[Pos, Link, Tag, Note]](), want5)
+    compare(s, "joined, forgotten: naive", shared[NaiveBackend[Pos, Link, Tag, Note]](), want5)
+    compare(s, "joined, forgotten: chunked", shared[ChunkedBackend[Pos, Link, Tag, Note]](), want5)
     compare(s, "fields, abort, spawn, bytes: archetype", fields[ArchetypeBackend[Pos, Link, Tag, Note]](), want4)
     compare(s, "fields, abort, spawn, bytes: bitset", fields[BitsetBackend[Pos, Link, Tag, Note]](), want4)
     compare(s, "fields, abort, spawn, bytes: reactive", fields[ReactiveBackend[Pos, Link, Tag, Note]](), want4)
