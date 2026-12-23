@@ -22,6 +22,8 @@ must agree.
   7. A heightfield is solid below, as before: a ball under it is not held up
      against its underside, a box sunk to 0.05 m above its centre comes up.
   8. A single triangle, hit off centre at 60 m/s from behind.
+  9. Saved on the way to the edge of scene 5: after a load every shape goes
+     on bit for bit (the edges' flags are computed again).
 """
 
 from std.math import sin, cos
@@ -31,6 +33,7 @@ from collision.collider_set import CompoundSpec
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.ccd6 import CCD_BULLET
+from physics.serialize import scene_from_bytes, scene_to_bytes
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -155,6 +158,28 @@ def _roll_off(k: Int, mesh: Bool) raises -> List[Vec3]:
     return out^
 
 
+def _loaded(k: Int) raises -> Real:
+    """How far shape `k` gets from where it would have been when it is saved and loaded before it leaves the edge; -1 when
+    only other bits of the two scenes differ."""
+    var sc = SCENE()
+    var m = _box_mesh(0.5)
+    _ = sc.add_trimesh(_still(ZERO), m[0], m[1])
+    var i = _spawn(sc, k, Vec3(0, 0.5 + H, 0, 0), Vec3(1.5, 0, 0, 0))
+    sc.set_friction(0, 0)
+    sc.set_friction(i, 0)
+    for _ in range(10):
+        sc.step_soft(DT, G)
+    var b = scene_from_bytes(scene_to_bytes(sc))
+    var far = Real(0)
+    var same = True
+    for _ in range(35):
+        sc.step_soft(DT, G)
+        b.step_soft(DT, G)
+        same = same and scene_to_bytes(sc) == scene_to_bytes(b)
+        far = max(far, length(sc.bset.bodies[i].pos - b.bset.bodies[i].pos))
+    return far if same or far > 0 else -1
+
+
 def _room() raises -> Tuple[Int, Real]:
     """(bodies that left, largest |coordinate|) of 24 bodies in a 3 m room."""
     var sc = SCENE()
@@ -221,6 +246,12 @@ def main() raises:
         print("  off the edge,", _name(k), "x after 0.75 s, mesh", a[n][0], "box collider", b[n][0], "highest", top)
         s.check(abs(a[n][0] - b[n][0]) < 0.01, _name(k) + " leaves a closed mesh's edge at the speed it leaves a box")
         s.check(top < 0.5 + H + 2e-3, _name(k) + " is not thrown up by the edge")
+
+    for k in range(SHAPES):
+        var far = _loaded(k)
+        if far != 0:
+            print("  loaded,", _name(k), "ends up to", far, "m away")
+        s.check(far == 0, _name(k) + " goes over the edge after a load as without one")
 
     var r = _room()
     print("  room: left", r[0], "largest |coordinate|", r[1])

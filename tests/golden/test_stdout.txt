@@ -2446,7 +2446,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   off the edge, capsule x after 0.75 s, mesh 1.125002 box collider 1.1264507 highest 0.6999917
   room: left 0 largest |coordinate| 1.4009408
   one triangle from behind at 60 m/s: largest x -0.110308446
-[PASS] mesh_two_sided - 46 / 46 checks
+[PASS] mesh_two_sided - 52 / 52 checks
 --- tests/test_soft_two_sided.mojo ---
   cube on a box: mesh 0.73278767  collider 0.7327877
   cube over the edge: mesh y -5.205671  collider y -5.1656876

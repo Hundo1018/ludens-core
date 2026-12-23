@@ -4349,8 +4349,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 sc.colliders.mesh_id[bi] = len(sc.colliders.meshes)
                 var tm = TriMesh(mv, mi)
                 # 17.19: the flags `ColliderSet.add_trimesh` computes; a mesh
-                # whose flags differ is listed below with its own
-                tm.set_active_angle(ACTIVE_ANGLE_DEFAULT)
+                # whose active flags differ is listed below with its own
+                tm.classify_edges(ACTIVE_ANGLE_DEFAULT)
                 tm.default_active = True
                 sc.colliders.world_aabb[bi] = tm.bounds()
                 sc.colliders.meshes.append(tm^)
