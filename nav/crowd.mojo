@@ -39,7 +39,7 @@ from geometry.trig import cos, sin
 from geometry.vec import Real, Vec2, Vec3, dot
 from spatial.cell_sort import CellSort
 from nav.navmesh import NavMesh, dist3
-from nav.path import NavPath, PolyFunnel, PATH_OFFMESH
+from nav.path import NavPath, PolyFunnel, PathLink
 
 comptime _EPS: Real = 1e-5
 comptime WEIGHT_RVO: Real = 6.0
@@ -394,7 +394,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
     var has_target: List[Bool]
     var arrived: List[Bool]
     var path: List[List[Vec3]]
-    var path_flags: List[List[Int]]
+    var path_flags: List[List[PathLink]]
     var corner: List[Int]
     var replan_wait: List[Int]
     var finder: PolyFunnel
@@ -418,7 +418,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
         self.has_target = List[Bool]()
         self.arrived = List[Bool]()
         self.path = List[List[Vec3]]()
-        self.path_flags = List[List[Int]]()
+        self.path_flags = List[List[PathLink]]()
         self.corner = List[Int]()
         self.replan_wait = List[Int]()
         self.finder = PolyFunnel()
@@ -436,7 +436,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
     def add_agent(mut self, mesh: NavMesh, p: Vec3, radius: Real, max_speed: Real) raises -> Int:
         if radius <= 0 or max_speed <= 0:
             raise Error("Crowd.add_agent: radius and max_speed must be > 0")
-        if mesh.find_span(p) < 0:
+        if mesh.find_span(p) is None:
             raise Error("Crowd.add_agent: position is not on the navmesh")
         self.pos.append(mesh.snap(p, 0))
         self.vel.append(Vec2(0))
@@ -446,7 +446,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
         self.has_target.append(False)
         self.arrived.append(True)
         self.path.append(List[Vec3]())
-        self.path_flags.append(List[Int]())
+        self.path_flags.append(List[PathLink]())
         self.corner.append(0)
         self.replan_wait.append(0)
         return len(self.pos) - 1
@@ -460,7 +460,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
             self.has_target[i] = False
             self.arrived[i] = False
             self.path[i] = List[Vec3]()
-            self.path_flags[i] = List[Int]()
+            self.path_flags[i] = List[PathLink]()
             return False
         self.has_target[i] = True
         self.arrived[i] = False
@@ -561,7 +561,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
                 self.has_target[i]
                 and not self.arrived[i]
                 and self.corner[i] > 0
-                and self.path_flags[i][self.corner[i] - 1] == PATH_OFFMESH
+                and self.path_flags[i][self.corner[i] - 1] == PathLink.offmesh
             )
             if offmesh:
                 # traversing an off-mesh link: straight at the landing, no avoidance
@@ -596,7 +596,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
                     # never skip an off-mesh take-off point
                     while (
                         self.corner[i] < last_i
-                        and self.path_flags[i][self.corner[i]] != PATH_OFFMESH
+                        and self.path_flags[i][self.corner[i]] != PathLink.offmesh
                         and mesh.raycast(self.pos[i], self.path[i][self.corner[i] + 1])
                     ):
                         self.corner[i] += 1
@@ -604,7 +604,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
                     var d = _len2(_xz(self.path[i][c]) - _xz(self.pos[i]))
                     if c == last_i and d <= self.params.arrive_radius:
                         self.arrived[i] = True
-                    elif self.path_flags[i][c] == PATH_OFFMESH and d <= self.params.arrive_radius:
+                    elif self.path_flags[i][c] == PathLink.offmesh and d <= self.params.arrive_radius:
                         self.corner[i] = c + 1  # start the traversal
                     elif self.replan_wait[i] > 0:
                         self.replan_wait[i] -= 1

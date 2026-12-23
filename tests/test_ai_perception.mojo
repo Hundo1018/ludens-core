@@ -14,7 +14,7 @@ from geometry.vec import Real, Vec3
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import bake_navmesh
 from ai.blackboard import Blackboard
-from ai.perception import Perception, SenseConfig, SENSE_SIGHT, SENSE_HEARING
+from ai.perception import Perception, SenseConfig, Sense
 from ai.eqs import EnvQuery
 
 
@@ -50,7 +50,7 @@ def main() raises:
     for i in range(len(p.memory[o])):
         if p.memory[o][i].target == behind:
             bi = i
-    s.check(bi >= 0 and p.memory[o][bi].sense == SENSE_HEARING, "heard target remembered by sound")
+    s.check(bi >= 0 and p.memory[o][bi].sense == Sense.hearing, "heard target remembered by sound")
     # same tick: a sighting overrides a hearing record, never the reverse
     _ = p.hear(_v(5, 0, 1), 10, 1, front, 2)
     _ = p.sight_candidates()
@@ -59,8 +59,8 @@ def main() raises:
     for i in range(len(p.memory[o])):
         if p.memory[o][i].target == front:
             fi = i
-    s.eqi(p.memory[o][fi].sense, SENSE_SIGHT, "sight overrides hearing on the same tick")
-    s.eqi(p.memory[o][p.best_target(o)].target, front, "freshest record: the seen front target")
+    s.eq(p.memory[o][fi].sense, Sense.sight, "sight overrides hearing on the same tick")
+    s.eq(p.memory[o][p.best_target(o)].target, front, "freshest record: the seen front target")
     # memory expiry (5 ticks)
     p.forget(7)
     s.eqi(len(p.memory[o]), 1, "the tick-1 hearing record expired, the tick-2 sighting stays")
@@ -136,7 +136,7 @@ def main() raises:
     var o6 = q6.run()
     var ok = True
     for i in o6:
-        if mesh.find_span(q6.pts[i]) < 0:
+        if mesh.find_span(q6.pts[i]) is None:
             ok = False
     s.check(len(o6) == 25 and ok, "projection keeps the 25 on-mesh points of 81")
     s.finish()

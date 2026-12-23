@@ -35,13 +35,13 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from gameplay.flow import TICK_ALL, FLAG_INT, FLAG_BOOL
+from gameplay.flow import TICK_ALL, FlagKind
 from gameplay.objectives import ObjectiveLog, on_flag_changes
 from gameplay.inventory import Inventory
 from gameplay.checkpoint import GameFlow, take_checkpoint, restore_checkpoint, respawn, KEEP_NONE, KEEP_INVENTORY
 from gameplay.level_flow import LevelDirector, checked_checkpoint
-from gameplay.large_world import CellEvent, EV_LOAD, EV_UNLOAD
-from gameplay.dialogue import DialogueGraph, CMP_GE, CMP_EQ, EFF_SET, EFF_ADD
+from gameplay.large_world import CellEvent, CellChange
+from gameplay.dialogue import DialogueGraph, FlagTest, FlagWrite
 from gameplay.loc_keys import loc_id
 from gameplay.character import CharacterController
 from gameplay.replay import InputFrame, SimState, Recorder, seek, replay_from_start, first_divergence, checksum
@@ -68,8 +68,8 @@ def scene() raises -> ContactScene6[QuatBody6]:
 def flow() raises -> GameFlow:
     var f = GameFlow(42)
     f.stack.push(1, TICK_ALL)
-    _ = f.flags.declare("gold", FLAG_INT, 5)
-    _ = f.flags.declare("gate_open", FLAG_BOOL)
+    _ = f.flags.declare("gold", FlagKind.int, 5)
+    _ = f.flags.declare("gate_open", FlagKind.bool)
     _ = f.objectives.add(EV_PICKUP, 8, List[Int]())
     _ = f.objectives.add(EV_TALK, 1, [0])
     f.inventories.append(Inventory(4, [5, 99]))
@@ -191,7 +191,7 @@ def main() raises:
         d.loaded(3, lg)
     except:
         wrong = True
-    var cells: List[CellEvent] = [CellEvent(12, 7, EV_LOAD, 3), CellEvent(12, 8, EV_UNLOAD, 0)]
+    var cells: List[CellEvent] = [CellEvent(12, 7, CellChange.loaded, 3), CellEvent(12, 8, CellChange.unloaded, 0)]
     d.post_cells(lg, cells, EV_CELL_IN, EV_CELL_OUT)
     print("level: command", len(cmds), "level", cmds[0].level, " progress while loading", held_progress, " after load", lg.objs[0].progress, " current", d.current)
     s.check(unknown and len(cmds) == 1 and cmds[0].level == 2 and cmds[0].spawn[0] == 4, "unknown id raises; one LoadLevel command with the spawn")
@@ -205,11 +205,11 @@ def main() raises:
     _ = gate_obj.add(EV_FLAG + 1, 1, List[Int]())  # flag 1 = gate_open
     var g = DialogueGraph()
     var ask = g.node(loc_id("npc.guard"), loc_id("guard.halt"))
-    g.choice(ask, loc_id("guard.show_pass"), 1, eff=EFF_SET, eff_flag=1, eff_value=1)
-    g.choice(ask, loc_id("guard.bribe"), 1, cmp=CMP_GE, cmp_flag=0, cmp_value=10, eff=EFF_ADD, eff_flag=0, eff_value=-10)
+    g.choice(ask, loc_id("guard.show_pass"), 1, eff=FlagWrite.set, eff_flag=1, eff_value=1)
+    g.choice(ask, loc_id("guard.bribe"), 1, cmp=FlagTest.ge, cmp_flag=0, cmp_value=10, eff=FlagWrite.add, eff_flag=0, eff_value=-10)
     g.choice(ask, loc_id("guard.leave"), -1)
     var through = g.node(loc_id("npc.guard"), loc_id("guard.pass"))
-    g.choice(through, loc_id("guard.thanks"), -1, cmp=CMP_EQ, cmp_flag=1, cmp_value=1)
+    g.choice(through, loc_id("guard.thanks"), -1, cmp=FlagTest.eq, cmp_flag=1, cmp_value=1)
     g.validate(fl)
     var st = g.start(ask)
     var poor = len(g.available(st, fl))
@@ -256,13 +256,13 @@ def main() raises:
     for t in range(240):
         var btn = UInt32(2) if t % 15 == 3 else UInt32(0)
         rec.step(live, InputFrame(t, Vec3(0.5, 0, 0, 0), 0, btn), DT, G)
-    var div = first_divergence(rec, DT, G)
+    var div = first_divergence(rec, DT, G).or_else(-1)
     var a = seek(rec, 130, DT, G)
     var b = replay_from_start(rec, 130, DT, G)
     var bag_a = a.flow.inventories[0].count_of(0)
     var seek_same = checksum(a) == checksum(b) and bag_a == b.flow.inventories[0].count_of(0) and same_flow(a.flow, b.flow)
     rec.inputs[100].buttons = 2
-    var div2 = first_divergence(rec, DT, G)
+    var div2 = first_divergence(rec, DT, G).or_else(-1)
     print("recorder: bag at 240", live.flow.inventories[0].count_of(0), " at 130", bag_a, " first divergence", div, " after editing tick 100", div2)
     s.check(div == -1 and seek_same and bag_a > 0, "flow state replays; seek == full re-run, bag included")
     s.check(div2 == 100, "an extra pickup in the inputs diverges at its tick")

@@ -34,7 +34,7 @@ from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from gameplay.character import CharacterController, CharacterConfig
-from gameplay.movement import Mover, Ladder, MODE_LADDER, MODE_SLIDE, MODE_GLIDE
+from gameplay.movement import Mover, Ladder, MoveMode
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -64,9 +64,9 @@ def main() raises:
     for k in range(400):
         var walk = off_at < 0 or k < off_at + 20  # stop on top, 20 ticks after leaving the ladder
         m.update(sc, Vec3(1.5, 0, 0, 0) if walk else Vec3(0, 0, 0, 0), False, False, DT, G, no_water)
-        if on_at < 0 and m.mode == MODE_LADDER:
+        if on_at < 0 and m.mode == MoveMode.ladder:
             on_at = k
-        if on_at >= 0 and off_at < 0 and m.mode != MODE_LADDER:
+        if on_at >= 0 and off_at < 0 and m.mode != MoveMode.ladder:
             off_at = k
     var foot = m.cc.foot()
     var climb_s = Real(off_at - on_at) * DT
@@ -80,7 +80,7 @@ def main() raises:
     j.ladders.append(Ladder(Vec3(0.6, 0, -0.5, 0), Vec3(1.0, 3, 0.5, 0), Vec3(-1, 0, 0, 0), 1.5))
     var jumped = False
     for _ in range(300):
-        var press = j.mode == MODE_LADDER and j.cc.foot()[1] > 1.5 and not jumped
+        var press = j.mode == MoveMode.ladder and j.cc.foot()[1] > 1.5 and not jumped
         if press:
             jumped = True
         j.update(sc2, Vec3(1.5, 0, 0, 0) if not jumped else Vec3(0, 0, 0, 0), press, press, DT, G, no_water)
@@ -112,7 +112,7 @@ def main() raises:
     for _ in range(t_slide):
         sl.update(slope, Vec3(0, 0, 0, 0), False, False, DT, G, no_water)
         st.update(slope, Vec3(0, 0, 0, 0), False, False, DT, G, no_water)
-        if sl.mode == MODE_SLIDE:
+        if sl.mode == MoveMode.slide:
             sliding += 1
     var moved = length(sl.cc.position - p0)
     var stood = length(st.cc.position - q0)
@@ -137,7 +137,7 @@ def main() raises:
     for k in range(900):
         gl.update(fl, Vec3(1, 0, 0, 0), False, True, DT, G, no_water)
         ff.update(fl, Vec3(0, 0, 0, 0), False, False, DT, G, no_water)
-        if gl.mode == MODE_GLIDE:
+        if gl.mode == MoveMode.glide:
             worst = min(worst, gl.cc.velocity[1])
         if t_gl < 0 and gl.cc.on_ground:
             t_gl = k

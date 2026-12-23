@@ -22,7 +22,7 @@ from physics.solver6 import ContactScene6
 from procedural.sequence import Sequence, SeqCursor
 from gameplay.camera_rig import SpringArm
 from geometry.spline import CatmullRom
-from procedural.camera_math import CamSpring, SPRING_SPLIT, SPRING_MOTOR, DollyRail, frame_targets
+from procedural.camera_math import CamSpring, PoseSpace, DollyRail, frame_targets
 
 
 def _seq(keys: Int) raises -> Sequence:
@@ -75,14 +75,14 @@ def main() raises:
     print("")
     print("| pose spring / rig | ns / update |")
     print("|---|---:|")
-    for mode in [SPRING_SPLIT, SPRING_MOTOR]:
+    for mode in [PoseSpace.split, PoseSpace.motor]:
         var cs = CamSpring(mode, 0.2, Vec3(0, 0, 5, 0), Quat(0, 0, 0, 1))
         var t4 = Int(perf_counter_ns())
         for k in range(10000):
             var a = Real(k) * 0.001
             cs.update(Vec3(5 * sin(a), 0, 5 * cos(a), 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), a), 1.0 / 60.0)
         keep(cs.position[0])
-        print("| CamSpring split" if mode == SPRING_SPLIT else "| CamSpring motor", "|", (Int(perf_counter_ns()) - t4) // 10000, "|")
+        print("| CamSpring split" if mode == PoseSpace.split else "| CamSpring motor", "|", (Int(perf_counter_ns()) - t4) // 10000, "|")
     var pts: List[Vec3] = [Vec3(-12, 3, 0, 0), Vec3(-10, 3, 2, 0), Vec3(10, 5, -2, 0), Vec3(12, 3, 0, 0)]
     var cr = CatmullRom[3, 0.5](pts^)
     var rail = DollyRail(cr.to_bezier_path(), 256, 0.3)

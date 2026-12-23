@@ -23,7 +23,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from gameplay.flow import FLAG_INT
+from gameplay.flow import FlagKind
 from gameplay.inventory import Inventory
 from gameplay.save import SaveWriter, BodyRecord, save_bodies
 from gameplay.checkpoint import (
@@ -68,7 +68,7 @@ def main() raises:
     var cfg = SolverConfig()
     var sc = level()
     var flow = GameFlow(42)
-    _ = flow.flags.declare("coins", FLAG_INT)
+    _ = flow.flags.declare("coins", FlagKind.int)
     var limits: List[Int] = [10, 10]
     flow.inventories.append(Inventory(4, limits))
     _ = flow.inventories[0].add(0, 3)

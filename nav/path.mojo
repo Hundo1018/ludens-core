@@ -17,7 +17,7 @@ Parity (`test_nav_parity`): identical reachability on the same mesh, every
 returned segment stays on walkable spans, and lengths agree within the
 octile-vs-Euclidean bound. Off-mesh links are edges in all three.
 
-Path points carry a flag: `PATH_OFFMESH` on a point means the segment that
+Path points carry a flag: `PathLink.offmesh` on a point means the segment that
 STARTS there is an off-mesh traversal (jump / ladder), not a walk.
 """
 
@@ -25,24 +25,29 @@ from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
 from nav.navmesh import NavMesh, dist3
 
-comptime PATH_WALK = 0
-comptime PATH_OFFMESH = 1
+
+enum PathLink(Equatable, ImplicitlyCopyable, Writable):
+    """How a path reaches a point from the one before it."""
+
+    case walk
+    case offmesh
+
 comptime _SQRT2: Real = 1.4142135623730951
 
 
 struct NavPath(Copyable, Movable):
     var found: Bool
     var points: List[Vec3]
-    var flags: List[Int]
+    var flags: List[PathLink]
     var expanded: Int  # search nodes popped (cost metric for the bench)
 
     def __init__(out self):
         self.found = False
         self.points = List[Vec3]()
-        self.flags = List[Int]()
+        self.flags = List[PathLink]()
         self.expanded = 0
 
-    def add(mut self, p: Vec3, flag: Int):
+    def add(mut self, p: Vec3, flag: PathLink):
         self.points.append(p)
         self.flags.append(flag)
 
@@ -132,7 +137,7 @@ def _same(a: Vec3, b: Vec3) -> Bool:
     return d[0] * d[0] + d[2] * d[2] < Real(1e-12)
 
 
-def string_pull(lefts: List[Vec3], rights: List[Vec3], mut out: NavPath, flag_last: Int):
+def string_pull(lefts: List[Vec3], rights: List[Vec3], mut out: NavPath, flag_last: PathLink):
     """Simple stupid funnel algorithm over portals[0..n): portal 0 is (start,
     start), the last is (end, end). "Left" is the side with positive XZ cross
     product relative to the travel direction. Appends corners (not the start)
@@ -156,7 +161,7 @@ def string_pull(lefts: List[Vec3], rights: List[Vec3], mut out: NavPath, flag_la
                 # right crossed over left: left corner becomes the new apex
                 apex = pl
                 var ai = left_i
-                out.add(apex, PATH_WALK)
+                out.add(apex, .walk)
                 pl = apex
                 pr = apex
                 right_i = ai
@@ -170,7 +175,7 @@ def string_pull(lefts: List[Vec3], rights: List[Vec3], mut out: NavPath, flag_la
             else:
                 apex = pr
                 var ai = right_i
-                out.add(apex, PATH_WALK)
+                out.add(apex, .walk)
                 pl = apex
                 pr = apex
                 left_i = ai
@@ -227,11 +232,10 @@ struct PolyFunnel(PathFinder):
         """Links from the start polygon to the goal polygon (empty if the two
         coincide); a single -1 element means no path."""
         var res = List[Int]()
-        var sp = mesh.find_poly(start)
-        var gp = mesh.find_poly(goal)
-        if sp < 0 or gp < 0:
-            res.append(-1)
-            return res^
+        guard case .some(sp) = mesh.find_poly(start) else:
+            return [-1]
+        guard case .some(gp) = mesh.find_poly(goal) else:
+            return [-1]
         if sp == gp:
             return res^
         self._reset(mesh.poly_count())
@@ -301,7 +305,7 @@ struct PolyFunnel(PathFinder):
         var s = mesh.snap(start, 0)
         var e = mesh.snap(goal, 0)
         out.found = True
-        out.add(s, PATH_WALK)
+        out.add(s, .walk)
         var lefts = List[Vec3]()
         var rights = List[Vec3]()
         lefts.append(s)
@@ -313,9 +317,9 @@ struct PolyFunnel(PathFinder):
                 var a = mesh.l_a[l]
                 lefts.append(a)
                 rights.append(a)
-                string_pull(lefts, rights, out, PATH_OFFMESH)
+                string_pull(lefts, rights, out, .offmesh)
                 var b = mesh.l_b[l]
-                out.add(b, PATH_WALK)
+                out.add(b, .walk)
                 lefts = List[Vec3]()
                 rights = List[Vec3]()
                 lefts.append(b)
@@ -325,7 +329,7 @@ struct PolyFunnel(PathFinder):
                 rights.append(mesh.l_b[l])
         lefts.append(e)
         rights.append(e)
-        string_pull(lefts, rights, out, PATH_WALK)
+        string_pull(lefts, rights, out, .walk)
         if self.smooth:
             return smooth_path(mesh, out)
         return out^
@@ -344,13 +348,13 @@ def smooth_path(mesh: NavMesh, path: NavPath) -> NavPath:
     out.add(path.points[0], path.flags[0])
     var i = 0
     while i < n - 1:
-        if path.flags[i] == PATH_OFFMESH:
+        if path.flags[i] == .offmesh:
             out.add(path.points[i + 1], path.flags[i + 1])
             i += 1
             continue
         # farthest j with no off-mesh traversal in between
         var lim = i + 1
-        while lim < n - 1 and path.flags[lim] != PATH_OFFMESH:
+        while lim < n - 1 and path.flags[lim] != .offmesh:
             lim += 1
         var j = lim
         while j > i + 1 and not mesh.raycast(path.points[i], path.points[j]):
@@ -380,9 +384,9 @@ def _offmesh_edges(mesh: NavMesh) -> Tuple[List[Int], List[Int], List[Real], Lis
     var cost = List[Real]()
     var ids = List[Int]()
     for o in range(len(mesh.om_a)):
-        var a = mesh.find_span(mesh.om_a[o])
-        var b = mesh.find_span(mesh.om_b[o])
-        if a < 0 or b < 0:
+        guard case .some(a) = mesh.find_span(mesh.om_a[o]) else:
+            continue
+        guard case .some(b) = mesh.find_span(mesh.om_b[o]) else:
             continue
         var c = dist3(mesh.om_a[o], mesh.om_b[o]) * mesh.om_cost_mul[o]
         fr.append(a)
@@ -427,9 +431,9 @@ struct GridAStar(PathFinder):
 
     def find(mut self, mesh: NavMesh, start: Vec3, goal: Vec3) -> NavPath:
         var out = NavPath()
-        var ss = mesh.find_span(start)
-        var gs = mesh.find_span(goal)
-        if ss < 0 or gs < 0:
+        guard case .some(ss) = mesh.find_span(start) else:
+            return out^
+        guard case .some(gs) = mesh.find_span(goal) else:
             return out^
         var n = mesh.field.span_count()
         if len(self.g) != n:
@@ -492,13 +496,13 @@ struct GridAStar(PathFinder):
             rev.append(c)
             c = self.parent[c] if c != ss else -1
         out.found = True
-        out.add(mesh.snap(start, 0), PATH_WALK)
+        out.add(mesh.snap(start, 0), .walk)
         for k in range(len(rev)):
             var s = rev[len(rev) - 1 - k]
             if k > 0 and self.parent_om[s] >= 0:
-                out.flags[len(out.flags) - 1] = PATH_OFFMESH
-            out.add(mesh.field.world_floor(s), PATH_WALK)
-        out.add(mesh.snap(goal, 0), PATH_WALK)
+                out.flags[len(out.flags) - 1] = .offmesh
+            out.add(mesh.field.world_floor(s), .walk)
+        out.add(mesh.snap(goal, 0), .walk)
         return out^
 
 
@@ -526,7 +530,7 @@ struct FlowField(Movable):
         self.cost = List[Real](length=n, fill=Real(-1))
         self.next = List[Int](length=n, fill=-1)
         self.next_om = List[Int](length=n, fill=-1)
-        self.goal = mesh.find_span(goal)
+        self.goal = mesh.find_span(goal).or_else(-1)
         if self.goal < 0:
             return False
         var om = _offmesh_edges(mesh)
@@ -567,16 +571,16 @@ struct FlowField(Movable):
         return True
 
     def cost_at(self, mesh: NavMesh, p: Vec3) -> Real:
-        var s = mesh.find_span(p)
-        if s < 0:
+        guard case .some(s) = mesh.find_span(p) else:
             return -1
         return self.cost[s]
 
     def direction(self, mesh: NavMesh, p: Vec3) -> Vec3:
         """Unit XZ direction toward the next span on a shortest route (zero at
         the goal, off the mesh, or where the goal is unreachable)."""
-        var s = mesh.find_span(p)
-        if s < 0 or self.next[s] < 0:
+        guard case .some(s) = mesh.find_span(p) else:
+            return Vec3(0)
+        if self.next[s] < 0:
             return Vec3(0)
         var d = mesh.field.world_floor(self.next[s]) - p
         d[1] = 0
@@ -601,25 +605,26 @@ struct FlowFieldPath(PathFinder):
 
     def find(mut self, mesh: NavMesh, start: Vec3, goal: Vec3) -> NavPath:
         var out = NavPath()
-        var gs = mesh.find_span(goal)
-        if gs < 0:
+        guard case .some(gs) = mesh.find_span(goal) else:
             return out^
         if gs != self.built_for or self.built_version != mesh.version:
             _ = self.field.build(mesh, goal)
             self.built_for = gs
             self.built_version = mesh.version
             out.expanded = mesh.field.span_count()
-        var s = mesh.find_span(start)
-        if s < 0 or self.field.cost[s] < 0:
+        guard case .some(s0) = mesh.find_span(start) else:
+            return out^
+        var s = s0
+        if self.field.cost[s] < 0:
             return out^
         out.found = True
-        out.add(mesh.snap(start, 0), PATH_WALK)
-        out.add(mesh.field.world_floor(s), PATH_WALK)
+        out.add(mesh.snap(start, 0), .walk)
+        out.add(mesh.field.world_floor(s), .walk)
         while s != gs:
             var nx = self.field.next[s]
             if self.field.next_om[s] >= 0:
-                out.flags[len(out.flags) - 1] = PATH_OFFMESH
-            out.add(mesh.field.world_floor(nx), PATH_WALK)
+                out.flags[len(out.flags) - 1] = .offmesh
+            out.add(mesh.field.world_floor(nx), .walk)
             s = nx
-        out.add(mesh.snap(goal, 0), PATH_WALK)
+        out.add(mesh.snap(goal, 0), .walk)
         return out^

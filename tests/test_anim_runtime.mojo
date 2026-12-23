@@ -24,11 +24,8 @@ from geometry.quat import Quat
 from procedural.anim import AnimClip
 from procedural.anim_events import EventTrack, marker_phase, sync_time
 from procedural.inertialize import Inertializer
-from procedural.anim_state import (
-    AnimGraph, AnimTransition, Cond, COND_GT, COND_LT, COND_TRIGGER,
-    TRANS_FADE, TRANS_INERTIAL,
-)
-from procedural.tween import EASE_CUBIC_OUT, EASE_LINEAR
+from procedural.anim_state import AnimGraph, AnimTransition, Cond, AnimSwitch
+from procedural.tween import Ease
 
 comptime B = 2
 
@@ -62,7 +59,7 @@ def _clip(kind: Int) raises -> AnimClip:
     return c^
 
 
-def _graph(mode: Int) raises -> AnimGraph:
+def _graph(mode: AnimSwitch) raises -> AnimGraph:
     var g = AnimGraph(B, mode)
     var idle = g.add_state(0)
     var walk = g.add_state(1)
@@ -70,12 +67,12 @@ def _graph(mode: Int) raises -> AnimGraph:
     var jump = g.add_state(3)
     var speed = g.add_float(0)
     var jt = g.add_trigger()
-    g.add_transition(AnimTransition(-1, jump, [Cond(COND_TRIGGER, jt, 0)], -1, 0.1, EASE_LINEAR, False))
-    g.add_transition(AnimTransition(jump, idle, List[Cond](), 0.9, 0.2, EASE_LINEAR, True))
-    g.add_transition(AnimTransition(idle, walk, [Cond(COND_GT, speed, 0.1)], -1, 0.15, EASE_CUBIC_OUT, True))
-    g.add_transition(AnimTransition(walk, run, [Cond(COND_GT, speed, 3)], -1, 0.2, EASE_CUBIC_OUT, True))
-    g.add_transition(AnimTransition(run, walk, [Cond(COND_LT, speed, 3)], -1, 0.2, EASE_CUBIC_OUT, True))
-    g.add_transition(AnimTransition(walk, idle, [Cond(COND_LT, speed, 0.1)], -1, 0.15, EASE_CUBIC_OUT, True))
+    g.add_transition(AnimTransition(-1, jump, [Cond.triggered(jt)], -1, 0.1, Ease.linear, False))
+    g.add_transition(AnimTransition(jump, idle, List[Cond](), 0.9, 0.2, Ease.linear, True))
+    g.add_transition(AnimTransition(idle, walk, [Cond.greater(speed, 0.1)], -1, 0.15, Ease(.cubic, .end), True))
+    g.add_transition(AnimTransition(walk, run, [Cond.greater(speed, 3)], -1, 0.2, Ease(.cubic, .end), True))
+    g.add_transition(AnimTransition(run, walk, [Cond.less(speed, 3)], -1, 0.2, Ease(.cubic, .end), True))
+    g.add_transition(AnimTransition(walk, idle, [Cond.less(speed, 0.1)], -1, 0.15, Ease(.cubic, .end), True))
     return g^
 
 
@@ -126,7 +123,7 @@ def main() raises:
     for k in range(4):
         clips.append(_clip(k))
     var tracks = List[EventTrack]()
-    var g = _graph(TRANS_FADE)
+    var g = _graph(AnimSwitch.fade)
     var pos = List[Real](length=3 * B, fill=0)
     var rot = List[Real](length=4 * B, fill=0)
     var ev = List[Int]()
@@ -151,7 +148,7 @@ def main() raises:
     # ---- fade vs inertialization ---------------------------------------------------
     var ends_ok = True
     var start_gap = Real(0)
-    for mode in [TRANS_FADE, TRANS_INERTIAL]:
+    for mode in [AnimSwitch.fade, AnimSwitch.inertial]:
         var gm = _graph(mode)
         var p = List[Real](length=3 * B, fill=0)
         var r = List[Real](length=4 * B, fill=0)
@@ -162,7 +159,7 @@ def main() raises:
         var before = p.copy()
         gm.floats[0] = 5
         gm.tick(dt, clips, tracks, p, r, evs)  # switch to run
-        if mode == TRANS_INERTIAL:
+        if mode == AnimSwitch.inertial:
             for i in range(3 * B):
                 start_gap = max(start_gap, abs(p[i] - before[i]))
         for _ in range(30):
@@ -177,7 +174,7 @@ def main() raises:
     s.check(start_gap < 0.02, "inertialization starts from the shown pose (one tick of walk motion, < 2 cm)")
 
     # ---- snapshot by copy ------------------------------------------------------------
-    var g1 = _graph(TRANS_INERTIAL)
+    var g1 = _graph(AnimSwitch.inertial)
     var p1 = List[Real](length=3 * B, fill=0)
     var q1 = List[Real](length=4 * B, fill=0)
     var e1 = List[Int]()
@@ -213,7 +210,7 @@ def main() raises:
     var gx = AnimGraph(B)
     _ = gx.add_state(0)
     try:
-        gx.add_transition(AnimTransition(0, 5, List[Cond](), -1, 0.1, EASE_LINEAR, True))
+        gx.add_transition(AnimTransition(0, 5, List[Cond](), -1, 0.1, Ease.linear, True))
     except:
         raised += 1
     var bad = EventTrack()

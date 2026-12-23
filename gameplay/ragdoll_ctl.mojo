@@ -38,10 +38,37 @@ from physics.state_io import StateWriter, StateReader
 from .balance import center_of_mass, capture_point, balance_margin
 from .ragdoll import Ragdoll
 
-comptime MODE_ACTIVE = 0
-comptime MODE_STUMBLE = 1
-comptime MODE_LIMP = 2
-comptime MODE_GETUP = 3
+
+enum RagdollMode(Equatable, ImplicitlyCopyable, Writable):
+    case active
+    case stumble
+    case limp
+    case getup
+
+    def code(self) -> Int:
+        match self:
+            case .active:
+                return 0
+            case .stumble:
+                return 1
+            case .limp:
+                return 2
+            case .getup:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .active
+            case 1:
+                return .stumble
+            case 2:
+                return .limp
+            case 3:
+                return .getup
+            case _:
+                raise Error(String("RagdollMode: no mode ", code))
 
 
 def segment_masses(total: Real, halves: List[Vec3]) raises -> List[Real]:
@@ -59,7 +86,7 @@ def segment_masses(total: Real, halves: List[Vec3]) raises -> List[Real]:
 
 
 struct RagdollModes(Movable):
-    var mode: Int
+    var mode: RagdollMode
     var timer: Real
     var blend: Real
     var face_up: Bool
@@ -77,7 +104,7 @@ struct RagdollModes(Movable):
     ) raises:
         if not (stumble_impulse > 0 and fall_impulse >= stumble_impulse and stumble_time > 0 and rest_time > 0 and getup_time > 0):
             raise Error("RagdollModes: positive times, 0 < stumble_impulse <= fall_impulse")
-        self.mode = MODE_ACTIVE
+        self.mode = .active
         self.timer = 0
         self.blend = 0
         self.face_up = True
@@ -89,57 +116,57 @@ struct RagdollModes(Movable):
         self.rest_time = rest_time
         self.getup_time = getup_time
 
-    def _enter(mut self, mode: Int):
+    def _enter(mut self, mode: RagdollMode):
         self.mode = mode
         self.timer = 0
 
     def on_hit(mut self, impulse: Real):
         """Register a hit of this impulse magnitude (N s)."""
         if impulse >= self.fall_impulse:
-            self._enter(MODE_LIMP)
-        elif impulse >= self.stumble_impulse and self.mode == MODE_ACTIVE:
-            self._enter(MODE_STUMBLE)
+            self._enter(.limp)
+        elif impulse >= self.stumble_impulse and self.mode == .active:
+            self._enter(.stumble)
 
     def update(mut self, dt: Real, root_speed: Real, grounded: Bool, balanced: Bool, torso_up: Real) -> Real:
         """Advance by dt; returns the drive strength. `torso_up` is the dot
         of the torso's front with world up (> 0: lying face up)."""
         self.timer += dt
-        if self.mode == MODE_ACTIVE:
+        if self.mode == .active:
             if not balanced:
-                self._enter(MODE_STUMBLE)
+                self._enter(.stumble)
             else:
                 self.blend = 0
                 return 1
-        if self.mode == MODE_STUMBLE:
+        if self.mode == .stumble:
             self.blend = 0
             if self.timer >= self.stumble_time:
-                self._enter(MODE_ACTIVE if balanced else MODE_LIMP)
-                return Real(1) if self.mode == MODE_ACTIVE else Real(0)
+                self._enter(RagdollMode.active if balanced else RagdollMode.limp)
+                return Real(1) if self.mode == .active else Real(0)
             return self.stumble_strength
-        if self.mode == MODE_LIMP:
+        if self.mode == .limp:
             self.blend = 1
             if not (grounded and root_speed < self.rest_speed):
                 self.timer = 0
             elif self.timer >= self.rest_time:
                 self.face_up = torso_up > 0
-                self._enter(MODE_GETUP)
+                self._enter(.getup)
                 return 1
             return 0
         # GETUP
         self.blend = max(Real(0), 1 - self.timer / self.getup_time)
         if self.timer >= self.getup_time:
-            self._enter(MODE_ACTIVE)
+            self._enter(.active)
             self.blend = 0
         return 1
 
     def write_state[W: StateWriter](self, mut w: W):
-        w.wi(self.mode)
+        w.wi(self.mode.code())
         w.wf(self.timer)
         w.wf(self.blend)
         w.wi(1 if self.face_up else 0)
 
     def read_state[R: StateReader](mut self, mut r: R) raises:
-        self.mode = r.ri()
+        self.mode = RagdollMode.from_code(r.ri())
         self.timer = r.rf()
         self.blend = r.rf()
         self.face_up = r.ri() == 1

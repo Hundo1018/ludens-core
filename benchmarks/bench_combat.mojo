@@ -20,8 +20,8 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from gameplay.combat import Hurtbox, Swing, DETECT_DISCRETE, DETECT_LINEAR, DETECT_ARC
-from gameplay.projectile import ProjectileSet, DRAG_QUADRATIC
+from gameplay.combat import Hurtbox, Swing, HitDetect
+from gameplay.projectile import ProjectileSet, Drag
 
 
 struct _Rng:
@@ -35,7 +35,7 @@ struct _Rng:
         return Real(Float64((self.s >> 11) & 0xFFFFFFFF) / 4294967296.0)
 
 
-def _row(mode: Int, dtheta: Real) -> Tuple[Int, Int]:
+def _row(mode: HitDetect, dtheta: Real) -> Tuple[Int, Int]:
     var rng = _Rng(11)
     var hits = 0
     var ns = 0
@@ -63,9 +63,9 @@ def main() raises:
     print("| rad / tick | tip speed m/s | discrete hit % | linear hit % | arc hit % | discrete ns | linear ns | arc ns |")
     print("|---:|---:|---:|---:|---:|---:|---:|---:|")
     for dth in [Real(0.05), Real(0.3), Real(0.6), Real(1.2)]:
-        var d = _row(DETECT_DISCRETE, dth)
-        var l = _row(DETECT_LINEAR, dth)
-        var a = _row(DETECT_ARC, dth)
+        var d = _row(HitDetect.discrete, dth)
+        var l = _row(HitDetect.linear, dth)
+        var a = _row(HitDetect.arc, dth)
         print("|", dth, "|", Int(dth * 60), "|", d[0] // 2, "|", l[0] // 2, "|", a[0] // 2, "|", d[1], "|", l[1], "|", a[1], "|")
     print("")
     print("| projectiles | us per step |")
@@ -73,7 +73,7 @@ def main() raises:
     for n in [1000, 10000]:
         var sc = ContactScene6[QuatBody6]()
         _ = sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 500, 0.5, 500)), Vec3(500, 0.5, 500, 0), True)
-        var ps = ProjectileSet(n, DRAG_QUADRATIC, 0.01)
+        var ps = ProjectileSet(n, Drag.quadratic, 0.01)
         for i in range(n):
             _ = ps.spawn(Vec3(Real(i % 100), 2, Real(i // 100), 0), Vec3(30, 10, 0, 0))
         var t0 = Int(perf_counter_ns())
@@ -96,7 +96,7 @@ def main() raises:
             for k in range(16):
                 ps.fuse_targets.append(tgt if k == 0 else 0)
         for i in range(1000):
-            var j = ps.spawn(Vec3(0, Real(i % 40) - 20, Real(i // 40) - 12, 0), Vec3(300, 0, 0, 0))
+            var j = ps.spawn(Vec3(0, Real(i % 40) - 20, Real(i // 40) - 12, 0), Vec3(300, 0, 0, 0)).value()
             if variant == 2:
                 ps.set_homing(j, tgt, 2)
         var t0 = Int(perf_counter_ns())

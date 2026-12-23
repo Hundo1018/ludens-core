@@ -31,10 +31,7 @@ from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from physics.serialize import scene_to_bytes, scene_from_bytes
 from gameplay.character import CharacterController
-from gameplay.movement import (
-    Mover, MoveConfig, MODEL_DIRECT, MODEL_ACCEL, MODEL_QUAKE,
-    MODE_WALK, MODE_FALL, MODE_SWIM,
-)
+from gameplay.movement import Mover, MoveConfig, MoveModel, MoveMode
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -44,7 +41,7 @@ def _floor(mut sc: ContactScene6[QuatBody6], half: Real = 50, y: Real = 0):
     _ = sc.add(QuatBody6.at_rest(Vec3(0, y - 0.5, 0, 0), Inertia3.box(1, half, 0.5, half)), Vec3(half, 0.5, half, 0), True)
 
 
-def _mover(model: Int, x: Real = 0, y: Real = 0.92) -> Mover:
+def _mover(model: MoveModel, x: Real = 0, y: Real = 0.92) -> Mover:
     var cfg = MoveConfig.default()
     cfg.model = model
     return Mover(CharacterController(Vec3(x, y, 0, 0)), cfg)
@@ -60,7 +57,7 @@ def _coyote(late: Int) raises -> Bool:
     var none = List[WaterVolume]()
     var sc = ContactScene6[QuatBody6]()
     _floor(sc, 1)  # a 2 m wide ledge
-    var m = _mover(MODEL_DIRECT)
+    var m = _mover(MoveModel.direct)
     _settle(m, sc, 10)
     var off = -1
     for k in range(200):
@@ -73,7 +70,7 @@ def _coyote(late: Int) raises -> Bool:
     return False
 
 
-def _wall_peak(model: Int, push: Real, wall_x: Real) raises -> Tuple[Real, Real]:
+def _wall_peak(model: MoveModel, push: Real, wall_x: Real) raises -> Tuple[Real, Real]:
     """Jump at 5 m/s next to a 2 m wall whose face is at `wall_x`, holding
     `push` toward it; returns (highest centre, model speed into the wall at the end)."""
     var none = List[WaterVolume]()
@@ -96,7 +93,7 @@ def main() raises:
     # ---- velocity models -------------------------------------------------------
     var speeds = List[Real]()
     var dists = List[Real]()
-    for model in [MODEL_DIRECT, MODEL_ACCEL, MODEL_QUAKE]:
+    for model in [MoveModel.direct, MoveModel.accel, MoveModel.quake]:
         var sc = ContactScene6[QuatBody6]()
         _floor(sc)
         var m = _mover(model)
@@ -120,14 +117,14 @@ def main() raises:
     var land = -1
     var sb0 = ContactScene6[QuatBody6]()
     _floor(sb0)
-    var mb0 = _mover(MODEL_DIRECT, 0, 1.6)
+    var mb0 = _mover(MoveModel.direct, 0, 1.6)
     for k in range(120):
         mb0.update(sb0, Vec3(0, 0, 0, 0), False, False, DT, G, none)
         if land < 0 and mb0.cc.on_ground:
             land = k
     var sb = ContactScene6[QuatBody6]()
     _floor(sb)
-    var mb = _mover(MODEL_DIRECT, 0, 1.6)
+    var mb = _mover(MoveModel.direct, 0, 1.6)
     var jumped_on_landing = False
     for k in range(land + 3):
         var press = k == land - 4
@@ -136,7 +133,7 @@ def main() raises:
             jumped_on_landing = True
     var late = ContactScene6[QuatBody6]()
     _floor(late)
-    var ml = _mover(MODEL_DIRECT, 0, 1.6)
+    var ml = _mover(MoveModel.direct, 0, 1.6)
     var jumped_late = False
     for k in range(land + 3):
         ml.update(late, Vec3(0, 0, 0, 0), k == land - 10, True, DT, G, none)
@@ -149,7 +146,7 @@ def main() raises:
     for held in [True, False]:
         var sv = ContactScene6[QuatBody6]()
         _floor(sv)
-        var mv = _mover(MODEL_DIRECT)
+        var mv = _mover(MoveModel.direct)
         _settle(mv, sv, 10)
         var top = Real(-1e9)
         for k in range(90):
@@ -161,7 +158,7 @@ def main() raises:
 
     var sd = ContactScene6[QuatBody6]()
     _floor(sd)
-    var md = _mover(MODEL_DIRECT)
+    var md = _mover(MoveModel.direct)
     md.cfg.max_jumps = 2
     _settle(md, sd, 10)
     var j2 = False
@@ -181,12 +178,12 @@ def main() raises:
     _floor(sw, 5)  # dry ground for x < 5, the pool beyond
     _ = sw.add(QuatBody6.at_rest(Vec3(10, -3, 0, 0), Inertia3.box(1, 5, 0.5, 5)), Vec3(5, 0.5, 5, 0), True)
     var pool: List[WaterVolume] = [WaterVolume(Vec3(5, -3, -5, 0), Vec3(15, 0.3, 5, 0), 1000, 1, 1)]
-    var ms = _mover(MODEL_DIRECT)
+    var ms = _mover(MoveModel.direct)
     _settle(ms, sw, 10)
     var seen_swim = False
     for _ in range(200):
         ms.update(sw, Vec3(3, 0, 0, 0), False, False, DT, G, pool)
-        if ms.mode == MODE_SWIM:
+        if ms.mode == MoveMode.swim:
             seen_swim = True
     print("  walked into a pool: swam", seen_swim, " mode now", ms.mode)
     s.check(seen_swim, "walking into deep water switches to swimming")
@@ -215,7 +212,7 @@ def main() raises:
     # ---- knockback -----------------------------------------------------------------
     var sk = ContactScene6[QuatBody6]()
     _floor(sk)
-    var mk = _mover(MODEL_DIRECT)
+    var mk = _mover(MoveModel.direct)
     _settle(mk, sk, 10)
     mk.add_velocity(Vec3(0, 0, 5, 0))
     var z0 = mk.cc.position[2]
@@ -229,7 +226,7 @@ def main() raises:
     var plat = sp.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 5, 0.5, 5)), Vec3(5, 0.5, 5, 0), False)
     sp.set_kinematic(plat)
     sp.set_velocity(plat, Vec3(0, 0, 0, 0), Vec3(0, 1, 0, 0))
-    var mp = _mover(MODEL_DIRECT, 1, 0.92)
+    var mp = _mover(MoveModel.direct, 1, 0.92)
     for _ in range(60):
         sp.step_soft(DT, G)
         mp.update(sp, Vec3(0, 0, 0, 0), False, False, DT, G, none)
@@ -239,7 +236,7 @@ def main() raises:
     # ---- snapshot ---------------------------------------------------------------------
     var s1 = ContactScene6[QuatBody6]()
     _floor(s1)
-    var m1 = _mover(MODEL_QUAKE)
+    var m1 = _mover(MoveModel.quake)
     for k in range(40):
         m1.update(s1, Vec3(2, 0, 1, 0), k == 15, k < 25, DT, G, none)
     var s2 = scene_from_bytes(scene_to_bytes(s1))
@@ -255,14 +252,14 @@ def main() raises:
     # ---- jumping up a wall while pushing into it (#185) ----------------------------
     var wall_ok = True
     var wall_vel_ok = True
-    for model in [MODEL_DIRECT, MODEL_ACCEL, MODEL_QUAKE]:
+    for model in [MoveModel.direct, MoveModel.accel, MoveModel.quake]:
         for wx in [Real(0.4), Real(0.7)]:
             var free = _wall_peak(model, 0, wx)
             var pushed = _wall_peak(model, 1, wx)
             print("  wall at", wx, "model", model, ": peak", free[0], "pushing", pushed[0], " model speed into the wall", pushed[1])
             if abs(free[0] - pushed[0]) > 0.01:
                 wall_ok = False
-            if model != MODEL_DIRECT and pushed[1] > 0.5:
+            if model != MoveModel.direct and pushed[1] > 0.5:
                 wall_vel_ok = False
     s.check(wall_ok, "pushing into a wall while jumping peaks within 1 cm of not pushing")
     s.check(wall_vel_ok, "a static wall takes the model velocity into it")
@@ -270,7 +267,7 @@ def main() raises:
     # ---- extremes -------------------------------------------------------------------------
     var se = ContactScene6[QuatBody6]()
     _floor(se)
-    var me = _mover(MODEL_ACCEL)
+    var me = _mover(MoveModel.accel)
     _settle(me, se, 10)
     var p0 = me.cc.position
     me.update(se, Vec3(3, 0, 0, 0), True, True, 0, G, none)

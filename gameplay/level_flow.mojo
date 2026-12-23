@@ -4,7 +4,7 @@
 registered ones (an unknown id raises) and queues a `LoadLevel` command;
 the host drains `take_commands`, loads assets, rebuilds the scene through
 the embedding boundary (12.1) and reports `loaded(level)`. Between the
-request and the report the director is `LEVEL_LOADING`:
+request and the report the director is `LevelState.loading`:
 
   * gameplay events posted with `post` are held, not dropped, and reach
     the objective log in posting order when the load completes;
@@ -24,11 +24,13 @@ from geometry.vec import Vec3
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
 from .objectives import ObjectiveLog
-from .large_world import CellEvent, EV_LOAD
+from .large_world import CellEvent, CellChange
 from .checkpoint import GameFlow, take_checkpoint
 
-comptime LEVEL_IDLE = 0
-comptime LEVEL_LOADING = 1
+
+enum LevelState(Equatable, ImplicitlyCopyable, Writable):
+    case idle
+    case loading
 
 
 @fieldwise_init
@@ -41,7 +43,7 @@ struct LoadLevel(Copyable, ImplicitlyCopyable, Movable):
 struct LevelDirector(Movable):
     var known: List[Int]
     var current: Int  # -1 before the first load
-    var state: Int
+    var state: LevelState
     var pending: Int
     var spawn: Vec3
     var commands: List[LoadLevel]
@@ -50,18 +52,18 @@ struct LevelDirector(Movable):
     def __init__(out self, known: List[Int]):
         self.known = known.copy()
         self.current = -1
-        self.state = LEVEL_IDLE
+        self.state = .idle
         self.pending = -1
         self.spawn = Vec3(0, 0, 0, 0)
         self.commands = List[LoadLevel]()
         self.held = List[Tuple[Int, Int]]()
 
     def request(mut self, level: Int, spawn: Vec3, tick: Int) raises:
-        if self.state == LEVEL_LOADING:
+        if self.state == .loading:
             raise Error("LevelDirector.request: level " + String(self.pending) + " is still loading")
         if level not in self.known:
             raise Error("LevelDirector.request: unknown level id " + String(level))
-        self.state = LEVEL_LOADING
+        self.state = .loading
         self.pending = level
         self.spawn = spawn
         self.commands.append(LoadLevel(level, spawn, tick))
@@ -73,9 +75,9 @@ struct LevelDirector(Movable):
 
     def loaded(mut self, level: Int, mut log: ObjectiveLog) raises:
         """The host finished loading `level`: release the held events."""
-        if self.state != LEVEL_LOADING or level != self.pending:
+        if self.state != .loading or level != self.pending:
             raise Error("LevelDirector.loaded: level " + String(level) + " was not requested")
-        self.state = LEVEL_IDLE
+        self.state = .idle
         self.current = level
         self.pending = -1
         for e in self.held:
@@ -83,17 +85,17 @@ struct LevelDirector(Movable):
         self.held = List[Tuple[Int, Int]]()
 
     def post(mut self, mut log: ObjectiveLog, event_type: Int, amount: Int = 1):
-        if self.state == LEVEL_LOADING:
+        if self.state == .loading:
             self.held.append((event_type, amount))
         else:
             log.on_event(event_type, amount)
 
     def post_cells(mut self, mut log: ObjectiveLog, events: List[CellEvent], load_type: Int, unload_type: Int):
         for e in events:
-            self.post(log, load_type if e.kind == EV_LOAD else unload_type)
+            self.post(log, load_type if e.kind == CellChange.loaded else unload_type)
 
     def can_save(self) -> Bool:
-        return self.state == LEVEL_IDLE
+        return self.state == .idle
 
 
 def checked_checkpoint(d: LevelDirector, flow: GameFlow, scene: ContactScene6[QuatBody6]) raises -> List[UInt8]:

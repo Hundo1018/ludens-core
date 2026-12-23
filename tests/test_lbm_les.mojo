@@ -21,19 +21,19 @@ EXTREME     an absurdly large constant, a field exactly at rest, and a single
 from std.math import sqrt, pi
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 
 def sheared(n: Int, nu: Real, cs: Real) -> Lbm:
     """A channel with the walls moving in opposite directions -- pure shear,
     which is the field a subgrid model should react to."""
-    var l = Lbm(n, n, 4, nu, BC_PERIODIC)
+    var l = Lbm(n, n, 4, nu, Boundary.periodic)
     l.smagorinsky = cs
     l.init_uniform(1.0, 0, 0, 0)
     for z in range(4):
         for x in range(n):
-            l.flag[l.idx(x, 0, z)] = CELL_SOLID
-            l.flag[l.idx(x, n - 1, z)] = CELL_SOLID
+            l.flag[l.idx(x, 0, z)] = Cell.solid
+            l.flag[l.idx(x, n - 1, z)] = Cell.solid
     l.force_x = Real(2e-5)
     return l^
 
@@ -42,7 +42,7 @@ def blows_up(cs: Real) -> Bool:
     """Run a tunnel whose viscosity is too low for the grid, and say whether it
     diverged. A free function because a nested `def` cannot infer the capture
     convention of an enclosing `var` on this nightly."""
-    var t = Lbm(48, 24, 24, Real(0.0008), BC_TUNNEL)
+    var t = Lbm(48, 24, 24, Real(0.0008), Boundary.tunnel)
     t.smagorinsky = cs
     t.init_uniform(1.0, 0.16, 0, 0)
     t.inlet_u = 0.16
@@ -90,7 +90,7 @@ def main() raises:
         "and it is largest where the shear is: near the wall, not mid channel",
     )
 
-    var still = Lbm(12, 12, 12, Real(0.02), BC_PERIODIC)
+    var still = Lbm(12, 12, 12, Real(0.02), Boundary.periodic)
     still.smagorinsky = Real(0.17)
     still.init_uniform(1.0, 0.03, 0, 0)  # uniform: zero strain everywhere
     for _ in range(50):
@@ -122,7 +122,7 @@ def main() raises:
     )
 
     # composes with obstacles and force measurement
-    var t2 = Lbm(48, 24, 24, Real(0.01), BC_TUNNEL)
+    var t2 = Lbm(48, 24, 24, Real(0.01), Boundary.tunnel)
     t2.smagorinsky = Real(0.17)
     t2.init_uniform(1.0, 0.08, 0, 0)
     t2.inlet_u = 0.08
@@ -160,7 +160,7 @@ def main() raises:
         "and damps more than a sane one, which is the direction it must go",
     )
 
-    var rest = Lbm(8, 8, 8, Real(0.02), BC_PERIODIC)
+    var rest = Lbm(8, 8, 8, Real(0.02), Boundary.periodic)
     rest.smagorinsky = Real(0.17)
     rest.init_uniform(1.0, 0, 0, 0)
     for _ in range(30):
@@ -170,7 +170,7 @@ def main() raises:
         "a field exactly at rest stays exactly at rest with the model on",
     )
 
-    var one = Lbm(1, 1, 1, Real(0.02), BC_PERIODIC)
+    var one = Lbm(1, 1, 1, Real(0.02), Boundary.periodic)
     one.smagorinsky = Real(0.17)
     one.init_uniform(1.0, 0, 0, 0)
     for _ in range(10):

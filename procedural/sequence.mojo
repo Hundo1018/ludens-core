@@ -23,19 +23,19 @@ events crossed (backwards scrubs fire in reverse order).
 from std.math import isfinite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat, slerp
-from .tween import ease_dyn
+from .tween import Ease, ease_dyn
 from .anim_events import EventTrack
 
 
 struct ScalarTrack(Copyable, Movable):
     var times: List[Real]
     var values: List[Real]
-    var eases: List[Int]  # per segment (into the next key)
+    var eases: List[Ease]  # per segment (into the next key)
 
     def __init__(out self):
         self.times = List[Real]()
         self.values = List[Real]()
-        self.eases = List[Int]()
+        self.eases = List[Ease]()
 
 
 struct Vec3Track(Copyable, Movable):
@@ -146,7 +146,7 @@ struct Sequence(Copyable, Movable):
         self.clips.append(ClipTrack())
         return len(self.clips) - 1
 
-    def key_scalar(mut self, k: Int, t: Real, v: Real, ease: Int = 0) raises:
+    def key_scalar(mut self, k: Int, t: Real, v: Real, ease: Ease = Ease.linear) raises:
         _check_time(self.scalars[k].times, t)
         self.scalars[k].times.append(t)
         self.scalars[k].values.append(v)

@@ -39,7 +39,7 @@ from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat
 from geometry.motor import Motor3
 from geometry.galie import geodesic3
-from .anim import AnimClip, blend_bone, BLEND_DLB
+from .anim import AnimClip, blend_bone, PoseBlend
 
 
 struct Pose(Copyable, Movable):
@@ -85,7 +85,7 @@ def sample_phase(clip: AnimClip, phase: Real) -> Pose:
     return out^
 
 
-def blend(a: Pose, b: Pose, w: Real, mode: Int = BLEND_DLB) -> Pose:
+def blend(a: Pose, b: Pose, w: Real, mode: PoseBlend = PoseBlend.dlb) -> Pose:
     """`w` = weight of `b`. Boundary weights return a copy of an input."""
     if w <= 0:
         return a.copy()
@@ -98,7 +98,7 @@ def blend(a: Pose, b: Pose, w: Real, mode: Int = BLEND_DLB) -> Pose:
     return out^
 
 
-def blend_n(poses: List[Pose], weights: List[Real], mode: Int = BLEND_DLB) -> Pose:
+def blend_n(poses: List[Pose], weights: List[Real], mode: PoseBlend = PoseBlend.dlb) -> Pose:
     """N-way blend as a running pairwise blend: pose k enters with weight
     w_k / (w_0 + ... + w_k). Zero weights are skipped, so a single non-zero
     weight returns that pose exactly."""
@@ -157,7 +157,7 @@ struct BlendSpace1D(Copyable, Movable):
                 break
         return w^
 
-    def evaluate(self, clips: List[AnimClip], x: Real, phase: Real, mode: Int = BLEND_DLB) -> Pose:
+    def evaluate(self, clips: List[AnimClip], x: Real, phase: Real, mode: PoseBlend = PoseBlend.dlb) -> Pose:
         """Every clip at the same normalised `phase`, blended by `weights(x)`."""
         if len(self.clips) == 0:
             return Pose(clips[0].bones if len(clips) > 0 else 0)
@@ -224,7 +224,7 @@ struct BlendSpace2D(Copyable, Movable):
             w[best] = 1
         return w^
 
-    def evaluate(self, clips: List[AnimClip], x: Real, y: Real, phase: Real, mode: Int = BLEND_DLB) -> Pose:
+    def evaluate(self, clips: List[AnimClip], x: Real, y: Real, phase: Real, mode: PoseBlend = PoseBlend.dlb) -> Pose:
         if len(self.clips) == 0:
             return Pose(clips[0].bones if len(clips) > 0 else 0)
         var w = self.weights(x, y)
@@ -240,7 +240,7 @@ struct BlendSpace2D(Copyable, Movable):
 # ------------------------------------------------------- layers, additive
 
 
-def layer(base: Pose, over: Pose, mask: List[Real], alpha: Real, mode: Int = BLEND_DLB) -> Pose:
+def layer(base: Pose, over: Pose, mask: List[Real], alpha: Real, mode: PoseBlend = PoseBlend.dlb) -> Pose:
     """Per-bone override: bone b takes weight alpha * mask[b] of `over`."""
     var out = base.copy()
     for b in range(base.bones):

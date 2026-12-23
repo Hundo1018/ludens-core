@@ -24,7 +24,7 @@ while staying inside.
 from std.math import pi
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
-from fluid.lbm import Lbm, BC_TUNNEL
+from fluid.lbm import Cell, Lbm, Boundary
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
@@ -59,7 +59,7 @@ struct Track(Movable):
                 self.solid_ok = False
         self.mass = 0
         for cell in range(l.cells()):
-            if l.flag[cell] == 0:
+            if l.flag[cell] == Cell.fluid:
                 self.mass += l.density(cell)
 
 
@@ -118,14 +118,14 @@ def main() raises:
     near.step()
     s.check(length(far.obj_f[kf] - near.obj_f[kn]) <= 1e-4 * length(near.obj_f[kn]), "four periods out = the wrapped position")
 
-    var tun = Lbm(24, 24, 24, 0.16, BC_TUNNEL)
+    var tun = Lbm(24, 24, 24, 0.16, Boundary.tunnel)
     tun.init_uniform(1, 0, 0, 0)
     _ = tun.add_moving_sphere(Vec3(1, 11.5, 11.5, 0), 3, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
     var far_end = 0
     for z in range(24):
         for y in range(24):
             for x in range(20, 24):
-                if tun.flag[tun.idx(x, y, z)] != 0:
+                if tun.flag[tun.idx(x, y, z)] != Cell.fluid:
                     far_end += 1
     s.check(far_end == 0, "tunnel mode: x is not wrapped")
     s.finish()

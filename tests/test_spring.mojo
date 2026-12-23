@@ -15,7 +15,7 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.trig import cos
 from procedural.spring import Spring, SpringStep, InertialBlend, TWO_PI
 from procedural.camera_math import spring_damp
-from procedural.tween import Tween, LerpVec3, EASE_CUBIC_OUT
+from procedural.tween import Tween, LerpVec3, Ease
 
 
 def rel(a: Real, b: Real) -> Real:
@@ -207,7 +207,7 @@ def blends(mut s: Suite) raises:
 
 
 def tween_retarget(mut s: Suite) raises:
-    var t = Tween[LerpVec3, EASE_CUBIC_OUT](Vec3(0, 0, 0, 0), Vec3(10, 0, 0, 0), 1.0, LerpVec3())
+    var t = Tween[LerpVec3, Ease(.cubic, .end)](Vec3(0, 0, 0, 0), Vec3(10, 0, 0, 0), 1.0, LerpVec3())
     var dt = Real(1.0 / 60.0)
     for _ in range(20):
         _ = t.advance(dt)

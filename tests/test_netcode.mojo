@@ -22,29 +22,9 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from collision.world_query import QueryFilter
 from gameplay.netcode import (
-    PlayerInput,
-    InputLog,
-    ArenaSim,
-    NetSim,
-    NetPeer,
-    LockstepPeer,
-    RollbackPeer,
-    SnapshotServer,
-    SnapshotClient,
-    SimLink,
-    InputValidator,
-    motion_plausible,
-    delta_encode,
-    delta_decode,
-    run_offline,
-    decode_inputs,
-    PoseRing,
-    rewind_ray_cast,
-    INPUT_OK,
-    INPUT_BAD_PLAYER,
-    INPUT_TOO_OLD,
-    INPUT_TOO_FAR_AHEAD,
-    INPUT_CONFLICT,
+    PlayerInput, InputLog, ArenaSim, NetSim, NetPeer, LockstepPeer, RollbackPeer, SnapshotServer, SnapshotClient,
+    SimLink, InputValidator, motion_plausible, delta_encode, delta_decode, run_offline, decode_inputs, PoseRing,
+    rewind_ray_cast, InputFault,
 )
 
 comptime T = 240
@@ -224,11 +204,11 @@ def main() raises:
     var v = InputValidator(NP, 10, 20)
     var vlog = InputLog(NP)
     _ = vlog.put(PlayerInput(50, 1, 10, 0, 0))
-    s.eqi(v.check(PlayerInput(50, 1, 10, 0, 0), 1, 50, vlog), INPUT_OK, "valid input")
-    s.eqi(v.check(PlayerInput(50, 2, 10, 0, 0), 1, 50, vlog), INPUT_BAD_PLAYER, "player 1 cannot send player 2's input")
-    s.eqi(v.check(PlayerInput(30, 1, 10, 0, 0), 1, 50, vlog), INPUT_TOO_OLD, "older than the window")
-    s.eqi(v.check(PlayerInput(90, 1, 10, 0, 0), 1, 50, vlog), INPUT_TOO_FAR_AHEAD, "too far ahead")
-    s.eqi(v.check(PlayerInput(50, 1, -10, 0, 0), 1, 50, vlog), INPUT_CONFLICT, "contradicts the input already received")
+    s.check(v.check(PlayerInput(50, 1, 10, 0, 0), 1, 50, vlog) is None, "valid input")
+    s.check(v.check(PlayerInput(50, 2, 10, 0, 0), 1, 50, vlog) == InputFault.bad_player, "player 1 cannot send player 2's input")
+    s.check(v.check(PlayerInput(30, 1, 10, 0, 0), 1, 50, vlog) == InputFault.too_old, "older than the window")
+    s.check(v.check(PlayerInput(90, 1, 10, 0, 0), 1, 50, vlog) == InputFault.too_far_ahead, "too far ahead")
+    s.check(v.check(PlayerInput(50, 1, -10, 0, 0), 1, 50, vlog) == InputFault.conflict, "contradicts the input already received")
     s.check(motion_plausible(Vec3(0, 0, 0, 0), Vec3(0.08, 0, 0, 0), 1, 1.0 / 60.0, 5), "5 m/s for one tick is plausible")
     s.check(not motion_plausible(Vec3(0, 0, 0, 0), Vec3(0.3, 0, 0, 0), 1, 1.0 / 60.0, 5), "18 m/s against a 5 m/s cap is flagged")
 

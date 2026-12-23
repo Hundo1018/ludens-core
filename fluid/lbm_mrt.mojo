@@ -21,7 +21,7 @@ norms. `mrt_step(l, m)` is `Lbm.step` with this collision; its own module so
 
 from geometry.vec import Real
 from .d3q19 import Q
-from .lbm import Lbm, CELL_FLUID
+from .lbm import Lbm, Cell
 
 
 struct Mrt(Movable):
@@ -77,7 +77,7 @@ def mrt_collide(mut l: Lbm, m: Mrt):
     var fe = List[Real](length=Q, fill=0)
     var dm = List[Real](length=Q, fill=0)
     for c in range(n):
-        if l.flag[c] != CELL_FLUID:
+        if l.flag[c] != Cell.fluid:
             continue
         var rho = Real(0)
         var ux = Real(0)

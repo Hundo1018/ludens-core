@@ -109,7 +109,7 @@ def _run[A: Avoidance](var avoid: A, mesh: NavMesh, starts: List[Vec3], goals: L
         if Real(k) * DT >= 1.0:
             o.min_sep_late = min(o.min_sep_late, sep)
         for i in range(len(c)):
-            if mesh.find_span(c.pos[i]) < 0:
+            if mesh.find_span(c.pos[i]) is None:
                 o.on_mesh = False
         if c.all_arrived():
             o.arrived = True

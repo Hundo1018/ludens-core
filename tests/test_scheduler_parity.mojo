@@ -27,7 +27,7 @@ from scheduler.entity_actor import EntityActorScheduler, EntityHandler
 from scheduler.system_actor import SystemActorScheduler, ActorSystem
 from scheduler.policy import Serial, Parallel
 from scheduler.message import MessageType, Envelope
-from scheduler.dispatch import Dispatch, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 
 comptime N = 12
 comptime FRAMES = 3
@@ -301,7 +301,7 @@ def _run_for_backend[B: StorageBackend](mut s: Suite, tag: String):
     _compare(s, tag + " entity-actor parallel", seq, ea_par)
     _compare(s, tag + " system-actor serial", seq, sa_ser)
     _compare(s, tag + " system-actor parallel", seq, sa_par)
-    var hosts: List[Dispatch] = [Dispatch.serial(), Dispatch.reverse(), Dispatch.work_stealing(), Dispatch.from_host(host_reverse, None)]
+    var hosts: List[Dispatch] = [Dispatch.serial(), Dispatch.reverse(), Dispatch.work_stealing(), Dispatch.host(HostPool(host_reverse, None))]
     var names: List[String] = ["serial", "reverse", "work stealing", "host C callback"]
     for k in range(len(hosts)):
         _compare(s, tag + " entity-actor hosted " + names[k], seq, run_hosted[B](hosts[k], True))

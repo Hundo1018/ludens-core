@@ -11,7 +11,7 @@ from diag.counters import Counters
 from physics.fem import FemBody, make_beam
 from physics.mpm import MpmSolver
 from physics.pbf import PbfFluid
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from physics.continuum import ContinuumSolver, step_checked, FemContinuum, MpmContinuum, PbfContinuum, LbmContinuum
 
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -65,9 +65,9 @@ def main() raises:
     var p1 = PbfContinuum(pa^, 3)
     var p2 = PbfContinuum(pb^, 3)
     _time(p1, p2, 1.0 / 120.0, "PBF (particles)", 1000)
-    var la = Lbm(16, 16, 16, Real(0.05), BC_PERIODIC)
+    var la = Lbm(16, 16, 16, Real(0.05), Boundary.periodic)
     la.init_uniform(1.0, 0.03, 0, 0)
-    var lb = Lbm(16, 16, 16, Real(0.05), BC_PERIODIC)
+    var lb = Lbm(16, 16, 16, Real(0.05), Boundary.periodic)
     lb.init_uniform(1.0, 0.03, 0, 0)
     var l1 = LbmContinuum(la^, 0.001)
     var l2 = LbmContinuum(lb^, 0.001)

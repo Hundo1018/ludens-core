@@ -4,11 +4,11 @@ Each action has a weight and a list of considerations. A consideration reads
 one blackboard key, normalises it to [0, 1] over [lo, hi], and maps it
 through a response curve:
 
-- `CURVE_LINEAR`:    m * x + b
-- `CURVE_POLY`:      m * (x - c)^k + b
-- `CURVE_LOGISTIC`:  k / (1 + exp(-m * (x - c))) + b
-- `CURVE_STEP`:      1 if x >= c else 0 (b added)
-- `CURVE_STEP_BELOW`: 1 if x < c else 0 (b added)
+- `Curve.linear(m, b)`:         m * x + b
+- `Curve.poly(m, k, b, c)`:     m * (x - c)^k + b, k a whole number
+- `Curve.logistic(m, k, b, c)`: k / (1 + exp(-m * (x - c))) + b
+- `Curve.step(c)`:              1 if x >= c else 0
+- `Curve.step_below(c)`:        1 if x < c else 0
 
 clamped to [0, 1]. An unset key scores `missing` (default 0). The action score
 is the product of its considerations with Dave Mark's compensation factor
@@ -22,24 +22,47 @@ from std.math import exp
 from geometry.vec import Real
 from ai.blackboard import Blackboard
 
-comptime CURVE_LINEAR = 0
-comptime CURVE_POLY = 1
-comptime CURVE_LOGISTIC = 2
-comptime CURVE_STEP = 3
-comptime CURVE_STEP_BELOW = 4
+
+union Curve(ImplicitlyCopyable):
+    """Response curve of a consideration, with only the numbers it uses (formulas in the module docstring)."""
+
+    case linear(Real, Real)  # m, b
+    case poly(Real, Int, Real, Real)  # m, k, b, c
+    case logistic(Real, Real, Real, Real)  # m, k, b, c
+    case step(Real)  # c
+    case step_below(Real)  # c
+
+    def at(self, x: Real) -> Real:
+        match self:
+            case .linear(m, b):
+                return m * x + b
+            case .poly(m, k, b, c):
+                var d = x - c
+                var p = Real(1)
+                for _ in range(k):
+                    p *= d
+                return m * p + b
+            case .logistic(m, k, b, c):
+                return k / (1 + exp(-m * (x - c))) + b
+            case .step(c):
+                return Real(1) if x >= c else Real(0)
+            case .step_below(c):
+                return Real(1) if x < c else Real(0)
 
 
-@fieldwise_init
 struct Consideration(Copyable, ImplicitlyCopyable, Movable):
     var key: Int
     var lo: Real
     var hi: Real
-    var curve: Int
-    var m: Real
-    var k: Real
-    var b: Real
-    var c: Real
+    var curve: Curve
     var missing: Real  # score when the key is unset
+
+    def __init__(out self, key: Int, lo: Real, hi: Real, curve: Curve, missing: Real = 0):
+        self.key = key
+        self.lo = lo
+        self.hi = hi
+        self.curve = curve
+        self.missing = missing
 
     def score(self, bb: Blackboard) -> Real:
         if not bb.has(self.key):
@@ -47,23 +70,7 @@ struct Consideration(Copyable, ImplicitlyCopyable, Movable):
         var span = self.hi - self.lo
         var x = (bb.get(self.key) - self.lo) / span if span != 0 else Real(0)
         x = min(max(x, 0), 1)
-        var y: Real
-        match self.curve:
-            case == CURVE_LINEAR:
-                y = self.m * x + self.b
-            case == CURVE_POLY:
-                var d = x - self.c
-                var p = Real(1)
-                for _ in range(Int(self.k)):
-                    p *= d
-                y = self.m * p + self.b
-            case == CURVE_LOGISTIC:
-                y = self.k / (1 + exp(-self.m * (x - self.c))) + self.b
-            case == CURVE_STEP:
-                y = (Real(1) if x >= self.c else Real(0)) + self.b
-            case _:
-                y = (Real(1) if x < self.c else Real(0)) + self.b
-        return min(max(y, 0), 1)
+        return min(max(self.curve.at(x), 0), 1)
 
 
 struct UtilityAI(Movable):
