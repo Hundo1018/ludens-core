@@ -1795,7 +1795,7 @@ platform's motion into the dynamic boxes riding it. A static body's velocity
 is never read at all. This table pins N=16..1024 dynamic boxes on one wide
 platform and times a full `step_soft` with the platform STATIC vs KINEMATIC
 (velocity held constant) — the delta is exactly that one extra
-`velocity_at` read per contact point, at solver scale; `physics.material
+`velocity_at` read per contact point, at solver scale; `collision.material
 .combine`'s per-pair dispatch (next section) runs identically either way, so
 it does not show up in this delta.
 
@@ -1841,7 +1841,7 @@ noted here as the honest scaling ceiling.
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
 Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
-function (`physics.material.combine`, PhysX's "the higher-priority mode of
+function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
 This table runs the exact same N=1024-contact scene with all four modes set

@@ -244,7 +244,7 @@
 "physics.mac_levelset_particles" = { status = "pending", issue = 159 }
 "physics.mac_levelset_particles3" = { status = "pending", issue = 159 }
 "physics.mass_props" = { status = "exposed" }
-"physics.material" = { status = "exposed" }
+"collision.material" = { status = "exposed" }
 "physics.mpm" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.mpm_melt" = { status = "pending", issue = 159 }
 "physics.mpm_rigid" = { status = "pending", issue = 159 }
