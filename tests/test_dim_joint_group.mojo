@@ -11,21 +11,10 @@ from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2, PI
 from physics2d.dim_math import rot_onto
-from physics2d.dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import World, Shape3
+from physics2d.motion import Motion
 from physics2d.dim_joint import JointDef, AxisDrive, LINK_POINT, LINK_AXIS
-from physics2d.dim_mixed import (
-    MixedWorld,
-    MixedJointId,
-    EntityId,
-    Plane3,
-    DIM_OK,
-    DIM_ALREADY,
-    DIM_REFUSED_OVERLAP,
-    DIM_REFUSED_OCCUPIED,
-    DIM_REFUSED_NATIVE_2D,
-    DIM_REFUSED_INVALID,
-    DIM_REFUSED_JOINTS,
-)
+from physics2d.dim_mixed import MixedWorld, MixedJointId, EntityId, Plane3, DimChange
 
 comptime G: Real = 9.81
 comptime DT: Real = 1.0 / 60.0
@@ -74,7 +63,7 @@ struct Doll(Movable):
             )
 
     def part(mut self, mut m: MixedWorld, at: Vec3, turned: Quat, p: Vec3, h: Vec3) raises:
-        var id = m.add_3d(Shape3.box(h[0], h[1], h[2]), at + turned.rotate(p), turned, MOTION_DYNAMIC, 300)
+        var id = m.add_3d(Shape3.box(h[0], h[1], h[2]), at + turned.rotate(p), turned, Motion.dynamic, 300)
         var i = m.body(id).slot
         m.w3.category[i] = LIMB  # limbs of a doll pass each other
         m.w3.mask[i] = ~LIMB
@@ -126,14 +115,14 @@ def round_trip(mut s: Suite) raises:
     run(a, 7)
     run(b, 7)
     var before = a.w3.hash()
-    s.eqi(a.lower(da.parts[4]), DIM_REFUSED_JOINTS, "one arm alone is not lowered")
+    s.check(a.lower(da.parts[4]) == DimChange.refused_joints, "one arm alone is not lowered")
     s.check(a.w3.hash() == before and da.dim(a) == 3, "and nothing changed")
     s.eqi(len(a.joined(da.parts[4])), 11, "eleven parts hang together")
-    s.eqi(a.lower_joined(da.parts[4]), DIM_OK, "the whole doll is lowered")
+    s.check(a.lower_joined(da.parts[4]) == DimChange.ok, "the whole doll is lowered")
     s.eqi(da.dim(a), 2, "all of it is 2D")
-    s.eqi(a.lower_joined(da.parts[0]), DIM_ALREADY, "lowering it again does nothing")
-    s.eqi(a.raise_up(da.parts[4]), DIM_REFUSED_JOINTS, "one arm alone is not raised")
-    s.eqi(a.raise_joined(da.parts[9]), DIM_OK, "the whole doll is raised")
+    s.check(a.lower_joined(da.parts[0]) == DimChange.already, "lowering it again does nothing")
+    s.check(a.raise_up(da.parts[4]) == DimChange.refused_joints, "one arm alone is not raised")
+    s.check(a.raise_joined(da.parts[9]) == DimChange.ok, "the whole doll is raised")
     s.eqi(da.dim(a), 3, "all of it is 3D")
     s.check(a.w3.hash() == before, "with the bits it had")
     run(a, 120)
@@ -144,9 +133,9 @@ def round_trip(mut s: Suite) raises:
 def on_the_plane(mut s: Suite) raises:
     """It falls on a 2D floor, one joint is broken, it is raised."""
     var m = MixedWorld(Vec3(0, -G, 0, 0))
-    _ = m.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = m.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     var doll = Doll(m, Vec3(0, 2, 0.3, 0), leaning())
-    s.eqi(m.lower_joined(doll.parts[0]), DIM_OK, "plane: lowered")
+    s.check(m.lower_joined(doll.parts[0]) == DimChange.ok, "plane: lowered")
     run(m, 90)
     s.check(doll.worst(m) < 0.01, "plane: the joints hold: " + String(doll.worst(m)))
     m.w2s[0].joints[m.joint_records[doll.joints[3].slot].at.slot].break_force = 0.01
@@ -155,9 +144,9 @@ def on_the_plane(mut s: Suite) raises:
     s.eqi(len(m.joined(doll.parts[0])), 10, "plane: without one elbow ten parts are left")
     run(m, 90)
     s.check(doll.finite(m), "plane: finite")
-    s.eqi(m.raise_joined(doll.parts[0]), DIM_OK, "plane: the ten are raised")
+    s.check(m.raise_joined(doll.parts[0]) == DimChange.ok, "plane: the ten are raised")
     s.eqi(m.dimension(doll.parts[4]), 2, "plane: the loose forearm stays")
-    s.eqi(m.raise_up(doll.parts[4]), DIM_OK, "plane: and is raised alone")
+    s.check(m.raise_up(doll.parts[4]) == DimChange.ok, "plane: and is raised alone")
     s.check(not m.joint_is_valid(doll.joints[3]), "plane: the broken joint stays broken")
     var valid = 0
     for k in range(len(doll.joints)):
@@ -180,29 +169,29 @@ def all_or_none(mut s: Suite) raises:
     var m = MixedWorld(Vec3(0, -G, 0, 0))
     var doll = Doll(m, Vec3(0, 3, 0.3, 0), Quat.identity())
     var hand = m.position3(doll.parts[8])
-    var block = m.add_2d(Poly2.box(0.1, 0.1), Vec2(hand[0], hand[1]), Rot2.identity(), MOTION_STATIC)
+    var block = m.add_2d(Poly2.box(0.1, 0.1), Vec2(hand[0], hand[1]), Rot2.identity(), Motion.static)
     var before = m.hash()
-    s.eqi(m.lower_joined(doll.parts[0]), DIM_REFUSED_OVERLAP, "all or none: one hand has no place on the plane")
+    s.check(m.lower_joined(doll.parts[0]) == DimChange.refused_overlap, "all or none: one hand has no place on the plane")
     s.check(m.hash() == before and doll.dim(m) == 3, "all or none: nothing was lowered")
     m.w2s[0].remove_body(m.body(block))
-    s.eqi(m.lower_joined(doll.parts[0]), DIM_OK, "all or none: the place is free")
-    var there = m.add_3d(Shape3.box(0.1, 0.1, 0.1), hand, Quat.identity(), MOTION_STATIC)
+    s.check(m.lower_joined(doll.parts[0]) == DimChange.ok, "all or none: the place is free")
+    var there = m.add_3d(Shape3.box(0.1, 0.1, 0.1), hand, Quat.identity(), Motion.static)
     before = m.hash()
-    s.eqi(m.raise_joined(doll.parts[0]), DIM_REFUSED_OCCUPIED, "all or none: one hand has no place in 3D")
+    s.check(m.raise_joined(doll.parts[0]) == DimChange.refused_occupied, "all or none: one hand has no place in 3D")
     s.check(m.hash() == before and doll.dim(m) == 2, "all or none: nothing was raised")
     m.w3.remove_body(m.body(there))
-    s.eqi(m.raise_joined(doll.parts[0]), DIM_OK, "all or none: the place is free again")
+    s.check(m.raise_joined(doll.parts[0]) == DimChange.ok, "all or none: the place is free again")
     # two joined to a third, one behind the other: their shadows coincide
     var w = MixedWorld(Vec3(0, 0, 0, 0))
-    var base = w.add_3d(Shape3.box(0.1, 0.1, 2), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var near = w.add_3d(Shape3.sphere(0.2), Vec3(1, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
-    var far = w.add_3d(Shape3.sphere(0.2), Vec3(1, 0, -1, 0), Quat.identity(), MOTION_DYNAMIC)
+    var base = w.add_3d(Shape3.box(0.1, 0.1, 2), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
+    var near = w.add_3d(Shape3.sphere(0.2), Vec3(1, 0, 1, 0), Quat.identity(), Motion.dynamic)
+    var far = w.add_3d(Shape3.sphere(0.2), Vec3(1, 0, -1, 0), Quat.identity(), Motion.dynamic)
     _ = w.add_joint(base, near, JointDef[3].weld(Vec3(0, 0, 1, 0)))
     _ = w.add_joint(base, far, JointDef[3].weld(Vec3(0, 0, -1, 0)))
-    s.eqi(w.lower_joined(base), DIM_REFUSED_OVERLAP, "all or none: shadows of one group overlap")
+    s.check(w.lower_joined(base) == DimChange.refused_overlap, "all or none: shadows of one group overlap")
     var i = w.body(far).slot
     w.w3.mask[i] = 0
-    s.eqi(w.lower_joined(base), DIM_OK, "all or none: unless the two may pass each other")
+    s.check(w.lower_joined(base) == DimChange.ok, "all or none: unless the two may pass each other")
 
 
 def kind(k: Int, at: Vec3, far: Vec3, axis: Vec3) -> JointDef[3]:
@@ -278,13 +267,13 @@ def every_kind(mut s: Suite) raises:
                 var plane = m.add_plane(pl)
                 var ca = pl.from_plane(0, 0, 0.2)
                 var cb = pl.from_plane(0.7, 0.3, 0.6)
-                var a = m.add_3d(Shape3.box(0.2, 0.1, 0.15), ca, leaning(), MOTION_DYNAMIC)
-                var b = m.add_3d(Shape3.box(0.1, 0.25, 0.1), cb, Quat.identity(), MOTION_DYNAMIC)
+                var a = m.add_3d(Shape3.box(0.2, 0.1, 0.15), ca, leaning(), Motion.dynamic)
+                var b = m.add_3d(Shape3.box(0.1, 0.25, 0.1), cb, Quat.identity(), Motion.dynamic)
                 var at = ca + (cb - ca) * 0.5
                 var j = m.add_joint(a, b, kind(k, at, cb, axis))
                 m.w3.set_velocity(m.body(a), Vec3(1, 2, 0.5, 0), Vec3(1, 0, 2, 0))
                 run(m, 5)
-                if m.lower_joined(a, plane) != DIM_OK:
+                if m.lower_joined(a, plane) != DimChange.ok:
                     bad += 1
                     continue
                 var i = m.body(a).slot
@@ -298,7 +287,7 @@ def every_kind(mut s: Suite) raises:
                         turn2 = max(turn2, m.joint_turn_error(j))
                 if not isfinite(m.w2s[plane].c[i][0]) or not isfinite(m.w2s[plane].c[i2][1]):
                     bad += 1
-                if m.raise_joined(b) != DIM_OK:
+                if m.raise_joined(b) != DimChange.ok:
                     bad += 1
                     continue
                 worst3 = max(worst3, m.joint_error(j))
@@ -321,31 +310,31 @@ def drives(mut s: Suite) raises:
     var o = Vec3(0, 0, 0, 0)
     for side in range(2):
         var m = MixedWorld(o)
-        var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
-        var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+        var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), Motion.static)
+        var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
         var axis = Vec3(0, 0, Real(1) if side == 0 else Real(-1), 0)
         var d = "motor along the normal: " if side == 0 else "motor against the normal: "
         var j = m.add_joint(a, b, JointDef[3].hinge(o, axis, AxisDrive(speed=6, max_force=50)))
         run(m, 60)
         var q0 = m.joint_coordinates(j)[1]
         s.check(abs(q0 - 6) < 0.3, d + "6 rad in the first second: " + String(q0))
-        s.eqi(m.lower_joined(b), DIM_OK, d + "lowered, with the static body it hangs on")
+        s.check(m.lower_joined(b) == DimChange.ok, d + "lowered, with the static body it hangs on")
         s.check(abs(m.joint_coordinates(j)[1] - q0) < 1e-3, d + "the angle is the same number")
         run(m, 60)
         s.check(abs(m.joint_coordinates(j)[1] - q0 - 6) < 0.1, d + "6 more on the plane: " + String(m.joint_coordinates(j)[1]))
         m.set_joint_drives(j, AxisDrive(), AxisDrive(speed=-3, max_force=50))
         run(m, 60)
         s.check(abs(m.joint_coordinates(j)[1] - q0 - 3) < 0.2, d + "set to turn back: " + String(m.joint_coordinates(j)[1]))
-        s.eqi(m.raise_joined(a), DIM_OK, d + "raised")
+        s.check(m.raise_joined(a) == DimChange.ok, d + "raised")
         var q1 = m.joint_coordinates(j)[1]
         run(m, 60)
         s.check(abs(m.joint_coordinates(j)[1] - q1 + 3) < 0.1, d + "goes on turning back in 3D: " + String(m.joint_coordinates(j)[1]))
     # a rod 1 m long, 0.8 m of it along the normal: 0.6 m on the plane
     var m = MixedWorld(Vec3(0, -G, 0, 0))
-    var a = m.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 0.8, 0), Quat.identity(), MOTION_STATIC)
-    var b = m.add_3d(Shape3.sphere(0.1), Vec3(0.6, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var a = m.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 0.8, 0), Quat.identity(), Motion.static)
+    var b = m.add_3d(Shape3.sphere(0.1), Vec3(0.6, 0, 0, 0), Quat.identity(), Motion.dynamic)
     var j = m.add_joint(a, b, JointDef[3].rod(Vec3(0, 0, 0.8, 0), Vec3(0.6, 0, 0, 0)))
-    s.eqi(m.lower_joined(b), DIM_OK, "slanted rod: lowered")
+    s.check(m.lower_joined(b) == DimChange.ok, "slanted rod: lowered")
     var lo: Real = 9
     var hi: Real = 0
     for _ in range(240):
@@ -358,21 +347,21 @@ def drives(mut s: Suite) raises:
     s.check(abs(m.joint_coordinates(j)[0] - 1) < 0.01, "slanted rod: and is 1 m long all the time")
     # a rod along the normal: seen from the front it is a point, and holds like one
     var n = MixedWorld(Vec3(0, -G, 0, 0))
-    var c = n.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 1, 0), Quat.identity(), MOTION_STATIC)
-    var d = n.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var c = n.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 1, 0), Quat.identity(), Motion.static)
+    var d = n.add_3d(Shape3.sphere(0.1), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
     var k = n.add_joint(c, d, JointDef[3].rod(Vec3(0, 0, 1, 0), Vec3(0, 0, 0, 0)))
-    s.eqi(n.lower_joined(d), DIM_OK, "rod along the normal: lowered")
+    s.check(n.lower_joined(d) == DimChange.ok, "rod along the normal: lowered")
     run(n, 240)
     var fell = -n.w2s[0].c[n.body(d).slot][1]
     s.check(fell < 0.1 and n.joint_error(k) < 0.01, "rod along the normal: holds the weight: " + String(fell) + " m lower")
     # spring on a slider in the plane: same place of rest in 2D and 3D
     var h = MixedWorld(Vec3(0, -G, 0, 0))
-    var e = h.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 3, 0, 0), Quat.identity(), MOTION_STATIC)
-    var f = h.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 2, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var e = h.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 3, 0, 0), Quat.identity(), Motion.static)
+    var f = h.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 2, 0, 0), Quat.identity(), Motion.dynamic)
     var sp = h.add_joint(e, f, JointDef[3].slider(Vec3(0, 2, 0, 0), Vec3(0, 1, 0, 0), AxisDrive(hertz=1, zeta=1)))
     run(h, 300)
     var rest = h.joint_coordinates(sp)[0]
-    s.eqi(h.lower_joined(f), DIM_OK, "spring: lowered")
+    s.check(h.lower_joined(f) == DimChange.ok, "spring: lowered")
     var moved: Real = 0
     for _ in range(120):
         h.step(DT)
@@ -392,13 +381,13 @@ def same_bits(mut s: Suite) raises:
                 var m = MixedWorld(Vec3(0, -G, 0, 0))
                 var pl = m.planes[0]
                 var axis = pl.n if ax == 0 else (pl.u if ax == 1 else pl.n * 0.6 + pl.v * 0.8)
-                var a = m.add_3d(Shape3.box(0.2, 0.1, 0.15), Vec3(0, 0, 0.2, 0), leaning(), MOTION_DYNAMIC, 125)
-                var b = m.add_3d(Shape3.box(0.1, 0.25, 0.1), Vec3(0.7, 0.3, 0.6, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+                var a = m.add_3d(Shape3.box(0.2, 0.1, 0.15), Vec3(0, 0, 0.2, 0), leaning(), Motion.dynamic, 125)
+                var b = m.add_3d(Shape3.box(0.1, 0.25, 0.1), Vec3(0.7, 0.3, 0.6, 0), Quat.identity(), Motion.dynamic, 125)
                 _ = m.add_joint(a, b, kind(k, Vec3(0.35, 0.15, 0.4, 0), Vec3(0.7, 0.3, 0.6, 0), axis))
                 m.w3.set_velocity(m.body(a), Vec3(1, 2, 0.5, 0), Vec3(3, 1, 2, 0))
                 run(m, 40)
                 if form == 1:
-                    if m.lower_joined(a) != DIM_OK or m.raise_joined(a) != DIM_OK:
+                    if m.lower_joined(a) != DimChange.ok or m.raise_joined(a) != DimChange.ok:
                         differ += 1
                 run(m, 60)
                 c.append(m.w3.c[m.body(a).slot] - o)
@@ -440,8 +429,8 @@ def ranges(mut s: Suite) raises:
     for k in range(len(names)):
         for way in range(2):
             var m = MixedWorld(o)
-            var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
-            var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+            var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), Motion.static)
+            var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
             var d = JointDef[3].cone_twist(o, x, 0.6)
             if k == 1:
                 d = JointDef[3].cone_twist(o, Vec3(sin(PI / 3), 0, cos(PI / 3), 0), 0.6)
@@ -461,12 +450,12 @@ def ranges(mut s: Suite) raises:
                 d = JointDef[3].cone_twist(o, Vec3(sin(Real(0.2)), 0, cos(Real(0.2)), 0), 0.6)
             var j = m.add_joint(a, b, d)
             m.w3.can_sleep[m.body(b).slot] = False
-            s.eqi(m.lower_joined(b), DIM_OK, names[k] + ": lowered")
+            s.check(m.lower_joined(b) == DimChange.ok, names[k] + ": lowered")
             var got = reach(m, 0, b, Real(1) if way == 0 else Real(-1))
             var want = ups[k] if way == 0 else downs[k]
             var ok = abs(got) > 9 if abs(want) == 9 else abs(got - want) < 0.01
             s.check(ok, names[k] + ": turns to " + String(got) + " for " + String(want))
-            s.eqi(m.raise_joined(b), DIM_OK, names[k] + ": raised")
+            s.check(m.raise_joined(b) == DimChange.ok, names[k] + ": raised")
             s.check(m.joint_turn_error(j) < 0.01, names[k] + ": there within the 3D joint: " + String(m.joint_turn_error(j)))
 
 
@@ -474,11 +463,11 @@ def settings(mut s: Suite) raises:
     """What can be set while the joint is on the plane."""
     var o = Vec3(0, 0, 0, 0)
     var m = MixedWorld(o)
-    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
-    var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), Motion.static)
+    var b = m.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
     m.w3.can_sleep[m.body(b).slot] = False
     var j = m.add_joint(a, b, JointDef[3].cone_twist(o, Vec3(1, 0, 0, 0), 0.6))
-    s.eqi(m.lower_joined(b), DIM_OK, "settings: lowered")
+    s.check(m.lower_joined(b) == DimChange.ok, "settings: lowered")
     var raised = 0
     try:
         m.set_joint_drives(j, AxisDrive(), AxisDrive(-1, 1))
@@ -487,12 +476,12 @@ def settings(mut s: Suite) raises:
     m.set_joint_drives(j, AxisDrive(), AxisDrive())
     s.check(abs(reach(m, 0, b, 1) - 0.6) < 0.01, "settings: the cone outlasts drives set to nothing")
     var n = MixedWorld(o)
-    a = n.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_STATIC)
-    b = n.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    a = n.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), Motion.static)
+    b = n.add_3d(Shape3.box(0.4, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
     n.w3.can_sleep[n.body(b).slot] = False
     j = n.add_joint(a, b, JointDef[3].by_axis(o))
     n.set_joint_axis(j, 5, AxisDrive(-0.3, 0.3))
-    s.eqi(n.lower_joined(b), DIM_OK, "settings: lowered axis by axis")
+    s.check(n.lower_joined(b) == DimChange.ok, "settings: lowered axis by axis")
     s.check(abs(reach(n, 0, b, 1) - 0.3) < 0.01, "settings: an axis set before")
     try:
         n.set_joint_axis(j, 5, AxisDrive())
@@ -503,7 +492,7 @@ def settings(mut s: Suite) raises:
     except:
         raised += 1
     s.eqi(raised, 3, "settings: what the plane does not have, and axes, are refused there")
-    s.eqi(n.raise_joined(b), DIM_OK, "settings: raised")
+    s.check(n.raise_joined(b) == DimChange.ok, "settings: raised")
     n.set_joint_axis(j, 5, AxisDrive(-0.8, 0.8))
     for _ in range(180):
         n.w3.torque[n.body(b).slot] = Vec3(0, 0, 1, 0)
@@ -518,8 +507,8 @@ def sheet(mut s: Suite) raises:
     var o = Vec3(0, 0, 0, 0)
     for k in range(3):
         var m = MixedWorld(o)
-        var a = m.add_3d(Shape3.box(0.05, 0.05, 0.05), o, Quat.identity(), MOTION_STATIC)
-        var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+        var a = m.add_3d(Shape3.box(0.05, 0.05, 0.05), o, Quat.identity(), Motion.static)
+        var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic, 125)
         m.w3.can_sleep[m.body(b).slot] = False
         # x held; x is 45 degrees up from the plane, over the plane's x
         var d = JointDef[3].by_axis(o, Quat.from_axis_angle(Vec3(0, 1, 0, 0), -PI / 4))
@@ -534,7 +523,7 @@ def sheet(mut s: Suite) raises:
             d.axes[0] = AxisDrive(-0.2, 0.4)
             d.axes[1] = AxisDrive(-0.7, 0.3)
         var j = m.add_joint(a, b, d)
-        s.eqi(m.lower_joined(b), DIM_OK, "sheet: lowered")
+        s.check(m.lower_joined(b) == DimChange.ok, "sheet: lowered")
         for way in range(2):
             var i = m.body(b).slot
             var f = Real(20) if way == 0 else Real(-20)
@@ -545,7 +534,7 @@ def sheet(mut s: Suite) raises:
             var want = Vec2(Real(0) if k == 0 else (Real(0.4) if way == 0 else Real(-0.2)), Real(0.7) if way == 0 else Real(-0.3))
             var off = sqrt((c[0] - want[0]) * (c[0] - want[0]) + (c[1] - want[1]) * (c[1] - want[1]))
             s.check(off < 0.01, "sheet " + String(k) + ": pushed to its end: off by " + String(off))
-        s.eqi(m.raise_joined(b), DIM_OK, "sheet: raised")
+        s.check(m.raise_joined(b) == DimChange.ok, "sheet: raised")
         s.check(m.joint_error(j) < 0.01, "sheet: a place of the 3D joint: " + String(m.joint_error(j)))
 
 
@@ -556,32 +545,32 @@ def geared(mut s: Suite) raises:
     var z = Vec3(0, 0, 1, 0)
     for side in range(2):
         var m = MixedWorld(o)
-        var g = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, -5, 0, 0), Quat.identity(), MOTION_STATIC)
-        var a = m.add_3d(Shape3.box(0.4, 0.4, 0.1), o, Quat.identity(), MOTION_DYNAMIC)
-        var b = m.add_3d(Shape3.box(0.2, 0.2, 0.1), Vec3(3, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
+        var g = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, -5, 0, 0), Quat.identity(), Motion.static)
+        var a = m.add_3d(Shape3.box(0.4, 0.4, 0.1), o, Quat.identity(), Motion.dynamic)
+        var b = m.add_3d(Shape3.box(0.2, 0.2, 0.1), Vec3(3, 0, 1, 0), Quat.identity(), Motion.dynamic)
         var zb = z if side == 0 else -z
         _ = m.add_joint(g, a, JointDef[3].hinge(o, z, AxisDrive(speed=2, max_force=50)))
         _ = m.add_joint(g, b, JointDef[3].hinge(Vec3(3, 0, 1, 0), z))
         var j = m.add_joint(a, b, JointDef[3].gear(2, z, zb))
         run(m, 60)
         var w3 = m.w3.w[m.body(b).slot][2]
-        s.eqi(m.lower_joined(b), DIM_OK, "geared: lowered")
+        s.check(m.lower_joined(b) == DimChange.ok, "geared: lowered")
         run(m, 60)
         var w2 = rebind[Real](m.w2s[0].w[m.body(b).slot])
         var want = Real(-4) if side == 0 else Real(4)
         s.check(abs(w3 - want) < 0.01 and abs(w2 - want) < 0.01, "geared: turns alike: " + String(w3) + ", " + String(w2))
-        s.eqi(m.raise_joined(a), DIM_OK, "geared: raised")
+        s.check(m.raise_joined(a) == DimChange.ok, "geared: raised")
         run(m, 60)
         s.check(abs(m.w3.w[m.body(b).slot][2] - want) < 0.01 and m.joint_turn_error(j) < 1e-3, "geared: and afterwards")
     # the wheels stand at other depths than the loads: slanted ropes
     var m = MixedWorld(Vec3(0, -10, 0, 0))
-    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), MOTION_DYNAMIC, 125)
-    var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(2, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC, 125)
+    var a = m.add_3d(Shape3.box(0.1, 0.1, 0.1), o, Quat.identity(), Motion.dynamic, 125)
+    var b = m.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(2, 0, 0, 0), Quat.identity(), Motion.dynamic, 125)
     var at_b = Vec3(2, 0, 0, 0)
     var l = Real(5) + sqrt(Real(5))
     var j = m.add_joint(a, b, JointDef[3].pulley(o, at_b, Vec3(0, 4, 3, 0), Vec3(2, 2, -1, 0), l))
     s.check(abs(m.joint_coordinates(j)[0] - l) < 1e-5, "geared: the rope is taut")
-    s.eqi(m.lower_joined(b), DIM_OK, "geared: pulley lowered")
+    s.check(m.lower_joined(b) == DimChange.ok, "geared: pulley lowered")
     s.check(abs(m.joint_coordinates(j)[0] - l) < 1e-5, "geared: and as long as before: " + String(m.joint_coordinates(j)[0]))
     run(m, 20)
     # equal weights: a's rope is less slanted, so a sinks
@@ -599,11 +588,11 @@ def planes(mut s: Suite) raises:
     var m = MixedWorld(Vec3(0, -G, 0, 0))
     var doll = Doll(m, Vec3(0, 3, 0.3, 0), leaning())
     var plane = m.add_plane(Plane3.xy(0))
-    s.eqi(m.lower_joined(doll.parts[0], plane), DIM_OK, "planes: lowered")
+    s.check(m.lower_joined(doll.parts[0], plane) == DimChange.ok, "planes: lowered")
     run(m, 40)
     var was = m.position3(doll.parts[2])
     var turned = Plane3.from_view(Vec3(0, 0, 0.5, 0), Vec3(cos(Real(0.3)), 0, sin(Real(0.3)), 0), Vec3(0, 1, 0, 0))
-    s.eqi(m.move_plane(plane, turned), DIM_OK, "planes: turns under the doll")
+    s.check(m.move_plane(plane, turned) == DimChange.ok, "planes: turns under the doll")
     var now = m.position3(doll.parts[2])
     var gone = now - was
     s.check(sqrt(dot(gone, gone)) < 1e-4, "planes: its head stays where it was in the world")
@@ -613,34 +602,34 @@ def planes(mut s: Suite) raises:
         m.step(DT)
         e = max(e, doll.worst(m))
     s.check(e < 0.01, "planes: the joints hold on the turned plane: " + String(e))
-    s.eqi(m.remove_plane(plane), DIM_OK, "planes: taken away")
+    s.check(m.remove_plane(plane) == DimChange.ok, "planes: taken away")
     s.check(doll.dim(m) == 3 and doll.worst(m) < 0.01, "planes: the doll is 3D again: " + String(doll.worst(m)))
     # what was joined in 2D
-    var a = m.add_2d(Poly2.box(0.2, 0.2), Vec2(10, 5), Rot2.identity(), MOTION_DYNAMIC)
-    var b = m.add_2d(Poly2.box(0.2, 0.2), Vec2(11, 5), Rot2.identity(), MOTION_DYNAMIC)
+    var a = m.add_2d(Poly2.box(0.2, 0.2), Vec2(10, 5), Rot2.identity(), Motion.dynamic)
+    var b = m.add_2d(Poly2.box(0.2, 0.2), Vec2(11, 5), Rot2.identity(), Motion.dynamic)
     var j = m.add_joint(a, b, JointDef[2].ball(Vec2(10.5, 5)))
-    s.eqi(m.raise_joined(a), DIM_REFUSED_NATIVE_2D, "planes: entities made in 2D are not raised")
-    s.eqi(m.move_plane(0, turned), DIM_REFUSED_JOINTS, "planes: a plane with a joint made on it does not turn")
-    s.eqi(m.move_plane(0, Plane3.make(Vec3(1, 1, 0, 0), Quat.identity())), DIM_OK, "planes: but its origin moves")
+    s.check(m.raise_joined(a) == DimChange.refused_native_2d, "planes: entities made in 2D are not raised")
+    s.check(m.move_plane(0, turned) == DimChange.refused_joints, "planes: a plane with a joint made on it does not turn")
+    s.check(m.move_plane(0, Plane3.make(Vec3(1, 1, 0, 0), Quat.identity())) == DimChange.ok, "planes: but its origin moves")
     s.check(m.joint_error(j) < 1e-3, "planes: and the joint is in place")
     # two entities from 3D, joined on the plane
-    var c = m.add_3d(Shape3.sphere(0.2), Vec3(20, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var d = m.add_3d(Shape3.sphere(0.2), Vec3(21, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.eqi(m.lower(c) + m.lower(d), 0, "planes: two lowered one by one")
+    var c = m.add_3d(Shape3.sphere(0.2), Vec3(20, 5, 0, 0), Quat.identity(), Motion.dynamic)
+    var d = m.add_3d(Shape3.sphere(0.2), Vec3(21, 5, 0, 0), Quat.identity(), Motion.dynamic)
+    s.check(m.lower(c) == DimChange.ok and m.lower(d) == DimChange.ok, "planes: two lowered one by one")
     var at = m.w2s[0].c[m.body(c).slot]
     var k = m.add_joint(c, d, JointDef[2].ball(at))
-    s.eqi(m.raise_joined(c), DIM_REFUSED_NATIVE_2D, "planes: a joint made in 2D is not raised")
+    s.check(m.raise_joined(c) == DimChange.refused_native_2d, "planes: a joint made in 2D is not raised")
     m.remove_joint(k)
-    s.eqi(m.raise_joined(c), DIM_OK, "planes: without it they are")
+    s.check(m.raise_joined(c) == DimChange.ok, "planes: without it they are")
 
 
 def ids(mut s: Suite) raises:
     var m = MixedWorld(Vec3(0, -G, 0, 0))
-    var a = m.add_3d(Shape3.sphere(0.2), Vec3(0, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var b = m.add_3d(Shape3.sphere(0.2), Vec3(1, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var c = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), MOTION_DYNAMIC)
+    var a = m.add_3d(Shape3.sphere(0.2), Vec3(0, 5, 0, 0), Quat.identity(), Motion.dynamic)
+    var b = m.add_3d(Shape3.sphere(0.2), Vec3(1, 5, 0, 0), Quat.identity(), Motion.dynamic)
+    var c = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), Motion.dynamic)
     var plane = m.add_plane(Plane3.xy(2))
-    var d = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), MOTION_DYNAMIC, 1, plane)
+    var d = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), Motion.dynamic, 1, plane)
     var raised = 0
     try:
         _ = m.add_joint(a, c, JointDef[3].ball(Vec3(1, 5, 0, 0)))
@@ -664,18 +653,18 @@ def ids(mut s: Suite) raises:
     s.eqi(m.dimension(a), 3, "ids: a request waits for the step")
     m.step(DT)
     s.check(m.dimension(a) == 2 and m.dimension(b) == 2, "ids: and takes the group")
-    s.check(m.last_result(a) == DIM_OK and m.last_result(b) == DIM_OK, "ids: each has the result")
+    s.check(m.last_result(a) == DimChange.ok and m.last_result(b) == DimChange.ok, "ids: each has the result")
     m.request_raise_joined(a)
     m.step(DT)
     s.check(m.dimension(a) == 3 and m.dimension(b) == 3, "ids: raised by request")
     s.check(m.joint_is_valid(j), "ids: the joint keeps its id")
-    s.eqi(m.lower_joined(EntityId(99)), DIM_REFUSED_INVALID, "ids: unknown entity")
+    s.check(m.lower_joined(EntityId(99)) == DimChange.refused_invalid, "ids: unknown entity")
     m.remove_joint(j)
     s.check(not m.joint_is_valid(j), "ids: removed")
     var alone = m.lower_joined(a)
-    s.check(alone == DIM_OK and m.dimension(b) == 3, "ids: without a joint it goes alone")
+    s.check(alone == DimChange.ok and m.dimension(b) == 3, "ids: without a joint it goes alone")
     # 500 made and removed: the list of joints does not grow
-    var e = m.add_3d(Shape3.sphere(0.2), Vec3(3, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var e = m.add_3d(Shape3.sphere(0.2), Vec3(3, 5, 0, 0), Quat.identity(), Motion.dynamic)
     for _ in range(500):
         var t = m.add_joint(b, e, JointDef[3].ball(Vec3(2, 5, 0, 0)))
         m.remove_joint(t)
@@ -690,10 +679,10 @@ def crowd(mut s: Suite) raises:
     joints give 3.1 cm where the dolls hit the floor also when none of them
     changes its dimension."""
     var m = MixedWorld(Vec3(0, -G, 0, 0))
-    _ = m.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = m.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     var second = m.add_plane(Plane3.xy(4))
-    _ = m.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC, 1, second)
-    _ = m.add_3d(Shape3.box(40, 0.5, 10), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    _ = m.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1, second)
+    _ = m.add_3d(Shape3.box(40, 0.5, 10), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
     var dolls = List[Doll]()
     for i in range(8):
         dolls.append(Doll(m, Vec3(Real(i) * 3 - 10, 2, Real(0.1) if i % 2 == 0 else Real(4.1), 0), leaning()))
@@ -704,12 +693,12 @@ def crowd(mut s: Suite) raises:
     for t in range(600):
         if t % 25 == 24:
             var i = (t // 25) % 8
-            var code: Int
+            var code: DimChange
             if dolls[i].dim(m) == 3:
                 code = m.lower_joined(dolls[i].parts[t % 11], 0 if i % 2 == 0 else second)
             else:
                 code = m.raise_joined(dolls[i].parts[t % 11])
-            if code == DIM_OK:
+            if code == DimChange.ok:
                 changed += 1
             else:
                 refused += 1

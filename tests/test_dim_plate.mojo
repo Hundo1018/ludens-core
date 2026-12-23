@@ -80,7 +80,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Material, Shape3, World, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import Material, Shape3, World
+from physics2d.motion import Motion
 from physics2d.dim_mixed import MixedWorld, Plane3, EntityId
 
 comptime DT: Real = 1.0 / 60.0
@@ -112,7 +113,7 @@ struct Table(Movable):
         self.w = MixedWorld(self.pl.n * (Real(-10) * side))
         _ = self.w.add_plane(self.pl)
 
-    def plate(mut self, shape: Poly2, x: Real, y: Real, turn: Real = 0, motion: Int = MOTION_STATIC) raises -> EntityId:
+    def plate(mut self, shape: Poly2, x: Real, y: Real, turn: Real = 0, motion: Motion = Motion.static) raises -> EntityId:
         """On the plane; `turn` as seen from the table's upper side."""
         return self.w.add_2d(shape, Vec2(x, self.side * y), Rot2.from_angle(self.side * turn), motion, 1, 1)
 
@@ -122,7 +123,7 @@ struct Table(Movable):
             frame = frame * Quat(1, 0, 0, 0)  # half a turn about u: z is down
         return (frame * q).normalized()
 
-    def put(mut self, shape: Shape3, at: Vec3, q: Quat, motion: Int = MOTION_DYNAMIC, density: Real = 1) raises -> EntityId:
+    def put(mut self, shape: Shape3, at: Vec3, q: Quat, motion: Motion = Motion.dynamic, density: Real = 1) raises -> EntityId:
         var p = self.pl.from_plane(at[0], self.side * at[1], self.side * at[2])
         return self.w.add_3d(shape, p, self.turned(q), motion, density)
 
@@ -143,8 +144,8 @@ struct Table(Movable):
         body (0, 1), a static (2, 3) or a dynamic 2D plate (4, 5)."""
         if kind < 2:
             var h = Shape3.box(0.2, 0.6, 0.05) if kind == 0 else Shape3.box(2, 2, 0.05)
-            return self.put(h, Vec3(0, 0, -0.05, 0), Quat.identity(), MOTION_STATIC)
-        return self.plate(Poly2.box(0.2, 0.6) if kind & 1 == 0 else Poly2.box(2, 2), 0, 0, 0, MOTION_STATIC if kind < 4 else MOTION_DYNAMIC)
+            return self.put(h, Vec3(0, 0, -0.05, 0), Quat.identity(), Motion.static)
+        return self.plate(Poly2.box(0.2, 0.6) if kind & 1 == 0 else Poly2.box(2, 2), 0, 0, 0, Motion.static if kind < 4 else Motion.dynamic)
 
     def press(self, e: EntityId) -> Real:
         """The force along the normal with which the entity holds up what lies
@@ -226,19 +227,19 @@ def path_apart(t: Throw) raises -> Tuple[Real, Real, Real]:
     var m = Material(friction=t.friction)
     var thick = World[3](Vec3(0, 0, -10, 0))
     var flat = Table()
-    var b = thick.add_body(t.shape, t.at, t.q, MOTION_DYNAMIC, 1)
+    var b = thick.add_body(t.shape, t.at, t.q, Motion.dynamic, 1)
     var e = flat.put(t.shape, t.at, t.q)
     thick.set_material(b, m)
     flat.w.w3.set_material(flat.w.body(e), m)
     thick.v[b.slot] = t.v
     flat.push(e, t.v)
-    var top = thick.add_body(Shape3.box(t.half[0], t.half[1], 0.005), Vec3(0, 0, -0.005, 0), Quat.identity(), MOTION_STATIC, 1)
+    var top = thick.add_body(Shape3.box(t.half[0], t.half[1], 0.005), Vec3(0, 0, -0.005, 0), Quat.identity(), Motion.static, 1)
     var plate = flat.plate(Poly2.box(t.half[0], t.half[1]), 0, 0)
     thick.set_material(top, m)
     flat.w.w2s[1].set_material(flat.w.body(plate), m)
     if t.floor:
-        var f = thick.add_body(Shape3.box(9, 9, 0.5), Vec3(0, 0, -1.5, 0), Quat.identity(), MOTION_STATIC, 1)
-        var g = flat.put(Shape3.box(9, 9, 0.5), Vec3(0, 0, -1.5, 0), Quat.identity(), MOTION_STATIC)
+        var f = thick.add_body(Shape3.box(9, 9, 0.5), Vec3(0, 0, -1.5, 0), Quat.identity(), Motion.static, 1)
+        var g = flat.put(Shape3.box(9, 9, 0.5), Vec3(0, 0, -1.5, 0), Quat.identity(), Motion.static)
         thick.set_material(f, m)
         flat.w.w3.set_material(flat.w.body(g), m)
     var end = Vec3(t.shape.h[0], 0, 0, 0)
@@ -291,7 +292,7 @@ def main() raises:
                 for drop in [Real(0), Real(0.1), Real(1)]:
                     if on_side and drop == 1:
                         continue
-                    for motion in [MOTION_STATIC, MOTION_DYNAMIC]:
+                    for motion in [Motion.static, Motion.dynamic]:
                         var t = Table(side, Quat.from_euler(0.4, -0.7, 0.2), Vec3(1, 2, 3, 0))
                         _ = t.plate(plate[1], 0, 0, 0, motion)
                         var e = t.put(Shape3.box(half[0], half[1], half[2]), Vec3(0, 0, half[2] + drop, 0), Quat.identity())
@@ -338,7 +339,7 @@ def main() raises:
     for deg in [Real(20), Real(35)]:
         var t = Table()
         _ = t.plate(Poly2.box(1, 2), 1, 0)
-        _ = t.put(Shape3.box(4, 4, 0.5), Vec3(-2, 0, -1.5, 0), Quat.identity(), MOTION_STATIC)
+        _ = t.put(Shape3.box(4, 4, 0.5), Vec3(-2, 0, -1.5, 0), Quat.identity(), Motion.static)
         # its lower face goes through the rim (x = 0, z = 0), its lower end is on the floor
         var foot = Vec3(-Real(1) / tan(deg * DEG), 0, -1, 0)
         var along = Vec3(cos(deg * DEG), 0, sin(deg * DEG), 0)
@@ -354,7 +355,7 @@ def main() raises:
     _ = br.plate(Poly2.box(0.5, 1), -1.5, 0)
     _ = br.plate(Poly2.box(0.5, 1), 1.5, 0)
     var deck = br.put(Shape3.box(2, 0.25, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity())
-    var load = br.put(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0, 0.46, 0), Quat.identity(), MOTION_DYNAMIC, 9.6)
+    var load = br.put(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0, 0.46, 0), Quat.identity(), Motion.dynamic, 9.6)
     br.run(600)
     var rd = rests(br, deck, 0.1, Vec3(0, 0, 1, 0))
     var rl = rests(br, load, 0.45, Vec3(0, 0, 1, 0))
@@ -448,7 +449,7 @@ def main() raises:
 
     # 9. a moving bar takes the plank along
     var mv = Table()
-    var bar = mv.plate(Poly2.box(0.25, 2), 0, 0, 0, MOTION_DYNAMIC)
+    var bar = mv.plate(Poly2.box(0.25, 2), 0, 0, 0, Motion.dynamic)
     var rider = mv.put(Shape3.box(2, 0.25, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity())
     var bs = mv.w.body(bar).slot
     mv.w.w2s[1].v[bs] = Vec2(2, 0)
@@ -484,7 +485,7 @@ def main() raises:
 
     # 11. off a plate that can move
     var fr = Table()
-    var raft = fr.plate(Poly2.box(0.25, 2), 0, 0, 0, MOTION_DYNAMIC)
+    var raft = fr.plate(Poly2.box(0.25, 2), 0, 0, 0, Motion.dynamic)
     var off = fr.put(Shape3.box(2, 0.25, 0.1), Vec3(0.28, 0, 0.1, 0), Quat.identity())
     fr.w.set_can_sleep(raft, False)
     var ra = fr.w.body(raft).slot
@@ -507,8 +508,8 @@ def main() raises:
     for lean in [0, 5, 20, 40, 45, 50, 60, 70, 85]:
         for off in [Real(0), Real(0.15), Real(-0.15)]:
             var side = MixedWorld(Vec3(0, -10, 0, 0))
-            _ = side.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-            var e = side.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 0.5, off, 0), about_x(Real(lean)), MOTION_DYNAMIC)
+            _ = side.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+            var e = side.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 0.5, off, 0), about_x(Real(lean)), Motion.dynamic)
             for _ in range(300):
                 side.step(DT)
             var c = side.w3.c[side.body(e).slot]
@@ -517,8 +518,8 @@ def main() raises:
     s.check(stood == 27, "from the side: a leaning box comes to rest on the 2D floor, " + String(stood) + " of 27")
     s.check(side_worst < 0.005, "and stays as far from the plane, off by " + String(side_worst))
     var pool = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = pool.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var ball = pool.add_3d(Shape3.sphere(1), Vec3(0, 0.4, 0.95, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = pool.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var ball = pool.add_3d(Shape3.sphere(1), Vec3(0, 0.4, 0.95, 0), Quat.identity(), Motion.dynamic)
     for _ in range(300):
         pool.step(DT)
     var at = pool.w3.c[pool.body(ball).slot]
@@ -528,8 +529,8 @@ def main() raises:
     for turn in range(4):
         var push = Real(0.2) if turn % 2 == 0 else Real(1)
         var floor = MixedWorld(Vec3(0, -10, 0, 0))
-        _ = floor.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-        var e = floor.add_3d(Shape3.sphere(0.5), Vec3(0, 0.3, 0.4, 0), Quat.identity(), MOTION_DYNAMIC)
+        _ = floor.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+        var e = floor.add_3d(Shape3.sphere(0.5), Vec3(0, 0.3, 0.4, 0), Quat.identity(), Motion.dynamic)
         for _ in range(10 if turn < 2 else 120):
             floor.step(DT)
         s.check(floor.is_sleeping(e) == (turn >= 2), "a ball stands on the floor, " + String("awake" if turn < 2 else "asleep"))
@@ -572,7 +573,7 @@ def main() raises:
     for kind in range(2):
         var what = String("a ball") if kind == 0 else String("a cube on its edge")
         var rest: Real = 0  # its height on plates that cannot move
-        for motion in [MOTION_STATIC, MOTION_DYNAMIC]:
+        for motion in [Motion.static, Motion.dynamic]:
             var t = Table()
             var left = t.plate(Poly2.box(0.5, 0.5), -0.7, 0, 0, motion)
             var right = t.plate(Poly2.box(0.5, 0.5), 0.7, 0, 0, motion)
@@ -580,11 +581,11 @@ def main() raises:
             _ = t.plate(Poly2.box(0.5, 2), 1.7, 0)
             var e: EntityId
             if kind == 0:
-                e = t.put(Shape3.sphere(0.5), Vec3(0, 0, 0.47, 0), Quat.identity(), MOTION_DYNAMIC, 1000)
+                e = t.put(Shape3.sphere(0.5), Vec3(0, 0, 0.47, 0), Quat.identity(), Motion.dynamic, 1000)
             else:
-                e = t.put(Shape3.box(0.4, 0.4, 0.4), Vec3(0, 0, 0.375, 0), about_y(45), MOTION_DYNAMIC, 1000)
+                e = t.put(Shape3.box(0.4, 0.4, 0.4), Vec3(0, 0, 0.375, 0), about_y(45), Motion.dynamic, 1000)
             t.run(600)
-            if motion == MOTION_STATIC:
+            if motion == Motion.static:
                 rest = t.at(e)[2]
                 continue
             var gone = max(abs(t.w.w2s[1].c[t.w.body(left).slot][0] + 0.7), abs(t.w.w2s[1].c[t.w.body(right).slot][0] - 0.7))
@@ -603,8 +604,8 @@ def main() raises:
                 var t = Table()
                 t.w.events_on = True
                 var under = t.support(on)
-                var light = t.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, board)
-                var top = t.put(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.7, 0), Quat.identity(), MOTION_DYNAMIC, heavy)
+                var light = t.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0, 0, 0.1, 0), Quat.identity(), Motion.dynamic, board)
+                var top = t.put(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.7, 0), Quat.identity(), Motion.dynamic, heavy)
                 var ticks = 0
                 while ticks < 600 and not t.w.is_sleeping(top):
                     t.run(1)
@@ -626,8 +627,8 @@ def main() raises:
     s.check(force_off < 0.01, "and the force on the plate is that on a 3D body of its size, off by at most " + String(force_off * 100) + " %")
     var across = Table()
     across.w.events_on = True
-    var beam = across.w.add_2d(Poly2.box(0.2, 0.6), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1000, 1)
-    var light = across.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0.02, 0.03, 0.12, 0), about_y(2), MOTION_DYNAMIC, 1)
+    var beam = across.w.add_2d(Poly2.box(0.2, 0.6), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1000, 1)
+    var light = across.put(Shape3.box(0.5, 0.5, 0.1), Vec3(0.02, 0.03, 0.12, 0), about_y(2), Motion.dynamic, 1)
     across.w.set_can_sleep(light, False)
     across.run(240)
     s.check(

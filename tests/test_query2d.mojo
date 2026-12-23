@@ -24,8 +24,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2
 from physics2d.shape2d import Poly2
 from physics2d.distance2d import distance, cast, CAST_TOLERANCE
-from physics2d.world2d import World2, MOTION_STATIC, MOTION_KINEMATIC, MOTION_DYNAMIC
-from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY, TILE_SLOPE_UP_RIGHT, TILE_SLOPE_UP_LEFT
+from physics2d.world2d import World2
+from physics2d.motion import Motion
+from physics2d.tile2d import TileGrid2, Tile
 from physics2d.query2d import raycast, cast_shape, overlap_aabb, overlap_shape, overlap_tiles
 
 comptime DT: Real = 1.0 / 60.0
@@ -59,9 +60,9 @@ def tile_world() raises -> World2:
     var w = World2()
     var g = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
-        g.set(x, 0, TILE_SOLID)
+        g.set(x, 0, Tile.solid)
     for x in range(10, 13):
-        g.set(x, 4, TILE_ONE_WAY)
+        g.set(x, 4, Tile.one_way)
     w.set_tiles(g^)
     return w^
 
@@ -72,7 +73,7 @@ def case_ray(mut s: Suite) raises:
     s.check(h.hit and h.cell == 2, "ray hits floor cell (2, 0)")
     s.almost(Float64(h.point[1]), 1, "at the floor top", tol=0.002)
     s.almost(Float64(h.normal[1]), 1, "normal +y", tol=1e-5)
-    var b = w.add_box(Vec2(2.5, 3), 0.5, 0.5, MOTION_STATIC)
+    var b = w.add_box(Vec2(2.5, 3), 0.5, 0.5, Motion.static)
     var hb = raycast(w, Vec2(2.5, 5), Vec2(0, -10))
     s.check(hb.hit and hb.body == b and hb.cell == -1, "body in the way is hit first")
     s.almost(Float64(hb.point[1]), 3.5, "at the box top", tol=0.002)
@@ -86,9 +87,9 @@ def case_ray(mut s: Suite) raises:
 
 def case_overlap(mut s: Suite) raises:
     var w = tile_world()
-    var a = w.add_circle(Vec2(3, 3), 0.5, MOTION_STATIC)
-    var b = w.add_circle(Vec2(6, 3), 0.5, MOTION_STATIC)
-    _ = w.add_circle(Vec2(9, 3), 0.5, MOTION_STATIC)
+    var a = w.add_circle(Vec2(3, 3), 0.5, Motion.static)
+    var b = w.add_circle(Vec2(6, 3), 0.5, Motion.static)
+    _ = w.add_circle(Vec2(9, 3), 0.5, Motion.static)
     var l = overlap_aabb(w, Vec2(2, 2), Vec2(7, 4))
     s.check(len(l) == 2 and l[0] == a and l[1] == b, "overlap_aabb finds the two inside")
     var l2 = overlap_shape(w, Poly2.circle(Vec2(3.8, 3), 0.4))
@@ -101,19 +102,19 @@ def case_slopes(mut s: Suite) raises:
     var w = World2()
     var g = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
-        g.set(x, 0, TILE_SOLID)
+        g.set(x, 0, Tile.solid)
     for y in range(1, 4):
-        g.set(0, y, TILE_SOLID)
+        g.set(0, y, Tile.solid)
     # a ramp up to the right over x = 5..7, flat top at x = 8..9 on row 3
     for k in range(3):
-        g.set(5 + k, 1 + k, TILE_SLOPE_UP_RIGHT)
+        g.set(5 + k, 1 + k, Tile.slope_up_right)
         for y in range(1, 1 + k):
-            g.set(5 + k, y, TILE_SOLID)
+            g.set(5 + k, y, Tile.solid)
     for x in range(8, 10):
         for y in range(1, 4):
-            g.set(x, y, TILE_SOLID)
+            g.set(x, y, Tile.solid)
     w.set_tiles(g^)
-    var ball = w.add_circle(Vec2(6.8, 5), 0.3, MOTION_DYNAMIC)
+    var ball = w.add_circle(Vec2(6.8, 5), 0.3, Motion.dynamic)
     var max_vy: Real = 0
     for _ in range(240):
         w.step(DT)
@@ -128,14 +129,14 @@ def case_slopes(mut s: Suite) raises:
     var w2 = World2()
     var g2 = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
-        g2.set(x, 0, TILE_SOLID)
-    g2.set(10, 1, TILE_SLOPE_UP_LEFT)
-    g2.set(6, 1, TILE_SLOPE_UP_RIGHT)
+        g2.set(x, 0, Tile.solid)
+    g2.set(10, 1, Tile.slope_up_left)
+    g2.set(6, 1, Tile.slope_up_right)
     for x in range(7, 10):
-        g2.set(x, 1, TILE_SOLID)
+        g2.set(x, 1, Tile.solid)
     g2.friction = 0
     w2.set_tiles(g2^)
-    var box = w2.add_box(Vec2(2, 1.25), 0.25, 0.25, MOTION_DYNAMIC)
+    var box = w2.add_box(Vec2(2, 1.25), 0.25, 0.25, Motion.dynamic)
     w2.set_friction(box, 0)
     for _ in range(10):
         w2.step(DT)
@@ -153,10 +154,10 @@ def case_slopes(mut s: Suite) raises:
 
 def case_one_way_body(mut s: Suite) raises:
     var w = World2()
-    _ = w.add_box(Vec2(0, -0.5), 10, 0.5, MOTION_STATIC)
-    var plat = w.add_box(Vec2(0, 3), 1.5, 0.1, MOTION_KINEMATIC)
+    _ = w.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
+    var plat = w.add_box(Vec2(0, 3), 1.5, 0.1, Motion.kinematic)
     w.set_one_way(plat, True)
-    var ball = w.add_circle(Vec2(0, 0.4), 0.4, MOTION_DYNAMIC)
+    var ball = w.add_circle(Vec2(0, 0.4), 0.4, Motion.dynamic)
     for _ in range(10):
         w.step(DT)
     w.set_velocity(ball, Vec2(0, 10))

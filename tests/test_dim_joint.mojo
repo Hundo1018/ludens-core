@@ -36,11 +36,10 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2, PI
 from physics2d.dim_math import VT, BT, RotT, vdot, vlen, unit_axis, rot_identity, rot_rotate, wedge
-from physics2d.dim_mixed import MixedWorld, Plane3, EntityId, DIM_OK, DIM_REFUSED_JOINTS
+from physics2d.dim_mixed import MixedWorld, Plane3, EntityId, DimChange
 from physics2d.dim_joint import AxisDrive, JointDef
-from physics2d.dim_world import (
-    World, BodyId, JointId, Shape3, ShapeT, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC,
-)
+from physics2d.dim_world import World, BodyId, JointId, Shape3, ShapeT
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60
 comptime G: Real = 10
@@ -95,13 +94,13 @@ def solid[D: Int](mut w: World[D], hx: Real, hy: Real, p: VT[D], mass: Real, ine
     var i = BT[D](0)
     comptime for k in range(D * (D - 1) // 2):
         i[k] = inertia
-    var id = w.add_body_mass(box[D](hx, hy), p, turn[D](angle), MOTION_DYNAMIC, mass, i)
+    var id = w.add_body_mass(box[D](hx, hy), p, turn[D](angle), Motion.dynamic, mass, i)
     w.can_sleep[id.slot] = False
     return id
 
 
 def post[D: Int](mut w: World[D], p: VT[D]) raises -> BodyId:
-    return w.add_body(box[D](0.05, 0.05), p, rot_identity[D](), MOTION_STATIC)
+    return w.add_body(box[D](0.05, 0.05), p, rot_identity[D](), Motion.static)
 
 
 def run[D: Int](mut w: World[D], ticks: Int):
@@ -116,7 +115,7 @@ def near(a: Real, b: Real, tol: Real) -> Bool:
 def energy[D: Int](w: World[D]) -> Float64:
     var e: Float64 = 0
     for i in range(len(w.alive)):
-        if w.alive[i] and w.motion[i] == MOTION_DYNAMIC:
+        if w.alive[i] and w.motion[i] == Motion.dynamic:
             e += w._kinetic(i) + Float64(w.mass[i]) * Float64(G) * Float64(w.c[i][1])
     return e
 
@@ -243,22 +242,22 @@ def rope[D: Int](mut s: Suite, d: String) raises:
 def car[D: Int](mut s: Suite, d: String) raises:
     var w = make[D]()
     comptime if D == 2:
-        _ = w.add_body(box[D](50, 0.5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(box[D](50, 0.5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     else:
-        _ = w.add_body(rebind[ShapeT[D]](Shape3.box(50, 0.5, 5)), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(rebind[ShapeT[D]](Shape3.box(50, 0.5, 5)), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     var body = solid(w, 1, 0.2, vec[D](0, 0.8), 10, 3)
     var up = vec[D](0, 1)
     var js = List[JointId]()
     for x in [Real(-0.7), Real(0.7)]:
         comptime if D == 2:
-            var wh = w.add_body(rebind[ShapeT[D]](Poly2.circle(Vec2(0, 0), 0.3)), vec[D](x, 0.35), rot_identity[D](), MOTION_DYNAMIC, 4)
+            var wh = w.add_body(rebind[ShapeT[D]](Poly2.circle(Vec2(0, 0), 0.3)), vec[D](x, 0.35), rot_identity[D](), Motion.dynamic, 4)
             w.friction[wh.slot] = 1
             js.append(w.add_joint(body, wh, JointDef[D].wheel(vec[D](x, 0.35), up, travel=AxisDrive(-0.2, 0.2, hertz=4, zeta=0.7))))
         else:
             for z in [Real(-0.4), Real(0.4)]:
                 var at = vec[D](x, 0.35)
                 at[2] = z
-                var wh = w.add_body(rebind[ShapeT[D]](Shape3.sphere(0.3)), at, rot_identity[D](), MOTION_DYNAMIC, 8)
+                var wh = w.add_body(rebind[ShapeT[D]](Shape3.sphere(0.3)), at, rot_identity[D](), Motion.dynamic, 8)
                 w.friction[wh.slot] = 1
                 js.append(w.add_joint(body, wh, JointDef[D].wheel(at, up, z_axis[D](), travel=AxisDrive(-0.2, 0.2, hertz=4, zeta=0.7))))
     run(w, 240)
@@ -441,7 +440,7 @@ def bridge[D: Int](mut s: Suite, d: String, limit: Real) raises -> Int:
     var js = List[JointId]()
     for i in range(20):
         var x = Real(-4.75) + Real(0.5) * Real(i)
-        var b = w.add_body(box[D](0.24, Real(0.1) if D == 2 else Real(0.24)), vec[D](x, 0), rot_identity[D](), MOTION_DYNAMIC, Real(5) if D == 2 else Real(2))
+        var b = w.add_body(box[D](0.24, Real(0.1) if D == 2 else Real(0.24)), vec[D](x, 0), rot_identity[D](), Motion.dynamic, Real(5) if D == 2 else Real(2))
         var def_ = JointDef[D].hinge(vec[D](x - 0.25, 0), z_axis[D]())
         def_.break_force = limit
         js.append(w.add_joint(prev, b, def_))
@@ -451,7 +450,7 @@ def bridge[D: Int](mut s: Suite, d: String, limit: Real) raises -> Int:
     end.break_force = limit
     js.append(w.add_joint(prev, far, end))
     for i in range(10):
-        var bx = w.add_body(box[D](0.2, 0.2), vec[D](Real(-2.5) + Real(0.5) * Real(i), 2 + Real(i % 3)), rot_identity[D](), MOTION_DYNAMIC, 2)
+        var bx = w.add_body(box[D](0.2, 0.2), vec[D](Real(-2.5) + Real(0.5) * Real(i), 2 + Real(i % 3)), rot_identity[D](), Motion.dynamic, 2)
         _ = bx
     var worst: Real = 0
     var broke = 0
@@ -491,7 +490,7 @@ def sleep[D: Int](mut s: Suite, d: String) raises:
     var prev = post(w, vec[D](0, 10))
     var ids = List[BodyId]()
     for i in range(6):
-        var b = w.add_body(box[D](0.05, 0.2), vec[D](0, 9.75 - Real(0.5) * Real(i)), rot_identity[D](), MOTION_DYNAMIC, 5)
+        var b = w.add_body(box[D](0.05, 0.2), vec[D](0, 9.75 - Real(0.5) * Real(i)), rot_identity[D](), Motion.dynamic, 5)
         _ = w.add_joint(prev, b, JointDef[D].ball(vec[D](0, 10 - Real(0.5) * Real(i))))
         ids.append(b)
         prev = b
@@ -508,8 +507,8 @@ def sleep[D: Int](mut s: Suite, d: String) raises:
     s.check(vlen[D](w.v[ids[0].slot]) > 0.001, d + "and the other end moves: " + String(vlen[D](w.v[ids[0].slot])))
 
     var k = make[D]()
-    var lift = k.add_body(box[D](0.1, 0.1), vec[D](0, 5), rot_identity[D](), MOTION_KINEMATIC)
-    var load = k.add_body(box[D](0.1, 0.1), vec[D](0, 4), rot_identity[D](), MOTION_DYNAMIC)
+    var lift = k.add_body(box[D](0.1, 0.1), vec[D](0, 5), rot_identity[D](), Motion.kinematic)
+    var load = k.add_body(box[D](0.1, 0.1), vec[D](0, 4), rot_identity[D](), Motion.dynamic)
     _ = k.add_joint(lift, load, JointDef[D].rope(vec[D](0, 5), vec[D](0, 4), 1))
     run(k, 240)
     s.eqi(k.awake_count(), 0, d + "a load on a still lift sleeps")
@@ -621,7 +620,7 @@ def mixed(mut s: Suite) raises:
     var ones = List[BodyId]()
     for i in range(3):
         var p = Vec3(Real(i) * 0.6, 4, 3, 0)
-        var kind = MOTION_STATIC if i == 0 else MOTION_DYNAMIC
+        var kind = Motion.static if i == 0 else Motion.dynamic
         ids.append(m.add_3d(Shape3.box(0.25, 0.1, 0.1), p, Quat.identity(), kind))
         ones.append(alone.add_body(Shape3.box(0.25, 0.1, 0.1), p, Quat.identity(), kind))
     var js = List[JointId]()
@@ -633,19 +632,19 @@ def mixed(mut s: Suite) raises:
         m.step(DT)
         alone.step(DT)
     s.check(m.w3.hash() == alone.hash(), "mixed: joined 3D bodies move as in a world of their own, bit for bit")
-    s.eqi(m.lower(ids[2]), DIM_REFUSED_JOINTS, "mixed: a joined entity is not lowered")
+    s.check(m.lower(ids[2]) == DimChange.refused_joints, "mixed: a joined entity is not lowered")
     m.w3.remove_joint(js[1])
-    s.eqi(m.lower(ids[2]), DIM_OK, "mixed: without the joint it is")
-    var other = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), MOTION_DYNAMIC)
+    s.check(m.lower(ids[2]) == DimChange.ok, "mixed: without the joint it is")
+    var other = m.add_2d(Poly2.box(0.2, 0.2), Vec2(5, 5), Rot2.identity(), Motion.dynamic)
     var a = m.entities[ids[2].index].body
     var at = m.w2s[0].c[a.slot]
     var j = m.w2s[0].add_joint(a, m.entities[other.index].body, JointDef[2].rod(at, Vec2(5, 5)))
     for _ in range(60):
         m.step(DT)
     s.check(m.w2s[0].joint_error(j) < 0.01, "mixed: a rod on the plane holds: " + String(m.w2s[0].joint_error(j)))
-    s.eqi(m.raise_up(ids[2]), DIM_REFUSED_JOINTS, "mixed: joined on the plane it is not raised")
+    s.check(m.raise_up(ids[2]) == DimChange.refused_joints, "mixed: joined on the plane it is not raised")
     var turned = Plane3.from_view(Vec3(0, 0, 0, 0), Vec3(0.8, 0, 0.6, 0), Vec3(0, 1, 0, 0))
-    s.eqi(m.move_plane(0, turned), DIM_REFUSED_JOINTS, "mixed: nor does the plane turn under it")
+    s.check(m.move_plane(0, turned) == DimChange.refused_joints, "mixed: nor does the plane turn under it")
 
 
 def main() raises:

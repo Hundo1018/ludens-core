@@ -20,13 +20,13 @@ from std.time import perf_counter_ns
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.world2d import World2
-from physics2d.world2d import MOTION_DYNAMIC as M2_DYNAMIC
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.tile2d import TileGrid2, TILE_SOLID
+from physics2d.tile2d import TileGrid2, Tile
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from physics2d.dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import World, Shape3
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60.0
 comptime W = 256
@@ -49,7 +49,7 @@ def tile_grid() raises -> TileGrid2:
     for y in range(H):
         for x in range(W):
             if solid(x, y):
-                g.set(x, y, TILE_SOLID)
+                g.set(x, y, Tile.solid)
     return g^
 
 
@@ -68,18 +68,18 @@ def scene_world2(mut w: World2, n: Int) raises:
     w.set_tiles(tile_grid())
     for i in range(n):
         if i % 2 == 0:
-            _ = w.add_box(spawn(i), 0.4, 0.4, M2_DYNAMIC)
+            _ = w.add_box(spawn(i), 0.4, 0.4, Motion.dynamic)
         else:
-            _ = w.add_circle(spawn(i), 0.4, M2_DYNAMIC)
+            _ = w.add_circle(spawn(i), 0.4, Motion.dynamic)
 
 
 def scene_d2(mut w: World[2], n: Int) raises:
     w.set_tiles(tile_grid())
     for i in range(n):
         if i % 2 == 0:
-            _ = w.add_body(Poly2.box(0.4, 0.4), spawn(i), Rot2.from_angle(0), MOTION_DYNAMIC)
+            _ = w.add_body(Poly2.box(0.4, 0.4), spawn(i), Rot2.from_angle(0), Motion.dynamic)
         else:
-            _ = w.add_body(Poly2.circle(Vec2(0, 0), 0.4), spawn(i), Rot2.identity(), MOTION_DYNAMIC)
+            _ = w.add_body(Poly2.circle(Vec2(0, 0), 0.4), spawn(i), Rot2.identity(), Motion.dynamic)
 
 
 def scene_d3(mut w: World[3], n: Int) raises -> Int:
@@ -96,17 +96,17 @@ def scene_d3(mut w: World[3], n: Int) raises -> Int:
             while x < W and solid(x, y):
                 x += 1
             var hx = Real(x - x0) * 0.5
-            _ = w.add_body(Shape3.box(hx, 0.5, HZ), Vec3(Real(x0) + hx, Real(y) + 0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+            _ = w.add_body(Shape3.box(hx, 0.5, HZ), Vec3(Real(x0) + hx, Real(y) + 0.5, 0, 0), Quat.identity(), Motion.static)
             boxes += 1
-    _ = w.add_body(Shape3.box(128, 20, 0.5), Vec3(128, 20, HZ + 0.5, 0), Quat.identity(), MOTION_STATIC)
-    _ = w.add_body(Shape3.box(128, 20, 0.5), Vec3(128, 20, -HZ - 0.5, 0), Quat.identity(), MOTION_STATIC)
+    _ = w.add_body(Shape3.box(128, 20, 0.5), Vec3(128, 20, HZ + 0.5, 0), Quat.identity(), Motion.static)
+    _ = w.add_body(Shape3.box(128, 20, 0.5), Vec3(128, 20, -HZ - 0.5, 0), Quat.identity(), Motion.static)
     boxes += 2
     for i in range(n):
         var p = spawn3(i)
         if i % 2 == 0:
-            _ = w.add_body(Shape3.box(0.4, 0.4, 0.4), p, Quat.identity(), MOTION_DYNAMIC, 1.0 / 0.512)
+            _ = w.add_body(Shape3.box(0.4, 0.4, 0.4), p, Quat.identity(), Motion.dynamic, 1.0 / 0.512)
         else:
-            _ = w.add_body(Shape3.sphere(0.4), p, Quat.identity(), MOTION_DYNAMIC, 1.0 / 0.26808257)
+            _ = w.add_body(Shape3.sphere(0.4), p, Quat.identity(), Motion.dynamic, 1.0 / 0.26808257)
     return boxes
 
 

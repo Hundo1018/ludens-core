@@ -17,7 +17,7 @@ per character, not per body).
 from geometry.vec import Real, Vec2
 from .shape2d import Poly2, dot2, len2
 from .distance2d import cast, distance, Cast2
-from .tile2d import TileGrid2, TILE_EMPTY, TILE_ONE_WAY, ONE_WAY_TOLERANCE, solid_for_cast, floor_real
+from .tile2d import TileGrid2, Tile, ONE_WAY_TOLERANCE, solid_for_cast, floor_real
 from .world2d import World2, BodyId2
 
 
@@ -41,7 +41,7 @@ def _better(mut best: Hit2, c: Cast2, body: BodyId2, cell: Int):
 
 
 def _tile_ok(grid: TileGrid2, x: Int, y: Int, shape: Poly2, delta: Vec2, one_way: Bool) -> Bool:
-    if not one_way and grid.get(x, y) == TILE_ONE_WAY:
+    if not one_way and grid.get(x, y) == Tile.one_way:
         return False
     return solid_for_cast(grid, x, y, shape.bounds()[0][1], delta[1])
 
@@ -184,7 +184,7 @@ def overlap_tiles(w: World2, shape: Poly2) -> List[Int]:
     for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
         for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
             var k = g.kinds[y * g.width + x]
-            if k == TILE_EMPTY or k == TILE_ONE_WAY:
+            if k == Tile.empty or k == Tile.one_way:
                 continue
             if distance(shape, g.cell_shape(x, y)).overlap:
                 out.append(y * g.width + x)

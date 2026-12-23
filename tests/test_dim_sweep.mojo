@@ -37,8 +37,9 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY
-from physics2d.dim_world import World, Shape3, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.tile2d import TileGrid2, Tile
+from physics2d.dim_world import World, Shape3
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -53,9 +54,9 @@ struct TrainResult(Copyable, ImplicitlyCopyable, Movable):
 def train2(n: Int, gap: Real, ticks: Int, on: Bool) raises -> TrainResult:
     var w = World[2](Vec2(0, 0))
     w.continuous = on
-    _ = w.add_body(Poly2.box(1, 50), Vec2(1, 0), Rot2.identity(), MOTION_STATIC, 1)
+    _ = w.add_body(Poly2.box(1, 50), Vec2(1, 0), Rot2.identity(), Motion.static, 1)
     for i in range(n):
-        var s = w.add_body(Poly2.box(0.1, 0.1), Vec2(Real(-1) - (Real(0.2) + gap) * Real(i), 0), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+        var s = w.add_body(Poly2.box(0.1, 0.1), Vec2(Real(-1) - (Real(0.2) + gap) * Real(i), 0), Rot2.identity(), Motion.dynamic, 1).slot
         w.v[s] = Vec2(600, 0)
     var behind = List[Bool](length=n + 1, fill=False)
     var r = TrainResult(0, 0, 0)
@@ -76,9 +77,9 @@ def train2(n: Int, gap: Real, ticks: Int, on: Bool) raises -> TrainResult:
 def train3(n: Int, gap: Real, ticks: Int, on: Bool) raises -> TrainResult:
     var w = World[3](Vec3(0, 0, 0, 0))
     w.continuous = on
-    _ = w.add_body(Shape3.box(1, 50, 50), Vec3(1, 0, 0, 0), Quat.identity(), MOTION_STATIC, 1)
+    _ = w.add_body(Shape3.box(1, 50, 50), Vec3(1, 0, 0, 0), Quat.identity(), Motion.static, 1)
     for i in range(n):
-        var s = w.add_body(Shape3.box(0.1, 0.1, 0.1), Vec3(Real(-1) - (Real(0.2) + gap) * Real(i), 0, 0, 0), Quat.identity(), MOTION_DYNAMIC, 1).slot
+        var s = w.add_body(Shape3.box(0.1, 0.1, 0.1), Vec3(Real(-1) - (Real(0.2) + gap) * Real(i), 0, 0, 0), Quat.identity(), Motion.dynamic, 1).slot
         w.v[s] = Vec3(600, 0, 0, 0)
     var behind = List[Bool](length=n + 1, fill=False)
     var r = TrainResult(0, 0, 0)
@@ -99,8 +100,8 @@ def train3(n: Int, gap: Real, ticks: Int, on: Bool) raises -> TrainResult:
 def plate2(shape: Poly2, speed: Real, spin: Real) raises -> Real:
     """Largest x of the centre over 60 ticks; the plate's face is x = 0."""
     var w = World[2](Vec2(0, 0))
-    _ = w.add_body(Poly2.box(0.0005, 20), Vec2(0.0005, 0), Rot2.identity(), MOTION_STATIC, 1)
-    var s = w.add_body(shape, Vec2(-7.3, 0.4), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+    _ = w.add_body(Poly2.box(0.0005, 20), Vec2(0.0005, 0), Rot2.identity(), Motion.static, 1)
+    var s = w.add_body(shape, Vec2(-7.3, 0.4), Rot2.identity(), Motion.dynamic, 1).slot
     w.v[s] = Vec2(speed, 0)
     w.w[s] = spin
     var far = Real(-10)
@@ -115,8 +116,8 @@ def plate2(shape: Poly2, speed: Real, spin: Real) raises -> Real:
 
 def plate3(shape: Shape3, speed: Real, spin: Real) raises -> Real:
     var w = World[3](Vec3(0, 0, 0, 0))
-    _ = w.add_body(Shape3.box(0.0005, 20, 20), Vec3(0.0005, 0, 0, 0), Quat.identity(), MOTION_STATIC, 1)
-    var s = w.add_body(shape, Vec3(-7.3, 0.4, 0.3, 0), Quat.identity(), MOTION_DYNAMIC, 1).slot
+    _ = w.add_body(Shape3.box(0.0005, 20, 20), Vec3(0.0005, 0, 0, 0), Quat.identity(), Motion.static, 1)
+    var s = w.add_body(shape, Vec3(-7.3, 0.4, 0.3, 0), Quat.identity(), Motion.dynamic, 1).slot
     w.v[s] = Vec3(speed, 0, 0, 0)
     w.w[s] = Vec3(0, spin * 0.6, spin * 0.8, 0)
     var far = Real(-10)
@@ -140,12 +141,12 @@ def one_way_case(tile: Bool, y0: Real, vy: Real, drop: Bool) raises -> Real:
     if tile:
         var g = tiles(10, 10)
         for x in range(10):
-            g.set(x, 4, TILE_ONE_WAY)
+            g.set(x, 4, Tile.one_way)
         w.set_tiles(g^)
     else:
-        var p = w.add_body(Poly2.box(5, 0.05), Vec2(5, 4.95), Rot2.identity(), MOTION_STATIC, 1).slot
+        var p = w.add_body(Poly2.box(5, 0.05), Vec2(5, 4.95), Rot2.identity(), Motion.static, 1).slot
         w.one_way[p] = True
-    var s = w.add_body(Poly2.box(0.2, 0.2), Vec2(5.5, y0), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+    var s = w.add_body(Poly2.box(0.2, 0.2), Vec2(5.5, y0), Rot2.identity(), Motion.dynamic, 1).slot
     w.v[s] = Vec2(0, vy)
     if drop:
         w.drop_ticks[s] = 20
@@ -157,14 +158,14 @@ def one_way_case(tile: Bool, y0: Real, vy: Real, drop: Bool) raises -> Real:
 def room2(seed: Int, e: Real) raises -> Tuple[Int, UInt64]:
     var w = World[2](Vec2(0, -10))
     var walls = List[Int]()
-    walls.append(w.add_body(Poly2.box(5.01, 0.005), Vec2(0, -5.005), Rot2.identity(), MOTION_STATIC, 1).slot)
-    walls.append(w.add_body(Poly2.box(5.01, 0.005), Vec2(0, 5.005), Rot2.identity(), MOTION_STATIC, 1).slot)
-    walls.append(w.add_body(Poly2.box(0.005, 5.01), Vec2(-5.005, 0), Rot2.identity(), MOTION_STATIC, 1).slot)
-    walls.append(w.add_body(Poly2.box(0.005, 5.01), Vec2(5.005, 0), Rot2.identity(), MOTION_STATIC, 1).slot)
+    walls.append(w.add_body(Poly2.box(5.01, 0.005), Vec2(0, -5.005), Rot2.identity(), Motion.static, 1).slot)
+    walls.append(w.add_body(Poly2.box(5.01, 0.005), Vec2(0, 5.005), Rot2.identity(), Motion.static, 1).slot)
+    walls.append(w.add_body(Poly2.box(0.005, 5.01), Vec2(-5.005, 0), Rot2.identity(), Motion.static, 1).slot)
+    walls.append(w.add_body(Poly2.box(0.005, 5.01), Vec2(5.005, 0), Rot2.identity(), Motion.static, 1).slot)
     var rng = Pcg32.seeded(UInt64(seed))
     for i in range(60):
         var sh = Poly2.box(0.15, 0.1) if i % 3 == 0 else (Poly2.circle(Vec2(0, 0), 0.12) if i % 3 == 1 else Poly2.box(0.4, 0.03))
-        var s = w.add_body(sh, Vec2(Real(i % 10) - 4.5, Real(i // 10) * 1.2 - 3), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+        var s = w.add_body(sh, Vec2(Real(i % 10) - 4.5, Real(i // 10) * 1.2 - 3), Rot2.identity(), Motion.dynamic, 1).slot
         w.v[s] = Vec2(Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500)
         w.w[s] = Real(rng.next_f32()) * 60 - 30
         w.restitution[s] = e
@@ -185,11 +186,11 @@ def room3(seed: Int, e: Real) raises -> Tuple[Int, UInt64]:
             h[ax] = 0.005
             var p = Vec3(0, 0, 0, 0)
             p[ax] = Real(-5.005) if side == 0 else Real(5.005)
-            _ = w.add_body(Shape3.box(h[0], h[1], h[2]), p, Quat.identity(), MOTION_STATIC, 1)
+            _ = w.add_body(Shape3.box(h[0], h[1], h[2]), p, Quat.identity(), Motion.static, 1)
     var rng = Pcg32.seeded(UInt64(seed))
     for i in range(60):
         var sh = Shape3.box(0.15, 0.1, 0.1) if i % 3 == 0 else (Shape3.sphere(0.12) if i % 3 == 1 else Shape3.box(0.4, 0.03, 0.2))
-        var s = w.add_body(sh, Vec3(Real(i % 5) * 2 - 4, Real((i // 5) % 4) * 2 - 3, Real(i // 20) * 2 - 2, 0), Quat.identity(), MOTION_DYNAMIC, 1).slot
+        var s = w.add_body(sh, Vec3(Real(i % 5) * 2 - 4, Real((i // 5) % 4) * 2 - 3, Real(i // 20) * 2 - 2, 0), Quat.identity(), Motion.dynamic, 1).slot
         w.v[s] = Vec3(Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500, 0)
         w.w[s] = Vec3(Real(rng.next_f32()) * 60 - 30, 0, Real(rng.next_f32()) * 60 - 30, 0)
         w.restitution[s] = e
@@ -238,22 +239,22 @@ def main() raises:
 
     # 3. sliding
     var f = World[2](Vec2(0, -10))
-    var fl = f.add_body(Poly2.box(500, 0.5), Vec2(400, -0.5), Rot2.identity(), MOTION_STATIC, 1).slot
+    var fl = f.add_body(Poly2.box(500, 0.5), Vec2(400, -0.5), Rot2.identity(), Motion.static, 1).slot
     f.friction[fl] = 0
-    var fb = f.add_body(Poly2.box(0.2, 0.2), Vec2(0, 0.2), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+    var fb = f.add_body(Poly2.box(0.2, 0.2), Vec2(0, 0.2), Rot2.identity(), Motion.dynamic, 1).slot
     f.v[fb] = Vec2(100, 0)
     var g = World[2](Vec2(0, -10))
     var grid = tiles(300, 3)
     for x in range(300):
-        grid.set(x, 0, TILE_SOLID)
+        grid.set(x, 0, Tile.solid)
     grid.friction = 0
     g.set_tiles(grid^)
-    var gb = g.add_body(Poly2.box(0.2, 0.2), Vec2(1, 1.2), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+    var gb = g.add_body(Poly2.box(0.2, 0.2), Vec2(1, 1.2), Rot2.identity(), Motion.dynamic, 1).slot
     g.v[gb] = Vec2(100, 0)
     var h = World[3](Vec3(0, -10, 0, 0))
-    var hl = h.add_body(Shape3.box(500, 0.5, 5), Vec3(400, -0.5, 0, 0), Quat.identity(), MOTION_STATIC, 1).slot
+    var hl = h.add_body(Shape3.box(500, 0.5, 5), Vec3(400, -0.5, 0, 0), Quat.identity(), Motion.static, 1).slot
     h.friction[hl] = 0
-    var hb = h.add_body(Shape3.box(0.2, 0.2, 0.2), Vec3(0, 0.2, 0, 0), Quat.identity(), MOTION_DYNAMIC, 1).slot
+    var hb = h.add_body(Shape3.box(0.2, 0.2, 0.2), Vec3(0, 0.2, 0, 0), Quat.identity(), Motion.dynamic, 1).slot
     h.v[hb] = Vec3(100, 0, 0, 0)
     for _ in range(120):
         f.step(DT)
@@ -274,10 +275,10 @@ def main() raises:
     var tw = World[2](Vec2(0, 0))
     var wall = tiles(20, 10)
     for y in range(10):
-        wall.set(10, y, TILE_SOLID)
+        wall.set(10, y, Tile.solid)
     tw.set_tiles(wall^)
     for i in range(8):
-        var b = tw.add_body(Poly2.box(0.1, 0.1), Vec2(Real(8) - Real(i) * Real(0.25), 5.5), Rot2.identity(), MOTION_DYNAMIC, 1).slot
+        var b = tw.add_body(Poly2.box(0.1, 0.1), Vec2(Real(8) - Real(i) * Real(0.25), 5.5), Rot2.identity(), Motion.dynamic, 1).slot
         tw.v[b] = Vec2(600, 0)
     var past = 0
     for _ in range(60):
@@ -299,8 +300,8 @@ def main() raises:
 
     # 7. filters, and nothing to do for a body at rest
     var q = World[3](Vec3(0, 0, 0, 0))
-    var qw = q.add_body(Shape3.box(0.1, 5, 5), Vec3(5, 0, 0, 0), Quat.identity(), MOTION_STATIC, 1).slot
-    var qb = q.add_body(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC, 1).slot
+    var qw = q.add_body(Shape3.box(0.1, 5, 5), Vec3(5, 0, 0, 0), Quat.identity(), Motion.static, 1).slot
+    var qb = q.add_body(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic, 1).slot
     q.category[qw] = 2
     q.mask[qb] = 1
     q.v[qb] = Vec3(600, 0, 0, 0)
