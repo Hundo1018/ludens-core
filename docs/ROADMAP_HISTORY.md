@@ -1756,6 +1756,14 @@ undo 歷史 UI、play-in-editor 的外殼。依架構分離定律,若要做,以�
 > - 現況「`experiments/exp_autodiff.mojo` 的 AD-IK probe(未接線)」已過時：IK 以 `procedural/ik.mojo` 交付並接進範例 24(17.3 進度註)。
 > - seam 原規劃含 Jacobian-AD IK 變體;實際 parity 只做解析 two-bone vs FABRIK(17.3 進度註),AD-IK 未成為 seam 成員。
 
+> **進度(2026-12-22,稽核後補做 Jacobian-AD IK、可微 IK、移動中 foot-lock)**:
+> - `procedural/ik_ad.mojo`:`jacobian_ik`(帶阻尼的最小平方法;末端對各關節轉角的導數由鏈自己的前向運動學跑 `DualBatch` 得到)、`two_bone_field[F]`(閉式解對任意 `SolverField`)、`two_bone_grad`(膝與踝對兩段骨長、目標、pole 共 8 個參數的導數)。
+> - `procedural/foot_lock.mojo` `FootLock`:觸地期間踝固定在落地處,離地後偏移逐漸歸零;離動畫超過 `max_stretch` 就放開,到下一次觸地才再鎖;`carry` 給移動平台。
+> - **測試** `test_ik_ad` 31/31:200 個隨機目標三種解法末端相同(Jacobian 對閉式 < 0.1 mm,FABRIK < 1 mm),從 pole 平面內出發時膝也相同(< 2 mm);梯度 == 中央差分 == 反向模式;由 8 個觀測到的膝反推骨長到 0.1 mm;極端:不可達、太近、目標在根 / 關節上、直鏈且目標在同一線上、零長骨、NaN、pole 翻面。
+>   `test_foot_lock` 22/22:`CharacterController` 以動畫 1.3 倍速走 10 m,每次觸地滑動 143.8 mm → 0.001 mm;0.6 倍速、轉彎、±0.2 rad 斜坡上轉彎都 < 1 mm;觸地旗標每格閃爍時單格位移 < 10 cm。有無 FMA 都跑過。注入 10 種錯誤抓到 9 種,漏的一種已補測試。
+> - **成本** `bench_ik`(兩次執行):同一條腿閉式 22–23 ns、FABRIK 481–494 ns、Jacobian 1.2–1.6 µs,閉式加 8 個梯度 0.21–0.37 µs。4–64 個關節 Jacobian 都比 FABRIK 慢 1.3–3.5 倍(迭代 4–6 次對 9–38 次,每次較貴),**沒有交叉點**。
+> - **未做**(原遺留待辦):關節角度限制、全身 IK 的質心 / 平衡約束。
+
 ### 17.4 載具動力學 — Wave C
 > **現況**:無(與 17.1 同屬 SOTA_GAP §4 表第 8 列 ❌)。
 > **缺口**:raycast 懸吊車體(彈簧-阻尼 + 輪胎 slip / friction 曲線 + 引擎扭矩 / 變速 / 差速)

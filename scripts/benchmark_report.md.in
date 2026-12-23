@@ -1420,6 +1420,13 @@ target; the closed form is more than an order of magnitude cheaper and
 needs no tolerance, which is why legs and arms use it and FABRIK is kept for
 chains longer than two segments (tails, spines, multi-effector bodies).
 
+The Jacobian solver (damped least squares, its Jacobian from automatic
+differentiation) needs about six iterations at any length where FABRIK's grow,
+but each costs a 3 x 3 solve and a pass per four turns, so it stays about two to
+three times slower than FABRIK from 4 to 64 joints: there is no length at which
+it wins on time. It serves as an independent check on the closed form and its
+gradients; those cost about ten to fifteen closed-form solves.
+
 @bench benchmarks/bench_ik.mojo
 ## Physics — active ragdoll drives (17.2)
 
