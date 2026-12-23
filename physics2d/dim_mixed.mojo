@@ -1233,6 +1233,9 @@ struct MixedWorld(Movable):
                         continue
                     var first = len(self.cross_points)
                     var npts = 0
+                    var mid2 = Vec2(0, 0)  # a point well inside the cross-section
+                    for k in range(placed.count):
+                        mid2 = mid2 + placed.vert(k) * (Real(1) / Real(placed.count))
                     for k in range(m.count):
                         var cp = m.point(k)
                         var ra = cp.point - centre
@@ -1241,16 +1244,34 @@ struct MixedWorld(Movable):
                         # The 2D body holds the 3D body over the 3D body's
                         # whole width along the normal, as a slab would: the
                         # point becomes two, at the ends of the line through
-                        # it along the normal that is inside the 3D body
-                        # (taken just inside its surface). A sphere, or a
-                        # line shorter than 2 LINEAR_SLOP, keeps one point at
-                        # the centre's height (in-plane force and torque
-                        # about the normal only).
-                        var inside = cp.point - m.normal * (cp.separation * Real(0.5) + Real(2) * LINEAR_SLOP)
+                        # it along the normal that is inside the 3D body. The
+                        # line is taken a tenth of the way to the middle of
+                        # the section: a corner of the section lies on the
+                        # box's side face, where a yaw of 0.001 cut the line
+                        # in half or missed the box, and the ends jumped every
+                        # tick. A sphere, or a line shorter than
+                        # 2 LINEAR_SLOP, keeps one point at the centre's
+                        # height (in-plane force and torque about the normal
+                        # only).
+                        var on_a = cp.point - m.normal * (cp.separation * Real(0.5))
+                        var inside = on_a + (mid2 - on_a) * Real(0.1)
                         var ch = _chord(self.w3.world_shape[i], pl.from_plane(inside[0], inside[1], 0), pl.n)
                         if ch[1] - ch[0] > Real(2) * LINEAR_SLOP:
-                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, ch[0] - pc[2]))
-                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id | 0x10000, ch[1] - pc[2]))
+                            # The separation was measured in the plane. Where
+                            # the 3D body leans, its surface is nearer to the
+                            # slab at one end than at the other: without that
+                            # nothing pushed a lean back, and stacks slid
+                            # apart along the normal (up to 16 mm in 10 s).
+                            var out = pl.u * m.normal[0] + pl.v * m.normal[1]
+                            var at = pl.from_plane(inside[0], inside[1], 0)
+                            var mid = _chord(self.w3.world_shape[i], at, out)[1]
+                            for end in range(2):
+                                var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
+                                var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
+                                var nearer = there - mid
+                                self.cross_points.append(
+                                    _CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, cp.id | (UInt32(end) << 16), ch[end] - pc[2])
+                                )
                             npts += 2
                         else:
                             self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, 0))

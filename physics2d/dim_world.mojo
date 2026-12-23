@@ -23,8 +23,9 @@ into or through static geometry.
 `World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6`: no gyroscopic term, no feature ids for warm
-starting (the manifold point index is used), spheres and boxes only.
+replacement for `solver6`: no gyroscopic term, spheres and boxes only.
+Its manifold points have no feature ids; warm starting matches them by
+position (`_old_points`).
 """
 
 from std.math import sqrt, isfinite
@@ -264,6 +265,21 @@ def world_inv_i[D: Int](q: RotT[D], body: BT[D]) -> InvIT[D]:
         return rebind[InvIT[D]](Mat3x3.from_rows(r0, r1, r2))
 
 
+def kinetic[D: Int](mass: Real, inertia: BT[D], q: RotT[D], v: VT[D], w: BT[D]) -> Float64:
+    """Kinetic energy of a body with the body-frame diagonal `inertia`."""
+    var e: Float64 = 0
+    comptime for ax in range(D):
+        e += Float64(mass) * Float64(v[ax]) * Float64(v[ax])
+    comptime if D == 2:
+        e += Float64(rebind[Real](inertia)) * Float64(rebind[Real](w)) * Float64(rebind[Real](w))
+    else:
+        var l = rebind[Quat](q).conjugate().rotate(rebind[Vec3](w))
+        var ib = rebind[Vec3](inertia)
+        comptime for ax in range(3):
+            e += Float64(ib[ax]) * Float64(l[ax]) * Float64(l[ax])
+    return 0.5 * e
+
+
 @always_inline
 def biv_recip[D: Int](inertia: BT[D]) -> BT[D]:
     """Lane-wise 1 / inertia, 0 where the inertia is not positive."""
@@ -409,6 +425,9 @@ def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
 # stopped when its core, the shape less this part of its inner radius, touches
 # (Jolt's `mLinearCastMaxPenetration`). So a body that slides along a floor or
 # over tile seams, touching it all the time, is not held.
+comptime MATCH_DISTANCE: Real = 0.02  # metres (`_old_points`)
+comptime MANIFOLD_MAX = 8  # no manifold has more points than this
+comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`_limit_rebound`)
 comptime SWEEP_INSET: Real = 0.25
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
@@ -611,9 +630,11 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var normal_mass: Real
     var tangent_mass: TT[Self.D]
     var rel_vel: Real
-    var id: UInt32
+    var id: UInt32  # feature id, D = 2
+    var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`_old_points`)
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
+        self.on_a = VT[Self.D](0)
         self.ra = ra
         self.rb = rb
         self.adjusted_sep = adjusted_sep
@@ -710,6 +731,9 @@ struct World[D: Int](Movable):
     # world without the option; else >= 1.
     var max_mass_ratio: Real
     var continuous: Bool  # stop fast bodies at static geometry at the end of a tick (`_sweep`)
+    var _impact: Bool  # a contact of this tick will rebound (`_restitution`)
+    var _lost: List[Float64]  # energy each body lost to contacts this tick
+    var _energy: List[Float64]  # its kinetic energy when last booked
     var sweep_hits: Int  # bodies `_sweep` has stopped since the world was made
     var cscale: List[Real]
     var ext_mass: List[Real]  # per body: mass of a heavier body outside this world that rests on it (`MixedWorld`), 0 = none
@@ -777,6 +801,9 @@ struct World[D: Int](Movable):
         self.restitution_threshold = 1
         self.max_mass_ratio = 0
         self.continuous = True
+        self._impact = False
+        self._lost = List[Float64]()
+        self._energy = List[Float64]()
         self.sweep_hits = 0
         self.cscale = List[Real]()
         self.ext_mass = List[Real]()
@@ -1298,6 +1325,7 @@ struct World[D: Int](Movable):
                 self.c0[i] = self.c[i]
                 self.q0[i] = self.q[i]
         var prev_scale = self._mass_scales()
+        self._impact = False
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var a = ct.a
@@ -1321,6 +1349,10 @@ struct World[D: Int](Movable):
             var old = self.prev_index.get(ct.key, -1)
             var va = self._vel(a)
             var vb = self._vel(b)
+            comptime if Self.D != 2:
+                for p in range(ct.first, ct.first + ct.count):
+                    self.points[p].on_a = rebind[Self.V](rebind[Quat](self.q[a]).conjugate().rotate(rebind[Vec3](self.points[p].ra)))
+            var from_points = self._old_points(old, ct)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var kn = ma + mb + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
@@ -1331,10 +1363,17 @@ struct World[D: Int](Movable):
                     sp.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
                 var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
                 sp.rel_vel = vdot[Self.D](n, dv)
-                if old >= 0:
+                if ct.restitution != 0 and sp.rel_vel <= -self.restitution_threshold:
+                    self._impact = True
+                # The impulse of an impact is not a load that goes on: started
+                # from it, a pair that has rebounded is pushed again (energy
+                # x 28 in one tick, 3D boxes at restitution 1). Contacts
+                # without restitution keep theirs, as in `World2`.
+                if old >= 0 and (ct.restitution == 0 or abs(sp.rel_vel) <= self.restitution_threshold):
                     var oc = self.prev_contacts[old]
+                    var from_point = Int(from_points[p - ct.first])
                     for q in range(oc.first, oc.first + oc.count):
-                        if self.prev_points[q].id == sp.id:
+                        if q == from_point:
                             sp.normal_impulse = self.prev_points[q].normal_impulse
                             sp.tangent_impulse = self.prev_points[q].tangent_impulse
                             if keep < 1:
@@ -1342,8 +1381,70 @@ struct World[D: Int](Movable):
                                 comptime for ti in range(Self.D - 1):
                                     sp.tangent_impulse[ti] *= keep
                 self.points[p] = sp
+        if self._impact:
+            self._lost.resize(len(self.alive), 0)
+            self._energy.resize(len(self.alive), 0)
+            for i in range(len(self.alive)):
+                self._lost[i] = 0
+            self._take_energy()
+
+    @always_inline
+    def _old_points(self, old: Int, ct: Contact[Self.D]) -> SIMD[DType.int32, MANIFOLD_MAX]:
+        """For each point of `ct`, last tick's point (of `prev_contacts[old]`)
+        whose impulses it starts from, -1 for none.
+
+        2D: the one with its feature id. 3D manifold points carry no ids and
+        change places, so: the nearest on body A within `MATCH_DISTANCE`, and
+        for a point without one the nearest that no other point took. The
+        second rule is for a manifold that keeps 4 of 8 corners (a box turned
+        45 degrees on another) and keeps the other 4 the next tick: without
+        it the pair lost its whole load at every change and slid."""
+        var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
+        if old < 0:
+            return out
+        var oc = self.prev_contacts[old]
+        comptime if Self.D == 2:
+            for k in range(ct.count):
+                for q in range(oc.first, oc.first + oc.count):
+                    if self.prev_points[q].id == self.points[ct.first + k].id:
+                        out[k] = Int32(q)
+        else:
+            var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
+            for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
+                for k in range(ct.count):
+                    if out[k] >= 0:
+                        continue
+                    var near = limit
+                    for q in range(oc.first, oc.first + oc.count):
+                        if taken[q - oc.first]:
+                            continue
+                        var d = self.prev_points[q].on_a - self.points[ct.first + k].on_a
+                        var d2 = vdot[Self.D](d, d)
+                        if d2 < near:
+                            near = d2
+                            out[k] = Int32(q)
+                    if out[k] >= 0:
+                        taken[Int(out[k]) - oc.first] = True
+        return out
+
+    def _kinetic(self, i: Int) -> Float64:
+        # q0: the inertia of the tick is the one at its start
+        return kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], self.v[i], self.w[i])
+
+    def _book_loss(mut self):
+        """Adds what each body lost since `_energy` was taken to `_lost`."""
+        for i in range(len(self.alive)):
+            if self.alive[i] and self.motion[i] == MOTION_DYNAMIC:
+                self._lost[i] += self._energy[i] - self._kinetic(i)
+
+    def _take_energy(mut self):
+        for i in range(len(self.alive)):
+            if self.alive[i] and self.motion[i] == MOTION_DYNAMIC:
+                self._energy[i] = self._kinetic(i)
 
     def _integrate_velocities(mut self, h: Real):
+        if self._impact:
+            self._book_loss()
         for i in range(len(self.alive)):
             if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC:
                 continue
@@ -1353,6 +1454,8 @@ struct World[D: Int](Movable):
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
             self.v[i] = v
             self.w[i] = w
+        if self._impact:
+            self._take_energy()
 
     @always_inline
     def _apply(mut self, a: Int, b: Int, ra: Self.V, rb: Self.V, j: Self.V):
@@ -1436,15 +1539,31 @@ struct World[D: Int](Movable):
                     self.points[p] = sp
 
     def _integrate_positions(mut self, h: Real):
+        """The world inverse inertia stays as `_prepare` saw it until the
+        tick ends: the effective masses of the contacts were computed with
+        it, and a plate that turns in the substeps otherwise takes impulses
+        too large for it (energy x 57 in one tick, `test_dim_energy`)."""
         for i in range(len(self.alive)):
             if not self.alive[i] or not self.awake[i] or self.motion[i] == MOTION_STATIC:
                 continue
             self.c[i] = self.c[i] + self.v[i] * h
             self.q[i] = rot_integrate[Self.D](self.q[i], self.w[i], h)
-            comptime if Self.D != 2:
-                self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
 
     def _restitution(mut self):
+        """Newton's rebound at every impact of the tick, limited per group of
+        touching bodies to the energy its impacts took.
+
+        One impact takes E and its rebound returns e^2 E. Each contact
+        rebounds on its own, so a body with several impacts in a tick got
+        back more than was taken (x 80 in 10 ticks for circles at e = 1).
+        Where a group gets back more than e^2 of its loss, all its rebound
+        velocities are scaled by one factor, which keeps its momentum and
+        keeps contacts from closing (`test_dim_energy`)."""
+        if not self._impact:
+            return
+        self._book_loss()
+        var v0 = self.v.copy()
+        var w0 = self.w.copy()
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             if ct.restitution == 0:
@@ -1464,6 +1583,62 @@ struct World[D: Int](Movable):
                 sp.normal_impulse = new_imp
                 self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
                 self.points[p] = sp
+        self._limit_rebound(v0, w0)
+
+    def _limit_rebound(mut self, v0: List[Self.V], w0: List[Self.B]):
+        var n = len(self.alive)
+        var parent = List[Int](capacity=n)
+        for i in range(n):
+            parent.append(i)
+        var e2 = List[Float64](length=n, fill=0)
+        var driven = List[Bool](length=n, fill=False)
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var hit = False
+            for p in range(ct.first, ct.first + ct.count):
+                hit = hit or self.points[p].max_normal_impulse > 0
+            if not hit:
+                continue
+            var da = ct.a >= 0 and self.motion[ct.a] == MOTION_DYNAMIC
+            var db = ct.b >= 0 and self.motion[ct.b] == MOTION_DYNAMIC
+            var i = ct.a if da else ct.b
+            e2[i] = max(e2[i], Float64(ct.restitution) * Float64(ct.restitution))
+            if da and db:
+                var ra = _root(parent, ct.a)
+                var rb = _root(parent, ct.b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+            else:
+                # a moving kinematic body does work on what it hits
+                var o = ct.b if da else ct.a
+                if o >= 0 and self.motion[o] == MOTION_KINEMATIC:
+                    driven[i] = True
+        # energy of the group at rebound s: solved + s * lin + s^2 * quad
+        var lost = List[Float64](length=n, fill=0)
+        var lin = List[Float64](length=n, fill=0)
+        var quad = List[Float64](length=n, fill=0)
+        for i in range(n):
+            if not self.alive[i] or self.motion[i] != MOTION_DYNAMIC:
+                continue
+            var r = _root(parent, i)
+            lost[r] += self._lost[i]
+            driven[r] = driven[r] or driven[i]
+            e2[r] = max(e2[r], e2[i])
+            var q = kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], self.v[i] - v0[i], self.w[i] - w0[i])
+            if q > 0:
+                quad[r] += q
+                lin[r] += self._kinetic(i) - kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], v0[i], w0[i]) - q
+        for i in range(n):
+            if not self.alive[i] or self.motion[i] != MOTION_DYNAMIC:
+                continue
+            var r = _root(parent, i)
+            var allowed = e2[r] * max(lost[r], Float64(0))
+            if driven[r] or not (quad[r] > 0) or lin[r] + quad[r] <= allowed * (1 + REBOUND_SLACK):
+                continue
+            var s = Real((sqrt(lin[r] * lin[r] + 4 * quad[r] * allowed) - lin[r]) / (2 * quad[r]))
+            s = min(max(s, Real(0)), Real(1))
+            self.v[i] = v0[i] + (self.v[i] - v0[i]) * s
+            self.w[i] = w0[i] + (self.w[i] - w0[i]) * s
 
     def _find(mut self, i: Int) -> Int:
         var r = i
@@ -1596,6 +1771,18 @@ struct World[D: Int](Movable):
                 self.v[i] = Self.V(0)
                 self.w[i] = Self.B(0)
                 self.counters.incr(NAN_QUARANTINED)
+            comptime if Self.D != 2:
+                if self.motion[i] == MOTION_DYNAMIC:
+                    # The spin was solved with the inertia at q0. Where it
+                    # changed on the way to q it can stand for more energy
+                    # there (free spin turns about itself and does not).
+                    var z = Self.V(0)
+                    var before = kinetic[Self.D](0, self.inertia[i], self.q0[i], z, self.w[i])
+                    var after = kinetic[Self.D](0, self.inertia[i], self.q[i], z, self.w[i])
+                    if after > before * (1 + REBOUND_SLACK):
+                        self.w[i] = self.w[i] * Real(sqrt(before / after))
+                if self.motion[i] != MOTION_STATIC:
+                    self.inv_i[i] = world_inv_i[Self.D](self.q[i], self.inv_i_body[i])
         if self.continuous:
             self._sweep()
         for i in range(n):
