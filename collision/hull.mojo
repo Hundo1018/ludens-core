@@ -9,21 +9,25 @@ its own (`SATNarrowPhase.add_cloud`), and `_prune_interior` below is the
 equivalent service on this 3D path: both let a caller hand over an unordered
 point cloud instead of an already-correct convex shape.
 
-Shape and depth come from GJK + EPA (`geometry/epa.mojo`), which already returns
-a normal, a penetration depth and witness points on both bodies. What EPA does
-NOT return is a contact PATCH: it gives one deepest point, and a single-point
-manifold makes a resting box jitter and topple because there is no torque
-resisting rotation about the contact. So the patch is built here:
+A contact is a normal, a depth and a PATCH: a single-point manifold makes a
+resting box jitter and topple, because there is no torque resisting rotation
+about the contact. `hull_manifold` finds them in three steps:
 
-  1. EPA gives the separating normal n (a -> b).
-  2. Take each hull's SUPPORT FACE along ±n — every vertex within a tolerance
-     of the extreme one. For a convex body that set is exactly the face (or
-     edge, or vertex) touching the plane.
-  3. Project both faces into the plane perpendicular to n and clip one against
-     the other (Sutherland-Hodgman). The surviving polygon is the patch.
-  4. Fall back to the EPA witness point whenever either support set is not a
-     polygon — a vertex-vertex or vertex-edge touch genuinely has one point,
-     and inventing more would be worse than reporting one.
+  1. The face normal of either hull along which they overlap least, or are
+     farthest apart (SAT over the faces). Farther than the margin: a miss.
+  2. The shortest way out over ALL directions: EPA when they overlap
+     (`geometry/epa.mojo`), the closest pair of points when they do not
+     (`geometry/gjk_distance.mojo`). Two hulls may well meet edge across edge
+     or corner to corner, and the normal is then that of no face (#326).
+  3. If the face axis is as good, the two faces along it are clipped against
+     each other (Sutherland-Hodgman) and the surviving polygon is the patch.
+     If it is not, or the clip lost the point that touches, the contact is
+     where step 2 found it: one point, or two where parallel edges meet.
+
+Box3D (`b3CollideHulls`: face SAT, edge SAT, the edge contact when it is
+clearly better than what the clip left), Jolt (ManifoldBetweenTwoFaces: the
+GJK / EPA point when the clip is empty) and parry (GJK / EPA point beside the
+clip) make the same choice.
 
 Face extraction by support rather than by stored adjacency is what lets this
 work on a bare vertex cloud: no face list, no winding, no half-edge structure —
@@ -34,11 +38,14 @@ collinear, single point) that `test_hull` exercises.
 from std.math import sqrt
 from geometry.vec import WorldType, Real, Vec3, dot, length, normalize, cross
 from geometry.gjk import ConvexPoly, gjk_query
-from geometry.epa import Witness, epa_witness3
+from geometry.gjk_distance import convex_distance
+from geometry.epa import epa3
 from .manifold import ContactManifold, spread4
 
 comptime _FACE_EPS: Real = 1e-3  # support-face membership tolerance
 comptime _MAX_FACE = 16  # vertices kept per support face
+comptime _SAME_DEPTH: Real = 1e-4  # depths this close are equal (EPA stops within it) ...
+comptime _SAME_SHARE: Real = 0.05  # ... or this close as a share: a face beats an edge that is no better (more points)
 
 
 struct HullShape(Movable, Deinitable):
@@ -85,12 +92,6 @@ struct HullShape(Movable, Deinitable):
     # SAT query (`ColliderSet.soft_particle_contact`, F4b) so that query
     # never has to re-scan every vertex per face per particle per step.
     var fo: List[Real]
-    # A box centred on its origin (8 vertices at (+-hx, +-hy, +-hz), 6 faces).
-    # The speculative margin can still inflate THIS hull the old way, by
-    # pushing each vertex out along its own octant, because for a centred box
-    # that keeps every face flat and reproduces the dedicated box path exactly;
-    # for any other hull it bends the faces (see `hull_manifold`).
-    var box_like: Bool
     # ROADMAP 17.52: > 0 marks a tessellated cylinder of this radius about
     # local Y (half length = the hull's half extent in y). Its side contacts
     # use the capsule treatment (`ColliderSet.pair_manifold`, the round
@@ -105,11 +106,9 @@ struct HullShape(Movable, Deinitable):
             self.v.append(verts[i])
         self.f = List[Real](capacity=96)
         self.fo = List[Real](capacity=32)
-        self.box_like = False
         self.round_r = 0
         self._build_faces()
         self._prune_interior()
-        self._detect_box()
 
     def nv(self) -> Int:
         return len(self.v) // 3
@@ -170,26 +169,6 @@ struct HullShape(Movable, Deinitable):
                         self.f.append(nrm[1])
                         self.f.append(nrm[2])
                         self.fo.append(d)
-
-    def _detect_box(mut self):
-        if self.nv() != 8 or self.nf() != 6:
-            return
-        var h = List[Real](capacity=3)
-        for k in range(3):
-            h.append(abs(self.v[k]))
-        for i in range(8):
-            for k in range(3):
-                if h[k] <= 1e-9 or abs(abs(self.v[3 * i + k]) - h[k]) > 1e-6 * h[k]:
-                    return
-        # eight DISTINCT sign patterns
-        var seen = 0
-        for i in range(8):
-            var code = 0
-            for k in range(3):
-                if self.v[3 * i + k] > 0:
-                    code |= 1 << k
-            seen |= 1 << code
-        self.box_like = seen == 255
 
     def _prune_interior(mut self):
         """Drop vertices that lie strictly inside the hull.
@@ -513,130 +492,102 @@ def _dedup(p: ConvexPoly[3]) -> ConvexPoly[3]:
     return out^
 
 
-def _incident_contact(
-    mut m: ContactManifold[3], inc: List[Real], n: Vec3, ref_level: Real, ref_is_a: Bool
-):
-    """Contact from the incident body's support set (one vertex, or the ends of
-    an edge) against the reference body's face, each point at its own depth
-    below the reference plane. Used when EPA has nothing to say because the
-    hulls are not overlapping yet (a speculative contact)."""
-    m.count = min(len(inc) // 3, ContactManifold[3].MAX)
-    for i in range(m.count):
-        var q = _at(inc, i)
-        var dq = (ref_level - dot(q, n)) if ref_is_a else (dot(q, n) - ref_level)
-        m.points[i] = q
-        m.depths[i] = dq
+@fieldwise_init
+struct _Touch(Copyable, ImplicitlyCopyable, Movable):
+    """Where two hulls meet, with whatever features they do: `normal` from a
+    to b, `depth` along it (< 0: the gap) and the point, on b's surface."""
+
+    var normal: Vec3
+    var depth: Real
+    var point: Vec3
 
 
-def hull_manifold(
-    a_in: ConvexPoly[3], b_in: ConvexPoly[3],
-    faces_a: List[Real], faces_b: List[Real],
-    margin: Real = 0,
+def _support(p: ConvexPoly[3], n: Vec3) -> Vec3:
+    var out = p.points[0]
+    var hi = dot(out, n)
+    for i in range(1, len(p.points)):
+        var d = dot(p.points[i], n)
+        if d > hi:
+            hi = d
+            out = p.points[i]
+    return out
+
+
+def _touch(a: ConvexPoly[3], b: ConvexPoly[3], margin: Real, apart: Bool) -> Optional[_Touch]:
+    """The shortest way out of each other, or across the gap between them,
+    over all directions; None when they are farther than `margin` apart.
+    `apart`: a face is known to separate them. The depth of an overlap is
+    measured along EPA's normal, not taken from EPA: after its 64 iterations
+    a polytope with many small faces may still be short of the surface."""
+    if apart or not gjk_query[3](a, b).hit:
+        if margin <= 0:
+            return None
+        var d = convex_distance(a.points, 0, b.points, 0)
+        if not d.overlap:
+            if d.dist > margin:
+                return None
+            return _Touch(d.normal, -d.dist, d.pb)
+    var w = epa3(a, b)
+    return _Touch(w.normal, dot(_support(a, w.normal) - _support(b, -w.normal), w.normal), w.point_b)
+
+
+def _support_edge(p: ConvexPoly[3], n: Vec3) -> Optional[Tuple[Vec3, Vec3]]:
+    """The edge of `p` farthest along `n`, if it is square to `n` within 0.6
+    degrees."""
+    var v = _support(p, n)
+    var best = Real(0.01)
+    var other = v
+    for i in range(len(p.points)):
+        var e = p.points[i] - v
+        var l = length(e)
+        if l > 0 and -dot(e, n) < best * l:
+            best = -dot(e, n) / l
+            other = p.points[i]
+    if best == Real(0.01):
+        return None
+    return (v, other)
+
+
+def _touch_manifold(a: ConvexPoly[3], b: ConvexPoly[3], t: _Touch) -> ContactManifold[3]:
+    """`t` as a manifold: one point, or two where parallel edges face each
+    other across a gap, at the ends of the stretch they share (one point
+    somewhere along it would turn the bodies). Edges that overlap never need
+    it: between parallel edges a face is the shorter way out."""
+    var m = ContactManifold[3].hit_along(t.normal)
+    if t.depth < 0:
+        var ea = _support_edge(a, t.normal)
+        var eb = _support_edge(b, -t.normal)
+        if ea and eb:
+            var p = eb.value()[0]
+            var u = ea.value()[1] - ea.value()[0]
+            var v = eb.value()[1] - p
+            var x = cross(u, v)
+            if dot(x, x) <= Real(4e-4) * dot(u, u) * dot(v, v):  # parallel within 1.1 degrees
+                var s0 = dot(ea.value()[0] - p, v) / dot(v, v)
+                var s1 = dot(ea.value()[1] - p, v) / dot(v, v)
+                var lo = max(min(s0, s1), 0)
+                var hi = min(max(s0, s1), 1)
+                if hi - lo > Real(1e-3):
+                    for s in [lo, hi]:
+                        var q = p + v * s
+                        m.add(q, dot(ea.value()[0] - q, t.normal))
+                    return m
+    m.add(t.point, t.depth)
+    return m
+
+
+def _face_patch(
+    a: ConvexPoly[3], b: ConvexPoly[3], faces_a: List[Real], faces_b: List[Real],
+    n: Vec3, axis_from_a: Bool, margin: Real,
 ) -> ContactManifold[3]:
-    """Contact patch between two convex hulls. Normal points a -> b, matching
-    every other manifold in `collision/manifold.mojo`.
-
-    `faces_*` are world-frame face normals (flat, stride 3) from
-    `HullShape.world_normals`; empty lists fall back to the cloud path, which
-    then degrades to a single contact point on large flat bodies.
-
-    `margin` is the SPECULATIVE distance: hulls that do not overlap yet but are
-    closer than `margin` along some face axis still produce a contact, with a
-    NEGATIVE depth (minus the gap), so the solver can let them close exactly to
-    touching. The hulls are NOT inflated to get this. (They used to be:
-    `ColliderSet.as_hull` pushed every vertex out along its own octant, which
-    keeps a box's faces flat but bends every other hull's -- a vertex of a
-    sloped face moved up to `infl * (|nx| + |ny| + |nz|)` off its face plane,
-    only one vertex then qualified as "on" the face, the patch collapsed to a
-    point that hopped from frame to frame, and an irregular hull -- a fracture
-    fragment -- rocked with growing amplitude and sank through the floor.)
-    Depths are returned as `max(sep, -margin)`, which for `margin == 0` is the
-    old `max(sep, 0)`; the caller adds `margin` back to reproduce the
-    inflated-hull convention `try_pair` subtracts from."""
-    var a = _dedup(a_in)
-    var b = _dedup(b_in)
+    """The two faces along `n`, clipped against each other: up to four points
+    on b's face, none of them farther than `margin` from a's. A miss when
+    nothing is left."""
     var m = ContactManifold[3].miss()
-    if len(a.points) == 0 or len(b.points) == 0:
-        return m
-    var overlapping = gjk_query[3](a, b).hit
-    if not overlapping and margin <= 0:
-        return m
-
-    # Normal and depth by SAT over the two bodies' FACE NORMALS, not by EPA.
-    # EPA's normal carries its polytope's resolution and is worst at shallow
-    # penetration — exactly the resting case. Since both hulls carry exact face
-    # normals, the minimum-penetration axis among them IS the answer for a face
-    # contact, with no tolerance to tune. Edge-edge contacts have their axis in
-    # neither face set, so EPA stays as the fallback.
-    var na = len(faces_a) // 3
-    var nb = len(faces_b) // 3
-    var best_d = Real(1e30)
-    var n = Vec3(0, 1, 0, 0)
-    var found = False
-    var axis_from_a = True
-    var best_amax = Real(0)
-    var best_bmin = Real(0)
-    for fi in range(na + nb):
-        var ax = _at(faces_a, fi) if fi < na else -_at(faces_b, fi - na)
-        var la = length(ax)
-        if la < 1e-9:
-            continue
-        ax = ax / la
-        var amax = dot(a.points[0], ax)
-        for i in range(1, len(a.points)):
-            var d = dot(a.points[i], ax)
-            if d > amax:
-                amax = d
-        var bmin = dot(b.points[0], ax)
-        for i in range(1, len(b.points)):
-            var d = dot(b.points[i], ax)
-            if d < bmin:
-                bmin = d
-        var overlap = amax - bmin
-        if overlap < best_d:
-            best_d = overlap
-            n = ax
-            found = True
-            axis_from_a = fi < na
-            best_amax = amax
-            best_bmin = bmin
-
-    if not overlapping:
-        # speculative: only a face axis along which they are separated by less
-        # than `margin` qualifies (an edge-edge near miss gets no contact)
-        if not found or best_d > 0 or best_d < -margin:
-            return m
-
-    var w = epa_witness3(a, b) if overlapping else Witness[3].miss()
-    if overlapping and (not found or best_d <= 0):
-        if not w.hit:
-            return m
-        var nl = length(w.normal)
-        if nl < 1e-9:
-            return m
-        m.hit = True
-        m.normal = w.normal / nl
-        m.count = 1
-        m.points[0] = (w.point_a + w.point_b) * 0.5
-        m.depths[0] = w.depth
-        return m
-
-    m.hit = True
-    m.normal = n
-
     var fa = _face_by_normal(a, faces_a, n)
     var fb = _face_by_normal(b, faces_b, -n)
-    var ref_level = best_amax if axis_from_a else best_bmin
     if len(fa) < 9 or len(fb) < 9:
-        if not overlapping:
-            _incident_contact(m, fb if axis_from_a else fa, n, ref_level, axis_from_a)
-            return m
-        # vertex or edge touch: EPA's witness pair IS the contact
-        m.count = 1
-        m.points[0] = (w.point_a + w.point_b) * 0.5
-        m.depths[0] = w.depth
         return m
-
     var tb = _basis(n)
     var t1 = tb[0]
     var t2 = tb[1]
@@ -644,12 +595,6 @@ def hull_manifold(
     _order_ccw(fb, t1, t2)
     var clipped = _clip_poly(fb, fa, t1, t2)
     if len(clipped) == 0:
-        if not overlapping:
-            _incident_contact(m, fb if axis_from_a else fa, n, ref_level, axis_from_a)
-            return m
-        m.count = 1
-        m.points[0] = (w.point_a + w.point_b) * 0.5
-        m.depths[0] = w.depth
         return m
 
     # The clipped points lie on b's face; each one's depth is its distance to
@@ -677,20 +622,93 @@ def hull_manifold(
         cand.append(p)
         cdep.append(sep if sep > -margin else -margin)
     var pick = spread4(cand, cdep, n)
-    var cnt = len(pick)
-    for k in range(cnt):
+    if len(pick) == 0:
+        return m
+    m.hit = True
+    m.normal = n
+    m.count = len(pick)
+    for k in range(m.count):
         m.points[k] = cand[pick[k]]
         m.depths[k] = cdep[pick[k]]
-    if cnt == 0:
-        if not overlapping:
-            _incident_contact(m, fb if axis_from_a else fa, n, ref_level, axis_from_a)
-            return m
-        m.count = 1
-        m.points[0] = (w.point_a + w.point_b) * 0.5
-        m.depths[0] = w.depth
-        return m
-    m.count = cnt
     return m
+
+
+def hull_manifold(
+    a_in: ConvexPoly[3], b_in: ConvexPoly[3],
+    faces_a: List[Real], faces_b: List[Real],
+    margin: Real = 0,
+) -> ContactManifold[3]:
+    """Contact patch between two convex hulls. Normal points a -> b, matching
+    every other manifold in `collision/manifold.mojo`; the points are on b.
+
+    `faces_*` are world-frame face normals (flat, stride 3) from
+    `HullShape.world_normals`; without them the contact is a single point.
+
+    `margin` is the SPECULATIVE distance: hulls that do not overlap yet but
+    are no farther than `margin` apart still produce a contact, with a
+    NEGATIVE depth (minus the gap), so the solver can let them close exactly
+    to touching. The hulls are NOT inflated to get this. (They used to be:
+    every vertex was pushed out along its own octant, which
+    keeps a box's faces flat but bends every other hull's -- a vertex of a
+    sloped face moved up to `infl * (|nx| + |ny| + |nz|)` off its face plane,
+    only one vertex then qualified as "on" the face, the patch collapsed to a
+    point that hopped from frame to frame, and an irregular hull -- a fracture
+    fragment -- rocked with growing amplitude and sank through the floor.)
+
+    The deepest point is as deep as the shortest way out of each other, or
+    minus the distance between them, within 5 % and 0.1 mm (`test_hull`,
+    EDGES)."""
+    var a = _dedup(a_in)
+    var b = _dedup(b_in)
+    var miss = ContactManifold[3].miss()
+    if len(a.points) == 0 or len(b.points) == 0:
+        return miss
+
+    # The best of the FACE NORMALS. EPA's own normal carries its polytope's
+    # resolution and is worst at shallow penetration -- exactly the resting
+    # case; the hulls' face normals are exact.
+    var na = len(faces_a) // 3
+    var nb = len(faces_b) // 3
+    var best_d = Real(1e30)
+    var n = Vec3(0, 1, 0, 0)
+    var axis_from_a = True
+    for fi in range(na + nb):
+        var ax = _at(faces_a, fi) if fi < na else -_at(faces_b, fi - na)
+        var la = length(ax)
+        if la < 1e-9:
+            continue
+        ax = ax / la
+        var amax = dot(a.points[0], ax)
+        for i in range(1, len(a.points)):
+            var d = dot(a.points[i], ax)
+            if d > amax:
+                amax = d
+        var bmin = dot(b.points[0], ax)
+        for i in range(1, len(b.points)):
+            var d = dot(b.points[i], ax)
+            if d < bmin:
+                bmin = d
+        var overlap = amax - bmin
+        if overlap < best_d:
+            best_d = overlap
+            n = ax
+            axis_from_a = fi < na
+    if best_d < -margin:
+        return miss
+
+    var found = _touch(a, b, margin, best_d < 0)
+    if not found:
+        return miss
+    var t = found.value()
+    if best_d >= 0 and best_d < t.depth:  # EPA stopped short of the face
+        t = _Touch(n, best_d, _support(b, -n) if axis_from_a else _support(a, n) - n * best_d)
+    var same = max(_SAME_DEPTH, _SAME_SHARE * abs(t.depth))
+    if best_d <= t.depth + same:
+        var m = _face_patch(a, b, faces_a, faces_b, n, axis_from_a, margin)
+        for k in range(m.count if m.hit else 0):
+            if m.depths[k] >= t.depth - same:
+                return m
+    return _touch_manifold(a, b, t)
 
 
 # NOTE: a `hull_manifold_cloud(a, b)` convenience that rebuilt the hulls from

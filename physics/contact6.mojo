@@ -506,9 +506,9 @@ def make_contact[B: Body6](
         var ca = round_core(bset, colliders, rc.a, p, rc.m.normal, kid_a)
         var cb = round_core(bset, colliders, rc.b, p, rc.m.normal, kid_b)
         # A round side's lever arm must reach its real surface: the
-        # narrowphase puts e.g. a sphere-on-box point on the margin-inflated
-        # face, half a speculative margin inside the ball, and friction
-        # there makes a ball roll at omega * (r - margin/2) == v. Slide the
+        # narrowphase puts a point between two balls midway, a gap away from
+        # both, and one between a ball and a box on the box; friction at a
+        # distance r + gap makes a ball roll at omega * (r + gap) == v. Slide the
         # point along the normal (both anchors together, so separation is
         # unchanged) to the round surface, or midway between two of them.
         if ca or cb:

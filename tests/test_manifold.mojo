@@ -275,9 +275,9 @@ def main() raises:
     cx /= Float64(tb.count)
     s.check(cx < -0.1, "tilted bb patch offset to the dipped edge (restoring)")
 
-    # Speculative inflation (`spec`, ROADMAP 17.19, 2026-11-25): the test and
-    # the depths are those of the inflated boxes, the points stay on the real
-    # incident face. A 0.1 m box 0.68 m in front of a 2 x 2 m wall face, spec
+    # Speculative margin (`spec`, ROADMAP 17.19, 2026-11-25): between two
+    # faces the depths are those of boxes grown by `spec`, the points stay on
+    # the real incident face. A 0.1 m box 0.68 m in front of a 2 x 2 m wall face, spec
     # 0.427 (the 50 m/s bullet of test_ccd6): inflating the extents had put
     # the four points at y, z = +-0.527.
     var sp = Real(0.42666665)

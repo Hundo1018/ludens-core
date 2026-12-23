@@ -1,11 +1,12 @@
 # tier: integration
-from std.math import sqrt
+from std.math import atan2, sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from geometry.motor import Motor3
 from physics.rigid6 import Inertia3, QuatBody6, ScrewBody6
 from physics.solver6 import ContactScene6
+from collision.collider_set import CompoundSpec
 
 
 def _len(v: Vec3) -> Float64:
@@ -38,6 +39,123 @@ def _run_screw_stack(steps: Int) -> ContactScene6[ScrewBody6]:
     for _ in range(steps):
         sc.step(DT, G)
     return sc^
+
+
+def _corners(h: Vec3, top: Real = 1) -> List[Real]:
+    """The corners of a box, its upper face smaller by `top`."""
+    var out = List[Real]()
+    for sx in [-1, 1]:
+        for sy in [-1, 1]:
+            for sz in [-1, 1]:
+                var k = Real(1) if sy < 0 else top
+                out.append(h[0] * Real(sx) * k)
+                out.append(h[1] * Real(sy))
+                out.append(h[2] * Real(sz) * k)
+    return out^
+
+
+def _add_floor(mut sc: ContactScene6[QuatBody6], kind: String) raises:
+    """A floor at y = 0."""
+    var g = QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 5, 1, 5))
+    if kind == "box":
+        _ = sc.add(g^, Vec3(5, 1, 5, 0), True)
+    elif kind == "hull":
+        _ = sc.add_hull(g^, _corners(Vec3(5, 1, 5, 0), 0.9), True)
+    elif kind == "mesh":
+        _ = sc.add_trimesh(g^, [-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5], [0, 2, 1, 0, 3, 2])
+    else:
+        _ = sc.add_heightfield(g^, List[Real](length=81, fill=0), 9, 9, 1, -4, -4)
+
+
+def _falls(kind: String, floor: String, h: Vec3, angle: Real) raises -> Bool:
+    """A body of half size `h`, leaning by `angle` on its lower edge: does it
+    fall over (or swing back up)?"""
+    var sc = ContactScene6[QuatBody6]()
+    _add_floor(sc, floor)
+    var q = Quat.from_axis_angle(Vec3(0, 0, 1, 0), -angle)
+    var b = QuatBody6.at_rest(q.rotate(Vec3(-h[0], h[1], 0, 0)) + Vec3(0.13, 0, 0.07, 0), Inertia3.box(1, h[0], h[1], h[2]))
+    b.q = q
+    if kind == "box":
+        _ = sc.add(b^, h, False)
+    elif kind == "box hull":
+        _ = sc.add_hull(b^, _corners(h), False)
+    elif kind == "wedge":
+        _ = sc.add_hull(b^, _corners(h, 0.6), False)
+    elif kind == "compound":
+        var parts = CompoundSpec()
+        var part = Vec3(h[0], h[1] * 0.5, h[2], 0)
+        parts.box(part, Vec3(0, h[1] * 0.5, 0, 0))
+        parts.box(part, Vec3(0, -h[1] * 0.5, 0, 0))
+        _ = sc.add_compound(b^, parts, 1000, False)
+    else:
+        _ = sc.add_cylinder(b^, h[0], h[1], False)
+    for _ in range(240):
+        sc.step_soft(DT, G)
+    return abs(sc.bset.bodies[1].q.rotate(Vec3(0, 1, 0, 0))[1]) < 0.7
+
+
+def _test_tipping(mut s: Suite) raises:
+    """A thin body falls over when its middle is past its lower edge, so at
+    atan(half thickness / half height), whatever it is made of and whatever it
+    stands on (#328). With boxes grown by 1 cm before the contact was computed
+    a domino, 2 cm x 20 cm, stood up again from 10.3 degrees on a box and from
+    14 on terrain; its size gives 5.7."""
+    for h in [
+        Vec3(0.5, 1, 0.5, 0), Vec3(0.1, 0.5, 0.25, 0), Vec3(0.05, 0.25, 0.12, 0), Vec3(0.02, 0.1, 0.05, 0),
+        Vec3(0.01, 0.1, 0.05, 0), Vec3(0.004, 0.024, 0.012, 0),
+    ]:
+        var a = atan2(h[0], h[1])
+        s.check(
+            _falls("box", "box", h, a * 1.03) and not _falls("box", "box", h, a * 0.97),
+            "a box " + String(h[0]) + " x " + String(h[1]) + " falls over at the angle of its size",
+        )
+    var domino = Vec3(0.01, 0.1, 0.05, 0)
+    var a = atan2(domino[0], domino[1])
+    for kind in ["box", "box hull", "wedge", "compound", "cylinder"]:
+        for floor in ["box", "hull", "mesh", "height field"]:
+            s.check(
+                _falls(kind, floor, domino, a * 1.03) and not _falls(kind, floor, domino, a * 0.97),
+                String(kind) + " as a domino on a " + String(floor) + ": falls over at the angle of its size",
+            )
+
+
+def _test_tilted_rest(mut s: Suite) raises:
+    """A box coming down on its edge or its corner stops at the surface."""
+    var h = Vec3(0.1, 0.1, 0.1, 0)
+    var edge = Quat.from_axis_angle(Vec3(0, 0, 1, 0), 0.78539816)
+    var corner = (Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.6154797) * edge).normalized()
+    for floor in ["box", "hull", "mesh", "height field"]:
+        for kind in ["box", "box hull"]:
+            for q in [Quat.identity(), edge, corner]:
+                for v in [Real(0.5), Real(5), Real(50)]:
+                    var sc = ContactScene6[QuatBody6]()
+                    _add_floor(sc, floor)
+                    var low = Real(0)
+                    comptime for k in range(3):
+                        var ax = Vec3(0, 0, 0, 0)
+                        ax[k] = 0.1
+                        low += abs(q.rotate(ax)[1])
+                    # reaches the floor within the first step
+                    var b = QuatBody6.at_rest(Vec3(0.13, low + v * DT * 0.7, 0.07, 0), Inertia3.box(1, 0.1, 0.1, 0.1))
+                    b.q = q
+                    b.vel = Vec3(0, -v, 0, 0)
+                    if kind == "box":
+                        _ = sc.add(b^, h, False)
+                    else:
+                        _ = sc.add_hull(b^, _corners(h), False)
+                    for _ in range(3):
+                        sc.step_soft(DT, Vec3(0, 0, 0, 0))
+                    var bottom = sc.bset.bodies[1].position()[1]
+                    var tilt = Real(0)
+                    comptime for k in range(3):
+                        var ax = Vec3(0, 0, 0, 0)
+                        ax[k] = 0.1
+                        tilt += abs(sc.bset.bodies[1].q.rotate(ax)[1])
+                    s.almost(
+                        Float64(bottom - tilt), 0,
+                        String(kind) + " on a " + String(floor) + " at " + String(v) + " m/s, tilted by " + String(q.w) + ": stops at the surface",
+                        1e-3 + 1e-3 * Float64(v),
+                    )
 
 
 def main() raises:
@@ -121,4 +239,6 @@ def main() raises:
     s.almost(Float64(beams.bset.bodies[1].position()[1]), 0.2828, "crossed beams: the upper one rests on the lower one", 5e-3)
     s.check(fastest < 0.05, "crossed beams: the upper one does not turn")
 
+    _test_tipping(s)
+    _test_tilted_rest(s)
     s.finish()

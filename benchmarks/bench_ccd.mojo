@@ -1,8 +1,8 @@
-"""CCD stage cost: speculative (inflated manifold) vs swept/TOI linear cast.
+"""CCD stage cost: speculative (manifold up to the margin) vs swept/TOI linear cast.
 
 The two tunnelling defenses price differently per pair (parity + guarantees in
-`test_ccd6`): the speculative stage pays an inflated `box_box_manifold` (full
-15-axis SAT + face clipping on fattened boxes) for every nearby pair, while the
+`test_ccd6`): the speculative stage pays a `box_box_manifold` with a margin (full
+15-axis SAT + face clipping) for every nearby pair, while the
 swept stage pays a `swept_box_toi` (15-axis interval sweep, no clipping) only
 for pairs whose relative travel can jump a feature. Same deterministic
 high-speed scene for both rows — bullet-grade displacements (2-4 box lengths
@@ -101,17 +101,16 @@ def main() raises:
     var table = BenchTable("CCD stages (high-speed pairs, per pair)")
     var casts = _scene(N)
 
-    # Speculative stage: inflate both boxes by the travel-scaled margin, run
-    # the full contact manifold, subtract the margin back from the depths —
-    # exactly what `_collect_pairs(spec_dt > 0)` pays per candidate pair.
+    # Speculative stage: the full contact manifold up to the travel-scaled
+    # margin, then subtract the margin back from the depths — exactly what
+    # `_collect_pairs(spec_dt > 0)` pays per candidate pair.
     var hits_spec = 0
     var t0 = now()
     for k in range(len(casts)):
         var c = casts[k]
         var margin = SPEC_BASE + sqrt(dot(c.disp, c.disp))
-        var infl = Vec3(margin * 0.5, margin * 0.5, margin * 0.5, 0)
         var m = box_box_manifold(
-            c.ca, c.axa, c.ha + infl, c.cb, c.axb, c.hb + infl
+            c.ca, c.axa, c.ha, c.cb, c.axb, c.hb, margin * 0.5
         )
         if m.hit:
             for p in range(m.count):

@@ -3,7 +3,7 @@
 
 Fracture fragments are convex hulls of arbitrary shape, and until now only
 boxes and a regular tetrahedron had ever been dropped on a floor. Irregular
-hulls sank through it. The cause was the speculative margin: `as_hull` inflated
+hulls sank through it. The cause was the speculative margin, which inflated
 a hull by pushing each vertex out along its own octant, which keeps a BOX's
 faces flat but bends every other hull's, so only one vertex of a sloped face
 still counted as lying on it; the contact patch collapsed to a single point that
