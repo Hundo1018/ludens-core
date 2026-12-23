@@ -12,6 +12,9 @@ at the top of this file, each a `comptime if D == 2 ... else ...`:
   * the shapes and their contact manifolds: `Poly2` + `collide2d.collide`
     in 2D, `Shape3` (sphere, box) + `collision.manifold` in 3D.
 
+Those that the joints need too are in `dim_math`; the joints are in
+`dim_joint`.
+
 Everything else (`World[D]` below) has no `2` or `3` in it except the tile
 grid, which exists only in 2D so far.
 
@@ -23,7 +26,7 @@ into or through static geometry.
 `World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6`: no gyroscopic term, spheres and boxes only.
+replacement for `solver6` yet: no gyroscopic term, spheres and boxes only.
 Its manifold points have no feature ids; warm starting matches them by
 position (`_old_points`).
 """
@@ -55,6 +58,40 @@ from .shape2d import (
     len2,
     PI,
 )
+from .dim_math import (
+    BivW,
+    TanW,
+    VT,
+    BT,
+    TT,
+    RotT,
+    InvIT,
+    vdot,
+    vlen,
+    vsplat,
+    vfinite,
+    wedge,
+    ang_cross,
+    inv_i_zero,
+    inv_i_apply,
+    inv_i_quad,
+    ang_accel,
+    world_inv_i,
+    as_vec3,
+    inv_i_free,
+    kinetic,
+    biv_recip,
+    ang_speed,
+    ang_finite,
+    rot_identity,
+    rot_rotate,
+    rot_delta,
+    rot_integrate,
+    rot_finite,
+    tangent,
+    Soft,
+)
+from .dim_joint import Joint, JointBody, JointDef, AxisDrive, LINK_POINT, LINK_AXIS, LINK_LENGTH, TURN_AXIS, SHORTEST
 from collision.toi import swept_box_toi
 from .distance2d import cast, distance, CAST_TOLERANCE
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
@@ -69,13 +106,6 @@ comptime _TILE_BIT = 1 << 31
 # ----------------------------------------------------------------------
 # what depends on the dimension: types
 
-comptime BivW[d: Int] = 1 if d == 2 else 4  # lanes of an angular quantity
-comptime TanW[d: Int] = 1 if d == 2 else 2  # tangent directions of a contact
-comptime VT[d: Int] = SIMD[WorldType, PadW[d]]
-comptime BT[d: Int] = SIMD[WorldType, BivW[d]]
-comptime TT[d: Int] = SIMD[WorldType, TanW[d]]
-comptime RotT[d: Int] = Rot2 if d == 2 else Quat
-comptime InvIT[d: Int] = Real if d == 2 else Mat3x3
 comptime ShapeT[d: Int] = Poly2 if d == 2 else Shape3
 comptime ManT[d: Int] = Manifold2 if d == 2 else ContactManifold[3]
 
@@ -164,238 +194,6 @@ def _collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
 
 # ----------------------------------------------------------------------
 # what depends on the dimension: leaf functions
-
-
-@always_inline
-def vdot[D: Int](a: VT[D], b: VT[D]) -> Real:
-    comptime if D == 2:
-        return dot2(rebind[Vec2](a), rebind[Vec2](b))
-    else:
-        return dot(rebind[Vec3](a), rebind[Vec3](b))
-
-
-@always_inline
-def vlen[D: Int](a: VT[D]) -> Real:
-    comptime if D == 2:
-        return len2(rebind[Vec2](a))
-    else:
-        return sqrt(dot(rebind[Vec3](a), rebind[Vec3](a)))
-
-
-@always_inline
-def vsplat[D: Int](s: Real) -> VT[D]:
-    """`s` in every real lane (the pad lane of a 3D vector stays 0)."""
-    comptime if D == 2:
-        return rebind[VT[D]](Vec2(s, s))
-    else:
-        return rebind[VT[D]](Vec3(s, s, s, 0))
-
-
-@always_inline
-def vfinite[D: Int](a: VT[D]) -> Bool:
-    var ok = True
-    comptime for k in range(D):
-        ok = ok and isfinite(a[k])
-    return ok
-
-
-@always_inline
-def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]:
-    """The wedge r ^ j: the torque of the force j at the arm r."""
-    comptime if D == 2:
-        return rebind[BT[D]](cross2(rebind[Vec2](r), rebind[Vec2](j)))
-    else:
-        return rebind[BT[D]](cross(rebind[Vec3](r), rebind[Vec3](j)))
-
-
-@always_inline
-def ang_cross[D: Int](w: BT[D], r: VT[D]) -> VT[D]:
-    """The velocity of the point at arm r of a body turning at w."""
-    comptime if D == 2:
-        return rebind[VT[D]](cross_sv(rebind[Real](w), rebind[Vec2](r)))
-    else:
-        return rebind[VT[D]](cross(rebind[Vec3](w), rebind[Vec3](r)))
-
-
-@always_inline
-def inv_i_zero[D: Int]() -> InvIT[D]:
-    comptime if D == 2:
-        return rebind[InvIT[D]](Real(0))
-    else:
-        return rebind[InvIT[D]](Mat3x3.zero())
-
-
-@always_inline
-def inv_i_apply[D: Int](ii: InvIT[D], b: BT[D]) -> BT[D]:
-    comptime if D == 2:
-        return rebind[BT[D]](rebind[Real](ii) * rebind[Real](b))
-    else:
-        return rebind[BT[D]](rebind[Mat3x3](ii).matvec(rebind[Vec3](b)))
-
-
-@always_inline
-def inv_i_quad[D: Int](ii: InvIT[D], b: BT[D]) -> Real:
-    """The value b . I^-1 b: the angular part of an effective mass."""
-    comptime if D == 2:
-        return rebind[Real](ii) * rebind[Real](b) * rebind[Real](b)
-    else:
-        return dot(rebind[Vec3](b), rebind[Mat3x3](ii).matvec(rebind[Vec3](b)))
-
-
-@always_inline
-def ang_accel[D: Int](ii: InvIT[D], torque: BT[D], h: Real) -> BT[D]:
-    comptime if D == 2:
-        return rebind[BT[D]](h * rebind[Real](ii) * rebind[Real](torque))
-    else:
-        return rebind[BT[D]](rebind[Mat3x3](ii).matvec(rebind[Vec3](torque)) * h)
-
-
-@always_inline
-def world_inv_i[D: Int](q: RotT[D], body: BT[D]) -> InvIT[D]:
-    """The inverse inertia in world axes from the body-frame diagonal."""
-    comptime if D == 2:
-        return rebind[InvIT[D]](rebind[Real](body))
-    else:
-        var qq = rebind[Quat](q)
-        var d = rebind[Vec3](body)
-        var e0 = qq.rotate(Vec3(1, 0, 0, 0))
-        var e1 = qq.rotate(Vec3(0, 1, 0, 0))
-        var e2 = qq.rotate(Vec3(0, 0, 1, 0))
-        var r0 = e0 * (d[0] * e0[0]) + e1 * (d[1] * e1[0]) + e2 * (d[2] * e2[0])
-        var r1 = e0 * (d[0] * e0[1]) + e1 * (d[1] * e1[1]) + e2 * (d[2] * e2[1])
-        var r2 = e0 * (d[0] * e0[2]) + e1 * (d[1] * e1[2]) + e2 * (d[2] * e2[2])
-        return rebind[InvIT[D]](Mat3x3.from_rows(r0, r1, r2))
-
-
-def as_vec3[D: Int](v: VT[D]) -> Vec3:
-    comptime if D == 2:
-        return Vec3(v[0], v[1], 0, 0)
-    else:
-        return rebind[Vec3](v)
-
-
-def inv_i_free[D: Int](ii: InvIT[D], free: BT[D]) -> InvIT[D]:
-    """The inverse inertia of a body that turns only about the axes where
-    `free` is 1."""
-    comptime if D == 2:
-        return rebind[InvIT[D]](rebind[Real](ii) * rebind[Real](free))
-    else:
-        var m = rebind[Mat3x3](ii)
-        var f = rebind[Vec3](free)
-        for r in range(3):
-            for c in range(3):
-                m.m[r * 3 + c] = m.m[r * 3 + c] * f[r] * f[c]
-        return rebind[InvIT[D]](m)
-
-
-def kinetic[D: Int](mass: Real, inertia: BT[D], q: RotT[D], v: VT[D], w: BT[D]) -> Float64:
-    """Kinetic energy of a body with the body-frame diagonal `inertia`."""
-    var e: Float64 = 0
-    comptime for ax in range(D):
-        e += Float64(mass) * Float64(v[ax]) * Float64(v[ax])
-    comptime if D == 2:
-        e += Float64(rebind[Real](inertia)) * Float64(rebind[Real](w)) * Float64(rebind[Real](w))
-    else:
-        var l = rebind[Quat](q).conjugate().rotate(rebind[Vec3](w))
-        var ib = rebind[Vec3](inertia)
-        comptime for ax in range(3):
-            e += Float64(ib[ax]) * Float64(l[ax]) * Float64(l[ax])
-    return 0.5 * e
-
-
-@always_inline
-def biv_recip[D: Int](inertia: BT[D]) -> BT[D]:
-    """Lane-wise 1 / inertia, 0 where the inertia is not positive."""
-    comptime if D == 2:
-        var i = rebind[Real](inertia)
-        return rebind[BT[D]](Real(0) if i <= 0 else Real(1) / i)
-    else:
-        var v = rebind[Vec3](inertia)
-        return rebind[BT[D]](
-            Vec3(
-                Real(0) if v[0] <= 0 else Real(1) / v[0],
-                Real(0) if v[1] <= 0 else Real(1) / v[1],
-                Real(0) if v[2] <= 0 else Real(1) / v[2],
-                0,
-            )
-        )
-
-
-@always_inline
-def ang_speed[D: Int](w: BT[D]) -> Real:
-    comptime if D == 2:
-        return abs(rebind[Real](w))
-    else:
-        return sqrt(dot(rebind[Vec3](w), rebind[Vec3](w)))
-
-
-@always_inline
-def ang_finite[D: Int](w: BT[D]) -> Bool:
-    comptime if D == 2:
-        return isfinite(rebind[Real](w))
-    else:
-        return isfinite(w[0]) and isfinite(w[1]) and isfinite(w[2])
-
-
-@always_inline
-def rot_identity[D: Int]() -> RotT[D]:
-    comptime if D == 2:
-        return rebind[RotT[D]](Rot2.identity())
-    else:
-        return rebind[RotT[D]](Quat.identity())
-
-
-@always_inline
-def rot_rotate[D: Int](q: RotT[D], v: VT[D]) -> VT[D]:
-    comptime if D == 2:
-        return rebind[VT[D]](rebind[Rot2](q).rotate(rebind[Vec2](v)))
-    else:
-        return rebind[VT[D]](rebind[Quat](q).rotate(rebind[Vec3](v)))
-
-
-@always_inline
-def rot_delta[D: Int](q: RotT[D], q0: RotT[D]) -> RotT[D]:
-    """The product q q0^-1: the rotation since q0."""
-    comptime if D == 2:
-        var a = rebind[Rot2](q)
-        var b = rebind[Rot2](q0)
-        return rebind[RotT[D]](a.mul(Rot2(b.c, -b.s)))
-    else:
-        return rebind[RotT[D]](rebind[Quat](q) * rebind[Quat](q0).conjugate())
-
-
-@always_inline
-def rot_integrate[D: Int](q: RotT[D], w: BT[D], h: Real) -> RotT[D]:
-    comptime if D == 2:
-        var ww = rebind[Real](w)
-        if ww != 0:
-            return rebind[RotT[D]](rebind[Rot2](q).integrate(h * ww))
-        return q
-    else:
-        var qq = rebind[Quat](q)
-        var hw = rebind[Vec3](w) * (h * Real(0.5))
-        var dq = Quat(hw[0], hw[1], hw[2], 0) * qq
-        return rebind[RotT[D]](Quat(qq.x + dq.x, qq.y + dq.y, qq.z + dq.z, qq.w + dq.w).normalized())
-
-
-@always_inline
-def rot_finite[D: Int](q: RotT[D]) -> Bool:
-    comptime if D == 2:
-        var a = rebind[Rot2](q)
-        return isfinite(a.c) and isfinite(a.s)
-    else:
-        var a = rebind[Quat](q)
-        return isfinite(a.x) and isfinite(a.y) and isfinite(a.z) and isfinite(a.w)
-
-
-@always_inline
-def tangent[D: Int](n: VT[D], k: Int) -> VT[D]:
-    """The k-th of the D - 1 unit tangents of a contact normal."""
-    comptime if D == 2:
-        return rebind[VT[D]](right_perp(rebind[Vec2](n)))
-    else:
-        var t = tangent_basis(rebind[Vec3](n))
-        return rebind[VT[D]](t[0] if k == 0 else t[1])
 
 
 @always_inline
@@ -808,28 +606,17 @@ struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
         self.static_pair = static_pair
 
 
-@fieldwise_init
-struct _Soft(Copyable, ImplicitlyCopyable, Movable):
-    var bias_rate: Real
-    var mass_scale: Real
-    var impulse_scale: Real
-
-    @staticmethod
-    def make(hertz: Real, zeta: Real, h: Real) -> Self:
-        if hertz == 0:
-            return Self(0, 1, 0)
-        var omega = Real(2) * PI * hertz
-        var a1 = Real(2) * zeta + h * omega
-        var a2 = h * omega * a1
-        var a3 = Real(1) / (Real(1) + a2)
-        return Self(omega / a1, a2 * a3, a3)
-
-
 def _root(parent: List[Int], i: Int) -> Int:
     var r = i
     while parent[r] != r:
         r = parent[r]
     return r
+
+
+@fieldwise_init
+struct JointId(Copyable, ImplicitlyCopyable, Movable):
+    var slot: Int
+    var gen: UInt32
 
 
 struct World[D: Int](Movable):
@@ -895,6 +682,16 @@ struct World[D: Int](Movable):
     var _last: List[Touch]  # what touched in the last step
     var _last_dt: Real
     var _log: TouchLog
+    # joints (`dim_joint`)
+    var joints: List[Joint[Self.D]]
+    var joint_hertz: Real  # stiffness of locked parts and limits
+    var joint_zeta: Real
+    var joint_max_push: Real  # m/s: how fast a joint that is apart is pulled together
+    var broken_joints: List[JointId]  # broken by the last step, removed
+    var _free_joints: List[Int]
+    var _apart: Dict[Int, Int]  # pairs (a << 32 | b, a < b) that joints keep from touching: how many
+    var _last_joint_dt: Real
+    var _hold: Soft
     # surfaces and axis locks beyond friction and restitution. The two flags
     # keep the plain step at the operations of `World2`
     var _rich: Bool  # a body has a `set_material` or a surface velocity
@@ -982,6 +779,15 @@ struct World[D: Int](Movable):
         self._last = List[Touch]()
         self._last_dt = 1
         self._log = TouchLog()
+        self.joints = List[Joint[Self.D]]()
+        self.joint_hertz = 60
+        self.joint_zeta = 2
+        self.joint_max_push = 4
+        self.broken_joints = List[JointId]()
+        self._free_joints = List[Int]()
+        self._apart = Dict[Int, Int]()
+        self._last_joint_dt = 1
+        self._hold = Soft(0, 1, 0)
         self._rich = False
         self._locks = False
         self._stirred = List[Int]()
@@ -1293,6 +1099,8 @@ struct World[D: Int](Movable):
         if not self.is_valid(id):
             raise Error("World.remove_body: invalid or removed body")
         var i = id.slot
+        if self.has_joints(id):
+            raise Error("World.remove_body: the body has a joint; remove the joint first")
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             if ct.a == i and ct.b >= 0:
@@ -1311,6 +1119,192 @@ struct World[D: Int](Movable):
         self.alive[i] = False
         self.awake[i] = False
         self.free.append(i)
+
+    # ------------------------------------------------------------------
+    # joints
+
+    def add_joint(mut self, a: BodyId, b: BodyId, d: JointDef[Self.D]) raises -> JointId:
+        """Joins two bodies as they stand now. At least one is dynamic."""
+        var i = self._checked(a, "add_joint")
+        var j = self._checked(b, "add_joint")
+        if i == j:
+            raise Error("World.add_joint: a body cannot be joined to itself")
+        if self.motion[i] != MOTION_DYNAMIC and self.motion[j] != MOTION_DYNAMIC:
+            raise Error("World.add_joint: one of the bodies must be dynamic")
+        var wrong = d.problem()
+        if wrong != "":
+            raise Error("World.add_joint: " + wrong)
+        var jt = Joint[Self.D](d, i, j, self._joint_body(i), self._joint_body(j))
+        var slot = len(self.joints)
+        if len(self._free_joints) > 0:
+            slot = self._free_joints.pop()
+            jt.gen = self.joints[slot].gen + 1
+            self.joints[slot] = jt^
+        else:
+            self.joints.append(jt^)
+        if not d.collide:
+            var key = (min(i, j) << 32) | max(i, j)
+            self._apart[key] = self._apart.get(key, 0) + 1
+        self._wake(i)
+        self._wake(j)
+        return JointId(slot, self.joints[slot].gen)
+
+    def joint_is_valid(self, id: JointId) -> Bool:
+        return id.slot >= 0 and id.slot < len(self.joints) and self.joints[id.slot].alive and self.joints[id.slot].gen == id.gen
+
+    def _checked_joint(self, id: JointId, what: String) raises -> Int:
+        if not self.joint_is_valid(id):
+            raise Error("World." + what + ": invalid, broken or removed joint")
+        return id.slot
+
+    def remove_joint(mut self, id: JointId) raises:
+        self._drop_joint(self._checked_joint(id, "remove_joint"))
+
+    def _drop_joint(mut self, k: Int):
+        var a = self.joints[k].a
+        var b = self.joints[k].b
+        self.joints[k].alive = False
+        self.joints[k].active = False
+        self._free_joints.append(k)
+        if not self.joints[k].collide:
+            var key = (min(a, b) << 32) | max(a, b)
+            var left = self._apart.get(key, 1) - 1
+            if left > 0:
+                self._apart[key] = left
+            else:
+                _ = self._apart.pop(key, 0)
+        self._wake(a)
+        self._wake(b)
+
+    def has_joints(self, id: BodyId) -> Bool:
+        for k in range(len(self.joints)):
+            if self.joints[k].alive and (self.joints[k].a == id.slot or self.joints[k].b == id.slot):
+                return self.is_valid(id)
+        return False
+
+    def set_joint_drives(mut self, id: JointId, travel: AxisDrive, angle: AxisDrive) raises:
+        """Changes limits, motors and springs while the world runs."""
+        var k = self._checked_joint(id, "set_joint_drives")
+        if not travel.valid() or not angle.valid():
+            raise Error("World.set_joint_drives: a drive needs lo <= hi and finite values, forces and stiffness >= 0")
+        if (travel.acts() and self.joints[k].link == LINK_POINT) or (angle.acts() and self.joints[k].turn != TURN_AXIS):
+            raise Error("World.set_joint_drives: the joint has no such free coordinate")
+        if self.joints[k].link == LINK_LENGTH and travel.hi < SHORTEST:
+            raise Error("World.set_joint_drives: a length below 1 mm")
+        self.joints[k].travel = travel
+        self.joints[k].angle = angle
+        self._wake(self.joints[k].a)
+        self._wake(self.joints[k].b)
+
+    def joint_coordinates(self, id: JointId) raises -> Tuple[Real, Real]:
+        """(travel along the link axis or distance, angle in radians counting
+        whole turns); 0 for what the joint does not have."""
+        var k = self._checked_joint(id, "joint_coordinates")
+        return self.joints[k].coordinates(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
+
+    def joint_reaction(self, id: JointId) raises -> Tuple[Self.V, Self.B]:
+        """Force and torque the joint put on its body b, averaged over the
+        last step. Bodies that sleep keep the last value."""
+        var k = self._checked_joint(id, "joint_reaction")
+        var inv = Real(1) / self._last_joint_dt
+        return (self.joints[k].total * inv, self.joints[k].total_turn * inv)
+
+    def joint_error(self, id: JointId) raises -> Real:
+        """How far apart the two points are that the joint holds together, in
+        metres (LINK_LENGTH: how far beyond its limits)."""
+        var k = self._checked_joint(id, "joint_error")
+        return self.joints[k].error(self._joint_body(self.joints[k].a), self._joint_body(self.joints[k].b))
+
+    @always_inline
+    def _joint_body(self, i: Int) -> JointBody[Self.D]:
+        var im = vsplat[Self.D](self.inv_m[i])
+        if self._locks and self.locked[i]:
+            im = im * self.free_lin[i]
+        return JointBody[Self.D](self.c[i], self.q[i], self.v[i], self.w[i], im, self.inv_i[i])
+
+    @always_inline
+    def _take_joint_body(mut self, i: Int, b: JointBody[Self.D]):
+        if self.motion[i] == MOTION_DYNAMIC:
+            self.v[i] = b.v
+            self.w[i] = b.w
+
+    def _begin_joints(mut self):
+        """Before `_collide`: a body joined to one that moves is awake too."""
+        if len(self.joints) == 0:
+            return
+        self.broken_joints.clear()
+        var again = True
+        while again:
+            again = False
+            for k in range(len(self.joints)):
+                if not self.joints[k].alive:
+                    continue
+                var a = self.joints[k].a
+                var b = self.joints[k].b
+                if self._asleep(a) and self._stirs(b):
+                    self._wake(a)
+                    again = True
+                elif self._asleep(b) and self._stirs(a):
+                    self._wake(b)
+                    again = True
+
+    def _asleep(self, i: Int) -> Bool:
+        return self.motion[i] == MOTION_DYNAMIC and not self.awake[i]
+
+    def _stirs(self, i: Int) -> Bool:
+        if self.motion[i] == MOTION_DYNAMIC:
+            return self.awake[i]
+        return self.motion[i] == MOTION_KINEMATIC and (
+            vdot[Self.D](self.v[i], self.v[i]) > 0 or ang_speed[Self.D](self.w[i]) > 0
+        )
+
+    def _prepare_joints(mut self, dt: Real, h: Real):
+        if len(self.joints) == 0:
+            return
+        # the locked parts are stiffer than contacts, as in Box2D v3
+        self._hold = Soft.make(min(self.joint_hertz, Real(0.25) * Real(self.substeps) / dt), self.joint_zeta, h)
+        for k in range(len(self.joints)):
+            var on = self.joints[k].alive and not (self._rests(self.joints[k].a) and self._rests(self.joints[k].b))
+            self.joints[k].active = on
+            if on:
+                self.joints[k].total = Self.V(0)
+                self.joints[k].total_turn = Self.B(0)
+                if not self.joints[k].usable():
+                    self.joints[k].forget()
+
+    def _warm_start_joints(mut self):
+        for k in range(len(self.joints)):
+            if self.joints[k].active:
+                var a = self._joint_body(self.joints[k].a)
+                var b = self._joint_body(self.joints[k].b)
+                self.joints[k].warm_start(a, b)
+                self._take_joint_body(self.joints[k].a, a)
+                self._take_joint_body(self.joints[k].b, b)
+
+    def _solve_joints(mut self, h: Real, use_bias: Bool):
+        for k in range(len(self.joints)):
+            if self.joints[k].active:
+                var a = self._joint_body(self.joints[k].a)
+                var b = self._joint_body(self.joints[k].b)
+                self.joints[k].solve(a, b, h, self._hold, use_bias, self.joint_max_push)
+                self._take_joint_body(self.joints[k].a, a)
+                self._take_joint_body(self.joints[k].b, b)
+                if not use_bias:
+                    self.joints[k].book(a, b)
+
+    def _finish_joints(mut self, dt: Real):
+        """Breaks overloaded joints."""
+        if len(self.joints) == 0:
+            return
+        self._last_joint_dt = dt
+        for k in range(len(self.joints)):
+            if not self.joints[k].active:
+                continue
+            var f = vlen[Self.D](self.joints[k].total)
+            var t = ang_speed[Self.D](self.joints[k].total_turn)
+            if f > self.joints[k].break_force * dt or t > self.joints[k].break_torque * dt:
+                self.broken_joints.append(JointId(k, self.joints[k].gen))
+                self._drop_joint(k)
 
     def overlaps(self, placed: Self.S, ignore: Int = -1) -> Bool:
         """Does a shape given in world coordinates penetrate a live body
@@ -1343,21 +1337,27 @@ struct World[D: Int](Movable):
         if not (dt > 0):
             return
         self._tally = self.events_on
+        self._begin_joints()
         self._collide(dt)
         var h = dt / Real(self.substeps)
         var inv_h = Real(1) / h
         var hz = min(self.contact_hertz, Real(0.25) * Real(self.substeps) / dt)
-        var soft = _Soft.make(hz, self.contact_zeta, h)
-        var static_soft = _Soft.make(Real(2) * hz, self.contact_zeta, h)
+        var soft = Soft.make(hz, self.contact_zeta, h)
+        var static_soft = Soft.make(Real(2) * hz, self.contact_zeta, h)
         self._prepare()
+        self._prepare_joints(dt, h)
         for _ in range(self.substeps):
             self._integrate_velocities(h)
             self._warm_start()
+            self._warm_start_joints()
+            self._solve_joints(h, True)
             self._solve(inv_h, soft, static_soft, True)
             self._integrate_positions(h)
+            self._solve_joints(h, False)
             self._solve(inv_h, soft, static_soft, False)
             self._book_impulses()
         self._restitution()
+        self._finish_joints(dt)
         self._finalize(dt)
         if self.events_on:
             self._last = self._log.advance(self._touches(), dt, self.events)
@@ -1486,6 +1486,8 @@ struct World[D: Int](Movable):
         if si and sj:
             return False
         if (self.category[i] & self.mask[j]) == 0 or (self.category[j] & self.mask[i]) == 0:
+            return False
+        if len(self._apart) > 0 and ((min(i, j) << 32) | max(i, j)) in self._apart:
             return False
         return True
 
@@ -1954,7 +1956,7 @@ struct World[D: Int](Movable):
                     j = j + tangent[Self.D](ct.normal, ti) * sp.tangent_impulse[ti]
                 self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, j)
 
-    def _solve(mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
+    def _solve(mut self, inv_h: Real, soft: Soft, static_soft: Soft, use_bias: Bool):
         """A world without `_rich` surfaces and `_locks` runs the rows
         compiled without them."""
         if self._rich or self._locks:
@@ -1962,7 +1964,7 @@ struct World[D: Int](Movable):
         else:
             self._solve_rows[False](inv_h, soft, static_soft, use_bias)
 
-    def _solve_rows[rich: Bool](mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
+    def _solve_rows[rich: Bool](mut self, inv_h: Real, soft: Soft, static_soft: Soft, use_bias: Bool):
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var a = ct.a
@@ -2102,6 +2104,18 @@ struct World[D: Int](Movable):
                 var o = ct.b if da else ct.a
                 if o >= 0 and self.motion[o] == MOTION_KINEMATIC:
                     driven[i] = True
+        # A joint carries energy from one of its bodies to the other: only the
+        # sum over both is lost.
+        for k in range(len(self.joints)):
+            if not self.joints[k].active:
+                continue
+            var a = self.joints[k].a
+            var b = self.joints[k].b
+            if self.motion[a] == MOTION_DYNAMIC and self.motion[b] == MOTION_DYNAMIC:
+                var ra = _root(parent, a)
+                var rb = _root(parent, b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
         # energy of the group at rebound s: solved + s * lin + s^2 * quad
         var lost = List[Float64](length=n, fill=0)
         var lin = List[Float64](length=n, fill=0)
@@ -2311,6 +2325,20 @@ struct World[D: Int](Movable):
                 self.sleep_time[ct.a] = 0
             elif db and self.motion[ct.a] == MOTION_KINEMATIC and self.sleep_time[ct.a] == 0:
                 self.sleep_time[ct.b] = 0
+        for k in range(len(self.joints)):
+            if not self.joints[k].active:
+                continue
+            var a = self.joints[k].a
+            var b = self.joints[k].b
+            if self.motion[a] == MOTION_DYNAMIC and self.motion[b] == MOTION_DYNAMIC:
+                var ra = self._find(a)
+                var rb = self._find(b)
+                if ra != rb:
+                    self.uf[max(ra, rb)] = min(ra, rb)
+            elif self.motion[a] == MOTION_DYNAMIC and self.motion[b] == MOTION_KINEMATIC and self._stirs(b):
+                self.sleep_time[a] = 0
+            elif self.motion[b] == MOTION_DYNAMIC and self.motion[a] == MOTION_KINEMATIC and self._stirs(a):
+                self.sleep_time[b] = 0
         # an island sleeps when every body in it has been slow long enough
         var min_sleep = List[Real](length=n, fill=Real.MAX)
         for i in range(n):
