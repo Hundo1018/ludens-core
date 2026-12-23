@@ -48,6 +48,13 @@ rows 7 and 8 of the case table in `docs/design/17.107-dimension-param.md`):
      10 s no cube moves 8 mm along the normal and none sinks 3 cm. Before the
      contact's ends were taken from inside the section and each end had its
      own separation, they moved 5 mm to 14 cm or fell over.
+ 10. Columns of 4 and 8 boxes, 3D and 2D in turn, either kind at the bottom,
+     on a 2D and on a 3D floor, none of which may sleep: after 10 s no body
+     moves faster than 1 mm/s up or down (0.05 mm/s measured). When the
+     points of a contact were matched with last tick's by feature id, the
+     corners of the cross-section changed their numbers with the sign of a
+     lean of 1e-7, the pair started from no load, and the top went up and
+     down at 12 to 87 mm/s for good.
 """
 
 from std.math import sqrt
@@ -119,6 +126,33 @@ def _stack_drift(z: Real, n2: Int, n3: Int, yaw: Real) raises -> Vec2:
             drift = max(drift, abs(w.w3.c[i][2] - z))
             sink = max(sink, Real(n2 + i) + 0.5 - w.w3.c[i][1])
     return Vec2(drift, sink)
+
+
+def _unrest(high: Int, first3: Bool, on3: Bool) raises -> Real:
+    """The fastest vertical motion in a column between 10 s and 11 s."""
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    if on3:
+        _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    else:
+        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    for h in range(high):
+        var y = Real(h) + 0.5
+        if (h % 2 == 0) == first3:
+            var b = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, y, 0, 0), Quat.identity(), MOTION_DYNAMIC))
+            w.w3.set_can_sleep(b, False)
+        else:
+            var b = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, y), Rot2.identity(), MOTION_DYNAMIC))
+            w.w2s[0].set_can_sleep(b, False)
+    var worst: Real = 0
+    for t in range(660):
+        w.step(DT)
+        if t < 600:
+            continue
+        for i in range(len(w.w3.v)):
+            worst = max(worst, abs(w.w3.v[i][1]))
+        for i in range(len(w.w2s[0].v)):
+            worst = max(worst, abs(w.w2s[0].v[i][1]))
+    return worst
 
 
 def main() raises:
@@ -372,4 +406,12 @@ def main() raises:
                 var what = String(n3) + " 3D cubes on " + String(n2) + " 2D boxes, yaw " + String(yaw)
                 s.check(worst < 0.008, what + ": no cube drifts 8 mm along the normal in 10 s, worst " + String(worst))
                 s.check(low < 0.03, what + ": the stack stands, lowest by " + String(low))
+
+    # 10. a column whose points keep their load comes to rest
+    for kind in range(8):
+        var high = 4 if kind < 4 else 8
+        var first3 = kind % 2 == 0
+        var on3 = kind % 4 >= 2
+        var fast = _unrest(high, first3, on3)
+        s.check(fast < 0.001, String(high) + " boxes, " + ("3D" if first3 else "2D") + " at the bottom, on a " + ("3D" if on3 else "2D") + " floor: at rest after 10 s awake, fastest " + String(fast) + " m/s")
     s.finish()

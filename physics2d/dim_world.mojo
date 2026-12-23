@@ -36,7 +36,7 @@ into or through static geometry.
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
 replacement for `solver6` yet: no gyroscopic term, spheres and boxes only.
 Its manifold points have no feature ids; warm starting matches them by
-position (`_old_points`).
+position (`match_points`).
 """
 
 from std.math import sqrt, isfinite
@@ -277,7 +277,7 @@ def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
 # stopped when its core, the shape less this part of its inner radius, touches
 # (Jolt's `mLinearCastMaxPenetration`). So a body that slides along a floor or
 # over tile seams, touching it all the time, is not held.
-comptime MATCH_DISTANCE: Real = 0.02  # metres (`_old_points`)
+comptime MATCH_DISTANCE: Real = 0.02  # metres (`match_points`)
 comptime MANIFOLD_MAX = 8  # no manifold has more points than this
 comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`_limit_rebound`)
 comptime SWEEP_INSET: Real = 0.25
@@ -557,7 +557,45 @@ struct PairMaterial(Copyable, ImplicitlyCopyable, Movable):
         self.spinning = max(a.spinning, b.spinning)
 
 
-struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
+trait Anchored(Copyable):
+    """A contact point that `match_points` can find again in the next tick."""
+
+    def anchor(self) -> Vec3:
+        """Where it is on body A, in A's body frame."""
+        ...
+
+
+def match_points[T: Anchored](
+    now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int
+) -> SIMD[DType.int32, MANIFOLD_MAX]:
+    """For each of the points `now[first:first + count]` of a manifold, the
+    index in `was` of last tick's point whose impulses it starts from, -1 for
+    none: the nearest on body A within `MATCH_DISTANCE`, and for a point
+    without one the nearest that no other point took. The second rule is for
+    a manifold that keeps 4 of 8 corners (a box turned 45 degrees on another)
+    and keeps the other 4 the next tick: without it the pair lost its whole
+    load at every change and slid."""
+    var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
+    var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
+    for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
+        for k in range(count):
+            if out[k] >= 0:
+                continue
+            var near = limit
+            for q in range(was_first, was_first + was_count):
+                if taken[q - was_first]:
+                    continue
+                var d = was[q].anchor() - now[first + k].anchor()
+                var d2 = dot(d, d)
+                if d2 < near:
+                    near = d2
+                    out[k] = Int32(q)
+            if out[k] >= 0:
+                taken[Int(out[k]) - was_first] = True
+    return out
+
+
+struct SolverPoint[D: Int](Anchored, Copyable, ImplicitlyCopyable, Movable):
     var ra: VT[Self.D]  # anchor relative to A's centre (world orientation at prepare)
     var rb: VT[Self.D]
     var adjusted_sep: Real
@@ -571,7 +609,7 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var stick: Bool  # it has the pair's static friction this tick
     var total: Real  # normal impulse of the tick so far, all substeps (events only)
     var total_t: TT[Self.D]
-    var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`_old_points`)
+    var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`match_points`)
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
         self.stick = False
@@ -588,6 +626,10 @@ struct SolverPoint[D: Int](Copyable, ImplicitlyCopyable, Movable):
         self.tangent_mass = TT[Self.D](0)
         self.rel_vel = 0
         self.id = id
+
+    @always_inline
+    def anchor(self) -> Vec3:
+        return as_vec3[Self.D](self.on_a)
 
 
 struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
@@ -2560,14 +2602,9 @@ struct World[D: Int](Movable):
     @always_inline
     def _old_points(self, old: Int, ct: Contact[Self.D]) -> SIMD[DType.int32, MANIFOLD_MAX]:
         """For each point of `ct`, last tick's point (of `prev_contacts[old]`)
-        whose impulses it starts from, -1 for none.
-
-        2D: the one with its feature id. 3D manifold points carry no ids and
-        change places, so: the nearest on body A within `MATCH_DISTANCE`, and
-        for a point without one the nearest that no other point took. The
-        second rule is for a manifold that keeps 4 of 8 corners (a box turned
-        45 degrees on another) and keeps the other 4 the next tick: without
-        it the pair lost its whole load at every change and slid."""
+        whose impulses it starts from, -1 for none. 2D: the one with its
+        feature id. 3D manifold points carry no ids and change places:
+        `match_points`."""
         var out = SIMD[DType.int32, MANIFOLD_MAX](-1)
         if old < 0:
             return out
@@ -2578,22 +2615,7 @@ struct World[D: Int](Movable):
                     if self.prev_points[q].id == self.points[ct.first + k].id:
                         out[k] = Int32(q)
         else:
-            var taken = SIMD[DType.bool, MANIFOLD_MAX](fill=False)
-            for limit in [MATCH_DISTANCE * MATCH_DISTANCE, Real(1e30)]:
-                for k in range(ct.count):
-                    if out[k] >= 0:
-                        continue
-                    var near = limit
-                    for q in range(oc.first, oc.first + oc.count):
-                        if taken[q - oc.first]:
-                            continue
-                        var d = self.prev_points[q].on_a - self.points[ct.first + k].on_a
-                        var d2 = vdot[Self.D](d, d)
-                        if d2 < near:
-                            near = d2
-                            out[k] = Int32(q)
-                    if out[k] >= 0:
-                        taken[Int(out[k]) - oc.first] = True
+            out = match_points(self.points, ct.first, ct.count, self.prev_points, oc.first, oc.count)
         return out
 
     def _kinetic(self, i: Int) -> Float64:

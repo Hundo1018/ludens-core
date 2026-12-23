@@ -2293,7 +2293,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
-[PASS] dim_cross - 126 / 126 checks
+[PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_energy.mojo ---
 [PASS] dim_energy - 43 / 43 checks
 --- tests/test_dim_events.mojo ---

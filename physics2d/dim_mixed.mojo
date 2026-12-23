@@ -71,8 +71,9 @@ they separate in the plane at no more than `max_push`.
 under a heavy 3D body, or the reverse, acts with at least the heavier mass /
 `max_mass_ratio` in all its contact rows.
 
-The 3D-2D rows start each tick from last tick's impulses of the same pair
-and feature (warm starting).
+The 3D-2D rows start each tick from last tick's impulses of the same pair:
+those across the plane from the nearest point of the pair on the 3D body
+(`match_points`), those at the face from the same vertex or mark.
 
 A 2D body holds a 3D body over the 3D body's whole width along the normal,
 as a slab would: each contact point of a box becomes two, at the ends of the
@@ -136,6 +137,9 @@ from .dim_world import (
     Material,
     PairMaterial,
     STICK_SPEED,
+    MANIFOLD_MAX,
+    Anchored,
+    match_points,
     shape_place,
     rot_delta,
     Soft,
@@ -704,7 +708,7 @@ pressed it 0.33 to 0.49 m into the floor (`tests/test_dim_crowd.mojo`)."""
 
 
 @fieldwise_init
-struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
+struct _CrossPoint(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var ra: Vec2  # from the 3D body's projected centre
     var rb: Vec2  # from the 2D body's centre
     var adjusted_sep: Real
@@ -712,12 +716,16 @@ struct _CrossPoint(Copyable, ImplicitlyCopyable, Movable):
     var tangent_impulse: Real
     var normal_mass: Real
     var tangent_mass: Real
-    var id: UInt32  # feature key of the 2D manifold point, for warm starting
+    var on_a: Vec3  # the point in the 3D body's frame (`match_points`)
     var ha: Real  # height of the point above the 3D body's centre, along the plane's normal
     var stick: Bool  # it has the pair's static friction this tick
     var approach: Real  # closing speed when the tick began
     var total: Real  # normal and tangent impulse of the tick so far
     var total_t: Real
+
+    @always_inline
+    def anchor(self) -> Vec3:
+        return self.on_a
 
 
 comptime FACE_DEPTH: Real = Real(4) * LINEAR_SLOP
@@ -2069,6 +2077,7 @@ struct MixedWorld(Movable):
                         continue
                     var first = len(self.cross_points)
                     var npts = 0
+                    var none = Vec3(0, 0, 0, 0)
                     var mid2 = Vec2(0, 0)  # a point well inside the cross-section
                     for k in range(placed.count):
                         mid2 = mid2 + placed.vert(k) * (Real(1) / Real(placed.count))
@@ -2105,12 +2114,10 @@ struct MixedWorld(Movable):
                                 var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
                                 var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
                                 var nearer = there - mid
-                                self.cross_points.append(
-                                    _CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, cp.id | (UInt32(end) << 16), ch[end] - pc[2], False, 0, 0, 0)
-                                )
+                                self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - pc[2], False, 0, 0, 0))
                             npts += 2
                         else:
-                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, cp.id, 0, False, 0, 0, 0))
+                            self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, 0, False, 0, 0, 0))
                             npts += 1
                     self.cross.append(
                         _Cross(
@@ -2443,9 +2450,13 @@ struct MixedWorld(Movable):
             ct.scale_a = sa
             ct.scale_b = sb
             self.cross[k] = ct
-            # last tick's impulses of the same pair, by feature id. They were
+            # last tick's impulses of the same pair, point by point. They were
             # sized for last tick's mass scales: when a body's scale grew they
-            # shrink by old / new, as in `World._prepare`.
+            # shrink by old / new, as in `World._prepare`. The points are
+            # matched by position: feature ids follow the corners of the
+            # cross-section, whose numbers change when it leans the other way
+            # by a bit. A column lost its whole load at every such change and
+            # its top moved at 0.09 m/s for good.
             var old = self.prev_cross_index.get(_cross_key(ct.plane, ct.a, ct.b), -1)
             var keep: Real = 1
             if old >= 0:
@@ -2457,14 +2468,20 @@ struct MixedWorld(Movable):
                         keep = min(keep, oc.scale_a / sa)
                     if sb > oc.scale_b:
                         keep = min(keep, oc.scale_b / sb)
+            var to_body = self.w3.q[ct.a].conjugate()
+            for p in range(ct.first, ct.first + ct.count):
+                ref sp = self.cross_points[p]
+                sp.on_a = to_body.rotate(pl.u * sp.ra[0] + pl.v * sp.ra[1] + pn * sp.ha)
+            var from_points = SIMD[DType.int32, MANIFOLD_MAX](-1)
+            if old >= 0:
+                var oc = self.prev_cross[old]
+                from_points = match_points(self.cross_points, ct.first, ct.count, self.prev_cross_points, oc.first, oc.count)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
-                if old >= 0:
-                    var oc = self.prev_cross[old]
-                    for q in range(oc.first, oc.first + oc.count):
-                        if self.prev_cross_points[q].id == sp.id:
-                            sp.normal_impulse = self.prev_cross_points[q].normal_impulse * keep
-                            sp.tangent_impulse = self.prev_cross_points[q].tangent_impulse * keep
+                var q = Int(from_points[p - ct.first])
+                if q >= 0:
+                    sp.normal_impulse = self.prev_cross_points[q].normal_impulse * keep
+                    sp.tangent_impulse = self.prev_cross_points[q].tangent_impulse * keep
                 var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pn * sp.ha
                 var cn = cross(r3, pl.u * n[0] + pl.v * n[1])
                 var rnb = cross2(sp.rb, n)
