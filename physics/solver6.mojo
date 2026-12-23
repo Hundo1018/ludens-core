@@ -819,7 +819,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 v.append(half_len if sgn == 1 else -half_len)
                 v.append(r * sin(a))
         var id = self.add_hull(b^, v^, is_static)
-        self.colliders.hulls[self.colliders.hull_id[id.index()]].round_r = r
+        self.colliders.set_round_radius(id.index(), r)
         return id
 
     def add_trimesh(

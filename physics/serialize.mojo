@@ -36,13 +36,18 @@ from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
+from collision.collider_set import SHAPE_HULL
 from physics.state_io import StateWriter, StateReader
 
 comptime _VERSION = 7
 comptime _VERSION_HANDLES = 8
 comptime _VERSION_SCALES = 9
 comptime _VERSION_RULES = 10
-"""Format 10 (ROADMAP 17.43) is format 7 followed by the handle block and the mass-scale block, each of which may be
+comptime _VERSION_ROUNDS = 11
+"""Format 11 (ROADMAP 17.43) is format 7 followed by the handle block, the mass-scale block and the contact rules, each
+of which may be empty here, and the cylinders (`_write_rounds`): written when the scene has one.
+
+Format 10 (ROADMAP 17.43) is format 7 followed by the handle block and the mass-scale block, each of which may be
 empty here, and the contact rules (`_write_rules`): written when the scene has a rule.
 
 Format 9 (ROADMAP 17.16) is format 7 followed by the handle block, which may be empty here, and the mass-scale block
@@ -256,9 +261,9 @@ def _write_rules[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP
         out.wf(r.value)
 
 
-def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
     var n = r.ri()
-    if n < 1:
+    if n < least:
         raise Error("physics.serialize: corrupt snapshot (contact rule count)")
     for k in range(n):
         var kind = r.ri()
@@ -274,6 +279,39 @@ def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6,
         sc.rules.append(ContactRule(kind, body, dir, value))
 
 
+def _rounds[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP]) -> List[Int]:
+    """The bodies that are cylinders."""
+    var out = List[Int]()
+    for i in range(len(sc.bset.bodies)):
+        if sc.colliders.round_radius(i) > 0:
+            out.append(i)
+    return out^
+
+
+def _write_rounds[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """Every body that is a cylinder: slot, radius (`HullShape.round_r`). Its vertices are in format 7, where it is a
+    prism: loaded as one it rolled over its edges."""
+    var ids = _rounds(sc)
+    out.wi(len(ids))
+    for i in ids:
+        out.wi(i)
+        out.wf(sc.colliders.round_radius(i))
+
+
+def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+    var n = r.ri()
+    if n < 1:
+        raise Error("physics.serialize: corrupt snapshot (cylinder count)")
+    var last = -1
+    for _ in range(n):
+        var i = r.ri()
+        var x = r.rf()
+        if i <= last or i >= len(sc.bset.bodies) or sc.colliders.shape[i] != SHAPE_HULL or not (x > 0 and x < Real.MAX):
+            raise Error("physics.serialize: corrupt snapshot (cylinder)")
+        sc.colliders.set_round_radius(i, x)
+        last = i
+
+
 def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut w: W):
     """The version and everything after it, in the lowest format that holds the scene."""
     var version = _VERSION
@@ -283,6 +321,8 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         version = _VERSION_SCALES
     if len(sc.rules) > 0:
         version = _VERSION_RULES
+    if len(_rounds(sc)) > 0:
+        version = _VERSION_ROUNDS
     w.wi(version)
     write_state(sc, w)
     if version >= _VERSION_HANDLES:
@@ -291,11 +331,13 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         _write_scales(sc, w)
     if version >= _VERSION_RULES:
         _write_rules(sc, w)
+    if version >= _VERSION_ROUNDS:
+        _write_rounds(sc, w)
 
 
 def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[QuatBody6, BP]:
     var version = r.ri()
-    if version < _VERSION or version > _VERSION_RULES:
+    if version < _VERSION or version > _VERSION_ROUNDS:
         raise Error("scene format version mismatch")
     var sc = ContactScene6[QuatBody6, BP]()
     read_state(sc, r)
@@ -305,7 +347,9 @@ def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[
     if version >= _VERSION_SCALES:
         _read_scales(sc, r, 1 if version == _VERSION_SCALES else 0)
     if version >= _VERSION_RULES:
-        _read_rules(sc, r)
+        _read_rules(sc, r, 1 if version == _VERSION_RULES else 0)
+    if version >= _VERSION_ROUNDS:
+        _read_rounds(sc, r)
     return sc^
 
 
@@ -410,6 +454,9 @@ def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: Lis
     var r = BinReader(w.b.copy())
     var out = ContactScene6[QuatBody6, BP]()
     read_state(out, r)
+    for i in _rounds(sc):
+        if pick.to[i] >= 0:
+            out.colliders.set_round_radius(pick.to[i], sc.colliders.round_radius(i))
     for rule in sc.rules:
         if rule.body >= 0 and pick.to[rule.body] >= 0:
             _ = out.add_contact_rule(ContactRule(rule.kind, pick.to[rule.body], rule.dir, rule.value))

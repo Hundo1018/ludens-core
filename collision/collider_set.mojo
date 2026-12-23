@@ -963,6 +963,10 @@ struct ColliderSet(Movable, Deinitable):
 
     # ------------------------------------------------------- mesh midphase
 
+    def set_round_radius(mut self, i: Int, r: Real):
+        """Collider `i`, a hull, is a cylinder of radius `r` about its local Y (`HullShape.round_r`)."""
+        self.hulls[self.hull_id[i]].round_r = r
+
     def round_radius(self, i: Int) -> Real:
         return self.round_radius_d(self.desc(i))
 
