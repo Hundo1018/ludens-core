@@ -2437,3 +2437,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] entity_events - 49 / 49 checks
 --- tests/test_levels.mojo ---
 [PASS] levels - 72 / 72 checks
+--- tests/test_netcode_churn.mojo ---
+[PASS] netcode_churn - 39 / 39 checks
+--- tests/test_snapshot_scales.mojo ---
+[PASS] snapshot_scales - 11 / 11 checks

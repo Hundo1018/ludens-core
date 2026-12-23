@@ -30,6 +30,8 @@ owns determinism-dependent logic and hands the host byte payloads.
   input for the same tick; a speed check for host-trusted positions.
 - Lag compensation: `PoseRing` keeps collider poses for the last K ticks;
   `rewind_ray_cast` casts against the world as it was at a past tick.
+- `ClockSync`: how far this peer's clock runs ahead of the others', from the
+  input messages alone; the host skips that many ticks (`peer.sync.wait()`).
 - `SimLink`: a deterministic in-process link (latency, jitter, loss) for
   tests and tools -- not a transport.
 """
@@ -386,12 +388,59 @@ struct _Hashes(Movable):
         return self.h[t] == v
 
 
+struct ClockSync(Movable):
+    """Keeps peers whose clocks differ (one started late, or runs 1 % fast) at the same tick.
+
+    From peer q's message: `lead` = our newest input tick - q's newest, which is our clock minus q's plus the time the
+    message took; q's own view of the same, `q's newest - the newest of ours it holds`, is the opposite difference plus
+    the time ours took. Half their difference is the clock difference, whatever the latency, if both ways take the same
+    time. (GGPO's time sync sends its view along; here it follows from the acknowledgement.) Only the peer ahead waits:
+    nobody can be made to run faster."""
+
+    var heard: List[Int]  # per node: newest input tick seen from it
+    var total: List[Int]  # per node: sum of (lead - its lead) over the samples
+    var count: List[Int]
+    var window: Int  # samples before an answer
+
+    def __init__(out self, nodes: Int, window: Int = 20):
+        self.heard = List[Int](length=nodes, fill=-1)
+        self.total = List[Int](length=nodes, fill=0)
+        self.count = List[Int](length=nodes, fill=0)
+        self.window = window
+
+    def sample(mut self, from_node: Int, own_newest: Int, their_newest: Int, their_ack: Int):
+        """One message. A reordered or repeated one says nothing about now and is ignored."""
+        if from_node < 0 or from_node >= len(self.heard) or their_newest <= self.heard[from_node]:
+            return
+        self.heard[from_node] = their_newest
+        if their_ack < 0 or own_newest < 0:
+            return
+        self.total[from_node] += (own_newest - their_newest) - (their_newest - their_ack)
+        self.count[from_node] += 1
+
+    def wait(mut self) -> Int:
+        """Ticks the host should let pass without a new input, 0 most of the time. The measurement starts over after
+        every full window, so the same lead is not corrected twice."""
+        var most = 0
+        for p in range(len(self.heard)):
+            if self.count[p] >= self.window:
+                most = max(most, self.total[p] // (2 * self.count[p]))
+                self.total[p] = 0
+                self.count[p] = 0
+        if most > 0:
+            for p in range(len(self.heard)):
+                self.total[p] = 0
+                self.count[p] = 0
+        return most
+
+
 struct LockstepPeer[S: NetSim](NetPeer):
     var sim: Self.S
     var node: Int
     var log: InputLog
     var acks: List[Int]  # per node: highest contiguous tick of OUR inputs it holds
     var hashes: _Hashes
+    var sync: ClockSync
     var desync_tick: Int
     var stalls: Int
 
@@ -401,6 +450,7 @@ struct LockstepPeer[S: NetSim](NetPeer):
         self.acks = List[Int](length=sim.players(), fill=-1)
         self.sim = sim^
         self.hashes = _Hashes()
+        self.sync = ClockSync(len(self.acks))
         self.desync_tick = -1
         self.stalls = 0
 
@@ -418,6 +468,8 @@ struct LockstepPeer[S: NetSim](NetPeer):
     def receive(mut self, from_node: Int, msg: List[UInt8]) raises:
         var r = decode_inputs(msg)
         self.acks[from_node] = max(self.acks[from_node], r.ack)
+        if len(r.inputs) > 0:
+            self.sync.sample(from_node, len(self.log.have[self.node]) - 1, r.inputs[len(r.inputs) - 1].tick, r.ack)
         for inp in r.inputs:
             if inp.player == from_node:
                 _ = self.log.put(inp)
@@ -456,6 +508,7 @@ struct RollbackPeer[S: NetSim](NetPeer):
     var final_upto: Int  # ticks <= this have their final hash recorded
     var pending: Int  # earliest tick whose prediction was wrong, -1 = none
     var hashes: _Hashes
+    var sync: ClockSync
     var desync_tick: Int
     var rollbacks: Int
     var resim_ticks: Int
@@ -479,6 +532,7 @@ struct RollbackPeer[S: NetSim](NetPeer):
         self.sim = sim^
         self.pending = -1
         self.hashes = _Hashes()
+        self.sync = ClockSync(len(self.acks))
         self.desync_tick = -1
         self.rollbacks = 0
         self.resim_ticks = 0
@@ -505,6 +559,8 @@ struct RollbackPeer[S: NetSim](NetPeer):
     def receive(mut self, from_node: Int, msg: List[UInt8]) raises:
         var r = decode_inputs(msg)
         self.acks[from_node] = max(self.acks[from_node], r.ack)
+        if len(r.inputs) > 0:
+            self.sync.sample(from_node, len(self.log.have[self.node]) - 1, r.inputs[len(r.inputs) - 1].tick, r.ack)
         var size = len(self.ring_tick)
         for inp in r.inputs:
             if inp.player != from_node or not self.log.put(inp):
