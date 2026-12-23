@@ -1,0 +1,576 @@
+"""Where a 3D body lies over a 2D shape (ROADMAP 17.107).
+
+Seen along the normal of a plane, a convex 3D body has a lower surface: what
+of it is nearest the plane. `points_over` gives the corners of the part of that
+surface which is over a 2D shape of the plane. Each has a height, and between
+them the surface is flat, so its lowest place over the shape is one of them:
+
+  * the body's own corners over the shape;
+  * where an edge of the lower surface crosses the shape's outline;
+  * the shape's own corners under a face of the body.
+
+The first and the last alone are not enough: a plank across a narrower plate
+has neither. (The same three kinds are what a box-box manifold gets by
+clipping a face against the sides of another.)
+
+The 2D shape is a plate without thickness, and each point has the normal that
+two such solids have there. A corner of the body stands on the plate: the
+plane's normal. A face of the body lies on the plate's rim: the face's normal,
+so a plank over the rim slides down its own slope. An edge between two such
+faces crosses the rim: the normal of both lines, as far as it is between those
+of the two faces. A ball touches the plate's nearest point.
+
+Where the body's surface goes down from the rim over the plate, the two are
+nearer somewhere else, and the rim has no such normal. Such a point is kept
+when the plane through it, at right angles to its normal, still parts the two
+bodies: a plank that comes down 10 degrees off level needs the rim on both
+sides, or it turns through the plate in one tick. When it does not part them
+it is dropped: beside a plate's corner, the point under the next face of a
+plank that tipped over the rim stopped its fall by 0.34 m/s in a tick.
+"""
+
+from std.math import sqrt
+from geometry.vec import Real, Vec2, Vec3, dot, cross
+from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
+from .collide2d import SPECULATIVE, LINEAR_SLOP
+from .dim_world import Shape3, SHAPE3_SPHERE
+
+comptime FACE_DEPTH: Real = 0.02
+"""A 3D body reaches at most this far past the plane where it lies on a 2D
+shape. Deeper over the shape it is passing through the plane beside it, and its
+cross-section meets the shape there."""
+
+comptime RIM_SLACK: Real = 0.5 * LINEAR_SLOP  # a corner this far outside the outline still counts as over the shape
+comptime OVER_MAX = 32  # no pair has more points than this
+comptime _WALL: Real = 0.02  # a face whose normal is this near to the plane (cosine) has nothing under it
+comptime _FALLS: Real = 0.1  # m/s: a corner that a plate holds up does not come down as fast as this
+comptime _LEVEL: Real = 0.087  # sine of 5 degrees: so far from level, a body that lies flat still rests on both sides of a shape
+comptime _COS_45: Real = 0.70710678
+
+comptime STEEPEST: Real = 0.25881905
+"""What lies on a rim has a normal within 75 degrees (this is the cosine) of
+the plane's. Steeper, it stands beside the 2D shape, and its cross-section
+meets it."""
+
+
+@fieldwise_init
+struct Above(Copyable, ImplicitlyCopyable, Movable):
+    """A plane as a 3D body sees it from one side, in this tick, with one of
+    its 2D bodies."""
+
+    var u: Vec3  # the plane's axes
+    var v: Vec3
+    var toward: Vec3  # its normal on the 3D body's side
+    var at: Vec2  # the 3D body's centre in the plane
+    var height: Real  # and above it, on that side
+    var vel: Vec3  # the 3D body's velocity and spin
+    var spin: Vec3
+    var at2: Vec2  # the 2D body's centre, velocity and spin
+    var vel2: Vec2
+    var spin2: Real
+    var dt: Real
+    var reach: Real  # at most this much nearer can a point of one body come to one of the other in the tick
+
+    @always_inline
+    def down(self, r: Vec3) -> Vec2:
+        """The point of the plane under the 3D body's point at `r` from its
+        centre."""
+        return self.at + Vec2(dot(r, self.u), dot(r, self.v))
+
+    @always_inline
+    def level(self, r: Vec3, height: Real) -> OverPoint:
+        """The 3D body's point at `r`, held along the plane's normal."""
+        var soon = height + min(dot(self.vel + cross(self.spin, r), self.toward), Real(0)) * self.dt
+        return OverPoint(r, self.toward, Vec2(0, 0), True, height, soon)
+
+    @always_inline
+    def lands(self, r: Vec3, height: Real, ws: Poly2, over: Bool) -> Bool:
+        """Does the 2D shape hold the 3D body's point at `r`? `over`: it is
+        over the shape now. One that comes down counts where it is when it is
+        down, `LINEAR_SLOP` below the plane, or at the end of the tick: what
+        slides off a plate goes down past the rim, and the plane stopped it
+        there and turned it."""
+        var v = self.vel + cross(self.spin, r)
+        var falls = -dot(v, self.toward)
+        if falls < _FALLS:
+            return over
+        var t = min(max(height + LINEAR_SLOP, Real(0)) / falls, self.dt)
+        var p = self.down(r)
+        var go = (Vec2(dot(v, self.u), dot(v, self.v)) - self.vel2 - cross_sv(self.spin2, p - self.at2)) * t
+        return over if dot2(go, go) < 1e-8 else outside(ws, p + go) <= 0
+
+    @always_inline
+    def sinks(self, normal: Vec3, into: Vec2) -> Bool:
+        """From a point of the rim, does the surface with the inward `normal`
+        go down along `into`, over the shape? Then the body is nearer to the
+        shape there, and the rim has no such normal."""
+        return dot(normal, self.u) * into[0] + dot(normal, self.v) * into[1] > _LEVEL
+
+    @always_inline
+    def rim(self, r: Vec3, height: Real, normal: Vec3) -> OverPoint:
+        """A point of the plate's rim at `height` under the 3D body's point at
+        `r`, where the surface has the inward unit `normal`."""
+        var n2 = Vec2(dot(normal, self.u), dot(normal, self.v))
+        if dot2(n2, n2) < 1e-12:
+            return self.level(r, height)
+        var sep = height * dot(normal, self.toward)
+        return self.slanted(r - self.toward * height + normal * sep, sep, normal, n2)
+
+    @always_inline
+    def slanted(self, r: Vec3, sep: Real, normal: Vec3, n2: Vec2) -> OverPoint:
+        var closing = dot(self.vel + cross(self.spin, r), normal) - dot2(self.vel2 + cross_sv(self.spin2, self.down(r) - self.at2), n2)
+        return OverPoint(r, normal, n2, False, sep, sep + min(closing, Real(0)) * self.dt)
+
+
+@fieldwise_init
+struct OverPoint(Copyable, ImplicitlyCopyable, Movable):
+    var r: Vec3  # from the 3D body's centre, world axes
+    var normal: Vec3  # from the plate into the 3D body
+    var n2: Vec2  # its part in the plane, plane axes
+    var level: Bool  # `normal` is the plane's, and n2 is 0
+    var sep: Real  # distance along the normal, below 0 inside
+    var soon: Real  # at the end of the tick, if they come nearer; else `sep`
+
+
+def outside(s: Poly2, p: Vec2) -> Real:
+    """How far the point is outside the outline of a placed 2D shape; not
+    above 0 inside."""
+    if s.count == 1:
+        return len2(p - s.vert(0)) - s.radius
+    if s.count > 2:
+        var out: Real = -1e30
+        for k in range(s.count):
+            out = max(out, dot2(s.norm(k), p - s.vert(k)))
+        if out <= 0:
+            return out - s.radius
+    var near: Real = 1e30
+    for k in range(s.count):
+        var a = s.vert(k)
+        var e = s.vert(k + 1 if k + 1 < s.count else 0) - a
+        var l = dot2(e, e)
+        var t = min(max(dot2(p - a, e) / l, Real(0)), Real(1)) if l > 0 else Real(0)
+        near = min(near, len2(p - a - e * t))
+    return near - s.radius
+
+
+def nearest_on(s: Poly2, p: Vec2) -> Vec2:
+    """The point of a placed 2D shape that is nearest to a point outside it."""
+    var core = s.vert(0)
+    var near = dot2(p - core, p - core)
+    for k in range(s.count if s.count > 1 else 0):
+        var a = s.vert(k)
+        var e = s.vert(k + 1 if k + 1 < s.count else 0) - a
+        var l = dot2(e, e)
+        var t = min(max(dot2(p - a, e) / l, Real(0)), Real(1)) if l > 0 else Real(0)
+        var q = a + e * t
+        var d = dot2(p - q, p - q)
+        if d < near:
+            near = d
+            core = q
+    return core + norm2(p - core) * s.radius if s.radius > 0 else core
+
+
+def farthest_on(s: Poly2, d: Vec2) -> Vec2:
+    """The point of a placed 2D shape that is farthest along the unit vector d."""
+    var best = 0
+    for k in range(1, s.count):
+        if dot2(s.vert(k), d) > dot2(s.vert(best), d):
+            best = k
+    return s.vert(best) + d * s.radius
+
+
+@fieldwise_init
+struct _Span(Copyable, ImplicitlyCopyable, Movable):
+    """The part of the line p + t d inside a 2D shape: from t0 to t1 (none
+    when t0 > t1), and the outline's normals there."""
+
+    var t0: Real
+    var t1: Real
+    var n0: Vec2
+    var n1: Vec2
+
+    @staticmethod
+    def none() -> Self:
+        return Self(1e30, -1e30, Vec2(0, 0), Vec2(0, 0))
+
+    def join(self, o: Self) -> Self:
+        """Of two shapes that make a convex one together."""
+        if o.t0 > o.t1:
+            return self
+        if self.t0 > self.t1:
+            return o
+        var s = self
+        if o.t0 < s.t0:
+            s.t0 = o.t0
+            s.n0 = o.n0
+        if o.t1 > s.t1:
+            s.t1 = o.t1
+            s.n1 = o.n1
+        return s
+
+
+def _side(s: _Span, n: Vec2, off: Vec2, d: Vec2) -> _Span:
+    """The span cut by the half plane with outward normal n; `off` goes from
+    a point of its edge to p."""
+    var out = s
+    var beyond = dot2(n, off)
+    var go = dot2(n, d)
+    if go > 0:
+        var t = -beyond / go
+        if t < out.t1:
+            out.t1 = t
+            out.n1 = n
+    elif go < 0:
+        var t = -beyond / go
+        if t > out.t0:
+            out.t0 = t
+            out.n0 = n
+    elif beyond > 0:
+        return _Span.none()
+    return out
+
+
+def _disc(c: Vec2, r: Real, p: Vec2, d: Vec2) -> _Span:
+    var o = p - c
+    var a = dot2(d, d)
+    var b = dot2(d, o)
+    var k = dot2(o, o) - r * r
+    if a == 0:
+        return _Span(-1e30, 1e30, Vec2(0, 0), Vec2(0, 0)) if k <= 0 else _Span.none()
+    var disc = b * b - a * k
+    if disc < 0:
+        return _Span.none()
+    var root = sqrt(disc)
+    var t0 = (-b - root) / a
+    var t1 = (-b + root) / a
+    return _Span(t0, t1, norm2(o + d * t0), norm2(o + d * t1))
+
+
+def _span(s: Poly2, p: Vec2, d: Vec2) -> _Span:
+    """The part of the line p + t d inside a placed 2D shape."""
+    var all = _Span(-1e30, 1e30, Vec2(0, 0), Vec2(0, 0))
+    var out = _Span.none()
+    if s.count > 2:
+        out = all
+        for k in range(s.count):
+            out = _side(out, s.norm(k), p - s.vert(k), d)
+    if s.radius == 0:
+        return out
+    # rounded: the core, a strip along each edge and a disc at each vertex
+    for k in range(s.count):
+        var a = s.vert(k)
+        out = out.join(_disc(a, s.radius, p, d))
+        if s.count == 1 or (s.count == 2 and k == 1):
+            continue
+        var b = s.vert(k + 1 if k + 1 < s.count else 0)
+        var n = s.norm(k)
+        var t = left_perp(n)
+        var strip = _side(all, n, p - a - n * s.radius, d)
+        strip = _side(strip, -n, p - a + n * (s.radius if s.count == 2 else Real(0)), d)
+        strip = _side(strip, -t, p - a, d)
+        strip = _side(strip, t, p - b, d)
+        out = out.join(strip)
+    return out
+
+
+def rim_count(s: Poly2) -> Int:
+    """How many points `rim_point` has for the shape."""
+    if s.count == 1:
+        return 8
+    if s.count == 2:
+        return 10
+    return s.count if s.radius == 0 else 3 * s.count
+
+
+def rim_point(s: Poly2, k: Int) -> Vec2:
+    """Points of a placed 2D shape's outline whose hull is the shape: a
+    polygon's vertices; 8 around a circle and 5 around each end of a capsule,
+    which turn with the body (their hull is up to 7.6 % of the radius inside)."""
+    if s.count == 1:
+        var n = s.norm(0)
+        var t = left_perp(n)
+        var d = n if k & 4 == 0 else -n
+        var e = t if k & 4 == 0 else -t
+        if k & 3 == 1:
+            d = (d + e) * _COS_45
+        elif k & 3 == 2:
+            d = e
+        elif k & 3 == 3:
+            d = (e - d) * _COS_45
+        return s.vert(0) + d * s.radius
+    if s.count == 2:
+        var end = k // 5
+        var n = s.norm(0)
+        var t = left_perp(n) * (Real(-1) if end == 0 else Real(1))
+        var d = n
+        var m = k % 5
+        if m == 1:
+            d = -n
+        elif m == 2:
+            d = t
+        elif m == 3:
+            d = (t + n) * _COS_45
+        elif m == 4:
+            d = (t - n) * _COS_45
+        return s.vert(end) + d * s.radius
+    if s.radius == 0:
+        return s.vert(k)
+    var i = k // 3
+    var before = s.norm(i - 1 if i > 0 else s.count - 1)
+    var after = s.norm(i)
+    var d = before if k % 3 == 0 else (after if k % 3 == 1 else norm2(before + after))
+    return s.vert(i) + d * s.radius
+
+
+def rim_ways(s: Poly2, k: Int) -> Tuple[Vec2, Vec2]:
+    """From `rim_point` k into the shape: along the two edges of a polygon's
+    vertex, to the middle of a round part."""
+    if s.count > 2 and s.radius == 0:
+        # an edge runs along left_perp of its normal
+        return (left_perp(s.norm(k)), -left_perp(s.norm(k - 1 if k > 0 else s.count - 1)))
+    var at = s.vert(0) if s.count == 1 else (s.vert(k // 5) if s.count == 2 else s.vert(k // 3))
+    var d = (at - rim_point(s, k)) * (Real(1) / s.radius)
+    return (d, d)
+
+
+def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
+    """How far along the unit vector `along` a line enters the placed box,
+    and through a face of which axis; it starts at `start` from the box's
+    centre. `Real.MAX` when it misses."""
+    var t_in: Real = -1e30
+    var t_out: Real = 1e30
+    var face = 0
+    for ax in range(3):
+        var axis = box.a0 if ax == 0 else (box.a1 if ax == 1 else box.a2)
+        var o = dot(start, axis)
+        var d = dot(along, axis)
+        if abs(d) < 1e-9:
+            if abs(o) > box.h[ax]:
+                return (Real.MAX, 0)
+            continue
+        var t0 = (-box.h[ax] - o) / d
+        var t1 = (box.h[ax] - o) / d
+        if min(t0, t1) > t_in:
+            t_in = min(t0, t1)
+            face = ax
+        t_out = min(t_out, max(t0, t1))
+    return (t_in, face) if t_in <= t_out else (Real.MAX, 0)
+
+
+def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
+    """Does the placed 3D shape lie on the placed 2D shape `ws` in this tick,
+    or above it? Then `out` has the points that hold it: those that are, or
+    can come, within `SPECULATIVE`. Not when the plate is deeper than
+    `FACE_DEPTH` in the body anywhere."""
+    out.clear()
+    if s.kind == SHAPE3_SPHERE:
+        _ball_over(s.r, look, ws, out)
+    elif not _box_over(s, look, ws, out):
+        return False
+    return len(out) > 0
+
+
+def _ball_over(r: Real, look: Above, ws: Poly2, mut out: List[OverPoint]):
+    var p: OverPoint
+    if outside(ws, look.at) <= 0:
+        p = look.level(look.toward * -r, look.height - r)
+    else:
+        # the plate's nearest point is on its rim
+        var off = look.at - nearest_on(ws, look.at)
+        var d = look.u * off[0] + look.v * off[1] + look.toward * look.height
+        var l = sqrt(dot(d, d))
+        if look.height < STEEPEST * l or l == 0:
+            return
+        var n = d * (Real(1) / l)
+        p = look.slanted(n * -r, l - r, n, off * (Real(1) / l))
+    if p.soon <= SPECULATIVE and p.sep > -FACE_DEPTH:
+        out.append(p)
+
+
+struct _Under(Movable):
+    """The corners of the part of the plate that is under the box, and the
+    least height of the box over it."""
+
+    var at: Array[Vec2, 64]
+    var count: Int
+    var floor: Real
+
+    def __init__(out self):
+        self.at = Array[Vec2, 64](fill=Vec2(0, 0))
+        self.count = 0
+        self.floor = Real.MAX
+
+    @always_inline
+    def add(mut self, q: Vec2, height: Real):
+        self.floor = min(self.floor, height)
+        if self.count < 64:
+            self.at[self.count] = q
+            self.count += 1
+
+    def parted(self, look: Above, held: _Held) -> Bool:
+        """Once the box has come down on the plate, does the plane of this
+        contact part the two, to within `FACE_DEPTH`?"""
+        var up = dot(held.normal, look.toward)
+        var n2 = Vec2(dot(held.normal, look.u), dot(held.normal, look.v))
+        var q = look.down(held.r)
+        for k in range(self.count):
+            if held.height - dot2(n2, self.at[k] - q) / up < self.floor - FACE_DEPTH:
+                return False
+        return True
+
+
+@fieldwise_init
+struct _Held(Copyable, ImplicitlyCopyable, Movable):
+    """A point of the rim, seen from the box's point `r` that is `height` over
+    it, with the box's inward normal there."""
+
+    var r: Vec3
+    var height: Real
+    var normal: Vec3
+
+
+def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
+    var lowest = Real.MAX
+    # the box's corners: bit k of a corner's number is set on the - side of axis k
+    var r = Array[Vec3, 8](fill=Vec3(0, 0, 0, 0))
+    var p = Array[Vec2, 8](fill=Vec2(0, 0))
+    var h = Array[Real, 8](fill=Real(0))
+    var near = 0  # corners so low that an edge from them may hold
+    var over = 0  # corners over the shape
+    var low = (SPECULATIVE + look.reach) / STEEPEST
+    for k in range(8):
+        r[k] = (
+            s.a0 * (s.h[0] if k & 1 == 0 else -s.h[0])
+            + s.a1 * (s.h[1] if k & 2 == 0 else -s.h[1])
+            + s.a2 * (s.h[2] if k & 4 == 0 else -s.h[2])
+        )
+        h[k] = look.height + dot(r[k], look.toward)
+        if h[k] <= low:
+            near |= 1 << k
+    if near == 0:
+        return False
+    # the faces that look down on the plane, by axis: 0 the + face, 1 the - face, 2 neither; and their normals into the box
+    var faces = Array[Int, 3](fill=2)
+    var up = Array[Vec3, 3](fill=Vec3(0, 0, 0, 0))
+    var cosine = Array[Real, 3](fill=Real(0))
+    for ax in range(3):
+        var axis = s.a0 if ax == 0 else (s.a1 if ax == 1 else s.a2)
+        var f = dot(axis, look.toward)
+        cosine[ax] = abs(f)
+        if cosine[ax] > _WALL:
+            faces[ax] = 1 if f > 0 else 0
+            up[ax] = axis if f > 0 else -axis
+    var under = _Under()
+    var down = List[_Held]()  # points from which the surface goes down over the shape
+    for k in range(8):
+        var lower = k & 1 == faces[0] or (k >> 1) & 1 == faces[1] or k >> 2 == faces[2]
+        if near & (1 << k) == 0 and not lower:
+            continue
+        p[k] = look.down(r[k])
+        var inside = outside(ws, p[k]) <= RIM_SLACK
+        if inside:
+            over |= 1 << k
+            if lower:
+                under.add(p[k], h[k])
+        if near & (1 << k) == 0:
+            continue
+        if inside:
+            lowest = min(lowest, h[k])
+        var held = look.level(r[k], h[k])
+        if held.soon <= SPECULATIVE and look.lands(r[k], h[k], ws, inside):
+            out.append(held)
+    # the edges of the lower surface that cross the outline
+    for ax in range(3):
+        var b = (ax + 1) % 3
+        var c = (ax + 2) % 3
+        for e in range(4):
+            var k0 = ((e & 1) << b) | ((e >> 1) << c)
+            var k1 = k0 | (1 << ax)
+            var ends = (1 << k0) | (1 << k1)
+            var on_b = e & 1 == faces[b]
+            var on_c = e >> 1 == faces[c]
+            if over & ends == ends or not (on_b or on_c):
+                continue
+            var in_ = _span(ws, p[k0], p[k1] - p[k0])
+            if in_.t0 > in_.t1:
+                continue
+            for end in range(2):
+                var t = in_.t0 if end == 0 else in_.t1
+                if t <= 0 or t >= 1 or over & (1 << (k0 if end == 0 else k1)) != 0:
+                    continue
+                var at = r[k0] + (r[k1] - r[k0]) * t
+                var height = h[k0] + (h[k1] - h[k0]) * t
+                under.add(p[k0] + (p[k1] - p[k0]) * t, height)
+                if height > low:
+                    continue
+                var normal = up[b] if on_b else up[c]
+                var out2 = in_.n0 if end == 0 else in_.n1
+                if on_b and on_c:
+                    normal = _ridge(s.a0 if ax == 0 else (s.a1 if ax == 1 else s.a2), look.u * -out2[1] + look.v * out2[0], up[b], up[c], look.toward)
+                var held = look.rim(at, height, normal)
+                if held.soon > SPECULATIVE:
+                    continue
+                lowest = min(lowest, held.sep)
+                if dot(normal, look.toward) < STEEPEST:
+                    continue
+                if look.sinks(normal, -out2):
+                    down.append(_Held(at, height, normal))
+                else:
+                    out.append(held)
+    # the shape's own corners under a face; of a round one also the point farthest down the face's slope
+    var far = dot(s.h, s.h)
+    var corners = rim_count(ws)
+    for k in range(corners + (3 if ws.radius > 0 else 0)):
+        var q: Vec2
+        if k < corners:
+            q = rim_point(ws, k)
+        else:
+            var slope = Vec2(dot(up[k - corners], look.u), dot(up[k - corners], look.v))
+            var l = len2(slope)
+            if cosine[k - corners] < STEEPEST or l < _WALL:
+                continue
+            q = farthest_on(ws, slope * (Real(1) / l))
+        var off = q - look.at
+        if dot2(off, off) > far or len(out) == OVER_MAX:
+            continue
+        var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
+        var hit = _entry(s, start, look.toward)
+        if hit[0] == Real.MAX or faces[hit[1]] == 2:
+            continue
+        under.add(q, hit[0])
+        if hit[0] > low:
+            continue
+        var normal = up[hit[1]]
+        var at = start + look.toward * hit[0]
+        var held = look.rim(at, hit[0], normal)
+        if held.soon > SPECULATIVE:
+            continue
+        lowest = min(lowest, held.sep)
+        if cosine[hit[1]] < STEEPEST:
+            continue
+        var into = rim_ways(ws, k) if k < corners else (Vec2(0, 0), Vec2(0, 0))
+        if look.sinks(normal, into[0]) or look.sinks(normal, into[1]):
+            down.append(_Held(at, hit[0], normal))
+        else:
+            out.append(held)
+    for held in down:
+        if len(out) < OVER_MAX and under.parted(look, held):
+            out.append(look.rim(held.r, held.height, held.normal))
+    return lowest > -FACE_DEPTH
+
+
+def _ridge(edge: Vec3, rim: Vec3, up_b: Vec3, up_c: Vec3, toward: Vec3) -> Vec3:
+    """The normal where an edge between two faces that look down crosses the
+    rim, all unit vectors: at right angles to both lines, or that of a face
+    when it is not between those of the two. Along the rim the box then comes
+    nearer under that face."""
+    var n = cross(edge, rim)
+    var l = dot(n, n)
+    if l < 0.01:  # almost parallel
+        return up_b if dot(up_b, toward) >= dot(up_c, toward) else up_c
+    n = n * (Real(1) / sqrt(l))
+    if dot(n, toward) < 0:
+        n = -n
+    if dot(n, up_c) < 0:
+        return up_b
+    return up_c if dot(n, up_b) < 0 else n
