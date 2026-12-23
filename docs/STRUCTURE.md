@@ -462,7 +462,7 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 22 modules, 86 public declarations
+## ecs (layer 2) — 24 modules, 97 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -497,11 +497,17 @@ Entity handle: a small value identifying an entity.
 - struct `Entity` : Writable — 1 methods
 
 ### `ecs/entity_undo.mojo`
-Undo and redo of entity edits (ROADMAP 17.43, #83): deleting an entity, and changing or removing a component.
-- struct `DelStep` — 0 methods
-- struct `EntityUndo` — 8 methods
+Undo and redo of entity edits (ROADMAP 17.43, #83): spawning and deleting entities, changing and removing components.
+- struct `DelStep` — 2 methods
+- struct `EntityUndo` — 15 methods
 - struct `UndoStep` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
-- aliases: `N`, `changed`, `deleted`
+- aliases: `N`, `NO_LIMIT`, `changed`, `deleted`, `fields`, `spawned`
+
+### `ecs/field_diff.mojo`
+Byte differences of single fields (ROADMAP 17.43): what an undo step keeps of an edited row.
+- struct `DiffSpan` — 0 methods
+- struct `FieldDiffs` : Defaultable — 4 methods
+- struct `RowFields` — 0 methods
 
 ### `ecs/hierarchy.mojo`
 Derived parents-first ordering for transform propagation.
@@ -541,9 +547,17 @@ Reactive ECS backend (Entitas-style groups).
 ### `ecs/relations.mojo`
 Entity relationships as first-class data (the flecs-v4-style pair store).
 - struct `EdgeAt` — 0 methods
+- struct `ListEntry` — 1 methods
+- struct `ListWas` — 0 methods
 - struct `RelPair` — 0 methods
-- struct `RelationStore` — 15 methods
+- struct `RelationStore` — 20 methods
+- struct `Relinked` — 0 methods
+- struct `Watch` — 0 methods
 - aliases: `CHILD_OF`, `MEMBER_OF`
+
+### `ecs/retired.mojo`
+Generations of despawned entity ids, shared by the six storage backends (ROADMAP 17.43).
+- struct `Retired` : Defaultable — 3 methods
 
 ### `ecs/schema.mojo`
 Reflection and a type registry (ROADMAP 17.11).
@@ -560,7 +574,7 @@ Reflection and a type registry (ROADMAP 17.11).
 
 ### `ecs/sparse_backend.mojo`
 Sparse-set ECS backend (EnTT-style).
-- struct `SparseSetBackend` : Defaultable, StorageBackend — 17 methods
+- struct `SparseSetBackend` : Defaultable, StorageBackend — 18 methods
 - aliases: `N`, `Slot`
 
 ### `ecs/sparse_set.mojo`
@@ -596,7 +610,7 @@ Two interchangeable world-matrix propagation strategies — the swap seam.
 
 ### `ecs/world.mojo`
 The world: entities + components over a swappable storage backend.
-- struct `World` — 33 methods
+- struct `World` — 34 methods
 
 ## fluid (layer 2) — 5 modules, 31 public declarations
 
@@ -922,7 +936,7 @@ Easing curves and a generic value tween, screw-interpolated for motors.
 
 ### `spatial/bvh.mojo`
 A static bounding-volume hierarchy over `AABB[dim]`, dimension-generic.
-- struct `BVH` : Defaultable — 9 methods
+- struct `BVH` : Defaultable — 10 methods
 - `def morton_order[D: Int](boxes: List[AABB[D]]) -> List[Int]`
 - aliases: `SAH_BINS`
 
@@ -959,7 +973,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 23 modules, 185 public declarations
+## collision (layer 3) — 23 modules, 189 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1008,10 +1022,12 @@ Reference/incident-edge contact clipping for 2D convex polygons.
 
 ### `collision/collider_set.mojo`
 Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
-- struct `ColliderSet` — 52 methods
+- struct `ColliderRow` — 1 methods
+- struct `ColliderSet` — 66 methods
 - struct `CompoundSpec` : Sized — 6 methods
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
+- struct `Surface` : Defaultable, Equatable — 1 methods
 - `def support_manifold[A: Support3, B: Support3](a: A, b: B, margin: Float32) -> ContactManifold[Int(3)]`
 - aliases: `ACTIVE_ANGLE_DEFAULT`, `COMPOUND_MAX_CHILDREN`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_ELLIPSOID`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_SDF`, `SHAPE_SPHERE`, `SHAPE_TRIMESH`, `SPEC_BASE`
 
@@ -1125,9 +1141,10 @@ Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 
 ### `collision/trimesh.mojo`
 Static level geometry: triangle meshes and heightfields.
-- struct `HeightField` — 14 methods
+- struct `HeightField` — 18 methods
 - struct `TriMesh` — 10 methods
 - `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
+- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`
 
 ### `collision/world_query.mojo`
 World queries against the REAL collider geometry (ROADMAP 17.13).
@@ -1426,7 +1443,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 92 modules, 534 public declarations
+## physics (layer 4) — 93 modules, 548 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1456,6 +1473,16 @@ Batched articulations on flat arrays (ROADMAP 17.17): the per-thread body of the
 - `def artic_step_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: FPtr, gravity: Vec3, dt: Float32)`
 - aliases: `FPtr`, `IPtr`, `MODEL_STRIDE`, `M_AXIS`, `M_COM`, `M_IDIAG`, `M_KIND`, `M_MASS`, `M_PIVOT`, `WS`, `W_AV`, `W_AW`, `W_CV`, `W_CW`, `W_D`, `W_IA`, `W_PV`, `W_PW`, `W_Q`, `W_U`, `W_UV`, `W_UW`, `W_V`, `W_W`
 
+### `physics/body_image.mojo`
+One body taken out of a scene and put back exactly (ROADMAP 17.43): what an undo step keeps of a body.
+- struct `BodyImage` — 0 methods
+- `def body_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int) -> Int`
+- `def read_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP]) -> Int`
+- `def read_image[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int, vertices: Bool = False) -> BodyImage[B]`
+- `def settle_flags[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], target: Int)`
+- `def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: BodyId, im: BodyImage[B])`
+- aliases: `FLAG_BREAK`, `FLAG_BULLET`, `FLAG_CONTACT_MODEL`, `FLAG_PROPS`, `FLAG_REPORT`
+
 ### `physics/body_ref.mojo`
 The component that links an ECS entity to a scene body, shared by `gameplay.runtime` and `embed.entities`.
 - struct `RigidBodyRef` : ComponentType — 0 methods
@@ -1465,7 +1492,8 @@ The component that links an ECS entity to a scene body, shared by `gameplay.runt
 Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `BodySet`.
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
-- struct `BodySet` : Sized — 17 methods
+- struct `BodyRow` — 0 methods
+- struct `BodySet` : Sized — 19 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
@@ -1562,8 +1590,8 @@ One solver for every constraint the engine has: equality, joint limits, dry fric
 ### `physics/contact6.mojo`
 Contact constraints and their sequential-impulse solve (audit F11, cluster 1 + 8): the constraint record, its prep from raw collision geometry, warm starting, the soft (Box2D v3 / Solver2D) normal + Coulomb friction s...
 - struct `ContactConstraint` — 0 methods
-- struct `ContactEffect` : EnumLike, Equatable, __Union — 1 methods
-- struct `ContactRule` : Equatable — 0 methods
+- struct `ContactEffect` : EnumLike, Equatable, __Union — 3 methods
+- struct `ContactRule` : Equatable — 1 methods
 - struct `KeyIndex` — 3 methods
 - struct `SweepCache` — 0 methods
 - `def accumulate_step_impulse[B: Body6](bset: BodySet[B], mut pairs: List[ContactConstraint], lo: Int, hi: Int, scale: Float32, h: Float32)`
@@ -1813,7 +1841,8 @@ Islands, sleep and wake (audit F11, cluster 10): union-find over the constraint 
 ### `physics/joint_ext.mojo`
 Joint limits, motors and springs; the slider, cone-twist and rope kinds (ROADMAP 17.47).
 - struct `D6Axis` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
-- struct `JointExt` — 3 methods
+- struct `JointExt` — 4 methods
+- struct `JointRow` — 0 methods
 - struct `MotorMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - `def d6_coords[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def d6_solve[B: Body6](mut bset: BodySet[B], jt: Joint6, mut ex: JointExt, h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool)`
@@ -1952,6 +1981,7 @@ Six-DOF rigid-body dynamics: quat+inertia-tensor baseline vs motor/screw.
 - struct `QuatBody6` : Body6 — 26 methods
 - struct `ScrewBody6` : Body6 — 28 methods
 - `def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def placed_vertices[B: Body6](b: B, local: List[Float32]) -> List[Float32]`
 
 ### `physics/rigid_air_part.mojo`
 A rigid body with torque as a `Coupler` part (ROADMAP 17.61).
@@ -2031,7 +2061,7 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 114 methods
+- struct `ContactScene6` — 119 methods
 - struct `ForceMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
@@ -2136,7 +2166,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 12 modules, 218 public declarations
+## physics2d (layer 4) — 12 modules, 221 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2216,10 +2246,13 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
 - struct `Above` — 6 methods
 - struct `OverPoint` — 0 methods
+- struct `PlateHit` — 1 methods
 - `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
 - `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
 - `def outside(s: Poly2, p: Vec2) -> Real`
-- `def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool`
+- `def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit`
+- `def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Float32, SIMD[.float32, 4]]`
+- `def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Float32 = 0.02) -> Bool`
 - `def rim_count(s: Poly2) -> Int`
 - `def rim_point(s: Poly2, k: Int) -> Vec2`
 - `def rim_ways(s: Poly2, k: Int) -> Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]`
@@ -2751,7 +2784,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 9 modules, 255 public declarations
+## embed (layer 6) — 15 modules, 333 public declarations
 
 ### `embed/capi.mojo`
 C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
@@ -2884,7 +2917,7 @@ The entities of an `EmbedWorld` (ROADMAP 17.97, slice 2; docs/design/17.97-hiera
 - struct `BodyLocal` : ComponentType — 0 methods
 - struct `EntityDim` : ComponentType — 0 methods
 - struct `EntityEvent` — 0 methods
-- struct `EntityLayer` — 17 methods
+- struct `EntityLayer` — 19 methods
 - struct `EntityPersistent` : ComponentType — 0 methods
 - struct `EntityPose` — 4 methods
 - struct `EntityTags` : ComponentType — 0 methods
@@ -2894,6 +2927,11 @@ The entities of an `EmbedWorld` (ROADMAP 17.97, slice 2; docs/design/17.97-hiera
 - `def check_dim(dim: Int, plane: Int, what: String)`
 - `def pack_entity(e: Entity) -> Int64`
 - aliases: `Backend`, `EV_SENT`, `ID`, `NOWHERE`, `NO_ENTITY`
+
+### `embed/history.mojo`
+One history for a level (`EmbedWorld`) and the game's own entities (`ecs.world.World`) (ROADMAP 17.43, #83).
+- struct `History` — 13 methods
+- struct `Part` — 0 methods
 
 ### `embed/levels.mojo`
 Replacing the level of a world (ROADMAP 17.97, slice 5; docs/design/17.97-hierarchy-levels.md).
@@ -2955,15 +2993,89 @@ Hand a world to a new module instance (ROADMAP 17.91, ludens-core #84).
 - aliases: `TRANSFER_MAGIC`, `TRANSFER_VERSION`, `XFER_CORRUPT`, `XFER_MAGIC`, `XFER_OK`, `XFER_REGISTRATION`, `XFER_SCALAR`, `XFER_SETTINGS`, `XFER_TRUNCATED`, `XFER_VERSION`
 
 ### `embed/undo.mojo`
-Undo and redo for edits to a world's bodies (ROADMAP 17.43, ludens-core #83).
-- struct `BodyRec` — 0 methods
-- struct `JointRec` — 0 methods
-- struct `SnapshotUndo` — 7 methods
-- struct `SolverFlags` — 0 methods
-- struct `Transaction` — 3 methods
-- struct `UndoLog` — 14 methods
-- `def read_flags(world: EmbedWorld) -> SolverFlags`
-- `def write_flags(mut world: EmbedWorld, f: SolverFlags)`
+Undo and redo for edits to a world (ROADMAP 17.43, ludens-core #83).
+- trait `EditLog` — 0 methods
+- struct `Outcome` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Snapshot` : Equatable — 2 methods
+- struct `SnapshotStep` — 0 methods
+- struct `SnapshotUndo` : EditLog — 18 methods
+- struct `UndoLog` : EditLog — 21 methods
+- aliases: `NAMED_BODY`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
+
+### `embed/undo_apply.mojo`
+Putting the world on one side of a step of `embed.undo.UndoLog` (ROADMAP 17.43).
+- struct `Bodies` — 2 methods
+- `def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields)`
+- `def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields)`
+- `def look(st: Step, mut world: EmbedWorld)`
+
+### `embed/undo_level.mojo`
+An open transaction of `embed.undo.UndoLog` (ROADMAP 17.43): what was named to it, as it was before the edit, and the columns of the whole world that an edit of one body can change elsewhere, from when it was opened.
+- struct `BodyBefore` — 0 methods
+- struct `EntityBefore` — 0 methods
+- struct `JointBefore` — 0 methods
+- struct `Level` — 9 methods
+
+### `embed/undo_rows.mojo`
+What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a body, of a joint, of a contact rule, the heights of a piece of terrain.
+- struct `DriveRow` — 1 methods
+- struct `EntityRow` — 1 methods
+- struct `Fields` — 1 methods
+- struct `Ground` — 2 methods
+- struct `MaterialRow` : Equatable — 1 methods
+- struct `MeshPart` — 0 methods
+- struct `Rest` — 2 methods
+- struct `RuleRow` — 2 methods
+- struct `SleepState` : Equatable — 0 methods
+- struct `SlotRow` — 0 methods
+- struct `Tables` — 0 methods
+- `def drive_rows(world: EmbedWorld) -> List[DriveRow]`
+- `def due_of(world: EmbedWorld, e: Entity) -> UInt64`
+- `def entity_row(world: EmbedWorld, e: Entity) -> EntityRow`
+- `def field_of(world: EmbedWorld, h: Int64) -> Int`
+- `def has_part(shape: Int) -> Bool`
+- `def is_field(world: EmbedWorld, h: Int64, nx: Int, nz: Int) -> Bool`
+- `def joint_at_rest(world: EmbedWorld, c: Int) -> JointRow`
+- `def rule_row(world: EmbedWorld, k: Int) -> RuleRow`
+- `def same_drives(a: List[DriveRow], b: List[DriveRow], values: Bool) -> Bool`
+- `def sleep_of(world: EmbedWorld, i: Int) -> SleepState`
+- `def slot_row(world: EmbedWorld, i: Int) -> SlotRow`
+- `def stand(r: BodyRow[QuatBody6]) -> UInt64`
+- `def stand_of(world: EmbedWorld, i: Int) -> UInt64`
+- aliases: `LOST`, `NOBODY`, `NO_SPAN`, `O`, `W_BODY`, `W_COLD`, `W_HOST`, `W_SHAPE`, `W_TIER`, `W_WAKE`
+
+### `embed/undo_step.mojo`
+One step of `embed.undo.UndoLog` (ROADMAP 17.43): what it holds and how it is made.
+- struct `BodyEdit` — 3 methods
+- struct `Extra` — 4 methods
+- struct `GroundEdit` — 1 methods
+- struct `Image` — 0 methods
+- struct `JointEdit` — 1 methods
+- struct `MaterialEdit` — 0 methods
+- struct `MeshEdit` — 0 methods
+- struct `RuleEdit` — 0 methods
+- struct `SleepEdit` — 0 methods
+- struct `Step` — 5 methods
+- `def close(level: Level, world: EmbedWorld, f: Fields) -> Step`
+- `def join(mut a: Step, b: Step, f: Fields) -> Bool`
+- `def mark_rest(mut st: Step, world: EmbedWorld, f: Fields)`
+- aliases: `REST_BLOCK`
+
+### `embed/undo_tree.mojo`
+The entities in a step of `embed.undo.UndoLog` (ROADMAP 17.43): which came and went, what changed about them, and the edges between them (parent and child, group and member).
+- struct `EntityEdit` — 4 methods
+- struct `Family` — 2 methods
+- struct `TreeEdit` — 5 methods
+- `def bare_ones(tree: List[TreeEdit]) -> List[Int64]`
+- `def check_tree(t: TreeEdit, d: FieldDiffs, removed: List[Int64], world: EmbedWorld, undo: Bool, f: Fields)`
+- `def close_tree(level: Level, world: EmbedWorld, f: Fields, mut d: FieldDiffs, mut turned: Dict[Int64, Bool]) -> TreeEdit`
+- `def join_tree(mut a: TreeEdit, da: FieldDiffs, b: TreeEdit, db: FieldDiffs, mut all: FieldDiffs, f: Fields)`
+- `def moved_by(t: TreeEdit, d: FieldDiffs, f: Fields) -> List[Int]`
+- `def on_the_way(t: TreeEdit, world: EmbedWorld, undo: Bool) -> Dict[Int, Bool]`
+- `def put_entities(t: TreeEdit, missing: List[ListEntry], mut world: EmbedWorld, undo: Bool)`
+- `def put_fields(t: TreeEdit, d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields)`
+- `def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, undo: Bool) -> List[ListEntry]`
+- aliases: `NONE`
 
 ### `embed/world.mojo`
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
@@ -2999,7 +3111,7 @@ Object-oriented baseline for the duration-buff and periodic-damage subset of `ga
 - struct `OopEffect` — 0 methods
 - aliases: `FX`
 
-## harness (layer infra) — 4 modules, 19 public declarations
+## harness (layer infra) — 5 modules, 21 public declarations
 
 ### `harness/bench.mojo`
 A tiny benchmarking harness: collect timed rows, render a Markdown table.
@@ -3009,6 +3121,11 @@ A tiny benchmarking harness: collect timed rows, render a Markdown table.
 - `def measure[F: def() -> None](body: F, warmup: Int = Int(3), reps: Int = Int(20)) -> Int`
 - `def measure_ab[FA: def() -> None, FB: def() -> None](a: FA, b: FB, rounds: Int = Int(15), warmup: Int = Int(3)) -> ABResult`
 - `def now() -> Int`
+
+### `harness/columns.mojo`
+Field names of a struct by reflection, for tests that check a list written by hand against the struct it describes.
+- `def field_names[T: AnyType]() -> List[String]`
+- `def list_columns[T: AnyType]() -> List[String]`
 
 ### `harness/gradcheck.mojo`
 Shared gradient check (ROADMAP 17.84).
