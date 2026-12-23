@@ -73,7 +73,8 @@ from geometry.quat import Quat
 from diag.counters import NAN_QUARANTINED
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.world2d import World2
-from physics2d.dim_world import World, Shape3, shape_bounds, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import World, Shape3, shape_bounds
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -86,28 +87,28 @@ def w3(g: Real) -> World[3]:
     return World[3](Vec3(0, -g, 0, 0))
 
 
-def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
+def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Motion, density: Real = 1) raises -> Int:
     return w.add_body(Poly2.box(hx, hy), Vec2(x, y), Rot2.identity(), motion, density).slot
 
 
-def box3(mut w: World[3], x: Real, y: Real, hx: Real, hy: Real, motion: Int, density: Real = 1) raises -> Int:
+def box3(mut w: World[3], x: Real, y: Real, hx: Real, hy: Real, motion: Motion, density: Real = 1) raises -> Int:
     """The 2D box with a depth of `hx` on each side of z = 0."""
     return w.add_body(Shape3.box(hx, hy, hx), Vec3(x, y, 0, 0), Quat.identity(), motion, density).slot
 
 
 def tower2(n: Int, jitter: Real) raises -> World[2]:
     var w = w2(10)
-    _ = box2(w, 0, -1, 10, 1, MOTION_STATIC)
+    _ = box2(w, 0, -1, 10, 1, Motion.static)
     for i in range(n):
-        _ = box2(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, MOTION_DYNAMIC, 8)
+        _ = box2(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, Motion.dynamic, 8)
     return w^
 
 
 def tower3(n: Int, jitter: Real) raises -> World[3]:
     var w = w3(10)
-    _ = box3(w, 0, -1, 10, 1, MOTION_STATIC)
+    _ = box3(w, 0, -1, 10, 1, Motion.static)
     for i in range(n):
-        _ = box3(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, MOTION_DYNAMIC, 16)
+        _ = box3(w, jitter * Real((i * 7) % 3 - 1), Real(0.3) + Real(0.52) * Real(i), 0.25, 0.25, Motion.dynamic, 16)
     return w^
 
 
@@ -120,23 +121,23 @@ def g2_mass_ok() raises -> Bool:
 def crowd2() raises -> World[2]:
     """A floor, a tower of 6, 30 boxes falling in a grid, one body 30 m away (last slot)."""
     var w = w2(10)
-    _ = box2(w, 0, -0.5, 40, 0.5, MOTION_STATIC)
+    _ = box2(w, 0, -0.5, 40, 0.5, Motion.static)
     for k in range(6):
-        _ = box2(w, -6, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+        _ = box2(w, -6, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
     for k in range(30):
-        _ = box2(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, MOTION_DYNAMIC)
-    _ = box2(w, 30, 5, 0.5, 0.5, MOTION_DYNAMIC)
+        _ = box2(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, Motion.dynamic)
+    _ = box2(w, 30, 5, 0.5, 0.5, Motion.dynamic)
     return w^
 
 
 def crowd3() raises -> World[3]:
     var w = w3(10)
-    _ = box3(w, 0, -0.5, 40, 0.5, MOTION_STATIC)
+    _ = box3(w, 0, -0.5, 40, 0.5, Motion.static)
     for k in range(6):
-        _ = box3(w, -6, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+        _ = box3(w, -6, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
     for k in range(30):
-        _ = box3(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, MOTION_DYNAMIC)
-    _ = box3(w, 30, 5, 0.5, 0.5, MOTION_DYNAMIC)
+        _ = box3(w, Real(k % 6) * Real(1.3), Real(2) + Real(k // 6) * Real(1.3), 0.3, 0.3, Motion.dynamic)
+    _ = box3(w, 30, 5, 0.5, 0.5, Motion.dynamic)
     return w^
 
 
@@ -145,13 +146,13 @@ def main() raises:
 
     # 1. mass ratio 100 : 1
     var a2 = w2(10)
-    _ = box2(a2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var l2 = box2(a2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
-    var h2 = box2(a2, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 100)
+    _ = box2(a2, 0, -0.5, 10, 0.5, Motion.static)
+    var l2 = box2(a2, 0, 0.25, 0.25, 0.25, Motion.dynamic, 1)
+    var h2 = box2(a2, 0, 0.75, 0.25, 0.25, Motion.dynamic, 100)
     var a3 = w3(10)
-    _ = box3(a3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var l3 = box3(a3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
-    var h3 = box3(a3, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 100)
+    _ = box3(a3, 0, -0.5, 10, 0.5, Motion.static)
+    var l3 = box3(a3, 0, 0.25, 0.25, 0.25, Motion.dynamic, 1)
+    var h3 = box3(a3, 0, 0.75, 0.25, 0.25, Motion.dynamic, 100)
     for _ in range(300):
         a2.step(DT)
         a3.step(DT)
@@ -162,12 +163,12 @@ def main() raises:
 
     # 2. 60 m/s against a 0.2 m wall
     var b2 = w2(0)
-    _ = box2(b2, 0, 0, 0.1, 3, MOTION_STATIC)
-    var f2 = box2(b2, -3, 0, 0.1, 0.1, MOTION_DYNAMIC)
+    _ = box2(b2, 0, 0, 0.1, 3, Motion.static)
+    var f2 = box2(b2, -3, 0, 0.1, 0.1, Motion.dynamic)
     b2.v[f2] = Vec2(60, 0)
     var b3 = w3(0)
-    _ = b3.add_body(Shape3.box(0.1, 3, 3), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_STATIC)
-    var f3 = box3(b3, -3, 0, 0.1, 0.1, MOTION_DYNAMIC)
+    _ = b3.add_body(Shape3.box(0.1, 3, 3), Vec3(0, 0, 0, 0), Quat.identity(), Motion.static)
+    var f3 = box3(b3, -3, 0, 0.1, 0.1, Motion.dynamic)
     b3.v[f3] = Vec3(60, 0, 0, 0)
     var far2: Real = -10
     var far3: Real = -10
@@ -181,11 +182,11 @@ def main() raises:
 
     # 3. initial penetration 0.5
     var c2 = w2(0)
-    var p2 = box2(c2, 0, 0, 0.5, 0.5, MOTION_DYNAMIC)
-    var q2 = box2(c2, 0.5, 0.1, 0.5, 0.5, MOTION_DYNAMIC)
+    var p2 = box2(c2, 0, 0, 0.5, 0.5, Motion.dynamic)
+    var q2 = box2(c2, 0.5, 0.1, 0.5, 0.5, Motion.dynamic)
     var c3 = w3(0)
-    var p3 = box3(c3, 0, 0, 0.5, 0.5, MOTION_DYNAMIC)
-    var q3 = box3(c3, 0.5, 0.1, 0.5, 0.5, MOTION_DYNAMIC)
+    var p3 = box3(c3, 0, 0, 0.5, 0.5, Motion.dynamic)
+    var q3 = box3(c3, 0.5, 0.1, 0.5, 0.5, Motion.dynamic)
     var push2: Real = 0
     var push3: Real = 0
     var gap2 = c2.c[q2][0] - c2.c[p2][0]
@@ -208,17 +209,17 @@ def main() raises:
     var t2 = w2(10)
     var t3 = w3(10)
     var old = World2(Vec2(0, -10))
-    _ = box2(t2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    _ = box3(t3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    _ = old.add_box(Vec2(0, -0.5), 10, 0.5, MOTION_STATIC)
+    _ = box2(t2, 0, -0.5, 10, 0.5, Motion.static)
+    _ = box3(t3, 0, -0.5, 10, 0.5, Motion.static)
+    _ = old.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
     var top2 = 0
     var top3 = 0
-    var top_old = old.add_box(Vec2(0, 0.5), 0.5, 0.5, MOTION_DYNAMIC)
+    var top_old = old.add_box(Vec2(0, 0.5), 0.5, 0.5, Motion.dynamic)
     for k in range(10):
-        top2 = box2(t2, 0, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
-        top3 = box3(t3, 0, Real(0.5) + Real(k), 0.5, 0.5, MOTION_DYNAMIC)
+        top2 = box2(t2, 0, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
+        top3 = box3(t3, 0, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
         if k > 0:
-            top_old = old.add_box(Vec2(0, Real(0.5) + Real(k)), 0.5, 0.5, MOTION_DYNAMIC)
+            top_old = old.add_box(Vec2(0, Real(0.5) + Real(k)), 0.5, 0.5, Motion.dynamic)
     for _ in range(300):
         t2.step(DT)
         t3.step(DT)
@@ -233,11 +234,11 @@ def main() raises:
 
     # 5. NaN in a velocity
     var n2 = w2(10)
-    var bad2 = box2(n2, 0, 5, 0.5, 0.5, MOTION_DYNAMIC)
-    var good2 = box2(n2, 4, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    var bad2 = box2(n2, 0, 5, 0.5, 0.5, Motion.dynamic)
+    var good2 = box2(n2, 4, 5, 0.5, 0.5, Motion.dynamic)
     var n3 = w3(10)
-    var bad3 = box3(n3, 0, 5, 0.5, 0.5, MOTION_DYNAMIC)
-    var good3 = box3(n3, 4, 5, 0.5, 0.5, MOTION_DYNAMIC)
+    var bad3 = box3(n3, 0, 5, 0.5, 0.5, Motion.dynamic)
+    var good3 = box3(n3, 4, 5, 0.5, 0.5, Motion.dynamic)
     n2.step(DT)
     n3.step(DT)
     n2.v[bad2] = Vec2(nan[DType.float32](), 0)
@@ -254,11 +255,11 @@ def main() raises:
 
     # 6. a 1 mm plate on its edge
     var e2 = w2(10)
-    _ = box2(e2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var pl2 = e2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.5), Rot2.from_angle(0.05), MOTION_DYNAMIC).slot
+    _ = box2(e2, 0, -0.5, 10, 0.5, Motion.static)
+    var pl2 = e2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.5), Rot2.from_angle(0.05), Motion.dynamic).slot
     var e3 = w3(10)
-    _ = box3(e3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var pl3 = e3.add_body(Shape3.box(0.0005, 0.3, 0.3), Vec3(0, 0.5, 0, 0), Quat.from_euler(0.2, 0.1, 0.05), MOTION_DYNAMIC).slot
+    _ = box3(e3, 0, -0.5, 10, 0.5, Motion.static)
+    var pl3 = e3.add_body(Shape3.box(0.0005, 0.3, 0.3), Vec3(0, 0.5, 0, 0), Quat.from_euler(0.2, 0.1, 0.05), Motion.dynamic).slot
     var low2: Real = 10
     var low3: Real = 10
     for _ in range(300):
@@ -278,15 +279,15 @@ def main() raises:
         var r3: Real = 2.493
         var h3 = w3(10)
         h3.max_mass_ratio = ratio
-        _ = box3(h3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-        var hp3 = h3.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(r1, r2, r3), MOTION_DYNAMIC).slot
-        _ = h3.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(r2 * 0.2, 1.6, r1 * 0.1, 0), Quat.from_euler(r3, r2, r1), MOTION_DYNAMIC, 4)
-        _ = h3.add_body(Shape3.sphere(0.3), Vec3(r1 * 0.1, 2.6, r2 * 0.2, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+        _ = box3(h3, 0, -0.5, 10, 0.5, Motion.static)
+        var hp3 = h3.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(r1, r2, r3), Motion.dynamic).slot
+        _ = h3.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(r2 * 0.2, 1.6, r1 * 0.1, 0), Quat.from_euler(r3, r2, r1), Motion.dynamic, 4)
+        _ = h3.add_body(Shape3.sphere(0.3), Vec3(r1 * 0.1, 2.6, r2 * 0.2, 0), Quat.identity(), Motion.dynamic, 4)
         var h2 = w2(10)
         h2.max_mass_ratio = ratio
-        _ = box2(h2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-        var hp2 = h2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.4), Rot2.from_angle(0.4), MOTION_DYNAMIC).slot
-        _ = h2.add_body(Poly2.box(0.3, 0.3), Vec2(0.05, 1.6), Rot2.from_angle(0.3), MOTION_DYNAMIC, 4)
+        _ = box2(h2, 0, -0.5, 10, 0.5, Motion.static)
+        var hp2 = h2.add_body(Poly2.box(0.0005, 0.3), Vec2(0, 0.4), Rot2.from_angle(0.4), Motion.dynamic).slot
+        _ = h2.add_body(Poly2.box(0.3, 0.3), Vec2(0.05, 1.6), Rot2.from_angle(0.3), Motion.dynamic, 4)
         var hl3: Real = 10
         var hl2: Real = 10
         var hv3: Real = 0
@@ -309,19 +310,19 @@ def main() raises:
     # 8. a bullet onto a heavy box on a light box
     var k2 = w2(10)
     k2.max_mass_ratio = 10
-    _ = box2(k2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var bl2 = box2(k2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
-    _ = box2(k2, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 400)
+    _ = box2(k2, 0, -0.5, 10, 0.5, Motion.static)
+    var bl2 = box2(k2, 0, 0.25, 0.25, 0.25, Motion.dynamic, 1)
+    _ = box2(k2, 0, 0.75, 0.25, 0.25, Motion.dynamic, 400)
     var k3 = w3(10)
     k3.max_mass_ratio = 10
-    _ = box3(k3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var bl3 = box3(k3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC, 1)
-    _ = box3(k3, 0, 0.75, 0.25, 0.25, MOTION_DYNAMIC, 400)
+    _ = box3(k3, 0, -0.5, 10, 0.5, Motion.static)
+    var bl3 = box3(k3, 0, 0.25, 0.25, 0.25, Motion.dynamic, 1)
+    _ = box3(k3, 0, 0.75, 0.25, 0.25, Motion.dynamic, 400)
     for _ in range(60):
         k2.step(DT)
         k3.step(DT)
-    var bu2 = box2(k2, 0, 2.0, 0.05, 0.05, MOTION_DYNAMIC, 10)
-    var bu3 = box3(k3, 0, 2.0, 0.05, 0.05, MOTION_DYNAMIC, 100)
+    var bu2 = box2(k2, 0, 2.0, 0.05, 0.05, Motion.dynamic, 10)
+    var bu3 = box3(k3, 0, 2.0, 0.05, 0.05, Motion.dynamic, 100)
     k2.v[bu2] = Vec2(0, -40)
     k3.v[bu3] = Vec3(0, -40, 0, 0)
     var bd2: Real = 10
@@ -337,22 +338,22 @@ def main() raises:
 
     # 9. a fast body onto a sleeping one
     var z2 = w2(10)
-    _ = box2(z2, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var zs2 = box2(z2, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC)
+    _ = box2(z2, 0, -0.5, 10, 0.5, Motion.static)
+    var zs2 = box2(z2, 0, 0.25, 0.25, 0.25, Motion.dynamic)
     var z3 = w3(10)
-    _ = box3(z3, 0, -0.5, 10, 0.5, MOTION_STATIC)
-    var zs3 = box3(z3, 0, 0.25, 0.25, 0.25, MOTION_DYNAMIC)
+    _ = box3(z3, 0, -0.5, 10, 0.5, Motion.static)
+    var zs3 = box3(z3, 0, 0.25, 0.25, 0.25, Motion.dynamic)
     var zo = World2(Vec2(0, -10))
-    _ = zo.add_box(Vec2(0, -0.5), 10, 0.5, MOTION_STATIC)
-    var zso = zo.add_box(Vec2(0, 0.25), 0.25, 0.25, MOTION_DYNAMIC)
+    _ = zo.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
+    var zso = zo.add_box(Vec2(0, 0.25), 0.25, 0.25, Motion.dynamic)
     for _ in range(120):
         z2.step(DT)
         z3.step(DT)
         zo.step(DT)
     s.check(not z2.awake[zs2] and not z3.awake[zs3] and not zo.is_awake(zso), "sleeper: the boxes are asleep before the hit")
-    var zb2 = box2(z2, 0, 1.5, 0.05, 0.05, MOTION_DYNAMIC)
-    var zb3 = box3(z3, 0, 1.5, 0.05, 0.05, MOTION_DYNAMIC)
-    var zbo = zo.add_box(Vec2(0, 1.5), 0.05, 0.05, MOTION_DYNAMIC)
+    var zb2 = box2(z2, 0, 1.5, 0.05, 0.05, Motion.dynamic)
+    var zb3 = box3(z3, 0, 1.5, 0.05, 0.05, Motion.dynamic)
+    var zbo = zo.add_box(Vec2(0, 1.5), 0.05, 0.05, Motion.dynamic)
     z2.v[zb2] = Vec2(0, -40)
     z3.v[zb3] = Vec3(0, -40, 0, 0)
     zo.set_velocity(zbo, Vec2(0, -40), 0)
@@ -377,16 +378,16 @@ def main() raises:
     for _ in range(100):
         var x = w3(10)
         x.max_mass_ratio = 10
-        _ = box3(x, 0, -0.5, 10, 0.5, MOTION_STATIC)
+        _ = box3(x, 0, -0.5, 10, 0.5, Motion.static)
         seed = seed * 6364136223846793005 + 1442695040888963407
         var q1 = Real(Int((seed >> 33) % 6000)) / Real(1000) - 3
         seed = seed * 6364136223846793005 + 1442695040888963407
         var q2 = Real(Int((seed >> 33) % 3000)) / Real(1000) - 1.5
         seed = seed * 6364136223846793005 + 1442695040888963407
         var q3 = Real(Int((seed >> 33) % 6000)) / Real(1000) - 3
-        var pp = x.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(q1, q2, q3), MOTION_DYNAMIC).slot
-        _ = x.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(q2 * 0.2, 1.6, q1 * 0.1, 0), Quat.from_euler(q3, q2, q1), MOTION_DYNAMIC, 4)
-        _ = x.add_body(Shape3.sphere(0.3), Vec3(q1 * 0.1, 2.6, q2 * 0.2, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+        var pp = x.add_body(Shape3.box(0.0005, 0.33, 0.33), Vec3(0, 0.6, 0, 0), Quat.from_euler(q1, q2, q3), Motion.dynamic).slot
+        _ = x.add_body(Shape3.box(0.3, 0.3, 0.3), Vec3(q2 * 0.2, 1.6, q1 * 0.1, 0), Quat.from_euler(q3, q2, q1), Motion.dynamic, 4)
+        _ = x.add_body(Shape3.sphere(0.3), Vec3(q1 * 0.1, 2.6, q2 * 0.2, 0), Quat.identity(), Motion.dynamic, 4)
         var low: Real = 10
         for _ in range(240):
             x.step(DT)
@@ -472,10 +473,10 @@ def main() raises:
     for m in range(100):
         var j = Real(m) * Real(0.0001)
         var x = w3(10)
-        _ = x.add_body(Shape3.box(2, 0.5, 2), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+        _ = x.add_body(Shape3.box(2, 0.5, 2), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
         var last = 0
         for i in range(10):
-            last = x.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(j * Real((i * 7) % 3 - 1), Real(0.35) + Real(0.5) * Real(i), 0, 0), Quat.identity(), MOTION_DYNAMIC).slot
+            last = x.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(j * Real((i * 7) % 3 - 1), Real(0.35) + Real(0.5) * Real(i), 0, 0), Quat.identity(), Motion.dynamic).slot
         for _ in range(600):
             x.step(DT)
         fell += Int(not (abs(x.c[last][1] - 4.75) < 0.04))
@@ -489,12 +490,12 @@ def main() raises:
             var most: Real = 0
             for o in range(40):
                 var w = World[3](Vec3(0, -10, 0, 0))
-                _ = w.add_body(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+                _ = w.add_body(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
                 var z = Real(0.0037) * Real(o)
                 for i in range(under):
-                    _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(i) + 0.5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+                    _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(i) + 0.5, 0, 0), Quat.identity(), Motion.dynamic)
                 for i in range(4):
-                    _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(under + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), MOTION_DYNAMIC, 4)
+                    _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(under + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), Motion.dynamic, 4)
                 for i in range(1, under + 5):
                     w.can_sleep[i] = False
                 for _ in range(600):

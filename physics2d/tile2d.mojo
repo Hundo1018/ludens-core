@@ -1,9 +1,9 @@
 """Tile grid collision for `physics2d` (ROADMAP 17.106).
 
 A `TileGrid2` is a static grid of square cells: empty, solid, one-way
-(solid only from above) or a 45-degree slope (`TILE_SLOPE_UP_RIGHT` is
+(solid only from above) or a 45-degree slope (`Tile.slope_up_right` is
 solid below the diagonal from its lower-left to its upper-right corner,
-`TILE_SLOPE_UP_LEFT` the mirror). Bodies collide with each nearby cell's
+`Tile.slope_up_left` the mirror). Bodies collide with each nearby cell's
 polygon (a box or a triangle), but only through the cell's exposed edges:
 an edge that a neighbour covers completely is never a contact normal, so
 a box sliding across a floor of tiles does not catch on the seams between
@@ -22,16 +22,55 @@ from geometry.vec import Real, Vec2
 from .shape2d import Poly2, dot2
 from .collide2d import Manifold2, collide, collide_face
 
-comptime TILE_EMPTY: UInt8 = 0
-comptime TILE_SOLID: UInt8 = 1
-comptime TILE_ONE_WAY: UInt8 = 2
-comptime TILE_SLOPE_UP_RIGHT: UInt8 = 3
-comptime TILE_SLOPE_UP_LEFT: UInt8 = 4
 
-comptime DIR_LEFT = 0
-comptime DIR_RIGHT = 1
-comptime DIR_DOWN = 2
-comptime DIR_UP = 3
+enum Tile(Equatable, ImplicitlyCopyable, Writable):
+    """What fills a cell."""
+
+    case empty
+    case solid
+    case one_way  # solid only from above
+    case slope_up_right
+    case slope_up_left
+
+    def code(self) -> UInt8:
+        """The number a level file stores."""
+        match self:
+            case .empty:
+                return 0
+            case .solid:
+                return 1
+            case .one_way:
+                return 2
+            case .slope_up_right:
+                return 3
+            case .slope_up_left:
+                return 4
+
+    @staticmethod
+    def from_code(code: UInt8) -> Optional[Self]:
+        """None for a number no case has."""
+        if code == 0:
+            return Self.empty
+        if code == 1:
+            return Self.solid
+        if code == 2:
+            return Self.one_way
+        if code == 3:
+            return Self.slope_up_right
+        if code == 4:
+            return Self.slope_up_left
+        return None
+
+
+enum Side(Equatable, ImplicitlyCopyable, Writable):
+    """A side of a cell."""
+
+    case left
+    case right
+    case down
+    case up
+
+
 
 comptime ONE_WAY_TOLERANCE: Real = 0.02
 
@@ -42,27 +81,27 @@ def floor_real(x: Real) -> Real:
     return t - 1 if t > x else t
 
 
-def _dir_of(n: Vec2) -> Int:
-    """The axis direction of an axis-aligned edge normal, -1 for a diagonal."""
+def _dir_of(n: Vec2) -> Optional[Side]:
+    """The axis direction of an axis-aligned edge normal, None for a diagonal."""
     if n[0] < -0.9:
-        return DIR_LEFT
+        return Side.left
     if n[0] > 0.9:
-        return DIR_RIGHT
+        return Side.right
     if n[1] < -0.9:
-        return DIR_DOWN
+        return Side.down
     if n[1] > 0.9:
-        return DIR_UP
-    return -1
+        return Side.up
+    return None
 
 
-def _covers(kind: UInt8, d: Int) -> Bool:
+def _covers(kind: Tile, d: Side) -> Bool:
     """Does a cell of `kind` fill its whole edge on side `d`?"""
-    if kind == TILE_SOLID:
+    if kind == Tile.solid:
         return True
-    if kind == TILE_SLOPE_UP_RIGHT:
-        return d == DIR_DOWN or d == DIR_RIGHT
-    if kind == TILE_SLOPE_UP_LEFT:
-        return d == DIR_DOWN or d == DIR_LEFT
+    if kind == Tile.slope_up_right:
+        return d == Side.down or d == Side.right
+    if kind == Tile.slope_up_left:
+        return d == Side.down or d == Side.left
     return False
 
 
@@ -74,7 +113,7 @@ struct TileGrid2(Copyable, Movable):
     var cell: Real
     var width: Int
     var height: Int
-    var kinds: List[UInt8]
+    var kinds: List[Tile]
     var friction: Real
     var restitution: Real
 
@@ -83,7 +122,7 @@ struct TileGrid2(Copyable, Movable):
         self.cell = 1
         self.width = 0
         self.height = 0
-        self.kinds = List[UInt8]()
+        self.kinds = List[Tile]()
         self.friction = 0.6
         self.restitution = 0
 
@@ -94,21 +133,19 @@ struct TileGrid2(Copyable, Movable):
         self.cell = cell
         self.width = width
         self.height = height
-        self.kinds = List[UInt8](length=width * height, fill=TILE_EMPTY)
+        self.kinds = List[Tile](length=width * height, fill=Tile.empty)
         self.friction = 0.6
         self.restitution = 0
 
-    def set(mut self, x: Int, y: Int, kind: UInt8) raises:
+    def set(mut self, x: Int, y: Int, kind: Tile) raises:
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
             raise Error("TileGrid2.set: cell (" + String(x) + ", " + String(y) + ") outside the grid")
-        if kind > TILE_SLOPE_UP_LEFT:
-            raise Error("TileGrid2.set: unknown tile kind " + String(kind))
         self.kinds[y * self.width + x] = kind
 
     @always_inline
-    def get(self, x: Int, y: Int) -> UInt8:
+    def get(self, x: Int, y: Int) -> Tile:
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
-            return TILE_EMPTY
+            return Tile.empty
         return self.kinds[y * self.width + x]
 
     def cell_of(self, p: Vec2) -> Tuple[Int, Int]:
@@ -125,11 +162,11 @@ struct TileGrid2(Copyable, Movable):
         var lo = self.origin + Vec2(Real(x), Real(y)) * self.cell
         var s = self.cell
         var k = self.get(x, y)
-        if k == TILE_SLOPE_UP_RIGHT or k == TILE_SLOPE_UP_LEFT:
+        if k == Tile.slope_up_right or k == Tile.slope_up_left:
             var v = List[Vec2]()
             v.append(lo)
             v.append(lo + Vec2(s, 0))
-            if k == TILE_SLOPE_UP_RIGHT:
+            if k == Tile.slope_up_right:
                 v.append(lo + Vec2(s, s))
             else:
                 v.append(lo + Vec2(0, s))
@@ -147,17 +184,17 @@ struct TileGrid2(Copyable, Movable):
         neighbour on that side covers its facing edge."""
         var k = self.get(x, y)
         var d = _dir_of(shape.norm(i))
-        if k == TILE_ONE_WAY:
-            return d == DIR_UP and not _covers(self.get(x, y + 1), DIR_DOWN)
-        if d < 0:
+        if k == Tile.one_way:
+            return d == Side.up and not _covers(self.get(x, y + 1), Side.down)
+        if not d:
             return True
-        if d == DIR_LEFT:
-            return not _covers(self.get(x - 1, y), DIR_RIGHT)
-        if d == DIR_RIGHT:
-            return not _covers(self.get(x + 1, y), DIR_LEFT)
-        if d == DIR_DOWN:
-            return not _covers(self.get(x, y - 1), DIR_UP)
-        return not _covers(self.get(x, y + 1), DIR_DOWN)
+        if d == Side.left:
+            return not _covers(self.get(x - 1, y), Side.right)
+        if d == Side.right:
+            return not _covers(self.get(x + 1, y), Side.left)
+        if d == Side.down:
+            return not _covers(self.get(x, y - 1), Side.up)
+        return not _covers(self.get(x, y + 1), Side.down)
 
 
 def _allows(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool:
@@ -194,7 +231,7 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
     """Contact of `body` (world frame) with cell (x, y); the normal points
     from the tile to the body."""
     var k = grid.get(x, y)
-    if k == TILE_EMPTY:
+    if k == Tile.empty:
         return Manifold2.empty()
     var tile = grid.cell_shape(x, y)
     var any = False
@@ -203,7 +240,7 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
             any = True
     if not any:
         return Manifold2.empty()
-    if k == TILE_ONE_WAY:
+    if k == Tile.one_way:
         if not allow_one_way:
             return Manifold2.empty()
         var m = collide_face(tile.vert(2), tile.vert(3), body, speculative)
@@ -247,8 +284,8 @@ def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Real, dy: Real) -> Bool
     vertical component `dy`, can hit cell (x, y): one-way cells only from
     above while moving down."""
     var k = grid.get(x, y)
-    if k == TILE_EMPTY:
+    if k == Tile.empty:
         return False
-    if k == TILE_ONE_WAY:
+    if k == Tile.one_way:
         return dy < 0 and low >= grid.top(y) - ONE_WAY_TOLERANCE
     return True

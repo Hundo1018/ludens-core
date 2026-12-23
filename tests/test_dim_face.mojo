@@ -64,7 +64,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, shape_bounds, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import Shape3, shape_bounds
+from physics2d.motion import Motion
 from physics2d.dim_mixed import MixedWorld, Plane3
 
 comptime DT: Real = 1.0 / 60.0
@@ -83,8 +84,8 @@ def shoot(radius: Real, density: Real, x: Real, side: Real, speed: Real, half: R
     """A 2D box of half width `half` at the origin of plane z = 0, a ball at
     (x, 0, side * (radius + 0.5)) moving toward the plane at `speed`."""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
-    var box = w.add_2d(Poly2.box(half, half), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)
-    var ball = w.add_3d(Shape3.sphere(radius), Vec3(x, 0, side * (radius + 0.5), 0), Quat.identity(), MOTION_DYNAMIC, density)
+    var box = w.add_2d(Poly2.box(half, half), Vec2(0, 0), Rot2.identity(), Motion.dynamic)
+    var ball = w.add_3d(Shape3.sphere(radius), Vec3(x, 0, side * (radius + 0.5), 0), Quat.identity(), Motion.dynamic, density)
     var bs = w.body(ball).slot
     var xs = w.body(box).slot
     w.w3.v[bs] = Vec3(0, 0, -side * speed, 0)
@@ -144,11 +145,11 @@ def main() raises:
 
     # 5. top view, gravity along the normal
     var t = top_view()
-    _ = t.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    _ = t.add_2d(Poly2.circle(Vec2(0, 0), 0.8), Vec2(4, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    var on_box = t.body(t.add_3d(Shape3.box(0.3, 0.2, 0.25), Vec3(0.1, 1.0, -0.1, 0), Quat.from_euler(0.3, 0.2, 0.1), MOTION_DYNAMIC)).slot
-    var on_circle = t.body(t.add_3d(Shape3.box(0.2, 0.2, 0.2), Vec3(4, 1.0, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
-    var nothing = t.body(t.add_3d(Shape3.sphere(0.3), Vec3(8, 1.0, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    _ = t.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), Motion.static, 1, 1)
+    _ = t.add_2d(Poly2.circle(Vec2(0, 0), 0.8), Vec2(4, 0), Rot2.identity(), Motion.static, 1, 1)
+    var on_box = t.body(t.add_3d(Shape3.box(0.3, 0.2, 0.25), Vec3(0.1, 1.0, -0.1, 0), Quat.from_euler(0.3, 0.2, 0.1), Motion.dynamic)).slot
+    var on_circle = t.body(t.add_3d(Shape3.box(0.2, 0.2, 0.2), Vec3(4, 1.0, 0, 0), Quat.identity(), Motion.dynamic)).slot
+    var nothing = t.body(t.add_3d(Shape3.sphere(0.3), Vec3(8, 1.0, 0, 0), Quat.identity(), Motion.dynamic)).slot
     var rest_lo: Real = 10
     var rest_hi: Real = -10
     var circ_lo: Real = 10
@@ -167,8 +168,8 @@ def main() raises:
 
     # 6. the support leaves
     var u = top_view()
-    var plat = u.body(u.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, 1)).slot
-    var rider = u.body(u.add_3d(Shape3.box(0.3, 0.2, 0.3), Vec3(0, 0.25, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var plat = u.body(u.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, 1)).slot
+    var rider = u.body(u.add_3d(Shape3.box(0.3, 0.2, 0.3), Vec3(0, 0.25, 0, 0), Quat.identity(), Motion.dynamic)).slot
     for _ in range(120):
         u.step(DT)
     s.check(not u.w3.awake[rider], "support: the 3D box is asleep on the 2D box")
@@ -201,8 +202,8 @@ def main() raises:
 
     # 8. a body across the plane still uses the cross-section contact
     var x8 = MixedWorld(Vec3(0, 0, 0, 0))
-    var b8 = x8.body(x8.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)).slot
-    var a8 = x8.body(x8.add_3d(Shape3.sphere(0.5), Vec3(-2, 0.1, 0.2, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var b8 = x8.body(x8.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic)).slot
+    var a8 = x8.body(x8.add_3d(Shape3.sphere(0.5), Vec3(-2, 0.1, 0.2, 0), Quat.identity(), Motion.dynamic)).slot
     x8.w3.v[a8] = Vec3(2, 0, 0, 0)
     var crossed = 0
     for _ in range(120):
@@ -212,12 +213,12 @@ def main() raises:
     s.check(x8.w2s[0].v[b8][0] > 0.1, "across the plane: the 2D box was pushed along x")
     # 9. a 3D box wider than the 2D entity under it
     var f = top_view()
-    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    _ = f.add_2d(Poly2.circle(Vec2(0, 0), 0.2), Vec2(5, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(10, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    var wide_box = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(0.05, 0.6, -0.05, 0), Quat.identity(), MOTION_DYNAMIC)).slot
-    var wide_circle = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(5.03, 0.6, 0.02, 0), Quat.identity(), MOTION_DYNAMIC)).slot
-    var tipping = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(10.45, 0.6, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(0, 0), Rot2.identity(), Motion.static, 1, 1)
+    _ = f.add_2d(Poly2.circle(Vec2(0, 0), 0.2), Vec2(5, 0), Rot2.identity(), Motion.static, 1, 1)
+    _ = f.add_2d(Poly2.box(0.2, 0.2), Vec2(10, 0), Rot2.identity(), Motion.static, 1, 1)
+    var wide_box = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(0.05, 0.6, -0.05, 0), Quat.identity(), Motion.dynamic)).slot
+    var wide_circle = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(5.03, 0.6, 0.02, 0), Quat.identity(), Motion.dynamic)).slot
+    var tipping = f.body(f.add_3d(Shape3.box(0.5, 0.1, 0.5), Vec3(10.45, 0.6, 0, 0), Quat.identity(), Motion.dynamic)).slot
     var wb_lo: Real = 10
     var wc_lo: Real = 10
     for k in range(300):
@@ -231,8 +232,8 @@ def main() raises:
 
     # 10. a moving 2D platform carries what is on it
     var g = top_view()
-    var gp = g.body(g.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, 1)).slot
-    var gr = g.body(g.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    var gp = g.body(g.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, 1)).slot
+    var gr = g.body(g.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), Motion.dynamic)).slot
     g.w2s[1].v[gp] = Vec2(2, 0)
     var m2 = g.w2s[1].mass[gp]
     var m3 = g.w3.mass[gr]
@@ -247,8 +248,8 @@ def main() raises:
 
     # 11. sliding to a stop
     var sl = top_view()
-    _ = sl.add_2d(Poly2.box(10, 10), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    var sr = sl.body(sl.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
+    _ = sl.add_2d(Poly2.box(10, 10), Vec2(0, 0), Rot2.identity(), Motion.static, 1, 1)
+    var sr = sl.body(sl.add_3d(Shape3.box(0.2, 0.1, 0.2), Vec3(0, 0.1, 0, 0), Quat.identity(), Motion.dynamic)).slot
     sl.w3.v[sr] = Vec3(3, 0, 0, 0)
     for _ in range(120):
         sl.step(DT)
@@ -264,11 +265,11 @@ def main() raises:
                 var stands = True
                 for j in [Real(0), Real(0.0005), Real(0.001), Real(0.002), Real(0.003), Real(0.005), Real(0.008), Real(0.01)]:
                     var tw = top_view()
-                    _ = tw.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+                    _ = tw.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), Motion.static, 1, 1)
                     var ids = List[Int]()
                     for i in range(n):
                         var x = j * Real((i * 7) % 3 - 1)
-                        ids.append(tw.body(tw.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(x, Real(0.25) + drop + Real(0.5) * Real(i), 0, 0), Quat.identity(), MOTION_DYNAMIC, density)).slot)
+                        ids.append(tw.body(tw.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(x, Real(0.25) + drop + Real(0.5) * Real(i), 0, 0), Quat.identity(), Motion.dynamic, density)).slot)
                     for k in range(600):
                         tw.step(DT)
                         if k >= 300:
@@ -285,10 +286,10 @@ def main() raises:
 
     # 13. warm start: a moving support
     var mv = top_view()
-    var mp = mv.body(mv.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, 1)).slot
+    var mp = mv.body(mv.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, 1)).slot
     var riders = List[Int]()
     for i in range(4):
-        riders.append(mv.body(mv.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, Real(0.25) + Real(0.5) * Real(i), 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot)
+        riders.append(mv.body(mv.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, Real(0.25) + Real(0.5) * Real(i), 0, 0), Quat.identity(), Motion.dynamic)).slot)
     for _ in range(30):
         mv.step(DT)
     for k in range(180):
@@ -302,12 +303,12 @@ def main() raises:
 
     # 14. warm start: a reused slot does not inherit the impulse
     var ru = top_view()
-    _ = ru.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
-    var ru_heavy = ru.body(ru.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), MOTION_DYNAMIC, 100))
+    _ = ru.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), Motion.static, 1, 1)
+    var ru_heavy = ru.body(ru.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), Motion.dynamic, 100))
     for _ in range(60):
         ru.step(DT)
     ru.w3.remove_body(ru_heavy)
-    var ru_light = ru.w3.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), MOTION_DYNAMIC, 1)
+    var ru_light = ru.w3.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), Motion.dynamic, 1)
     s.check(ru_light.slot == ru_heavy.slot, "reused slot: the new body has the removed body's slot")
     var up: Real = 0
     for _ in range(10):

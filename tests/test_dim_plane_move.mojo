@@ -44,17 +44,9 @@ from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from diag.counters import DIM_REQUEST_REFUSED
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, shape_bounds, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import (
-    EntityId,
-    MixedWorld,
-    Plane3,
-    DIM_OK,
-    DIM_REFUSED_INVALID,
-    DIM_REFUSED_IN_USE,
-    DIM_REFUSED_OCCUPIED,
-    DIM_REFUSED_OVERLAP,
-)
+from physics2d.dim_world import Shape3, shape_bounds
+from physics2d.motion import Motion
+from physics2d.dim_mixed import EntityId, MixedWorld, Plane3, DimChange
 
 comptime DT: Real = 1.0 / 60.0
 comptime HALF_PI: Real = 1.5707963267948966
@@ -91,11 +83,11 @@ def dist(a: Vec3, b: Vec3) -> Real:
 
 def falling(pans: Bool) raises -> List[Vec3]:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(200, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = w.add_2d(Poly2.box(200, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     var ids = List[EntityId]()
-    ids.append(w.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 2), Rot2.identity(), MOTION_DYNAMIC))
-    ids.append(w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(2, 3), Rot2.identity(), MOTION_DYNAMIC))
-    var low = w.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(4, 2.5, 1.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    ids.append(w.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 2), Rot2.identity(), Motion.dynamic))
+    ids.append(w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(2, 3), Rot2.identity(), Motion.dynamic))
+    var low = w.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(4, 2.5, 1.5, 0), Quat.identity(), Motion.dynamic)
     _ = w.lower(low)
     ids.append(low)
     for k in range(600):
@@ -113,17 +105,17 @@ def falling(pans: Bool) raises -> List[Vec3]:
 def crowd_turn() raises -> UInt64:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     var rng = Rng(4242)
-    _ = w.add_3d(Shape3.box(60, 0.5, 60), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    _ = w.add_3d(Shape3.box(60, 0.5, 60), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
     var ids = List[EntityId]()
     for k in range(200):
         var shape = Shape3.sphere(rng.span(0.1, 0.3))
         if k % 2 == 0:
             shape = Shape3.box(rng.span(0.1, 0.3), rng.span(0.1, 0.3), rng.span(0.1, 0.3))
-        var e = w.add_3d(shape, Vec3(Real(k % 40) * Real(1.2) - Real(24), Real(0.5) + Real(k // 40) * Real(1.1), rng.span(-3, 3), 0), Quat.from_euler(rng.span(-3, 3), rng.span(-1, 1), rng.span(-3, 3)), MOTION_DYNAMIC, rng.span(0.5, 4))
+        var e = w.add_3d(shape, Vec3(Real(k % 40) * Real(1.2) - Real(24), Real(0.5) + Real(k // 40) * Real(1.1), rng.span(-3, 3), 0), Quat.from_euler(rng.span(-3, 3), rng.span(-1, 1), rng.span(-3, 3)), Motion.dynamic, rng.span(0.5, 4))
         _ = w.lower(e)
         ids.append(e)
     for k in range(100):
-        ids.append(w.add_2d(Poly2.box(rng.span(0.1, 0.3), rng.span(0.1, 0.3)), Vec2(Real(k % 40) * Real(1.2) - Real(23.4), Real(6.5) + Real(k // 40) * Real(1.1)), Rot2.from_angle(rng.span(-3, 3)), MOTION_DYNAMIC, rng.span(0.5, 4)))
+        ids.append(w.add_2d(Poly2.box(rng.span(0.1, 0.3), rng.span(0.1, 0.3)), Vec2(Real(k % 40) * Real(1.2) - Real(23.4), Real(6.5) + Real(k // 40) * Real(1.1)), Rot2.from_angle(rng.span(-3, 3)), Motion.dynamic, rng.span(0.5, 4)))
     var angle: Real = 0
     var ok = True
     var lowest: Real = 10
@@ -132,7 +124,7 @@ def crowd_turn() raises -> UInt64:
             var before2 = w.w2s[0].hash()
             var before3 = w.w3.hash()
             var r = w.move_plane(0, Plane3.make(Vec3(0, 0, 0, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), angle + Real(0.0087))))
-            if r == DIM_OK:
+            if r == DimChange.ok:
                 angle += Real(0.0087)
             elif w.w2s[0].hash() != before2 or w.w3.hash() != before3:
                 ok = False
@@ -152,14 +144,14 @@ def main() raises:
 
     # 1. the origin slides in the plane
     var a = MixedWorld(Vec3(0, -10, 0, 0))
-    var a_native = a.add_2d(Poly2.box(0.3, 0.2), Vec2(1, 2), Rot2.from_angle(0.4), MOTION_DYNAMIC)
-    var a_low = a.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(-2, 1, 1.5, 0), Quat.from_euler(0.2, 0.3, 0.1), MOTION_DYNAMIC)
-    _ = a.add_3d(Shape3.sphere(0.5), Vec3(8, 1, 0.2, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(a.lower(a_low) == DIM_OK, "slide: the 3D box is lowered")
+    var a_native = a.add_2d(Poly2.box(0.3, 0.2), Vec2(1, 2), Rot2.from_angle(0.4), Motion.dynamic)
+    var a_low = a.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(-2, 1, 1.5, 0), Quat.from_euler(0.2, 0.3, 0.1), Motion.dynamic)
+    _ = a.add_3d(Shape3.sphere(0.5), Vec3(8, 1, 0.2, 0), Quat.identity(), Motion.dynamic)
+    s.check(a.lower(a_low) == DimChange.ok, "slide: the 3D box is lowered")
     var pn = world_pos(a, a_native)
     var pl = world_pos(a, a_low)
     var h3 = a.w3.hash()
-    s.check(a.move_plane(0, Plane3.make(Vec3(37.5, -12.25, 0, 0), Quat.identity())) == DIM_OK, "slide: accepted")
+    s.check(a.move_plane(0, Plane3.make(Vec3(37.5, -12.25, 0, 0), Quat.identity())) == DimChange.ok, "slide: accepted")
     s.check(dist(world_pos(a, a_native), pn) < 1e-5 and dist(world_pos(a, a_low), pl) < 1e-5, "slide: no entity moved in the world")
     s.check(a.w3.hash() == h3, "slide: the 3D world is untouched")
     s.check(abs(a.w2s[0].c[a.body(a_native).slot][0] - (1 - 37.5)) < 1e-4, "slide: plane coordinates follow the new origin")
@@ -172,18 +164,18 @@ def main() raises:
 
     # 2. along the normal
     var b = MixedWorld(Vec3(0, 0, 0, 0))
-    var b_native = b.add_2d(Poly2.box(0.3, 0.2), Vec2(1, 2), Rot2.identity(), MOTION_DYNAMIC)
-    var b_low = b.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(-2, 1, 1.5, 0), Quat.from_euler(0.2, 0.3, 0.1), MOTION_DYNAMIC)
+    var b_native = b.add_2d(Poly2.box(0.3, 0.2), Vec2(1, 2), Rot2.identity(), Motion.dynamic)
+    var b_low = b.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(-2, 1, 1.5, 0), Quat.from_euler(0.2, 0.3, 0.1), Motion.dynamic)
     var q_before = b.w3.q[b.body(b_low).slot]
     _ = b.lower(b_low)
     var bc_native = b.w2s[0].c[b.body(b_native).slot]
     var bc_low = b.w2s[0].c[b.body(b_low).slot]
-    s.check(b.move_plane(0, Plane3.xy(1)) == DIM_OK, "normal: accepted")
+    s.check(b.move_plane(0, Plane3.xy(1)) == DimChange.ok, "normal: accepted")
     var d_native = b.w2s[0].c[b.body(b_native).slot] - bc_native
     var d_low = b.w2s[0].c[b.body(b_low).slot] - bc_low
     s.check(abs(d_native[0]) + abs(d_native[1]) + abs(d_low[0]) + abs(d_low[1]) < 1e-5, "normal: plane coordinates unchanged")
     s.check(abs(world_pos(b, b_native)[2] - 1) < 1e-6, "normal: the entity made in 2D is on the plane's new place")
-    s.check(b.raise_up(b_low) == DIM_OK, "normal: the lowered box is raised")
+    s.check(b.raise_up(b_low) == DimChange.ok, "normal: the lowered box is raised")
     var back = b.w3.c[b.body(b_low).slot]
     s.check(dist(back, Vec3(-2, 1, 1.5, 0)) < 1e-5, "normal: it is raised to where it came from, off by " + String(dist(back, Vec3(-2, 1, 1.5, 0))))
     var qb = b.w3.q[b.body(b_low).slot]
@@ -192,32 +184,32 @@ def main() raises:
     # 3. a quarter turn about v
     var quarter = Plane3.make(Vec3(0, 0, 0, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), HALF_PI))
     var c = MixedWorld(Vec3(0, 0, 0, 0))
-    var c_low = c.add_3d(Shape3.box(0.2, 0.3, 1.0), Vec3(0.5, 1, -0.25, 0), Quat.identity(), MOTION_DYNAMIC)
+    var c_low = c.add_3d(Shape3.box(0.2, 0.3, 1.0), Vec3(0.5, 1, -0.25, 0), Quat.identity(), Motion.dynamic)
     _ = c.lower(c_low)
     var w_before = shape_bounds[2](c.w2s[0].world_shape[c.body(c_low).slot])
-    s.check(c.move_plane(0, quarter) == DIM_OK, "quarter turn: accepted for one entity")
+    s.check(c.move_plane(0, quarter) == DimChange.ok, "quarter turn: accepted for one entity")
     var w_after = shape_bounds[2](c.w2s[0].world_shape[c.body(c_low).slot])
     s.check(abs((w_before[1][0] - w_before[0][0]) - 0.4) < 1e-4 and abs((w_after[1][0] - w_after[0][0]) - 2.0) < 1e-4, "quarter turn: the shadow is 0.4 wide before and 2.0 wide after")
     s.check(abs((w_after[1][1] - w_after[0][1]) - 0.6) < 1e-4, "quarter turn: and 0.6 high")
-    s.check(c.raise_up(c_low) == DIM_OK and dist(c.w3.c[c.body(c_low).slot], Vec3(0.5, 1, -0.25, 0)) < 1e-5, "quarter turn: raised to where it came from")
+    s.check(c.raise_up(c_low) == DimChange.ok and dist(c.w3.c[c.body(c_low).slot], Vec3(0.5, 1, -0.25, 0)) < 1e-5, "quarter turn: raised to where it came from")
     var d = MixedWorld(Vec3(0, 0, 0, 0))
-    var d1 = d.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 1), Rot2.identity(), MOTION_DYNAMIC)
-    var d2 = d.add_2d(Poly2.box(0.3, 0.3), Vec2(3, 1), Rot2.identity(), MOTION_DYNAMIC)
+    var d1 = d.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 1), Rot2.identity(), Motion.dynamic)
+    var d2 = d.add_2d(Poly2.box(0.3, 0.3), Vec2(3, 1), Rot2.identity(), Motion.dynamic)
     var d_hash2 = d.w2s[0].hash()
     var d_hash3 = d.w3.hash()
-    s.check(d.move_plane(0, quarter) == DIM_REFUSED_OVERLAP, "quarter turn: two entities that end one behind the other are refused")
+    s.check(d.move_plane(0, quarter) == DimChange.refused_overlap, "quarter turn: two entities that end one behind the other are refused")
     s.check(d.w2s[0].hash() == d_hash2 and d.w3.hash() == d_hash3 and d.planes[0].n[2] == 1, "refused turn: plane and both worlds unchanged")
     s.check(d.refused == 1 and d.w3.counters.get(DIM_REQUEST_REFUSED) == 1, "refused turn: counted")
     s.check(abs(d.w2s[0].c[d.body(d2).slot][0] - 3) < 1e-6 and abs(d.w2s[0].c[d.body(d1).slot][0]) < 1e-6, "refused turn: the entities are where they were")
 
     # 4. a 3D body where a 2D entity would land; floors
     var f = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = f.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = f.add_3d(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
-    _ = f.add_2d(Poly2.box(0.3, 0.3), Vec2(2, 0.3), Rot2.identity(), MOTION_DYNAMIC)
-    _ = f.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(2, 0.5, 5, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(f.move_plane(0, Plane3.xy(2)) == DIM_OK, "floors: a static 2D floor on a static 3D floor is not an overlap")
-    s.check(f.move_plane(0, Plane3.xy(5)) == DIM_REFUSED_OVERLAP, "a 3D box crosses the new place where the 2D box would be: refused")
+    _ = f.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = f.add_3d(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
+    _ = f.add_2d(Poly2.box(0.3, 0.3), Vec2(2, 0.3), Rot2.identity(), Motion.dynamic)
+    _ = f.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(2, 0.5, 5, 0), Quat.identity(), Motion.dynamic)
+    s.check(f.move_plane(0, Plane3.xy(2)) == DimChange.ok, "floors: a static 2D floor on a static 3D floor is not an overlap")
+    s.check(f.move_plane(0, Plane3.xy(5)) == DimChange.refused_overlap, "a 3D box crosses the new place where the 2D box would be: refused")
     s.check(f.planes[0].origin[2] == 2, "refused: the plane stays at z = 2")
 
     # 5. a crowd on a turning plane
@@ -228,10 +220,10 @@ def main() raises:
 
     # 6. bad input
     var g = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = g.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 1), Rot2.identity(), MOTION_DYNAMIC)
+    _ = g.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 1), Rot2.identity(), Motion.dynamic)
     var g_hash = g.w2s[0].hash()
-    s.check(g.move_plane(7, Plane3.xy(1)) == DIM_REFUSED_INVALID and g.move_plane(-1, Plane3.xy(1)) == DIM_REFUSED_INVALID, "a plane that does not exist is refused")
-    s.check(g.move_plane(0, Plane3.xy(nan[DType.float32]())) == DIM_REFUSED_INVALID, "a plane with NaN is refused")
+    s.check(g.move_plane(7, Plane3.xy(1)) == DimChange.refused_invalid and g.move_plane(-1, Plane3.xy(1)) == DimChange.refused_invalid, "a plane that does not exist is refused")
+    s.check(g.move_plane(0, Plane3.xy(nan[DType.float32]())) == DimChange.refused_invalid, "a plane with NaN is refused")
     s.check(g.w2s[0].hash() == g_hash and g.planes[0].origin[2] == 0, "bad input changes nothing")
 
     # 7. remove_plane
@@ -239,30 +231,30 @@ def main() raises:
     var side = r.add_plane(Plane3.xz(0))
     var solo = r.add_plane(Plane3.xy(-4))
     var busy = r.add_plane(Plane3.xy(9))
-    var r1 = r.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(1, 2, 3, 0), Quat.from_euler(0.2, 0.3, 0.1), MOTION_DYNAMIC)
-    var r2 = r.add_3d(Shape3.sphere(0.3), Vec3(-3, 1, -2, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(r.lower(r1, side) == DIM_OK and r.lower(r2, side) == DIM_OK, "remove: two entities lowered onto the plane")
-    _ = r.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, busy)
-    s.check(r.remove_plane(busy) == DIM_REFUSED_IN_USE, "remove: a plane with an entity made in 2D is refused")
-    s.check(r.remove_plane(0) == DIM_REFUSED_IN_USE, "remove: the default plane is refused")
-    s.check(r.remove_plane(42) == DIM_REFUSED_INVALID, "remove: a plane that does not exist is refused")
-    s.check(r.remove_plane(side) == DIM_OK, "remove: accepted")
+    var r1 = r.add_3d(Shape3.box(0.3, 0.2, 0.4), Vec3(1, 2, 3, 0), Quat.from_euler(0.2, 0.3, 0.1), Motion.dynamic)
+    var r2 = r.add_3d(Shape3.sphere(0.3), Vec3(-3, 1, -2, 0), Quat.identity(), Motion.dynamic)
+    s.check(r.lower(r1, side) == DimChange.ok and r.lower(r2, side) == DimChange.ok, "remove: two entities lowered onto the plane")
+    _ = r.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, busy)
+    s.check(r.remove_plane(busy) == DimChange.refused_in_use, "remove: a plane with an entity made in 2D is refused")
+    s.check(r.remove_plane(0) == DimChange.refused_in_use, "remove: the default plane is refused")
+    s.check(r.remove_plane(42) == DimChange.refused_invalid, "remove: a plane that does not exist is refused")
+    s.check(r.remove_plane(side) == DimChange.ok, "remove: accepted")
     s.check(r.dimension(r1) == 3 and r.dimension(r2) == 3, "remove: its entities are 3D again")
     s.check(dist(r.w3.c[r.body(r1).slot], Vec3(1, 2, 3, 0)) < 1e-5 and dist(r.w3.c[r.body(r2).slot], Vec3(-3, 1, -2, 0)) < 1e-5, "remove: where they came from")
-    s.check(r.remove_plane(side) == DIM_REFUSED_INVALID, "remove: a removed plane is refused")
-    s.check(r.lower(r1, side) == DIM_REFUSED_INVALID and r.dimension(r1) == 3, "remove: lower onto a removed plane is refused")
-    s.check(r.move_plane(side, Plane3.xy(3)) == DIM_REFUSED_INVALID, "remove: moving a removed plane is refused")
+    s.check(r.remove_plane(side) == DimChange.refused_invalid, "remove: a removed plane is refused")
+    s.check(r.lower(r1, side) == DimChange.refused_invalid and r.dimension(r1) == 3, "remove: lower onto a removed plane is refused")
+    s.check(r.move_plane(side, Plane3.xy(3)) == DimChange.refused_invalid, "remove: moving a removed plane is refused")
     s.check(not r.set_default_plane(side), "remove: a removed plane cannot become the default")
     var threw = False
     try:
-        _ = r.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, side)
+        _ = r.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, side)
     except:
         threw = True
     s.check(threw, "remove: add_2d on a removed plane is an error")
     # one place in 3D is taken: all stay 2D
-    s.check(r.lower(r1, solo) == DIM_OK and r.lower(r2, solo) == DIM_OK, "remove: lowered onto another plane")
-    _ = r.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(-3, 1, -2, 0), Quat.identity(), MOTION_STATIC)
-    s.check(r.remove_plane(solo) == DIM_REFUSED_OCCUPIED, "remove: refused when one entity's place in 3D is taken")
+    s.check(r.lower(r1, solo) == DimChange.ok and r.lower(r2, solo) == DimChange.ok, "remove: lowered onto another plane")
+    _ = r.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(-3, 1, -2, 0), Quat.identity(), Motion.static)
+    s.check(r.remove_plane(solo) == DimChange.refused_occupied, "remove: refused when one entity's place in 3D is taken")
     s.check(r.dimension(r1) == 2 and r.dimension(r2) == 2 and r.plane_of(r1) == solo, "remove refused: every entity stays 2D on that plane")
     for _ in range(30):
         r.step(DT)

@@ -3,8 +3,8 @@ polygons, static / kinematic / dynamic bodies, a tile grid, sleeping
 islands, one-way tiles and drop-through.
 
     var w = World2(Vec2(0, -10))
-    var ground = w.add_box(Vec2(0, -1), 20, 1, MOTION_STATIC)
-    var crate = w.add_box(Vec2(0, 2), 0.5, 0.5, MOTION_DYNAMIC)
+    var ground = w.add_box(Vec2(0, -1), 20, 1, Motion.static)
+    var crate = w.add_box(Vec2(0, 2), 0.5, 0.5, Motion.dynamic)
     for _ in range(60):
         w.step(1.0 / 60.0)
     var p = w.position(crate)
@@ -43,11 +43,9 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from .tile2d import TileGrid2, TILE_EMPTY, collide_tile, ONE_WAY_TOLERANCE
+from .motion import Motion
+from .tile2d import TileGrid2, Tile, collide_tile, ONE_WAY_TOLERANCE
 
-comptime MOTION_STATIC = 0
-comptime MOTION_KINEMATIC = 1
-comptime MOTION_DYNAMIC = 2
 
 comptime _TILE_BIT = 1 << 31
 
@@ -131,7 +129,7 @@ struct World2(Movable):
     # per body (slot)
     var alive: List[Bool]
     var gen: List[UInt32]
-    var motion: List[Int]
+    var motion: List[Motion]
     var shape: List[Poly2]  # body frame (origin = body position)
     var local_center: List[Vec2]
     var c: List[Vec2]  # world centre of mass
@@ -190,7 +188,7 @@ struct World2(Movable):
         self.tiles = TileGrid2()
         self.alive = List[Bool]()
         self.gen = List[UInt32]()
-        self.motion = List[Int]()
+        self.motion = List[Motion]()
         self.shape = List[Poly2]()
         self.local_center = List[Vec2]()
         self.c = List[Vec2]()
@@ -258,11 +256,9 @@ struct World2(Movable):
     def id_of(self, slot: Int) -> BodyId2:
         return BodyId2(slot, self.gen[slot])
 
-    def add_body(mut self, shape: Poly2, pos: Vec2, rot: Rot2, motion: Int, density: Real = 1) raises -> BodyId2:
+    def add_body(mut self, shape: Poly2, pos: Vec2, rot: Rot2, motion: Motion, density: Real = 1) raises -> BodyId2:
         """A body whose `shape` is given in its own frame, placed with its
         origin at `pos`. Mass and inertia come from `density` (kg / m^2)."""
-        if motion < MOTION_STATIC or motion > MOTION_DYNAMIC:
-            raise Error("World2.add_body: unknown motion " + String(motion))
         if not (density > 0) or not isfinite(density):
             raise Error("World2.add_body: density must be finite and > 0")
         if not isfinite(pos[0]) or not isfinite(pos[1]):
@@ -278,7 +274,7 @@ struct World2(Movable):
             slot = len(self.alive)
             self.alive.append(True)
             self.gen.append(0)
-            self.motion.append(0)
+            self.motion.append(.static)
             self.shape.append(shape)
             self.local_center.append(Vec2(0, 0))
             self.c.append(Vec2(0, 0))
@@ -334,7 +330,7 @@ struct World2(Movable):
         self.mask[slot] = 0xFFFFFFFF
         self.force[slot] = Vec2(0, 0)
         self.torque[slot] = 0
-        self.awake[slot] = motion != MOTION_STATIC
+        self.awake[slot] = motion != Motion.static
         self.can_sleep[slot] = True
         self.sleep_time[slot] = 0
         self.island[slot] = -1
@@ -344,23 +340,23 @@ struct World2(Movable):
         self._refresh_shape(slot)
         return BodyId2(slot, self.gen[slot])
 
-    def add_circle(mut self, pos: Vec2, r: Real, motion: Int, density: Real = 1) raises -> BodyId2:
+    def add_circle(mut self, pos: Vec2, r: Real, motion: Motion, density: Real = 1) raises -> BodyId2:
         if not (r > 0):
             raise Error("World2.add_circle: radius must be > 0")
         return self.add_body(Poly2.circle(Vec2(0, 0), r), pos, Rot2.identity(), motion, density)
 
-    def add_box(mut self, pos: Vec2, hx: Real, hy: Real, motion: Int, density: Real = 1, angle: Real = 0) raises -> BodyId2:
+    def add_box(mut self, pos: Vec2, hx: Real, hy: Real, motion: Motion, density: Real = 1, angle: Real = 0) raises -> BodyId2:
         if not (hx > 0) or not (hy > 0):
             raise Error("World2.add_box: half extents must be > 0")
         return self.add_body(Poly2.box(hx, hy), pos, Rot2.from_angle(angle), motion, density)
 
-    def add_capsule(mut self, pos: Vec2, a: Vec2, b: Vec2, r: Real, motion: Int, density: Real = 1) raises -> BodyId2:
+    def add_capsule(mut self, pos: Vec2, a: Vec2, b: Vec2, r: Real, motion: Motion, density: Real = 1) raises -> BodyId2:
         """A capsule: the segment a-b (body frame) swept by radius `r`."""
         if not (r > 0) or len2(b - a) < Real(1e-6):
             raise Error("World2.add_capsule: need r > 0 and a != b")
         return self.add_body(Poly2.capsule(a, b, r), pos, Rot2.identity(), motion, density)
 
-    def add_polygon(mut self, pos: Vec2, verts: List[Vec2], motion: Int, density: Real = 1) raises -> BodyId2:
+    def add_polygon(mut self, pos: Vec2, verts: List[Vec2], motion: Motion, density: Real = 1) raises -> BodyId2:
         return self.add_body(Poly2.polygon(verts), pos, Rot2.identity(), motion, density)
 
     def remove_body(mut self, id: BodyId2) raises:
@@ -370,7 +366,7 @@ struct World2(Movable):
         self.free.append(i)
 
     def _update_mass(mut self, i: Int):
-        if self.motion[i] == MOTION_DYNAMIC:
+        if self.motion[i] == Motion.dynamic:
             self.inv_m[i] = Real(1) / self.mass[i]
             self.inv_i[i] = Real(0) if self.fixed_rot[i] or self.inertia[i] <= 0 else Real(1) / self.inertia[i]
         else:
@@ -428,7 +424,7 @@ struct World2(Movable):
         var i = self._check(id, "set_velocity")
         if not isfinite(v[0]) or not isfinite(v[1]) or not isfinite(w):
             raise Error("World2.set_velocity: not finite")
-        if self.motion[i] == MOTION_STATIC:
+        if self.motion[i] == Motion.static:
             return
         self.v[i] = v
         self.w[i] = Real(0) if self.fixed_rot[i] else w
@@ -438,7 +434,7 @@ struct World2(Movable):
         """Kinematic: set the velocity that reaches `target` (body origin)
         after one step of `dt` (a moving platform)."""
         var i = self._check(id, "move_to")
-        if self.motion[i] != MOTION_KINEMATIC:
+        if self.motion[i] != Motion.kinematic:
             raise Error("World2.move_to: body is not kinematic")
         if not (dt > 0):
             raise Error("World2.move_to: dt must be > 0")
@@ -511,7 +507,7 @@ struct World2(Movable):
         """A static or kinematic platform that other bodies pass from below
         and stand on from above (the body-shaped form of a one-way tile)."""
         var i = self._check(id, "set_one_way")
-        if on and self.motion[i] == MOTION_DYNAMIC:
+        if on and self.motion[i] == Motion.dynamic:
             raise Error("World2.set_one_way: only static or kinematic bodies can be one-way")
         self.one_way[i] = on
 
@@ -529,7 +525,7 @@ struct World2(Movable):
     def apply_impulse(mut self, id: BodyId2, j: Vec2, at: Vec2) raises:
         """An impulse (N s) at world point `at`."""
         var i = self._check(id, "apply_impulse")
-        if self.motion[i] != MOTION_DYNAMIC:
+        if self.motion[i] != Motion.dynamic:
             return
         self.v[i] = self.v[i] + j * self.inv_m[i]
         self.w[i] = self.w[i] + self.inv_i[i] * cross2(at - self.c[i], j)
@@ -539,7 +535,7 @@ struct World2(Movable):
         self._wake(self._check(id, "wake"))
 
     def _wake(mut self, i: Int):
-        if self.motion[i] == MOTION_STATIC:
+        if self.motion[i] == Motion.static:
             return
         if not self.awake[i]:
             var isl = self.island[i]
@@ -557,7 +553,7 @@ struct World2(Movable):
             if self.alive[i]:
                 self._wake(i)
 
-    def set_tile(mut self, x: Int, y: Int, kind: UInt8) raises:
+    def set_tile(mut self, x: Int, y: Int, kind: Tile) raises:
         """Change one cell and wake the bodies near it."""
         self.tiles.set(x, y, kind)
         var lo = self.tiles.origin + Vec2(Real(x - 1), Real(y - 1)) * self.tiles.cell
@@ -624,10 +620,10 @@ struct World2(Movable):
     def _pair_ok(self, i: Int, j: Int) -> Bool:
         var mi = self.motion[i]
         var mj = self.motion[j]
-        if mi != MOTION_DYNAMIC and mj != MOTION_DYNAMIC:
+        if mi != Motion.dynamic and mj != Motion.dynamic:
             return False
-        var si = mi == MOTION_STATIC or (mi == MOTION_DYNAMIC and not self.awake[i])
-        var sj = mj == MOTION_STATIC or (mj == MOTION_DYNAMIC and not self.awake[j])
+        var si = mi == Motion.static or (mi == Motion.dynamic and not self.awake[i])
+        var sj = mj == Motion.static or (mj == Motion.dynamic and not self.awake[j])
         if si and sj:
             return False
         if (self.category[i] & self.mask[j]) == 0 or (self.category[j] & self.mask[i]) == 0:
@@ -655,7 +651,7 @@ struct World2(Movable):
         var fr_b = self.friction[b] if b >= 0 else self.tiles.friction
         var re_a = self.restitution[a] if a >= 0 else self.tiles.restitution
         var re_b = self.restitution[b] if b >= 0 else self.tiles.restitution
-        var static_pair = a < 0 or b < 0 or self.motion[a] != MOTION_DYNAMIC or self.motion[b] != MOTION_DYNAMIC
+        var static_pair = a < 0 or b < 0 or self.motion[a] != Motion.dynamic or self.motion[b] != Motion.dynamic
         var first = len(self.points)
         for k in range(m.count):
             var cp = m.point(k)
@@ -687,7 +683,7 @@ struct World2(Movable):
             if not self.alive[i]:
                 continue
             # tiles
-            if has_tiles and self.motion[i] == MOTION_DYNAMIC and self.awake[i]:
+            if has_tiles and self.motion[i] == Motion.dynamic and self.awake[i]:
                 var c0 = self.tiles.cell_of(self.lo[i])
                 var c1 = self.tiles.cell_of(self.hi[i])
                 var y0 = max(c0[1], 0)
@@ -698,7 +694,7 @@ struct World2(Movable):
                 var one_way = self.drop_ticks[i] == 0
                 for y in range(y0, y1 + 1):
                     for x in range(x0, x1 + 1):
-                        if self.tiles.kinds[y * self.tiles.width + x] == TILE_EMPTY:
+                        if self.tiles.kinds[y * self.tiles.width + x] == Tile.empty:
                             continue
                         var m = collide_tile(self.tiles, x, y, self.world_shape[i], spec, one_way)
                         if m.count > 0:
@@ -723,8 +719,8 @@ struct World2(Movable):
                     continue
                 if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
                     continue
-                var sleep_a = self.motion[a] == MOTION_DYNAMIC and not self.awake[a]
-                var sleep_b = self.motion[b] == MOTION_DYNAMIC and not self.awake[b]
+                var sleep_a = self.motion[a] == Motion.dynamic and not self.awake[a]
+                var sleep_b = self.motion[b] == Motion.dynamic and not self.awake[b]
                 if sleep_a or sleep_b:
                     # touching now, or reached within this tick (as
                     # `dim_world.World`; test_dim_extreme 9)
@@ -736,10 +732,10 @@ struct World2(Movable):
                             touching = True
                     if not touching:
                         continue
-                    if self.motion[a] == MOTION_DYNAMIC and not self.awake[a]:
+                    if self.motion[a] == Motion.dynamic and not self.awake[a]:
                         self._wake(a)
                         woke = True
-                    if self.motion[b] == MOTION_DYNAMIC and not self.awake[b]:
+                    if self.motion[b] == Motion.dynamic and not self.awake[b]:
                         self._wake(b)
                         woke = True
                 self._add_contact(a, b, -1, (a << 32) | (b + 1), m)
@@ -795,7 +791,7 @@ struct World2(Movable):
 
     def _integrate_velocities(mut self, h: Real):
         for i in range(len(self.alive)):
-            if not self.alive[i] or not self.awake[i] or self.motion[i] != MOTION_DYNAMIC:
+            if not self.alive[i] or not self.awake[i] or self.motion[i] != Motion.dynamic:
                 continue
             var v = self.v[i] + (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
             var w = self.w[i] + h * self.inv_i[i] * self.torque[i]
@@ -885,7 +881,7 @@ struct World2(Movable):
 
     def _integrate_positions(mut self, h: Real):
         for i in range(len(self.alive)):
-            if not self.alive[i] or not self.awake[i] or self.motion[i] == MOTION_STATIC:
+            if not self.alive[i] or not self.awake[i] or self.motion[i] == Motion.static:
                 continue
             self.c[i] = self.c[i] + self.v[i] * h
             if self.w[i] != 0:
@@ -945,11 +941,11 @@ struct World2(Movable):
             self.uf[i] = i
         # sleep timers
         for i in range(n):
-            if not self.alive[i] or not self.awake[i] or self.motion[i] == MOTION_STATIC:
+            if not self.alive[i] or not self.awake[i] or self.motion[i] == Motion.static:
                 continue
             var fast = dot2(self.v[i], self.v[i]) > self.lin_sleep_tol * self.lin_sleep_tol
             fast = fast or abs(self.w[i]) > self.ang_sleep_tol
-            if fast or not self.can_sleep[i] or self.motion[i] == MOTION_KINEMATIC:
+            if fast or not self.can_sleep[i] or self.motion[i] == Motion.kinematic:
                 self.sleep_time[i] = 0
             else:
                 self.sleep_time[i] += dt
@@ -968,32 +964,32 @@ struct World2(Movable):
                     break
             if not touching:
                 continue
-            var da = self.motion[ct.a] == MOTION_DYNAMIC
-            var db = self.motion[ct.b] == MOTION_DYNAMIC
+            var da = self.motion[ct.a] == Motion.dynamic
+            var db = self.motion[ct.b] == Motion.dynamic
             if da and db:
                 var ra = self._find(ct.a)
                 var rb = self._find(ct.b)
                 if ra != rb:
                     self.uf[max(ra, rb)] = min(ra, rb)
-            elif da and self.motion[ct.b] == MOTION_KINEMATIC and self.sleep_time[ct.b] == 0:
+            elif da and self.motion[ct.b] == Motion.kinematic and self.sleep_time[ct.b] == 0:
                 self.sleep_time[ct.a] = 0
-            elif db and self.motion[ct.a] == MOTION_KINEMATIC and self.sleep_time[ct.a] == 0:
+            elif db and self.motion[ct.a] == Motion.kinematic and self.sleep_time[ct.a] == 0:
                 self.sleep_time[ct.b] = 0
         # an island sleeps when every body in it has been slow long enough
         var min_sleep = List[Real](length=n, fill=Real.max)
         for i in range(n):
-            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+            if self.alive[i] and self.awake[i] and self.motion[i] == Motion.dynamic:
                 var r = self._find(i)
                 min_sleep[r] = min(min_sleep[r], self.sleep_time[i])
         for i in range(n):
-            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+            if self.alive[i] and self.awake[i] and self.motion[i] == Motion.dynamic:
                 var r = self._find(i)
                 if min_sleep[r] >= self.time_to_sleep:
                     self.awake[i] = False
                     self.island[i] = (self.step_count << 32) + r
                     self.v[i] = Vec2(0, 0)
                     self.w[i] = 0
-            elif self.alive[i] and self.motion[i] == MOTION_KINEMATIC and self.sleep_time[i] > self.time_to_sleep:
+            elif self.alive[i] and self.motion[i] == Motion.kinematic and self.sleep_time[i] > self.time_to_sleep:
                 pass
         for i in range(n):
             if self.alive[i]:
@@ -1005,7 +1001,7 @@ struct World2(Movable):
     def awake_count(self) -> Int:
         var k = 0
         for i in range(len(self.alive)):
-            if self.alive[i] and self.awake[i] and self.motion[i] == MOTION_DYNAMIC:
+            if self.alive[i] and self.awake[i] and self.motion[i] == Motion.dynamic:
                 k += 1
         return k
 

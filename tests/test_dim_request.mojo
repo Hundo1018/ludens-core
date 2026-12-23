@@ -34,18 +34,9 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.collide2d import LINEAR_SLOP
-from physics2d.dim_world import Shape3, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import (
-    EntityId,
-    MixedWorld,
-    shadow_of,
-    DIM_OK,
-    DIM_ALREADY,
-    DIM_REFUSED_INVALID,
-    DIM_REFUSED_NATIVE_2D,
-    DIM_REFUSED_OCCUPIED,
-    DIM_REFUSED_OVERLAP,
-)
+from physics2d.dim_world import Shape3
+from physics2d.motion import Motion
+from physics2d.dim_mixed import EntityId, MixedWorld, shadow_of, DimChange
 from diag.counters import DIM_REQUEST_REFUSED
 
 comptime DT: Real = 1.0 / 60.0
@@ -53,8 +44,8 @@ comptime DT: Real = 1.0 / 60.0
 
 def one_box() raises -> MixedWorld:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var a = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 2, 1.5, 0), Quat.from_euler(0.3, 0.5, 0.2), MOTION_DYNAMIC)
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var a = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 2, 1.5, 0), Quat.from_euler(0.3, 0.5, 0.2), Motion.dynamic)
     w.w3.set_velocity(w.body(a), Vec3(1, 0.5, -0.7, 0), Vec3(0.4, -0.3, 0.9, 0))
     return w^
 
@@ -73,20 +64,20 @@ def main() raises:
     s.check(a.pending_count() == 1 and a.hash() != h0, "it is pending and part of the hash")
     a.step(DT)
     s.check(a.dimension(e) == 2 and a.pending_count() == 0, "applied when the next tick starts")
-    s.check(a.last_result(e) == DIM_OK, "its result code is kept")
-    s.check(b.lower(e) == DIM_OK, "the same change made by hand before the step")
+    s.check(a.last_result(e) == DimChange.ok, "its result code is kept")
+    s.check(b.lower(e) == DimChange.ok, "the same change made by hand before the step")
     b.step(DT)
     s.check(a.hash() == b.hash(), "queued = lowered just before the step")
 
     # 2. refused at the tick start; order of requests
     var o = MixedWorld(Vec3(0, 0, 0, 0))
-    var front = o.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
-    var back = o.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 3, 0), Quat.identity(), MOTION_DYNAMIC)
+    var front = o.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 1, 0), Quat.identity(), Motion.dynamic)
+    var back = o.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 3, 0), Quat.identity(), Motion.dynamic)
     o.request_lower(back)
     o.request_lower(front)
     o.step(DT)
-    s.check(o.dimension(back) == 2 and o.last_result(back) == DIM_OK, "the first one asked is lowered")
-    s.check(o.dimension(front) == 3 and o.last_result(front) == DIM_REFUSED_OVERLAP, "the second is refused")
+    s.check(o.dimension(back) == 2 and o.last_result(back) == DimChange.ok, "the first one asked is lowered")
+    s.check(o.dimension(front) == 3 and o.last_result(front) == DimChange.refused_overlap, "the second is refused")
     s.check(o.refused == 1 and o.pending_count() == 0, "the refusal is counted and not retried")
     s.check(o.w3.counters.get(DIM_REQUEST_REFUSED) == 1, "the refusal is in diag.counters (dim_request_refused)")
 
@@ -94,13 +85,13 @@ def main() raises:
     a.request_raise(e)
     s.check(a.dimension(e) == 2, "still 2D until the tick starts")
     a.step(DT)
-    s.check(a.dimension(e) == 3 and a.last_result(e) == DIM_OK, "raised at the tick start")
+    s.check(a.dimension(e) == 3 and a.last_result(e) == DimChange.ok, "raised at the tick start")
 
     # 4. row 9: a sleeping tower
     var t = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = t.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 3, 0), Quat.identity(), MOTION_STATIC)
+    _ = t.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 3, 0), Quat.identity(), Motion.static)
     for k in range(10):
-        _ = t.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(0.5) + Real(k), 3, 0), Quat.identity(), MOTION_DYNAMIC)
+        _ = t.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(0.5) + Real(k), 3, 0), Quat.identity(), Motion.dynamic)
     var asleep = False
     for _ in range(900):
         t.step(DT)
@@ -123,8 +114,8 @@ def main() raises:
 
     # 5. row 9: 60 m/s against a 0.2 m wall
     var f = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = f.add_2d(Poly2.box(0.1, 2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC)
-    var ball = f.add_3d(Shape3.sphere(0.25), Vec3(-1.6, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = f.add_2d(Poly2.box(0.1, 2), Vec2(0, 0), Rot2.identity(), Motion.static)
+    var ball = f.add_3d(Shape3.sphere(0.25), Vec3(-1.6, 0, 1, 0), Quat.identity(), Motion.dynamic)
     f.w3.set_velocity(f.body(ball), Vec3(60, 0, 0, 0), Vec3(0, 0, 0, 0))
     f.request_lower(ball)
     var passed = False
@@ -142,9 +133,9 @@ def main() raises:
     var wide = shadow_of(Shape3.box(0.5, 0.5, 0.0005), Quat.identity())
     s.check(wide.count == 4 and wide.radius == 0, "the plate's face still gives a rectangle")
     var p = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = p.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var pe = p.add_3d(plate, Vec3(0, 1.5, 0.8, 0), Quat.from_euler(0, 0, 0.3), MOTION_DYNAMIC)
-    s.check(p.lower(pe) == DIM_OK, "lower the plate")
+    _ = p.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var pe = p.add_3d(plate, Vec3(0, 1.5, 0.8, 0), Quat.from_euler(0, 0, 0.3), Motion.dynamic)
+    s.check(p.lower(pe) == DimChange.ok, "lower the plate")
     var ps = p.body(pe).slot
     s.check(isfinite(p.w2s[0].inv_m[ps]) and p.w2s[0].inv_m[ps] > 0, "inverse mass finite and positive")
     s.check(isfinite(p.w2s[0].inv_i[ps]) and p.w2s[0].inv_i[ps] > 0, "inverse inertia finite and positive")
@@ -162,26 +153,26 @@ def main() raises:
 
     # 6. every kind of refusal reaches diag.counters, direct calls and queued ones
     var rc = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = rc.add_3d(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
-    var native = rc.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 2), Rot2.identity(), MOTION_DYNAMIC)
-    var behind = rc.add_3d(Shape3.box(0.3, 0.3, 0.3), Vec3(0, 2, 3, 0), Quat.identity(), MOTION_DYNAMIC)
-    var free = rc.add_3d(Shape3.sphere(0.3), Vec3(5, 2, 2, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = rc.add_3d(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
+    var native = rc.add_2d(Poly2.box(0.3, 0.3), Vec2(0, 2), Rot2.identity(), Motion.dynamic)
+    var behind = rc.add_3d(Shape3.box(0.3, 0.3, 0.3), Vec3(0, 2, 3, 0), Quat.identity(), Motion.dynamic)
+    var free = rc.add_3d(Shape3.sphere(0.3), Vec3(5, 2, 2, 0), Quat.identity(), Motion.dynamic)
     var want = 0
     for k in range(250):
         # a shadow on the native 2D box, a native 2D entity raised, an id that does not exist, an id below zero
-        if rc.lower(behind) == DIM_REFUSED_OVERLAP:
+        if rc.lower(behind) == DimChange.refused_overlap:
             want += 1
-        if rc.raise_up(native) == DIM_REFUSED_NATIVE_2D:
+        if rc.raise_up(native) == DimChange.refused_native_2d:
             want += 1
-        if rc.lower(EntityId(1000 + k)) == DIM_REFUSED_INVALID:
+        if rc.lower(EntityId(1000 + k)) == DimChange.refused_invalid:
             want += 1
-        if rc.raise_up(EntityId(-1 - k)) == DIM_REFUSED_INVALID:
+        if rc.raise_up(EntityId(-1 - k)) == DimChange.refused_invalid:
             want += 1
     s.check(want == 1000, "1000 refused calls of four kinds, got " + String(want))
-    s.check(rc.lower(free) == DIM_OK and rc.lower(free) == DIM_ALREADY, "a request already met is not a refusal")
+    s.check(rc.lower(free) == DimChange.ok and rc.lower(free) == DimChange.already, "a request already met is not a refusal")
     # the place it came from is taken while it is 2D: raising is refused
-    _ = rc.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(5, 2, 2, 0), Quat.identity(), MOTION_STATIC)
-    s.check(rc.raise_up(free) == DIM_REFUSED_OCCUPIED, "raise into a taken place is refused")
+    _ = rc.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(5, 2, 2, 0), Quat.identity(), Motion.static)
+    s.check(rc.raise_up(free) == DimChange.refused_occupied, "raise into a taken place is refused")
     want += 1
     for _ in range(100):
         rc.request_lower(behind)

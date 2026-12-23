@@ -28,7 +28,8 @@ from harness.bench import now
 from geometry.vec import Vec2, Vec3, Real
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from physics2d.dim_world import World as DimWorld, Shape3, VT, ShapeT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity
+from physics2d.dim_world import World as DimWorld, Shape3, VT, ShapeT, rot_identity
+from physics2d.motion import Motion
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
 from physics2d.shape2d import Poly2, Rot2
 from ecs.world import World
@@ -218,12 +219,12 @@ def _dim_layer[D: Int](n: Int, mut slots: List[Int]) raises -> DimWorld[D]:
     var half = Real(side) * 0.6 + 5
     var w = DimWorld[D](_at[D](0, -9.81, 0))
     for k in range(1 if D == 3 else side):
-        _ = w.add_body(_cube[D](half, 0.5, half), _at[D](0, Real(k) * 3 - 0.5, 0), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(_cube[D](half, 0.5, half), _at[D](0, Real(k) * 3 - 0.5, 0), rot_identity[D](), Motion.static)
     for i in range(n):
         var row = i // side
         var y = Real(0.5) + (Real(0) if D == 3 else Real(row) * 3)
         var at = _at[D](Real(i % side) * 1.2 - Real(side) * 0.6, y, Real(row) * 1.2 - Real(side) * 0.6)
-        slots.append(w.add_body(_cube[D](0.5, 0.5, 0.5), at, rot_identity[D](), MOTION_DYNAMIC).slot)
+        slots.append(w.add_body(_cube[D](0.5, 0.5, 0.5), at, rot_identity[D](), Motion.dynamic).slot)
     return w^
 
 
@@ -287,15 +288,15 @@ def mixed_columns(n: Int, awake_ticks: Int) raises:
         var z = Real(p) * 3
         if p > 0:
             _ = w.add_plane(Plane3.xy(z))
-        _ = w.add_2d(Poly2.box(Real(per) * 0.75 + 2, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC, 1, p)
+        _ = w.add_2d(Poly2.box(Real(per) * 0.75 + 2, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1, p)
         for c in range(per):
             var x = (Real(c) - Real(per - 1) * 0.5) * 1.5
             for h in range(4):
                 var y = 0.5 + Real(h)
                 if (h + c) % 2 == 0:
-                    ids.append(w.add_3d(Shape3.box(0.5, 0.5, 0.5), _v(x, y, z), rot_identity[3](), MOTION_DYNAMIC))
+                    ids.append(w.add_3d(Shape3.box(0.5, 0.5, 0.5), _v(x, y, z), rot_identity[3](), Motion.dynamic))
                 else:
-                    ids.append(w.add_2d(Poly2.box(0.5, 0.5), Vec2(x, y), Rot2.identity(), MOTION_DYNAMIC, 1, p))
+                    ids.append(w.add_2d(Poly2.box(0.5, 0.5), Vec2(x, y), Rot2.identity(), Motion.dynamic, 1, p))
     var xs = List[Int]()
     for _ in range(awake_ticks):
         var t = now()

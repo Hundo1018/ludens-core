@@ -48,8 +48,9 @@ from scheduler.rng import Pcg32
 from collision.contact_events import ContactPhase
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_joint import JointDef
-from physics2d.dim_mixed import DIM_OK, EntityId, MixedWorld, Plane3
-from physics2d.dim_world import Material, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC, Shape3
+from physics2d.dim_mixed import DimChange, EntityId, MixedWorld, Plane3
+from physics2d.dim_world import Material, Shape3
+from physics2d.motion import Motion
 
 comptime DT: Real = Real(1) / 60
 
@@ -92,19 +93,19 @@ def height(w: MixedWorld, e: EntityId) -> Real:
 
 
 def crate3(mut w: MixedWorld, x: Real, y: Real, z: Real = 0, half: Real = 0.5) raises -> EntityId:
-    return w.add_3d(Shape3.box(half, half, half), Vec3(x, y, z, 0), up3(), MOTION_DYNAMIC)
+    return w.add_3d(Shape3.box(half, half, half), Vec3(x, y, z, 0), up3(), Motion.dynamic)
 
 
 def crate2(mut w: MixedWorld, x: Real, y: Real, plane: Int = 0, half: Real = 0.5) raises -> EntityId:
-    return w.add_2d(Poly2.box(half, half), Vec2(x, y), Rot2.identity(), MOTION_DYNAMIC, 1, plane)
+    return w.add_2d(Poly2.box(half, half), Vec2(x, y), Rot2.identity(), Motion.dynamic, 1, plane)
 
 
 def floor2(mut w: MixedWorld, plane: Int = 0) raises -> EntityId:
-    return w.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC, 1, plane)
+    return w.add_2d(Poly2.box(40, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1, plane)
 
 
 def floor3(mut w: MixedWorld) raises -> EntityId:
-    return w.add_3d(Shape3.box(40, 0.5, 8), Vec3(0, -0.5, 0, 0), up3(), MOTION_STATIC)
+    return w.add_3d(Shape3.box(40, 0.5, 8), Vec3(0, -0.5, 0, 0), up3(), Motion.static)
 
 
 def remove(mut w: MixedWorld, e: EntityId) raises:
@@ -224,7 +225,7 @@ def check_groups(mut s: Suite) raises:
     # a box on a plate that lies in a horizontal plane
     var a = MixedWorld(Vec3(0, -10, 0, 0))
     var top = a.add_plane(Plane3.xz(0))
-    var plate = a.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, top)
+    var plate = a.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, top)
     var box = crate3(a, 0, 0.5)
     check_same_tick(s, a, [plate, box], "a box on a plate")
     a.w3.set_velocity(a.body(box), Vec3(0, 1, 0, 0), Vec3(0, 0, 0, 0))
@@ -238,9 +239,9 @@ def check_groups(mut s: Suite) raises:
     # a ring: the box stands on the plate and leans on the post, the plate touches the post
     var b = MixedWorld(Vec3(0, -10, 0, 0))
     var deck = b.add_plane(Plane3.xz(0))
-    _ = b.add_3d(Shape3.box(10, 0.5, 10), Vec3(0, -1, 0, 0), up3(), MOTION_STATIC)
+    _ = b.add_3d(Shape3.box(10, 0.5, 10), Vec3(0, -1, 0, 0), up3(), Motion.static)
     var post = crate3(b, 1, 0)
-    var under = b.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, deck)
+    var under = b.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, deck)
     var over = crate3(b, 0.1, 0.4, 0, 0.4)
     check_same_tick(s, b, [post, under, over], "a ring of a box, a plate and a post")
 
@@ -251,7 +252,7 @@ def check_groups(mut s: Suite) raises:
     _ = floor2(c, far)
     var near_box = crate2(c, 0, 0.5)
     var far_box = crate2(c, 0, 0.5, far)
-    var bar = c.add_3d(Shape3.box(0.5, 0.2, 2), Vec3(0, 1.2, 1.5, 0), up3(), MOTION_DYNAMIC)
+    var bar = c.add_3d(Shape3.box(0.5, 0.2, 2), Vec3(0, 1.2, 1.5, 0), up3(), Motion.dynamic)
     var other = crate2(c, 5, 0.5, far)
     check_same_tick(s, c, [near_box, far_box, bar], "a bar across two planes")
     c.w2s[0].set_velocity(c.body(near_box), Vec2(0.3, 0), 0)
@@ -277,14 +278,14 @@ def check_moved_planes(mut s: Suite) raises:
         var top = crate2(w, 0, 1.5)
         var far = crate3(w, 8, 0.5)  # stands alone
         s.eqi(settle(w, 300), 0, "a plane that moves: at first all sleep")
-        var r: Int
+        var r: DimChange
         if how == 0:
             r = w.move_plane(0, Plane3.make(Vec3(3, 1, 0, 0), up3()))
         elif how == 1:
             r = w.move_plane(0, Plane3.make(Vec3(0, 0, 0, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 0.4)))
         else:
             r = w.move_plane(0, Plane3.xy(0.3))
-        s.eqi(r, DIM_OK, "a plane that moves: the move is accepted")
+        s.check(r == DimChange.ok, "a plane that moves: the move is accepted")
         w.step(DT)
         if how == 0:
             s.eqi(awake_count(w), 0, "a plane whose origin slides along it: all sleep on")
@@ -366,7 +367,7 @@ def check_everything(mut s: Suite) raises:
             elif d == 4:
                 var r = p.w.lower(e) if p.w.dimension(e) == 3 else p.w.raise_up(e)
                 # its neighbours reach a fraction of a millimetre into it: not refused
-                s.eqi(r, DIM_OK, name + "done")
+                s.check(r == DimChange.ok, name + "done")
             elif d == 5:
                 let_pass(p.w, e)
             else:
@@ -403,7 +404,7 @@ struct Shelf(Movable):
     var ids: List[EntityId]
     var other: EntityId
 
-    def __init__(out self, shelf3: Bool, motion: Int) raises:
+    def __init__(out self, shelf3: Bool, motion: Motion) raises:
         self.w = MixedWorld(Vec3(0, -10, 0, 0))
         self.ids = List[EntityId]()
         _ = floor2(self.w)
@@ -422,7 +423,7 @@ struct Shelf(Movable):
 def check_shelves(mut s: Suite) raises:
     for kind in range(4):
         var shelf3 = kind % 2 == 0
-        var motion = MOTION_STATIC if kind < 2 else MOTION_KINEMATIC
+        var motion = Motion.static if kind < 2 else Motion.kinematic
         for deed in range(5):
             if deed == 3 and kind < 2:
                 continue  # a static body does not start to move
@@ -466,9 +467,9 @@ def check_shelves(mut s: Suite) raises:
         _ = settle(p, 300)
         var name = "a static 3D body put into a sleeping 2D box: " if to3 == 1 else "a static 2D body put into a sleeping 3D box: "
         if to3 == 1:
-            _ = p.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.8, 0.5, 0, 0), up3(), MOTION_STATIC)
+            _ = p.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.8, 0.5, 0, 0), up3(), Motion.static)
         else:
-            _ = p.add_2d(Poly2.box(0.5, 0.5), Vec2(0.8, 0.5), Rot2.identity(), MOTION_STATIC)
+            _ = p.add_2d(Poly2.box(0.5, 0.5), Vec2(0.8, 0.5), Rot2.identity(), Motion.static)
         p.step(DT)
         s.check(not asleep(p, e) and asleep(p, lone), name + "it wakes in the next step, another does not")
         for _ in range(240):
@@ -481,7 +482,7 @@ def check_shelves(mut s: Suite) raises:
             var w = MixedWorld(Vec3(0, -10, 0, 0))
             var deck = w.add_plane(Plane3.xz(2))
             _ = floor3(w)
-            var motion = [MOTION_STATIC, MOTION_KINEMATIC, MOTION_DYNAMIC][kind]
+            var motion = [Motion.static, Motion.kinematic, Motion.dynamic][kind]
             var hatch = w.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), motion, 1, deck)
             var lower_box = crate3(w, 0, 2.5)
             var upper_box = crate3(w, 0, 3.5)
@@ -516,7 +517,7 @@ def check_reports(mut s: Suite) raises:
     var ids = List[EntityId]()
     for h in range(4):
         ids.append(crate3(w, 0, Real(h) + 0.5) if h % 2 == 0 else crate2(w, 0, Real(h) + 0.5))
-    ids.append(w.add_2d(Poly2.box(1, 1), Vec2(8, 0), Rot2.identity(), MOTION_DYNAMIC, 1, deck))
+    ids.append(w.add_2d(Poly2.box(1, 1), Vec2(8, 0), Rot2.identity(), Motion.dynamic, 1, deck))
     ids.append(crate3(w, 8, 0.5))
     var weights = List[Real]()
     for k in range(len(ids)):
@@ -583,32 +584,32 @@ struct Hall(Movable):
         self.t = 0
         var back = self.w.add_plane(Plane3.xy(2))
         var deck = self.w.add_plane(Plane3.xz(1))
-        _ = self.w.add_3d(Shape3.box(12, 0.5, 5), Vec3(0, -0.5, 1, 0), up3(), MOTION_STATIC)
+        _ = self.w.add_3d(Shape3.box(12, 0.5, 5), Vec3(0, -0.5, 1, 0), up3(), Motion.static)
         for side in range(2):
             var x = Real(-12.5) if side == 0 else Real(12.5)
-            _ = self.w.add_3d(Shape3.box(0.5, 20, 5), Vec3(x, 19, 1, 0), up3(), MOTION_STATIC)
-            _ = self.w.add_3d(Shape3.box(12, 20, 0.5), Vec3(0, 19, Real(-4.5) if side == 0 else Real(6.5), 0), up3(), MOTION_STATIC)
+            _ = self.w.add_3d(Shape3.box(0.5, 20, 5), Vec3(x, 19, 1, 0), up3(), Motion.static)
+            _ = self.w.add_3d(Shape3.box(12, 20, 0.5), Vec3(0, 19, Real(-4.5) if side == 0 else Real(6.5), 0), up3(), Motion.static)
         for k in range(12):
             var pk = [0, back, deck][k % 3]
             if k < 6:
-                self.fixed.append(self.w.add_3d(Shape3.box(1, 0.15, 1), Vec3(self.r(20) - 10, 1.5 + self.r(4), self.r(6) - 2, 0), self.tilt(), MOTION_STATIC))
+                self.fixed.append(self.w.add_3d(Shape3.box(1, 0.15, 1), Vec3(self.r(20) - 10, 1.5 + self.r(4), self.r(6) - 2, 0), self.tilt(), Motion.static))
             else:
                 var at = Vec2(self.r(20) - 10, self.r(6) - 5 if pk == deck else 1 + self.r(4))
-                self.fixed.append(self.w.add_2d(Poly2.box(1, 0.15), at, Rot2.from_angle(self.r(0.6) - 0.3), MOTION_STATIC, 1, pk))
-        self.movers.append(self.w.add_3d(Shape3.box(1.5, 0.2, 3), Vec3(-6, 3, 1, 0), up3(), MOTION_KINEMATIC))
-        self.movers.append(self.w.add_2d(Poly2.box(1.5, 0.2), Vec2(6, 3), Rot2.identity(), MOTION_KINEMATIC))
-        self.movers.append(self.w.add_2d(Poly2.box(1.5, 1.5), Vec2(0, -1), Rot2.identity(), MOTION_KINEMATIC, 1, deck))
+                self.fixed.append(self.w.add_2d(Poly2.box(1, 0.15), at, Rot2.from_angle(self.r(0.6) - 0.3), Motion.static, 1, pk))
+        self.movers.append(self.w.add_3d(Shape3.box(1.5, 0.2, 3), Vec3(-6, 3, 1, 0), up3(), Motion.kinematic))
+        self.movers.append(self.w.add_2d(Poly2.box(1.5, 0.2), Vec2(6, 3), Rot2.identity(), Motion.kinematic))
+        self.movers.append(self.w.add_2d(Poly2.box(1.5, 1.5), Vec2(0, -1), Rot2.identity(), Motion.kinematic, 1, deck))
         # sensors of both dimensions
-        var zone = self.w.add_3d(Shape3.box(2, 1, 2), Vec3(3, 1, 0, 0), up3(), MOTION_STATIC)
+        var zone = self.w.add_3d(Shape3.box(2, 1, 2), Vec3(3, 1, 0, 0), up3(), Motion.static)
         self.w.w3.set_sensor(self.w.body(zone), True)
-        var flat = self.w.add_2d(Poly2.box(2, 1), Vec2(-3, 1), Rot2.identity(), MOTION_STATIC)
+        var flat = self.w.add_2d(Poly2.box(2, 1), Vec2(-3, 1), Rot2.identity(), Motion.static)
         self.w.w2s[0].set_sensor(self.w.body(flat), True)
         # a pendulum in each dimension
-        var hook3 = self.w.add_3d(Shape3.sphere(0.1), Vec3(-9, 7, 0.2, 0), up3(), MOTION_STATIC)
-        var bob3 = self.w.add_3d(Shape3.box(0.4, 0.4, 0.4), Vec3(-8, 6, 0.2, 0), up3(), MOTION_DYNAMIC)
+        var hook3 = self.w.add_3d(Shape3.sphere(0.1), Vec3(-9, 7, 0.2, 0), up3(), Motion.static)
+        var bob3 = self.w.add_3d(Shape3.box(0.4, 0.4, 0.4), Vec3(-8, 6, 0.2, 0), up3(), Motion.dynamic)
         _ = self.w.add_joint(hook3, bob3, JointDef[3].ball(Vec3(-9, 7, 0.2, 0)))
-        var hook2 = self.w.add_2d(Poly2.circle(Vec2(0, 0), 0.1), Vec2(9, 7), Rot2.identity(), MOTION_STATIC)
-        var bob2 = self.w.add_2d(Poly2.box(0.4, 0.4), Vec2(8, 6), Rot2.identity(), MOTION_DYNAMIC)
+        var hook2 = self.w.add_2d(Poly2.circle(Vec2(0, 0), 0.1), Vec2(9, 7), Rot2.identity(), Motion.static)
+        var bob2 = self.w.add_2d(Poly2.box(0.4, 0.4), Vec2(8, 6), Rot2.identity(), Motion.dynamic)
         _ = self.w.add_joint(hook2, bob2, JointDef[2].ball(Vec2(9, 7)))
         for k in range(48):
             self.drop(k % 2 == 0)
@@ -630,12 +631,12 @@ struct Hall(Movable):
         if in3:
             var s = Shape3.sphere(a) if round else Shape3.box(a, b, a)
             var at = Vec3(self.r(22) - 11, 4 + self.r(8), self.r(6) - 2, 0)
-            self.loose.append(self.w.add_3d(s, at, Quat.from_euler(self.r(3), self.r(1), self.r(3)), MOTION_DYNAMIC, density))
+            self.loose.append(self.w.add_3d(s, at, Quat.from_euler(self.r(3), self.r(1), self.r(3)), Motion.dynamic, density))
         else:
             var pk = self.some(3)
             var s = Poly2.circle(Vec2(0, 0), a) if round else Poly2.box(a, b)
             var at = Vec2(self.r(22) - 11, self.r(8) - 5 if pk == 2 else 4 + self.r(8))
-            self.loose.append(self.w.add_2d(s, at, Rot2.from_angle(self.r(3)), MOTION_DYNAMIC, density, pk))
+            self.loose.append(self.w.add_2d(s, at, Rot2.from_angle(self.r(3)), Motion.dynamic, density, pk))
 
     def act(mut self) raises:
         """One thing done from outside."""
@@ -704,13 +705,13 @@ struct Watch(Movable):
 
     def look(mut self, w: MixedWorld):
         for i in range(len(w.w3.alive)):
-            var on = w.w3.alive[i] and w.w3.awake[i] and w.w3.motion[i] == MOTION_DYNAMIC
+            var on = w.w3.alive[i] and w.w3.awake[i] and w.w3.motion[i] == Motion.dynamic
             on = on and dot(w.w3.v[i], w.w3.v[i]) < w.w3.lin_sleep_tol ** 2 and dot(w.w3.w[i], w.w3.w[i]) < w.w3.ang_sleep_tol ** 2
             self.calm[0][i] = self.calm[0][i] and on
         for pk in range(len(w.w2s)):
             ref p = w.w2s[pk]
             for i in range(len(p.alive)):
-                var on = p.alive[i] and p.awake[i] and p.motion[i] == MOTION_DYNAMIC
+                var on = p.alive[i] and p.awake[i] and p.motion[i] == Motion.dynamic
                 on = on and dot(p.v[i], p.v[i]) < p.lin_sleep_tol ** 2 and abs(p.w[i]) < p.ang_sleep_tol
                 self.calm[pk + 1][i] = self.calm[pk + 1][i] and on
 
@@ -720,26 +721,26 @@ struct Watch(Movable):
         var pairs = List[Array[Int, 4]]()  # world and body of each side, both dynamic
         for k in range(len(w.w3.contacts)):
             ref ct = w.w3.contacts[k]
-            if ct.a >= 0 and ct.b >= 0 and w.w3.motion[ct.a] == MOTION_DYNAMIC and w.w3.motion[ct.b] == MOTION_DYNAMIC:
+            if ct.a >= 0 and ct.b >= 0 and w.w3.motion[ct.a] == Motion.dynamic and w.w3.motion[ct.b] == Motion.dynamic:
                 pairs.append([0, ct.a, 0, ct.b])
         for pk in range(len(w.w2s)):
             ref p = w.w2s[pk]
             for k in range(len(p.contacts)):
                 ref ct = p.contacts[k]
-                if ct.a >= 0 and ct.b >= 0 and p.motion[ct.a] == MOTION_DYNAMIC and p.motion[ct.b] == MOTION_DYNAMIC:
+                if ct.a >= 0 and ct.b >= 0 and p.motion[ct.a] == Motion.dynamic and p.motion[ct.b] == Motion.dynamic:
                     pairs.append([pk + 1, ct.a, pk + 1, ct.b])
         for k in range(len(w.cross)):
             ref ct = w.cross[k]
-            if w.w3.motion[ct.a] == MOTION_DYNAMIC and w.w2s[ct.plane].motion[ct.b] == MOTION_DYNAMIC:
+            if w.w3.motion[ct.a] == Motion.dynamic and w.w2s[ct.plane].motion[ct.b] == Motion.dynamic:
                 pairs.append([0, ct.a, ct.plane + 1, ct.b])
         for k in range(len(w.faces)):
             ref f = w.faces[k]
-            if w.w3.motion[f.a] == MOTION_DYNAMIC and w.w2s[f.plane].motion[f.b] == MOTION_DYNAMIC:
+            if w.w3.motion[f.a] == Motion.dynamic and w.w2s[f.plane].motion[f.b] == Motion.dynamic:
                 pairs.append([0, f.a, f.plane + 1, f.b])
         var moves = self.calm.copy()  # awake and not calm, or touching one that is
         for k in range(len(moves)):
             for i in range(len(moves[k])):
-                var on = w.w3.awake[i] and w.w3.motion[i] == MOTION_DYNAMIC if k == 0 else w.w2s[k - 1].awake[i] and w.w2s[k - 1].motion[i] == MOTION_DYNAMIC
+                var on = w.w3.awake[i] and w.w3.motion[i] == Motion.dynamic if k == 0 else w.w2s[k - 1].awake[i] and w.w2s[k - 1].motion[i] == Motion.dynamic
                 moves[k][i] = on and not self.calm[k][i]
         var more = True
         while more:
@@ -847,7 +848,7 @@ def check_by_entity(mut s: Suite) raises:
             p.w.step(DT)
         s.check(count_sleeping(p.w, p.ids) == 0 and count_sleeping(p.w, p.others) == 4, name + "and keeps it awake")
         var r = p.w.lower(p.ids[m]) if p.w.dimension(p.ids[m]) == 3 else p.w.raise_up(p.ids[m])
-        s.eqi(r, DIM_OK, name + "its dimension changes")
+        s.check(r == DimChange.ok, name + "its dimension changes")
         for _ in range(120):
             p.w.step(DT)
         s.eqi(count_sleeping(p.w, p.ids), 0, name + "in the other dimension too")
@@ -862,7 +863,7 @@ def check_by_entity(mut s: Suite) raises:
         if k < 2:
             w.set_sleep_thresholds(drift[k], 2, 2)
         give_velocity(w, drift[k], 1, 0)
-    s.eqi(w.lower(drift[0]), DIM_OK, "thresholds: the 3D one is lowered")
+    s.check(w.lower(drift[0]) == DimChange.ok, "thresholds: the 3D one is lowered")
     for _ in range(20):
         w.step(DT)
     s.eqi(count_sleeping(w, drift), 0, "thresholds: nobody sleeps before 0.5 s")
@@ -870,7 +871,7 @@ def check_by_entity(mut s: Suite) raises:
         w.step(DT)
     s.check(w.is_sleeping(drift[0]) and w.is_sleeping(drift[1]) and not w.is_sleeping(drift[2]) and not w.is_sleeping(drift[3]), "thresholds: after 0.5 s those below their own do, the others do not")
     w.wake(drift[0])
-    s.eqi(w.raise_up(drift[0]), DIM_OK, "thresholds: raised again")
+    s.check(w.raise_up(drift[0]) == DimChange.ok, "thresholds: raised again")
     give_velocity(w, drift[0], 1, 0)
     for _ in range(32):
         w.step(DT)
@@ -906,8 +907,8 @@ def check_by_entity(mut s: Suite) raises:
 
 def check_flyby(mut s: Suite) raises:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_3d(Shape3.box(300, 0.5, 8), Vec3(0, -0.5, 0, 0), up3(), MOTION_STATIC)
-    _ = w.add_2d(Poly2.box(300, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = w.add_3d(Shape3.box(300, 0.5, 8), Vec3(0, -0.5, 0, 0), up3(), Motion.static)
+    _ = w.add_2d(Poly2.box(300, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     for k in range(250):
         var x = Real(k) * 2 - 250
         # 3D on 2D and 2D on 3D, with room between the pairs
@@ -916,8 +917,8 @@ def check_flyby(mut s: Suite) raises:
         _ = crate2(w, x + 1, 0.4, 0, 0.4)
         _ = crate3(w, x + 1, 1.2, 0, 0.4)
     s.eqi(settle(w, 300), 0, "fly-by: 1,000 entities asleep")
-    var ball3 = w.add_3d(Shape3.sphere(0.3), Vec3(-280, 2.4, 0, 0), up3(), MOTION_DYNAMIC)
-    var ball2 = w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(-290, 3.2), Rot2.identity(), MOTION_DYNAMIC)
+    var ball3 = w.add_3d(Shape3.sphere(0.3), Vec3(-280, 2.4, 0, 0), up3(), Motion.dynamic)
+    var ball2 = w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(-290, 3.2), Rot2.identity(), Motion.dynamic)
     w.w3.set_gravity_scale(w.body(ball3), 0)
     w.w2s[0].set_gravity_scale(w.body(ball2), 0)
     give_velocity(w, ball3, 60, 0)
@@ -932,7 +933,7 @@ def check_flyby(mut s: Suite) raises:
     s.eqi(woke, 0, "fly-by: nobody woke")
     s.check(most <= 60, "fly-by: a tick looks at " + String(most) + " nodes and bodies at most")
     # lower: the first pair it meets wakes, as one
-    var low = w.add_3d(Shape3.sphere(0.3), Vec3(-280, 1.2, 0, 0), up3(), MOTION_DYNAMIC)
+    var low = w.add_3d(Shape3.sphere(0.3), Vec3(-280, 1.2, 0, 0), up3(), Motion.dynamic)
     w.w3.set_gravity_scale(w.body(low), 0)
     give_velocity(w, low, 60, 0)
     var first = 0

@@ -31,8 +31,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2
 from diag.counters import NAN_QUARANTINED
 from physics2d.shape2d import Poly2, mass_of, PI
-from physics2d.world2d import World2, BodyId2, MOTION_STATIC, MOTION_KINEMATIC, MOTION_DYNAMIC
-from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY
+from physics2d.world2d import World2, BodyId2
+from physics2d.motion import Motion
+from physics2d.tile2d import TileGrid2, Tile
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -63,9 +64,9 @@ def case_mass(mut s: Suite) raises:
 
 def case_rest(mut s: Suite) raises:
     var w = World2()
-    _ = w.add_box(Vec2(0, -1), 20, 1, MOTION_STATIC)
-    var box = w.add_box(Vec2(-2, 2), 0.5, 0.5, MOTION_DYNAMIC)
-    var ball = w.add_circle(Vec2(2, 3), 0.5, MOTION_DYNAMIC)
+    _ = w.add_box(Vec2(0, -1), 20, 1, Motion.static)
+    var box = w.add_box(Vec2(-2, 2), 0.5, 0.5, Motion.dynamic)
+    var ball = w.add_circle(Vec2(2, 3), 0.5, Motion.dynamic)
     run(w, 240)
     s.almost(Float64(w.position(box)[1]), 0.5, "box rests on ground", tol=0.01)
     s.almost(Float64(w.position(ball)[1]), 0.5, "circle rests on ground", tol=0.01)
@@ -74,10 +75,10 @@ def case_rest(mut s: Suite) raises:
     print("  box y", w.position(box)[1], "circle y", w.position(ball)[1])
 
     var st = World2()
-    _ = st.add_box(Vec2(0, -1), 20, 1, MOTION_STATIC)
+    _ = st.add_box(Vec2(0, -1), 20, 1, Motion.static)
     var top = BodyId2(0, 0)
     for i in range(10):
-        top = st.add_box(Vec2(0, 0.5 + Real(i) * 1.0), 0.5, 0.5, MOTION_DYNAMIC)
+        top = st.add_box(Vec2(0, 0.5 + Real(i) * 1.0), 0.5, 0.5, Motion.dynamic)
     run(st, 300)
     var p = st.position(top)
     s.check(abs(p[0]) < 0.01, "10-box stack: top drifts < 1 cm")
@@ -88,7 +89,7 @@ def case_rest(mut s: Suite) raises:
 def floor_grid(width: Int) raises -> TileGrid2:
     var g = TileGrid2(Vec2(0, 0), 1, width, 8)
     for x in range(width):
-        g.set(x, 0, TILE_SOLID)
+        g.set(x, 0, Tile.solid)
     return g^
 
 
@@ -97,7 +98,7 @@ def case_tiles(mut s: Suite) raises:
     var g = floor_grid(40)
     g.friction = 0
     w.set_tiles(g^)
-    var box = w.add_box(Vec2(2, 1.5), 0.5, 0.5, MOTION_DYNAMIC)
+    var box = w.add_box(Vec2(2, 1.5), 0.5, 0.5, Motion.dynamic)
     w.set_friction(box, 0)
     run(w, 30)
     w.set_velocity(box, Vec2(5, 0))
@@ -116,12 +117,12 @@ def case_tiles(mut s: Suite) raises:
 
     var p = World2()
     var pg = floor_grid(10)
-    pg.set(5, 0, 0)  # a 1-tile pit...
-    pg.set(5, 0, TILE_SOLID)
-    pg.set(4, 1, TILE_SOLID)
-    pg.set(6, 1, TILE_SOLID)
+    pg.set(5, 0, Tile.empty)  # a 1-tile pit...
+    pg.set(5, 0, Tile.solid)
+    pg.set(4, 1, Tile.solid)
+    pg.set(6, 1, Tile.solid)
     p.set_tiles(pg^)
-    var c = p.add_box(Vec2(5.5, 4), 0.3, 0.3, MOTION_DYNAMIC)
+    var c = p.add_box(Vec2(5.5, 4), 0.3, 0.3, Motion.dynamic)
     run(p, 180)
     s.almost(Float64(p.position(c)[1]), 1.3, "box lands in a 1-tile pit", tol=0.01)
     s.almost(Float64(p.position(c)[0]), 5.5, "box stays centred in the pit", tol=0.01)
@@ -131,9 +132,9 @@ def case_one_way(mut s: Suite) raises:
     var w = World2()
     var g = floor_grid(10)
     for x in range(3, 7):
-        g.set(x, 3, TILE_ONE_WAY)
+        g.set(x, 3, Tile.one_way)
     w.set_tiles(g^)
-    var ball = w.add_circle(Vec2(5, 1.5), 0.4, MOTION_DYNAMIC)
+    var ball = w.add_circle(Vec2(5, 1.5), 0.4, Motion.dynamic)
     run(w, 10)
     w.set_velocity(ball, Vec2(0, 10))
     run(w, 120)
@@ -147,8 +148,8 @@ def case_one_way(mut s: Suite) raises:
 
 def case_fast(mut s: Suite) raises:
     var w = World2(Vec2(0, 0))
-    _ = w.add_box(Vec2(10, 0), 0.1, 2, MOTION_STATIC)
-    var b = w.add_circle(Vec2(0, 0), 0.1, MOTION_DYNAMIC)
+    _ = w.add_box(Vec2(10, 0), 0.1, 2, Motion.static)
+    var b = w.add_circle(Vec2(0, 0), 0.1, Motion.dynamic)
     w.set_velocity(b, Vec2(60, 0))
     run(w, 60)
     s.check(w.position(b)[0] < 10, "60 m/s circle stopped by a 0.2 m wall")
@@ -157,8 +158,8 @@ def case_fast(mut s: Suite) raises:
 
 def case_restitution(mut s: Suite) raises:
     var w = World2()
-    _ = w.add_box(Vec2(0, -1), 5, 1, MOTION_STATIC)
-    var b = w.add_circle(Vec2(0, 5), 0.5, MOTION_DYNAMIC)
+    _ = w.add_box(Vec2(0, -1), 5, 1, Motion.static)
+    var b = w.add_circle(Vec2(0, 5), 0.5, Motion.dynamic)
     w.set_restitution(b, 0.5)
     var impact: Real = 0
     var rebound: Real = 0
@@ -176,8 +177,8 @@ def case_restitution(mut s: Suite) raises:
 
 def case_kinematic(mut s: Suite) raises:
     var w = World2()
-    var plat = w.add_box(Vec2(0, 0), 2, 0.25, MOTION_KINEMATIC)
-    var box = w.add_box(Vec2(0, 0.75), 0.5, 0.5, MOTION_DYNAMIC)
+    var plat = w.add_box(Vec2(0, 0), 2, 0.25, Motion.kinematic)
+    var box = w.add_box(Vec2(0, 0.75), 0.5, 0.5, Motion.dynamic)
     run(w, 30)
     var dx_mid: Real = 0
     for k in range(120):
@@ -196,11 +197,11 @@ def case_kinematic(mut s: Suite) raises:
 
 def case_wake(mut s: Suite) raises:
     var w = World2()
-    _ = w.add_box(Vec2(0, -1), 20, 1, MOTION_STATIC)
-    var a = w.add_box(Vec2(0, 0.5), 0.5, 0.5, MOTION_DYNAMIC)
+    _ = w.add_box(Vec2(0, -1), 20, 1, Motion.static)
+    var a = w.add_box(Vec2(0, 0.5), 0.5, 0.5, Motion.dynamic)
     run(w, 120)
     s.check(not w.is_awake(a), "box asleep")
-    var b = w.add_box(Vec2(0, 3), 0.5, 0.5, MOTION_DYNAMIC)
+    var b = w.add_box(Vec2(0, 3), 0.5, 0.5, Motion.dynamic)
     var woke = False
     for _ in range(120):
         w.step(DT)
@@ -212,7 +213,7 @@ def case_wake(mut s: Suite) raises:
 
 def case_nan(mut s: Suite) raises:
     var w = World2()
-    var b = w.add_circle(Vec2(0, 5), 0.5, MOTION_DYNAMIC)
+    var b = w.add_circle(Vec2(0, 5), 0.5, Motion.dynamic)
     run(w, 10)
     var y = w.position(b)[1]
     w.v[b.slot] = Vec2(Real.max, 0) * 10
@@ -227,11 +228,7 @@ def case_errors(mut s: Suite) raises:
     var w = World2()
     var raised = 0
     try:
-        _ = w.add_circle(Vec2(0, 0), 0, MOTION_DYNAMIC)
-    except:
-        raised += 1
-    try:
-        _ = w.add_box(Vec2(0, 0), 1, 1, 7)
+        _ = w.add_circle(Vec2(0, 0), 0, Motion.dynamic)
     except:
         raised += 1
     try:
@@ -239,10 +236,10 @@ def case_errors(mut s: Suite) raises:
         bad.append(Vec2(0, 0))
         bad.append(Vec2(0, 1))
         bad.append(Vec2(1, 0))
-        _ = w.add_polygon(Vec2(0, 0), bad, MOTION_DYNAMIC)
+        _ = w.add_polygon(Vec2(0, 0), bad, Motion.dynamic)
     except:
         raised += 1
-    var b = w.add_circle(Vec2(0, 0), 1, MOTION_DYNAMIC)
+    var b = w.add_circle(Vec2(0, 0), 1, Motion.dynamic)
     w.remove_body(b)
     try:
         _ = w.position(b)
@@ -252,8 +249,8 @@ def case_errors(mut s: Suite) raises:
         w.set_restitution(b, 0.5)
     except:
         raised += 1
-    s.eqi(raised, 5, "5 invalid calls raise")
-    var c = w.add_circle(Vec2(0, 0), 1, MOTION_DYNAMIC)
+    s.eqi(raised, 4, "4 invalid calls raise")
+    var c = w.add_circle(Vec2(0, 0), 1, Motion.dynamic)
     s.check(c.slot == b.slot and c.gen == b.gen + 1, "slot reused with a new generation")
     s.check(not w.is_valid(b) and w.is_valid(c), "old id invalid, new id valid")
 
@@ -262,16 +259,16 @@ def scene_hash() raises -> UInt64:
     var w = World2()
     var g = floor_grid(30)
     for x in range(8, 14):
-        g.set(x, 4, TILE_ONE_WAY)
+        g.set(x, 4, Tile.one_way)
     w.set_tiles(g^)
     for i in range(60):
         var p = Vec2(2 + Real(i % 12) * 2.1, 6 + Real(i // 12) * 1.3)
         if i % 3 == 0:
-            _ = w.add_box(p, 0.4, 0.3, MOTION_DYNAMIC)
+            _ = w.add_box(p, 0.4, 0.3, Motion.dynamic)
         elif i % 3 == 1:
-            _ = w.add_circle(p, 0.35, MOTION_DYNAMIC)
+            _ = w.add_circle(p, 0.35, Motion.dynamic)
         else:
-            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, MOTION_DYNAMIC)
+            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, Motion.dynamic)
     run(w, 240)
     return w.hash()
 

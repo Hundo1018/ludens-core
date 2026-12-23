@@ -29,8 +29,9 @@ height 0.6, 6 m/s, jump 8 m/s, coyote 6 ticks, buffer 6 ticks, cut 0.5).
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec2
-from physics2d.world2d import World2, MOTION_KINEMATIC, MOTION_DYNAMIC
-from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY, TILE_SLOPE_UP_RIGHT, TILE_SLOPE_UP_LEFT
+from physics2d.world2d import World2
+from physics2d.motion import Motion
+from physics2d.tile2d import TileGrid2, Tile
 from gameplay.character2d import Character2
 
 comptime DT: Real = 1.0 / 60.0
@@ -44,21 +45,21 @@ def level() raises -> World2:
     var w = World2()
     var g = TileGrid2(Vec2(0, 0), 1, 40, 20)
     for x in range(40):
-        g.set(x, 0, TILE_SOLID)
+        g.set(x, 0, Tile.solid)
     for y in range(1, 20):
-        g.set(0, y, TILE_SOLID)
-        g.set(39, y, TILE_SOLID)
+        g.set(0, y, Tile.solid)
+        g.set(39, y, Tile.solid)
     for x in range(20, 26):
         for y in range(1, 4):
-            g.set(x, y, TILE_SOLID)
+            g.set(x, y, Tile.solid)
     for k in range(3):
-        g.set(17 + k, 1 + k, TILE_SLOPE_UP_RIGHT)
+        g.set(17 + k, 1 + k, Tile.slope_up_right)
         for y in range(1, 1 + k):
-            g.set(17 + k, y, TILE_SOLID)
+            g.set(17 + k, y, Tile.solid)
     for x in range(8, 12):
-        g.set(x, 3, TILE_ONE_WAY)
+        g.set(x, 3, Tile.one_way)
     for x in range(30, 33):
-        g.set(x, 4, TILE_SOLID)
+        g.set(x, 4, Tile.solid)
     w.set_tiles(g^)
     return w^
 
@@ -231,7 +232,7 @@ def case_slope(mut s: Suite) raises:
 
 def case_platform(mut s: Suite) raises:
     var w = level()
-    var plat = w.add_box(Vec2(5, 2), 1.5, 0.1, MOTION_KINEMATIC)
+    var plat = w.add_box(Vec2(5, 2), 1.5, 0.1, Motion.kinematic)
     var c = Character2(w, Vec2(5, 3.5))
     for _ in range(30):
         w.move_to(plat, Vec2(5, 2), DT)
@@ -246,7 +247,7 @@ def case_platform(mut s: Suite) raises:
     s.almost(Float64(w.position(plat)[0]), 9, "platform moved 4 m", tol=1e-3)
 
     var w2 = level()
-    var p2 = w2.add_box(Vec2(5, 3), 1.5, 0.1, MOTION_KINEMATIC)
+    var p2 = w2.add_box(Vec2(5, 3), 1.5, 0.1, Motion.kinematic)
     w2.set_one_way(p2, True)
     var c2 = Character2(w2, Vec2(5, 2))
     settle(c2, w2)
@@ -259,7 +260,7 @@ def case_platform(mut s: Suite) raises:
 
 def case_crate(mut s: Suite) raises:
     var w = level()
-    var crate = w.add_box(Vec2(6, 1.4), 0.4, 0.4, MOTION_DYNAMIC)
+    var crate = w.add_box(Vec2(6, 1.4), 0.4, 0.4, Motion.dynamic)
     var c = Character2(w, Vec2(3, 3))
     settle(c, w)
     var x0 = w.position(crate)[0]

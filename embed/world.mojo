@@ -47,7 +47,7 @@ from collision.contact_events import ContactEvent
 from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
-from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
+from physics2d.dim_mixed import DimChange
 from .entities import (
     BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
     NO_ENTITY, check_dim, pack_entity,
@@ -1253,14 +1253,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """The plane a 2D entity is on, -1 for a 3D one."""
         return self.ents.ecs.get[EntityDim](self._ent(e)).plane
 
-    def request_lower(self, e: Int64, plane: Int = -1) -> Int:
-        """Ask for the entity's shadow on a plane (`MixedWorld.request_lower`; -1: the default plane). A `DIM_*` code;
-        this world has no planes yet, so always `DIM_REFUSED_INVALID` (ROADMAP 17.107 step 5)."""
-        return DIM_REFUSED_INVALID
+    def request_lower(self, e: Int64, plane: Int = -1) -> DimChange:
+        """Ask for the entity's shadow on a plane (`MixedWorld.request_lower`; -1: the default plane). This
+        world has no planes yet, so always `DimChange.refused_invalid` (ROADMAP 17.107 step 5)."""
+        return DimChange.refused_invalid
 
-    def request_raise(self, e: Int64) -> Int:
-        """Ask for the entity's 3D shape back (`MixedWorld.request_raise`). A `DIM_*` code."""
-        return DIM_ALREADY if self.entity_alive(e) else DIM_REFUSED_INVALID
+    def request_raise(self, e: Int64) -> DimChange:
+        """Ask for the entity's 3D shape back (`MixedWorld.request_raise`)."""
+        return DimChange.already if self.entity_alive(e) else DimChange.refused_invalid
 
     # ------------------------------------------------- host mapping (17.78)
 

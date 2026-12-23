@@ -2025,7 +2025,7 @@ def ld_entity_request_lower(h: Optional[Handle], e: Int64, plane: Int32) abi("C"
     var o = _world(h)
     if not o:
         return Int32(_why(h))
-    return Int32(o.value()[].w.request_lower(e, Int(plane)))
+    return Int32(o.value()[].w.request_lower(e, Int(plane)).code())
 
 
 @export
@@ -2033,7 +2033,7 @@ def ld_entity_request_raise(h: Optional[Handle], e: Int64) abi("C") -> Int32:
     var o = _world(h)
     if not o:
         return Int32(_why(h))
-    return Int32(o.value()[].w.request_raise(e))
+    return Int32(o.value()[].w.request_raise(e).code())
 
 
 @export

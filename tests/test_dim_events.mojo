@@ -29,11 +29,10 @@ from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from collision.contact_events import ContactEvent, ContactPhase
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.tile2d import TileGrid2, TILE_SOLID
-from physics2d.dim_world import (
-    World, Shape3, BodyId, VT, BT, ShapeT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity, shape_place,
-)
-from physics2d.dim_mixed import MixedWorld, Plane3, DIM_OK
+from physics2d.tile2d import TileGrid2, Tile
+from physics2d.dim_world import World, Shape3, BodyId, VT, BT, ShapeT, rot_identity, shape_place
+from physics2d.motion import Motion
+from physics2d.dim_mixed import MixedWorld, Plane3, DimChange
 
 comptime DT: Real = Real(1) / 60
 
@@ -62,11 +61,11 @@ def ball[D: Int](r: Real) -> ShapeT[D]:
 def with_floor[D: Int]() raises -> World[D]:
     var w = World[D](vec[D](0, -10))
     w.events_on = True
-    _ = w.add_body(box[D](100, 0.5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](100, 0.5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     return w^
 
 
-def add[D: Int](mut w: World[D], s: ShapeT[D], x: Real, y: Real, motion: Int = MOTION_DYNAMIC) raises -> BodyId:
+def add[D: Int](mut w: World[D], s: ShapeT[D], x: Real, y: Real, motion: Motion = Motion.dynamic) raises -> BodyId:
     return w.add_body(s, vec[D](x, y), rot_identity[D](), motion)
 
 
@@ -170,9 +169,9 @@ def both[D: Int](mut s: Suite) raises:
     # 4.
     var with_zone = with_floor[D]()
     var without = with_floor[D]()
-    var zone = add(with_zone, box[D](1, 0.5), 0, 3, MOTION_STATIC)
+    var zone = add(with_zone, box[D](1, 0.5), 0, 3, Motion.static)
     with_zone.set_sensor(zone, True)
-    _ = add(without, box[D](1, 0.5), 50, 30, MOTION_STATIC)
+    _ = add(without, box[D](1, 0.5), 50, 30, Motion.static)
     var p = add(with_zone, box[D](0.25, 0.25), 0.1, 6)
     var q = add(without, box[D](0.25, 0.25), 0.1, 6)
     var enter = 0
@@ -191,7 +190,7 @@ def both[D: Int](mut s: Suite) raises:
             same = same and with_zone.c[p.slot][k] == without.c[q.slot][k]
     s.check(enter == 1 and leave == 1 and pushed == 0, d + "a sensor zone: entered " + String(enter) + ", left " + String(leave) + " times, impulse " + String(pushed))
     s.check(same, d + "the body moves bit for bit as without the zone")
-    var low = add(with_zone, box[D](5, 0.5), 0, 0.5, MOTION_STATIC)
+    var low = add(with_zone, box[D](5, 0.5), 0, 0.5, Motion.static)
     with_zone.set_sensor(low, True)
     var seen = 0
     for _ in range(120):
@@ -206,7 +205,7 @@ def both[D: Int](mut s: Suite) raises:
     # 5.
     var air = World[D](vec[D](0, 0))
     air.events_on = True
-    _ = add(air, ball[D](0.5), 0, 0, MOTION_STATIC)
+    _ = add(air, ball[D](0.5), 0, 0, Motion.static)
     var pass_by = add(air, ball[D](0.5), -10, 1.05)
     air.set_velocity(pass_by, vec[D](30, 0), BT[D](0))
     var any = 0
@@ -256,7 +255,7 @@ def tiles(mut s: Suite) raises:
     w.events_on = True
     var g = TileGrid2(Vec2(-4, -2), Real(1), 8, 2)
     for x in range(8):
-        g.set(x, 1, TILE_SOLID)
+        g.set(x, 1, Tile.solid)
     w.set_tiles(g^)
     var b = add(w, box[2](0.25, 0.25), 0.5, 1)
     var began = 0
@@ -286,8 +285,8 @@ def across(mut s: Suite) raises:
             w.events_on = True
             var pl = w.add_plane(Plane3.from_view(Vec3(1, 2, 3, 0), u, v))
             var o = w.planes[pl].origin
-            var f = w.add_2d(Poly2.box(50, 50 if face == 1 else Real(0.5)), Vec2(0, 0 if face == 1 else Real(-0.5)), Rot2.identity(), MOTION_STATIC, plane=pl)
-            var e = w.add_3d(Shape3.sphere(0.5), o + up * Real(1), Quat.identity(), MOTION_DYNAMIC)
+            var f = w.add_2d(Poly2.box(50, 50 if face == 1 else Real(0.5)), Vec2(0, 0 if face == 1 else Real(-0.5)), Rot2.identity(), Motion.static, plane=pl)
+            var e = w.add_3d(Shape3.sphere(0.5), o + up * Real(1), Quat.identity(), Motion.dynamic)
             w.w3.gravity_scale[0] = 0
             w.w3.set_velocity(w.body(e), up * Real(-5), Vec3(0, 0, 0, 0))
             var began = 0
@@ -314,8 +313,8 @@ def across(mut s: Suite) raises:
             var x = MixedWorld(up * Real(-10))
             x.events_on = True
             var xp = x.add_plane(Plane3.from_view(Vec3(1, 2, 3, 0), u, v))
-            _ = x.add_2d(Poly2.box(50, 50 if face == 1 else Real(0.5)), Vec2(0, 0 if face == 1 else Real(-0.5)), Rot2.identity(), MOTION_STATIC, plane=xp)
-            var xe = x.add_3d(Shape3.sphere(0.5), o + up * Real(0.6), Quat.identity(), MOTION_DYNAMIC)
+            _ = x.add_2d(Poly2.box(50, 50 if face == 1 else Real(0.5)), Vec2(0, 0 if face == 1 else Real(-0.5)), Rot2.identity(), Motion.static, plane=xp)
+            var xe = x.add_3d(Shape3.sphere(0.5), o + up * Real(0.6), Quat.identity(), Motion.dynamic)
             x.w3.mask[x.body(xe).slot] = 0
             for _ in range(60):
                 x.step(DT)
@@ -326,12 +325,12 @@ def across(mut s: Suite) raises:
         var name = String("a 2D sensor and a 3D body") if kind == 0 else String("a 3D sensor and a 2D body")
         var w = MixedWorld(Vec3(0, -10, 0, 0))
         w.events_on = True
-        var zone = w.add_2d(Poly2.box(1, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_STATIC) if kind == 0 else w.add_3d(Shape3.box(1, 0.5, 1), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_STATIC)
+        var zone = w.add_2d(Poly2.box(1, 0.5), Vec2(0, 0), Rot2.identity(), Motion.static) if kind == 0 else w.add_3d(Shape3.box(1, 0.5, 1), Vec3(0, 0, 0, 0), Quat.identity(), Motion.static)
         if kind == 0:
             w.w2s[0].set_sensor(w.body(zone), True)
         else:
             w.w3.set_sensor(w.body(zone), True)
-        var e = w.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 3, 0, 0), Quat.identity(), MOTION_DYNAMIC) if kind == 0 else w.add_2d(Poly2.box(0.25, 0.25), Vec2(0, 3), Rot2.identity(), MOTION_DYNAMIC)
+        var e = w.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 3, 0, 0), Quat.identity(), Motion.dynamic) if kind == 0 else w.add_2d(Poly2.box(0.25, 0.25), Vec2(0, 3), Rot2.identity(), Motion.dynamic)
         var began = 0
         var ended = 0
         for _ in range(90):
@@ -346,10 +345,10 @@ def across(mut s: Suite) raises:
     # a 2D plate on the floor as a pressure plate for 3D bodies standing on the plane
     var top = MixedWorld(Vec3(0, 0, -10, 0))
     top.events_on = True
-    var ground = top.add_2d(Poly2.box(50, 50), Vec2(0, 0), Rot2.identity(), MOTION_STATIC)
-    var plate = top.add_2d(Poly2.box(1, 1), Vec2(5, 0), Rot2.identity(), MOTION_STATIC)
+    var ground = top.add_2d(Poly2.box(50, 50), Vec2(0, 0), Rot2.identity(), Motion.static)
+    var plate = top.add_2d(Poly2.box(1, 1), Vec2(5, 0), Rot2.identity(), Motion.static)
     top.w2s[0].set_sensor(top.body(plate), True)
-    var walker = top.add_3d(Shape3.box(0.25, 0.25, 0.5), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+    var walker = top.add_3d(Shape3.box(0.25, 0.25, 0.5), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
     top.w3.friction[0] = 0
     top.w3.set_velocity(top.body(walker), Vec3(5, 0, 0, 0), Vec3(0, 0, 0, 0))
     var on = 0
@@ -368,9 +367,9 @@ def changes(mut s: Suite) raises:
     # 9.
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     w.events_on = True
-    var f = w.add_2d(Poly2.box(50, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var a = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var b = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 1.5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var f = w.add_2d(Poly2.box(50, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var a = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0), Quat.identity(), Motion.dynamic)
+    var b = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 1.5, 0, 0), Quat.identity(), Motion.dynamic)
     for _ in range(60):
         w.step(DT)
     s.check(count(w.events, ContactPhase.stay, a.index, b.index) == 1 and count(w.events, ContactPhase.stay, f.index, a.index) == 1, "two 3D boxes on a 2D floor touch")
@@ -385,14 +384,14 @@ def changes(mut s: Suite) raises:
     w.step(DT)
     s.check(w.dimension(b) == 3 and count(w.events, ContactPhase.ended) == 0, "one raised again: still touching across the dimensions")
 
-    var zone = w.add_2d(Poly2.box(1, 1), Vec2(10, 0), Rot2.identity(), MOTION_STATIC)
+    var zone = w.add_2d(Poly2.box(1, 1), Vec2(10, 0), Rot2.identity(), Motion.static)
     w.w2s[0].set_sensor(w.body(zone), True)
-    var c = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(10, 0.8, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.eqi(w.lower(c), DIM_OK, "a 2D sensor does not refuse a lowering onto it")
-    var zone3 = w.add_3d(Shape3.box(1, 1, 1), Vec3(10, 1, 0, 0), Quat.identity(), MOTION_STATIC)
+    var c = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(10, 0.8, 0, 0), Quat.identity(), Motion.dynamic)
+    s.check(w.lower(c) == DimChange.ok, "a 2D sensor does not refuse a lowering onto it")
+    var zone3 = w.add_3d(Shape3.box(1, 1, 1), Vec3(10, 1, 0, 0), Quat.identity(), Motion.static)
     w.w3.set_sensor(w.body(zone3), True)
-    s.eqi(w.raise_up(c), DIM_OK, "a 3D sensor does not refuse a raising into it")
-    s.eqi(w.lower(zone3), DIM_OK, "a sensor is lowered onto bodies")
+    s.check(w.raise_up(c) == DimChange.ok, "a 3D sensor does not refuse a raising into it")
+    s.check(w.lower(zone3) == DimChange.ok, "a sensor is lowered onto bodies")
     s.check(w.w2s[0].sensor[w.body(zone3).slot], "and stays a sensor")
 
 

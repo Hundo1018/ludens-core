@@ -8,7 +8,7 @@ from std.math import nan
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
+from physics2d.dim_mixed import DimChange
 from embed.entities import NO_ENTITY
 from embed.world import EmbedWorld
 from embed.scene_io import export_scene
@@ -195,11 +195,11 @@ def _dimension(mut s: Suite) raises:
     var p = w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID, 3, -1)
     s.check(w.entity_dim(a) == 3 and w.entity_plane(a) == -1 and w.entity_dim(p) == 3 and w.entity_plane(p) == -1, "entities are 3D, on no plane")
     var h = w.hash()
-    s.eqi(w.request_lower(p), DIM_REFUSED_INVALID, "request_lower is refused until 17.107 step 5")
-    s.eqi(w.request_lower(a, 0), DIM_REFUSED_INVALID, "also with a plane")
-    s.eqi(w.request_raise(p), DIM_ALREADY, "request_raise on a 3D entity: already there")
+    s.check(w.request_lower(p) == DimChange.refused_invalid, "request_lower is refused until 17.107 step 5")
+    s.check(w.request_lower(a, 0) == DimChange.refused_invalid, "also with a plane")
+    s.check(w.request_raise(p) == DimChange.already, "request_raise on a 3D entity: already there")
     w.despawn_entity(p)
-    s.eqi(w.request_raise(p), DIM_REFUSED_INVALID, "a dead entity: invalid")
+    s.check(w.request_raise(p) == DimChange.refused_invalid, "a dead entity: invalid")
     s.check(w.entity_dim(a) == 3 and h != w.hash(), "nothing was lowered")
 
 
