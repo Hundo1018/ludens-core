@@ -185,7 +185,7 @@ def main() raises:
         ms.update(sw, Vec3(3, 0, 0, 0), False, False, DT, G, pool)
         if ms.mode == MoveMode.swim:
             seen_swim = True
-    print("  walked into a pool: swam", seen_swim, " mode now", ms.mode)
+    print("  walked into a pool: swam", seen_swim, " mode now", ms.mode.code())
     s.check(seen_swim, "walking into deep water switches to swimming")
 
     var changes = List[Int]()
@@ -256,7 +256,7 @@ def main() raises:
         for wx in [Real(0.4), Real(0.7)]:
             var free = _wall_peak(model, 0, wx)
             var pushed = _wall_peak(model, 1, wx)
-            print("  wall at", wx, "model", model, ": peak", free[0], "pushing", pushed[0], " model speed into the wall", pushed[1])
+            print("  wall at", wx, "model", 0 if model == .direct else (1 if model == .accel else 2), ": peak", free[0], "pushing", pushed[0], " model speed into the wall", pushed[1])
             if abs(free[0] - pushed[0]) > 0.01:
                 wall_ok = False
             if model != MoveModel.direct and pushed[1] > 0.5:

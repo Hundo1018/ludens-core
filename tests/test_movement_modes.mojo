@@ -82,7 +82,7 @@ def main() raises:
     for _ in range(90):
         sc.step_soft(DT, G)
         m.update(sc, Vec3(0, 0, 0, 0), False, False, DT, G, none)
-    print("  after 1 s driving and exiting: x", m.cc.position[0], " foot", m.cc.foot()[1], " mode", m.mode)
+    print("  after 1 s driving and exiting: x", m.cc.position[0], " foot", m.cc.foot()[1], " mode", m.mode.code())
     s.check(m.mode == MoveMode.walk and abs(m.cc.foot()[1]) < 0.03 and abs(m.cc.position[0] - 1) < 0.05, "exits 2 m behind the car's centre (x 3 - 2) and lands")
 
     # replay: a snapshot taken in the middle of a climb continues bit for bit
@@ -97,7 +97,7 @@ def main() raises:
                 var snap = take(st)
                 st = restore(snap)
             if t == 40:
-                print("  tick 40: mover mode", st.movers[0].mode, "(4 = climbing)")
+                print("  tick 40: mover mode", st.movers[0].mode.code(), "(4 = climbing)")
             st.movers[0].update(st.scene, Vec3(0, 0, 2, 0), False, False, DT, G, none)
         sums.append(checksum(st))
     s.check(sums[0] == sums[1], "SimState carries movers: restored mid-climb, the same checksum")
