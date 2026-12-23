@@ -1095,7 +1095,7 @@ def solve_contact[B: Body6, F: Int](
     # contact geometry -- "cheap per contact" per the spec. `mu` here is
     # `cfg.default_friction`, substituted for either body's coefficient
     # when it never called `set_friction` (`eff_friction`'s docstring);
-    # with both bodies unset and the default `COMBINE_AVERAGE` mode,
+    # with both bodies unset and the default `Combine.average` mode,
     # `combine(mu, mu, AVERAGE, AVERAGE) == mu` bit-exactly, so an
     # all-default scene is unchanged from before this existed.
     var pair_mu = combine(
@@ -1499,7 +1499,7 @@ def restitution_pass[B: Body6](
         for c in range(lo, hi):
             ref pr = pairs[c]
             # ROADMAP 17.23: combined via each body's own
-            # `restitution_combine` (default `COMBINE_MAX` for every
+            # `restitution_combine` (default `Combine.maximum` for every
             # body -- `combine`'s docstring), so an all-default scene's
             # `max(a, b)` is bit-identical to before this existed.
             var e = combine(

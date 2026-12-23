@@ -36,9 +36,7 @@ from std.math import sqrt, nan
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
-from collision.material import (
-    COMBINE_GEOMETRIC, COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX,
-)
+from collision.material import Combine
 from physics2d.shape2d import Poly2, Rot2, PI
 from physics2d.dim_world import (
     World, Shape3, BodyId, Material, VT, BT, ShapeT, RotT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity,
@@ -120,7 +118,7 @@ def slide_from[D: Int](tan: Real, mu_s: Real, v0: Real) raises -> Vec2:
     return Vec2(w.v[b.slot][0], w.c[b.slot][0])
 
 
-def deceleration[D: Int](mode_floor: Int, mode_box: Int) raises -> Real:
+def deceleration[D: Int](mode_floor: Combine, mode_box: Combine) raises -> Real:
     var w = with_floor[D](vec[D](0, -10))
     var b = add[D](w, box[D](0.5, 0.25), 0, 0.25)
     var f = BodyId(0, w.gen[0])
@@ -137,7 +135,7 @@ def deceleration[D: Int](mode_floor: Int, mode_box: Int) raises -> Real:
     return (10 - w.v[b.slot][0]) / 5  # over g x 0.5 s
 
 
-def rebound[D: Int](mode: Int) raises -> Real:
+def rebound[D: Int](mode: Combine) raises -> Real:
     """Upward speed after a ball (e = 0.9) falls on a floor (e = 0.3) at 5 m/s."""
     var w = with_floor[D](vec[D](0, 0))
     var b = add[D](w, ball[D](0.5), 0, 1)
@@ -181,15 +179,15 @@ def both[D: Int](mut s: Suite) raises:
 
     # 2. combine modes
     var names = [String("geometric"), String("average"), String("minimum"), String("product"), String("maximum")]
-    var modes = [COMBINE_GEOMETRIC, COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX]
+    var modes = [Combine.geometric, Combine.average, Combine.minimum, Combine.multiply, Combine.maximum]
     var want = [Real(0.4), Real(0.5), Real(0.2), Real(0.16), Real(0.8)]
     for k in range(5):
         var got = deceleration[D](modes[k], modes[k])
         s.check(abs(got - want[k]) < 0.01, d + "friction 0.2 on 0.8, " + names[k] + ": " + String(got) + " want " + String(want[k]))
-    s.check(abs(deceleration[D](COMBINE_MIN, COMBINE_MAX) - 0.8) < 0.01, d + "minimum against maximum: maximum wins")
-    s.check(abs(deceleration[D](COMBINE_MULTIPLY, COMBINE_GEOMETRIC) - 0.16) < 0.01, d + "product against the default: product wins")
-    s.check(abs(rebound[D](COMBINE_MAX) - 0.9) < 0.01, d + "restitution, maximum: 0.9")
-    s.check(abs(rebound[D](COMBINE_MIN) - 0.3) < 0.01, d + "restitution, minimum: 0.3")
+    s.check(abs(deceleration[D](Combine.minimum, Combine.maximum) - 0.8) < 0.01, d + "minimum against maximum: maximum wins")
+    s.check(abs(deceleration[D](Combine.multiply, Combine.geometric) - 0.16) < 0.01, d + "product against the default: product wins")
+    s.check(abs(rebound[D](Combine.maximum) - 0.9) < 0.01, d + "restitution, maximum: 0.9")
+    s.check(abs(rebound[D](Combine.minimum) - 0.3) < 0.01, d + "restitution, minimum: 0.3")
 
     # 3. rolling resistance
     var k_i: Real = 0.5 if D == 2 else 0.4
@@ -287,13 +285,13 @@ def both[D: Int](mut s: Suite) raises:
         elif k == 3:
             m.rolling = -0.1
         elif k == 4:
-            m.friction_combine = 9
+            m.static_friction = Real.max * 2
         elif k == 5:
             m.static_friction = nan[DType.float32]()
         elif k == 6:
             m.spinning = Real.max * 2
         elif k == 7:
-            m.restitution_combine = -5
+            m.rolling = nan[DType.float32]()
         try:
             if k == 8:
                 bw.set_surface_velocity(bb, vec[D](nan[DType.float32](), 0))
@@ -345,7 +343,7 @@ def changes(mut s: Suite) raises:
     _ = w.add_2d(Poly2.box(50, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
     var id = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
     var b = w.body(id)
-    var m = Material(friction=0.1, static_friction=0.2, friction_combine=COMBINE_MIN, restitution=0.7, restitution_combine=COMBINE_MULTIPLY, rolling=0.03, spinning=0.04)
+    var m = Material(friction=0.1, static_friction=0.2, friction_combine=Combine.minimum, restitution=0.7, restitution_combine=Combine.multiply, rolling=0.03, spinning=0.04)
     w.w3.set_material(b, m)
     w.w3.category[b.slot] = 4
     w.w3.mask[b.slot] = 0

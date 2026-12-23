@@ -34,7 +34,7 @@ from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.body_set import CcdMode
-from collision.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import Combine
 from physics.joint_ext import MotorMode
 from physics.joints6 import JointKind, Joint6
 from physics.rigid6 import Inertia3
@@ -57,8 +57,8 @@ struct BodyProps(Copyable, Movable):
     var friction: Real  # < 0 = unset (the step's default friction)
     var static_friction: Real  # < 0 = same as `friction`
     var restitution: Real
-    var friction_combine: Int
-    var restitution_combine: Int
+    var friction_combine: Combine
+    var restitution_combine: Combine
     var lin_damping: Real
     var ang_damping: Real
     var gravity_scale: Real
@@ -79,7 +79,7 @@ struct BodyProps(Copyable, Movable):
     @staticmethod
     def defaults() -> Self:
         return Self(
-            Real(-1), Real(-1), Real(0), COMBINE_AVERAGE, COMBINE_MAX, Real(0), Real(0), Real(1), Real(0), Real(0),
+            Real(-1), Real(-1), Real(0), Combine.average, Combine.maximum, Real(0), Real(0), Real(1), Real(0), Real(0),
             Real(0), Real(0), Real(0), Real(0), Real(0), True, CcdMode.auto, False, Real(-1), Real(-1), 0,
         )
 
@@ -171,6 +171,12 @@ struct SceneMember(Copyable, ImplicitlyCopyable, Movable):
 
     var entity: Int
     var group: Int
+
+
+def _combine_of(code: Int, p: String) raises -> Combine:
+    guard case .some(mode) = Combine.from_code(code) else:
+        raise Error("scene_from_fields: `" + p + "friction_combine` and `restitution_combine` must be -1 .. 3, got " + String(code))
+    return mode
 
 
 def _ccd_of(code: Int, at: String) raises -> CcdMode:
@@ -774,8 +780,8 @@ def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     _push(out, p + "friction", _t(q.friction))
     _push(out, p + "static_friction", _t(q.static_friction))
     _push(out, p + "restitution", _t(q.restitution))
-    _push(out, p + "friction_combine", String(q.friction_combine))
-    _push(out, p + "restitution_combine", String(q.restitution_combine))
+    _push(out, p + "friction_combine", String(q.friction_combine.code()))
+    _push(out, p + "restitution_combine", String(q.restitution_combine.code()))
     _push(out, p + "lin_damping", _t(q.lin_damping))
     _push(out, p + "ang_damping", _t(q.ang_damping))
     _push(out, p + "gravity_scale", _t(q.gravity_scale))
@@ -968,7 +974,7 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
                 UInt32(rows.uint(p + "material")), rows.uint(p + "user"),
                 BodyProps(
                     rows.real(p + "friction"), rows.real(p + "static_friction"), rows.real(p + "restitution"),
-                    rows.int(p + "friction_combine"), rows.int(p + "restitution_combine"),
+                    _combine_of(rows.int(p + "friction_combine"), p), _combine_of(rows.int(p + "restitution_combine"), p),
                     rows.real(p + "lin_damping"), rows.real(p + "ang_damping"), rows.real(p + "gravity_scale"),
                     rows.real(p + "max_lin"), rows.real(p + "max_ang"), rows.real(p + "rolling"),
                     rows.real(p + "spinning"), rows.real(p + "contact_hertz"), rows.real(p + "contact_zeta"),

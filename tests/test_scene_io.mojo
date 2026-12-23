@@ -19,7 +19,7 @@ from embed.scene_io import (
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from physics.body_set import CcdMode
-from collision.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import Combine
 
 comptime DT = 1.0 / 60.0
 
@@ -238,8 +238,8 @@ def main() raises:
     pw.scene.set_friction(1, 0.3)
     pw.scene.set_static_friction(1, 0.5)
     pw.scene.set_restitution(2, 0.6)
-    pw.scene.set_restitution_combine(2, COMBINE_AVERAGE)
-    pw.scene.set_friction_combine(2, COMBINE_MAX)
+    pw.scene.set_restitution_combine(2, Combine.average)
+    pw.scene.set_friction_combine(2, Combine.maximum)
     pw.scene.set_damping(pw.scene.bset.id_of(3), 0.4, 0.2)
     pw.scene.set_gravity_scale(pw.scene.bset.id_of(4), 0.5)
     pw.scene.set_max_velocity(pw.scene.bset.id_of(5), 4.0, 3.0)

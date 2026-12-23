@@ -32,7 +32,7 @@ from geometry.vec import Real, Vec3
 from collision.manifold import Axes3
 from collision.collider_set import Pose3
 from .rigid6 import Body6
-from collision.material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import Combine
 from .solver_config import ConeModel
 
 enum CcdMode(Equatable, ImplicitlyCopyable, Writable):
@@ -163,8 +163,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # `set_friction` behaves EXACTLY like today's single shared `mu`, not
     # like an explicit friction of 0.
     var friction: List[Real]
-    var friction_combine: List[Int]
-    var restitution_combine: List[Int]
+    var friction_combine: List[Combine]
+    var restitution_combine: List[Combine]
     var generation: List[UInt32]
     # ROADMAP 17.27: a per-body gravity replacing the step's global one
     # (gravity zones). `grav_on` false = use the global gravity; the solver
@@ -244,8 +244,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.restitution = List[Real]()
         self.can_sleep = List[Bool]()
         self.friction = List[Real]()
-        self.friction_combine = List[Int]()
-        self.restitution_combine = List[Int]()
+        self.friction_combine = List[Combine]()
+        self.restitution_combine = List[Combine]()
         self.generation = List[UInt32]()
         self.grav_on = List[Bool]()
         self.grav = List[Vec3]()
@@ -336,8 +336,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.restitution[slot] = 0
             self.can_sleep[slot] = True
             self.friction[slot] = -1
-            self.friction_combine[slot] = COMBINE_AVERAGE
-            self.restitution_combine[slot] = COMBINE_MAX
+            self.friction_combine[slot] = Combine.average
+            self.restitution_combine[slot] = Combine.maximum
             self.grav_on[slot] = False
             self.grav[slot] = Vec3(0, 0, 0, 0)
             self.frozen_motion[slot] = None
@@ -371,8 +371,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.restitution.append(0)
         self.can_sleep.append(True)
         self.friction.append(-1)
-        self.friction_combine.append(COMBINE_AVERAGE)
-        self.restitution_combine.append(COMBINE_MAX)
+        self.friction_combine.append(Combine.average)
+        self.restitution_combine.append(Combine.maximum)
         self.grav_on.append(False)
         self.grav.append(Vec3(0, 0, 0, 0))
         self.frozen_motion.append(None)

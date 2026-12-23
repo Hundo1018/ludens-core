@@ -106,7 +106,7 @@ from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
 from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
 from .body_set import BodySet, BodyId, BodyMotion
-from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
+from collision.material import Combine
 from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
@@ -916,15 +916,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_restitution: e must be in [0, 1]")
         self.bset.restitution[i] = e
 
-    def set_restitution_combine(mut self, i: Int, mode: Int) raises:
+    def set_restitution_combine(mut self, i: Int, mode: Combine) raises:
         """ROADMAP 17.23: which formula a pair touching body `i` uses when
         the two bodies' restitution combine modes disagree (`physics
         .material.combine`'s docstring has the PhysX "higher mode wins"
-        rule). Default `COMBINE_MAX` reproduces today's hardcoded
+        rule). Default `Combine.maximum` reproduces today's hardcoded
         `max(a, b)`."""
         self._check_body_index(i, "set_restitution_combine")
-        if mode != COMBINE_AVERAGE and mode != COMBINE_MIN and mode != COMBINE_MULTIPLY and mode != COMBINE_MAX:
-            raise Error("ContactScene6.set_restitution_combine: unknown combine mode")
+        if mode == .geometric:
+            raise Error("ContactScene6.set_restitution_combine: the geometric mode is not offered here")
         self.bset.restitution_combine[i] = mode
 
     def set_friction(mut self, i: Int, mu: Real) raises:
@@ -1094,13 +1094,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             return fallback
         return self.bset.eff_friction(body, fallback)
 
-    def set_friction_combine(mut self, i: Int, mode: Int) raises:
+    def set_friction_combine(mut self, i: Int, mode: Combine) raises:
         """Same pair-priority rule as `set_restitution_combine`, for
-        friction. Default `COMBINE_AVERAGE` reproduces today's single
+        friction. Default `Combine.average` reproduces today's single
         shared `mu` bit-exactly (`collision.material.combine`'s docstring)."""
         self._check_body_index(i, "set_friction_combine")
-        if mode != COMBINE_AVERAGE and mode != COMBINE_MIN and mode != COMBINE_MULTIPLY and mode != COMBINE_MAX:
-            raise Error("ContactScene6.set_friction_combine: unknown combine mode")
+        if mode == .geometric:
+            raise Error("ContactScene6.set_friction_combine: the geometric mode is not offered here")
         self.bset.friction_combine[i] = mode
 
     def set_kinematic(mut self, id: BodyId) raises:
@@ -3835,8 +3835,8 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         # read back.
         out.wi(sc.bset.motion[i].code())
         out.wf(sc.bset.friction[i])
-        out.wi(sc.bset.friction_combine[i])
-        out.wi(sc.bset.restitution_combine[i])
+        out.wi(sc.bset.friction_combine[i].code())
+        out.wi(sc.bset.restitution_combine[i].code())
         out.wi(1 if sc.bset.can_sleep[i] else 0)
         # Shape payload for the kinds that keep their geometry in a side
         # table -- a snapshot that restored a hull body without its
@@ -4258,8 +4258,10 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 "physics.serialize: corrupt snapshot (invalid motion type)"
             )
         var friction = r.rf()
-        var friction_combine = r.ri()
-        var restitution_combine = r.ri()
+        guard case .some(friction_combine) = Combine.from_code(r.ri()) else:
+            raise Error("physics.serialize: corrupt snapshot (invalid combine mode)")
+        guard case .some(restitution_combine) = Combine.from_code(r.ri()) else:
+            raise Error("physics.serialize: corrupt snapshot (invalid combine mode)")
         var can_sleep = r.ri() == 1
         var id = sc.bset.push(
             QuatBody6(
