@@ -78,14 +78,17 @@ struct FieldDiffs(Copyable, Defaultable, Movable):
     def bytes(self) -> Int:
         return 2 * len(self.field) + len(self.old) + len(self.new)
 
-    def record[T: AnyType](mut self, f: RowFields, before: T, after: T) -> DiffSpan:
-        """Append the fields of `f` whose bytes differ. `T` must be the type `f` was made from."""
+    def record[T: AnyType](
+        mut self, f: RowFields, before: T, after: T, also: List[Bool] = List[Bool]()
+    ) -> DiffSpan:
+        """Append the fields of `f` whose bytes differ, and those marked in `also` (one mark per field, or none at all)
+        even when they do not. `T` must be the type `f` was made from."""
         var out = DiffSpan(len(self.field), 0, len(self.old))
         var a = Pointer(to=before).unsafe_bitcast[UInt8]()
         var b = Pointer(to=after).unsafe_bitcast[UInt8]()
         for i in range(len(f.offset)):
             var at = f.offset[i]
-            var differs = False
+            var differs = len(also) > 0 and also[i]
             for k in range(f.size[i]):
                 if a.unsafe_offset(at + k)[] != b.unsafe_offset(at + k)[]:
                     differs = True
