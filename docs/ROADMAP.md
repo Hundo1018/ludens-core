@@ -1041,6 +1041,10 @@
 > 斜坡 tile(45°,格縫與斜坡接平地不彈起)、`World2.set_one_way`(單向運動學平台)、`gameplay.jump_feel.JumpFeel`(coyote / buffer / jump cut,
 > 規則同 `Mover`)、`gameplay.character2d.Character2`(運動學膠囊 move-and-slide、地面探測、斜坡、單向與移動平台、推箱)。
 > `test_query2d` 26/26、`test_character2d` 27/27,數字見設計筆記。tile 接觸回退規則改了,`test_world2d` 數值不變、場景雜湊改為 0x4337b44f4a728cad。
+> **進度(2026-12-24,#345)**:兩格合成的轉角(屋頂尖端、坡頂、斜坡接牆)撐得住物體,格子交界旁的接觸不再報出另一面牆的深度
+> (5 mm 曾報成 1683 mm)。由轉角四周的四格決定,做法同 Box2D v3 的鏈形地形。`test_tile_corners` 80/80(之前的程式 57 項失敗);
+> 6000 次高速飛行停在半空 6 → 0;每 tick 指令數 +0.2 到 +1.2 %;`test_world2d` 場景雜湊改為 0x4aeaea492ac39d18。
+> 單向格接同高的實心格仍會撞到側邊(#346)。
 > **待辦**:
 > - 關節、感測器與接觸事件、C-ABI 匯出。
 > - 角色控制器與查詢的 bench。
