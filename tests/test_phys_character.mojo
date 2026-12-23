@@ -29,7 +29,7 @@ from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from gameplay.phys_character import DynamicCharacter
 from gameplay.character import CharacterController
-from gameplay.movement import Mover, MoveConfig, MODEL_ACCEL
+from gameplay.movement import Mover, MoveConfig, MoveModel
 from gameplay.balance import center_of_mass, support_polygon, capture_point, balance_margin, is_balanced
 
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -70,7 +70,7 @@ def main() raises:
     var want = Real(25.0 / 40.0 - 5.0 * DT / 2)  # discrete: v^2 / 2a - v dt / 2
     var mc = _floor()
     var cfg = MoveConfig.default()
-    cfg.model = MODEL_ACCEL
+    cfg.model = MoveModel.accel
     cfg.accel = 20
     cfg.decel = 20
     var mv = Mover(CharacterController(Vec3(0, 0.9, 0, 0)), cfg)

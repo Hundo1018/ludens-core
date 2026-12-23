@@ -21,7 +21,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from gameplay.character import CharacterController, CharacterConfig
-from gameplay.movement import Mover, MoveConfig, MODEL_ACCEL, MODE_FLY
+from gameplay.movement import Mover, MoveConfig, MoveModel, MoveMode
 from physics.fields import WaterVolume
 
 comptime DT: Real = 1.0 / 60.0
@@ -58,7 +58,7 @@ def _mover(rot: Bool) raises -> Tuple[Vec3, Real, Int]:
     if rot:
         c.set_up(Vec3(1, 0, 0, 0))
     var cfg = MoveConfig.default()
-    cfg.model = MODEL_ACCEL
+    cfg.model = MoveModel.accel
     cfg.max_jumps = 2
     var m = Mover(c^, cfg)
     var g = _r(Vec3(0, -9.8, 0, 0), rot)
@@ -69,7 +69,7 @@ def _mover(rot: Bool) raises -> Tuple[Vec3, Real, Int]:
         if k == 120:
             m.add_velocity(_r(Vec3(0, 6, 0, 0), rot))
         if k == 170:
-            m.mode = MODE_FLY
+            m.mode = MoveMode.fly
         var wish = _r(Vec3(0, 1, 1, 0), rot) if k >= 170 else Vec3(0, 0, 2, 0)
         var press = k == 30 or k == 45
         m.update(sc, wish, press, k < 50, DT, g, waters)

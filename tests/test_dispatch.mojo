@@ -18,7 +18,7 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from physics.serialize import scene_to_bytes
-from scheduler.dispatch import Dispatch, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -75,7 +75,7 @@ def main() raises:
                 case 2:
                     cfg.dispatch = Dispatch.reverse()
                 case 3:
-                    cfg.dispatch = Dispatch.from_host(host_reverse, None)
+                    cfg.dispatch = Dispatch.host(HostPool(host_reverse, None))
                 case _:
                     cfg.dispatch = Dispatch.work_stealing()
             var got = run(cfg)

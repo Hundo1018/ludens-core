@@ -34,18 +34,18 @@ Run with: `mojo run -I build benchmarks/bench_lbm.mojo`.
 
 from std.benchmark import keep
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, CELL_SOLID, BC_PERIODIC, BC_TUNNEL
+from fluid.lbm import Lbm, Cell, Boundary
 from fluid.lbm_mrt import Mrt, mrt_step
 from harness.bench import BenchTable, now
 
 
 def run(
     mut table: BenchTable, label: String, n: Int, steps: Int,
-    mode: Int, obstacle: Bool,
+    mode: Boundary, obstacle: Bool,
 ):
     var l = Lbm(n, n, n, Real(0.02), mode)
     l.init_uniform(1.0, 0.05, 0, 0)
-    if mode == BC_TUNNEL:
+    if mode == Boundary.tunnel:
         l.inlet_u = 0.05
     if obstacle:
         l.set_solid_sphere(
@@ -76,7 +76,7 @@ def cd_row(
     shrinks as the sphere is resolved, and that it costs what the ns/op column
     says to shrink it."""
     from std.math import pi
-    var t = Lbm(nx, ny, ny, nu, BC_TUNNEL)
+    var t = Lbm(nx, ny, ny, nu, Boundary.tunnel)
     t.init_uniform(1.0, u, 0, 0)
     t.inlet_u = u
     t.set_solid_sphere(Real(nx) * 0.3, Real(ny - 1) * 0.5, Real(ny - 1) * 0.5, r)
@@ -108,13 +108,13 @@ def les_cost_row(mut table: BenchTable, label: String, n: Int, steps: Int, cs: R
     a subgrid model is built to react to. Same grid and same step count for both
     rows; the only change is the Smagorinsky constant, so the ns/op gap between
     the rows IS the per-cell cost of computing the eddy viscosity."""
-    var l = Lbm(n, n, 4, Real(0.02), BC_PERIODIC)
+    var l = Lbm(n, n, 4, Real(0.02), Boundary.periodic)
     l.smagorinsky = cs
     l.init_uniform(1.0, 0, 0, 0)
     for z in range(4):
         for x in range(n):
-            l.flag[l.idx(x, 0, z)] = CELL_SOLID
-            l.flag[l.idx(x, n - 1, z)] = CELL_SOLID
+            l.flag[l.idx(x, 0, z)] = Cell.solid
+            l.flag[l.idx(x, n - 1, z)] = Cell.solid
     l.force_x = Real(2e-5)
     var t0 = now()
     for _ in range(steps):
@@ -132,7 +132,7 @@ def les_regime_row(mut table: BenchTable, label: String, cs: Real):
     column then reads as MLUPS). A speed ratio is meaningless when one side
     diverges, so this reports the OUTCOME, not a ratio."""
     comptime STEPS = 600
-    var t = Lbm(48, 24, 24, Real(0.0008), BC_TUNNEL)
+    var t = Lbm(48, 24, 24, Real(0.0008), Boundary.tunnel)
     t.smagorinsky = cs
     t.init_uniform(1.0, 0.16, 0, 0)
     t.inlet_u = 0.16
@@ -165,7 +165,7 @@ def collision_rows(mut table: BenchTable):
     """BGK vs TRT (velocity-shift force) vs TRT + Guo forcing (17.60), 32^3
     periodic with a body force."""
     for mode in range(3):
-        var l = Lbm(32, 32, 32, 0.1, BC_PERIODIC)
+        var l = Lbm(32, 32, 32, 0.1, Boundary.periodic)
         l.init_uniform(1.0, 0.01, 0, 0)
         l.force_x = 1e-6
         if mode > 0:
@@ -180,7 +180,7 @@ def collision_rows(mut table: BenchTable):
         keep(l.f[7])
         var name = "BGK" if mode == 0 else ("TRT 3/16, velocity-shift force" if mode == 1 else "TRT 3/16 + Guo force")
         table.add("periodic 32^3, " + name, l.cells(), "cell-step", t1 - t0, steps * l.cells())
-    var lm = Lbm(32, 32, 32, 0.1, BC_PERIODIC)
+    var lm = Lbm(32, 32, 32, 0.1, Boundary.periodic)
     lm.init_uniform(1.0, 0.01, 0, 0)
     lm.force_x = 1e-6
     var mr = Mrt(lm)
@@ -194,12 +194,12 @@ def collision_rows(mut table: BenchTable):
 
 def main() raises:
     var table = BenchTable("Lattice Boltzmann D3Q19 (one op = one cell update)")
-    run(table, "periodic 16^3", 16, 200, BC_PERIODIC, False)
-    run(table, "periodic 32^3", 32, 60, BC_PERIODIC, False)
-    run(table, "periodic 48^3", 48, 20, BC_PERIODIC, False)
-    run(table, "periodic 64^3", 64, 10, BC_PERIODIC, False)
-    run(table, "tunnel 32^3", 32, 60, BC_TUNNEL, False)
-    run(table, "tunnel 32^3 + sphere", 32, 60, BC_TUNNEL, True)
+    run(table, "periodic 16^3", 16, 200, Boundary.periodic, False)
+    run(table, "periodic 32^3", 32, 60, Boundary.periodic, False)
+    run(table, "periodic 48^3", 48, 20, Boundary.periodic, False)
+    run(table, "periodic 64^3", 64, 10, Boundary.periodic, False)
+    run(table, "tunnel 32^3", 32, 60, Boundary.tunnel, False)
+    run(table, "tunnel 32^3 + sphere", 32, 60, Boundary.tunnel, True)
     collision_rows(table)
     table.print_report()
 

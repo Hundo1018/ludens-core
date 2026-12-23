@@ -6,7 +6,7 @@ bit mask); the top of the stack decides. Pause is a push, resume a pop, so
 nested pauses (a menu over a pause) unwind in order.
 
 `Flags` is the world / session blackboard: named integer, boolean or
-fixed-point values (`FLAG_INT`, `FLAG_BOOL`, `FLAG_FX` in 1/1000). A set
+fixed-point values (`FlagKind`: int, bool, fixed in 1/1000). A set
 that changes the value appends the flag's index to `changed` (drained by
 the caller, e.g. objectives listening for flag events). `to_bytes` /
 `from_bytes` carry names and kinds; loading a flag whose kind changed
@@ -18,9 +18,34 @@ comptime TICK_TIMERS = 2
 comptime TICK_EVENTS = 4
 comptime TICK_ALL = 7
 
-comptime FLAG_INT = 0
-comptime FLAG_BOOL = 1
-comptime FLAG_FX = 2
+
+enum FlagKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a flag's integer means. `code` is the number in `Flags.to_bytes`."""
+
+    case int
+    case bool
+    case fixed  # 1/1000
+
+    def code(self) -> Int:
+        match self:
+            case .int:
+                return 0
+            case .bool:
+                return 1
+            case .fixed:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .int
+            case 1:
+                return .bool
+            case 2:
+                return .fixed
+            case _:
+                raise Error(String("Flags.load: unknown flag kind ", code))
 
 
 @fieldwise_init
@@ -58,14 +83,14 @@ struct FlowStack(Copyable, Movable):
 
 struct Flags(Copyable, Movable):
     var names: List[String]
-    var kinds: List[Int]
+    var kinds: List[FlagKind]
     var values: List[Int]
     var changed: List[Int]
     var index: Dict[String, Int]  # name -> position; `load` of 1e5 flags was quadratic without it
 
     def __init__(out self):
         self.names = List[String]()
-        self.kinds = List[Int]()
+        self.kinds = List[FlagKind]()
         self.values = List[Int]()
         self.changed = List[Int]()
         self.index = Dict[String, Int]()
@@ -73,7 +98,7 @@ struct Flags(Copyable, Movable):
     def find(self, name: String) -> Int:
         return self.index.get(name, -1)
 
-    def declare(mut self, name: String, kind: Int, initial: Int = 0) raises -> Int:
+    def declare(mut self, name: String, kind: FlagKind, initial: Int = 0) raises -> Int:
         var i = self.find(name)
         if i >= 0:
             if self.kinds[i] != kind:
@@ -86,7 +111,7 @@ struct Flags(Copyable, Movable):
         return len(self.names) - 1
 
     def set(mut self, i: Int, v: Int):
-        var nv = (1 if v != 0 else 0) if self.kinds[i] == FLAG_BOOL else v
+        var nv = (1 if v != 0 else 0) if self.kinds[i] == .bool else v
         if self.values[i] != nv:
             self.values[i] = nv
             self.changed.append(i)
@@ -107,7 +132,7 @@ struct Flags(Copyable, Movable):
             _put(b, len(nb))
             for c in nb:
                 b.append(c)
-            _put(b, self.kinds[i])
+            _put(b, self.kinds[i].code())
             _put(b, self.values[i])
         return b^
 
@@ -127,7 +152,7 @@ struct Flags(Copyable, Movable):
                 chars.append(b[at + k])
             at += ln
             var name = String(unsafe_from_utf8=chars)
-            var kind = _get(b, at)
+            var kind = FlagKind.from_code(_get(b, at))
             var v = _get(b, at)
             var i = self.declare(name, kind)
             self.values[i] = v

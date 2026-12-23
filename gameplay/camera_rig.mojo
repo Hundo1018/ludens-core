@@ -20,7 +20,7 @@ from collision.broadphase import BroadPhase
 from physics.rigid6 import Body6
 from physics.solver6 import ContactScene6
 from procedural.camera_math import CameraPose, look_rotation, spring_damp
-from procedural.tween import ease_dyn
+from procedural.tween import Ease, ease_dyn
 
 
 struct SpringArm(Copyable, Movable):
@@ -84,10 +84,10 @@ struct CameraBrain(Copyable, Movable):
     var from_pose: CameraPose
     var elapsed: Real
     var blend_time: Real
-    var ease: Int
+    var ease: Ease
     var blending: Bool
 
-    def __init__(out self, blend_time: Real = 0.5, ease: Int = 0):
+    def __init__(out self, blend_time: Real = 0.5, ease: Ease = Ease.linear):
         self.priorities = List[Int]()
         self.active = -1
         self.from_pose = CameraPose(Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1), 1, 1, 0.1, 100)

@@ -24,8 +24,8 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from gameplay.combat import Hurtbox, Swing, hitscan, HitStop, DETECT_DISCRETE, DETECT_LINEAR, DETECT_ARC
-from gameplay.projectile import ProjectileSet, DRAG_LINEAR, DRAG_QUADRATIC
+from gameplay.combat import Hurtbox, Swing, hitscan, HitStop, HitDetect
+from gameplay.projectile import ProjectileSet, Drag
 from gameplay.explosion import explode
 
 comptime DT: Real = 1.0 / 60.0
@@ -37,7 +37,7 @@ def _shield(phi: Real, owner: Int = 7, bone: Int = 3) -> Hurtbox:
     return Hurtbox(owner, bone, 1, 1.0, c - Vec3(0, 0.2, 0, 0), c + Vec3(0, 0.2, 0, 0), 0.01)
 
 
-def _swing_hits(mode: Int, dtheta: Real, boxes: List[Hurtbox]) -> Int:
+def _swing_hits(mode: HitDetect, dtheta: Real, boxes: List[Hurtbox]) -> Int:
     var sw = Swing(0, 0.2, 1.0, 0.01, mode, 0.01)
     var axis = Vec3(0, 1, 0, 0)
     sw.begin(Vec3(0, 0, 0, 0), Quat.from_axis_angle(axis, 0))
@@ -70,31 +70,36 @@ def main() raises:
     var boxes: List[Hurtbox] = [_shield(0.6)]
     var slow = List[Int]()
     var fast = List[Int]()
-    for mode in [DETECT_DISCRETE, DETECT_LINEAR, DETECT_ARC]:
+    for mode in [HitDetect.discrete, HitDetect.linear, HitDetect.arc]:
         slow.append(_swing_hits(mode, 0.05, boxes))
         fast.append(_swing_hits(mode, 1.2, boxes))
     print("  2 cm shield at 0.6 rad: slow swing hits (discrete, linear, arc)", slow[0], slow[1], slow[2], "  fast (72 m/s tip)", fast[0], fast[1], fast[2])
     s.check(slow[0] == 1 and slow[1] == 1 and slow[2] == 1, "slow swing: all three modes hit once (parity)")
     s.check(fast[0] == 0 and fast[1] == 0 and fast[2] == 1, "fast swing: discrete and chord sweeps miss, the arc sweep hits")
     var two: List[Hurtbox] = [_shield(0.6, 7, 3), _shield(0.9, 7, 4), _shield(1.2, 8, 0)]
-    s.check(_swing_hits(DETECT_ARC, 0.05, two) == 2, "one swing hits each owner once (owner 7 twice in the way, owner 8 once)")
+    s.check(_swing_hits(HitDetect.arc, 0.05, two) == 2, "one swing hits each owner once (owner 7 twice in the way, owner 8 once)")
     var mates: List[Hurtbox] = [Hurtbox(5, 0, 0, 1.0, Vec3(0.6, -0.2, -0.5, 0), Vec3(0.6, 0.2, -0.5, 0), 0.05)]
-    s.check(_swing_hits(DETECT_ARC, 0.05, mates) == 0, "teammates are skipped")
+    s.check(_swing_hits(HitDetect.arc, 0.05, mates) == 0, "teammates are skipped")
 
     # ---- hitscan -------------------------------------------------------------------------
     var body: List[Hurtbox] = [
         Hurtbox(1, 0, 1, 1.0, Vec3(5, 0, 0, 0), Vec3(5, 1, 0, 0), 0.2),
         Hurtbox(1, 9, 1, 2.0, Vec3(4, 1.5, 0, 0), Vec3(4, 1.7, 0, 0), 0.15),
     ]
-    var hs = hitscan(Vec3(0, 1.6, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0)
-    var hs2 = hitscan(Vec3(0, 0.5, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0)
+    var hs = hitscan(Vec3(0, 1.6, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0).value()
+    var hs2 = hitscan(Vec3(0, 0.5, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0).value()
     var hs0 = hitscan(Vec3(0, 0.5, 0, 0), Vec3(0, 0, 0, 0), 100, body, 0)
     print("  hitscan: head ray -> box", hs[0], "t", hs[1], "  torso ray -> box", hs2[0], "t", hs2[1])
     s.check(hs[0] == 1 and abs(hs[1] - 3.85) < 1e-4 and body[hs[0]].bone == 9 and hs2[0] == 0 and abs(hs2[1] - 4.8) < 1e-4, "hitscan: nearest hurtbox, its bone and distance")
-    s.check(hs0[0] == -1, "zero-length ray: nothing")
+    s.check(hs0 is None, "zero-length ray: nothing")
+    # the muzzle inside the capsule's cylinder, more than a radius from both ends
+    var inside = hitscan(Vec3(5.1, 0.5, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0)
+    s.check(inside is not None and inside.value()[0] == 0 and inside.value()[1] == 0, "muzzle inside a hurtbox: hit at t = 0")
+    s.check(hitscan(Vec3(6, 0.5, 0, 0), Vec3(1, 0, 0, 0), 100, body, 0) is None, "hurtboxes behind the muzzle: nothing")
+    s.check(hitscan(Vec3(0, 0.5, 0, 0), Vec3(1, 0, 0, 0), 4.7, body, 0) is None, "hurtbox past the range: nothing")
 
     # ---- projectiles ---------------------------------------------------------------------
-    var lin = ProjectileSet(4, DRAG_LINEAR, 0.5)
+    var lin = ProjectileSet(4, Drag.linear, 0.5)
     var v0 = Vec3(20, 20, 0, 0)
     # closed form: x(t) = (v0 - vt)(1 - e^-kt)/k + vt t, vt = g / k
     var k = Real(0.5)
@@ -112,7 +117,7 @@ def main() raises:
     var x_sim = _land_x(lin, v0, DT)
     print("  linear drag landing x: closed form", x_exact, " stepped", x_sim)
     s.check(abs(x_sim - x_exact) / x_exact < 1e-3, "linear drag: landing within 1e-3 of the closed form")
-    var quad = ProjectileSet(4, DRAG_QUADRATIC, 0.02)
+    var quad = ProjectileSet(4, Drag.quadratic, 0.02)
     var xq = _land_x(quad, v0, DT)
     var xr = _land_x(quad, v0, DT / 100)
     print("  quadratic drag landing x: 1/60 s RK4", xq, " 100x finer", xr)
@@ -127,10 +132,12 @@ def main() raises:
         got += len(bullets.step(sw, DT, Vec3(0, 0, 0, 0)))
     s.check(got == 1 and bullets.live() == 0, "a 300 m/s round stops at a 2 cm wall (segment rays)")
     var pool = ProjectileSet(100)
+    var refused = 0
     for i in range(150):
-        _ = pool.spawn(Vec3(Real(i), 0, 0, 0), Vec3(0, 1, 0, 0))
+        if pool.spawn(Vec3(Real(i), 0, 0, 0), Vec3(0, 1, 0, 0)) is None:
+            refused += 1
     print("  pool of 100, 150 spawns: live", pool.live(), " dropped", pool.dropped)
-    s.check(pool.live() == 100 and pool.dropped == 50, "full pool drops the newest and counts them")
+    s.check(pool.live() == 100 and pool.dropped == 50 and refused == 50, "full pool drops the newest and counts them")
 
     # ---- explosion -------------------------------------------------------------------------
     var sc = ContactScene6[QuatBody6]()

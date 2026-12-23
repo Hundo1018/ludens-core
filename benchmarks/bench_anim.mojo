@@ -28,10 +28,7 @@ from std.math import sin, cos, pi
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from geometry.motor import Motor3
-from procedural.anim import (
-    AnimClip, AnimPlayer, blend_poses, pose_to_motors,
-    BLEND_LINEAR, BLEND_DLB, BLEND_GEODESIC,
-)
+from procedural.anim import AnimClip, AnimPlayer, blend_poses, pose_to_motors, PoseBlend
 from harness.bench import BenchTable, now
 
 comptime FRAMES = 240
@@ -80,7 +77,7 @@ def bench_sample(mut table: BenchTable, bones: Int) raises:
     table.add("sample", bones, "bone-frame", t1 - t0, FRAMES * bones)
 
 
-def bench_blend(mut table: BenchTable, bones: Int, mode: Int, label: String):
+def bench_blend(mut table: BenchTable, bones: Int, mode: PoseBlend, label: String):
     var pa = flat(3 * bones)
     var pb = flat(3 * bones)
     var ra = quats(bones, 0.4)
@@ -103,7 +100,7 @@ def bench_player(mut table: BenchTable, bones: Int, fading: Bool) raises:
     var clips = List[AnimClip]()
     clips.append(clip_of(bones, 60))
     clips.append(clip_of(bones, 60))
-    var pl = AnimPlayer(bones, BLEND_DLB)
+    var pl = AnimPlayer(bones, PoseBlend.dlb)
     if fading:
         pl.play(1, 1e9)  # a fade long enough that every frame is mid-blend
     var p = flat(3 * bones)
@@ -139,9 +136,9 @@ def main() raises:
     for k in range(2):
         var bones = 32 if k == 0 else 256
         bench_sample(table, bones)
-        bench_blend(table, bones, BLEND_LINEAR, "blend linear")
-        bench_blend(table, bones, BLEND_DLB, "blend dlb (motor)")
-        bench_blend(table, bones, BLEND_GEODESIC, "blend geodesic (exp/log)")
+        bench_blend(table, bones, PoseBlend.linear, "blend linear")
+        bench_blend(table, bones, PoseBlend.dlb, "blend dlb (motor)")
+        bench_blend(table, bones, PoseBlend.geodesic, "blend geodesic (exp/log)")
         bench_motors(table, bones)
         bench_player(table, bones, False)
         bench_player(table, bones, True)

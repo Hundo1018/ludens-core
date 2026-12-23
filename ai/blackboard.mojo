@@ -10,16 +10,20 @@ agent, or share one between a squad (several agents reading the same
 
 from geometry.vec import Real, Vec3
 
-comptime CMP_SET = 0  # key is set
-comptime CMP_UNSET = 1
-comptime CMP_LT = 2  # lane 0 < value
-comptime CMP_LE = 3
-comptime CMP_GT = 4
-comptime CMP_GE = 5
-comptime CMP_EQ = 6
-comptime CMP_NE = 7
-comptime CMP_TRUE = 8  # set and lane 0 != 0
-comptime CMP_FALSE = 9  # unset or lane 0 == 0
+
+enum Cmp(Equatable, ImplicitlyCopyable, Writable):
+    """A condition on one blackboard key (`Blackboard.test`)."""
+
+    case is_set
+    case is_unset
+    case lt  # lane 0 < value; this and the next five are false on an unset key
+    case le
+    case gt
+    case ge
+    case eq
+    case ne
+    case is_true  # set and lane 0 != 0
+    case is_false  # unset or lane 0 == 0
 
 
 struct Blackboard(Copyable, Movable, Sized):
@@ -65,27 +69,28 @@ struct Blackboard(Copyable, Movable, Sized):
     def flag(self, k: Int) -> Bool:
         return self.is_set[k] and self.value[k][0] != 0
 
-    def test(self, k: Int, op: Int, v: Real) -> Bool:
-        """Data-driven condition: `op` is one of the CMP_* constants."""
-        if op == CMP_SET:
-            return self.is_set[k]
-        if op == CMP_UNSET:
-            return not self.is_set[k]
-        if op == CMP_TRUE:
-            return self.flag(k)
-        if op == CMP_FALSE:
-            return not self.flag(k)
-        if not self.is_set[k]:
-            return False
+    def test(self, k: Int, op: Cmp, v: Real) -> Bool:
+        """Data-driven condition."""
+        var known = self.is_set[k]
         var x = self.value[k][0]
-        if op == CMP_LT:
-            return x < v
-        if op == CMP_LE:
-            return x <= v
-        if op == CMP_GT:
-            return x > v
-        if op == CMP_GE:
-            return x >= v
-        if op == CMP_EQ:
-            return x == v
-        return x != v
+        match op:
+            case .is_set:
+                return known
+            case .is_unset:
+                return not known
+            case .is_true:
+                return known and x != 0
+            case .is_false:
+                return not (known and x != 0)
+            case .lt:
+                return known and x < v
+            case .le:
+                return known and x <= v
+            case .gt:
+                return known and x > v
+            case .ge:
+                return known and x >= v
+            case .eq:
+                return known and x == v
+            case .ne:
+                return known and x != v

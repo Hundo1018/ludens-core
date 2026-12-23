@@ -2262,21 +2262,13 @@ rather than a free lunch.
 @bench benchmarks/bench_timers.mojo
 ## Procedural — tweens: easing dispatch cost and interpolant seam (17.35)
 
-`ease[kind]` (`kind` a comptime bracket parameter) against `ease_dyn(kind)`
-(`kind` a runtime `Int`, walking a `comptime for`-generated if-chain) for
-the SAME easing, so table 1's delta is dispatch cost alone. Comptime
-dispatch really is free: it compiles straight to the one formula, no branch
-at all -- `EASE_QUAD_IN` costs ~1.2 ns/op comptime. Runtime dispatch costs
-more for BOTH kinds tested, and the extra cost does not grow with chain
-position the way a hand-rolled linear if-chain would suggest: `EASE_QUAD_IN`
-(id 1, near the front of the 31-entry chain) pays ~11 ns/op more than its
-own comptime row, and `EASE_BOUNCE_INOUT` (id 30, the LAST comparison) pays
-~10 ns/op more than ITS comptime row -- essentially the same dispatch
-overhead whether the chain has to walk past one comparison or thirty, which
-reads as the compiler lowering the dense 0..30 equality chain into a jump
-table rather than a linear scan. Either way, only the comptime path is
-actually free; `ease_dyn` is for the case that needs it (a
-data-driven/loaded-at-runtime easing choice), not a substitute for it.
+`ease[e]` (`e` a comptime parameter) against `ease_dyn(e)` (`e` a run-time
+`Ease`, picked by a `match` on the curve and one on the side) for the SAME
+easing, so table 1's delta is dispatch cost alone. The comptime form compiles
+to the one formula with no branch; use `ease_dyn` when the easing is data.
+The per-curve step is deliberately not inlined: inlined, LLVM computes the
+polynomials of every curve before it branches, 258 instead of 145
+instructions per call averaged over the 31 easings (cachegrind, Mojo 1.3.0).
 
 Table 2 is `Tween[T].value()` per tween per frame, N = 1e3..1e5, across the
 three interpolants `procedural/tween.mojo` ships: `lerp_real` and

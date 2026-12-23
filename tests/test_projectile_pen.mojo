@@ -23,9 +23,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from gameplay.projectile import (
-    ProjectileSet, ProjectileHit, lead_direction, HIT_STOP, HIT_PENETRATE, HIT_RICOCHET, HIT_FUSE,
-)
+from gameplay.projectile import ProjectileSet, ProjectileHit, lead_direction, ProjectileEnd
 
 comptime DT: Real = 1.0 / 60.0
 comptime ZERO = Vec3(0, 0, 0, 0)
@@ -68,7 +66,7 @@ def main() raises:
     var hits = _fly(ps, sc, 10, ZERO)
     var v_after = ps.vel[0][0] if len(hits) > 0 else Real(0)
     print("  hits", len(hits), ": kind", hits[0].kind, "body", hits[0].body, "at x", hits[0].point[0], " then kind", hits[1].kind, "body", hits[1].body, "at x", hits[1].point[0], "after", hits[1].travelled, "m;  speed after wall 1", hits[1].velocity[0])
-    s.check(len(hits) == 2 and hits[0].kind == HIT_PENETRATE and hits[0].body == w1 and hits[1].kind == HIT_STOP and hits[1].body == w2, "through the 0.1 m wall, stopped by the resistance-3 wall")
+    s.check(len(hits) == 2 and hits[0].kind == ProjectileEnd.penetrate and hits[0].body == w1 and hits[1].kind == ProjectileEnd.stop and hits[1].body == w2, "through the 0.1 m wall, stopped by the resistance-3 wall")
     s.check(abs(hits[1].velocity[0] - 244.949) < 0.05 and abs(hits[0].point[0] - 4.95) < 1e-3 and abs(hits[1].point[0] - 9.95) < 1e-3 and abs(hits[1].travelled - 9.95) < 1e-2, "exit speed 300 sqrt(0.2/0.3); entry points and distance flown")
     _ = v_after
 
@@ -77,7 +75,7 @@ def main() raises:
     var g45 = _graze(45, 15)
     var g10off = _graze(10, 0)
     print("  10 deg graze:", len(g10), "hits, first kind", g10[0].kind, ";  45 deg: kind", g45[0].kind, ";  ricochet off: kind", g10off[0].kind)
-    s.check(g10[0].kind == HIT_RICOCHET and g45[0].kind == HIT_STOP and g10off[0].kind == HIT_STOP, "grazing shots ricochet, steep ones stop")
+    s.check(g10[0].kind == ProjectileEnd.ricochet and g45[0].kind == ProjectileEnd.stop and g10off[0].kind == ProjectileEnd.stop, "grazing shots ricochet, steep ones stop")
     var sc_r = ContactScene6[QuatBody6]()
     _ = sc_r.add(QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 50, 1, 50)), Vec3(50, 1, 50, 0), True)
     var pr = ProjectileSet(1)
@@ -98,7 +96,7 @@ def main() raises:
         var sh = ContactScene6[QuatBody6]()
         var tgt = sh.add(QuatBody6.at_rest(Vec3(10, 0, 10, 0), Inertia3.box(1, 1, 1, 1)), Vec3(0.5, 0.5, 0.5, 0), True).index()
         var ph = ProjectileSet(1)
-        var i = ph.spawn(Vec3(0, 0, 0, 0), Vec3(20, 0, 0, 0))
+        var i = ph.spawn(Vec3(0, 0, 0, 0), Vec3(20, 0, 0, 0)).value()
         if rate > 0:
             ph.set_homing(i, tgt, rate)
         var got = False
@@ -120,7 +118,7 @@ def main() raises:
     _ = pf.spawn(Vec3(0, 0, 0, 0), Vec3(100, 0, 0, 0))
     var fh = _fly(pf, sf, 30, ZERO)
     print("  fuse:", len(fh), "hit, kind", fh[0].kind, "body", fh[0].body, "at", fh[0].point)
-    s.check(len(fh) == 1 and fh[0].kind == HIT_FUSE and fh[0].body == ft and abs(fh[0].point[0] - 10) < 1e-3 and fw >= 0, "detonates at the closest approach, before the wall")
+    s.check(len(fh) == 1 and fh[0].kind == ProjectileEnd.fuse and fh[0].body == ft and abs(fh[0].point[0] - 10) < 1e-3 and fw >= 0, "detonates at the closest approach, before the wall")
 
     # ---- lead -----------------------------------------------------------------------------------------
     var tp = Vec3(20, 0, 0, 0)
@@ -156,5 +154,5 @@ def main() raises:
     pt.penetration = 0.3
     _ = pt.spawn(ZERO, Vec3(300, 0, 0, 0))
     var th = _fly(pt, st, 10, ZERO)
-    s.check(len(th) == 1 and th[0].kind == HIT_STOP and pt.live() == 0, "a 1 m wall stops a 0.3 m round")
+    s.check(len(th) == 1 and th[0].kind == ProjectileEnd.stop and pt.live() == 0, "a 1 m wall stops a 0.3 m round")
     s.finish()

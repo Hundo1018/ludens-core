@@ -25,7 +25,7 @@ from fluid.d3q19 import (
     Q, cx, cy, cz, weight, opposite, equilibrium, tau_from_viscosity,
     viscosity_from_tau,
 )
-from fluid.lbm import Lbm, CELL_SOLID, CELL_FLUID, BC_PERIODIC, BC_TUNNEL
+from fluid.lbm import Lbm, Cell, Boundary
 
 
 def main() raises:
@@ -76,7 +76,7 @@ def main() raises:
     )
 
     # ---- ORDINARY: uniform flow is a fixed point ----
-    var uni = Lbm(8, 8, 8, Real(0.05), BC_PERIODIC)
+    var uni = Lbm(8, 8, 8, Real(0.05), Boundary.periodic)
     uni.init_uniform(1.0, 0.05, 0, 0)
     var m0 = uni.total_mass()
     for _ in range(50):
@@ -96,11 +96,11 @@ def main() raises:
     # ---- ORDINARY: Poiseuille against the analytic parabola ----
     comptime NY = 21
     var nu = Real(0.1)
-    var ch = Lbm(4, NY, 4, nu, BC_PERIODIC)
+    var ch = Lbm(4, NY, 4, nu, Boundary.periodic)
     for z in range(4):
         for x in range(4):
-            ch.flag[ch.idx(x, 0, z)] = CELL_SOLID
-            ch.flag[ch.idx(x, NY - 1, z)] = CELL_SOLID
+            ch.flag[ch.idx(x, 0, z)] = Cell.solid
+            ch.flag[ch.idx(x, NY - 1, z)] = Cell.solid
     ch.init_uniform(1.0, 0, 0, 0)
     ch.force_x = Real(1e-5)
     for _ in range(6000):
@@ -124,7 +124,7 @@ def main() raises:
     )
 
     # ---- INTEGRATION: an obstacle in a tunnel ----
-    var t = Lbm(24, 12, 12, Real(0.02), BC_TUNNEL)
+    var t = Lbm(24, 12, 12, Real(0.02), Boundary.tunnel)
     t.init_uniform(1.0, 0.05, 0, 0)
     t.inlet_u = 0.05
     t.set_solid_sphere(8, 5.5, 5.5, 2.5)
@@ -168,7 +168,7 @@ def main() raises:
     )
 
     # mass with an obstacle present: bounce-back must not leak
-    var box = Lbm(16, 16, 16, Real(0.05), BC_PERIODIC)
+    var box = Lbm(16, 16, 16, Real(0.05), Boundary.periodic)
     box.init_uniform(1.0, 0.03, 0.01, 0)
     box.set_solid_box(Vec3(6, 6, 6, 0), Vec3(9, 9, 9, 0))
     var bm0 = box.total_mass()
@@ -181,7 +181,7 @@ def main() raises:
     )
 
     # ---- EXTREME ----
-    var one = Lbm(1, 1, 1, Real(0.05), BC_PERIODIC)
+    var one = Lbm(1, 1, 1, Real(0.05), Boundary.periodic)
     one.init_uniform(1.0, 0, 0, 0)
     for _ in range(10):
         one.step()
@@ -190,7 +190,7 @@ def main() raises:
         "a single periodic cell is its own neighbour and stays put",
     )
 
-    var thin = Lbm(8, 1, 8, Real(0.05), BC_PERIODIC)
+    var thin = Lbm(8, 1, 8, Real(0.05), Boundary.periodic)
     thin.init_uniform(1.0, 0.04, 0, 0)
     var tm = thin.total_mass()
     for _ in range(50):
@@ -201,7 +201,7 @@ def main() raises:
     )
 
     # tau at the stability boundary: nu -> 0 means tau -> 0.5
-    var edge = Lbm(8, 8, 8, Real(0.0005), BC_PERIODIC)
+    var edge = Lbm(8, 8, 8, Real(0.0005), Boundary.periodic)
     print("  tau at nu=5e-4:", edge.tau)
     s.check(
         Float64(edge.tau) > 0.5 and Float64(edge.tau) < 0.52,
@@ -216,7 +216,7 @@ def main() raises:
         "and the solve stays finite there rather than blowing up",
     )
 
-    var zero = Lbm(6, 6, 6, Real(0.05), BC_PERIODIC)
+    var zero = Lbm(6, 6, 6, Real(0.05), Boundary.periodic)
     zero.init_uniform(1.0, 0, 0, 0)
     for _ in range(20):
         zero.step()
@@ -226,7 +226,7 @@ def main() raises:
         "a field at rest stays exactly at rest",
     )
 
-    var full = Lbm(6, 6, 6, Real(0.05), BC_PERIODIC)
+    var full = Lbm(6, 6, 6, Real(0.05), Boundary.periodic)
     full.init_uniform(1.0, 0.05, 0, 0)
     full.set_solid_box(Vec3(0, 0, 0, 0), Vec3(5, 5, 5, 0))
     s.eqi(full.solid_count(), 216, "an obstacle can fill the whole domain")
@@ -237,7 +237,7 @@ def main() raises:
         "and then there is no fluid left to conserve",
     )
 
-    var plate = Lbm(16, 12, 6, Real(0.03), BC_TUNNEL)
+    var plate = Lbm(16, 12, 6, Real(0.03), Boundary.tunnel)
     plate.init_uniform(1.0, 0.04, 0, 0)
     plate.inlet_u = 0.04
     plate.set_solid_box(Vec3(8, 3, 0, 0), Vec3(8, 8, 5, 0))  # one cell thick
@@ -251,7 +251,7 @@ def main() raises:
         "a plate one cell thick still blocks the flow",
     )
 
-    var flush = Lbm(16, 8, 8, Real(0.03), BC_TUNNEL)
+    var flush = Lbm(16, 8, 8, Real(0.03), Boundary.tunnel)
     flush.init_uniform(1.0, 0.04, 0, 0)
     flush.inlet_u = 0.04
     flush.set_solid_box(Vec3(0, 2, 2, 0), Vec3(1, 5, 5, 0))  # touching the inlet

@@ -19,7 +19,7 @@ EXTREME     no systems at all, one system, every system conflicting with every
 """
 
 from harness.runner import Suite
-from scheduler.dispatch import Dispatch, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 from ecs.world import World
 from ecs.storage import StorageBackend
 from ecs.sparse_backend import SparseSetBackend
@@ -305,7 +305,7 @@ def main() raises:
     s.eqi(run_graph[SPARSE](True, 0, Dispatch.serial()), seq_sparse, "levels dispatched serially == sequential")
     s.eqi(run_graph[SPARSE](True, 0, Dispatch.reverse()), seq_sparse, "levels dispatched in reverse == sequential")
     s.eqi(run_graph[SPARSE](True, 4, Dispatch.work_stealing()), seq_sparse, "levels on the work-stealing pool == sequential")
-    s.eqi(run_graph[SPARSE](True, 0, Dispatch.from_host(host_reverse, None)), seq_sparse, "levels through a host C callback == sequential")
+    s.eqi(run_graph[SPARSE](True, 0, Dispatch.host(HostPool(host_reverse, None))), seq_sparse, "levels through a host C callback == sequential")
 
     var seq_arch = run_seq[ARCH]()
     var gph_arch = run_graph[ARCH](False, 0)

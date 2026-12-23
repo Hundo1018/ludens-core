@@ -13,7 +13,7 @@ from std.math import sin, cos
 from harness.bench import BenchTable
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from procedural.anim import AnimClip, BLEND_DLB, BLEND_GEODESIC
+from procedural.anim import AnimClip, PoseBlend
 from procedural.anim_graph import (
     Pose, sample_phase, BlendSpace1D, BlendSpace2D, layer, make_additive, apply_additive,
 )
@@ -30,7 +30,7 @@ def _clip(bones: Int, k: Int) raises -> AnimClip:
     return c^
 
 
-def _rows(mut t: BenchTable, bones: Int, mode: Int, tag: String) raises:
+def _rows(mut t: BenchTable, bones: Int, mode: PoseBlend, tag: String) raises:
     var clips = List[AnimClip]()
     for k in range(5):
         clips.append(_clip(bones, k))
@@ -73,6 +73,6 @@ def _rows(mut t: BenchTable, bones: Int, mode: Int, tag: String) raises:
 def main() raises:
     var t = BenchTable("Animation graph evaluation per pose (bones x nodes; DLB vs geodesic)")
     for bones in [16, 64, 256]:
-        _rows(t, bones, BLEND_DLB, "(DLB)")
-        _rows(t, bones, BLEND_GEODESIC, "(geodesic)")
+        _rows(t, bones, PoseBlend.dlb, "(DLB)")
+        _rows(t, bones, PoseBlend.geodesic, "(geodesic)")
     t.print_report()

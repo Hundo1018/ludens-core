@@ -14,7 +14,7 @@
   * `Shake`: trauma-based camera shake (Eiserloh, GDC 2016): trauma decays
     linearly, the offset is trauma^2 x max x seeded noise of time, so the same
     seed and time give the same shake.
-  * `CamSpring` (a seam, `SPRING_SPLIT` / `SPRING_MOTOR`): a critically damped
+  * `CamSpring` (a seam, `PoseSpace.split` / `PoseSpace.motor`): a critically damped
     spring on a whole pose with velocity state. SPLIT springs the position
     and the rotation (as a rotation vector) separately; MOTOR springs the
     6-vector log of the pose relative to the target, so a rotation about a
@@ -35,10 +35,8 @@ from geometry.mat import Mat4
 from geometry.motor import Motor3
 from geometry.galie import Screw3, exp_screw3, log_motor3
 from geometry.spline import BezierPath, ArcLengthTable, build_arc_length_table, build_rmf_frames, frame_at_distance, closest_point
+from .inertialize import PoseSpace
 from .noise import perlin2
-
-comptime SPRING_SPLIT = 0
-comptime SPRING_MOTOR = 1
 
 
 @fieldwise_init
@@ -224,21 +222,19 @@ def _spring_rate(half_life: Real) -> Real:
 
 struct CamSpring(Copyable, Movable):
     """Critically damped spring on a camera pose (position + rotation) with
-    velocity state. `mode` = SPRING_SPLIT or SPRING_MOTOR (see the module
+    velocity state. `mode` = PoseSpace.split or PoseSpace.motor (see the module
     note); `va` / `vb` are the rates of the translation / rotation parts
     (world velocity and rotation-vector rate for SPLIT, the screw's parts in
     the target frame for MOTOR)."""
 
-    var mode: Int
+    var mode: PoseSpace
     var half_life: Real
     var position: Vec3
     var rotation: Quat
     var va: Vec3
     var vb: Vec3
 
-    def __init__(out self, mode: Int, half_life: Real, position: Vec3, rotation: Quat) raises:
-        if mode != SPRING_SPLIT and mode != SPRING_MOTOR:
-            raise Error("CamSpring: mode must be SPRING_SPLIT or SPRING_MOTOR")
+    def __init__(out self, mode: PoseSpace, half_life: Real, position: Vec3, rotation: Quat) raises:
         if not (half_life > 0):
             raise Error("CamSpring: half_life must be > 0")
         self.mode = mode
@@ -258,7 +254,7 @@ struct CamSpring(Copyable, Movable):
         if q.x * t.x + q.y * t.y + q.z * t.z + q.w * t.w < 0:
             t = Quat(-t.x, -t.y, -t.z, -t.w)
         var zero = Vec3(0, 0, 0, 0)
-        if self.mode == SPRING_SPLIT:
+        if self.mode == .split:
             var pr = spring_damp(self.position, self.va, target_pos, self.half_life, dt)
             self.position = pr[0]
             self.va = pr[1]

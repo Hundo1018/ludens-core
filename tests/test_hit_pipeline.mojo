@@ -41,7 +41,7 @@ from procedural.anim_state import AnimGraph
 from scheduler.events import Channel
 from gameplay.runtime import Runtime, RigidBodyRef
 from gameplay.animator import AnimatorRef, AnimEvent, AnimLibrary, Animators, tick_animators
-from gameplay.combat import Swing, Hurtbox, HitResult, DETECT_ARC
+from gameplay.combat import Swing, Hurtbox, HitResult, HitDetect
 from gameplay.rules import Rules, Actor
 from gameplay.character import CharacterController
 from gameplay.movement import Mover
@@ -80,7 +80,7 @@ def _attack(open_ids: Bool) raises -> Tuple[Int, Int, List[HitResult]]:
     var ch = Channel[AnimEvent]()
     var reader = ch.register_reader()
     var win = HitWindow(e, 1 if open_ids else 99, 2)
-    var sw = Swing(0, 0.5, 1.5, 0.05, DETECT_ARC, 0.02)
+    var sw = Swing(0, 0.5, 1.5, 0.05, HitDetect.arc, 0.02)
     var boxes = List[Hurtbox]()
     # target standing in the arc at 2.2 rad, 1 m from the pivot; head capsule
     var at = Vec3(cos(Real(2.2)), 0, -sin(Real(2.2)), 0)

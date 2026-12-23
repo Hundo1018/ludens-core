@@ -22,10 +22,7 @@ Measured: recorded in the roadmap progress note after the run.
 """
 
 from harness.runner import Suite
-from gameplay.rules import (
-    FX, OP_ADD, OP_MUL, KIND_DURATION, KIND_PERIODIC, STACK_REFRESH,
-    Actor, Rules, EffectDef,
-)
+from gameplay.rules import FX, ModOp, EffectKind, Stacking, Actor, Rules, EffectDef
 from oop.rules_oop import OopCharacter
 
 comptime HEALTH = 0
@@ -38,8 +35,8 @@ def main() raises:
     var s = Suite("rules_oop")
 
     var r = Rules(HEALTH)
-    var buff = r.define(EffectDef(KIND_DURATION, 300, 0, SPEED, OP_MUL, 200, 0, 0, STACK_REFRESH, 1))
-    var dot = r.define(EffectDef(KIND_PERIODIC, 300, 30, HEALTH, OP_ADD, -10 * FX, 0, 0, STACK_REFRESH, 1))
+    var buff = r.define(EffectDef(.lasting(300), SPEED, .mul, 200, 0, 0, .refresh()))
+    var dot = r.define(EffectDef(.periodic(300, 30), HEALTH, .add, -10 * FX, 0, 0, .refresh()))
 
     var actors = List[Actor]()
     var objs = List[OopCharacter]()

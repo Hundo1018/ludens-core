@@ -30,7 +30,9 @@ one. dt = 1/60, gravity 10 m/s^2.
   6. A hall with three planes, joints, sensors, platforms, bodies at 60 m/s,
      removal and entities lowered and raised: with the broadphase and without
      it the same hash and events every tick. Left alone for 20 s, nobody is
-     below both sleep limits for 5 s without falling asleep.
+     below both sleep limits for 5 s without falling asleep, unless it touches
+     one that still moves, directly or through others: a group sleeps as one,
+     and a circle that rolls on a box keeps the box awake.
   7. `wake`, `is_sleeping`, `set_can_sleep` and `set_sleep_thresholds` by
      entity: the same in both dimensions, kept when the dimension changes,
      refused for an entity that is gone.
@@ -712,11 +714,46 @@ struct Watch(Movable):
                 on = on and dot(p.v[i], p.v[i]) < p.lin_sleep_tol ** 2 and abs(p.w[i]) < p.ang_sleep_tol
                 self.calm[pk + 1][i] = self.calm[pk + 1][i] and on
 
-    def count(self) -> Int:
+    def could_sleep(self, w: MixedWorld) -> Int:
+        """How many of them touch nobody who moves, directly or through
+        others."""
+        var pairs = List[Array[Int, 4]]()  # world and body of each side, both dynamic
+        for k in range(len(w.w3.contacts)):
+            ref ct = w.w3.contacts[k]
+            if ct.a >= 0 and ct.b >= 0 and w.w3.motion[ct.a] == MOTION_DYNAMIC and w.w3.motion[ct.b] == MOTION_DYNAMIC:
+                pairs.append([0, ct.a, 0, ct.b])
+        for pk in range(len(w.w2s)):
+            ref p = w.w2s[pk]
+            for k in range(len(p.contacts)):
+                ref ct = p.contacts[k]
+                if ct.a >= 0 and ct.b >= 0 and p.motion[ct.a] == MOTION_DYNAMIC and p.motion[ct.b] == MOTION_DYNAMIC:
+                    pairs.append([pk + 1, ct.a, pk + 1, ct.b])
+        for k in range(len(w.cross)):
+            ref ct = w.cross[k]
+            if w.w3.motion[ct.a] == MOTION_DYNAMIC and w.w2s[ct.plane].motion[ct.b] == MOTION_DYNAMIC:
+                pairs.append([0, ct.a, ct.plane + 1, ct.b])
+        for k in range(len(w.faces)):
+            ref f = w.faces[k]
+            if w.w3.motion[f.a] == MOTION_DYNAMIC and w.w2s[f.plane].motion[f.b] == MOTION_DYNAMIC:
+                pairs.append([0, f.a, f.plane + 1, f.b])
+        var moves = self.calm.copy()  # awake and not calm, or touching one that is
+        for k in range(len(moves)):
+            for i in range(len(moves[k])):
+                var on = w.w3.awake[i] and w.w3.motion[i] == MOTION_DYNAMIC if k == 0 else w.w2s[k - 1].awake[i] and w.w2s[k - 1].motion[i] == MOTION_DYNAMIC
+                moves[k][i] = on and not self.calm[k][i]
+        var more = True
+        while more:
+            more = False
+            for k in range(len(pairs)):
+                var p = pairs[k].copy()
+                if moves[p[0]][p[1]] != moves[p[2]][p[3]]:
+                    moves[p[0]][p[1]] = True
+                    moves[p[2]][p[3]] = True
+                    more = True
         var n = 0
-        for k in range(len(self.calm)):
-            for i in range(len(self.calm[k])):
-                n += Int(self.calm[k][i])
+        for k in range(len(moves)):
+            for i in range(len(moves[k])):
+                n += Int(self.calm[k][i] and not moves[k][i])
         return n
 
 
@@ -752,7 +789,7 @@ def check_hall(mut s: Suite) raises:
         for _ in range(300):
             a.w.step(DT)
             watch.look(a.w)
-        s.eqi(watch.count(), 0, name + "alone for 20 s: nobody was below both limits for the last 5 s and awake (" + String(awake_count(a.w)) + " awake)")
+        s.eqi(watch.could_sleep(a.w), 0, name + "alone for 20 s: nobody was below both limits for the last 5 s, touched nobody who moves, and was awake (" + String(awake_count(a.w)) + " awake)")
         var bad = 0
         for k in range(len(a.loose)):
             var p = a.w.position3(a.loose[k])

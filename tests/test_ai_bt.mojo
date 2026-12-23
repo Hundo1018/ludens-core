@@ -12,23 +12,15 @@ child all raise, 10 000 agents share one tree with separate state.
 
 from harness.runner import Suite
 from geometry.vec import Real
-from ai.blackboard import Blackboard, CMP_TRUE, CMP_LT
-from ai.bt import (
-    BehaviorTree,
-    BtState,
-    BtHost,
-    bt_tick,
-    SUCCESS,
-    FAILURE,
-    RUNNING,
-)
+from ai.blackboard import Blackboard, Cmp
+from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, BtStatus
 
 
 struct Host(BtHost):
     """Action i runs for `dur[i]` ticks then returns `result[i]`."""
 
     var dur: List[Int]
-    var result: List[Int]
+    var result: List[BtStatus]
     var left: List[Int]
     var aborted: List[Int]
     var service_calls: Int
@@ -36,20 +28,20 @@ struct Host(BtHost):
 
     def __init__(out self, n: Int):
         self.dur = List[Int](length=n, fill=1)
-        self.result = List[Int](length=n, fill=SUCCESS)
+        self.result = List[BtStatus](length=n, fill=BtStatus.success)
         self.left = List[Int](length=n, fill=-1)
         self.aborted = List[Int]()
         self.service_calls = 0
         self.check_value = True
 
-    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> Int:
+    def run(mut self, agent: Int, action: Int, mut bb: Blackboard) -> BtStatus:
         if self.left[action] < 0:
             self.left[action] = self.dur[action]
         self.left[action] -= 1
         if self.left[action] <= 0:
             self.left[action] = -1
             return self.result[action]
-        return RUNNING
+        return BtStatus.running
 
     def abort(mut self, agent: Int, action: Int, mut bb: Blackboard):
         self.aborted.append(action)
@@ -74,12 +66,12 @@ def main() raises:
     var h1 = Host(4)
     h1.dur[1] = 3
     var st1 = BtState(t1)
-    var r = List[Int]()
+    var r = List[BtStatus]()
     var runs = List[Int]()
     for _ in range(3):
         r.append(bt_tick(t1, st1, h1, 0, bb))
         runs.append(len(st1.leaves_run))
-    s.check(r[0] == RUNNING and r[1] == RUNNING and r[2] == SUCCESS, "sequence: A then B (3 ticks) -> R R S")
+    s.check(r[0] == BtStatus.running and r[1] == BtStatus.running and r[2] == BtStatus.success, "sequence: A then B (3 ticks) -> R R S")
     s.check(runs[0] == 2 and runs[1] == 1 and runs[2] == 1, "memory: A is not re-run while B is running")
 
     # ---- reactive selector preempts and aborts ----
@@ -87,7 +79,7 @@ def main() raises:
     var sel = t2.selector(reactive=True)
     var hi = t2.sequence(reactive=True)
     t2.add_child(sel, hi)
-    t2.add_child(hi, t2.condition(0, CMP_TRUE))
+    t2.add_child(hi, t2.condition(0, Cmp.is_true))
     t2.add_child(hi, t2.action(0))
     t2.add_child(sel, t2.action(1))
     var h2 = Host(4)
@@ -106,15 +98,15 @@ def main() raises:
 
     # ---- guard with abort ----
     var t3 = BehaviorTree()
-    var g = t3.guard(1, CMP_LT, 5.0, abort=True)
+    var g = t3.guard(1, Cmp.lt, 5.0, abort=True)
     t3.add_child(g, t3.action(2))
     var h3 = Host(4)
     h3.dur[2] = 100
     var st3 = BtState(t3)
     bb.set(1, 1.0)
-    s.eqi(bt_tick(t3, st3, h3, 0, bb), RUNNING, "guard holds: child runs")
+    s.eq(bt_tick(t3, st3, h3, 0, bb), BtStatus.running, "guard holds: child runs")
     bb.set(1, 9.0)
-    s.eqi(bt_tick(t3, st3, h3, 0, bb), FAILURE, "guard fails: running child aborted, FAILURE")
+    s.eq(bt_tick(t3, st3, h3, 0, bb), BtStatus.failure, "guard fails: running child aborted, FAILURE")
     s.check(len(h3.aborted) == 1 and h3.aborted[0] == 2, "guard abort reached the host")
 
     # ---- parallel: need 2 of 3 ----
@@ -128,16 +120,16 @@ def main() raises:
     h4.dur[1] = 3
     h4.dur[2] = 50
     var st4 = BtState(t4)
-    s.eqi(bt_tick(t4, st4, h4, 0, bb), RUNNING, "parallel: none done yet")
-    s.eqi(bt_tick(t4, st4, h4, 0, bb), RUNNING, "parallel: one success")
-    s.eqi(bt_tick(t4, st4, h4, 0, bb), SUCCESS, "parallel: two successes -> SUCCESS")
+    s.eq(bt_tick(t4, st4, h4, 0, bb), BtStatus.running, "parallel: none done yet")
+    s.eq(bt_tick(t4, st4, h4, 0, bb), BtStatus.running, "parallel: one success")
+    s.eq(bt_tick(t4, st4, h4, 0, bb), BtStatus.success, "parallel: two successes -> SUCCESS")
     s.check(len(h4.aborted) == 1 and h4.aborted[0] == 2, "the still-running child is aborted")
     var h4b = Host(4)
-    h4b.result[0] = FAILURE
-    h4b.result[1] = FAILURE
+    h4b.result[0] = BtStatus.failure
+    h4b.result[1] = BtStatus.failure
     h4b.dur[2] = 50
     var st4b = BtState(t4)
-    s.eqi(bt_tick(t4, st4b, h4b, 0, bb), FAILURE, "parallel: two failures make 2 of 3 impossible")
+    s.eq(bt_tick(t4, st4b, h4b, 0, bb), BtStatus.failure, "parallel: two failures make 2 of 3 impossible")
 
     # ---- repeat, cooldown, wait, service ----
     var t5 = BehaviorTree()
@@ -146,7 +138,7 @@ def main() raises:
     var h5 = Host(4)
     var st5 = BtState(t5)
     var ticks = 0
-    while bt_tick(t5, st5, h5, 0, bb) == RUNNING and ticks < 10:
+    while bt_tick(t5, st5, h5, 0, bb) == BtStatus.running and ticks < 10:
         ticks += 1
     s.eqi(ticks, 2, "repeat(3) of a 1-tick action: 2 RUNNING ticks then SUCCESS")
 
@@ -157,7 +149,7 @@ def main() raises:
     var st6 = BtState(t6)
     var pattern = String("")
     for _ in range(12):
-        pattern += "S" if bt_tick(t6, st6, h6, 0, bb) == SUCCESS else "F"
+        pattern += "S" if bt_tick(t6, st6, h6, 0, bb) == BtStatus.success else "F"
     s.check(pattern == "SFFFFSFFFFSF", "cooldown(5): one success every 5 ticks (" + pattern + ")")
 
     var t7 = BehaviorTree()
@@ -167,7 +159,7 @@ def main() raises:
     var h7 = Host(4)
     var st7 = BtState(t7)
     var waited = 0
-    while bt_tick(t7, st7, h7, 0, bb) == RUNNING:
+    while bt_tick(t7, st7, h7, 0, bb) == BtStatus.running:
         waited += 1
     s.eqi(waited, 9, "wait(10): 9 RUNNING ticks then SUCCESS")
     s.eqi(h7.service_calls, 3, "service every 4 ticks over 10 ticks: 3 calls")
@@ -184,14 +176,14 @@ def main() raises:
     deep.validate()
     var hd = Host(4)
     var std = BtState(deep)
-    s.eqi(bt_tick(deep, std, hd, 0, bb), SUCCESS, "20 000 inverters over SUCCESS = SUCCESS (even count)")
+    s.eq(bt_tick(deep, std, hd, 0, bb), BtStatus.success, "20 000 inverters over SUCCESS = SUCCESS (even count)")
 
     var leaf = BehaviorTree()
     _ = leaf.check(0)
     var hl = Host(4)
     hl.check_value = False
     var stl = BtState(leaf)
-    s.eqi(bt_tick(leaf, stl, hl, 0, bb), FAILURE, "single host-condition leaf")
+    s.eq(bt_tick(leaf, stl, hl, 0, bb), BtStatus.failure, "single host-condition leaf")
 
     var raised = False
     try:

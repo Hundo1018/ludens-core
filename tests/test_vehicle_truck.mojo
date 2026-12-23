@@ -21,7 +21,7 @@ from physics.solver6 import ContactScene6
 from gameplay.vehicle import Vehicle, VehicleInput, spawn_chassis
 from gameplay.vehicle_wheel import RayWheel
 from gameplay.vehicle_truck import truck_config
-from gameplay.vehicle_drive import DIFF_OPEN, DIFF_LSD, DIFF_LOCKED
+from gameplay.vehicle_drive import Differential
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -120,7 +120,7 @@ def main() raises:
     var sums = List[Real]()
     var a1s = List[Real]()
     var a2s = List[Real]()
-    for kind in [DIFF_OPEN, DIFF_LSD, DIFF_LOCKED]:
+    for kind in [Differential.open, Differential.lsd, Differential.locked]:
         var sc3 = road()
         var id3 = spawn_chassis(sc3, cfg, Vec3(0, 1.1, 0, 0))
         var v3 = Vehicle[RayWheel].attach(sc3, id3, cfg.copy(), RayWheel())

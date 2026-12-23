@@ -13,12 +13,12 @@ from std.sys import has_accelerator
 from max.gpu.host import DeviceContext
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_TUNNEL, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from fluid.lbm_gpu import LbmGpu
 
 
 def _tunnel() -> Lbm:
-    var t = Lbm(40, 20, 20, Real(0.02), BC_TUNNEL)
+    var t = Lbm(40, 20, 20, Real(0.02), Boundary.tunnel)
     t.init_uniform(1.0, 0.05, 0, 0)
     t.inlet_u = 0.05
     t.set_solid_sphere(12, 9.5, 9.5, 3)
@@ -53,12 +53,12 @@ def main() raises:
         s.check(w < 1e-5, "GPU distributions == CPU to float32 noise")
         s.check(abs(cpu.total_mass() - host.total_mass()) / cpu.total_mass() < 1e-5, "mass agrees")
 
-        var pc = Lbm(8, 16, 8, Real(0.05), BC_PERIODIC)
+        var pc = Lbm(8, 16, 8, Real(0.05), Boundary.periodic)
         pc.init_uniform(1.0, 0, 0, 0)
         pc.force_x = 1e-5
         pc.set_solid_box(Vec3(0, 0, 0, 0), Vec3(7, 0, 7, 0))
         pc.set_solid_box(Vec3(0, 15, 0, 0), Vec3(7, 15, 7, 0))
-        var ph = Lbm(8, 16, 8, Real(0.05), BC_PERIODIC)
+        var ph = Lbm(8, 16, 8, Real(0.05), Boundary.periodic)
         ph.init_uniform(1.0, 0, 0, 0)
         ph.force_x = 1e-5
         ph.set_solid_box(Vec3(0, 0, 0, 0), Vec3(7, 0, 7, 0))

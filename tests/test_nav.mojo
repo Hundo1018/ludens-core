@@ -11,7 +11,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import NavMesh, bake_navmesh, dist3
-from nav.path import NavPath, PolyFunnel, GridAStar, FlowFieldPath, PATH_OFFMESH
+from nav.path import NavPath, PolyFunnel, GridAStar, FlowFieldPath, PathLink
 
 
 def _v(x: Real, y: Real, z: Real) -> Vec3:
@@ -74,7 +74,7 @@ def _cfg() -> NavBakeConfig:
 def _valid(mesh: NavMesh, p: NavPath) -> Bool:
     """Every walking segment stays on the mesh."""
     for i in range(1, len(p.points)):
-        if p.flags[i - 1] == PATH_OFFMESH:
+        if p.flags[i - 1] == PathLink.offmesh:
             continue
         if not mesh.raycast(p.points[i - 1], p.points[i]):
             return False
@@ -83,7 +83,7 @@ def _valid(mesh: NavMesh, p: NavPath) -> Bool:
 
 def _has_offmesh(p: NavPath) -> Bool:
     for f in p.flags:
-        if f == PATH_OFFMESH:
+        if f == PathLink.offmesh:
             return True
     return False
 
@@ -117,8 +117,8 @@ def main() raises:
     var sc = _wall_scene()
     var mesh = bake_navmesh(sc.verts, sc.tris, cfg)
     s.check(mesh.poly_count() > 0, "wall scene bakes polygons")
-    s.check(mesh.find_poly(_v(10, 0, 8)) < 0, "wall cell is not walkable")
-    s.check(mesh.find_poly(_v(10, 0, 18)) >= 0, "gap above the wall is walkable")
+    s.check(mesh.find_poly(_v(10, 0, 8)) is None, "wall cell is not walkable")
+    s.check(mesh.find_poly(_v(10, 0, 18)) is not None, "gap above the wall is walkable")
     var a = _v(5, 0, 4)
     var b = _v(15, 0, 4)
     var pf = PolyFunnel()
@@ -160,7 +160,7 @@ def main() raises:
     var pr = pf.find(mr, _v(2, 0, 3), _v(16, 2, 3))
     s.check(pr.found, "ramp path found")
     s.almost(Float64(pr.points[len(pr.points) - 1][1]), 2.0, "path ends on the platform", tol=0.15)
-    s.almost(Float64(mr.height_at(mr.find_poly(_v(9, 1, 3)), _v(9, 1, 3))), 1.0, "ramp mid height", tol=0.15)
+    s.almost(Float64(mr.height_at(mr.find_poly(_v(9, 1, 3)).value(), _v(9, 1, 3))), 1.0, "ramp mid height", tol=0.15)
     s.check(_valid(mr, pr), "ramp path on mesh")
 
     # ---- 4. steps: 0.3 m climbs, 0.6 m does not ----
@@ -177,8 +177,8 @@ def main() raises:
     lc.quad(0, 0, 10, 10, 0)
     lc.box(_v(3, 1.0, 3), _v(7, 1.2, 7))
     var ml = bake_navmesh(lc.verts, lc.tris, cfg)
-    s.check(ml.field.span_at(_v(5, 0, 5), 0.3) < 0, "no floor under a 1.0 m ceiling")
-    s.check(ml.find_poly(_v(1, 0, 1)) >= 0, "floor outside the slab")
+    s.check(ml.field.span_at(_v(5, 0, 5), 0.3) is None, "no floor under a 1.0 m ceiling")
+    s.check(ml.find_poly(_v(1, 0, 1)) is not None, "floor outside the slab")
     var pl = pf.find(ml, _v(1, 0, 5), _v(9, 0, 5))
     s.check(pl.found and _valid(ml, pl), "path goes around the low ceiling")
 
@@ -240,7 +240,7 @@ def main() raises:
     hole.quad(0, 4, 4, 6, 0)
     hole.quad(6, 4, 10, 6, 0)  # 2 x 2 hole in the middle
     var mh = bake_navmesh(hole.verts, hole.tris, cfg)
-    s.check(mh.find_poly(_v(5, 0, 5)) < 0, "hole is not walkable")
+    s.check(mh.find_poly(_v(5, 0, 5)) is None, "hole is not walkable")
     var ph = pf.find(mh, _v(1, 0, 5), _v(9, 0, 5))
     s.check(ph.found and _valid(mh, ph) and ph.length() > 8.0, "path goes around the hole")
     raised = False
