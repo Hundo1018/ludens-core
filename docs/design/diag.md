@@ -35,7 +35,7 @@ whoever owns the world (e.g. `ContactScene6.diag`) and passed `mut` to subsystem
   `to_chrome_json()` → Chrome trace / Perfetto. Compile-time off switch `LUDENS_TRACE`.
 - `diag/draw.mojo` — `DrawQueue[dtype]`: line/sphere/box/arrow/text/point commands with color + lifetime
   (frames); `tick()` ages & removes; capacity + drop counter.
-- `diag/arena.mojo` (17.34) — `FrameArena` bump allocator over one allocation, `reset()` per frame;
+- `diag/arena.mojo` (17.34) — `FrameArena` bump allocator over one allocation, `reset()` per frame (used by `ContactScene6` for its step temporaries, 17.79);
   typed `alloc[T](n) -> Span`; used by DrawQueue / batched queries. Seam: List-per-frame vs arena.
 
 ## Wiring (定律 v3 — must be reached by production paths)

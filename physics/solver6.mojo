@@ -97,9 +97,10 @@ from collision.hull import HullShape
 from collision.trimesh import TriMesh, HeightField
 from diag.counters import (
     Counters, PARALLEL_FALLBACK_SERIAL, COLOR_OVERFLOW, NAN_QUARANTINED, TIER_FALLBACK,
-    NARROWPHASE_PAIRS, CONTACT_MANIFOLDS, CONTACT_POINTS, VELOCITY_CLAMPED, TRACE_DROPPED, CONTACT_DROPPED,
+    ARENA_OVERFLOW, NARROWPHASE_PAIRS, CONTACT_MANIFOLDS, CONTACT_POINTS, VELOCITY_CLAMPED, TRACE_DROPPED, CONTACT_DROPPED,
 )
 from diag.log import LogRing, log
+from diag.arena import FrameArena, ScratchList
 from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
@@ -112,6 +113,8 @@ from .softbody import SoftBody, SP, SEdge
 from .contact6 import (
     island_color,
     ContactConstraint,
+    KeyIndex,
+    sort_keys,
     contact_island,
     make_contact,
     cache_index,
@@ -317,6 +320,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var events: List[ContactEvent]
     var _prev_keys: List[Int]
     var _prev_peak: List[Real]  # 17.49: peak impulse per `_prev_keys` entry
+    # ROADMAP 17.79: memory a step reuses, so a steady scene allocates nothing. `_scratch` is emptied where a step
+    # collects its contacts; the lists keep their capacity between steps (`_spare` is the cache of two steps ago).
+    var _scratch: FrameArena
+    var _spare: List[ContactConstraint]
+    var _cidx: KeyIndex
+    var _at: KeyIndex
+    var _peaks: KeyIndex
+    var _weld: KeyIndex
+    var _cur_keys: List[Int]
+    var _cur_peak: List[Real]
     # ROADMAP 17.85: tiered simulation. A tier table (per tier: iters,
     # substeps, period; period 0 = never solved) and a tier per body slot
     # (missing entries = tier 0). Empty table = untiered (the existing path).
@@ -389,6 +402,14 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.events = List[ContactEvent]()
         self._prev_keys = List[Int]()
         self._prev_peak = List[Real]()
+        self._scratch = FrameArena(0)
+        self._spare = List[ContactConstraint]()
+        self._cidx = KeyIndex()
+        self._at = KeyIndex()
+        self._peaks = KeyIndex()
+        self._weld = KeyIndex()
+        self._cur_keys = List[Int]()
+        self._cur_peak = List[Real]()
         self.tier_iters = List[Int]()
         self.tier_substeps = List[Int]()
         self.tier_period = List[Int]()
@@ -1978,27 +1999,31 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         _ = len(dirs)
         return out^
 
-    def _constraint_edges(self, pairs: List[ContactConstraint]) -> List[Int]:
+    def _constraint_edges(mut self, pairs: List[ContactConstraint]) -> Span[Int, MutUntrackedOrigin]:
         """The flat `(a, b)` edge list `islands.refresh_islands` takes:
         this step's contacts first, then the joints -- the order the island
         union-find has always merged them in."""
-        var edges = List[Int](capacity=2 * (len(pairs) + len(self.joints) + len(self.drives)))
+        var edges = self._scratch.scratch[Int](2 * (len(pairs) + len(self.joints) + len(self.drives)), 0)
+        var e = 0
         for c in range(len(pairs)):
-            edges.append(pairs[c].a)
-            edges.append(pairs[c].b)
+            edges[e] = pairs[c].a
+            edges[e + 1] = pairs[c].b
+            e += 2
         for c in range(len(self.joints)):
             if self.joints[c].kind == JOINT_BROKEN:
                 continue
-            edges.append(self.joints[c].a)
-            edges.append(self.joints[c].b)
+            edges[e] = self.joints[c].a
+            edges[e + 1] = self.joints[c].b
+            e += 2
         for c in range(len(self.drives)):
-            edges.append(self.drives[c].a)
-            edges.append(self.drives[c].b)
-        return edges^
+            edges[e] = self.drives[c].a
+            edges[e + 1] = self.drives[c].b
+            e += 2
+        return edges[:e]
 
     def _narrow_reuse(
-        mut self, ci: List[Int], cj: List[Int], n: Int, spec_dt: Real, margin_base: Real,
-        mut raws: List[RawContact], mut sraws: List[RawContact],
+        mut self, ci: ScratchList[Int], cj: ScratchList[Int], n: Int, spec_dt: Real, margin_base: Real,
+        mut raws: ScratchList[RawContact], mut sraws: ScratchList[RawContact],
     ):
         """ROADMAP 17.85: the narrowphase with `SolverConfig.reuse_still_pairs`.
         `try_pair` is a function of the colliders, both poses and linear
@@ -2063,8 +2088,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_cnt = ncnt^
         self._np_slo = nslo^
         self._np_scnt = nscnt^
-        self._np_raws = raws.copy()
-        self._np_sraws = sraws.copy()
+        self._np_raws = raws.to_list()
+        self._np_sraws = sraws.to_list()
         self._np_pose = poses^
         self._np_vel = vels^
         self._np_omega = omegas^
@@ -2105,11 +2130,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         is bit-identical to `par=False`."""
         # reserved from last step's contact count (ROADMAP 17.79): these
         # lists were rebuilt from empty every step, ~9 reallocations each
+        # (17.79 again: now they come out of the scene's arena)
+        self._scratch.reset()
         var est = len(self.cache) + 8
-        var raws = List[RawContact](capacity=est)
-        var sraws = List[RawContact]()
-        var ci = List[Int](capacity=2 * est)
-        var cj = List[Int](capacity=2 * est)
+        var raws = ScratchList[RawContact](self._scratch, est)
+        var sraws = ScratchList[RawContact](self._scratch, 0)
+        var ci = ScratchList[Int](self._scratch, 2 * est)
+        var cj = ScratchList[Int](self._scratch, 2 * est)
         self.trace.begin("broadphase")
         var n = len(self.bset.bodies)
         # ROADMAP 17.5: two bodies held together by a live weld do not collide
@@ -2117,15 +2144,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         # solids); the pair collides normally the step after the weld breaks.
         # Built only when a weld exists, so scenes without one are untouched.
         # ROADMAP 17.47: likewise any joint whose ext says collide = False.
-        var weld_keys = Dict[Int, Bool]()
+        self._weld.reset(len(self.joints))
+        var has_weld = False
         for c in range(len(self.joints)):
             if self.joints[c].kind == JOINT_BROKEN:
                 continue
             if self.joints[c].kind == JOINT_WELD or (c < len(self.jext) and not self.jext[c].collide):
                 var wa = min(self.joints[c].a, self.joints[c].b)
                 var wb = max(self.joints[c].a, self.joints[c].b)
-                weld_keys[wa * n + wb] = True
-        var has_weld = len(weld_keys) > 0
+                self._weld.put(wa * n + wb, 1)
+                has_weld = True
         if use_bp:
             # `Self.BP.dim` is a dependent expression that never unifies
             # with the literal `3` `ColliderSet.fat_aabb` returns, even
@@ -2207,7 +2235,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 # `is_static_bool` alone).
                 if self.bset.is_removed(i) or self.bset.is_removed(j):
                     continue
-                if has_weld and (min(i, j) * n + max(i, j)) in weld_keys:
+                if has_weld and self._weld.get(min(i, j) * n + max(i, j), 0) == 1:
                     continue
                 self.counters.incr(NARROWPHASE_PAIRS)
                 ci.append(i)
@@ -2223,13 +2251,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # less). Without the cull every pair reached the narrowphase:
             # 64 cylinders on a floor made 2080 hull tests per step (18 ms)
             # for 64 real contacts.
-            var fat = List[AABB[3]](capacity=n)
+            var fat = ScratchList[AABB[3]](self._scratch, n)
             # #216: a non-finite fat box (NaN / Inf pose or velocity) pairs
             # with nothing; `overlaps` reads a NaN box as touching every box.
-            var finite = List[Bool](capacity=n)
+            var finite = self._scratch.scratch[Bool](n, False)
             for i in range(n):
                 fat.append(self.colliders.fat_aabb(i, self._pose(i), self._reach_vel(i), spec_dt, margin_base))
-                finite.append(_box_finite(fat[i]))
+                finite[i] = _box_finite(fat[i])
             for i in range(n):
                 for j in range(i + 1, n):
                     if not (finite[i] and finite[j] and fat[i].overlaps(fat[j])):
@@ -2237,14 +2265,14 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         # counts what the brute loop examines (test_work_counters)
                         if self.bset.is_dynamic(i) or self.bset.is_dynamic(j):
                             if not (self.bset.is_removed(i) or self.bset.is_removed(j)):
-                                if not (has_weld and (i * n + j) in weld_keys):
+                                if not (has_weld and self._weld.get(i * n + j, 0) == 1):
                                     self.counters.incr(NARROWPHASE_PAIRS)
                         continue
                     # ROADMAP 17.0i: a removed body's collider row is stale
                     # (see the broadphase branch's matching comment above).
                     if self.bset.is_removed(i) or self.bset.is_removed(j):
                         continue
-                    if has_weld and (i * n + j) in weld_keys:
+                    if has_weld and self._weld.get(i * n + j, 0) == 1:
                         continue
                     # same rule as the broadphase branch above: skip only
                     # when NEITHER side is dynamic (static-static,
@@ -2283,25 +2311,41 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 )
         self.trace.end()
         self.trace.begin("contact_prep")
-        self.sensor_pairs = List[ContactConstraint]()  # rebuilt with the solved pairs
+        self.sensor_pairs.clear()  # rebuilt with the solved pairs
         for c in range(len(sraws)):
             self.sensor_pairs.append(make_sensor_contact(sraws[c]))
         self.counters.incr(CONTACT_MANIFOLDS, Int64(len(raws)))
         for c in range(len(raws)):
             self.counters.incr(CONTACT_POINTS, Int64(raws[c].m.count))
-        var cidx = cache_index(self.cache)
-        var pairs: List[ContactConstraint]
+        cache_index(self.cache, self._cidx)
+        var pairs = List[ContactConstraint]()
+        swap(pairs, self._spare)
+        pairs.clear()
         if fan:
-            pairs = prep_parallel(self.bset, self.colliders, self.cache, cidx, raws, warm, workers, dispatch, margin_base / SPEC_BASE)
+            prep_parallel(self.bset, self.colliders, self.cache, self._cidx, raws, warm, workers, dispatch, margin_base / SPEC_BASE, pairs)
         else:
-            pairs = List[ContactConstraint](capacity=len(raws))
+            # no `reserve`: it grows a list by exactly what is missing, which allocates at every new maximum (17.79)
             for c in range(len(raws)):
-                pairs.append(make_contact(self.bset, self.colliders, self.cache, cidx, raws[c], warm, margin_base / SPEC_BASE))
+                pairs.append(make_contact(self.bset, self.colliders, self.cache, self._cidx, raws[c], warm, margin_base / SPEC_BASE))
         if len(self.material_mu) > 0 or len(self.material_hz) > 0:
             self._apply_materials(pairs)
         apply_rules(self.bset, self.rules, pairs)
         self.trace.end()
         return pairs^
+
+    def _keep_pairs(mut self, var pairs: List[ContactConstraint]):
+        """The step's contacts become the warm-start cache; the old cache's memory holds the next step's contacts."""
+        swap(self.cache, pairs)
+        self._spare = pairs^
+        if self._scratch.overflow_count > 0:
+            self.counters.incr(ARENA_OVERFLOW, Int64(self._scratch.overflow_count))
+            self._scratch.overflow_count = 0
+
+    def use_scratch_block(mut self, block: Span[UInt8, MutUntrackedOrigin]):
+        """Take the step's temporaries (candidate pairs, raw contacts, boxes, island and support-graph arrays) from the
+        host's memory (ROADMAP 17.75): it must outlive the scene and is never freed here. What does not fit is allocated
+        for that step alone and counted in `ARENA_OVERFLOW`; the result of the step does not depend on the block."""
+        self._scratch = FrameArena.from_block(block)
 
     def step(mut self, dt: Real, gravity: Vec3, iters: Int = 8):
         # 1. Gravity on dynamic bodies only (velocity level) -- kinematic
@@ -2335,11 +2379,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
 
     def _reset_joint_sums(mut self):
         var n = len(self.joints)
-        self.jsum_f = List[Vec3](capacity=n)
-        self.jsum_t = List[Vec3](capacity=n)
-        self.jspan = List[Real](capacity=n)
-        self.jexcess = List[Vec3](capacity=n)
-        self.jexcess_up = List[Int](capacity=n)
+        self.jsum_f.clear()
+        self.jsum_t.clear()
+        self.jspan.clear()
+        self.jexcess.clear()
+        self.jexcess_up.clear()
         for _ in range(n):
             self.jsum_f.append(Vec3(0, 0, 0, 0))
             self.jsum_t.append(Vec3(0, 0, 0, 0))
@@ -2474,38 +2518,39 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         Sensor overlaps are included: a trigger volume that never receives an
         impulse still has to say when something entered it, and that is the
         whole reason sensors exist."""
-        self.events = List[ContactEvent]()
-        var cur = List[Int](capacity=len(pairs) + len(self.sensor_pairs))
-        var at = Dict[Int, Int]()  # key -> pair index (contacts only)
+        self.events.clear()
+        var cur = List[Int]()
+        swap(cur, self._cur_keys)
+        cur.clear()
+        self._at.reset(len(pairs))  # key -> pair index (contacts only)
         var filt = self.bset.any_report
         for c in range(len(pairs)):
             if filt and not (self.bset.report[pairs[c].a] or self.bset.report[pairs[c].b]):
                 continue
             var k = pack_key(pairs[c].a, pairs[c].b, pairs[c].feat)
             cur.append(k)
-            at[k] = c
+            self._at.put(k, c)
         for c in range(len(self.sensor_pairs)):
             ref sp = self.sensor_pairs[c]
             if filt and not (self.bset.report[sp.a] or self.bset.report[sp.b]):
                 continue
             cur.append(pack_key(sp.a, sp.b, sp.feat))
-        sort(cur)
+        sort_keys(cur, self._scratch.scratch[Int](len(cur), 0))
         diff_events(cur, self._prev_keys, self.events)
         # ROADMAP 17.49 payload. `diff_events` emits in key order, so the
         # previous peaks are looked up by key; the new peaks follow `cur`.
-        var prev_peak = Dict[Int, Real]()
-        for i in range(len(self._prev_keys)):
-            if i < len(self._prev_peak):
-                prev_peak[self._prev_keys[i]] = self._prev_peak[i]
-        var peak_of = Dict[Int, Real]()
+        self._peaks.reset(len(self._prev_keys))  # key -> index into `_prev_peak`
+        for i in range(min(len(self._prev_keys), len(self._prev_peak))):
+            self._peaks.put(self._prev_keys[i], i)
         for e in range(len(self.events)):
             ref ev = self.events[e]
             var k = pack_key(ev.a, ev.b, ev.feat)
-            var before = prev_peak.get(k, Real(0))
+            var pi = self._peaks.get(k, -1)
+            var before = self._prev_peak[pi] if pi >= 0 else Real(0)
             if ev.kind == EV_ENDED:
                 ev.peak = before
                 continue
-            var c = at.get(k, -1)
+            var c = self._at.get(k, -1)
             if c >= 0:
                 ref pr = pairs[c]
                 var total = Real(0)
@@ -2528,11 +2573,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     var rel = self.bset.bodies[ev.b].velocity_at(ev.point) - self.bset.bodies[ev.a].velocity_at(ev.point)
                     ev.tvel = rel - pr.m.normal * dot(rel, pr.m.normal)
             ev.peak = max(before, ev.impulse) if ev.kind == EV_STAY else ev.impulse
-            peak_of[k] = ev.peak
-        self._prev_peak = List[Real](capacity=len(cur))
+        self._peaks.reset(len(self.events))  # key -> index into `events`, the ended ones left out
+        for e in range(len(self.events)):
+            if self.events[e].kind != EV_ENDED:
+                self._peaks.put(pack_key(self.events[e].a, self.events[e].b, self.events[e].feat), e)
+        self._cur_peak.clear()
         for i in range(len(cur)):
-            self._prev_peak.append(peak_of.get(cur[i], Real(0)))
-        self._prev_keys = cur^
+            var e = self._peaks.get(cur[i], -1)
+            self._cur_peak.append(self.events[e].peak if e >= 0 else Real(0))
+        swap(self._prev_peak, self._cur_peak)
+        swap(self._prev_keys, cur)
+        self._cur_keys = cur^
 
     def _quarantine_nonfinite(mut self):
         """End-of-step NaN/Inf scan (audit E3/E22-adjacent; the `docs
@@ -2744,7 +2795,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         colour-parallel solver must then refuse the frame."""
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         var pairs = self._collect_pairs(True, dt, cfg.broadphase, cfg.margin_base)
-        refresh_islands(self.bset, self._constraint_edges(pairs), len(pairs))
+        var edges = self._constraint_edges(pairs)
+        refresh_islands(self.bset, edges, len(pairs), self._scratch)
         _ = self._color_pairs(pairs, clo, chi)
         return pairs^
 
@@ -2754,13 +2806,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """The second half: restitution, sleep, NaN quarantine, debug draw,
         events, warm-start cache -- the serial `step`'s tail, unchanged."""
         restitution_pass(self.bset, pairs, 0, len(pairs), 4, cfg.restitution_threshold)
-        update_sleep(self.bset, dt, cfg)
+        update_sleep(self.bset, dt, cfg, self._scratch)
         self._quarantine_nonfinite()
         comptime if DEBUG_DRAW_ON:
             self._emit_debug_draw(pairs)
         if self.events_on:
             self._emit_events(pairs)
-        self.cache = pairs^
+        self._keep_pairs(pairs^)
 
     def step_soft(
         mut self,
@@ -2798,17 +2850,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         cfg.max_mass_ratio = max_mass_ratio
         self.step(dt, gravity, cfg)
 
-    def _own_excess(self, gravity: Vec3) -> List[Real]:
+    def _own_excess(mut self, gravity: Vec3) -> Span[Real, MutUntrackedOrigin]:
         """ROADMAP 17.19 A2: per body, the upward force its scaled mass adds
         to each of its supports. The solver weighs a scaled body as m_c > m,
         so its contacts carry (m_c - m) * |a| more than its true weight, where
         a is gravity plus the applied force per unit mass (read before the
         integration clears it). Zero for static and unscaled bodies."""
         var n = len(self.bset.bodies)
-        var own = List[Real](length=n, fill=0)
+        var own = self._scratch.scratch[Real](n, 0)
         var glen = sqrt(dot(gravity, gravity))
         if glen == 0:
-            return own^
+            return own
         var up = gravity * (Real(-1) / glen)
         for i in range(n):
             if not self.bset.is_dynamic(i) or self.bset.cscale[i] >= 1:
@@ -2817,9 +2869,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var mc = m / self.bset.cscale[i]
             var a = gravity + self.bset.force[i] * (Real(1) / m)
             own[i] = (mc - m) * (Real(0) - dot(a, up))
-        return own^
+        return own
 
-    def _report_excess(mut self, mut pairs: List[ContactConstraint], own: List[Real], gravity: Vec3):
+    def _report_excess(mut self, mut pairs: List[ContactConstraint], own: Span[Real, MutUntrackedOrigin], gravity: Vec3):
         """ROADMAP 17.19 A2: moves each scaled body's excess weight from the
         solved impulses into the report (`contacts_of`, `joint_reaction`);
         the solve itself is unchanged, so the default path and the golden are too.
@@ -2844,10 +2896,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             up = gravity * (Real(-1) / glen)
         # edge e: carrier esrc[e] holds edst[e] with weight ew[e]; eref[e] is the
         # pair index (>= 0) or -(joint index + 1)
-        var esrc = List[Int]()
-        var edst = List[Int]()
-        var ew = List[Real]()
-        var eref = List[Int]()
+        var emax = len(pairs) + len(self.joints)
+        var esrc = self._scratch.scratch[Int](emax, 0)
+        var edst = self._scratch.scratch[Int](emax, 0)
+        var ew = self._scratch.scratch[Real](emax, 0)
+        var eref = self._scratch.scratch[Int](emax, 0)
+        var ne = 0
         for p in range(len(pairs)):
             ref pr = pairs[p]
             pr.excess = Vec3(0, 0, 0, 0)
@@ -2858,15 +2912,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # the impulse on b is normal * jsup, on a its negative
             var s = dot(pr.m.normal, up) * jsup
             if s < 0 and self.bset.is_dynamic(pr.a):
-                esrc.append(pr.a)
-                edst.append(pr.b)
-                ew.append(-s)
-                eref.append(p)
+                esrc[ne] = pr.a
+                edst[ne] = pr.b
+                ew[ne] = -s
+                eref[ne] = p
+                ne += 1
             elif s > 0 and self.bset.is_dynamic(pr.b):
-                esrc.append(pr.b)
-                edst.append(pr.a)
-                ew.append(s)
-                eref.append(p)
+                esrc[ne] = pr.b
+                edst[ne] = pr.a
+                ew[ne] = s
+                eref[ne] = p
+                ne += 1
         for j in range(len(self.joints)):
             ref jt = self.joints[j]
             self.jexcess[j] = Vec3(0, 0, 0, 0)
@@ -2878,20 +2934,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # the joint's force on b; its force on a is the negative
             var sb = dot(self.jsum_f[j] / self.jspan[j], up)
             if sb > 0 and self.bset.is_dynamic(jt.b):
-                esrc.append(jt.b)
-                edst.append(jt.a)
-                ew.append(sb)
-                eref.append(-(j + 1))
+                esrc[ne] = jt.b
+                edst[ne] = jt.a
+                ew[ne] = sb
+                eref[ne] = -(j + 1)
+                ne += 1
             elif sb < 0 and self.bset.is_dynamic(jt.a):
-                esrc.append(jt.a)
-                edst.append(jt.b)
-                ew.append(-sb)
-                eref.append(-(j + 1))
-        var ne = len(ew)
-        var head = List[Int](length=n, fill=-1)
-        var nxt = List[Int](length=ne, fill=-1)
-        var wsum = List[Real](length=n, fill=0)
-        var indeg = List[Int](length=n, fill=0)
+                esrc[ne] = jt.a
+                edst[ne] = jt.b
+                ew[ne] = -sb
+                eref[ne] = -(j + 1)
+                ne += 1
+        var head = self._scratch.scratch[Int](n, -1)
+        var nxt = self._scratch.scratch[Int](ne, -1)
+        var wsum = self._scratch.scratch[Real](n, 0)
+        var indeg = self._scratch.scratch[Int](n, 0)
         for e in range(ne):
             nxt[e] = head[esrc[e]]
             head[esrc[e]] = e
@@ -2899,19 +2956,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if self.bset.is_dynamic(edst[e]):
                 indeg[edst[e]] += 1
         var ndyn = 0
-        var queue = List[Int]()
+        var queue = self._scratch.scratch[Int](n, 0)  # a body enters once, when its last carrier is done
+        var nq = 0
         for i in range(n):
             if self.bset.is_dynamic(i):
                 ndyn += 1
                 if indeg[i] == 0:
-                    queue.append(i)
-        var done = List[Bool](length=n, fill=False)
-        var inflow = List[Real](length=n, fill=0)
+                    queue[nq] = i
+                    nq += 1
+        var done = self._scratch.scratch[Bool](n, False)
+        var inflow = self._scratch.scratch[Real](n, 0)
         var qh = 0
         var visited = 0
         while visited < ndyn:
             var u = -1
-            while qh < len(queue) and u < 0:
+            while qh < nq and u < 0:
                 if not done[queue[qh]]:
                     u = queue[qh]
                 qh += 1
@@ -2942,7 +3001,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 if self.bset.is_dynamic(lo):
                     indeg[lo] -= 1
                     if indeg[lo] == 0 and not done[lo]:
-                        queue.append(lo)
+                        queue[nq] = lo
+                        nq += 1
                 e = nxt[e]
 
     def _contact_mass_scale(mut self, mut pairs: List[ContactConstraint], ratio: Real, impact_speed: Real):
@@ -2966,10 +3026,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         its body whose scale grew most; a scale that shrank keeps them
         (an under-warmed start only converges slower)."""
         var n = len(self.bset.bodies)
-        var m = List[Real](length=n, fill=0)
-        var parent = List[Int](capacity=n)
+        var m = self._scratch.scratch[Real](n, 0)
+        var parent = self._scratch.scratch[Int](n, 0)
         for i in range(n):
-            parent.append(i)
+            parent[i] = i
             if self.bset.is_dynamic(i):
                 m[i] = Real(1) / self.bset.bodies[i].inv_mass()
         for ref pr in pairs:
@@ -2986,12 +3046,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for ref jt in self.joints:
             if _scaled_linear(jt.kind) and self.bset.is_dynamic(jt.a) and self.bset.is_dynamic(jt.b):
                 _uf_union(parent, jt.a, jt.b)
-        var gmax = List[Real](length=n, fill=0)
+        var gmax = self._scratch.scratch[Real](n, 0)
         for i in range(n):
             var r = _uf_find(parent, i)
             gmax[r] = max(gmax[r], m[i])
-        var prev = self.bset.cscale^
-        self.bset.cscale = List[Real](length=n, fill=1)
+        var prev = self._scratch.scratch[Real](len(self.bset.cscale), 1)
+        for i in range(len(prev)):
+            prev[i] = self.bset.cscale[i]
+        self.bset.cscale.resize(n, 1)
+        for i in range(n):
+            self.bset.cscale[i] = 1
         for i in range(n):
             var mc = max(m[i], gmax[_uf_find(parent, i)] / ratio)
             if mc > 0:
@@ -3122,7 +3186,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 _ = pairs.pop()
         self.trace.end()
         self.bset.mass_ratio = cfg.max_mass_ratio
-        var own = List[Real]()
+        var own = self._scratch.scratch[Real](0, 0)
         if cfg.max_mass_ratio > 0:
             self._contact_mass_scale(pairs, cfg.max_mass_ratio, cfg.restitution_threshold)
             own = self._own_excess(gravity)
@@ -3130,7 +3194,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.trace.sample("contact_manifolds", len(pairs))
         self.trace.sample("bodies", len(self.bset.bodies))
         self.trace.begin("islands")
-        refresh_islands(self.bset, self._constraint_edges(pairs), len(pairs))
+        var edges = self._constraint_edges(pairs)
+        refresh_islands(self.bset, edges, len(pairs), self._scratch)
         self.trace.end()
         # graph coloring (colored=True): greedy smallest-free-color over the
         # DYNAMIC-body adjacency (a shared static must not chain colors, or
@@ -3255,7 +3320,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         self.bset.bodies[i].integrate_pose(h)
             # soft bodies: XPBD lattice + particle-vs-body coupling, at the
             # substep's POST-integration poses (rigid impulses land next substep)
-            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index)
+            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index, dt if sub == 0 else Real(0), self.kin_mesh, self.kin_at)
             if not colored:
                 prepare_into(self.sweep, self.bset, pairs, 0, len(pairs))  # the poses just moved
             # relax: remove the bias energy (velocity-only, no bias)
@@ -3280,7 +3345,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._finish_step(pairs^, own, dt, gravity, cfg)
 
     def _finish_step(
-        mut self, var pairs: List[ContactConstraint], own: List[Real], dt: Real, gravity: Vec3, cfg: SolverConfig
+        mut self, var pairs: List[ContactConstraint], own: Span[Real, MutUntrackedOrigin], dt: Real, gravity: Vec3, cfg: SolverConfig
     ):
         """The end of every solve path (serial, island-parallel, tiered): sleep,
         NaN quarantine, the report's excess and held loads, debug draw, events,
@@ -3289,7 +3354,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         (ROADMAP 17.100 item 6: the island path used to skip `_report_excess`
         and `_hold_loads` and to drop pairs in no island)."""
         self.trace.begin("sleep")
-        update_sleep(self.bset, dt, cfg)
+        update_sleep(self.bset, dt, cfg, self._scratch)
         self.trace.end()
         self.trace.begin("nan_scan")
         self._quarantine_nonfinite()
@@ -3302,7 +3367,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if self.events_on:
             self._emit_events(pairs)
         self._release_overloaded()
-        self.cache = pairs^  # impulses persist to the next frame
+        self._keep_pairs(pairs^)  # impulses persist to the next frame
         self.step_index += 1
 
     def _reach_vel(self, i: Int) -> Vec3:
@@ -4613,7 +4678,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             sc.bset.any_bullet = True
 
 
-def _uf_find(mut parent: List[Int], i: Int) -> Int:
+def _uf_find(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
     var r = i
     while parent[r] != r:
         r = parent[r]
@@ -4625,7 +4690,7 @@ def _uf_find(mut parent: List[Int], i: Int) -> Int:
     return r
 
 
-def _uf_union(mut parent: List[Int], a: Int, b: Int):
+def _uf_union(parent: Span[Int, MutUntrackedOrigin], a: Int, b: Int):
     var ra = _uf_find(parent, a)
     var rb = _uf_find(parent, b)
     if ra != rb:

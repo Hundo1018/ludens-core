@@ -6,6 +6,7 @@ so it imports neither `contact6` nor `joints6`.
 """
 
 from geometry.vec import Real, dot
+from diag.arena import FrameArena
 from .rigid6 import Body6
 from .body_set import BodySet
 from .solver_config import SolverConfig
@@ -27,7 +28,7 @@ def island_count[B: Body6](bset: BodySet[B]) -> Int:
     return len(seen)
 
 
-def find_root(mut parent: List[Int], i: Int) -> Int:
+def find_root(parent: Span[Int, MutUntrackedOrigin], i: Int) -> Int:
     var r = i
     while parent[r] != r:
         var pr = parent[r]
@@ -38,7 +39,7 @@ def find_root(mut parent: List[Int], i: Int) -> Int:
 
 
 def refresh_islands[B: Body6](
-    mut bset: BodySet[B], edges: List[Int], n_contacts: Int
+    mut bset: BodySet[B], edges: Span[Int, MutUntrackedOrigin], n_contacts: Int, mut scratch: FrameArena
 ):
     """Union-find over the constraint graph, then the wake rule: an island
     with ANY awake member wakes entirely. `edges` is the flat list
@@ -57,9 +58,9 @@ def refresh_islands[B: Body6](
     though the serial path moves it fine."""
     var n = len(bset.bodies)
     bset.sleep_mixed = True  # labels are rebuilt below; cleared at the end
-    var parent = List[Int]()
+    var parent = scratch.scratch[Int](n, 0)
     for i in range(n):
-        parent.append(i)
+        parent[i] = i
     for c in range(len(edges) // 2):
         var a = edges[2 * c]
         var b = edges[2 * c + 1]
@@ -86,7 +87,7 @@ def refresh_islands[B: Body6](
     # have an awake dynamic member, then wake every sleeper carrying one.
     # Waking only ever touches bodies of an already-marked label, so marking
     # up front gives the same set the old in-order scan reached.
-    var awake = List[Bool](length=n, fill=False)
+    var awake = scratch.scratch[Bool](n, False)
     for i in range(n):
         if bset.is_dynamic(i) and not bset.sleeping[i]:
             awake[bset.island[i]] = True
@@ -170,7 +171,7 @@ def wake_islands[B: Body6](mut bset: BodySet[B], idx: List[Int]):
             bset.sleep_timer[j] = 0
 
 
-def update_sleep[B: Body6](mut bset: BodySet[B], dt: Real, cfg: SolverConfig):
+def update_sleep[B: Body6](mut bset: BodySet[B], dt: Real, cfg: SolverConfig, mut scratch: FrameArena):
     """Advance per-body still-timers; a whole island sleeps together.
     Kinematic bodies never enter this (ROADMAP 17.24: they never sleep,
     full stop -- not "asleep when still", just outside the concept, the
@@ -200,8 +201,8 @@ def update_sleep[B: Body6](mut bset: BodySet[B], dt: Real, cfg: SolverConfig):
     # Sleep islands whose every member has been still long enough. O(n)
     # (was O(n^2), audit F22): an island qualifies when it has an awake
     # dynamic member and no member's timer is below `sleep_time`.
-    var short = List[Bool](length=n, fill=False)  # some member not still yet
-    var live = List[Bool](length=n, fill=False)  # has an awake dynamic member
+    var short = scratch.scratch[Bool](n, False)  # some member not still yet
+    var live = scratch.scratch[Bool](n, False)  # has an awake dynamic member
     for j in range(n):
         var lj = bset.island[j]
         if lj < 0:

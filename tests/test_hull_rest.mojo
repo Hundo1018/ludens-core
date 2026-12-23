@@ -78,7 +78,7 @@ def _riders(sc: ContactScene6[QuatBody6], set: FractureSet) raises -> List[Bool]
         var b = set.body[i]
         var touch = False
         for q in sc.softs[0].pts:
-            if sc.colliders.soft_particle_contact(b, sc.bset.pose3(b), q.x, r)[0]:
+            if sc.colliders.soft_particle_contact(b, sc.bset.pose3(b), q.x, q.x, r)[0]:
                 touch = True
                 break
         rider.append(touch)

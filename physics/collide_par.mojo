@@ -18,6 +18,7 @@ the items. Below `NARROW_PAR_MIN` candidates the caller stays serial (the
 fan-out costs more than it saves; `bench_collide_par` measures where).
 """
 
+from diag.arena import ScratchList
 from std.collections import Dict
 from std.os import abort
 from scheduler.dispatch import Dispatch, Task, dispatch_for
@@ -28,7 +29,7 @@ from collision.broadphase import BroadPhase, BoxProxy, Pair
 from geometry.aabb import AABB
 from .rigid6 import Body6
 from .body_set import BodySet
-from .contact6 import ContactConstraint, make_contact, make_sensor_contact
+from .contact6 import ContactConstraint, KeyIndex, make_contact, make_sensor_contact
 
 comptime NARROW_PAR_MIN = 256
 """Fewest candidate pairs for which `_collect_pairs` fans out (64 box
@@ -44,10 +45,10 @@ struct _NarrowTask(Task):
     var poses: Pointer[List[Pose3], MutUntrackedOrigin]
     var vels: Pointer[List[Vec3], MutUntrackedOrigin]
     var omegas: Pointer[List[Vec3], MutUntrackedOrigin]
-    var ci: Pointer[List[Int], MutUntrackedOrigin]
-    var cj: Pointer[List[Int], MutUntrackedOrigin]
-    var outs: Pointer[List[List[RawContact]], MutUntrackedOrigin]
-    var souts: Pointer[List[List[RawContact]], MutUntrackedOrigin]
+    var ci: Pointer[ScratchList[Int], MutUntrackedOrigin]
+    var cj: Pointer[ScratchList[Int], MutUntrackedOrigin]
+    var outs: Pointer[List[ScratchList[RawContact]], MutUntrackedOrigin]
+    var souts: Pointer[List[ScratchList[RawContact]], MutUntrackedOrigin]
     var counts: Pointer[List[Int], MutUntrackedOrigin]
     var scounts: Pointer[List[Int], MutUntrackedOrigin]
     var chunk: Int
@@ -60,10 +61,10 @@ struct _NarrowTask(Task):
         mut poses: List[Pose3],
         mut vels: List[Vec3],
         mut omegas: List[Vec3],
-        mut ci: List[Int],
-        mut cj: List[Int],
-        mut outs: List[List[RawContact]],
-        mut souts: List[List[RawContact]],
+        mut ci: ScratchList[Int],
+        mut cj: ScratchList[Int],
+        mut outs: List[ScratchList[RawContact]],
+        mut souts: List[ScratchList[RawContact]],
         mut counts: List[Int],
         mut scounts: List[Int],
         chunk: Int,
@@ -87,8 +88,8 @@ struct _NarrowTask(Task):
     def run(self, k: Int):
         var lo = k * self.chunk
         var hi = min(lo + self.chunk, len(self.ci[]))
-        var o = List[RawContact]()
-        var so = List[RawContact]()
+        var o = ScratchList[RawContact]()
+        var so = ScratchList[RawContact]()
         for c in range(lo, hi):
             var i = self.ci[][c]
             var j = self.cj[][c]
@@ -109,12 +110,12 @@ def narrow_parallel(
     mut colliders: ColliderSet,
     mut poses: List[Pose3],
     mut vels: List[Vec3],
-    mut ci: List[Int],
-    mut cj: List[Int],
+    mut ci: ScratchList[Int],
+    mut cj: ScratchList[Int],
     spec_dt: Real,
     margin_base: Real,
-    mut raws: List[RawContact],
-    mut sraws: List[RawContact],
+    mut raws: ScratchList[RawContact],
+    mut sraws: ScratchList[RawContact],
     mut counts: List[Int],
     mut scounts: List[Int],
     workers: Int,
@@ -131,11 +132,11 @@ def narrow_parallel(
         return
     var chunk = max(_CHUNK_MIN, n // 256)
     var nchunk = (n + chunk - 1) // chunk
-    var outs = List[List[RawContact]](capacity=nchunk)
-    var souts = List[List[RawContact]](capacity=nchunk)
+    var outs = List[ScratchList[RawContact]](capacity=nchunk)
+    var souts = List[ScratchList[RawContact]](capacity=nchunk)
     for _ in range(nchunk):
-        outs.append(List[RawContact]())
-        souts.append(List[RawContact]())
+        outs.append(ScratchList[RawContact]())
+        souts.append(ScratchList[RawContact]())
     var task = _NarrowTask(colliders, poses, vels, omegas, ci, cj, outs, souts, counts, scounts, chunk, spec_dt, margin_base)
     dispatch_for(dispatch, task, nchunk, workers)
     for k in range(nchunk):
@@ -149,8 +150,8 @@ struct _PrepTask[B: Body6](Task):
     var bset: Pointer[BodySet[Self.B], MutUntrackedOrigin]
     var col: Pointer[ColliderSet, MutUntrackedOrigin]
     var cache: Pointer[List[ContactConstraint], MutUntrackedOrigin]
-    var cidx: Pointer[Dict[Int, Int], MutUntrackedOrigin]
-    var raws: Pointer[List[RawContact], MutUntrackedOrigin]
+    var cidx: Pointer[KeyIndex, MutUntrackedOrigin]
+    var raws: Pointer[ScratchList[RawContact], MutUntrackedOrigin]
     var out: Pointer[List[ContactConstraint], MutUntrackedOrigin]
     var warm: Bool
     var match_scale: Real
@@ -160,8 +161,8 @@ struct _PrepTask[B: Body6](Task):
         mut bset: BodySet[Self.B],
         mut col: ColliderSet,
         mut cache: List[ContactConstraint],
-        mut cidx: Dict[Int, Int],
-        mut raws: List[RawContact],
+        mut cidx: KeyIndex,
+        mut raws: ScratchList[RawContact],
         mut out: List[ContactConstraint],
         warm: Bool,
         match_scale: Real,
@@ -183,21 +184,21 @@ def prep_parallel[B: Body6](
     mut bset: BodySet[B],
     mut colliders: ColliderSet,
     mut cache: List[ContactConstraint],
-    mut cidx: Dict[Int, Int],
-    mut raws: List[RawContact],
+    mut cidx: KeyIndex,
+    mut raws: ScratchList[RawContact],
     warm: Bool,
     workers: Int,
     dispatch: Dispatch,
-    match_scale: Real = 1,
-) -> List[ContactConstraint]:
-    """`make_contact` for every raw contact, each into its own slot (the
-    same list the serial loop builds). Nothing passed in is written."""
-    var out = List[ContactConstraint](capacity=len(raws))
+    match_scale: Real,
+    mut out: List[ContactConstraint],
+):
+    """`make_contact` for every raw contact, each into its own slot of `out`
+    (the same list the serial loop builds). Nothing else passed in is written."""
+    out.clear()
     for c in range(len(raws)):
         out.append(make_sensor_contact(raws[c]))
     var task = _PrepTask[B](bset, colliders, cache, cidx, raws, out, warm, match_scale)
     dispatch_for(dispatch, task, len(raws), workers)
-    return out^
 
 
 

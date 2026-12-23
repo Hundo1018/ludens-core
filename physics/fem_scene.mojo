@@ -52,7 +52,7 @@ plate: without CCD nodes end beyond it, with CCD none.
 
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
-from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE, SHAPE_CAPSULE
+from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_TRIMESH
 from .rigid6 import Body6
 from .solver6 import ContactScene6
 from .continuum import FemContinuum
@@ -272,7 +272,10 @@ def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Ve
         var dl = sqrt(max(d2, Real(1e-12)))
         var n = d * (1 / dl) if d2 > 1e-12 else Vec3(0, 1, 0, 0)
         return (True, cen + n * rr, n)
-    return scene.colliders.soft_particle_contact(b, scene.bset.pose3(b), x, r)
+    var from_x = x_prev
+    if kind == SHAPE_TRIMESH and scene.bset.is_kinematic(b):
+        from_x = x_prev + body.velocity_at(x_prev) * dt  # the mesh moved with its body since
+    return scene.colliders.soft_particle_contact(b, scene.bset.pose3(b), x, from_x, r)
 
 
 def fem_coupled_step[B: Body6](
