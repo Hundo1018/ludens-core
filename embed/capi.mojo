@@ -542,7 +542,7 @@ def ld_world_export_frame(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
         var flags = UInt32(0)
         if bset.sleeping[i]:
             flags |= 1
-        if bset.motion[i] == 0:
+        if bset.is_static(i):
             flags |= 2
         w32[unsafe_offset=base + 15] = flags
         w32[unsafe_offset=base + 16] = p[].w._material_of(i)

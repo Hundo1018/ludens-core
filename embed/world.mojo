@@ -1197,7 +1197,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if not self.ents.plan.carried[k]:
                 continue
             var i = self.ents.plan.slot[k]
-            if self.scene.bset.frozen_motion[i] >= 0:
+            if self.scene.bset.frozen_motion[i]:
                 continue
             var base = self.ents.plan.base[k]
             if base >= 0 and self.scene.bset.is_dynamic(base):
@@ -1225,7 +1225,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if not self.ents.plan.carried[k]:
                 continue
             var i = self.ents.plan.slot[k]
-            if self.scene.bset.frozen_motion[i] >= 0:
+            if self.scene.bset.frozen_motion[i]:
                 quiet = False  # it catches up when it is unfrozen
                 continue
             ref b = self.scene.bset.bodies[i]

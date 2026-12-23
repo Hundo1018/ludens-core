@@ -28,7 +28,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP
+from physics.solver_config import SolverConfig, ImpulseEstimate
 from physics.joints6 import Joint6
 from collision.contact_events import ContactEvent, ContactPhase, impacts
 
@@ -40,13 +40,13 @@ def _floor(mut sc: ContactScene6[QuatBody6]) -> Int:
     return sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 20, 0.5, 20)), Vec3(20, 0.5, 20, 0), True).index()
 
 
-def _cfg(est: Int) -> SolverConfig:
+def _cfg(est: ImpulseEstimate) -> SolverConfig:
     var c = SolverConfig()
     c.impulse_estimator = est
     return c^
 
 
-def _drop(e: Real, est: Int, v0: Real) raises -> Tuple[Real, Real, Real]:
+def _drop(e: Real, est: ImpulseEstimate, v0: Real) raises -> Tuple[Real, Real, Real]:
     """(began impulse, approach speed, speed just before contact)."""
     var sc = ContactScene6[QuatBody6]()
     var f = _floor(sc)
@@ -66,7 +66,7 @@ def _drop(e: Real, est: Int, v0: Real) raises -> Tuple[Real, Real, Real]:
     return (Real(-1), Real(-1), Real(-1))
 
 
-def _stack(est: Int) raises -> ContactScene6[QuatBody6]:
+def _stack(est: ImpulseEstimate) raises -> ContactScene6[QuatBody6]:
     var sc = ContactScene6[QuatBody6]()
     _ = _floor(sc)
     sc.events_on = True
@@ -94,14 +94,14 @@ def main() raises:
     # ---- 1. ball drop: began impulse = (1 + e) m v + m g dt ------------------
     for ei in range(2):
         var e = Real(0.5) * Real(ei)
-        var r = _drop(e, IMPULSE_SUBSTEP_SUM, 5)
+        var r = _drop(e, ImpulseEstimate.substep_sum, 5)
         var want = (1 + e) * r[2] + mg * DT
         print("  drop e =", e, ": began impulse", r[0], " want (1+e) m v + m g dt =", want, " approach", r[1], " v", r[2])
         s.check(abs(r[0] - want) < 0.03 * want, "drop, e = " + String(e) + ": began impulse = (1 + e) m v + m g dt (3 %)")
         s.check(abs(r[1] - r[2]) < 0.05 * r[2], "drop, e = " + String(e) + ": approach speed = v")
 
     # ---- stack: stay forces --------------------------------------------------
-    var st = _stack(IMPULSE_SUBSTEP_SUM)
+    var st = _stack(ImpulseEstimate.substep_sum)
     var f0 = _stay_force(st, 0, 1)
     var f1 = _stay_force(st, 1, 2)
     var f2 = _stay_force(st, 2, 3)
@@ -118,8 +118,8 @@ def main() raises:
     # and the stack kicked every few seconds (2.05 N sideways at step 180)
     var worst_side = Real(0)
     var worst_w = Real(0)
-    var cfg0 = _cfg(IMPULSE_SUBSTEP_SUM)
-    var ld = _stack(IMPULSE_SUBSTEP_SUM)
+    var cfg0 = _cfg(ImpulseEstimate.substep_sum)
+    var ld = _stack(ImpulseEstimate.substep_sum)
     for _ in range(480):
         ld.step(DT, G, cfg0)
         var nf = ld.net_contact_force(ld.bset.id_of(3))
@@ -145,12 +145,12 @@ def main() raises:
     s.check(abs(jr[0][1] - 2 * mg) < 0.01 * 2 * mg, "joint_reaction = 19.6 N up, no break threshold set")
 
     # ---- 2. estimator seam -----------------------------------------------------
-    var sl = _stack(IMPULSE_LAST_SUBSTEP)
+    var sl = _stack(ImpulseEstimate.last_substep)
     var fl = _stay_force(sl, 0, 1)
     print("  at rest, last-substep estimate floor-1", fl, " vs sum", f0)
     s.check(abs(fl - f0) < 0.01 * f0, "at rest both estimators read the weight")
-    var hit_sum = _drop(0, IMPULSE_SUBSTEP_SUM, 5)
-    var hit_last = _drop(0, IMPULSE_LAST_SUBSTEP, 5)
+    var hit_sum = _drop(0, ImpulseEstimate.substep_sum, 5)
+    var hit_last = _drop(0, ImpulseEstimate.last_substep, 5)
     var want0 = hit_sum[2] + mg * DT
     print("  impact 5 m/s: substep sum", hit_sum[0], " last substep x 4", hit_last[0], " momentum change", want0)
     s.check(abs(hit_sum[0] - want0) < abs(hit_last[0] - want0), "at an impact the substep sum is the estimate that matches the momentum change")
@@ -176,7 +176,7 @@ def main() raises:
     _ = ids
 
     # ---- serial vs island-parallel payload -----------------------------------
-    var pa = _stack(IMPULSE_SUBSTEP_SUM)
+    var pa = _stack(ImpulseEstimate.substep_sum)
     var pb = ContactScene6[QuatBody6]()
     _ = _floor(pb)
     pb.events_on = True

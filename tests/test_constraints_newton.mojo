@@ -21,7 +21,8 @@ that every case settles in fewer rounds than `MAX_ROUNDS`.
 from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
-from physics.constraints import ConstraintSet, ConeModel
+from physics.constraints import ConstraintSet
+from physics.solver_config import ConeModel
 
 comptime MU: Real = 0.5
 comptime MAX_ROUNDS = 40

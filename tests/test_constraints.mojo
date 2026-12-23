@@ -33,7 +33,8 @@ measures it.
 from std.math import sqrt, sin, cos, atan2, acos
 from harness.runner import Suite
 from geometry.vec import Real
-from physics.constraints import ConstraintSet, ConRow, ConeModel, ConKind
+from physics.constraints import ConstraintSet, ConRow, ConKind
+from physics.solver_config import ConeModel
 
 
 def diag_mass(n: Int, m: Real) -> List[Real]:

@@ -277,7 +277,7 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     ref bs = world.scene.bset
     if bs.grav_on[i]:
         raise Error("export_scene: body " + String(i) + " has its own gravity (not representable in scene v1)")
-    if bs.frozen_motion[i] >= 0:
+    if bs.frozen_motion[i]:
         raise Error("export_scene: body " + String(i) + " is frozen (not representable in scene v1)")
     if bs.force[i] != Vec3(0, 0, 0, 0) or bs.torque[i] != Vec3(0, 0, 0, 0):
         raise Error("export_scene: body " + String(i) + " has a force or torque pending for the next step (not representable in scene v1)")

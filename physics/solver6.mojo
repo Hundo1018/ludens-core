@@ -105,9 +105,9 @@ from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
 from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
-from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_REMOVED
+from .body_set import BodySet, BodyId, BodyMotion
 from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
-from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
+from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
 from .contact6 import (
@@ -256,7 +256,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var _np_spec: Real
     var _np_margin: Real
     var np_reused: Int
-    var impulse_estimator: Int  # this step's SolverConfig.impulse_estimator (17.49)
+    var impulse_estimator: ImpulseEstimate  # this step's SolverConfig.impulse_estimator (17.49)
     # ROADMAP 17.49: per joint, this step's summed linear / angular impulse
     # and the time it covers (`joint_reaction`).
     var jsum_f: List[Vec3]
@@ -362,7 +362,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_spec = -1
         self._np_margin = -1
         self.np_reused = 0
-        self.impulse_estimator = IMPULSE_SUBSTEP_SUM
+        self.impulse_estimator = ImpulseEstimate.substep_sum
         self.jsum_f = List[Vec3]()
         self.jsum_t = List[Vec3]()
         self.jspan = List[Real]()
@@ -596,7 +596,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         `BodySet.push` (the one append site, F5), in lockstep with exactly
         one `self.colliders.add*` call, so the two index spaces stay
         aligned (collider `i` <-> body `i`; `add` below asserts it)."""
-        return self.bset.push(b^, MOTION_STATIC if is_static else MOTION_DYNAMIC)
+        return self.bset.push(b^, BodyMotion.static if is_static else BodyMotion.dynamic)
 
     def _debug_assert_dynamic_inertia(self, b: Self.B, is_static: Bool):
         """audit E1/E2: a DYNAMIC body with `mass <= 0` or a zero/negative
@@ -1116,7 +1116,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.set_kinematic: invalid BodyId")
         var i = id.index()
-        self.bset.motion[i] = MOTION_KINEMATIC
+        self.bset.motion[i] = BodyMotion.kinematic
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
@@ -1151,7 +1151,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_dynamic: body is not kinematic")
         if self.colliders.shape[i] == SHAPE_TRIMESH:
             raise Error("ContactScene6.set_dynamic: a triangle mesh cannot become dynamic")
-        self.bset.motion[i] = MOTION_DYNAMIC
+        self.bset.motion[i] = BodyMotion.dynamic
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1
@@ -1166,7 +1166,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_kinematic(i):
             raise Error("ContactScene6.set_static: body is not kinematic")
         self.bset.bodies[i].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
-        self.bset.motion[i] = MOTION_STATIC
+        self.bset.motion[i] = BodyMotion.static
 
     def _refresh_kinematic_meshes(mut self) raises:
         """Re-place each kinematic mesh at its body's current pose (vertices,
@@ -1236,19 +1236,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.freeze: invalid BodyId")
         var i = id.index()
-        if self.bset.frozen_motion[i] >= 0 or self.bset.is_static(i):
+        if self.bset.frozen_motion[i] or self.bset.is_static(i):
             return
         self.bset.frozen_motion[i] = self.bset.motion[i]
-        self.bset.motion[i] = MOTION_STATIC
+        self.bset.motion[i] = BodyMotion.static
 
     def unfreeze(mut self, id: BodyId) raises:
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.unfreeze: invalid BodyId")
         var i = id.index()
-        if self.bset.frozen_motion[i] < 0:
+        if not self.bset.frozen_motion[i]:
             return
-        self.bset.motion[i] = self.bset.frozen_motion[i]
-        self.bset.frozen_motion[i] = -1
+        self.bset.motion[i] = self.bset.frozen_motion[i].value()
+        self.bset.frozen_motion[i] = None
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.sleep_mixed = True  # #180
@@ -1256,7 +1256,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def is_frozen(self, id: BodyId) raises -> Bool:
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.is_frozen: invalid BodyId")
-        return self.bset.frozen_motion[id.index()] >= 0
+        return Bool(self.bset.frozen_motion[id.index()])
 
     def is_sleeping(self, id: BodyId) raises -> Bool:
         """ROADMAP 17.25: e.g. so a character controller (17.2) knows
@@ -2175,7 +2175,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     removed[bad[k]] = True
             # `collect_bp_pairs` still wants a plain `List[Bool]` of which
             # bodies are static (it lives in `collision`, which cannot
-            # import `physics.body_set`'s `MOTION_*` constants -- physics is
+            # import `physics.body_set.BodyMotion` -- physics is
             # a higher layer); build it from `self.bset.motion` once here
             # rather than widen that seam's parameter type for one caller.
             # `collect_bp_pairs` drops a pair when BOTH entries read `True`
@@ -2377,11 +2377,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         sub: Int, substeps: Int, h: Real,
     ):
         """ROADMAP 17.49: fold this substep's contact and joint impulses into
-        the step totals -- every substep (IMPULSE_SUBSTEP_SUM) or only the
-        last one, scaled by `substeps` (IMPULSE_LAST_SUBSTEP). `label` limits
+        the step totals -- every substep (`substep_sum`) or only the
+        last one, scaled by `substeps` (`last_substep`). `label` limits
         the joints to one island (-2 = all), as `joint_sweep` does."""
         var scale = Real(1)
-        if self.impulse_estimator == IMPULSE_LAST_SUBSTEP:
+        if self.impulse_estimator == ImpulseEstimate.last_substep:
             if sub != substeps - 1:
                 return
             scale = Real(substeps)
@@ -3131,7 +3131,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.max_push = cfg.max_push_speed
         self.impulse_estimator = cfg.impulse_estimator
         self.bset.cone = cfg.friction_cone
-        self.bset.block = cfg.contact_solver == CONTACT_BLOCK
+        self.bset.block = cfg.contact_solver == ContactSolve.block
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         self._reset_joint_sums()
         debug_assert(cfg.substeps >= 1, "ContactScene6.step: cfg.substeps must be >= 1")
@@ -3833,7 +3833,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         # `is_static` bit alone cannot distinguish DYNAMIC from KINEMATIC);
         # it is kept in the stream for its position's own stability, not
         # read back.
-        out.wi(sc.bset.motion[i])
+        out.wi(sc.bset.motion[i].code())
         out.wf(sc.bset.friction[i])
         out.wi(sc.bset.friction_combine[i])
         out.wi(sc.bset.restitution_combine[i])
@@ -4006,12 +4006,12 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
             out.wv(sc.bset.grav[i])
     var any_frozen = False
     for i in pick.slots:
-        if sc.bset.frozen_motion[i] >= 0:
+        if sc.bset.frozen_motion[i]:
             any_frozen = True
     out.wi(1 if any_frozen else 0)
     if any_frozen:
         for i in pick.slots:
-            out.wi(sc.bset.frozen_motion[i])
+            out.wi(sc.bset.frozen_motion[i].value().code() if sc.bset.frozen_motion[i] else -1)
     out.wi(1 if sc.bset.any_props else 0)
     if sc.bset.any_props:
         for i in pick.slots:
@@ -4253,8 +4253,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var sensor = r.ri() == 1
         # ROADMAP 17.0g-2 additions (`write_state`'s docstring has the exact
         # field order/rationale).
-        var motion = r.ri()
-        if motion < MOTION_STATIC or motion > MOTION_KINEMATIC:
+        guard case .some(motion) = BodyMotion.from_code(r.ri()) else:
             raise Error(
                 "physics.serialize: corrupt snapshot (invalid motion type)"
             )
@@ -4392,7 +4391,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     # removed slots go back on the free list, after every slot is pushed (a push takes a free slot): otherwise the
     # next body added after a load got another slot than in the world that was saved
     for i in range(nb):
-        if sc.bset.motion[i] == MOTION_REMOVED:
+        if sc.bset.motion[i] == BodyMotion.removed:
             sc.bset.free.append(i)
     var nj = r.ri()
     if nj < 0:
@@ -4555,9 +4554,10 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     if r.ri() == 1:
         for i in range(len(sc.bset.bodies)):
             var fm = r.ri()
-            if fm < -1 or fm > MOTION_KINEMATIC:
+            var kept = BodyMotion.from_code(fm)
+            if fm != -1 and not kept:
                 raise Error("physics.serialize: corrupt snapshot (invalid frozen motion type)")
-            sc.bset.frozen_motion[i] = fm
+            sc.bset.frozen_motion[i] = kept
     sc.bset.any_props = r.ri() == 1
     if sc.bset.any_props:
         for i in range(len(sc.bset.bodies)):

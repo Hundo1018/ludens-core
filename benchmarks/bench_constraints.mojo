@@ -30,7 +30,8 @@ from std.time import perf_counter_ns
 from std.math import sqrt
 from harness.bench import BenchTable
 from geometry.vec import Real
-from physics.constraints import ConstraintSet, ConeModel
+from physics.constraints import ConstraintSet
+from physics.solver_config import ConeModel
 
 comptime REPS = 3
 comptime ITERS = 60

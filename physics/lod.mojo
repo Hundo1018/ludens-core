@@ -40,7 +40,7 @@ struct DistanceLOD(Copyable, Movable):
         for i in range(len(sc.bset.bodies)):
             if sc.bset.is_removed(i):
                 continue
-            var is_f = sc.bset.frozen_motion[i] >= 0
+            var is_f = Bool(sc.bset.frozen_motion[i])
             if not is_f and not sc.bset.moves(i):
                 continue
             var d = sc.bset.bodies[i].position() - observer

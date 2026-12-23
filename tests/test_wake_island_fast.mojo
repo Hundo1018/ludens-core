@@ -20,7 +20,7 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import Inertia3, QuatBody6, Pose6
 from physics.solver6 import ContactScene6
-from physics.body_set import MOTION_REMOVED, MOTION_KINEMATIC, BodyId
+from physics.body_set import BodyMotion, BodyId
 from embed.world import EmbedWorld, unpack_body
 
 comptime DT: Real = 1.0 / 60.0
@@ -62,7 +62,7 @@ def promise_holds(sc: ContactScene6[QuatBody6]) -> Bool:
     var seen = List[Int](length=n, fill=-1)  # -1 unseen, 0 awake, 1 asleep
     for j in range(n):
         var l = sc.bset.island[j]
-        if l < 0 or sc.bset.motion[j] == MOTION_REMOVED:
+        if l < 0 or sc.bset.motion[j] == BodyMotion.removed:
             continue
         var st = 1 if sc.bset.sleeping[j] else 0
         if seen[l] < 0:
@@ -103,7 +103,7 @@ def pick_live(sc: ContactScene6[QuatBody6], mut r: Rng) -> Int:
     var n = len(sc.bset.bodies)
     for _ in range(64):
         var i = 1 + r.below(n - 1)
-        if sc.bset.motion[i] != MOTION_REMOVED:
+        if sc.bset.motion[i] != BodyMotion.removed:
             return i
     return -1
 
@@ -213,12 +213,12 @@ def main() raises:
             elif op == 5:
                 if len(frozen) > 0:
                     var k = frozen.pop()
-                    if sc.bset.motion[k] != MOTION_REMOVED:
+                    if sc.bset.motion[k] != BodyMotion.removed:
                         sc.unfreeze(sc.bset.id_of(k))
             elif op == 6:
                 if sc.bset.is_dynamic(i):
                     sc.set_kinematic(id)
-                elif sc.bset.motion[i] == MOTION_KINEMATIC:
+                elif sc.bset.motion[i] == BodyMotion.kinematic:
                     sc.set_dynamic(id)
             elif op == 7:
                 if r.below(4) == 0:

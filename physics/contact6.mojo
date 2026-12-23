@@ -40,7 +40,7 @@ comptime _BLOCK_EPS: Real = 1e-4  # 17.50 block solver diagonal regularisation (
 # feature that is off. Each bit only removes code that the run-time flag
 # skipped anyway, so every flag combination is bit-identical to before.
 comptime CF_MODEL = 1  # `bset.any_contact_model`: static friction, rolling, per-body softness, adhesion
-comptime CF_ELLIPTIC = 2  # `bset.cone == 1`: elliptic friction cone
+comptime CF_ELLIPTIC = 2  # `bset.cone`: elliptic friction cone
 comptime CF_BLOCK = 4  # `bset.block`: block normal solve of multi-point manifolds
 
 
@@ -49,7 +49,7 @@ def contact_features[B: Body6](bset: BodySet[B]) -> Int:
     var f = 0
     if bset.any_contact_model:
         f |= CF_MODEL
-    if bset.cone == 1:
+    if bset.cone == .elliptic:
         f |= CF_ELLIPTIC
     if bset.block:
         f |= CF_BLOCK

@@ -36,6 +36,7 @@ from numerics.bicgstab import bicgstab
 from numerics.dense import solve_dense
 from numerics.sparse import LinearOperator
 from physics.chain import Chain
+from physics.solver_config import ConeModel
 
 enum ConKind(Equatable, ImplicitlyCopyable, Writable):
     """What one constraint row holds."""
@@ -45,13 +46,6 @@ enum ConKind(Equatable, ImplicitlyCopyable, Writable):
     case friction_loss
     case contact
     case tangent
-
-
-enum ConeModel(Equatable, ImplicitlyCopyable, Writable):
-    """The friction cone of the tangent rows."""
-
-    case pyramidal
-    case elliptic
 
 
 enum RowSolver(Equatable, ImplicitlyCopyable, Writable):
