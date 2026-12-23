@@ -25,10 +25,10 @@ move the vertices of its mesh, dig its heightfield, edit edge flags and triangle
 
 A step holds the fields that changed (`embed.undo_step`), so `undo` puts those back and leaves alone what the simulation
 did since. A removed body comes back under its old handle: the selection and references an editor holds are valid again.
-Right after the edit (no tick since, and none of the bodies it woke moved, pushed or kept awake by others) `undo` also puts
-back who was asleep, so the world's save is the one from before, byte for byte; later it wakes what it touches. What it does
-not see is a bare `wake`, or a change of a joint alone, outside the log in that same tick: the body sleeps again. The contact
-impulses of the last step are not kept.
+Right after the edit `undo` also puts back who was asleep, so the world's save is the one from before, byte for byte. After a
+tick it wakes what it touches instead; so too when a body that the edit woke does not stand as it did, because others moved,
+pushed or kept it awake. What it does not see is a bare `wake`, or a change of a joint alone, outside the log in that same
+tick: the body sleeps again. The contact impulses of the last step are not kept.
 
 Transactions nest: `commit` of an inner one makes its edits part of the outer one, `abort` takes back the innermost one.
 Consecutive transactions with the same non-zero `merge_key` on the same bodies merge into one step (a drag is one undo).
@@ -313,7 +313,7 @@ struct UndoLog(EditLog):
         self.drop_redo()
         var n = len(self.past)
         var came = NEW
-        if may_join and n > 0 and join(self.past[n - 1], st, world, self.fields):
+        if may_join and n > 0 and join(self.past[n - 1], st, self.fields):
             self.held -= self.past[n - 1].cost
             if self.past[n - 1].is_empty():
                 _ = self.past.pop()  # dragged back to where it started: no step at all

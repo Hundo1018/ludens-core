@@ -12,8 +12,8 @@ done one after the other (ROADMAP 17.43).
   thrown    the game throws a sleeping box that the first part of a drag woke: undone it flies on.
   random    60 runs of 10 random transactions on sleeping bodies, a mesh, terrain, a joint, a rule, surface materials, drives
             and entities, with edits of the game in between, half of the runs with ticks: one log merges, another one keeps
-            the steps apart. All undone, and all redone, the two worlds are the same, byte for byte (without ticks also in
-            who sleeps and in what is on its way to another place).
+            the steps apart. All undone, and all redone, the two worlds are the same, byte for byte, without ticks also in
+            who sleeps.
 """
 
 from embed.scene_io import body_record, restore_body
@@ -339,6 +339,7 @@ struct Edit(Copyable, ImplicitlyCopyable, Movable):
     var z: Real
 
 
+comptime PLACES = 13  # the edits from this one on move what follows the deck
 comptime EDITS = 15
 
 
@@ -369,10 +370,10 @@ struct Stage(Movable):
         self.crate = self.w.entity_of(self.w.add_box(Vec3(-8, 4, 0, 0), HALF, 0, True))
         self.w.set_entity_parent(self.crate, self.deck)
         self.mark = self.w.spawn_entity(self.deck, Vec3(0, 1, 0, 0), Quat.identity())
+        run(self.w, 200)
         _ = self.w.scene.add_contact_rule(ContactRule(RULE_CONVEYOR, 0, Vec3(1, 0, 0, 0), 0))
         _ = self.w.scene.add_drive(AngularDrive.make(1, 2, Quat.identity(), 4, 0.7, 5))
         _ = self.w.scene.add_drive(AngularDrive.make(2, 1, Quat.identity(), 4, 0.7, 5))
-        run(self.w, 200)
 
     def do(mut self, e: Edit, named: Bool) raises:
         ref w = self.w
@@ -425,13 +426,14 @@ struct Stage(Movable):
             self.do(Edit(0, e.n, e.x, e.y, e.z) if few else e, True)
         self.log.commit(self.w)
 
-    def state(mut self, ticks: Bool) raises -> List[UInt8]:
-        """The save. If ticks ran, without who sleeps, and with what follows the deck in its place: the merged step does not
-        know the ticks between its parts. It wakes bodies that a single step can put back to sleep, and what the game gave
-        another place on the deck goes there at once instead of in the next tick."""
-        if ticks:
+    def state(mut self, ticks: Bool, moved: Bool) raises -> List[UInt8]:
+        """The save. If the game moved the deck or gave something another place on it (`moved`), or if ticks ran, with what
+        follows the deck in its place: one of the two can take it there at once and the other in the next tick. If ticks ran,
+        also without who sleeps: the merged step wakes bodies that a single one can put back to sleep."""
+        if ticks or moved:
             var at = self.w.entity_pose(self.deck)
             self.w.teleport_entity(self.deck, at.pos, at.rot)
+        if ticks:
             ref b = self.w.scene.bset
             for i in range(len(b)):
                 b.sleeping[i] = False
@@ -450,6 +452,7 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
     var one = Stage()
     var many = Stage()
     var slept = one.w.is_sleeping(one.a) and one.w.is_sleeping(one.b)
+    var moved = False
     var n = 0
 
     def draw(mut rng: SplitMix64, n: Int) -> Edit:
@@ -469,6 +472,7 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
         for _ in range(range_i(rng, 0, 3)):
             n += 1
             var e = draw(rng, n)
+            moved = moved or e.kind >= PLACES
             one.do(e, False)
             many.do(e, False)
         if ticks and range_i(rng, 0, 3) == 0:
@@ -479,12 +483,12 @@ def random_run(seed: Int) raises -> Tuple[Bool, Int, Int]:
         pass
     while many.log.undo(many.w):
         pass
-    var good = one.state(ticks) == many.state(ticks)
+    var good = one.state(ticks, moved) == many.state(ticks, moved)
     while one.log.redo(one.w):
         pass
     while many.log.redo(many.w):
         pass
-    good = good and one.state(ticks) == many.state(ticks)
+    good = good and one.state(ticks, moved) == many.state(ticks, moved)
     return (good and slept and one.log.steps() == steps[0], steps[0], steps[1])
 
 

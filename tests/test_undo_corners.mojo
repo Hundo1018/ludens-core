@@ -324,6 +324,14 @@ def test_sleep(mut s: Suite) raises:
     s.check(w.scene.bset.sleep_mixed, "and the solver is told that single bodies were put to sleep")
 
     w = world()
+    hs = pile(w)
+    var before = bytes_of(w)
+    log = UndoLog()
+    push(log, w, hs[1])
+    w.set_velocity(hs[1], Vec3(2, 0, 1, 0), O)
+    s.check(log.undo(w) and bytes_of(w) == before, "the pushed box pushed again outside the log: undo stops it, and all sleep as before")
+
+    w = world()
     log = UndoLog()
     log.begin(w, "add")
     var low = w.add_box(Vec3(0, 0.5, 0, 0), HALF, 1, False)
@@ -554,7 +562,8 @@ def test_rest(mut s: Suite) raises:
 def test_awake(mut s: Suite) raises:
     """What keeps a body awake besides its place and its speed."""
     var labels: List[String] = [
-        "the top box is spun", "a force acts on the top box", "the top box may not sleep any more", "the top box is made kinematic",
+        "the top box is spun", "a force acts on the top box", "a torque acts on the top box",
+        "the top box may not sleep any more", "the top box is made kinematic",
     ]
     for k in range(len(labels)):
         var w = world()
@@ -568,16 +577,18 @@ def test_awake(mut s: Suite) raises:
         elif k == 1:
             w.scene.add_force(top, Vec3(0, 600, 0, 0))
         elif k == 2:
+            w.scene.add_torque(top, Vec3(0, 200, 0, 0))
+        elif k == 3:
             w.scene.set_can_sleep(top, False)
         else:
             w.set_kinematic(hs[2])
         _ = log.undo(w)
         var at = w.state(hs[2])
         s.check(asleep and not w.is_sleeping(hs[2]), labels[k] + " outside the log, in the same tick: undo leaves it awake")
-        if k < 2:
+        if k < 3:
             run(w, 20)
             var now = w.state(hs[2])
-            s.check(abs(now.rot.y - at.rot.y) > 0.05 if k == 0 else now.pos[1] - at.pos[1] > 0.3, "...and it moves")
+            s.check(now.pos[1] - at.pos[1] > 0.3 if k == 1 else abs(now.rot.y - at.rot.y) > 0.05, "...and it moves")
 
 
 def test_refused_more(mut s: Suite) raises:

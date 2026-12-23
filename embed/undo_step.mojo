@@ -458,40 +458,38 @@ def _close_rest(mut st: Step, level: Level, world: EmbedWorld):
 
 def mark_rest(mut st: Step, world: EmbedWorld, f: Fields) raises:
     """Keep how the bodies in `rest` stand before and after the step, which ends in the world as it is now. `apply` puts
-    nobody to sleep who was moved or pushed since, outside the log."""
-    var was = _stood(st, st.rest, world, f)
-    for k in range(len(was)):
-        st.rest[k].at_before = was[k]
+    nobody to sleep who does not stand like that afterwards. What the first part of a drag has kept (`join`) stays: the
+    game may have moved a body between the two parts."""
+    var new = False
+    for k in range(len(st.rest)):
         st.rest[k].at_after = stand_of(world, st.rest[k].slot)
-
-
-def _stood(st: Step, rest: List[SleepEdit], world: EmbedWorld, f: Fields) raises -> List[UInt64]:
-    """`stand_of` each body in `rest` before the step `st`, which ends in the world as it is now."""
-    var out = List[UInt64](capacity=len(rest))
-    if len(rest) == 0:
-        return out^
+        new = new or st.rest[k].at_before == 0
+    if not new:
+        return
     var at = Dict[Int, Int]()  # slot -> the edit that has the body from before
     for k in range(len(st.bodies)):
         ref e = st.bodies[k]
         var i = unpack_body(e.handle).index()
         if e.in_place() or e.before >= 0 or i not in at:
             at[i] = k
-    for r in rest:
-        var k = at.get(r.slot, -1)
-        if k < 0:
-            out.append(stand_of(world, r.slot))  # the step leaves a body where it is that it does not name
+    for k in range(len(st.rest)):
+        ref r = st.rest[k]
+        if r.at_before != 0:
             continue
-        ref e = st.bodies[k]
+        var b = at.get(r.slot, -1)
+        if b < 0:
+            r.at_before = r.at_after  # the step leaves a body where it is that it does not name
+            continue
+        ref e = st.bodies[b]
         if e.in_place():
             var row = slot_row(world, r.slot)
             st.diffs.write(f.slot, e.span, row, False)
-            out.append(stand(row.body))
-        else:
-            out.append(stand(st.more[0].images[e.before].im.row) if e.before >= 0 else UInt64(0))
-    return out^
+            r.at_before = stand(row.body)
+        elif e.before >= 0:
+            r.at_before = stand(st.more[0].images[e.before].im.row)
 
 
-def join(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises -> Bool:
+def join(mut a: Step, b: Step, f: Fields) raises -> Bool:
     """Make `a` followed by `b`, which ends in the world as it is now, one step (`mark_rest` is still to do). False, with `a`
     as it was, when they are not two parts of one drag: the same merge key, the same bodies and joints, and nothing made,
     removed or given another shape."""
@@ -529,7 +527,7 @@ def join(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises -> Bool:
         if a.more[0].is_empty():
             a.more.clear()
     a.flags_after = b.flags_after
-    _join_rest(a, b, world, f)
+    _join_rest(a, b)
     return True
 
 
@@ -660,12 +658,11 @@ def _join_grounds(mut a: Extra, b: Extra):
     a.grounds = grounds^
 
 
-def _join_rest(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises:
+def _join_rest(mut a: Step, b: Step):
     if a.tick < 0 or a.tick != b.tick:  # ticks ran in between, so the sleep state from before is not one to go back to
         a.tick = -1
         a.rest.clear()
         return
-    var stood = _stood(b, a.rest, world, f)
     var rest = List[SleepEdit]()
     var i = 0
     var j = 0
@@ -674,10 +671,9 @@ def _join_rest(mut a: Step, b: Step, world: EmbedWorld, f: Fields) raises:
         var y = b.rest[j].slot if j < len(b.rest) else Int.max
         var e = a.rest[i] if x <= y else b.rest[j]
         if x <= y:
-            if e.at_after != stood[i] or e.after != (b.rest[j].before if x == y else sleep_of(world, x)):
-                a.rest.clear()  # moved or pushed between the two, outside the log: nobody goes back to sleep
-                return
             i += 1
+        else:
+            e.at_before = 0  # `mark_rest` finds how it stood before `a`
         if y <= x:
             e.after = b.rest[j].after
             j += 1

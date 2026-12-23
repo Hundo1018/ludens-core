@@ -13,10 +13,12 @@ from embed.undo_tree import check_tree, moved_by, on_the_way, put_entities, put_
 from embed.world import EmbedWorld, unpack_body
 from geometry.vec import Real, Vec3
 from physics.body_image import settle_flags, write_image
+from physics.body_set import BodySet
 from physics.contact6 import ContactConstraint
 from physics.islands import wake_islands
 from physics.joint_ext import JointRow
 from physics.joints6 import AngularDrive, JOINT_BROKEN
+from physics.rigid6 import QuatBody6
 
 
 struct Bodies(Movable):
@@ -145,10 +147,10 @@ def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
 
 def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     """Put the world on the side of the step from before it (`undo`) or after it."""
-    var exact = st.tick >= 0 and st.tick == world.tick  # no tick since: who slept then sleeps again, exactly so
-    for r in st.rest:  # and none of them was moved, pushed or replaced since, outside the log
+    var now = st.tick >= 0 and st.tick == world.tick  # no tick since: who slept on that side sleeps again, exactly so,
+    var exact = now
+    for r in st.rest:  # unless somebody outside the log woke one of them since,
         exact = exact and sleep_of(world, r.slot) == (r.after if undo else r.before)
-        exact = exact and stand_of(world, r.slot) == (r.at_after if undo else r.at_before)
     var cache = List[ContactConstraint]()  # aside, so it is searched once and not for every body
     swap(cache, world.scene.cache)
     var cold = List[Int]()  # slots whose contacts of the last step are forgotten
@@ -164,7 +166,7 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     var missing = List[ListEntry]()
     if len(st.tree) > 0:
         missing = take_entities(st.tree[0], removed, world, undo)
-    _apply_bodies(st, world, undo, exact, cold, wake)
+    _apply_bodies(st, world, undo, cold, wake)
     if len(st.tree) > 0:
         put_entities(st.tree[0], missing, world, undo)
     _apply_fields(st, world, undo, f, cold, wake)
@@ -177,15 +179,6 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     _apply_joints(st, world, undo, f, True, wake)
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
-    if exact and len(st.rest) > 0:
-        for r in st.rest:
-            var x = r.before if undo else r.after
-            world.scene.bset.sleeping[r.slot] = x.sleeping
-            world.scene.bset.sleep_timer[r.slot] = x.timer
-            world.scene.bset.island[r.slot] = x.island
-        world.scene.bset.sleep_mixed = True  # #180: single bodies were put to sleep
-    elif not exact and len(wake) > 0:
-        wake_islands(world.scene.bset, wake)
     if len(cold) > 0 and len(cache) > 0:
         var forget = List[Bool](length=len(world.scene.bset), fill=False)
         for i in cold:
@@ -198,10 +191,22 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     world.scene._refresh_kinematic_meshes()
     world.ents.plan.ok = False
     if world.ents.on:
-        _apply_places(st, world, undo, exact, f, cold)
+        _apply_places(st, world, undo, now, f, cold)
+
+    for r in st.rest:  # or moved, pushed or replaced one, and the step did not put that right
+        exact = exact and stand_of(world, r.slot) == (r.at_before if undo else r.at_after)
+    if exact and len(st.rest) > 0:
+        for r in st.rest:
+            var x = r.before if undo else r.after
+            world.scene.bset.sleeping[r.slot] = x.sleeping
+            world.scene.bset.sleep_timer[r.slot] = x.timer
+            world.scene.bset.island[r.slot] = x.island
+        world.scene.bset.sleep_mixed = True  # #180: single bodies were put to sleep
+    elif not exact and len(wake) > 0:
+        wake_islands(world.scene.bset, wake)
 
 
-def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, exact: Bool, f: Fields, moved: List[Int]) raises:
+def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, now: Bool, f: Fields, moved: List[Int]) raises:
     """What follows an entity or body (slots `moved`) that the step put somewhere goes along at once, wherever that is by
     now, and not with the speed that would take it there in the next tick. Only one that was on its way there on that
     side too, in this same tick, stays."""
@@ -213,7 +218,7 @@ def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, exact: Bool, f: F
         var e = world.ents.entity_of(world.scene.bset.id_of(i))
         if e.id >= 0:
             ids.append(e.id)
-    if exact and len(ids) > 0 and len(st.tree) > 0:
+    if now and len(ids) > 0 and len(st.tree) > 0:
         stay = on_the_way(st.tree[0], world, undo)
     world._put_carried(ids, stay)
 
@@ -235,16 +240,14 @@ def _apply_joints(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, there:
     world.scene.set_joint_rows(slots, rows)
 
 
-def _apply_bodies(
-    mut st: Step, mut world: EmbedWorld, undo: Bool, exact: Bool, mut cold: List[Int], mut wake: List[Int]
-) raises:
+def _apply_bodies(mut st: Step, mut world: EmbedWorld, undo: Bool, mut cold: List[Int], mut wake: List[Int]) raises:
     """Bodies removed, made, or given another shape."""
     var gone = List[Int]()
     for e in st.bodies:
         if not e.in_place() and e.side(undo) < 0:
             gone.append(unpack_body(e.handle).index())
-    if not exact and len(gone) > 0:
-        wake_islands(world.scene.bset, gone)
+    if len(gone) > 0:
+        _find_sleepers(world.scene.bset, gone, wake)  # their islands are not known any more when they are gone
     for e in st.bodies:
         if not e.in_place() and e.side(undo) < 0:
             world.remove(e.handle)
@@ -261,6 +264,19 @@ def _apply_bodies(
         _put_host(world, e.handle, x.images[k].user, x.images[k].material)
         cold.append(i)
         wake.append(i)
+
+
+def _find_sleepers(bset: BodySet[QuatBody6], gone: List[Int], mut out: List[Int]):
+    """Add the sleeping bodies of the islands that the bodies in `gone` are in."""
+    var islands = Dict[Int, Bool]()
+    for i in gone:
+        if bset.is_dynamic(i) and bset.island[i] >= 0:
+            islands[Int(bset.island[i])] = True
+    if len(islands) == 0:
+        return
+    for i in range(len(bset)):
+        if bset.sleeping[i] and Int(bset.island[i]) in islands:
+            out.append(i)
 
 
 def _shape_data(mut world: EmbedWorld, x: Extra, k: Int) -> ColliderRow:
