@@ -19,8 +19,9 @@ from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
 from embed.world import fnv1a
 from geometry.vec import Vec2
-from physics2d.world2d import World2, MOTION_DYNAMIC
-from physics2d.tile2d import TileGrid2, TILE_SOLID, TILE_ONE_WAY
+from physics2d.world2d import World2
+from physics2d.motion import Motion
+from physics2d.tile2d import TileGrid2, Tile
 from embed.capi import (
     Handle,
     HandlePtr,
@@ -87,18 +88,18 @@ def world2d_hash() raises -> UInt64:
     var w = World2()
     var g = TileGrid2(Vec2(0, 0), 1, 30, 8)
     for x in range(30):
-        g.set(x, 0, TILE_SOLID)
+        g.set(x, 0, Tile.solid)
     for x in range(8, 14):
-        g.set(x, 4, TILE_ONE_WAY)
+        g.set(x, 4, Tile.one_way)
     w.set_tiles(g^)
     for i in range(60):
         var p = Vec2(2 + Real(i % 12) * 2.1, 6 + Real(i // 12) * 1.3)
         if i % 3 == 0:
-            _ = w.add_box(p, 0.4, 0.3, MOTION_DYNAMIC)
+            _ = w.add_box(p, 0.4, 0.3, Motion.dynamic)
         elif i % 3 == 1:
-            _ = w.add_circle(p, 0.35, MOTION_DYNAMIC)
+            _ = w.add_circle(p, 0.35, Motion.dynamic)
         else:
-            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, MOTION_DYNAMIC)
+            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, Motion.dynamic)
     for _ in range(240):
         w.step(Real(1.0 / 60.0))
     return w.hash()

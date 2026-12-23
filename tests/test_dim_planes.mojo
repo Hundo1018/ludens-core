@@ -35,15 +35,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, MOTION_DYNAMIC
-from physics2d.dim_mixed import (
-    EntityId,
-    MixedWorld,
-    Plane3,
-    DIM_OK,
-    DIM_REFUSED_OVERLAP,
-    DIM_REFUSED_INVALID,
-)
+from physics2d.dim_world import Shape3
+from physics2d.motion import Motion
+from physics2d.dim_mixed import EntityId, MixedWorld, Plane3, DimChange
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -73,11 +67,11 @@ def main() raises:
     var w = MixedWorld(Vec3(0, 0, 0, 0))
     var layer = w.add_plane(Plane3.xy(5))
     s.check(layer == 1 and w.plane_count() == 2, "a second plane, index 1")
-    var a = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 1, 0), Quat.identity(), MOTION_DYNAMIC)
-    var b = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 6, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(w.lower(a, 0) == DIM_OK, "the first box onto plane 0")
-    s.check(w.lower(b, 0) == DIM_REFUSED_OVERLAP, "the second onto the same plane is refused")
-    s.check(w.lower(b, 1) == DIM_OK, "onto the parallel plane it is lowered")
+    var a = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 1, 0), Quat.identity(), Motion.dynamic)
+    var b = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 6, 0), Quat.identity(), Motion.dynamic)
+    s.check(w.lower(a, 0) == DimChange.ok, "the first box onto plane 0")
+    s.check(w.lower(b, 0) == DimChange.refused_overlap, "the second onto the same plane is refused")
+    s.check(w.lower(b, 1) == DimChange.ok, "onto the parallel plane it is lowered")
     s.check(w.plane_of(a) == 0 and w.plane_of(b) == 1, "each knows its plane")
     for _ in range(30):
         w.step(DT)
@@ -89,10 +83,10 @@ def main() raises:
     # 2. row 13
     var g = MixedWorld(Vec3(0, -10, 0, 0))
     var top = g.add_plane(Plane3.xz(2))
-    var on_top = g.add_3d(Shape3.sphere(0.3), Vec3(3, 2.1, 4, 0), Quat.identity(), MOTION_DYNAMIC)
-    var on_side = g.add_3d(Shape3.sphere(0.3), Vec3(-3, 8, 1, 0), Quat.identity(), MOTION_DYNAMIC)
-    var free = g.add_3d(Shape3.sphere(0.3), Vec3(6, 8, 9, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(g.lower(on_top, top) == DIM_OK and g.lower(on_side, 0) == DIM_OK, "one sphere on the top view, one on the side view")
+    var on_top = g.add_3d(Shape3.sphere(0.3), Vec3(3, 2.1, 4, 0), Quat.identity(), Motion.dynamic)
+    var on_side = g.add_3d(Shape3.sphere(0.3), Vec3(-3, 8, 1, 0), Quat.identity(), Motion.dynamic)
+    var free = g.add_3d(Shape3.sphere(0.3), Vec3(6, 8, 9, 0), Quat.identity(), Motion.dynamic)
+    s.check(g.lower(on_top, top) == DimChange.ok and g.lower(on_side, 0) == DimChange.ok, "one sphere on the top view, one on the side view")
     var t0 = g.w2s[top].c[g.body(on_top).slot]
     s.check(t0[0] == 3 and t0[1] == -4, "top-view coordinates are (x, -z)")
     for _ in range(30):
@@ -104,21 +98,21 @@ def main() raises:
         g.step(DT)
     var t1 = g.w2s[top].c[g.body(on_top).slot]
     s.check(t1[0] == t0[0] and t1[1] == t0[1], "top view: gravity has no in-plane part, 600 ticks without moving")
-    s.check(g.raise_up(on_top) == DIM_OK, "raise it from the top view")
+    s.check(g.raise_up(on_top) == DimChange.ok, "raise it from the top view")
     var c_top = g.w3.c[g.body(on_top).slot]
     s.check(c_top[0] == 3 and c_top[1] == Real(2.1) and c_top[2] == 4, "back at its 3D place bit for bit")
 
     # 3. rule 6 on a tilted plane
     var r = MixedWorld(Vec3(0, -10, 0, 0))
     var tp = r.add_plane(tilted())
-    var rb = r.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(-2, 3, 1.5, 0), Quat.from_euler(0.3, 0.5, 0.2), MOTION_DYNAMIC, 2)
+    var rb = r.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(-2, 3, 1.5, 0), Quat.from_euler(0.3, 0.5, 0.2), Motion.dynamic, 2)
     r.w3.set_velocity(r.body(rb), Vec3(1, 0.5, -0.7, 0), Vec3(0.4, -0.3, 0.9, 0))
-    var rs = r.add_3d(Shape3.sphere(0.4), Vec3(2, 4, -0.8, 0), Quat.identity(), MOTION_DYNAMIC)
+    var rs = r.add_3d(Shape3.sphere(0.4), Vec3(2, 4, -0.8, 0), Quat.identity(), Motion.dynamic)
     r.w3.set_velocity(r.body(rs), Vec3(-0.2, 0, 0.3, 0), Vec3(0.1, 0.2, 0.3, 0))
     var before = r.w3.hash()
-    s.check(r.lower(rb, tp) == DIM_OK and r.lower(rs, tp) == DIM_OK, "lower both onto the tilted plane")
+    s.check(r.lower(rb, tp) == DimChange.ok and r.lower(rs, tp) == DimChange.ok, "lower both onto the tilted plane")
     s.check(r.w3.hash() != before, "they left the 3D world")
-    s.check(r.raise_up(rs) == DIM_OK and r.raise_up(rb) == DIM_OK, "raise them")
+    s.check(r.raise_up(rs) == DimChange.ok and r.raise_up(rb) == DimChange.ok, "raise them")
     s.check(r.w3.hash() == before, "tilted plane: lower then raise restores the 3D hash")
 
     # 4. shapes and motion on a tilted plane
@@ -126,16 +120,16 @@ def main() raises:
     var m = MixedWorld(Vec3(0, 0, 0, 0))
     var mp = m.add_plane(pl)
     var start = pl.from_plane(0.5, -1, 0.7)
-    var mb = m.add_3d(Shape3.box(0.5, 0.3, 0.2), start, pl.q, MOTION_DYNAMIC)
+    var mb = m.add_3d(Shape3.box(0.5, 0.3, 0.2), start, pl.q, Motion.dynamic)
     m.w3.set_velocity(m.body(mb), pl.dir_from_plane(1.2, -0.4, 0.9), Vec3(0, 0, 0, 0))
-    s.check(m.lower(mb, mp) == DIM_OK, "lower a box aligned with the plane")
+    s.check(m.lower(mb, mp) == DimChange.ok, "lower a box aligned with the plane")
     var ms = m.body(mb).slot
     var bb = m.w2s[mp].shape[ms].bounds()
     s.almost(Float64(bb[1][0] - bb[0][0]), Float64(1.0), "shadow width = the box's size along u", tol=1e-5)
     s.almost(Float64(bb[1][1] - bb[0][1]), Float64(0.6), "shadow height = the box's size along v", tol=1e-5)
     for _ in range(30):
         m.step(DT)
-    s.check(m.raise_up(mb) == DIM_OK, "raise it after 30 ticks")
+    s.check(m.raise_up(mb) == DimChange.ok, "raise it after 30 ticks")
     var pc = pl.to_plane(m.w3.c[m.body(mb).slot])
     var pv = pl.dir_to_plane(m.w3.v[m.body(mb).slot])
     s.almost(Float64(pc[2]), Float64(0.7), "height along the normal kept", tol=1e-5)
@@ -146,8 +140,8 @@ def main() raises:
     # 5. a 3D sphere crossing the tilted plane hits a 2D box on it
     var h = MixedWorld(Vec3(0, 0, 0, 0))
     var hp = h.add_plane(pl)
-    var hb = h.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, hp)
-    var hs = h.add_3d(Shape3.sphere(0.5), pl.from_plane(-2, 0.1, 0.2), Quat.identity(), MOTION_DYNAMIC)
+    var hb = h.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 1, hp)
+    var hs = h.add_3d(Shape3.sphere(0.5), pl.from_plane(-2, 0.1, 0.2), Quat.identity(), Motion.dynamic)
     h.w3.set_velocity(h.body(hs), pl.u * Real(3), Vec3(0, 0, 0, 0))
     var m3 = h.w3.mass[h.body(hs).slot]
     var m2 = h.w2s[hp].mass[h.body(hb).slot]
@@ -176,14 +170,14 @@ def main() raises:
     var vp = d.add_plane(view)
     s.check(d.set_default_plane(vp) and d.default_plane() == vp, "set the camera's plane as the default")
     s.check(not d.set_default_plane(9) and d.default_plane() == vp, "an unknown plane is not accepted as default")
-    var d1 = d.add_3d(Shape3.sphere(0.3), Vec3(7, 3, -7, 0), Quat.identity(), MOTION_DYNAMIC)
-    var d2 = d.add_3d(Shape3.sphere(0.3), Vec3(7, 6, -9, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(d.lower(d1) == DIM_OK and d.plane_of(d1) == vp, "lower without a plane uses the default")
+    var d1 = d.add_3d(Shape3.sphere(0.3), Vec3(7, 3, -7, 0), Quat.identity(), Motion.dynamic)
+    var d2 = d.add_3d(Shape3.sphere(0.3), Vec3(7, 6, -9, 0), Quat.identity(), Motion.dynamic)
+    s.check(d.lower(d1) == DimChange.ok and d.plane_of(d1) == vp, "lower without a plane uses the default")
     d.request_lower(d2)
     d.step(DT)
     s.check(d.plane_of(d2) == vp, "request_lower without a plane uses the default")
-    var d3 = d.add_3d(Shape3.sphere(0.3), Vec3(0, 20, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    s.check(d.lower(d3, 9) == DIM_REFUSED_INVALID and d.dimension(d3) == 3, "a plane that does not exist is refused")
+    var d3 = d.add_3d(Shape3.sphere(0.3), Vec3(0, 20, 0, 0), Quat.identity(), Motion.dynamic)
+    s.check(d.lower(d3, 9) == DimChange.refused_invalid and d.dimension(d3) == 3, "a plane that does not exist is refused")
 
     # 7. randomised
     var rng = Rng(20261212)
@@ -206,7 +200,7 @@ def main() raises:
             shape,
             Vec3(rng.span(-20, 20), rng.span(-20, 20), rng.span(-20, 20), 0),
             Quat.from_euler(rng.span(-3, 3), rng.span(-1.5, 1.5), rng.span(-3, 3)),
-            MOTION_DYNAMIC,
+            Motion.dynamic,
             rng.span(0.1, 10),
         )
         x.w3.set_velocity(
@@ -218,7 +212,7 @@ def main() raises:
         var mass0 = x.w3.mass[x.body(e).slot]
         var pc0 = xpl.to_plane(x.w3.c[x.body(e).slot])
         var pv0 = xpl.dir_to_plane(x.w3.v[x.body(e).slot])
-        if x.lower(e, xp) != DIM_OK:
+        if x.lower(e, xp) != DimChange.ok:
             refused += 1
             continue
         _ = x.raise_up(e)

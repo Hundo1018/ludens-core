@@ -62,8 +62,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import MixedWorld, section_of, shadow_of, DIM_OK, DIM_REFUSED_OVERLAP
+from physics2d.dim_world import Shape3
+from physics2d.motion import Motion
+from physics2d.dim_mixed import MixedWorld, section_of, shadow_of, DimChange
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -71,8 +72,8 @@ comptime DT: Real = 1.0 / 60.0
 def floor_and_ball(z: Real) raises -> MixedWorld:
     """A 2D floor whose top is y = 0 and a sphere of radius 0.5 whose cross-section at z = 0.4 (radius 0.3) dips 0.05 into it."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_3d(Shape3.sphere(0.5), Vec3(0, 0.25, z, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = w.add_3d(Shape3.sphere(0.5), Vec3(0, 0.25, z, 0), Quat.identity(), Motion.dynamic)
     return w^
 
 
@@ -80,8 +81,8 @@ def hit() raises -> MixedWorld:
     """No gravity: a sphere crossing the plane moves at 3 m/s toward a 2D
     box at rest."""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)
-    var b = w.add_3d(Shape3.sphere(0.5), Vec3(-2, 0.1, 0.2, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic)
+    var b = w.add_3d(Shape3.sphere(0.5), Vec3(-2, 0.1, 0.2, 0), Quat.identity(), Motion.dynamic)
     w.w3.set_velocity(w.body(b), Vec3(3, 0, 0, 0), Vec3(0, 0, 0, 0))
     return w^
 
@@ -89,13 +90,13 @@ def hit() raises -> MixedWorld:
 def apart() raises -> MixedWorld:
     """3D bodies that stay off the plane, a 3D floor, 2D bodies on a 2D floor."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_2d(Poly2.box(0.4, 0.3), Vec2(0.2, 1.5), Rot2.identity(), MOTION_DYNAMIC)
-    _ = w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(0.3, 2.6), Rot2.identity(), MOTION_DYNAMIC)
-    _ = w.add_3d(Shape3.box(20, 0.5, 2), Vec3(0, -0.5, 5, 0), Quat.identity(), MOTION_STATIC)
-    var a = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 2, 5, 0), Quat.from_euler(0.3, 0.5, 0.2), MOTION_DYNAMIC, 2)
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = w.add_2d(Poly2.box(0.4, 0.3), Vec2(0.2, 1.5), Rot2.identity(), Motion.dynamic)
+    _ = w.add_2d(Poly2.circle(Vec2(0, 0), 0.3), Vec2(0.3, 2.6), Rot2.identity(), Motion.dynamic)
+    _ = w.add_3d(Shape3.box(20, 0.5, 2), Vec3(0, -0.5, 5, 0), Quat.identity(), Motion.static)
+    var a = w.add_3d(Shape3.box(0.5, 0.3, 0.2), Vec3(0, 2, 5, 0), Quat.from_euler(0.3, 0.5, 0.2), Motion.dynamic, 2)
     w.w3.set_velocity(w.body(a), Vec3(1, 0.5, -0.2, 0), Vec3(0.4, -0.3, 0.9, 0))
-    _ = w.add_3d(Shape3.sphere(0.4), Vec3(0.2, 3.2, 5.1, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = w.add_3d(Shape3.sphere(0.4), Vec3(0.2, 3.2, 5.1, 0), Quat.identity(), Motion.dynamic)
     return w^
 
 
@@ -103,9 +104,9 @@ def on_plate(density: Real, drop: Real) raises -> MixedWorld:
     """2D floor (top y = 0), a 2D plate 2 m x 1 cm of 0.02 kg on it, and a
     3D cube of side 1 crossing the plane, its bottom `drop` above the floor."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_2d(Poly2.box(1.0, 0.005), Vec2(0, 0.005), Rot2.identity(), MOTION_DYNAMIC)
-    _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5 + drop, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, density)
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = w.add_2d(Poly2.box(1.0, 0.005), Vec2(0, 0.005), Rot2.identity(), Motion.dynamic)
+    _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5 + drop, 0.1, 0), Quat.identity(), Motion.dynamic, density)
     return w^
 
 
@@ -113,11 +114,11 @@ def _stack_drift(z: Real, n2: Int, n3: Int, yaw: Real) raises -> Vec2:
     """n3 3D cubes on n2 2D boxes on a 2D floor for 10 s: the largest drift of
     a cube along the plane's normal, and the largest sink below its place."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+    _ = w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     for i in range(n2):
-        _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, Real(i) + 0.5), Rot2.identity(), MOTION_DYNAMIC)
+        _ = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, Real(i) + 0.5), Rot2.identity(), Motion.dynamic)
     for i in range(n3):
-        _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(n2 + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), MOTION_DYNAMIC, 4)
+        _ = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(n2 + i) + 0.5, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), yaw), Motion.dynamic, 4)
     var drift: Real = 0
     var sink: Real = 0
     for _ in range(600):
@@ -132,16 +133,16 @@ def _unrest(high: Int, first3: Bool, on3: Bool) raises -> Real:
     """The fastest vertical motion in a column between 10 s and 11 s."""
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     if on3:
-        _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+        _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
     else:
-        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     for h in range(high):
         var y = Real(h) + 0.5
         if (h % 2 == 0) == first3:
-            var b = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, y, 0, 0), Quat.identity(), MOTION_DYNAMIC))
+            var b = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, y, 0, 0), Quat.identity(), Motion.dynamic))
             w.w3.set_can_sleep(b, False)
         else:
-            var b = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, y), Rot2.identity(), MOTION_DYNAMIC))
+            var b = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, y), Rot2.identity(), Motion.dynamic))
             w.w2s[0].set_can_sleep(b, False)
     var worst: Real = 0
     for t in range(660):
@@ -192,8 +193,8 @@ def main() raises:
 
     # inside the shadow, outside the cross-section: no contact
     var g = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = g.add_2d(Poly2.box(0.5, 0.5), Vec2(0.9, 0), Rot2.identity(), MOTION_DYNAMIC)
-    _ = g.add_3d(Shape3.sphere(0.5), Vec3(0, 0, 0.4, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = g.add_2d(Poly2.box(0.5, 0.5), Vec2(0.9, 0), Rot2.identity(), Motion.dynamic)
+    _ = g.add_3d(Shape3.sphere(0.5), Vec3(0, 0, 0.4, 0), Quat.identity(), Motion.dynamic)
     var gc = 0
     for _ in range(10):
         g.step(DT)
@@ -204,13 +205,13 @@ def main() raises:
     # row 5 with a cross-section: the place on the plane is taken by a 3D
     # body passing through it
     var u = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
-    var above = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 3, 0), Quat.identity(), MOTION_DYNAMIC)
-    var beside = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(1.2, 0, 3, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.1, 0), Quat.identity(), Motion.dynamic)
+    var above = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0, 3, 0), Quat.identity(), Motion.dynamic)
+    var beside = u.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(1.2, 0, 3, 0), Quat.identity(), Motion.dynamic)
     var uh = u.hash()
-    s.check(u.lower(above) == DIM_REFUSED_OVERLAP, "lowering onto the cross-section of a 3D body in the plane is refused")
+    s.check(u.lower(above) == DimChange.refused_overlap, "lowering onto the cross-section of a 3D body in the plane is refused")
     s.check(u.hash() == uh and u.refused == 1, "the refusal changes nothing and is counted")
-    s.check(u.lower(beside) == DIM_OK, "0.2 clear of that cross-section the lowering succeeds")
+    s.check(u.lower(beside) == DimChange.ok, "0.2 clear of that cross-section the lowering succeeds")
 
     # 1. row 7
     var far = floor_and_ball(0.6)
@@ -251,8 +252,8 @@ def main() raises:
 
     # 3. row 8
     var r = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = r.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC)
-    _ = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = r.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic)
+    _ = r.add_3d(Shape3.sphere(0.5), Vec3(0.3, 0.1, 0.1, 0), Quat.identity(), Motion.dynamic)
     var crossed = False
     var vz_kept = True
     var worst: Real = 0  # in-plane relative speed after a tick
@@ -329,10 +330,10 @@ def main() raises:
 
     # 7. warm starting
     var st = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = st.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
-    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
-    _ = st.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    _ = st.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), Motion.dynamic)
+    _ = st.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), Motion.dynamic)
+    _ = st.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), Motion.dynamic, 4)
     var st_deep: Real = 0  # overlap of the cube's bottom and the upper 2D box's top
     var st_speed: Real = 0
     for t in range(240):
@@ -347,11 +348,11 @@ def main() raises:
 
     # 8. support out of the plane
     var tw = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = tw.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
-    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
-    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
-    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 3.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC, 4)
+    _ = tw.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), Motion.dynamic)
+    _ = tw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), Motion.dynamic)
+    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2.5, 0.1, 0), Quat.identity(), Motion.dynamic, 4)
+    _ = tw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 3.5, 0.1, 0), Quat.identity(), Motion.dynamic, 4)
     for _ in range(600):
         tw.step(DT)
     s.check(tw.w3.c[0][1] > 2.48 and tw.w3.c[1][1] > 3.47, "two 3D cubes on two 2D boxes still stand after 10 s, y " + String(tw.w3.c[0][1]) + " " + String(tw.w3.c[1][1]))
@@ -359,17 +360,17 @@ def main() raises:
     s.check(tw.w3.world_shape[0].a1[1] > 0.999 and tw.w3.world_shape[1].a1[1] > 0.999, "both stayed upright")
 
     var ow = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = ow.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = ow.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0.1, 0), Quat.identity(), MOTION_DYNAMIC)
-    _ = ow.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 1.1, 0.45, 0), Quat.identity(), MOTION_DYNAMIC, 20)
+    _ = ow.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = ow.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0.1, 0), Quat.identity(), Motion.dynamic)
+    _ = ow.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 1.1, 0.45, 0), Quat.identity(), Motion.dynamic, 20)
     for _ in range(300):
         ow.step(DT)
     s.check(ow.w3.world_shape[0].a1[1] > 0.999, "a load near the edge of the cube's top does not tip the cube, up axis y " + String(ow.w3.world_shape[0].a1[1]))
     s.check(ow.w3.c[1][1] > 1.05 and abs(ow.w3.c[0][2] - Real(0.1)) < 0.01, "the load is still on top and the cube in place")
 
     var bw = MixedWorld(Vec3(0, 0, 0, 0))
-    _ = bw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 10)
-    var bullet = bw.add_3d(Shape3.sphere(0.1), Vec3(-2, 0.1, 0.02, 0), Quat.identity(), MOTION_DYNAMIC, 24)
+    _ = bw.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0), Rot2.identity(), Motion.dynamic, 10)
+    var bullet = bw.add_3d(Shape3.sphere(0.1), Vec3(-2, 0.1, 0.02, 0), Quat.identity(), Motion.dynamic, 24)
     bw.w3.set_velocity(bw.body(bullet), Vec3(20, 0, 0, 0), Vec3(0, 0, 0, 0))
     var bm3 = bw.w3.mass[0]
     var bm2 = bw.w2s[0].mass[0]

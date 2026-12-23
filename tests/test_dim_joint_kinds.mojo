@@ -12,7 +12,8 @@ from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2, PI
 from physics2d.dim_math import VT, BT, RotT, vdot, vlen, unit_axis, rot_identity, rot_rotate
 from physics2d.dim_joint import AxisDrive, JointDef
-from physics2d.dim_world import World, BodyId, JointId, Shape3, ShapeT, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import World, BodyId, JointId, Shape3, ShapeT
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60
 comptime G: Real = 10
@@ -58,16 +59,16 @@ def solid[D: Int](mut w: World[D], hx: Real, hy: Real, p: VT[D], mass: Real, ine
         s = rebind[ShapeT[D]](Poly2.box(hx, hy))
     else:
         s = rebind[ShapeT[D]](Shape3.box(hx, hy, hy))
-    var id = w.add_body_mass(s, p, turn[D](angle), MOTION_DYNAMIC, mass, i)
+    var id = w.add_body_mass(s, p, turn[D](angle), Motion.dynamic, mass, i)
     w.can_sleep[id.slot] = False
     return id
 
 
 def post[D: Int](mut w: World[D], p: VT[D]) raises -> BodyId:
     comptime if D == 2:
-        return w.add_body(rebind[ShapeT[D]](Poly2.box(0.05, 0.05)), p, rot_identity[D](), MOTION_STATIC)
+        return w.add_body(rebind[ShapeT[D]](Poly2.box(0.05, 0.05)), p, rot_identity[D](), Motion.static)
     else:
-        return w.add_body(rebind[ShapeT[D]](Shape3.box(0.05, 0.05, 0.05)), p, rot_identity[D](), MOTION_STATIC)
+        return w.add_body(rebind[ShapeT[D]](Shape3.box(0.05, 0.05, 0.05)), p, rot_identity[D](), Motion.static)
 
 
 def run[D: Int](mut w: World[D], ticks: Int):

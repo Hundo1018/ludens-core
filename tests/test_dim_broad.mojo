@@ -25,7 +25,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, MOTION_DYNAMIC, MOTION_STATIC
+from physics2d.dim_world import Shape3
+from physics2d.motion import Motion
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
 
 comptime DT: Real = 1.0 / 60.0
@@ -51,9 +52,9 @@ def crowd(seed: UInt64, broad: Bool, mut ids: List[EntityId]) raises -> MixedWor
     var rng = Rng(seed)
     var top = w.add_plane(Plane3.xz(0))
     var tilt = w.add_plane(Plane3.make(Vec3(0, 6, 0, 0), Quat.from_euler(0.52, 0.35, 0)))
-    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_3d(Shape3.box(60, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
-    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -3), Rot2.identity(), MOTION_STATIC, 1, tilt)
+    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = w.add_3d(Shape3.box(60, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
+    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -3), Rot2.identity(), Motion.static, 1, tilt)
     for _ in range(400):
         var pos = Vec3(rng.span(-28, 28), rng.span(0.5, 14), rng.span(-6, 6), 0)
         var kind = Int(rng.next() % 10)
@@ -63,7 +64,7 @@ def crowd(seed: UInt64, broad: Bool, mut ids: List[EntityId]) raises -> MixedWor
             shape = Shape3.box(size, rng.span(0.1, 0.4), rng.span(0.1, 0.4))
         elif kind == 9:
             shape = Shape3.box(0.0005, size, size)
-        var e = w.add_3d(shape, pos, Quat.from_euler(rng.span(-3, 3), rng.span(-1.5, 1.5), rng.span(-3, 3)), MOTION_DYNAMIC, rng.span(0.5, 4))
+        var e = w.add_3d(shape, pos, Quat.from_euler(rng.span(-3, 3), rng.span(-1.5, 1.5), rng.span(-3, 3)), Motion.dynamic, rng.span(0.5, 4))
         var fast: Real = 40 if rng.next() % 20 == 0 else 3
         w.w3.set_velocity(w.body(e), Vec3(rng.span(-fast, fast), rng.span(-fast, fast), rng.span(-fast, fast), 0), Vec3(rng.span(-3, 3), rng.span(-3, 3), rng.span(-3, 3), 0))
         ids.append(e)
@@ -74,14 +75,14 @@ def crowd(seed: UInt64, broad: Bool, mut ids: List[EntityId]) raises -> MixedWor
         if rng.next() % 2 == 0:
             shape = Poly2.box(size, rng.span(0.1, 0.4))
         var pos = Vec2(rng.span(-28, 28), rng.span(0.5, 14))
-        var motion = MOTION_DYNAMIC
+        var motion = Motion.dynamic
         if plane == top:
             # seen from above nothing pulls a 2D body: islands the 3D bodies land on
             pos = Vec2(rng.span(-28, 28), rng.span(-6, 6))
             if rng.next() % 3 == 0:
-                motion = MOTION_STATIC
+                motion = Motion.static
         var e = w.add_2d(shape, pos, Rot2.from_angle(rng.span(-3, 3)), motion, rng.span(0.5, 4), plane)
-        if motion == MOTION_DYNAMIC:
+        if motion == Motion.dynamic:
             w.w2s[plane].set_velocity(w.body(e), Vec2(rng.span(-3, 3), rng.span(-3, 3)), rng.span(-3, 3))
     return w^
 
@@ -128,22 +129,22 @@ def edge(which: Int, broad: Bool) raises -> List[UInt64]:
     w.broadphase = broad
     var top = w.add_plane(Plane3.xz(0))
     if which == 1:
-        _ = w.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, top)
+        _ = w.add_2d(Poly2.box(1, 1), Vec2(0, 0), Rot2.identity(), Motion.static, 1, top)
     elif which == 2:
         for k in range(40):
-            _ = w.add_2d(Poly2.box(0.3, 0.1), Vec2(0, Real(k) * Real(0.25) - Real(5)), Rot2.identity(), MOTION_DYNAMIC, 1, top)
-            _ = w.add_2d(Poly2.box(0.3, 0.1), Vec2(0, Real(k) * Real(0.25)), Rot2.identity(), MOTION_DYNAMIC)
+            _ = w.add_2d(Poly2.box(0.3, 0.1), Vec2(0, Real(k) * Real(0.25) - Real(5)), Rot2.identity(), Motion.dynamic, 1, top)
+            _ = w.add_2d(Poly2.box(0.3, 0.1), Vec2(0, Real(k) * Real(0.25)), Rot2.identity(), Motion.dynamic)
     elif which == 3:
         # the 2D box's bounds end exactly where the 3D box's begin: x = 0.25
-        _ = w.add_2d(Poly2.box(0.25, 0.25), Vec2(0, 1), Rot2.identity(), MOTION_DYNAMIC)
-        _ = w.add_2d(Poly2.box(0.25, 0.25), Vec2(1, 1), Rot2.identity(), MOTION_DYNAMIC)
-        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
+        _ = w.add_2d(Poly2.box(0.25, 0.25), Vec2(0, 1), Rot2.identity(), Motion.dynamic)
+        _ = w.add_2d(Poly2.box(0.25, 0.25), Vec2(1, 1), Rot2.identity(), Motion.dynamic)
+        _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     elif which == 4:
         for k in range(30):
-            _ = w.add_2d(Poly2.box(0.2, 0.2), Vec2(Real(k) * Real(0.5), 1), Rot2.identity(), MOTION_DYNAMIC)
-        _ = w.add_2d(Poly2.box(20, 0.5), Vec2(5, -0.5), Rot2.identity(), MOTION_STATIC)
-    var a = w.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0.5, 1, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    var b = w.add_3d(Shape3.sphere(0.3), Vec3(0.1, 2, 0.05, 0), Quat.identity(), MOTION_DYNAMIC)
+            _ = w.add_2d(Poly2.box(0.2, 0.2), Vec2(Real(k) * Real(0.5), 1), Rot2.identity(), Motion.dynamic)
+        _ = w.add_2d(Poly2.box(20, 0.5), Vec2(5, -0.5), Rot2.identity(), Motion.static)
+    var a = w.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0.5, 1, 0, 0), Quat.identity(), Motion.dynamic)
+    var b = w.add_3d(Shape3.sphere(0.3), Vec3(0.1, 2, 0.05, 0), Quat.identity(), Motion.dynamic)
     if which == 4:
         w.w3.set_velocity(w.body(a), Vec3(300, 0, 0, 0), Vec3(0, 0, 0, 0))
         w.w3.set_velocity(w.body(b), Vec3(-300, 0, 0, 0), Vec3(0, 0, 0, 0))

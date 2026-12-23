@@ -11,8 +11,9 @@ dropped into it). Native, `main` prints `n ticks ms_per_tick hash`; wasm64,
 
 from std.time import perf_counter_ns
 from geometry.vec import Real, Vec2
-from physics2d.world2d import World2, MOTION_DYNAMIC
-from physics2d.tile2d import TileGrid2, TILE_SOLID
+from physics2d.world2d import World2
+from physics2d.motion import Motion
+from physics2d.tile2d import TileGrid2, Tile
 
 comptime W = 256
 comptime H = 256
@@ -28,16 +29,16 @@ def build(n: Int) raises -> World2:
             if not solid and y == 12 + 3 * (step % 6) and (x % 12) < 6 and x > 20 and x < 236:
                 solid = True
             if solid:
-                g.set(x, y, TILE_SOLID)
+                g.set(x, y, Tile.solid)
     w.set_tiles(g^)
     var cols = 50
     for i in range(n):
         var x = 3.0 + Real(i % cols) * 1.0 + Real((i // cols) % 2) * 0.25
         var y = 10.0 + Real(i // cols) * 1.1
         if i % 2 == 0:
-            _ = w.add_box(Vec2(x, y), 0.4, 0.4, MOTION_DYNAMIC)
+            _ = w.add_box(Vec2(x, y), 0.4, 0.4, Motion.dynamic)
         else:
-            _ = w.add_circle(Vec2(x, y), 0.4, MOTION_DYNAMIC)
+            _ = w.add_circle(Vec2(x, y), 0.4, Motion.dynamic)
     return w^
 
 

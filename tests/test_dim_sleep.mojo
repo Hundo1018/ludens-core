@@ -41,14 +41,13 @@ from diag.counters import NAN_QUARANTINED
 from harness.runner import Suite
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.tile2d import TileGrid2, TILE_EMPTY, TILE_ONE_WAY, TILE_SOLID
+from physics2d.tile2d import TileGrid2, Tile
 from collision.contact_events import ContactPhase
 from physics2d.dim_joint import JointDef
 from physics2d.dim_math import vlen
 from physics2d.dim_mixed import MixedWorld
-from physics2d.dim_world import (
-    World, Shape3, BodyId, VT, BT, RotT, ShapeT, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC, rot_identity,
-)
+from physics2d.dim_world import World, Shape3, BodyId, VT, BT, RotT, ShapeT, rot_identity
+from physics2d.motion import Motion
 
 comptime DT: Real = Real(1) / 60
 
@@ -91,7 +90,7 @@ def ball[D: Int](r: Real) -> ShapeT[D]:
 
 
 def crate[D: Int](mut w: World[D], x: Real, y: Real, half: Real = 0.5) raises -> BodyId:
-    return w.add_body(box[D](half, half, half), vec[D](x, y), rot_identity[D](), MOTION_DYNAMIC)
+    return w.add_body(box[D](half, half, half), vec[D](x, y), rot_identity[D](), Motion.dynamic)
 
 
 def settle[D: Int](mut w: World[D], limit: Int) -> Int:
@@ -118,12 +117,12 @@ struct Hall[D: Int](Movable):
 
     var w: World[Self.D]
     var rng: Pcg32
-    var still: Int
+    var still: Motion
     var shelves: List[BodyId]
     var loose: List[BodyId]
     var t: Int
 
-    def __init__(out self, seed: Int, still: Int) raises:
+    def __init__(out self, seed: Int, still: Motion) raises:
         self.w = World[Self.D](vec[Self.D](0, -10))
         self.w.events_on = True
         self.rng = Pcg32.seeded(UInt64(seed))
@@ -143,20 +142,20 @@ struct Hall[D: Int](Movable):
         self.w.one_way[plate.slot] = True
         # a zone clear of everything that does not move: a static sensor sees
         # still kinematic bodies and no static ones
-        var zone = self.w.add_body(box[Self.D](3, 0.4, 3), vec[Self.D](-6, 1), rot_identity[Self.D](), MOTION_STATIC)
+        var zone = self.w.add_body(box[Self.D](3, 0.4, 3), vec[Self.D](-6, 1), rot_identity[Self.D](), Motion.static)
         self.w.set_sensor(zone, True)
         var up = wall
         for k in range(4):
-            var link = self.w.add_body(box[Self.D](0.35, 0.1, 0.1), vec[Self.D](-14.5 + Real(k) * 0.8, 11), rot_identity[Self.D](), MOTION_DYNAMIC, 20)
+            var link = self.w.add_body(box[Self.D](0.35, 0.1, 0.1), vec[Self.D](-14.5 + Real(k) * 0.8, 11), rot_identity[Self.D](), Motion.dynamic, 20)
             _ = self.w.add_joint(up, link, JointDef[Self.D].hinge(vec[Self.D](-14.9 + Real(k) * 0.8, 11)))
             up = link
         comptime if Self.D == 2:
             var g = TileGrid2(Vec2(1, 9), 1, 6, 1)
             for x in range(6):
-                g.set(x, 0, TILE_SOLID if x % 3 != 0 else TILE_ONE_WAY)
+                g.set(x, 0, Tile.solid if x % 3 != 0 else Tile.one_way)
             self.w.set_tiles(g^)
         for k in range(50):
-            var id = self.w.add_body(self.some_shape(0.5), self.place(9, 16), turn[Self.D](self.r() * 3), MOTION_DYNAMIC, 0.5 + self.r() * 5)
+            var id = self.w.add_body(self.some_shape(0.5), self.place(9, 16), turn[Self.D](self.r() * 3), Motion.dynamic, 0.5 + self.r() * 5)
             if k % 4 == 0:
                 self.w.restitution[id.slot] = 0.7
             if k % 8 == 1:
@@ -204,8 +203,8 @@ def check_same[D: Int](mut s: Suite, tag: String) raises:
     # 1. static against still kinematic
     var stopped = 0
     for seed in range(1, 4):
-        var a = Hall[D](seed, MOTION_STATIC)
-        var b = Hall[D](seed, MOTION_KINEMATIC)
+        var a = Hall[D](seed, Motion.static)
+        var b = Hall[D](seed, Motion.kinematic)
         var hash_at = -1
         var events_at = -1
         var awake_at = -1
@@ -227,7 +226,7 @@ def check_same[D: Int](mut s: Suite, tag: String) raises:
             a.w.step(DT)
         var idle = 0
         for i in range(len(a.w.alive)):
-            idle += Int(a.w.alive[i] and a.w.motion[i] == MOTION_DYNAMIC and a.w.awake[i] and a.w.sleep_time[i] > 0)
+            idle += Int(a.w.alive[i] and a.w.motion[i] == Motion.dynamic and a.w.awake[i] and a.w.sleep_time[i] > 0)
         s.check(idle < 7, tag + "hall " + String(seed) + ": 13 s later, awake although slow " + String(idle) + " of 54")
         stopped += a.w.sweep_hits
     s.check(stopped > 0, tag + "halls: fast bodies were stopped at the end of a tick " + String(stopped) + " times")
@@ -238,8 +237,8 @@ def check_platform[D: Int](mut s: Suite, tag: String) raises:
     for turning in range(2):
         var how = tag + ("turning" if turning == 1 else "sliding") + " platform: "
         var w = World[D](vec[D](0, -10))
-        _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-        var lift = w.add_body(box[D](1.5, 0.2, 1.5), vec[D](0, 2.8), rot_identity[D](), MOTION_KINEMATIC)
+        _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+        var lift = w.add_body(box[D](1.5, 0.2, 1.5), vec[D](0, 2.8), rot_identity[D](), Motion.kinematic)
         var ids = List[BodyId]()
         for k in range(5):
             ids.append(crate(w, 0, 3.5 + Real(k)))
@@ -294,17 +293,17 @@ struct Drop[D: Int](Movable):
         self.support = BodyId(-1, 0)
         self.ids = List[BodyId]()
         self.others = List[BodyId]()
-        _ = self.w.add_body(box[Self.D](30, 0.5, 5), vec[Self.D](0, -0.5), rot_identity[Self.D](), MOTION_STATIC)
+        _ = self.w.add_body(box[Self.D](30, 0.5, 5), vec[Self.D](0, -0.5), rot_identity[Self.D](), Motion.static)
         if kind == 2:
-            self.support = self.w.add_body(box[Self.D](1, 1, 1), vec[Self.D](1.5, 1), rot_identity[Self.D](), MOTION_DYNAMIC)
+            self.support = self.w.add_body(box[Self.D](1, 1, 1), vec[Self.D](1.5, 1), rot_identity[Self.D](), Motion.dynamic)
         elif kind < 2:
             self.support = self.w.add_body(
-                box[Self.D](2, 0.1, 2), vec[Self.D](0, 1.9), rot_identity[Self.D](), MOTION_STATIC if kind == 0 else MOTION_KINEMATIC
+                box[Self.D](2, 0.1, 2), vec[Self.D](0, 1.9), rot_identity[Self.D](), Motion.static if kind == 0 else Motion.kinematic
             )
         self.ids.append(crate(self.w, 1.5, 2.5))
         self.ids.append(crate(self.w, 1.5, 3.5))
         # on a post of its own, 10 cm from the plank and 20 cm from the boxes
-        _ = self.w.add_body(box[Self.D](0.5, 1, 0.5), vec[Self.D](2.6, 1), rot_identity[Self.D](), MOTION_STATIC)
+        _ = self.w.add_body(box[Self.D](0.5, 1, 0.5), vec[Self.D](2.6, 1), rot_identity[Self.D](), Motion.static)
         self.others.append(crate(self.w, 2.6, 2.4, 0.4))
         # on the floor, far away
         self.others.append(crate(self.w, -12, 0.5))
@@ -315,7 +314,7 @@ def settled_drop[D: Int](mut s: Suite, kind: Int, just: Bool, label: String) rai
     comptime if D == 2:
         if kind == 3:
             var g = TileGrid2(Vec2(0, 1), 1, 2, 1)
-            g.set(1, 0, TILE_SOLID)
+            g.set(1, 0, Tile.solid)
             d.w.set_tiles(g^)
     s.eqi(settle(d.w, 240), 0, label + ": everything sleeps before")
     for _ in range(0 if just else 90):
@@ -350,7 +349,7 @@ def check_support[D: Int](mut s: Suite, tag: String) raises:
                 d.w.remove_body(d.support)
             else:
                 comptime if D == 2:
-                    d.w.set_tile(1, 0, TILE_EMPTY)
+                    d.w.set_tile(1, 0, Tile.empty)
             check_drop(s, d, label)
             if kind >= 2:
                 continue
@@ -375,8 +374,8 @@ def check_support[D: Int](mut s: Suite, tag: String) raises:
     check_drop(s, n, lost)
     # a beam over the corner of a square of 4 m, a box asleep in the square
     var w = World[D](vec[D](0, -10))
-    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    var beam = w.add_body(box[D](2.8, 0.1, 1), vec[D](0, 2.2), turn[D](0.7853982), MOTION_STATIC)
+    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    var beam = w.add_body(box[D](2.8, 0.1, 1), vec[D](0, 2.2), turn[D](0.7853982), Motion.static)
     var inside = crate(w, 1.3, 0.5)
     s.eqi(settle(w, 240), 0, tag + "a box under a tilted beam sleeps")
     w.c[beam.slot] = vec[D](0.05, 2.2)
@@ -392,14 +391,14 @@ def check_arrival[D: Int](mut s: Suite, tag: String) raises:
     for how in range(3):
         var label = tag + ["a new static body", "a static body moved", "a kinematic body moved"][how] + " 10 cm into a sleeping box"
         var w = World[D](vec[D](0, -10))
-        _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-        var block = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](9, 4), rot_identity[D](), MOTION_KINEMATIC if how == 2 else MOTION_STATIC)
+        _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+        var block = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](9, 4), rot_identity[D](), Motion.kinematic if how == 2 else Motion.static)
         var b = crate(w, 0, 0.5)
         s.eqi(settle(w, 240), 0, label + ": it sleeps before")
         for _ in range(30):
             w.step(DT)
         if how == 0:
-            block = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](-0.9, 0.5), rot_identity[D](), MOTION_STATIC)
+            block = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](-0.9, 0.5), rot_identity[D](), Motion.static)
         else:
             w.c[block.slot] = vec[D](-0.9, 0.5)
         w.step(DT)
@@ -411,7 +410,7 @@ def check_arrival[D: Int](mut s: Suite, tag: String) raises:
     for how in range(2):
         var label = tag + "a box hangs from a " + ["static", "still kinematic"][how] + " body"
         var w = World[D](vec[D](0, -10))
-        var hook = w.add_body(box[D](0.2, 0.2, 0.2), vec[D](0, 5), rot_identity[D](), MOTION_KINEMATIC if how == 1 else MOTION_STATIC)
+        var hook = w.add_body(box[D](0.2, 0.2, 0.2), vec[D](0, 5), rot_identity[D](), Motion.kinematic if how == 1 else Motion.static)
         var bob = crate(w, 0, 3)
         w.ang_damp[bob.slot] = 2
         w.lin_damp[bob.slot] = 2
@@ -431,7 +430,7 @@ def check_written[D: Int](mut s: Suite, tag: String) raises:
         var what = ["place", "angle", "velocity", "spin", "NaN place", "NaN velocity"][how]
         var label = tag + what + " of the middle box written"
         var w = World[D](vec[D](0, -10))
-        _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
         var ids = List[BodyId]()
         for k in range(3):
             ids.append(crate(w, 0, 0.5 + Real(k)))
@@ -468,8 +467,8 @@ def check_written[D: Int](mut s: Suite, tag: String) raises:
 def check_gravity[D: Int](mut s: Suite, tag: String) raises:
     # 6. gravity turns to the side
     var w = World[D](vec[D](0, -10))
-    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    _ = w.add_body(box[D](0.5, 5, 5), vec[D](10, 5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    _ = w.add_body(box[D](0.5, 5, 5), vec[D](10, 5), rot_identity[D](), Motion.static)
     var a = crate(w, 0, 0.5)
     var b = crate(w, 4, 0.5)
     s.eqi(settle(w, 240), 0, tag + "two boxes sleep")
@@ -494,11 +493,11 @@ def check_forces[D: Int](mut s: Suite, tag: String) raises:
     # 7. what a sleeping tower weighs
     var w = World[D](vec[D](0, -10))
     w.events_on = True
-    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](30, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     var ids = List[BodyId]()
     for k in range(3):
         ids.append(crate(w, 0, 0.5 + Real(k)))
-    var hook = w.add_body(box[D](0.2, 0.2, 0.2), vec[D](6, 5), rot_identity[D](), MOTION_STATIC)
+    var hook = w.add_body(box[D](0.2, 0.2, 0.2), vec[D](6, 5), rot_identity[D](), Motion.static)
     var bob = crate(w, 6, 3)
     var rope = w.add_joint(hook, bob, JointDef[D].ball(vec[D](6, 5)))
     var live = [Real(0), 0, 0]
@@ -550,12 +549,12 @@ def check_forces_mixed(mut s: Suite) raises:
     # 7. the same of entities, a tower in 3D and one on the plane
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     w.events_on = True
-    _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 9, 0), Quat.identity(), MOTION_STATIC)
-    _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var low3 = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 9, 0), Quat.identity(), MOTION_DYNAMIC)
-    var top3 = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 1.5, 9, 0), Quat.identity(), MOTION_DYNAMIC)
-    var low2 = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), MOTION_DYNAMIC)
-    var top2 = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), MOTION_DYNAMIC)
+    _ = w.add_3d(Shape3.box(5, 0.5, 5), Vec3(0, -0.5, 9, 0), Quat.identity(), Motion.static)
+    _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var low3 = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 9, 0), Quat.identity(), Motion.dynamic)
+    var top3 = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 1.5, 9, 0), Quat.identity(), Motion.dynamic)
+    var low2 = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 0.5), Rot2.identity(), Motion.dynamic)
+    var top2 = w.add_2d(Poly2.box(0.5, 0.5), Vec2(0, 1.5), Rot2.identity(), Motion.dynamic)
     var t = 0
     while w.w3.awake_count() + w.w2s[0].awake_count() > 0 and t < 240:
         w.step(DT)
@@ -579,7 +578,7 @@ def check_side[D: Int](mut s: Suite, tag: String) raises:
     # 8. side by side, touching without a push
     for gap in [Real(0), 0.002, 0.0049, 0.005, 0.0051, 0.006, 0.0099, 0.01, 0.0101, 0.02]:
         var w = World[D](vec[D](0, -10))
-        _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
         for k in range(5):
             # dropped from different heights: they come to rest in turn
             _ = crate(w, Real(k) * (1 + gap), 0.5 + Real((k * 2) % 5) * 0.4)
@@ -603,8 +602,8 @@ def check_side[D: Int](mut s: Suite, tag: String) raises:
         s.eqi(woken, 0, name + "steps in which one woke although none moved")
     # a wall slides past
     var w = World[D](vec[D](0, -10))
-    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    var wall = w.add_body(box[D](0.5, 6, 2), vec[D](1.001, 1), rot_identity[D](), MOTION_KINEMATIC)
+    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    var wall = w.add_body(box[D](0.5, 6, 2), vec[D](1.001, 1), rot_identity[D](), Motion.kinematic)
     var c = crate(w, 0, 0.5)
     w.set_velocity(wall, vec[D](0, 0.5), BT[D](0))
     var slept = 0
