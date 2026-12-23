@@ -2458,6 +2458,14 @@ then growing with the obstacle count through the queries' linear prefilter.
 
 @bench benchmarks/bench_character.mojo
 
+The sweep under the controller is a seam (17.1): the exact shape sweep
+against the raycast approximation, which needs 256 sample directions,
+exact per-hit timing and local refinement to land where the shape sweep
+does on steps (`test_character_sweep`). Per update it is 10-26x slower;
+the coarse 64-direction setting is still 10-14x slower and fails on stairs.
+
+@bench benchmarks/bench_character_sweep.mojo
+
 ## Movement modes (17.67)
 
 `gameplay.movement.Mover` adds modes (walk / fall / swim / fly), jump feel

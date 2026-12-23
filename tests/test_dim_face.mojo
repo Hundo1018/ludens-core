@@ -38,6 +38,26 @@ box and was pushed sideways by 0.046 m (20 m/s) to 0.58 m (0.3 m/s).
      of the pair is what it was (relative error below 1e-3).
  11. Friction on a static 2D box 20 x 20: a 3D box sliding at 3 m/s stops,
      after 0.75 m (v^2 / (2 x 0.6 x 10)) within 0.15.
+ 12. Warm start, top view: towers of 0.5 m 3D boxes on a static 2D box,
+     set down and dropped from 0.1 m, four and ten high, eight sideways
+     offsets up to 1 cm (the offsets of `test_dim_extreme` case 12), also at
+     density 100. After 600 ticks the lowest box is never more than 2 mm
+     past the plane at rest (measured 0.3 mm under four, 0.7 mm under
+     ten), every box is within 5 cm of the one below, and the top box is
+     within 4 cm of its height. Before the warm start the lowest of four
+     was 3.8 mm past the plane and the tower of ten went 17 mm in and fell. (Dropped from 1 m as one piece
+     a tower of ten falls over on a 3D floor too, in 2 of 3 offsets
+     measured, so that drop is not a check of this contact.)
+ 13. Warm start, the support moves: a 2D box 4 x 4 is sped up by 1 m/s^2
+     for 2 s (a tower 2 m high and 0.5 m wide tips above 2.5 m/s^2) and
+     coasts for 1 s with a tower of four 3D boxes on it; the top box stays
+     within 5 cm of the bottom one in the plane and the bottom one moves
+     with the 2D box (within 0.05 m/s).
+ 14. Warm start, a reused slot: a box of density 100 at rest on a 2D box
+     is removed and a box of density 1 takes its slot at the same place;
+     it is never faster than 0.2 m/s upward. (Measured 0.0 with and without
+     the generation check: an impulse that is too large is taken back in
+     the same substep, so this guards the behaviour, not that check.)
 """
 
 from harness.runner import Suite
@@ -234,4 +254,64 @@ def main() raises:
         sl.step(DT)
     s.check(abs(sl.w3.v[sr][0]) < 0.01, "sliding: the 3D box stops, v = " + String(sl.w3.v[sr][0]))
     s.check(abs(sl.w3.c[sr][0] - 0.75) < 0.15, "sliding: it stops after 0.75 m, got " + String(sl.w3.c[sr][0]))
+
+    # 12. warm start: towers on a 2D box
+    for n in [4, 10]:
+        for density in [Real(1), Real(100)]:
+            for drop in [Real(0), Real(0.1)]:
+                var worst_low: Real = 10
+                var worst_top: Real = 0
+                var stands = True
+                for j in [Real(0), Real(0.0005), Real(0.001), Real(0.002), Real(0.003), Real(0.005), Real(0.008), Real(0.01)]:
+                    var tw = top_view()
+                    _ = tw.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+                    var ids = List[Int]()
+                    for i in range(n):
+                        var x = j * Real((i * 7) % 3 - 1)
+                        ids.append(tw.body(tw.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(x, Real(0.25) + drop + Real(0.5) * Real(i), 0, 0), Quat.identity(), MOTION_DYNAMIC, density)).slot)
+                    for k in range(600):
+                        tw.step(DT)
+                        if k >= 300:
+                            worst_low = min(worst_low, lowest(tw, ids[0]))
+                    for i in range(1, n):
+                        var d = tw.w3.c[ids[i]] - tw.w3.c[ids[i - 1]]
+                        if abs(d[0]) > 0.05 or abs(d[2]) > 0.05:
+                            stands = False
+                    worst_top = max(worst_top, abs(tw.w3.c[ids[n - 1]][1] - (Real(0.5) * Real(n) - Real(0.25))))
+                var tag = "tower of " + String(n) + ", density " + String(density) + ", drop " + String(drop) + ": "
+                s.check(stands, tag + "every box within 5 cm of the one below")
+                s.check(worst_low > -0.002, tag + "the lowest box at rest is within 2 mm of the plane, got " + String(worst_low))
+                s.check(worst_top < 0.04, tag + "the top box is within 4 cm of its height, off by " + String(worst_top))
+
+    # 13. warm start: a moving support
+    var mv = top_view()
+    var mp = mv.body(mv.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC, 1, 1)).slot
+    var riders = List[Int]()
+    for i in range(4):
+        riders.append(mv.body(mv.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, Real(0.25) + Real(0.5) * Real(i), 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot)
+    for _ in range(30):
+        mv.step(DT)
+    for k in range(180):
+        if k < 120:
+            mv.w2s[1].v[mp] = mv.w2s[1].v[mp] + Vec2(DT, 0)
+        mv.step(DT)
+    var lean = mv.w3.c[riders[3]] - mv.w3.c[riders[0]]
+    s.check(abs(lean[0]) < 0.05 and abs(lean[2]) < 0.05, "moving support: the top of the tower stays over the bottom, off by " + String(lean[0]))
+    s.check(abs(mv.w3.v[riders[0]][0] - mv.w2s[1].v[mp][0]) < 0.05, "moving support: the bottom box moves with the 2D box, " + String(mv.w3.v[riders[0]][0]) + " against " + String(mv.w2s[1].v[mp][0]))
+    s.check(lowest(mv, riders[0]) > -0.005, "moving support: the bottom box is within LINEAR_SLOP of the plane, got " + String(lowest(mv, riders[0])))
+
+    # 14. warm start: a reused slot does not inherit the impulse
+    var ru = top_view()
+    _ = ru.add_2d(Poly2.box(2, 2), Vec2(0, 0), Rot2.identity(), MOTION_STATIC, 1, 1)
+    var ru_heavy = ru.body(ru.add_3d(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), MOTION_DYNAMIC, 100))
+    for _ in range(60):
+        ru.step(DT)
+    ru.w3.remove_body(ru_heavy)
+    var ru_light = ru.w3.add_body(Shape3.box(0.25, 0.25, 0.25), Vec3(0, 0.25, 0, 0), Quat.identity(), MOTION_DYNAMIC, 1)
+    s.check(ru_light.slot == ru_heavy.slot, "reused slot: the new body has the removed body's slot")
+    var up: Real = 0
+    for _ in range(10):
+        ru.step(DT)
+        up = max(up, ru.w3.v[ru_light.slot][1])
+    s.check(up < 0.2, "reused slot: a 1 kg box in the slot of a 100 kg box is not thrown up, fastest " + String(up) + " m/s")
     s.finish()
