@@ -123,6 +123,13 @@ def test_apart(mut s: Suite) raises:
     s.eqi(log.steps(), 2, "a shape replaced, then the body moved, with one key: two steps")
     s.check(back_and_forth(log, w, hull, moved) and back_and_forth(log, w, before, hull), "each undone, redone, undone")
 
+    for k in range(2):
+        log.begin(w, "drag", 3 + k)
+        log.touch(w, a)
+        move(w, a, Real(4 + k))
+        log.commit(w)
+    s.eqi(log.steps(), 2, "one body moved twice, with two keys: two steps")
+
 
 def test_drag(mut s: Suite) raises:
     var w = world()
@@ -305,22 +312,30 @@ def test_timer(mut s: Suite) raises:
 
 
 def test_thrown(mut s: Suite) raises:
-    """A drag of two parts; the first one wakes a tower. With `k` 1 the game throws the top box between them."""
+    """A drag of two parts on two boxes. The first part wakes the tower on one of them and gives the other a speed without
+    waking it, the second one wakes that too. With `k` 1 the game throws the top box of the tower between them."""
     for k in range(2):
         var w = world()
+        var q = w.add_box(Vec3(8, 0.5, 0, 0), HALF, 1, False)
         var hs = tower(w, 3)
-        var asleep = w.is_sleeping(hs[0]) and w.is_sleeping(hs[2])
+        var asleep = w.is_sleeping(hs[0]) and w.is_sleeping(hs[2]) and w.is_sleeping(q)
+        var before = bytes_of(w)
         var log = UndoLog()
         for part in range(2):
             log.begin(w, "push", 1)
             log.touch(w, hs[0])
+            log.touch(w, q)
             w.set_velocity(hs[0], Vec3(0.1 * Real(part + 1), 0, 0, 0), O)
+            w.scene.set_velocity(unpack_body(q), Vec3(0.1 * Real(part + 1), 0, 0, 0), O)
+            if part == 1:
+                w.scene.wake(unpack_body(q))
+            asleep = asleep and w.is_sleeping(q) == (part == 0)
             log.commit(w)
             if k == 1 and part == 0:
                 w.set_velocity(hs[2], Vec3(0, 5, 0, 0), O)
         s.check(asleep and log.steps() == 1 and log.undo(w), "a box below others is pushed in two parts")
         if k == 0:
-            s.check(w.is_sleeping(hs[0]) and w.is_sleeping(hs[1]) and w.is_sleeping(hs[2]), "undone all sleep again")
+            s.check(bytes_of(w) == before and w.is_sleeping(q) and w.is_sleeping(hs[2]), "undone all sleep again")
             continue
         var y = w.state(hs[2]).pos[1]
         run(w, 20)

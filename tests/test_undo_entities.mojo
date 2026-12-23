@@ -595,6 +595,15 @@ def test_groups(mut s: Suite) raises:
     s.check(w.group_members(g) == [es[1], es[2], es[4], es[5], late] or w.group_members(g) == [es[1], es[4], es[2], es[5], late], "the others are in the group again")
     s.check(w.entity_groups(es[1]) == [g, h], "the group is the first of a member's groups again")
 
+    # the game deletes a group after a member left it
+    log.begin(w, "leave both")
+    log.touch_entity(w, es[4])
+    w.remove_from_group(es[4], g)
+    w.remove_from_group(es[4], h)
+    log.commit(w)
+    w.despawn_entity(h)
+    s.check(log.undo(w) and w.entity_groups(es[4]) == [g] and es[4] in w.group_members(g), "undone it is in the group that is still there")
+
 
 def test_created(mut s: Suite) raises:
     var w = world()

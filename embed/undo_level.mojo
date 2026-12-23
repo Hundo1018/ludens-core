@@ -145,8 +145,6 @@ struct Level(Movable):
 
     def add_ground(mut self, world: EmbedWorld, h: Int64, blocks: List[Int]):
         """Keep the heights of those `blocks` of heightfield `h` that are not kept yet."""
-        if self.is_new(h):
-            return  # it goes when the transaction is undone
         ref f = world.scene.colliders.fields[field_of(world, h)]
         var k = self._ground(h, f.nx, f.nz)
         for b in blocks:
