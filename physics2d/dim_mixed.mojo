@@ -9,8 +9,8 @@ camera looks at). 2D entities of different planes do not touch each other.
 back:
 
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2, 0, 0), Quat.identity(), MOTION_DYNAMIC)
-    if w.lower(e) == DIM_OK:      # now a 2D body: the box's shadow on z = 0
+    var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 2, 0, 0), Quat.identity(), Motion.dynamic)
+    if w.lower(e) == DimChange.ok:      # now a 2D body: the box's shadow on z = 0
         w.step(1.0 / 60.0)
     _ = w.raise_up(e)             # a 3D box again
 
@@ -112,7 +112,7 @@ spinning resistance), surface velocity and axis locks work in these rows as
 in a world's own. An entity keeps them, its damping, gravity scale and
 collision filter when its dimension or its plane changes (`_Rules`,
 `_Locks`); a lock the other dimension cannot express refuses the change
-(`DIM_REFUSED_LOCKS`).
+(`DimChange.refused_locks`).
 
 `events_on` fills `events` with the contacts of every world and between
 them, by entity and in world coordinates. The collision filter holds between
@@ -121,7 +121,7 @@ the dimensions too.
 `add_joint` joins two entities of the same dimension (2D: on one plane).
 Everything joined together, static bodies included, changes its dimension
 together or not at all: `lower` and `raise_up` refuse an entity that has a
-joint (`DIM_REFUSED_JOINTS`), `lower_joined` and `raise_joined` take the
+joint (`DimChange.refused_joints`), `lower_joined` and `raise_joined` take the
 whole group. On the plane a 3D joint allows the poses it allows in 3D among
 those with the bodies' heights and turns about the normal (`joint_down`): a
 hinge about the normal stays a hinge, one about an axis in the plane is
@@ -153,10 +153,7 @@ from .dim_world import (
     man_count,
     man_sep,
     SHAPE3_SPHERE,
-    MOTION_DYNAMIC,
-    MOTION_STATIC,
-    AT_STATIC,
-    AT_SLEEP,
+    Place,
     ISLAND_GAP,
     Material,
     PairMaterial,
@@ -169,20 +166,47 @@ from .dim_world import (
     Soft,
     _mix,
 )
+from .motion import Motion
 
 from .dim_joint import Joint, JointDef, AxisDrive, joint_down, joint_up
 from .dim_over import Above, OverPoint, points_over, FACE_DEPTH, OVER_MAX, STEEPEST
 
-comptime DIM_OK = 0
-comptime DIM_ALREADY = 1  # already in the requested dimension; nothing done
-comptime DIM_REFUSED_OVERLAP = 2  # lower: the shadow overlaps a body on the plane
-comptime DIM_REFUSED_OCCUPIED = 3  # raise_up: the place in 3D is taken
-comptime DIM_REFUSED_NATIVE_2D = 4  # raise_up: the entity was made in 2D
-comptime DIM_REFUSED_INVALID = 5  # no such entity or plane
-comptime DIM_REFUSED_IN_USE = 6  # remove_plane: the default plane, or entities made in 2D are on it
 
-comptime DIM_REFUSED_LOCKS = 7  # an axis lock has no equal in the other dimension (`_locks_down`, `_locks_up`)
-comptime DIM_REFUSED_JOINTS = 8  # the entity is joined to another
+enum DimChange(Equatable, ImplicitlyCopyable, Writable):
+    """What became of a request to change a dimension or a plane."""
+
+    case ok
+    case already  # already in the requested dimension; nothing done
+    case refused_overlap  # lower: the shadow overlaps a body on the plane
+    case refused_occupied  # raise_up: the place in 3D is taken
+    case refused_native_2d  # raise_up: the entity was made in 2D
+    case refused_invalid  # no such entity or plane
+    case refused_in_use  # remove_plane: the default plane, or entities made in 2D are on it
+    case refused_locks  # an axis lock has no equal in the other dimension (`_locks_down`, `_locks_up`)
+    case refused_joints  # the entity is joined to another
+
+    def code(self) -> UInt8:
+        """The `LD_DIM_*` number of the C-ABI."""
+        match self:
+            case .ok:
+                return 0
+            case .already:
+                return 1
+            case .refused_overlap:
+                return 2
+            case .refused_occupied:
+                return 3
+            case .refused_native_2d:
+                return 4
+            case .refused_invalid:
+                return 5
+            case .refused_in_use:
+                return 6
+            case .refused_locks:
+                return 7
+            case .refused_joints:
+                return 8
+
 
 comptime _HULL_EPS: Real = 1e-6
 
@@ -669,7 +693,7 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
     var plane: Int  # the plane it is on when dim == 2
     # what left the plane when a 3D entity was lowered (plane frame)
     var shape: Shape3
-    var motion: Int
+    var motion: Motion
     var z: Real  # height along the normal
     var q_rel: Quat  # orientation in the plane's frame
     var vz: Real  # velocity along the normal
@@ -689,7 +713,7 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
     var locks: _Locks  # its 3D axis locks
     var surface: Vec3  # its surface velocity in the 3D body's frame
     var surface2: Vec2  # and the part of it the 2D body started with
-    var last: Int  # result code of its last applied request, -1 = none
+    var last: Optional[DimChange]  # result of its last applied request
 
     def __init__(out self, dim: Int, body: BodyId):
         self.dim = dim
@@ -697,7 +721,7 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
         self.body = body
         self.plane = 0
         self.shape = Shape3.sphere(1)
-        self.motion = MOTION_DYNAMIC
+        self.motion = Motion.dynamic
         self.z = 0
         self.q_rel = Quat.identity()
         self.vz = 0
@@ -715,7 +739,7 @@ struct _Entity(Copyable, ImplicitlyCopyable, Movable):
         self.locks = _Locks()
         self.surface = Vec3(0, 0, 0, 0)
         self.surface2 = Vec2(0, 0)
-        self.last = -1
+        self.last = None
 
 
 @fieldwise_init
@@ -859,9 +883,14 @@ def _cross_key(plane: Int, a: Int, b: Int) -> Int:
 
 
 # how a 3D body meets a 2D one in a tick (`MixedWorld._meet`)
-comptime MEETS_NOT = 0
-comptime MEETS_ACROSS = 1  # beside it in the plane, with its cross-section (`_Cross`)
-comptime MEETS_FACE = 2  # it lies on it, or is above it (`_Face`)
+enum Meets(Equatable, ImplicitlyCopyable, Writable):
+    """How a 3D body meets a 2D one."""
+
+    case apart
+    case across  # beside it in the plane, with its cross-section (`_Cross`)
+    case face  # it lies on it, or is above it (`_Face`)
+
+
 
 # sides of a plane that a 3D body may lie on (`_Slice.sides`)
 comptime ABOVE = 1
@@ -905,7 +934,7 @@ struct _Tie(Copyable, ImplicitlyCopyable, Movable):
     var lies: Int  # the side of the plane on which a lies on b, or 0
 
 
-def _resting_near[D: Int](w: World[D], broadphase: Bool, tree: Int, box: AABB[D], mut out: List[Int]) -> Int:
+def _resting_near[D: Int](w: World[D], broadphase: Bool, tree: Place, box: AABB[D], mut out: List[Int]) -> Int:
     """Appends the static or the sleeping bodies of `w` whose bounds overlap
     `box`. Returns how many nodes or bodies it looked at."""
     if not broadphase:
@@ -913,7 +942,7 @@ def _resting_near[D: Int](w: World[D], broadphase: Bool, tree: Int, box: AABB[D]
             if w._at[j] == tree and box.overlaps(w._box(j)):
                 out.append(j)
         return len(w.alive)
-    if tree == AT_STATIC:
+    if tree == Place.static:
         return w._statics.query_region(box, out)
     return w._sleepers.query_region(box, out)
 
@@ -1064,7 +1093,7 @@ struct MixedWorld(Movable):
         self.default = plane
         return True
 
-    def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Int, density: Real = 1) raises -> EntityId:
+    def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Motion, density: Real = 1) raises -> EntityId:
         var b = self.w3.add_body(shape, pos, rot, motion, density)
         var e = _Entity(3, b)
         e.shape = shape
@@ -1073,7 +1102,7 @@ struct MixedWorld(Movable):
         return EntityId(len(self.entities) - 1)
 
     def add_2d(
-        mut self, shape: Poly2, pos: Vec2, rot: Rot2, motion: Int, density: Real = 1, plane: Int = 0
+        mut self, shape: Poly2, pos: Vec2, rot: Rot2, motion: Motion, density: Real = 1, plane: Int = 0
     ) raises -> EntityId:
         """An entity made on a plane (plane coordinates). It cannot be
         raised to 3D."""
@@ -1103,37 +1132,37 @@ struct MixedWorld(Movable):
         (dimension 2)."""
         return self.entities[id.index].body
 
-    def _refuse(mut self, code: Int) -> Int:
+    def _refuse(mut self, code: DimChange) -> DimChange:
         self.refused += 1
         self.w3.counters.incr(DIM_REQUEST_REFUSED)
         return code
 
-    def lower(mut self, id: EntityId, on: Int = -1) raises -> Int:
+    def lower(mut self, id: EntityId, on: Int = -1) raises -> DimChange:
         """3D -> 2D: replace the body by its shadow on plane `on` (the
         default plane when negative)."""
         return self._lower_from(id, on, False)
 
-    def lower_joined(mut self, id: EntityId, on: Int = -1) raises -> Int:
+    def lower_joined(mut self, id: EntityId, on: Int = -1) raises -> DimChange:
         """`lower` for the entity and everything joined to it, all or none."""
         return self._lower_from(id, on, True)
 
-    def _lower_from(mut self, id: EntityId, on: Int, whole: Bool) raises -> Int:
+    def _lower_from(mut self, id: EntityId, on: Int, whole: Bool) raises -> DimChange:
         var plane = on if on >= 0 else self.default
         if id.index < 0 or id.index >= len(self.entities) or not self._plane_ok(plane):
-            return self._refuse(DIM_REFUSED_INVALID)
+            return self._refuse(DimChange.refused_invalid)
         var e = self.entities[id.index]
         if e.dim == 2:
-            return DIM_ALREADY
+            return DimChange.already
         if not self.w3.has_joints(e.body):
             return self._lower_group([id], plane)
         if not whole:
-            return self._refuse(DIM_REFUSED_JOINTS)
+            return self._refuse(DimChange.refused_joints)
         var group = self.joined(id)
         if len(group) == 0:
-            return self._refuse(DIM_REFUSED_JOINTS)
+            return self._refuse(DimChange.refused_joints)
         return self._lower_group(group, plane)
 
-    def _lower_group(mut self, ids: List[EntityId], plane: Int) raises -> Int:
+    def _lower_group(mut self, ids: List[EntityId], plane: Int) raises -> DimChange:
         """Everything is checked before anything changes."""
         var pl = self.planes[plane]
         var slots = List[Int](capacity=len(ids))
@@ -1149,7 +1178,7 @@ struct MixedWorld(Movable):
             var locks2 = _Locks()
             e.locks = _Locks(self.w3, i)
             if not _locks_down(e.locks, pl, locks2):
-                return self._refuse(DIM_REFUSED_LOCKS)
+                return self._refuse(DimChange.refused_locks)
             e.surface = self.w3.surface[i]
             e.q_rel = pl.rel(q)
             var shadow = shadow_of(e.shape, e.q_rel)
@@ -1158,12 +1187,12 @@ struct MixedWorld(Movable):
             var rules = _Rules(self.w3, i)
             if not rules.sensor:
                 if self.w2s[plane].overlaps(placed) or self._overlaps_section(plane, placed, slots):
-                    return self._refuse(DIM_REFUSED_OVERLAP)
+                    return self._refuse(DimChange.refused_overlap)
                 for o in range(k):
                     if plan[o].rules.sensor or self.w3._pass_each_other(slots[o], i):
                         continue
                     if _overlap[2](plan[o].placed, placed):
-                        return self._refuse(DIM_REFUSED_OVERLAP)
+                        return self._refuse(DimChange.refused_overlap)
             var pv = pl.dir_to_plane(self.w3.v[i])
             var pw = pl.dir_to_plane(self.w3.w[i])
             e.z = pc[2]
@@ -1200,7 +1229,7 @@ struct MixedWorld(Movable):
         for k in reversed(range(len(plan))):
             self.w3.remove_body(BodyId(slots[k], self.w3.gen[slots[k]]))
         self._put_joints_down(records, plane, ids, slots)
-        return DIM_OK
+        return DimChange.ok
 
     def _put_rules(
         mut self, plane: Int, j: Int, q_rel: Quat, rules: _Rules, locks: _Locks, surface: Vec3, force: Vec3, torque: Vec3
@@ -1239,7 +1268,7 @@ struct MixedWorld(Movable):
         for i in range(len(self.w3.alive)):
             if not self.w3.alive[i] or self.w3.sensor[i]:
                 continue
-            if dynamic_only and self.w3.motion[i] != MOTION_DYNAMIC:
+            if dynamic_only and self.w3.motion[i] != Motion.dynamic:
                 continue
             var pc = pl.to_plane(self.w3.c[i])
             var reach = _reach(self.w3.shape[i])
@@ -1290,40 +1319,40 @@ struct MixedWorld(Movable):
             ang = pl.dir_from_plane(wx, wy, wn)
         return _Pose3(pos, q, vel, ang)
 
-    def raise_up(mut self, id: EntityId) raises -> Int:
+    def raise_up(mut self, id: EntityId) raises -> DimChange:
         """2D -> 3D for an entity that was lowered: the original shape and
         what was stored, turned by the angle it turned on the plane."""
         return self._raise_from(id, False)
 
-    def raise_joined(mut self, id: EntityId) raises -> Int:
+    def raise_joined(mut self, id: EntityId) raises -> DimChange:
         """`raise_up` for the entity and everything joined to it, all or
         none. A joint made in 2D has no 3D form: refused
-        (`DIM_REFUSED_NATIVE_2D`)."""
+        (`DimChange.refused_native_2d`)."""
         return self._raise_from(id, True)
 
-    def _raise_from(mut self, id: EntityId, whole: Bool) raises -> Int:
+    def _raise_from(mut self, id: EntityId, whole: Bool) raises -> DimChange:
         if id.index < 0 or id.index >= len(self.entities):
-            return self._refuse(DIM_REFUSED_INVALID)
+            return self._refuse(DimChange.refused_invalid)
         var e = self.entities[id.index]
         if e.dim == 3:
-            return DIM_ALREADY
+            return DimChange.already
         if e.native == 2:
-            return self._refuse(DIM_REFUSED_NATIVE_2D)
+            return self._refuse(DimChange.refused_native_2d)
         if not self.w2s[e.plane].has_joints(e.body):
             return self._raise_group([id], e.plane)
         if not whole:
-            return self._refuse(DIM_REFUSED_JOINTS)
+            return self._refuse(DimChange.refused_joints)
         var group = self.joined(id)
         if len(group) == 0:
-            return self._refuse(DIM_REFUSED_JOINTS)
+            return self._refuse(DimChange.refused_joints)
         for k in range(len(group)):
             if self.entities[group[k].index].native == 2:
-                return self._refuse(DIM_REFUSED_NATIVE_2D)
+                return self._refuse(DimChange.refused_native_2d)
         if self._has_flat_joint(e.plane, group):
-            return self._refuse(DIM_REFUSED_NATIVE_2D)
+            return self._refuse(DimChange.refused_native_2d)
         return self._raise_group(group, e.plane)
 
-    def _raise_group(mut self, ids: List[EntityId], plane: Int) raises -> Int:
+    def _raise_group(mut self, ids: List[EntityId], plane: Int) raises -> DimChange:
         var pl = self.planes[plane]
         var slots = List[Int](capacity=len(ids))
         for k in range(len(ids)):
@@ -1334,17 +1363,17 @@ struct MixedWorld(Movable):
             var i = slots[k]
             var locks = _Locks()
             if not _locks_up(e.locks, _Locks(self.w2s[plane], i), pl, locks):
-                return self._refuse(DIM_REFUSED_LOCKS)
+                return self._refuse(DimChange.refused_locks)
             var p3 = self._pose3(e)
             var placed = shape_place[3](e.shape, p3.pos, p3.q)
             if not self.w2s[plane].sensor[i]:
                 if self.w3.overlaps(placed):
-                    return self._refuse(DIM_REFUSED_OCCUPIED)
+                    return self._refuse(DimChange.refused_occupied)
                 for o in range(k):
                     if self.w2s[plane].sensor[slots[o]] or self.w2s[plane]._pass_each_other(slots[o], i):
                         continue
                     if _overlap[3](plan[o].placed, placed):
-                        return self._refuse(DIM_REFUSED_OCCUPIED)
+                        return self._refuse(DimChange.refused_occupied)
             plan.append(_Raising(ids[k].index, p3, placed, locks))
 
         var records = self._take_joints(2, plane, slots)
@@ -1376,7 +1405,7 @@ struct MixedWorld(Movable):
             j.b = self._moved_slot(ids, slots, records[k][1].b)
             self.joint_records[records[k][0]].at = self.w3._put_joint(j^)
             self.joint_records[records[k][0]].dim = 3
-        return DIM_OK
+        return DimChange.ok
 
     # ------------------------------------------------------------------
     # joints
@@ -1642,7 +1671,7 @@ struct MixedWorld(Movable):
         var c = self.w2s[e.plane].c[e.body.slot]
         return self.planes[e.plane].from_plane(c[0], c[1], 0)
 
-    def move_plane(mut self, plane: Int, to: Plane3) raises -> Int:
+    def move_plane(mut self, plane: Int, to: Plane3) raises -> DimChange:
         """Puts plane `plane` at `to` (another origin, another direction, or
         both). Its entities stay where they are in the world and are
         projected onto the new place: an entity lowered from 3D gets the
@@ -1653,13 +1682,13 @@ struct MixedWorld(Movable):
         of the new plane, the move is refused and nothing changes. Sliding
         the origin within the plane only renumbers coordinates and is never
         refused. 3D joints are lowered anew; a joint made on the plane
-        refuses the move (`DIM_REFUSED_JOINTS`): the distance between what it
+        refuses the move (`DimChange.refused_joints`): the distance between what it
         joins would change."""
         if not self._plane_ok(plane):
-            return self._refuse(DIM_REFUSED_INVALID)
+            return self._refuse(DimChange.refused_invalid)
         for k in range(3):
             if not (isfinite(to.origin[k]) and isfinite(to.u[k]) and isfinite(to.v[k]) and isfinite(to.n[k])):
-                return self._refuse(DIM_REFUSED_INVALID)
+                return self._refuse(DimChange.refused_invalid)
         var old = self.planes[plane]
         var same_set = dot(to.origin - old.origin, old.n) == 0
         for k in range(3):
@@ -1684,7 +1713,7 @@ struct MixedWorld(Movable):
                     e.c2 = self.w2s[plane].c[j]  # still "not moved by the 2D step": raised with its old bits
                     self.entities[ei] = e
             self.planes[plane] = to
-            return DIM_OK
+            return DimChange.ok
         var on = List[EntityId]()
         var slots = List[Int]()
         for ei in range(len(self.entities)):
@@ -1692,14 +1721,14 @@ struct MixedWorld(Movable):
                 on.append(EntityId(ei))
                 slots.append(self.entities[ei].body.slot)
         if self._has_flat_joint(plane, on):
-            return self._refuse(DIM_REFUSED_JOINTS)
+            return self._refuse(DimChange.refused_joints)
         var moved = List[_Moved]()
         for ei in range(len(self.entities)):
             var e = self.entities[ei]
             if e.dim != 2 or e.plane != plane:
                 continue
             var j = e.body.slot
-            var is_static = self.w2s[plane].motion[j] == MOTION_STATIC
+            var is_static = self.w2s[plane].motion[j] == Motion.static
             if e.native == 3:
                 var p3 = self._pose3(e)
                 var pc = to.to_plane(p3.pos)
@@ -1710,7 +1739,7 @@ struct MixedWorld(Movable):
                 var locks3 = _Locks()
                 var locks2 = _Locks()
                 if not _locks_up(e.locks, _Locks(self.w2s[plane], j), old, locks3) or not _locks_down(locks3, to, locks2):
-                    return self._refuse(DIM_REFUSED_LOCKS)
+                    return self._refuse(DimChange.refused_locks)
                 var f2 = self.w2s[plane].force[j]
                 moved.append(
                     _Moved(
@@ -1763,7 +1792,7 @@ struct MixedWorld(Movable):
                 if moved[a].rules.sensor:
                     continue
                 if not moved[a].is_static and self._overlaps_section_on(to, moved[a].placed, List[Int](), True):
-                    return self._refuse(DIM_REFUSED_OVERLAP)
+                    return self._refuse(DimChange.refused_overlap)
                 for b in range(a + 1, len(moved)):
                     if moved[b].rules.sensor or (moved[a].is_static and moved[b].is_static):
                         continue
@@ -1775,7 +1804,7 @@ struct MixedWorld(Movable):
                     var m = collide(moved[a].placed, moved[b].placed, Real(0))
                     for k in range(m.count):
                         if m.point(k).separation < -LINEAR_SLOP:
-                            return self._refuse(DIM_REFUSED_OVERLAP)
+                            return self._refuse(DimChange.refused_overlap)
         # commit: lowered entities get a new body (their shadow changed), the others move in place
         var records = self._take_joints(2, plane, slots)
         for k in range(len(records)):
@@ -1825,7 +1854,7 @@ struct MixedWorld(Movable):
         self._put_joints_down(records, plane, on, slots)
         self.w2s[plane].gravity = Vec2(dot(self.gravity, to.u), dot(self.gravity, to.v))
         self._forget_contacts(plane)
-        return DIM_OK
+        return DimChange.ok
 
     def _forget_contacts(mut self, plane: Int):
         """Drops last tick's 3D-2D contacts of `plane`, which goes elsewhere.
@@ -1848,38 +1877,38 @@ struct MixedWorld(Movable):
                 kept += 1
         self.faces.shrink(kept)
 
-    def remove_plane(mut self, plane: Int) raises -> Int:
+    def remove_plane(mut self, plane: Int) raises -> DimChange:
         """Takes plane `plane` away. Its entities lowered from 3D are raised
         first; if the place of one of them is taken nothing changes
-        (`DIM_REFUSED_OCCUPIED`). The default plane and a plane with entities
-        made in 2D on it are refused (`DIM_REFUSED_IN_USE`): move or change
+        (`DimChange.refused_occupied`). The default plane and a plane with entities
+        made in 2D on it are refused (`DimChange.refused_in_use`): move or change
         the default, or remove those entities, first. The index is not used
         again."""
         if not self._plane_ok(plane):
-            return self._refuse(DIM_REFUSED_INVALID)
+            return self._refuse(DimChange.refused_invalid)
         if plane == self.default:
-            return self._refuse(DIM_REFUSED_IN_USE)
+            return self._refuse(DimChange.refused_in_use)
         var on = List[Int]()
         for ei in range(len(self.entities)):
             var e = self.entities[ei]
             if e.dim != 2 or e.plane != plane:
                 continue
             if e.native == 2:
-                return self._refuse(DIM_REFUSED_IN_USE)
+                return self._refuse(DimChange.refused_in_use)
             var p3 = self._pose3(e)
             if not self.w2s[plane].sensor[e.body.slot] and self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
-                return self._refuse(DIM_REFUSED_OCCUPIED)
+                return self._refuse(DimChange.refused_occupied)
             on.append(ei)
         for k in range(len(on)):
             var r = self.raise_joined(EntityId(on[k]))
-            if r != DIM_OK and r != DIM_ALREADY:  # already: raised with one before it
+            if r != DimChange.ok and r != DimChange.already:  # already: raised with one before it
                 # two of them would overlap each other in 3D, or a joint was
                 # made on the plane: put back what was raised
                 for b in range(k):
                     _ = self.lower_joined(EntityId(on[b]), plane)
                 return r
         self.plane_alive[plane] = False
-        return DIM_OK
+        return DimChange.ok
 
     def request_lower(mut self, id: EntityId, on: Int = -1):
         """Ask for `lower(id, on)` when the next `step` starts (row 9). The
@@ -1901,18 +1930,18 @@ struct MixedWorld(Movable):
         """Requests waiting for the next `step`."""
         return len(self.pending)
 
-    def last_result(self, id: EntityId) -> Int:
-        """Result code of the entity's last applied request; -1 when it had
+    def last_result(self, id: EntityId) -> Optional[DimChange]:
+        """Result of the entity's last applied request; None when it had
         none (or the id is unknown)."""
         if id.index < 0 or id.index >= len(self.entities):
-            return -1
+            return None
         return self.entities[id.index].last
 
     def _apply_pending(mut self):
         # in the order asked; a refused request is not retried
         for k in range(len(self.pending)):
             var r = self.pending[k]
-            var code: Int
+            var code: DimChange
             var id = EntityId(r.index)
             var group = self.joined(id) if r.joined else List[EntityId]()
             try:
@@ -1921,7 +1950,7 @@ struct MixedWorld(Movable):
                 else:
                     code = self.raise_joined(id) if r.joined else self.raise_up(id)
             except:
-                code = self._refuse(DIM_REFUSED_INVALID)
+                code = self._refuse(DimChange.refused_invalid)
             for g in range(len(group)):
                 self.entities[group[g].index].last = code
             if r.index >= 0 and r.index < len(self.entities):
@@ -1951,7 +1980,7 @@ struct MixedWorld(Movable):
         var side = ABOVE if pc[2] > 0 else BELOW
         var out = _Slice(pk, i, False, False, 0, 0, pc, side, Poly2(), Vec2(0, 0), Vec2(0, 0))
         var zone = self.w3.sensor[i]
-        var lies = not zone and self.w3.motion[i] == MOTION_DYNAMIC
+        var lies = not zone and self.w3.motion[i] == Motion.dynamic
         var far = abs(pc[2])
         var reach = _reach(self.w3.shape[i])
         ref ws = self.w3.world_shape[i]
@@ -2033,7 +2062,7 @@ struct MixedWorld(Movable):
                 out.append(j)
             k -= 1
 
-    def _meet(self, s: _Slice, j: Int, met: Int, dt: Real, mut m: Manifold2, mut pts: List[OverPoint], mut side: Int) -> Int:
+    def _meet(self, s: _Slice, j: Int, met: Int, dt: Real, mut m: Manifold2, mut pts: List[OverPoint], mut side: Int) -> Meets:
         """How the 3D body of `s` meets 2D body j in this tick: beside it in
         the plane, with its cross-section (`m`), or lying on it or coming down
         on it, from `side` of the plane (`pts`). `met`: how they met in the
@@ -2061,7 +2090,7 @@ struct MixedWorld(Movable):
         if over and met > 0 and s.sides & met != 0:
             side = met
             if points_over(self.w3.world_shape[s.a], self._above(s, j, side, dt), ws, pts):
-                return MEETS_FACE
+                return Meets.face
         if s.across:
             var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt
             var sb = s.placed.bounds()
@@ -2078,9 +2107,9 @@ struct MixedWorld(Movable):
             for turn in range(2):
                 side = s.side if turn == 0 else (ABOVE + BELOW) - s.side
                 if sides & side != 0 and points_over(self.w3.world_shape[s.a], self._above(s, j, side, dt), ws, pts):
-                    return MEETS_FACE
+                    return Meets.face
             pts.clear()
-        return MEETS_ACROSS if m.count > 0 else MEETS_NOT
+        return Meets.across if m.count > 0 else Meets.apart
 
     def _above(self, s: _Slice, j: Int, side: Int, dt: Real) -> Above:
         var pl = self.planes[s.plane]
@@ -2145,7 +2174,7 @@ struct MixedWorld(Movable):
         var pts = List[OverPoint]()
         var side = 0
         var how = self._meet(s, j, 0, dt, m, pts, side)
-        if how == MEETS_ACROSS:
+        if how == Meets.across:
             var closing = min(dot2(m.normal, self.w2s[s.plane].v[j] - s.v), Real(0)) * dt
             for k in range(m.count):
                 if m.point(k).separation + closing < within:
@@ -2325,7 +2354,7 @@ struct MixedWorld(Movable):
         for k in range(len(self.w3._places) + len(self.w3._stirred)):
             var c = k - len(self.w3._places)
             var i = self.w3._stirred[c] if c >= 0 else self.w3._places[k].body
-            if not self.w3.alive[i] or self.w3.motion[i] == MOTION_DYNAMIC:
+            if not self.w3.alive[i] or self.w3.motion[i] == Motion.dynamic:
                 continue
             for pk in range(len(self.w2s)):
                 self._wake_under(pk, i, dt, SPECULATIVE)
@@ -2333,7 +2362,7 @@ struct MixedWorld(Movable):
             for k in range(len(self.w2s[pk]._places) + len(self.w2s[pk]._stirred)):
                 var c = k - len(self.w2s[pk]._places)
                 var j = self.w2s[pk]._stirred[c] if c >= 0 else self.w2s[pk]._places[k].body
-                if self.w2s[pk].alive[j] and self.w2s[pk].motion[j] != MOTION_DYNAMIC:
+                if self.w2s[pk].alive[j] and self.w2s[pk].motion[j] != Motion.dynamic:
                     self._wake_over(pk, j, dt, SPECULATIVE)
 
     def _wake_under(mut self, pk: Int, i: Int, dt: Real, within: Real):
@@ -2344,7 +2373,7 @@ struct MixedWorld(Movable):
         if s.misses():
             return
         var near = List[Int]()
-        self.pair_tests += _resting_near(self.w2s[pk], self.broadphase, AT_SLEEP, self._footprint(s, 0, dt), near)
+        self.pair_tests += _resting_near(self.w2s[pk], self.broadphase, Place.sleep, self._footprint(s, 0, dt), near)
         for k in range(len(near)):
             var j = near[k]
             if self.w2s[pk].awake[j] or self.w2s[pk].sensor[j] or not self._filter_ok(pk, i, j):
@@ -2357,7 +2386,7 @@ struct MixedWorld(Movable):
         if len(self.w3._sleepers) == 0 or self.w2s[pk].sensor[j] or self.w2s[pk].lo[j][0] > self.w2s[pk].hi[j][0]:
             return
         var near = List[Int]()
-        self.pair_tests += _resting_near(self.w3, self.broadphase, AT_SLEEP, self._around(pk, j, dt), near)
+        self.pair_tests += _resting_near(self.w3, self.broadphase, Place.sleep, self._around(pk, j, dt), near)
         for k in range(len(near)):
             var i = near[k]
             if self.w3.awake[i] or self.w3.sensor[i] or not self._filter_ok(pk, i, j):
@@ -2392,10 +2421,10 @@ struct MixedWorld(Movable):
         # what a moving platform carries is not quiet
         for k in range(len(met)):
             var t = met[k]
-            if self.w2s[t.plane].motion[t.b] != MOTION_DYNAMIC:
+            if self.w2s[t.plane].motion[t.b] != Motion.dynamic:
                 if self.w2s[t.plane]._moves(t.b):
                     self.w3.sleep_time[t.a] = 0
-            elif self.w3.motion[t.a] != MOTION_DYNAMIC and self.w3._moves(t.a):
+            elif self.w3.motion[t.a] != Motion.dynamic and self.w3._moves(t.a):
                 self.w2s[t.plane].sleep_time[t.b] = 0
         var quiet3 = self.w3._quiet_times()
         var quiet2 = List[List[Real]](capacity=np)
@@ -2425,7 +2454,7 @@ struct MixedWorld(Movable):
             group.append(k)
         for k in range(len(met)):
             var t = met[k]
-            if self.w3.motion[t.a] == MOTION_DYNAMIC and self.w2s[t.plane].motion[t.b] == MOTION_DYNAMIC:
+            if self.w3.motion[t.a] == Motion.dynamic and self.w2s[t.plane].motion[t.b] == Motion.dynamic:
                 var x = _find_root(group, self.w3._find(t.a))
                 var y = _find_root(group, base[t.plane] + self.w2s[t.plane]._find(t.b))
                 group[max(x, y)] = min(x, y)
@@ -2433,7 +2462,7 @@ struct MixedWorld(Movable):
         for turn in range(2):
             for k in range(len(self.w3._active)):
                 var i = self.w3._active[k]
-                if self.w3.motion[i] != MOTION_DYNAMIC or self.w3._find(i) != i:
+                if self.w3.motion[i] != Motion.dynamic or self.w3._find(i) != i:
                     continue
                 var g = _find_root(group, i)
                 if turn == 0:
@@ -2443,7 +2472,7 @@ struct MixedWorld(Movable):
             for pk in range(np):
                 for k in range(len(self.w2s[pk]._active)):
                     var j = self.w2s[pk]._active[k]
-                    if self.w2s[pk].motion[j] != MOTION_DYNAMIC or self.w2s[pk]._find(j) != j:
+                    if self.w2s[pk].motion[j] != Motion.dynamic or self.w2s[pk]._find(j) != j:
                         continue
                     var g = _find_root(group, base[pk] + j)
                     if turn == 0:
@@ -2454,7 +2483,7 @@ struct MixedWorld(Movable):
     def _wake_group(mut self, world: Int, i: Int):
         """Wakes body i of the 3D world (`world` -1) or of a plane, with all
         that rests with it in any dimension."""
-        if (self.w3.motion[i] if world < 0 else self.w2s[world].motion[i]) != MOTION_DYNAMIC:
+        if (self.w3.motion[i] if world < 0 else self.w2s[world].motion[i]) != Motion.dynamic:
             return
         var worlds = List[Int]()
         var slots = List[Int]()
@@ -2601,9 +2630,9 @@ struct MixedWorld(Movable):
                 fast = max(fast, len2(self.w2s[pk].v[j]))
             var box = self._around(pk, j, dt)
             near.clear()
-            self.pair_tests += _resting_near(self.w3, True, AT_STATIC, box, near)
+            self.pair_tests += _resting_near(self.w3, True, Place.static, box, near)
             if sensing and (self.w2s[pk].sensor[j] or self.w3._sensors):
-                self.pair_tests += _resting_near(self.w3, True, AT_SLEEP, box, near)
+                self.pair_tests += _resting_near(self.w3, True, Place.sleep, box, near)
             for q in range(len(near)):
                 pairs.append((near[q] << 32) | j)
         sort(pairs)
@@ -2628,9 +2657,9 @@ struct MixedWorld(Movable):
                 var box = self._footprint(s, fast, dt)
                 near.clear()
                 self._moving_near(pk, box, wide, near)
-                self.pair_tests += _resting_near(self.w2s[pk], True, AT_STATIC, box, near)
+                self.pair_tests += _resting_near(self.w2s[pk], True, Place.static, box, near)
                 if sensing and (self.w3.sensor[i] or self.w2s[pk]._sensors):
-                    self.pair_tests += _resting_near(self.w2s[pk], True, AT_SLEEP, box, near)
+                    self.pair_tests += _resting_near(self.w2s[pk], True, Place.sleep, box, near)
                 sort(near)
             self._meet_plane(s, near, dt)
 
@@ -2641,7 +2670,7 @@ struct MixedWorld(Movable):
             return
         var pk = s.plane
         var i = s.a
-        var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
+        var a_dyn = self.w3.motion[i] == Motion.dynamic
         var m = Manifold2.empty()
         var pts = List[OverPoint]()
         var side = 0
@@ -2650,16 +2679,16 @@ struct MixedWorld(Movable):
             if not self._filter_ok(pk, i, j):
                 continue
             if self.w3.sensor[i] or self.w2s[pk].sensor[j]:
-                var still = self.w3.motion[i] == MOTION_STATIC and self.w2s[pk].motion[j] == MOTION_STATIC
+                var still = self.w3.motion[i] == Motion.static and self.w2s[pk].motion[j] == Motion.static
                 if self.events_on and not still and self._senses(s, j, dt):
                     self._sensed.append(Touch(i, j, pk, sensor=True))
                 continue
-            if not (a_dyn or self.w2s[pk].motion[j] == MOTION_DYNAMIC) or self._sleeps_through(s, j):
+            if not (a_dyn or self.w2s[pk].motion[j] == Motion.dynamic) or self._sleeps_through(s, j):
                 continue
             var how = self._meet(s, j, self._met(s, j), dt, m, pts, side)
-            if how == MEETS_ACROSS:
+            if how == Meets.across:
                 self._cross_add(s, j, m)
-            elif how == MEETS_FACE:
+            elif how == Meets.face:
                 for k in range(len(pts)):
                     self._face_add(s, j, side, pts[k])
 
@@ -2671,7 +2700,7 @@ struct MixedWorld(Movable):
         var m = Manifold2.empty()
         var pts = List[OverPoint]()
         var side = 0
-        if s.sides != 0 and self._meet(s, j, 0, dt, m, pts, side) == MEETS_FACE:
+        if s.sides != 0 and self._meet(s, j, 0, dt, m, pts, side) == Meets.face:
             for k in range(len(pts)):
                 if pts[k].sep <= SPECULATIVE:
                     return True
@@ -2734,8 +2763,8 @@ struct MixedWorld(Movable):
         var i = s.a
         var pl = self.planes[pk]
         var centre = Vec2(s.centre[0], s.centre[1])
-        var a_dyn = self.w3.motion[i] == MOTION_DYNAMIC
-        var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
+        var a_dyn = self.w3.motion[i] == Motion.dynamic
+        var b_dyn = self.w2s[pk].motion[j] == Motion.dynamic
         var none = Vec3(0, 0, 0, 0)
         var mid2 = Vec2(0, 0)  # a point well inside the cross-section
         for k in range(s.placed.count):
@@ -3006,7 +3035,7 @@ struct MixedWorld(Movable):
             var pk = ct.plane
             var a = ct.a
             var b = ct.b
-            if self.w3.motion[a] != MOTION_DYNAMIC or self.w2s[pk].motion[b] != MOTION_DYNAMIC:
+            if self.w3.motion[a] != Motion.dynamic or self.w2s[pk].motion[b] != Motion.dynamic:
                 continue
             var m3 = self.w3.mass[a]
             var m2 = self.w2s[pk].mass[b]
@@ -3028,7 +3057,7 @@ struct MixedWorld(Movable):
                 self._heavier(pk, a, b)
         for k in range(len(self.faces)):
             ref f = self.faces[k]
-            if f.level or f.held_still or self.w2s[f.plane].motion[f.b] != MOTION_DYNAMIC or self.w3.mass[f.a] <= self.w2s[f.plane].mass[f.b]:
+            if f.level or f.held_still or self.w2s[f.plane].motion[f.b] != Motion.dynamic or self.w3.mass[f.a] <= self.w2s[f.plane].mass[f.b]:
                 continue
             var thr = self.w2s[f.plane].restitution_threshold
             if f.approach > thr and abs(dot2(self.w2s[f.plane].v[f.b], f.n2)) > thr and not self._was_scaled(f.plane, f.a, f.b):
@@ -3445,7 +3474,7 @@ struct MixedWorld(Movable):
     def _slept_now(self, entity: Int) -> Bool:
         """The entity fell asleep in this very step: it still has its rows."""
         var e = self.entities[entity]
-        if e.motion != MOTION_DYNAMIC:
+        if e.motion != Motion.dynamic:
             return False
         return self.w3._slept_now(e.body.slot) if e.dim == 3 else self.w2s[e.plane]._slept_now(e.body.slot)
 

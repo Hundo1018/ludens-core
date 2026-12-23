@@ -1023,10 +1023,10 @@ iteration-safety of a command buffer against writing components directly.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| push observers ev=20000 | 2048 | event | 81.71 | 12.24 | 1.63 |
-| manual polling ev=20000 | 2048 | event | 129.78 | 7.71 | 2.60 |
-| direct set | 65536 | write | 20.03 | 49.94 | 1.31 |
-| setbuffer record+apply | 65536 | write | 57.78 | 17.31 | 3.79 |
+| push observers ev=20000 | 2048 | event | 72.43 | 13.81 | 1.45 |
+| manual polling ev=20000 | 2048 | event | 69.62 | 14.36 | 1.39 |
+| direct set | 65536 | write | 16.08 | 62.20 | 1.05 |
+| setbuffer record+apply | 65536 | write | 39.33 | 25.43 | 2.58 |
 
 
 
@@ -1815,24 +1815,24 @@ costs.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| corotational 4x2x2 rot-err=0.00 | 80 | tet | 959.78 | 1.04 | 0.08 |
-| linear (R=I) 4x2x2 rot-err=83.64 | 80 | tet | 131.24 | 7.62 | 0.01 |
-| corotational 8x4x4 rot-err=0.00 | 640 | tet | 959.50 | 1.04 | 0.61 |
-| linear (R=I) 8x4x4 rot-err=83.64 | 640 | tet | 144.57 | 6.92 | 0.09 |
-| corotational 12x6x6 rot-err=0.00 | 2160 | tet | 974.64 | 1.03 | 2.11 |
-| linear (R=I) 12x6x6 rot-err=83.64 | 2160 | tet | 142.30 | 7.03 | 0.31 |
+| corotational 4x2x2 rot-err=0.00 | 80 | tet | 808.11 | 1.24 | 0.06 |
+| linear (R=I) 4x2x2 rot-err=83.64 | 80 | tet | 119.79 | 8.35 | 0.01 |
+| corotational 8x4x4 rot-err=0.00 | 640 | tet | 807.79 | 1.24 | 0.52 |
+| linear (R=I) 8x4x4 rot-err=83.64 | 640 | tet | 127.80 | 7.83 | 0.08 |
+| corotational 12x6x6 rot-err=0.00 | 2160 | tet | 823.86 | 1.21 | 1.78 |
+| linear (R=I) 12x6x6 rot-err=83.64 | 2160 | tet | 129.51 | 7.72 | 0.28 |
 
 
 ### FEM implicit step: linear solver seam (17.84)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CG 6x2x2 iters/step=39 | 189 | step | 1415642.53 | 0.00 | 42.47 |
-| Cholesky 6x2x2 iters/step=1 | 189 | step | 1090356.67 | 0.00 | 32.71 |
-| IC(0)-PCG 6x2x2 iters/step=11 | 189 | step | 1130757.43 | 0.00 | 33.92 |
-| CG 12x4x4 iters/step=56 | 975 | step | 13737414.23 | 0.00 | 412.12 |
-| Cholesky 12x4x4 iters/step=1 | 975 | step | 12913828.70 | 0.00 | 387.41 |
-| IC(0)-PCG 12x4x4 iters/step=16 | 975 | step | 10814857.80 | 0.00 | 324.45 |
+| CG 6x2x2 iters/step=39 | 189 | step | 1338309.47 | 0.00 | 40.15 |
+| Cholesky 6x2x2 iters/step=1 | 189 | step | 1266316.27 | 0.00 | 37.99 |
+| IC(0)-PCG 6x2x2 iters/step=11 | 189 | step | 1198628.07 | 0.00 | 35.96 |
+| CG 12x4x4 iters/step=56 | 975 | step | 15865987.33 | 0.00 | 475.98 |
+| Cholesky 12x4x4 iters/step=1 | 975 | step | 15584320.80 | 0.00 | 467.53 |
+| IC(0)-PCG 12x4x4 iters/step=16 | 975 | step | 11913024.20 | 0.00 | 357.39 |
 
 
 ## Physics — FEM constitutive models (17.58)
@@ -1899,16 +1899,16 @@ extra passes), next to the same system written as one loop.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| explicit, ratio 1 | 20000 | step | 633.79 | 1.58 | 12.68 |
-| interp, ratio 1 | 20000 | step | 648.71 | 1.54 | 12.97 |
-| iterated, ratio 1 | 20000 | step | 2392.59 | 0.42 | 47.85 |
-| explicit, ratio 4 | 20000 | step | 641.23 | 1.56 | 12.82 |
-| interp, ratio 4 | 20000 | step | 866.95 | 1.15 | 17.34 |
-| iterated, ratio 4 | 20000 | step | 2949.75 | 0.34 | 59.00 |
-| explicit, ratio 16 | 20000 | step | 662.00 | 1.51 | 13.24 |
-| interp, ratio 16 | 20000 | step | 951.05 | 1.05 | 19.02 |
-| iterated, ratio 16 | 20000 | step | 3121.00 | 0.32 | 62.42 |
-| monolithic loop, ratio 4 | 20000 | step | 37.09 | 26.96 | 0.74 |
+| explicit, ratio 1 | 20000 | step | 304.57 | 3.28 | 6.09 |
+| interp, ratio 1 | 20000 | step | 336.30 | 2.97 | 6.73 |
+| iterated, ratio 1 | 20000 | step | 1212.29 | 0.82 | 24.25 |
+| explicit, ratio 4 | 20000 | step | 326.42 | 3.06 | 6.53 |
+| interp, ratio 4 | 20000 | step | 424.81 | 2.35 | 8.50 |
+| iterated, ratio 4 | 20000 | step | 1424.55 | 0.70 | 28.49 |
+| explicit, ratio 16 | 20000 | step | 400.96 | 2.49 | 8.02 |
+| interp, ratio 16 | 20000 | step | 770.39 | 1.30 | 15.41 |
+| iterated, ratio 16 | 20000 | step | 2520.10 | 0.40 | 50.40 |
+| monolithic loop, ratio 4 | 20000 | step | 30.80 | 32.47 | 0.62 |
 
 
 ## Physics — SPH vs PBF: explicit pressure against density projection
@@ -2145,23 +2145,23 @@ single box; more colliders mean more candidates per query).
 
 | cells | vertices | free us | box collision us | collision + wind us | ns per vertex-substep (collision) |
 |---:|---:|---:|---:|---:|---:|
-| 16 x 16 | 289 | 1321 | 1184 | 1342 | 512 |
-| 32 x 32 | 1089 | 4841 | 5327 | 5875 | 611 |
-| 100 x 100 | 10201 | 67702 | 51568 | 55906 | 631 |
+| 16 x 16 | 289 | 759 | 816 | 882 | 353 |
+| 32 x 32 | 1089 | 3052 | 3318 | 3575 | 380 |
+| 100 x 100 | 10201 | 31032 | 33793 | 36353 | 414 |
 
 ### Mesh cloth models (17.56): us per step, box collision on
 
 | cells | cross-edge bending | dihedral bending | cross-edge + strain limit 1.1 | cross-edge + self-collision 1 cm |
 |---:|---:|---:|---:|---:|
-| 16 x 16 | 1188 | 2931 | 1434 | 2512 |
-| 32 x 32 | 4771 | 11798 | 6753 | 19916 |
+| 16 x 16 | 817 | 2398 | 938 | 2313 |
+| 32 x 32 | 3301 | 9788 | 3782 | 11524 |
 
 ### Mesh cloth coloured solve (17.56): us per step, no scene
 
 | cells | sweep | coloured w1 | coloured w2 | coloured w4 |
 |---:|---:|---:|---:|---:|
-| 32 x 32 | 7613 | 7772 | 13001 | 12534 |
-| 100 x 100 | 53996 | 58295 | 28684 | 33672 |
+| 32 x 32 | 3049 | 2299 | 6093 | 6537 |
+| 100 x 100 | 31034 | 23267 | 16140 | 12401 |
 
 ## Physics — point caches (17.63)
 
@@ -2742,27 +2742,27 @@ Separate passes vs one system: worst remaining violation, equal work
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2 contacts, pyramidal | 6 | solve | 7297.15 | 0.14 | 0.44 |
-| 2 contacts, elliptic | 6 | solve | 7535.85 | 0.13 | 0.45 |
-| 2 contacts, pyramidal | 6 | solve | 7320.23 | 0.14 | 0.44 |
-| 2 contacts, elliptic | 6 | solve | 7092.58 | 0.14 | 0.43 |
-| 2 contacts, pyramidal | 18 | solve | 27002.20 | 0.04 | 1.62 |
-| 2 contacts, elliptic | 18 | solve | 26547.12 | 0.04 | 1.59 |
-| 6 contacts, pyramidal | 18 | solve | 76179.13 | 0.01 | 4.57 |
-| 6 contacts, elliptic | 18 | solve | 75233.38 | 0.01 | 4.51 |
-| 2 contacts, pyramidal | 48 | solve | 327870.78 | 0.00 | 19.67 |
-| 2 contacts, elliptic | 48 | solve | 327982.62 | 0.00 | 19.68 |
-| 16 contacts, pyramidal | 48 | solve | 2190523.33 | 0.00 | 131.43 |
-| 16 contacts, elliptic | 48 | solve | 1504496.12 | 0.00 | 90.27 |
+| 2 contacts, pyramidal | 6 | solve | 4937.15 | 0.20 | 0.30 |
+| 2 contacts, elliptic | 6 | solve | 4773.28 | 0.21 | 0.29 |
+| 2 contacts, pyramidal | 6 | solve | 5232.75 | 0.19 | 0.31 |
+| 2 contacts, elliptic | 6 | solve | 4808.18 | 0.21 | 0.29 |
+| 2 contacts, pyramidal | 18 | solve | 17072.82 | 0.06 | 1.02 |
+| 2 contacts, elliptic | 18 | solve | 16230.65 | 0.06 | 0.97 |
+| 6 contacts, pyramidal | 18 | solve | 48614.02 | 0.02 | 2.92 |
+| 6 contacts, elliptic | 18 | solve | 46410.32 | 0.02 | 2.78 |
+| 2 contacts, pyramidal | 48 | solve | 189741.12 | 0.01 | 11.38 |
+| 2 contacts, elliptic | 48 | solve | 188627.78 | 0.01 | 11.32 |
+| 16 contacts, pyramidal | 48 | solve | 1431585.87 | 0.00 | 85.90 |
+| 16 contacts, elliptic | 48 | solve | 1437434.20 | 0.00 | 86.25 |
 
 
 Solver x cone at matched accuracy (|qd - Newton reference| < 1e-6)
-  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 4.1095667 | Newton rounds 5 Newton us/solve 4.8139167 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 7.277283
-  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 41.767117 | Newton rounds 5 Newton us/solve 43.2884 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 47.56825
-  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 1487.856 | Newton rounds 5 Newton us/solve 1547.8353 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 1550.6909
-  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 362.67432 | Newton rounds 3 Newton us/solve 6.118067 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 8.31825
-  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 2643.2705 | Newton rounds 3 Newton us/solve 62.22185 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 68.00257
-  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 20804.33 | Newton rounds 3 Newton us/solve 2255.3838 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 2255.653
+  pyramidal, n=6, 2 contacts: PGS iters 8 PGS us/solve 3.7934499 | Newton rounds 5 Newton us/solve 4.9807997 | Newton-BiCGStab rounds 5 gap 0.0 us/solve 7.2719164
+  pyramidal, n=18, 6 contacts: PGS iters 8 PGS us/solve 42.16605 | Newton rounds 5 Newton us/solve 44.157536 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 47.340534
+  pyramidal, n=48, 16 contacts: PGS iters 8 PGS us/solve 1387.7799 | Newton rounds 5 Newton us/solve 1452.6968 | Newton-BiCGStab rounds 5 gap 2.9042693e-07 us/solve 1465.3756
+  elliptic, n=6, 2 contacts: PGS iters >4096 (stalls at gap 0.004893154) PGS us/solve 333.59418 | Newton rounds 3 Newton us/solve 4.0064664 | Newton-BiCGStab rounds 3 gap 5.9604645e-08 us/solve 5.5466666
+  elliptic, n=18, 6 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 1703.2573 | Newton rounds 3 Newton us/solve 42.38862 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 43.753418
+  elliptic, n=48, 16 contacts: PGS iters >4096 (stalls at gap 0.0048184544) PGS us/solve 13898.349 | Newton rounds 3 Newton us/solve 1448.8287 | Newton-BiCGStab rounds 3 gap 2.2797414e-07 us/solve 1460.4277
 
 ## Physics — differentiating through RIGID contact
 
@@ -2961,16 +2961,16 @@ is set; that costs a few percent of the frame.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| crates, no rules | 64 | frame | 1772746.18 | 0.00 | 106.36 |
-| crates, 1 rule matching every contact | 64 | frame | 2003160.48 | 0.00 | 120.19 |
-| crates, 8 rules matching none | 64 | frame | 1999575.12 | 0.00 | 119.97 |
-| crates, no rules | 512 | frame | 14589357.40 | 0.00 | 875.36 |
-| crates, 1 rule matching every contact | 512 | frame | 11244259.57 | 0.00 | 674.66 |
-| crates, 8 rules matching none | 512 | frame | 10439084.90 | 0.00 | 626.35 |
-| hanging joints, unbreakable | 64 | frame | 299620.75 | 0.00 | 17.98 |
-| hanging joints, with break thresholds | 64 | frame | 312150.33 | 0.00 | 18.73 |
-| hanging joints, unbreakable | 512 | frame | 2706024.48 | 0.00 | 162.36 |
-| hanging joints, with break thresholds | 512 | frame | 2775747.42 | 0.00 | 166.54 |
+| crates, no rules | 64 | frame | 431898.32 | 0.00 | 25.91 |
+| crates, 1 rule matching every contact | 64 | frame | 426551.03 | 0.00 | 25.59 |
+| crates, 8 rules matching none | 64 | frame | 413305.37 | 0.00 | 24.80 |
+| crates, no rules | 512 | frame | 3075379.93 | 0.00 | 184.52 |
+| crates, 1 rule matching every contact | 512 | frame | 3051529.77 | 0.00 | 183.09 |
+| crates, 8 rules matching none | 512 | frame | 3153001.10 | 0.00 | 189.18 |
+| hanging joints, unbreakable | 64 | frame | 84921.15 | 0.01 | 5.10 |
+| hanging joints, with break thresholds | 64 | frame | 99013.43 | 0.01 | 5.94 |
+| hanging joints, unbreakable | 512 | frame | 861226.40 | 0.00 | 51.67 |
+| hanging joints, with break thresholds | 512 | frame | 715052.58 | 0.00 | 42.90 |
 
 
 ## Physics — fields, water, ropes, deformable terrain (17.27 / 17.28 / 17.41 / 17.30)
@@ -2989,18 +2989,18 @@ cost independent of terrain size, where a full rescan grows with it.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 1 field (constant wind) | 64 | frame | 1564.34 | 0.64 | 0.08 |
-| 1 field (wind from a grid) | 64 | frame | 2761.44 | 0.36 | 0.14 |
-| 8 radial fields | 64 | frame | 2976.86 | 0.34 | 0.15 |
-| 1 field (constant wind) | 1024 | frame | 14948.38 | 0.07 | 0.75 |
-| 1 field (wind from a grid) | 1024 | frame | 39321.34 | 0.03 | 1.97 |
-| 8 radial fields | 1024 | frame | 67905.50 | 0.01 | 3.40 |
-| buoyancy, spheres (closed form) | 64 | frame | 2736.64 | 0.37 | 0.14 |
-| buoyancy, boxes (8^3 samples) | 64 | frame | 318381.70 | 0.00 | 15.92 |
-| buoyancy, boxes (16^3 samples) | 64 | frame | 2326358.32 | 0.00 | 116.32 |
-| buoyancy, spheres (closed form) | 1024 | frame | 38735.56 | 0.03 | 1.94 |
-| buoyancy, boxes (8^3 samples) | 1024 | frame | 4040284.26 | 0.00 | 202.01 |
-| buoyancy, boxes (16^3 samples) | 1024 | frame | 36105218.28 | 0.00 | 1805.26 |
+| 1 field (constant wind) | 64 | frame | 674.14 | 1.48 | 0.03 |
+| 1 field (wind from a grid) | 64 | frame | 1507.94 | 0.66 | 0.08 |
+| 8 radial fields | 64 | frame | 2650.66 | 0.38 | 0.13 |
+| 1 field (constant wind) | 1024 | frame | 10054.14 | 0.10 | 0.50 |
+| 1 field (wind from a grid) | 1024 | frame | 25144.44 | 0.04 | 1.26 |
+| 8 radial fields | 1024 | frame | 32124.16 | 0.03 | 1.61 |
+| buoyancy, spheres (closed form) | 64 | frame | 1372.40 | 0.73 | 0.07 |
+| buoyancy, boxes (8^3 samples) | 64 | frame | 193376.60 | 0.01 | 9.67 |
+| buoyancy, boxes (16^3 samples) | 64 | frame | 1566788.04 | 0.00 | 78.34 |
+| buoyancy, spheres (closed form) | 1024 | frame | 19808.74 | 0.05 | 0.99 |
+| buoyancy, boxes (8^3 samples) | 1024 | frame | 3077381.40 | 0.00 | 153.87 |
+| buoyancy, boxes (16^3 samples) | 1024 | frame | 24781090.38 | 0.00 | 1239.05 |
 
 
 ## Physics — water surfaces (17.60)
@@ -3020,31 +3020,31 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| flat | 200000 | query | 0.00 | 2272727.27 | 0.00 |
-| gerstner 4 waves, Q = 0 | 200000 | query | 583.21 | 1.71 | 116.64 |
-| gerstner 4 waves, Q = 0.6 | 200000 | query | 563.09 | 1.78 | 112.62 |
-| shallow-water grid 128^2 (sample) | 200000 | query | 5.02 | 199.36 | 1.00 |
-| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 41.42 | 24.14 | 8.28 |
-| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 115087.33 | 0.01 | 23.02 |
-| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 305.20 | 3.28 | 6.10 |
-| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 596055.05 | 0.00 | 11.92 |
+| flat | 200000 | query | 0.00 | 2941176.47 | 0.00 |
+| gerstner 4 waves, Q = 0 | 200000 | query | 449.60 | 2.22 | 89.92 |
+| gerstner 4 waves, Q = 0.6 | 200000 | query | 458.67 | 2.18 | 91.73 |
+| shallow-water grid 128^2 (sample) | 200000 | query | 4.59 | 218.02 | 0.92 |
+| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 26.81 | 37.30 | 5.36 |
+| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 103216.72 | 0.01 | 20.64 |
+| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 273.58 | 3.66 | 5.47 |
+| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 514733.20 | 0.00 | 10.29 |
 
 
 ### FFT ocean update (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 45891.65 | 0.02 | 0.92 |
-| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 201697.40 | 0.00 | 4.03 |
-| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 868025.45 | 0.00 | 17.36 |
+| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 33181.45 | 0.03 | 0.66 |
+| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 135235.05 | 0.01 | 2.70 |
+| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 637045.95 | 0.00 | 12.74 |
 
 
 ### Shallow-water step and float_body (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.48 | 223.12 | 7.34 |
-| float_body 4^3 samples on the 4-wave sea | 1 | body | 41199.17 | 0.02 | 82.40 |
+| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 3.67 | 272.64 | 6.01 |
+| float_body 4^3 samples on the 4-wave sea | 1 | body | 36302.19 | 0.03 | 72.60 |
 
 
 
@@ -3052,9 +3052,9 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| isotropic splat | 7208 | particle | 4693.57 | 0.21 | 33.83 |
-| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 25177.09 | 0.04 | 181.48 |
-| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 1087.90 | 0.92 | 406.06 |
+| isotropic splat | 7208 | particle | 2457.28 | 0.41 | 17.71 |
+| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 21026.79 | 0.05 | 151.56 |
+| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 827.15 | 1.21 | 308.73 |
 
 
 
@@ -3068,36 +3068,36 @@ cost grows with resolution because the PCG iteration count does.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 811.79 | 1.23 | 41.56 |
-| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 507.97 | 1.97 | 26.01 |
-| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 299.22 | 3.34 | 15.32 |
-| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 1530.83 | 0.65 | 313.51 |
-| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 520.98 | 1.92 | 106.70 |
-| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 304.48 | 3.28 | 62.36 |
+| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 1037.27 | 0.96 | 53.11 |
+| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 576.27 | 1.74 | 29.50 |
+| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 332.70 | 3.01 | 17.03 |
+| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 1603.77 | 0.62 | 328.45 |
+| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 550.86 | 1.82 | 112.82 |
+| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 253.81 | 3.94 | 51.98 |
 
 
 ### FLIP water: FLIP 0.95 vs APIC transfers (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 447.53 | 2.23 | 17.90 |
-| dam break 80 x 24, APIC | 800 | particle-step | 385.75 | 2.59 | 15.43 |
-| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 648.34 | 1.54 | 44.81 |
-| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1344.22 | 0.74 | 53.77 |
+| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 352.04 | 2.84 | 14.08 |
+| dam break 80 x 24, APIC | 800 | particle-step | 261.61 | 3.82 | 10.46 |
+| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 461.95 | 2.16 | 31.93 |
+| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1099.37 | 0.91 | 43.97 |
 
 
 ### Rope per frame: XPBD rope vs distance-joint link chain; rope collision on/off
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| XPBD rope (8 substeps x 8 iters) | 16 | frame | 17147.67 | 0.06 | 0.51 |
-| distance-joint link chain (8 x 8) | 16 | frame | 123833.23 | 0.01 | 3.71 |
-| XPBD rope (8 substeps x 8 iters) | 64 | frame | 76971.17 | 0.01 | 2.31 |
-| distance-joint link chain (8 x 8) | 64 | frame | 557359.63 | 0.00 | 16.72 |
-| XPBD rope (8 substeps x 8 iters) | 256 | frame | 365949.93 | 0.00 | 10.98 |
-| distance-joint link chain (8 x 8) | 256 | frame | 2414210.40 | 0.00 | 72.43 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 14775.10 | 0.07 | 0.44 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 65201.67 | 0.02 | 1.96 |
+| XPBD rope (8 substeps x 8 iters) | 16 | frame | 23395.87 | 0.04 | 0.70 |
+| distance-joint link chain (8 x 8) | 16 | frame | 144517.60 | 0.01 | 4.34 |
+| XPBD rope (8 substeps x 8 iters) | 64 | frame | 82060.83 | 0.01 | 2.46 |
+| distance-joint link chain (8 x 8) | 64 | frame | 683467.23 | 0.00 | 20.50 |
+| XPBD rope (8 substeps x 8 iters) | 256 | frame | 346443.40 | 0.00 | 10.39 |
+| distance-joint link chain (8 x 8) | 256 | frame | 3171532.47 | 0.00 | 95.15 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 26394.63 | 0.04 | 0.79 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 108409.10 | 0.01 | 3.25 |
 
 
 ## Physics — hair strands and Hill muscles (17.57)
@@ -3145,26 +3145,26 @@ rows to its travel limit, the cone-twist a swing row to its twist limit.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ball (no ext pass), iters 4 | 64 | step | 509331.28 | 0.00 | 30.56 |
-| hinge + limit, iters 4 | 64 | step | 1131471.40 | 0.00 | 67.89 |
-| cone-twist + cone + twist, iters 4 | 64 | step | 980830.60 | 0.00 | 58.85 |
-| slider + travel, iters 4 | 64 | step | 1023201.40 | 0.00 | 61.39 |
-| ball (no ext pass), iters 8 | 64 | step | 811213.55 | 0.00 | 48.67 |
-| hinge + limit, iters 8 | 64 | step | 1615640.35 | 0.00 | 96.94 |
-| cone-twist + cone + twist, iters 8 | 64 | step | 1523225.48 | 0.00 | 91.39 |
-| slider + travel, iters 8 | 64 | step | 1440394.37 | 0.00 | 86.42 |
+| ball (no ext pass), iters 4 | 64 | step | 505876.58 | 0.00 | 30.35 |
+| hinge + limit, iters 4 | 64 | step | 968885.18 | 0.00 | 58.13 |
+| cone-twist + cone + twist, iters 4 | 64 | step | 878368.42 | 0.00 | 52.70 |
+| slider + travel, iters 4 | 64 | step | 815476.15 | 0.00 | 48.93 |
+| ball (no ext pass), iters 8 | 64 | step | 686708.35 | 0.00 | 41.20 |
+| hinge + limit, iters 8 | 64 | step | 1241488.52 | 0.00 | 74.49 |
+| cone-twist + cone + twist, iters 8 | 64 | step | 1260095.98 | 0.00 | 75.61 |
+| slider + travel, iters 8 | 64 | step | 1318843.37 | 0.00 | 79.13 |
 
 
 ### Crater edit + bounds refresh: block summary vs full rescan
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| crater + block-summary bounds | 4096 | edit | 1207.25 | 0.83 | 0.24 |
-| crater + full-rescan bounds | 4096 | edit | 9181.85 | 0.11 | 1.84 |
-| crater + block-summary bounds | 65536 | edit | 1863.12 | 0.54 | 0.37 |
-| crater + full-rescan bounds | 65536 | edit | 129711.32 | 0.01 | 25.94 |
-| crater + block-summary bounds | 1048576 | edit | 11187.61 | 0.09 | 2.24 |
-| crater + full-rescan bounds | 1048576 | edit | 2009339.64 | 0.00 | 401.87 |
+| crater + block-summary bounds | 4096 | edit | 1119.48 | 0.89 | 0.22 |
+| crater + full-rescan bounds | 4096 | edit | 8722.26 | 0.11 | 1.74 |
+| crater + block-summary bounds | 65536 | edit | 1662.14 | 0.60 | 0.33 |
+| crater + full-rescan bounds | 65536 | edit | 120647.76 | 0.01 | 24.13 |
+| crater + block-summary bounds | 1048576 | edit | 8934.99 | 0.11 | 1.79 |
+| crater + full-rescan bounds | 1048576 | edit | 2010070.18 | 0.00 | 402.01 |
 
 
 ## Physics — LOD, budget and deterministic replay (17.31 / 17.39)
@@ -3181,29 +3181,29 @@ as a full re-run bit for bit; the snapshot interval sets the seek latency.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 61666.28 | 0.02 | 7.40 |
-| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 68291.37 | 0.01 | 8.19 |
-| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 84940.48 | 0.01 | 10.19 |
-| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 121776.22 | 0.01 | 14.61 |
-| crates, all awake | 256 | frame | 1326625.30 | 0.00 | 39.80 |
-| crates, half frozen | 256 | frame | 745543.77 | 0.00 | 22.37 |
-| crates, all awake | 1024 | frame | 5651991.93 | 0.00 | 169.56 |
-| crates, half frozen | 1024 | frame | 2659880.37 | 0.00 | 79.80 |
+| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 75410.40 | 0.01 | 9.05 |
+| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 85592.46 | 0.01 | 10.27 |
+| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 100043.14 | 0.01 | 12.01 |
+| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 136368.11 | 0.01 | 16.36 |
+| crates, all awake | 256 | frame | 1740248.07 | 0.00 | 52.21 |
+| crates, half frozen | 256 | frame | 817007.47 | 0.00 | 24.51 |
+| crates, all awake | 1024 | frame | 6919609.93 | 0.00 | 207.59 |
+| crates, half frozen | 1024 | frame | 3791103.20 | 0.00 | 113.73 |
 
 
 ### Replay: seek to tick 590 of 600 -- full re-run vs nearest snapshot
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| record 600 ticks, snapshot every 600 | 600 | tick | 35804.16 | 0.03 | 21.48 |
-| seek via snapshots (interval 600) | 600 | seek | 18235157.00 | 0.00 | 18.24 |
-| record 600 ticks, snapshot every 120 | 600 | tick | 33567.30 | 0.03 | 20.14 |
-| seek via snapshots (interval 120) | 600 | seek | 2870157.00 | 0.00 | 2.87 |
-| record 600 ticks, snapshot every 30 | 600 | tick | 28254.62 | 0.04 | 16.95 |
-| seek via snapshots (interval 30) | 600 | seek | 725068.00 | 0.00 | 0.73 |
-| record 600 ticks, snapshot every 10 | 600 | tick | 40083.00 | 0.02 | 24.05 |
-| seek via snapshots (interval 10) | 600 | seek | 157016.00 | 0.01 | 0.16 |
-| full re-run from tick 0 | 600 | seek | 15653537.00 | 0.00 | 15.65 |
+| record 600 ticks, snapshot every 600 | 600 | tick | 31355.97 | 0.03 | 18.81 |
+| seek via snapshots (interval 600) | 600 | seek | 17883826.00 | 0.00 | 17.88 |
+| record 600 ticks, snapshot every 120 | 600 | tick | 31123.25 | 0.03 | 18.67 |
+| seek via snapshots (interval 120) | 600 | seek | 2837339.00 | 0.00 | 2.84 |
+| record 600 ticks, snapshot every 30 | 600 | tick | 32390.31 | 0.03 | 19.43 |
+| seek via snapshots (interval 30) | 600 | seek | 603540.00 | 0.00 | 0.60 |
+| record 600 ticks, snapshot every 10 | 600 | tick | 36234.16 | 0.03 | 21.74 |
+| seek via snapshots (interval 10) | 600 | seek | 132960.00 | 0.01 | 0.13 |
+| full re-run from tick 0 | 600 | seek | 17798274.00 | 0.00 | 17.80 |
 
 
 ## Gameplay — save games vs snapshots (17.40)
@@ -3833,24 +3833,24 @@ with it, two iterations hold the tower; without it, the tower falls until
 
 | solver | tower 10: max height err (m) | top drift (m) | standing | µs/step | 100:1: light box sink (m) | µs/step | chain 30: max gap in swing (m) | gap at end (m) | µs/step |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| plain PGS (8 iters) | 6.34e2 | 2.47e1 | NO | 1.78e1 | 3.63e2 | 3.71 | n/a (no joints) | n/a | n/a |
-| soft PGS 1 x 8 | 2.93e-2 | 1.21e-2 | yes | 2.04e1 | 3.22e-3 | 5.34 | 1.48 | 5.23e-1 | 2.65e2 |
-| soft step 4 x 2 (default) | 2.91e-2 | 6.20e-3 | yes | 3.02e1 | 3.24e-3 | 7.06 | 9.80e-2 | 3.17e-2 | 5.04e2 |
-| soft step 8 x 1 | 2.92e-2 | 1.12e-2 | yes | 4.75e1 | 2.86e-3 | 5.58 | 8.85e-2 | 3.31e-2 | 5.71e2 |
-| block 4 x 2 | 2.74e-2 | 1.39e-7 | yes | 3.46e1 | 3.12e-3 | 7.17 | 9.92e-2 | 3.24e-2 | 2.10e3 |
+| plain PGS (8 iters) | 8.04e2 | 5.61 | NO | 9.51 | 3.63e2 | 2.29 | n/a (no joints) | n/a | n/a |
+| soft PGS 1 x 8 | 2.93e-2 | 1.25e-2 | yes | 2.04e1 | 3.22e-3 | 2.69 | 1.78 | 1.04 | 1.14e2 |
+| soft step 4 x 2 (default) | 2.94e-2 | 3.75e-3 | yes | 1.19e1 | 3.24e-3 | 2.81 | 9.80e-2 | 3.17e-2 | 1.74e2 |
+| soft step 8 x 1 | 3.00e-2 | 7.14e-4 | yes | 1.39e1 | 2.86e-3 | 3.35 | 8.85e-2 | 3.31e-2 | 2.55e2 |
+| block 4 x 2 | 2.78e-2 | 5.03e-8 | yes | 2.47e1 | 3.12e-3 | 4.08 | 9.88e-2 | 3.21e-2 | 2.07e2 |
 
 ### Warm starting on / off (2.2): tower of 10, one substep, sag after 300 steps (m)
 
 | iterations | warm start on | warm start off |
 |---:|---:|---:|
-| 1 | 1.32e-1 | 4.51 |
-| 2 | 3.07e-2 | 4.50 |
-| 4 | 2.96e-2 | 4.50 |
-| 8 | 2.93e-2 | 4.50 |
+| 1 | 4.50 | 4.51 |
+| 2 | 3.34e-2 | 4.50 |
+| 4 | 3.03e-2 | 4.50 |
+| 8 | 2.92e-2 | 4.50 |
 | 16 | 2.93e-2 | 4.50 |
-| 32 | 2.93e-2 | 4.76e-2 |
-| 64 | 2.93e-2 | 3.78e-2 |
-| 128 | 2.93e-2 | 2.90e-2 |
+| 32 | 2.93e-2 | 6.72e-2 |
+| 64 | 2.93e-2 | 3.04e-2 |
+| 128 | 2.93e-2 | 2.92e-2 |
 
 converged sag (warm start, 128 iterations): 2.93e-2 m; fewest iterations within 1 cm of it: warm start on 2 , off 64
 
@@ -4033,7 +4033,7 @@ noted here as the honest scaling ceiling.
 
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
-Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
+Four combine modes (`Combine.average`, `minimum`, `multiply`, `maximum`), one pair-rule
 function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
@@ -4051,10 +4051,10 @@ doesn't move the needle at solver scale.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| AVERAGE | 1024 | step | 5907508.68 | 0.00 | 354.45 |
-| MIN | 1024 | step | 4858044.92 | 0.00 | 291.48 |
-| MULTIPLY | 1024 | step | 5777009.75 | 0.00 | 346.62 |
-| MAX | 1024 | step | 4965850.40 | 0.00 | 297.95 |
+| AVERAGE | 1024 | step | 3879519.03 | 0.00 | 232.77 |
+| MIN | 1024 | step | 3680788.07 | 0.00 | 220.85 |
+| MULTIPLY | 1024 | step | 2939768.35 | 0.00 | 176.39 |
+| MAX | 1024 | step | 3258713.73 | 0.00 | 195.52 |
 
 
 ## Physics — per-body parameters (ROADMAP 17.48)
@@ -4101,24 +4101,24 @@ Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 307304.66 | 0.00 | 92.19 |
-| locked, settled (ticks 300-599) | 100 | step | 103380.65 | 0.01 | 31.01 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 2522903.92 | 0.00 | 756.87 |
-| locked, settled (ticks 300-599) | 500 | step | 2632814.15 | 0.00 | 789.84 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 18001107.27 | 0.00 | 5400.33 |
-| locked, settled (ticks 300-599) | 2000 | step | 18431588.60 | 0.00 | 5529.48 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 329055.48 | 0.00 | 98.72 |
+| locked, settled (ticks 300-599) | 100 | step | 131324.02 | 0.01 | 39.40 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 3226376.83 | 0.00 | 967.91 |
+| locked, settled (ticks 300-599) | 500 | step | 3308705.76 | 0.00 | 992.61 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 12293647.88 | 0.00 | 3688.09 |
+| locked, settled (ticks 300-599) | 2000 | step | 15334235.97 | 0.00 | 4600.27 |
 
 
 ### 2D world on the same scene (17.106)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 42750.30 | 0.02 | 12.83 |
-| World2, settled (ticks 300-599), 1 awake | 100 | step | 5135.05 | 0.19 | 1.54 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 372926.50 | 0.00 | 111.88 |
-| World2, settled (ticks 300-599), 491 awake | 500 | step | 482199.79 | 0.00 | 144.66 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 2085994.86 | 0.00 | 625.80 |
-| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 3140977.88 | 0.00 | 942.29 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 60800.13 | 0.02 | 18.24 |
+| World2, settled (ticks 300-599), 1 awake | 100 | step | 8452.58 | 0.12 | 2.54 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 559407.53 | 0.00 | 167.82 |
+| World2, settled (ticks 300-599), 491 awake | 500 | step | 669432.50 | 0.00 | 200.83 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 2589863.56 | 0.00 | 776.96 |
+| World2, settled (ticks 300-599), 1977 awake | 2000 | step | 3198094.60 | 0.00 | 959.43 |
 
 
 ## Physics — step-impulse report (ROADMAP 17.49)
@@ -4140,21 +4140,21 @@ events on against off is not resolved either (per-round 0.97 - 1.07 of a
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| substep sum, events off | 256 | step | 3014586.20 | 0.00 | 90.44 |
-| last substep, events off | 256 | step | 2020308.00 | 0.00 | 60.61 |
-| substep sum, events on | 256 | step | 2042509.17 | 0.00 | 61.28 |
-| substep sum, events off | 1024 | step | 8492090.87 | 0.00 | 254.76 |
-| last substep, events off | 1024 | step | 6743824.50 | 0.00 | 202.31 |
-| substep sum, events on | 1024 | step | 7317757.47 | 0.00 | 219.53 |
+| substep sum, events off | 256 | step | 1715878.10 | 0.00 | 51.48 |
+| last substep, events off | 256 | step | 1932777.90 | 0.00 | 57.98 |
+| substep sum, events on | 256 | step | 1223442.97 | 0.00 | 36.70 |
+| substep sum, events off | 1024 | step | 5120544.10 | 0.00 | 153.62 |
+| last substep, events off | 1024 | step | 5171116.53 | 0.00 | 155.13 |
+| substep sum, events on | 1024 | step | 5413219.73 | 0.00 | 162.40 |
 
 
 ### Interleaved A / B
 
 | A vs B | N | A ns/step | B ns/step | B / A | per-round range | resolved |
 |---|---:|---:|---:|---:|---|---|
-| last substep vs substep sum | 1024 | 7162701 | 7261127 | 1.0137414642884017 | 0.9902324692411152 - 1.0720154991647193 | False |
-| events off vs on | 100000 | 1140440521 | 1171241424 | 1.0270078995202592 | 0.9948415949546681 - 1.0426846916639856 | False |
-| events off vs on for 100 boxes | 100000 | 1066368108 | 986177517 | 0.9248002726278082 | 0.8828411683596957 - 1.3402076248303965 | False |
+| last substep vs substep sum | 1024 | 5287802 | 5256202 | 0.9940239819872226 | 0.9626254632425719 - 1.0671410586444692 | False |
+| events off vs on | 100000 | 839291291 | 916215320 | 1.0916535532119562 | 1.0254899121396563 - 1.137553216718688 | True |
+| events off vs on for 100 boxes | 100000 | 757195706 | 830717537 | 1.097097527650269 | 0.9617800321143276 - 1.1194686450057603 | False |
 ## Collision — BVH build heuristic (median-split vs binned SAH)
 
 `test_sah` proves the two builds answer every query identically. Binned SAH
@@ -4873,21 +4873,13 @@ rather than a free lunch.
 
 ## Procedural — tweens: easing dispatch cost and interpolant seam (17.35)
 
-`ease[kind]` (`kind` a comptime bracket parameter) against `ease_dyn(kind)`
-(`kind` a runtime `Int`, walking a `comptime for`-generated if-chain) for
-the SAME easing, so table 1's delta is dispatch cost alone. Comptime
-dispatch really is free: it compiles straight to the one formula, no branch
-at all -- `EASE_QUAD_IN` costs ~1.2 ns/op comptime. Runtime dispatch costs
-more for BOTH kinds tested, and the extra cost does not grow with chain
-position the way a hand-rolled linear if-chain would suggest: `EASE_QUAD_IN`
-(id 1, near the front of the 31-entry chain) pays ~11 ns/op more than its
-own comptime row, and `EASE_BOUNCE_INOUT` (id 30, the LAST comparison) pays
-~10 ns/op more than ITS comptime row -- essentially the same dispatch
-overhead whether the chain has to walk past one comparison or thirty, which
-reads as the compiler lowering the dense 0..30 equality chain into a jump
-table rather than a linear scan. Either way, only the comptime path is
-actually free; `ease_dyn` is for the case that needs it (a
-data-driven/loaded-at-runtime easing choice), not a substitute for it.
+`ease[e]` (`e` a comptime parameter) against `ease_dyn(e)` (`e` a run-time
+`Ease`, picked by a `match` on the curve and one on the side) for the SAME
+easing, so table 1's delta is dispatch cost alone. The comptime form compiles
+to the one formula with no branch; use `ease_dyn` when the easing is data.
+The per-curve step is deliberately not inlined: inlined, LLVM computes the
+polynomials of every curve before it branches, 258 instead of 145
+instructions per call averaged over the 31 easings (cachegrind, Mojo 1.3.0).
 
 Table 2 is `Tween[T].value()` per tween per frame, N = 1e3..1e5, across the
 three interpolants `procedural/tween.mojo` ships: `lerp_real` and
@@ -5383,28 +5375,28 @@ per pair.
 
 | N | scene | pyramid us | elliptic us | elliptic + static + rolling/spin us | slide / roll (m): pyramid, elliptic, full |
 |---:|---|---:|---:|---:|---|
-| 16 | cubes on a 30 deg slope (diagonal) | 447 | 464 | 554 | 0.6523274 , 1.1983175 , 1.1778338 |
-| 16 | balls rolling at 2 m/s | 126 | 119 | 187 | 1.9999834 , 1.9999834 , 1.8594146 |
-| 256 | cubes on a 30 deg slope (diagonal) | 8043 | 7132 | 9593 | 0.6523283 , 1.1983181 , 1.1778312 |
-| 256 | balls rolling at 2 m/s | 2547 | 2887 | 3418 | 1.9999833 , 1.9999833 , 1.8594117 |
+| 16 | cubes on a 30 deg slope (diagonal) | 81 | 93 | 117 | 0.6523308 , 1.1982808 , 1.1787138 |
+| 16 | balls rolling at 2 m/s | 24 | 25 | 44 | 1.9999834 , 1.9999834 , 1.859415 |
+| 256 | cubes on a 30 deg slope (diagonal) | 2883 | 3240 | 3644 | 0.6523297 , 1.1982783 , 1.1787115 |
+| 256 | balls rolling at 2 m/s | 1856 | 1550 | 1871 | 1.9999833 , 1.9999833 , 1.859412 |
 
 ### Normal solve: per point (GS) vs per manifold (BLOCK) (17.50)
 
 | stacks of 10 | iters | GS us | BLOCK us | creep GS (m) | creep BLOCK (m) |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 159 | 338 | 0.0044191293 | 0.0 |
-| 1 | 4 | 354 | 841 | 0.0009440032 | 0.0 |
-| 16 | 1 | 3826 | 6636 | 0.0051488215 | 5.124817e-07 |
-| 16 | 4 | 6386 | 9062 | 0.0029141726 | 2.541836e-07 |
+| 1 | 1 | 67 | 150 | 0.004506815 | 0.0 |
+| 1 | 4 | 99 | 295 | 0.0010792902 | 0.0 |
+| 16 | 1 | 1773 | 5477 | 0.0049153473 | 3.5438288e-07 |
+| 16 | 4 | 2951 | 9090 | 0.0026435098 | 2.4778112e-07 |
 
 ### One step of 16 iterations (PGS style) vs 4 substeps of 4 (the default soft step, TGS style) (17.50)
 
 | stacks of 10 | substeps x iters | us | top-cube drop (m) | creep (m) |
 |---:|---|---:|---:|---:|
-| 1 | 1 x 16 | 215 | 0.028418541 | 0.0014082447 |
-| 1 | 4 x 4 | 284 | 0.028399467 | 0.0009440032 |
-| 16 | 1 x 16 | 4833 | 0.028419495 | 0.0014082447 |
-| 16 | 4 x 4 | 5212 | 0.028401375 | 0.0029141726 |
+| 1 | 1 x 16 | 97 | 0.028419495 | 0.0013708825 |
+| 1 | 4 x 4 | 93 | 0.028399467 | 0.0010792902 |
+| 16 | 1 x 16 | 1309 | 0.028420448 | 0.0013708825 |
+| 16 | 4 x 4 | 1725 | 0.028401375 | 0.0026435098 |
 
 
 ## Character controller (17.1)
@@ -6067,57 +6059,134 @@ hashes equal.
 
 ## Undo and redo (17.43)
 
-The seam: `UndoLog` keeps the record of each body an edit touched, before and after; `SnapshotUndo` keeps a
-whole-world snapshot before and after. `tests/test_undo.mojo` checks that both return the same world. The first table
-is one edit step (k bodies moved with one `teleport_many`) on a world of n boxes: time to commit the step, time to
-undo it, and the bytes the step keeps. The last column is snapshot time over record time (commit + undo): above 1
-the records are faster.
+The seam: `UndoLog` keeps what an edit changed (the changed fields of a body, an entity or a joint; a whole row, and
+the data of its shape, only for what was added, removed or given another shape); `SnapshotUndo` keeps a whole-world
+snapshot before and after. `tests/test_undo_parity.mojo` runs scripts of 69 kinds of edits through both and checks that
+every undo and redo gives the same world. Each row is one edit through both logs: the time of the edit with its
+transaction, of undo and of redo, and the bytes the step keeps. The last column is snapshot time over log time (edit +
+undo): above 1 the log is faster.
 
-What to read from it. Records cost is proportional to the bodies touched and independent of the world size for a
-small edit; snapshots cost the whole world every step whatever the edit. So for one body the records win by a factor
-that grows with the world, and for an edit that touches every body the snapshot wins: it writes each body once in a
-compact form, while a record is the full editable description of a body (256 bytes, twice). The crossover is between
-10 % and all of the bodies.
+What to read from it:
 
-The second table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio:
-the point is that no column grows with the number of entities, and how the backends differ.
+- The bytes of a step depend on the edit and not on the world: one field of one body is a few hundred bytes in a world of
+  1000 bodies and in one of 100000, where the two snapshots of a step are 36 MB.
+- The time of the edit has a part that grows with the world, a few nanoseconds per body and per joint: an edit can wake
+  any body, so `begin` copies who sleeps and `commit` compares it, and `commit` looks for joints that went with a body.
+  Undo of a field has no such part. Undo of a new parent has one: the hierarchy is put in order again.
+- For an edit of every body both take about the same time, and the log keeps a quarter of the bytes.
+- A deleted body takes the data of its shape along (a mesh of 20000 triangles is 3.4 MB); a brush on a height field keeps
+  the blocks of 16 x 16 samples it touches, whatever the size of the field.
+- A step costs the same with 10 steps in the log and with 100000.
 
-### Undo: one edit step on an `EmbedWorld`, records against snapshots (microseconds, median of 7 )
+The last table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio: the point
+is that no column grows with the number of entities, and how the backends differ.
 
-| bodies | bodies moved | UndoLog commit | UndoLog undo | UndoLog bytes | SnapshotUndo commit | SnapshotUndo undo | SnapshotUndo bytes | snapshot / records (commit + undo) |
-|---:|:--|---:|---:|---:|---:|---:|---:|---:|
-| 1000 | 1 | 6.711 | 4.701 | 512 | 460.841 | 833.232 | 51497 | 113.39581142656853 |
-| 1000 | 10 % | 597.868 | 54.966 | 51200 | 420.099 | 802.865 | 51497 | 1.873315421684532 |
-| 1000 | all | 6066.461 | 500.441 | 512000 | 446.388 | 791.956 | 51497 | 0.18857354655208805 |
-| 10000 | 1 | 22.86 | 45.059 | 512 | 4722.181 | 8775.373 | 514354 | 198.73016387167067 |
-| 10000 | 10 % | 5949.531 | 594.026 | 512000 | 4596.266 | 8472.048 | 514354 | 1.9971269448711153 |
-| 10000 | all | 65161.899 | 5353.197 | 5120000 | 5083.529 | 8737.651 | 514354 | 0.19600313669005007 |
-| 100000 | 1 | 162.748 | 408.791 | 512 | 74288.531 | 92284.952 | 5142925 | 291.4472730644803 |
-| 100000 | 10 % | 71755.921 | 7201.838 | 5120000 | 79790.731 | 110456.095 | 5142925 | 2.409476008557943 |
-| 100000 | all | 888650.967 | 57322.519 | 51200000 | 70831.396 | 94354.889 | 5142925 | 0.17462041742679454 |
+Microseconds, median of 7
+
+### Undo: bodies edited in one step
+
+| bodies | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | one field of 1 | 2.672 | 0.217 | 0.208 | 318 | 320.79 | 312.125 | 317.266 | 360480 | 219.07753547940462 |
+| 1000 | 1 moved | 3.086 | 0.252 | 0.247 | 342 | 283.724 | 298.428 | 313.716 | 360480 | 174.40143798681845 |
+| 1000 | 10 % moved | 44.098 | 8.16 | 7.956 | 8460 | 317.381 | 297.137 | 285.109 | 360480 | 11.759309579394545 |
+| 1000 | all moved | 428.931 | 80.198 | 79.429 | 82260 | 365.179 | 323.273 | 289.28 | 360480 | 1.3522152538943961 |
+| 10000 | one field of 1 | 17.578 | 0.214 | 0.225 | 318 | 4004.463 | 3849.974 | 4252.204 | 3600480 | 441.4589141187051 |
+| 10000 | 1 moved | 20.292 | 0.289 | 0.269 | 342 | 3842.05 | 3771.811 | 3919.563 | 3600480 | 369.94611534910837 |
+| 10000 | 10 % moved | 660.292 | 137.896 | 111.574 | 82260 | 3945.325 | 3737.258 | 4121.856 | 3600480 | 9.625029441685417 |
+| 10000 | all moved | 6158.813 | 926.743 | 888.776 | 820260 | 4926.962 | 3768.881 | 3783.816 | 3600480 | 1.227263322737129 |
+| 100000 | one field of 1 | 303.102 | 2.95 | 0.557 | 318 | 60916.426 | 47183.772 | 46503.662 | 36000480 | 353.20859853881046 |
+| 100000 | 1 moved | 309.584 | 2.007 | 0.51 | 342 | 62867.75 | 57910.941 | 58577.043 | 36000480 | 387.6193182729924 |
+| 100000 | 10 % moved | 9468.305 | 1668.28 | 1649.958 | 820260 | 63821.016 | 58544.154 | 58623.62 | 36000480 | 10.987674408267885 |
+| 100000 | all moved | 108003.838 | 14231.597 | 13683.342 | 8200260 | 78706.837 | 58609.581 | 58071.961 | 36000480 | 1.1233765233461148 |
+
+### Undo: one body deleted, scene of 10000 boxes
+
+| shape | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| box | 28.719 | 0.643 | 3.084 | 1460 | 4399.607 | 5491.507 | 5423.991 | 3600872 | 336.86785641305084 |
+| sphere | 28.582 | 0.645 | 3.042 | 1460 | 4353.12 | 5428.273 | 5333.291 | 3601232 | 334.66975741608786 |
+| capsule | 28.122 | 0.653 | 3.063 | 1460 | 4406.442 | 5516.19 | 5451.244 | 3601592 | 344.8351694178975 |
+| ellipsoid | 31.891 | 0.893 | 3.154 | 1460 | 4392.951 | 5390.087 | 5386.294 | 3601952 | 298.4089189848707 |
+| cylinder | 23.342 | 0.734 | 2.462 | 2212 | 4506.086 | 5749.912 | 5399.647 | 3602748 | 425.98429971756104 |
+| hull, 64 points | 30.002 | 0.776 | 3.254 | 2296 | 4580.032 | 5778.391 | 5659.712 | 3603820 | 336.55282994346607 |
+| compound of 8 | 29.927 | 0.726 | 3.143 | 2116 | 4530.186 | 5770.966 | 5744.838 | 3604856 | 336.05689492056246 |
+| distance field 32^3 | 32.075 | 23.715 | 3.147 | 132596 | 4757.175 | 6146.832 | 5738.997 | 3736704 | 195.44733823265818 |
+| height field 129 x 129 | 112.703 | 19.229 | 3.128 | 68824 | 4628.033 | 6360.245 | 6131.191 | 3934760 | 83.28743595185398 |
+| mesh, 20000 triangles | 310.612 | 69.265 | 2.492 | 3423992 | 4890.977 | 17648.172 | 5744.102 | 4604148 | 59.33275507598511 |
+
+### Undo: a brush on a height field
+
+| samples | radius | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 257 x 257 | 2 samples | 12.243 | 6.718 | 6.453 | 9172 | 731.836 | 959.666 | 914.873 | 889304 | 89.20953536205897 |
+| 257 x 257 | 8 samples | 9.905 | 6.234 | 6.104 | 9172 | 721.727 | 928.775 | 921.203 | 889304 | 102.26792242394201 |
+| 257 x 257 | 32 samples | 40.486 | 27.882 | 27.799 | 33844 | 793.69 | 980.421 | 992.354 | 889304 | 25.949435408378193 |
+| 1025 x 1025 | 2 samples | 19.401 | 14.035 | 14.026 | 9172 | 8916.669 | 11457.136 | 11826.271 | 8765912 | 609.3373908362245 |
+| 1025 x 1025 | 8 samples | 17.067 | 13.437 | 13.303 | 9172 | 8724.159 | 11059.028 | 11694.391 | 8765912 | 648.5440270128507 |
+| 1025 x 1025 | 32 samples | 47.196 | 34.868 | 34.84 | 33844 | 8520.486 | 10860.036 | 11239.885 | 8765912 | 236.16350653148766 |
+
+### Undo: entities of the scene
+
+| entities | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | tag 1 | 5.552 | 0.727 | 0.558 | 454 | 510.128 | 507.912 | 449.983 | 489248 | 162.1340977862717 |
+| 1000 | new parent for 1 | 4.991 | 16.586 | 13.259 | 700 | 446.522 | 457.797 | 406.393 | 489280 | 41.91124808824211 |
+| 1000 | delete 11 (a parent and what is below it) | 13.808 | 21.746 | 20.343 | 10868 | 465.553 | 417.663 | 433.108 | 488672 | 24.841536817235752 |
+| 10000 | tag 1 | 19.699 | 0.476 | 0.382 | 454 | 6221.066 | 5962.18 | 6182.198 | 4887008 | 603.8783643122676 |
+| 10000 | new parent for 1 | 32.739 | 131.924 | 146.793 | 700 | 5708.544 | 5819.487 | 5680.825 | 4887040 | 70.0098443487608 |
+| 10000 | delete 101 (a parent and what is below it) | 171.819 | 264.004 | 252.012 | 92948 | 7005.751 | 6148.239 | 5545.41 | 4881392 | 30.18195460083566 |
+| 100000 | tag 1 | 257.847 | 3.254 | 0.718 | 454 | 92348.304 | 66515.377 | 63184.229 | 48864608 | 608.437658224212 |
+| 100000 | new parent for 1 | 322.892 | 1262.791 | 1256.3 | 700 | 97747.873 | 77518.248 | 82925.948 | 48864640 | 110.53036514864573 |
+| 100000 | delete 1001 (a parent and what is below it) | 2524.027 | 4149.879 | 3545.126 | 913748 | 93819.426 | 74377.091 | 74154.094 | 48808592 | 25.202110578123214 |
+
+### Undo: a chain, every body joined to the next
+
+| bodies | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | one field of 1 | 5.103 | 0.24 | 0.209 | 318 | 987.742 | 974.137 | 1129.661 | 975864 | 367.18678644956015 |
+| 1000 | limits of a joint | 6.797 | 1.861 | 1.887 | 348 | 1311.691 | 1492.024 | 1466.124 | 975864 | 323.82940632940637 |
+| 1000 | 1 deleted, 2 joints | 16.5 | 4.21 | 8.238 | 1596 | 1062.9 | 1381.458 | 1432.97 | 975896 | 118.02790922259778 |
+| 10000 | one field of 1 | 44.216 | 0.417 | 0.252 | 318 | 14233.123 | 15544.067 | 15049.622 | 9759864 | 667.1563641251988 |
+| 10000 | limits of a joint | 257.077 | 124.291 | 111.17 | 348 | 15054.282 | 13670.589 | 13730.583 | 9759864 | 75.32061158775775 |
+| 10000 | 1 deleted, 2 joints | 422.567 | 115.972 | 221.526 | 1596 | 11266.538 | 11288.289 | 11954.705 | 9759896 | 41.881510902645864 |
+
+### Undo: steps in the log (one field of one of 1000 bodies each; microseconds per step)
+
+| log | steps | edit | undo | redo | bytes per step | MB |
+|:--|---:|---:|---:|---:|---:|---:|
+| UndoLog | 1 | 24.478 | 9.397 | 6.277 | 319 | 0.000319 |
+| UndoLog | 10 | 3.0921000000000003 | 0.34950000000000003 | 0.6371 | 319 | 0.00319 |
+| UndoLog | 100 | 2.7691800000000004 | 0.20259000000000002 | 0.22296000000000002 | 319 | 0.0319 |
+| UndoLog | 1000 | 2.634298 | 0.33041 | 0.39403 | 319 | 0.319 |
+| UndoLog | 10000 | 2.965289 | 0.29980809999999997 | 0.40140139999999996 | 319 | 3.19 |
+| UndoLog | 100000 | 3.09406911 | 0.29300752 | 0.42017296 | 319 | 31.9 |
+| SnapshotUndo | 1 | 270.50600000000003 | 328.70300000000003 | 300.406 | 360480 | 0.36048 |
+| SnapshotUndo | 10 | 283.6551 | 302.2783 | 309.8118 | 360480 | 3.6048 |
+| SnapshotUndo | 100 | 303.47416000000004 | 379.29282 | 345.26300000000003 | 360480 | 36.048 |
 
 ### Undo: ECS entities, `EntityUndo` on each storage backend (microseconds, median of 7 )
 
 | backend | entities | delete 1 | undo | change 1 component | undo | 100 changes in one transaction | undo |
 |:--|---:|---:|---:|---:|---:|---:|---:|
-| sparse set | 1000 | 19.765 | 0.414 | 0.295 | 0.169 | 20.84 | 7.147 |
-| sparse set | 10000 | 21.19 | 0.622 | 0.394 | 0.189 | 23.171 | 7.683 |
-| sparse set | 100000 | 19.754 | 0.492 | 0.328 | 0.167 | 21.492 | 6.874 |
-| archetype | 1000 | 23.32 | 0.657 | 0.553 | 0.156 | 46.971 | 8.357 |
-| archetype | 10000 | 24.419 | 0.878 | 0.687 | 0.18 | 49.628 | 8.993 |
-| archetype | 100000 | 18.474 | 0.717 | 0.488 | 0.118 | 38.937 | 7.678 |
-| chunked | 1000 | 20.78 | 0.541 | 0.413 | 0.245 | 22.309 | 12.01 |
-| chunked | 10000 | 20.821 | 0.475 | 0.387 | 0.269 | 23.969 | 12.225 |
-| chunked | 100000 | 23.69 | 0.538 | 0.391 | 0.286 | 26.012 | 14.048 |
-| bitset | 1000 | 9.44 | 0.315 | 0.301 | 0.14 | 21.985 | 7.65 |
-| bitset | 10000 | 10.903 | 0.528 | 0.425 | 0.191 | 24.048 | 8.804 |
-| bitset | 100000 | 10.465 | 0.472 | 0.416 | 0.161 | 23.956 | 8.416 |
-| reactive | 1000 | 25.353 | 0.585 | 0.661 | 0.23 | 39.157 | 13.312 |
-| reactive | 10000 | 25.553 | 0.618 | 0.479 | 0.21 | 39.499 | 13.432 |
-| reactive | 100000 | 17.016 | 0.479 | 0.402 | 0.163 | 25.702 | 8.747 |
-| naive | 1000 | 8.076 | 0.205 | 0.149 | 0.111 | 10.904 | 5.511 |
-| naive | 10000 | 8.036 | 0.168 | 0.157 | 0.114 | 11.017 | 5.548 |
-| naive | 100000 | 8.117 | 0.161 | 0.155 | 0.138 | 11.006 | 5.55 |
+| sparse set | 1000 | 4.12 | 0.217 | 0.379 | 0.189 | 28.623 | 12.448 |
+| sparse set | 10000 | 4.041 | 0.219 | 0.383 | 0.156 | 28.18 | 12.298 |
+| sparse set | 100000 | 4.238 | 0.355 | 0.386 | 0.237 | 31.694 | 12.864 |
+| archetype | 1000 | 4.169 | 0.251 | 0.357 | 0.185 | 27.58 | 12.544 |
+| archetype | 10000 | 4.235 | 0.249 | 0.378 | 0.198 | 30.484 | 13.46 |
+| archetype | 100000 | 4.488 | 0.276 | 0.435 | 0.257 | 30.285 | 12.995 |
+| chunked | 1000 | 3.887 | 0.261 | 0.396 | 0.194 | 28.773 | 13.25 |
+| chunked | 10000 | 4.119 | 0.295 | 0.412 | 0.216 | 28.496 | 13.476 |
+| chunked | 100000 | 3.966 | 0.25 | 0.401 | 0.167 | 29.021 | 12.978 |
+| bitset | 1000 | 4.146 | 0.229 | 0.463 | 0.232 | 29.858 | 13.575 |
+| bitset | 10000 | 4.026 | 0.217 | 0.44 | 0.207 | 27.682 | 13.019 |
+| bitset | 100000 | 3.979 | 0.237 | 0.396 | 0.197 | 27.782 | 13.227 |
+| reactive | 1000 | 4.127 | 0.305 | 0.433 | 0.231 | 30.285 | 15.792 |
+| reactive | 10000 | 4.537 | 0.53 | 0.638 | 0.325 | 30.918 | 20.875 |
+| reactive | 100000 | 4.295 | 0.299 | 0.431 | 0.201 | 30.889 | 16.042 |
+| naive | 1000 | 5.292 | 0.284 | 0.563 | 0.277 | 33.682 | 16.169 |
+| naive | 10000 | 3.896 | 0.171 | 0.427 | 0.187 | 32.301 | 15.247 |
+| naive | 100000 | 3.863 | 0.147 | 0.356 | 0.162 | 26.461 | 12.032 |
 
 ## Large worlds (17.8)
 

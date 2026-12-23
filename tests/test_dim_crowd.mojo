@@ -32,8 +32,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Shape3, shape_bounds, MOTION_DYNAMIC, MOTION_STATIC
-from physics2d.dim_mixed import EntityId, MixedWorld, DIM_OK, DIM_ALREADY
+from physics2d.dim_world import Shape3, shape_bounds
+from physics2d.motion import Motion
+from physics2d.dim_mixed import EntityId, MixedWorld, DimChange
 
 comptime DT: Real = 1.0 / 60.0
 comptime TICKS = 240
@@ -60,15 +61,15 @@ struct Rng(Copyable, ImplicitlyCopyable, Movable):
 def build() raises -> MixedWorld:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     var rng = Rng(12345)
-    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_3d(Shape3.box(60, 0.5, 8), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
+    _ = w.add_2d(Poly2.box(60, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    _ = w.add_3d(Shape3.box(60, 0.5, 8), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
     for side in range(2):
         var x = Real(-45) if side == 0 else Real(45)
-        _ = w.add_2d(Poly2.box(0.5, 40), Vec2(x, 39), Rot2.identity(), MOTION_STATIC)
-        _ = w.add_3d(Shape3.box(0.5, 40, 8), Vec3(x, 39, 0, 0), Quat.identity(), MOTION_STATIC)
+        _ = w.add_2d(Poly2.box(0.5, 40), Vec2(x, 39), Rot2.identity(), Motion.static)
+        _ = w.add_3d(Shape3.box(0.5, 40, 8), Vec3(x, 39, 0, 0), Quat.identity(), Motion.static)
     for side in range(2):
         var z = Real(-8.5) if side == 0 else Real(8.5)
-        _ = w.add_3d(Shape3.box(60, 40, 0.5), Vec3(0, 39, z, 0), Quat.identity(), MOTION_STATIC)
+        _ = w.add_3d(Shape3.box(60, 40, 0.5), Vec3(0, 39, z, 0), Quat.identity(), Motion.static)
     # 600 3D entities: 5 layers x 30 columns x 4 rows
     for layer in range(5):
         for col in range(30):
@@ -82,7 +83,7 @@ def build() raises -> MixedWorld:
                 elif kind == 9:
                     shape = Shape3.box(0.0005, size, size)
                 var q = Quat.from_euler(rng.span(-3, 3), rng.span(-1.5, 1.5), rng.span(-3, 3))
-                var e = w.add_3d(shape, pos, q, MOTION_DYNAMIC, rng.span(0.5, 4))
+                var e = w.add_3d(shape, pos, q, Motion.dynamic, rng.span(0.5, 4))
                 var fast: Real = 30 if rng.next() % 20 == 0 else 3
                 w.w3.set_velocity(
                     w.body(e),
@@ -97,7 +98,7 @@ def build() raises -> MixedWorld:
             var shape = Poly2.circle(Vec2(0, 0), size)
             if rng.next() % 2 == 0:
                 shape = Poly2.box(size, rng.span(0.1, 0.4))
-            var e = w.add_2d(shape, pos, Rot2.from_angle(rng.span(-3, 3)), MOTION_DYNAMIC, rng.span(0.5, 4))
+            var e = w.add_2d(shape, pos, Rot2.from_angle(rng.span(-3, 3)), Motion.dynamic, rng.span(0.5, 4))
             w.w2s[0].set_velocity(w.body(e), Vec2(rng.span(-3, 3), rng.span(-3, 3)), rng.span(-3, 3))
     return w^
 
@@ -162,12 +163,12 @@ def run(seed: UInt64) raises -> Outcome:
         for j in range(len(asked)):
             var id = EntityId(asked[j])
             var code = w.last_result(id)
-            if code == DIM_OK:
+            if code == DimChange.ok:
                 if before[j] == 3:
                     o.lowered += 1
                 else:
                     o.raised += 1
-            elif code != DIM_ALREADY:
+            elif code != DimChange.already:
                 o.refused_seen += 1
     o.refused = w.refused
     for k in range(total):
@@ -180,7 +181,7 @@ def run(seed: UInt64) raises -> Outcome:
             var v = w.w3.v[i]
             if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(c[2]) and isfinite(v[0]) and isfinite(v[1]) and isfinite(v[2])):
                 o.finite = False
-            if e.motion == MOTION_DYNAMIC:
+            if e.motion == Motion.dynamic:
                 var bb = shape_bounds[3](w.w3.world_shape[i])
                 o.lowest = min(o.lowest, bb[0][1])
                 o.widest = max(o.widest, max(abs(bb[0][0]), abs(bb[1][0])))
@@ -189,7 +190,7 @@ def run(seed: UInt64) raises -> Outcome:
             var v = w.w2s[0].v[i]
             if not (isfinite(c[0]) and isfinite(c[1]) and isfinite(v[0]) and isfinite(v[1]) and isfinite(w.w2s[0].w[i])):
                 o.finite = False
-            if w.w2s[0].motion[i] == MOTION_DYNAMIC:
+            if w.w2s[0].motion[i] == Motion.dynamic:
                 var bb = w.w2s[0].world_shape[i].bounds()
                 o.lowest = min(o.lowest, bb[0][1])
                 o.widest = max(o.widest, max(abs(bb[0][0]), abs(bb[1][0])))

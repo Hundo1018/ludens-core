@@ -13,7 +13,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from embed.entities import NO_ENTITY
-from embed.world import EmbedWorld, save_excludes
+from embed.world import EmbedWorld, save_excludes, unpack_body
+from physics.contact6 import ContactRule
 
 comptime K_VELOCITY = 0
 comptime K_GRAVITY = 1
@@ -37,14 +38,15 @@ comptime K_JBREAK = 18
 comptime K_TAGS = 19
 comptime K_GROUP = 20
 comptime K_SENT = 21
-comptime K_COUNT = 22
+comptime K_RULE = 22
+comptime K_COUNT = 23
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
                                "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break",
-                               "entity_tags", "entity_group", "entity_sent"]
+                               "entity_tags", "entity_group", "entity_sent", "contact_rule"]
     return names[k]
 
 
@@ -104,7 +106,7 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:
-        w.set_joint_motor(0, 1, 3.0, 50.0)
+        w.set_joint_motor(0, .velocity, 3.0, 50.0)
     elif k == K_JSPRING:
         w.set_joint_spring(0, 2.0, 0.5, 0.3)
     elif k == K_TAGS:
@@ -114,6 +116,8 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
         w.add_to_group(w.entity_of(hs[3]), w.entity_of(hs[1]))
     elif k == K_SENT:
         w.send_event(w.entity_of(hs[2]), 11, -7)
+    elif k == K_RULE:
+        _ = w.scene.add_contact_rule(ContactRule(unpack_body(hs[0]).index(), .conveyor(Vec3(1, 0, 0, 0))))  # the ground is a belt
     else:
         w.set_joint_break(0, 1.0, 1.0)  # low: the hinge breaks under the upper box's weight
 

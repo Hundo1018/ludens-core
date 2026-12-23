@@ -23,7 +23,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from physics.joints6 import Joint6, AngularDrive
-from physics.joint_ext import MOTOR_VELOCITY, D6_LOCKED, D6_LIMITED
+from physics.joint_ext import MotorMode, D6Axis
 from physics.softbody import SoftBody
 from physics.serialize import scene_to_bytes, scene_from_bytes
 from collision.collider_set import CompoundSpec
@@ -71,12 +71,12 @@ def _scene(kind: Int) raises -> ContactScene6[QuatBody6]:
         var c = _box(sc, Vec3(1.2, 1.5, 0, 0))
         var h = sc.add_joint(Joint6.hinge(a, b, Vec3(0.3, 0, 0, 0), Vec3(-0.3, 0, 0, 0), Vec3(0, 0, 1, 0)))
         sc.set_joint_limits(h, -0.5, 0.5)
-        sc.set_joint_motor(h, MOTOR_VELOCITY, 1.0, 5.0)
+        sc.set_joint_motor(h, MotorMode.velocity, 1.0, 5.0)
         sc.set_joint_spring(h, 2, 0.5, 0)
         sc.set_joint_break(h, 1e4, 1e4)
         var d = sc.add_joint(Joint6.d6(b, c, Vec3(0.3, 0, 0, 0), Vec3(-0.3, 0, 0, 0)))
         for ax in range(6):
-            sc.set_d6_axis(d, ax, D6_LOCKED if ax < 3 else D6_LIMITED, -0.2, 0.2)
+            sc.set_d6_axis(d, ax, D6Axis.locked if ax < 3 else D6Axis.limited, -0.2, 0.2)
     for _ in range(20):
         sc.step(DT, G, SolverConfig())
     return sc^

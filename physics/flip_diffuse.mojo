@@ -33,9 +33,12 @@ from geometry.vec import Real
 from scheduler.rng import SplitMix64
 from .flip import FlipWater2
 
-comptime SPRAY = 0
-comptime FOAM = 1
-comptime BUBBLE = 2
+enum DiffuseKind(Equatable, ImplicitlyCopyable, Writable):
+    """Which forces move a diffuse particle."""
+
+    case spray
+    case foam
+    case bubble
 
 
 struct DiffuseParticles(Movable):
@@ -44,7 +47,7 @@ struct DiffuseParticles(Movable):
     var u: List[Real]
     var v: List[Real]
     var age: List[Real]
-    var kind: List[Int]
+    var kind: List[DiffuseKind]
     var rng: SplitMix64
     var k_ta: Real
     var k_wc: Real
@@ -72,7 +75,7 @@ struct DiffuseParticles(Movable):
         self.u = List[Real]()
         self.v = List[Real]()
         self.age = List[Real]()
-        self.kind = List[Int]()
+        self.kind = List[DiffuseKind]()
         self.rng = SplitMix64.seeded(seed)
         self.k_ta = 40
         self.k_wc = 40
@@ -98,7 +101,7 @@ struct DiffuseParticles(Movable):
     def clear_bubble_events(mut self):
         self.bubble_ev.clear()
 
-    def count_kind(self, k: Int) -> Int:
+    def count_kind(self, k: DiffuseKind) -> Int:
         var c = 0
         for q in self.kind:
             if q == k:
@@ -207,7 +210,7 @@ struct DiffuseParticles(Movable):
                 self.u.append(w.pu[i])
                 self.v.append(w.pv[i])
                 self.age.append(0)
-                self.kind.append(SPRAY)
+                self.kind.append(DiffuseKind.spray)
                 self.spawned += 1
         # classify and move
         var keep = List[Bool](length=len(self.x), fill=True)
@@ -227,10 +230,10 @@ struct DiffuseParticles(Movable):
                         if dx * dx + dy * dy < h2:
                             c += 1
             if c < 2:
-                self.kind[d] = SPRAY
+                self.kind[d] = DiffuseKind.spray
                 self.v[d] -= w.gravity * dt
             elif c > 6:
-                if self.kind[d] != BUBBLE:
+                if self.kind[d] != DiffuseKind.bubble:
                     if len(self.bubble_ev) < 4 * self.bubble_cap:
                         self.bubble_ev.append(self.x[d])
                         self.bubble_ev.append(self.y[d])
@@ -238,12 +241,12 @@ struct DiffuseParticles(Movable):
                         self.bubble_ev.append(self.v[d])
                     else:
                         self.bubble_dropped += 1
-                self.kind[d] = BUBBLE
+                self.kind[d] = DiffuseKind.bubble
                 var fv = w.velocity(self.x[d], self.y[d])
                 self.u[d] += self.k_d * (fv[0] - self.u[d])
                 self.v[d] += self.k_b * w.gravity * dt + self.k_d * (fv[1] - self.v[d])
             else:
-                self.kind[d] = FOAM
+                self.kind[d] = DiffuseKind.foam
                 var fv = w.velocity(self.x[d], self.y[d])
                 self.u[d] = fv[0]
                 self.v[d] = fv[1]
@@ -269,4 +272,4 @@ struct DiffuseParticles(Movable):
         self.u.resize(m, 0)
         self.v.resize(m, 0)
         self.age.resize(m, 0)
-        self.kind.resize(m, 0)
+        self.kind.resize(m, .spray)

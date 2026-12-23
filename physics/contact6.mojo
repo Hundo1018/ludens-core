@@ -40,7 +40,7 @@ comptime _BLOCK_EPS: Real = 1e-4  # 17.50 block solver diagonal regularisation (
 # feature that is off. Each bit only removes code that the run-time flag
 # skipped anyway, so every flag combination is bit-identical to before.
 comptime CF_MODEL = 1  # `bset.any_contact_model`: static friction, rolling, per-body softness, adhesion
-comptime CF_ELLIPTIC = 2  # `bset.cone == 1`: elliptic friction cone
+comptime CF_ELLIPTIC = 2  # `bset.cone`: elliptic friction cone
 comptime CF_BLOCK = 4  # `bset.block`: block normal solve of multi-point manifolds
 
 
@@ -49,7 +49,7 @@ def contact_features[B: Body6](bset: BodySet[B]) -> Int:
     var f = 0
     if bset.any_contact_model:
         f |= CF_MODEL
-    if bset.cone == 1:
+    if bset.cone == .elliptic:
         f |= CF_ELLIPTIC
     if bset.block:
         f |= CF_BLOCK
@@ -1095,7 +1095,7 @@ def solve_contact[B: Body6, F: Int](
     # contact geometry -- "cheap per contact" per the spec. `mu` here is
     # `cfg.default_friction`, substituted for either body's coefficient
     # when it never called `set_friction` (`eff_friction`'s docstring);
-    # with both bodies unset and the default `COMBINE_AVERAGE` mode,
+    # with both bodies unset and the default `Combine.average` mode,
     # `combine(mu, mu, AVERAGE, AVERAGE) == mu` bit-exactly, so an
     # all-default scene is unchanged from before this existed.
     var pair_mu = combine(
@@ -1499,7 +1499,7 @@ def restitution_pass[B: Body6](
         for c in range(lo, hi):
             ref pr = pairs[c]
             # ROADMAP 17.23: combined via each body's own
-            # `restitution_combine` (default `COMBINE_MAX` for every
+            # `restitution_combine` (default `Combine.maximum` for every
             # body -- `combine`'s docstring), so an all-default scene's
             # `max(a, b)` is bit-identical to before this existed.
             var e = combine(
@@ -1614,26 +1614,50 @@ def solve_color_parallel[B: Body6, F: Int](
 
 # ------------------------------------------------------ contact modification
 
-comptime RULE_ONE_WAY = 0  # body passes through from the far side of `dir`
-comptime RULE_CONVEYOR = 1  # body's surface moves at `dir` (m/s)
-comptime RULE_FRICTION = 2  # contacts of body use friction `value`
+union ContactEffect(Equatable, ImplicitlyCopyable):
+    """What a `ContactRule` does to the contacts of its body (ROADMAP 17.26)."""
+
+    case one_way(Vec3, Real)
+    """Direction, depth: a contact counts only when its normal toward the other body is within 60 degrees of the
+    direction, the other body is not moving along it faster than 0.1 m/s, and it has not sunk deeper than the depth into
+    the platform -- so a body passes up through it and lands on it from above."""
+    case conveyor(Vec3)  # friction drags toward the body's surface moving at this velocity (m/s)
+    case friction(Real)  # this coefficient instead of the combined one
+
+    def parts(self) -> Tuple[Int, Vec3, Real]:
+        """What a snapshot has: the number of the kind, its vector and its value, 0 where the kind has none."""
+        match self:
+            case .one_way(dir, depth):
+                return (0, dir, depth)
+            case .conveyor(vel):
+                return (1, vel, Real(0))
+            case .friction(mu):
+                return (2, Vec3(0, 0, 0, 0), mu)
+
+    @staticmethod
+    def from_parts(kind: Int, v: Vec3, x: Real) -> Optional[Self]:
+        """None for a number no kind has."""
+        match kind:
+            case 0:
+                return Self.one_way(v, x)
+            case 1:
+                return Self.conveyor(v)
+            case 2:
+                return Self.friction(x)
+            case _:
+                return None
 
 
 @fieldwise_init
-struct ContactRule(Copyable, ImplicitlyCopyable, Movable):
-    """A per-contact rule on one body, applied to that frame's contacts
-    after collection (ROADMAP 17.26). ONE_WAY: a contact with `body` counts
-    only when its normal toward the other body is within 60 degrees of
-    `dir`, the other body is not moving along `dir` faster than 0.1 m/s,
-    and it has not sunk deeper than `value` into the platform -- so a body
-    passes up through it and lands on it from above. CONVEYOR: friction
-    drags toward `body`'s surface moving at `dir`. FRICTION: contacts of
-    `body` use coefficient `value` instead of the combined one."""
+struct ContactRule(Equatable, ImplicitlyCopyable):
+    """A rule applied to one body's contacts of the frame, after collection."""
 
-    var kind: Int
-    var body: Int
-    var dir: Vec3
-    var value: Real
+    var body: Int  # -1 in a free entry of `ContactScene6.rules`
+    var effect: ContactEffect
+
+    @staticmethod
+    def free() -> Self:
+        return Self(-1, .friction(0))
 
 
 def apply_rules[B: Body6](
@@ -1653,28 +1677,26 @@ def apply_rules[B: Body6](
             var on_b = pr.b == ru.body
             if not on_a and not on_b:
                 continue
-            match ru.kind:
-                case == RULE_ONE_WAY:
+            match ru.effect:
+                case .one_way(dir, depth):
                     # normal from the platform toward the other body
                     var n = pr.m.normal if on_a else -pr.m.normal
                     var other = pr.b if on_a else pr.a
                     var up_v = Real(0)
                     if bset.moves(other):
-                        up_v = dot(bset.bodies[other].linear_velocity(), ru.dir)
+                        up_v = dot(bset.bodies[other].linear_velocity(), dir)
                     var deepest = Real(0)
                     for k in range(pr.m.count):
                         deepest = max(deepest, pr.m.depths[k])
-                    if dot(n, ru.dir) < 0.5 or up_v > 0.1 or deepest > ru.value:
+                    if dot(n, dir) < 0.5 or up_v > 0.1 or deepest > depth:
                         keep = False
-                case == RULE_CONVEYOR:
+                case .conveyor(vel):
                     # relative surface velocity of b w.r.t. a, tangential part
-                    var u = ru.dir if on_b else -ru.dir
+                    var u = vel if on_b else -vel
                     var nn = pr.m.normal
                     pr.vsurf = pr.vsurf + (u - nn * dot(u, nn))
-                case == RULE_FRICTION:
-                    pr.mu_override = ru.value
-                case _:
-                    pass
+                case .friction(mu):
+                    pr.mu_override = mu
         if keep:
             kept.append(pr)
     pairs = kept^

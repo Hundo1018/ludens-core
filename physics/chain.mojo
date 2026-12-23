@@ -95,8 +95,23 @@ struct SpInertia(Copyable, ImplicitlyCopyable, Movable):
         )
 
 
-comptime JOINT_REVOLUTE = 0
-comptime JOINT_PRISMATIC = 1
+enum LinkJoint(Equatable, ImplicitlyCopyable, Writable):
+    """The one degree of freedom of a chain link."""
+
+    case revolute
+    case prismatic
+
+    def code(self) -> Int:
+        """The number in snapshots and in `ArticBatch`'s model table."""
+        return 1 if self == .prismatic else 0
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        if code == 0:
+            return .revolute
+        if code == 1:
+            return .prismatic
+        raise Error("physics.chain: corrupt snapshot (unknown joint kind)")
 
 
 @fieldwise_init
@@ -122,7 +137,7 @@ struct ChainLink(Copyable, ImplicitlyCopyable, Movable):
     var com: Vec3  # centre of mass, link frame
     var mass: Real
     var i_diag: Vec3  # principal inertia about the COM
-    var kind: Int  # JOINT_REVOLUTE | JOINT_PRISMATIC
+    var kind: LinkJoint
     var lo: Real  # joint limit, low (lo >= hi disables limits)
     var hi: Real
 
@@ -130,7 +145,7 @@ struct ChainLink(Copyable, ImplicitlyCopyable, Movable):
     def revolute(
         axis: Vec3, pivot: Vec3, com: Vec3, mass: Real, i_diag: Vec3
     ) -> Self:
-        return Self(axis, pivot, com, mass, i_diag, JOINT_REVOLUTE, 1, -1)
+        return Self(axis, pivot, com, mass, i_diag, LinkJoint.revolute, 1, -1)
 
     @staticmethod
     def prismatic(
@@ -143,7 +158,7 @@ struct ChainLink(Copyable, ImplicitlyCopyable, Movable):
         every sweep that projects onto S needs the same two-way branch, and
         nothing else changes. That is why the joint kind lives on the link
         rather than in a separate solver path."""
-        return Self(axis, pivot, com, mass, i_diag, JOINT_PRISMATIC, 1, -1)
+        return Self(axis, pivot, com, mass, i_diag, LinkJoint.prismatic, 1, -1)
 
     def limited(self, lo: Real, hi: Real) -> Self:
         """Copy with a joint range. `lo >= hi` means unlimited, which is the
@@ -553,7 +568,7 @@ struct Chain(Movable, Deinitable):
 
     def _joint_rot(self, i: Int) -> Quat:
         """Parent -> link rotation. A prismatic joint does not rotate."""
-        if self.links[i].kind == JOINT_PRISMATIC:
+        if self.links[i].kind == LinkJoint.prismatic:
             return Quat.identity()
         if self.ball_head[i]:
             return self.ball_rot[i] * Quat.from_axis_angle(self.links[i].axis, self.q[i])
@@ -564,7 +579,7 @@ struct Chain(Movable, Deinitable):
         its own origin along the axis, so `q` enters here instead of in the
         rotation."""
         var l = self.links[i]
-        if l.kind == JOINT_PRISMATIC:
+        if l.kind == LinkJoint.prismatic:
             return l.pivot + l.axis * self.q[i]
         return l.pivot
 
@@ -597,7 +612,7 @@ struct Chain(Movable, Deinitable):
             var rt = _rot_rows(self._joint_rot(i))  # parent -> link (Rᵀ)
             var off = self._joint_offset(i)
             # motion subspace: S = (axis, 0) revolute, (0, axis) prismatic
-            var rev = l.kind == JOINT_REVOLUTE
+            var rev = l.kind == LinkJoint.revolute
             var s_w = l.axis if rev else Vec3(0, 0, 0, 0)
             var s_v = Vec3(0, 0, 0, 0) if rev else l.axis
             var w_here = _matvec(rt, w_p) + s_w * self.qd[i]
@@ -686,7 +701,7 @@ struct Chain(Movable, Deinitable):
             var li2 = self.links[i2]
             # tau = Sᵀ f: the angular half for a revolute joint, the linear
             # half for a prismatic one
-            if li2.kind == JOINT_REVOLUTE:
+            if li2.kind == LinkJoint.revolute:
                 out[i2] = dot(li2.axis, fw[i2])
             else:
                 out[i2] = dot(li2.axis, fv[i2])
@@ -756,7 +771,7 @@ struct Chain(Movable, Deinitable):
             hmat.append(0)
         for i in range(n):
             var li = self.links[i]
-            var rev_i = li.kind == JOINT_REVOLUTE
+            var rev_i = li.kind == LinkJoint.revolute
             var f = (
                 comp[i].apply(li.axis, Vec3(0, 0, 0, 0)) if rev_i
                 else comp[i].apply(Vec3(0, 0, 0, 0), li.axis)
@@ -775,7 +790,7 @@ struct Chain(Movable, Deinitable):
                 j = self.parent[j]
                 var lj = self.links[j]
                 hmat[i * n + j] = (
-                    dot(lj.axis, fwc) if lj.kind == JOINT_REVOLUTE
+                    dot(lj.axis, fwc) if lj.kind == LinkJoint.revolute
                     else dot(lj.axis, fvc)
                 )
                 hmat[j * n + i] = hmat[i * n + j]
@@ -851,7 +866,7 @@ struct Chain(Movable, Deinitable):
         # --- H_jj and H_bj: propagate F = Ic_i S_i up, then into the base --
         for i in range(n):
             var li = self.links[i]
-            var rev_i = li.kind == JOINT_REVOLUTE
+            var rev_i = li.kind == LinkJoint.revolute
             var f = (
                 comp[i].apply(li.axis, Vec3(0, 0, 0, 0)) if rev_i
                 else comp[i].apply(Vec3(0, 0, 0, 0), li.axis)
@@ -872,7 +887,7 @@ struct Chain(Movable, Deinitable):
                 j = self.parent[j]
                 var lj = self.links[j]
                 var e = (
-                    dot(lj.axis, fwc) if lj.kind == JOINT_REVOLUTE
+                    dot(lj.axis, fwc) if lj.kind == LinkJoint.revolute
                     else dot(lj.axis, fvc)
                 )
                 hmat[(6 + i) * d + 6 + j] = e
@@ -940,7 +955,7 @@ struct Chain(Movable, Deinitable):
             var qt = poses[k].to_quat_translation()
             var axis_w = qt[0].rotate(self.links[k].axis)
             var origin_w = qt[1]
-            if self.links[k].kind == JOINT_REVOLUTE:
+            if self.links[k].kind == LinkJoint.revolute:
                 # revolute: the point moves at omega x r
                 j[k] = dot(cross(axis_w, pw - origin_w), dir)
             else:
@@ -1497,7 +1512,7 @@ struct Chain(Movable, Deinitable):
             # same motion subspace and moving origin as `link_motion`: a
             # prismatic joint adds axis*qd to v, not w (ROADMAP 17.17 found
             # this treating every joint as revolute)
-            var rev = l.kind == JOINT_REVOLUTE
+            var rev = l.kind == LinkJoint.revolute
             var s_w = l.axis if rev else Vec3(0, 0, 0, 0)
             var s_v = Vec3(0, 0, 0, 0) if rev else l.axis
             var w = _matvec(rt, w_p) + s_w * self.qd[i]
@@ -1642,7 +1657,7 @@ def write_chain[W: StateWriter](ch: Chain, mut out: W):
         out.wv(l.com)
         out.wf(l.mass)
         out.wv(l.i_diag)
-        out.wi(l.kind)
+        out.wi(l.kind.code())
         out.wf(l.lo)
         out.wf(l.hi)
         out.wi(ch.parent[i])
@@ -1693,7 +1708,7 @@ def read_chain[R: StateReader](mut r: R) raises -> Chain:
         var lo = r.rf()
         var hi = r.rf()
         var p = r.ri()
-        var i = ch.add_link_to(p, ChainLink(axis, pivot, com, mass, idiag, kind, lo, hi))
+        var i = ch.add_link_to(p, ChainLink(axis, pivot, com, mass, idiag, .from_code(kind), lo, hi))
         ch.q[i] = r.rf()
         ch.qd[i] = r.rf()
         ch.damping[i] = r.rf()

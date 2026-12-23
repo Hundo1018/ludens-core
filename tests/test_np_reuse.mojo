@@ -11,7 +11,8 @@ candidates were copied.
      not stepped on most steps), 120 steps.
   2. Integration: a stack that falls asleep; a filter change mid-run
      (`set_filter` bumps the epoch); a heightfield deformed mid-run through
-     `colliders.deform_heightfield`; with `parallel_collision` on.
+     `colliders.deform_heightfield`; with `parallel_collision` on; a mesh's
+     triangle materials or active-edge angle changed under sleeping bodies.
   3. Extreme: no bodies; every body moving (nothing to copy); a body
      removed mid-run.
 """
@@ -19,7 +20,7 @@ candidates were copied.
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3
-from physics.solver6 import ContactScene6
+from physics.solver6 import BodyId, ContactScene6
 from physics.solver_config import SolverConfig
 from gameplay.tiers import TierPolicy, DistanceTiers
 
@@ -67,6 +68,27 @@ def _tier_table(mut sc: ContactScene6[QuatBody6]) raises:
     var su: List[Int] = [4, 4, 2]
     var pe: List[Int] = [1, 2, 4]
     sc.set_tier_table(it, su, pe)
+
+
+def _on_mesh(mut sc: ContactScene6[QuatBody6]) raises -> BodyId:
+    """A flat 4 x 4 m mesh of 1 m cells with a box over four of them and a ball 5 cm from a seam, both asleep."""
+    var v = List[Real]()
+    var t = List[Int]()
+    for iz in range(5):
+        for ix in range(5):
+            v.append(Real(ix) - 2)
+            v.append(0)
+            v.append(Real(iz) - 2)
+    for iz in range(4):
+        for ix in range(4):
+            var a = iz * 5 + ix
+            t.extend([a, a + 5, a + 1, a + 1, a + 5, a + 6])
+    var mesh = sc.add_trimesh(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), v, t)
+    _ = sc.add(QuatBody6.at_rest(Vec3(1.1, 0.4, 1.05, 0), Inertia3.box(1, 0.4, 0.4, 0.4)), Vec3(0.4, 0.4, 0.4, 0), False)
+    _ = sc.add_sphere(QuatBody6.at_rest(Vec3(-0.95, 0.2, -0.5, 0), Inertia3.sphere(1, 0.2)), 0.2, False)
+    for _ in range(200):
+        sc.step(DT, G, _cfg(True))
+    return mesh
 
 
 def _cfg(reuse: Bool, par: Bool = False) -> SolverConfig:
@@ -149,6 +171,34 @@ def main() raises:
             same3 = False
     print("  heightfield raised under resting boxes at step 120: box at x 0, y", f.bset.bodies[4].pos[1])
     s.check(same3 and f.bset.bodies[4].pos[1] > 0.25, "heightfield raised 0.1 m mid-run (epoch bump) lifts the box; reuse == plain")
+
+    # ---- a mesh's surface data changed under sleeping bodies ----------------------------
+    for what in range(2):
+        var m1 = ContactScene6[QuatBody6]()
+        var m2 = ContactScene6[QuatBody6]()
+        var id1 = _on_mesh(m1)
+        var id2 = _on_mesh(m2)
+        s.check(m1.bset.sleeping[1] and m1.bset.sleeping[2], "a box and a ball sleep on the mesh")
+        if what == 0:
+            var mat = List[Int](length=32, fill=0)
+            for k in range(32):
+                mat[k] = k % 3
+            m1.set_triangle_materials(id1, mat)
+            m2.set_triangle_materials(id2, mat)
+        else:
+            m1.set_mesh_active_angle(id1, -1)
+            m2.set_mesh_active_angle(id2, -1)
+        m1.step(DT, G, _cfg(False))
+        m2.step(DT, G, _cfg(True))
+        var alike = _same(m1, m2)
+        for i in range(1, 3):
+            m1.wake(m1.bset.id_of(i))
+            m2.wake(m2.bset.id_of(i))
+        for _ in range(30):
+            m1.step(DT, G, _cfg(False))
+            m2.step(DT, G, _cfg(True))
+            alike = alike and _same(m1, m2)
+        s.check(alike, String("triangle materials" if what == 0 else "the active-edge angle") + " changed under them: reuse == plain")
 
     # ---- extremes ---------------------------------------------------------------------
     var z1 = ContactScene6[QuatBody6]()

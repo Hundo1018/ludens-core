@@ -39,13 +39,12 @@ from diag.counters import NAN_QUARANTINED
 from harness.runner import Suite
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.tile2d import TileGrid2, TILE_ONE_WAY, TILE_SOLID
-from collision.contact_events import EV_STAY
+from physics2d.tile2d import TileGrid2, Tile
+from collision.contact_events import ContactPhase
 from physics2d.dim_joint import JointDef
 from physics2d.dim_mixed import MixedWorld
-from physics2d.dim_world import (
-    World, Shape3, BodyId, Material, VT, BT, RotT, ShapeT, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC, rot_identity,
-)
+from physics2d.dim_world import World, Shape3, BodyId, Material, VT, BT, RotT, ShapeT, rot_identity
+from physics2d.motion import Motion
 
 comptime DT: Real = Real(1) / 60
 
@@ -115,36 +114,36 @@ struct Room[D: Int](Movable):
             self.wall(0, 10, -7, 16, 12, 1)
             self.wall(0, 10, 7, 16, 12, 1)
         for _ in range(30):
-            self.fixed.append(self.w.add_body(self.some_shape(0.8), self.place(0, 8), turn[Self.D](self.r() * 3), MOTION_STATIC))
+            self.fixed.append(self.w.add_body(self.some_shape(0.8), self.place(0, 8), turn[Self.D](self.r() * 3), Motion.static))
         # one-way platform
-        var plate = self.w.add_body(box[Self.D](4, 0.2, 3), vec[Self.D](0, 3), rot_identity[Self.D](), MOTION_STATIC)
+        var plate = self.w.add_body(box[Self.D](4, 0.2, 3), vec[Self.D](0, 3), rot_identity[Self.D](), Motion.static)
         self.w.one_way[plate.slot] = True
         # three kinematic bodies: to and fro, still, turning
         for k in range(3):
-            self.movers.append(self.w.add_body(box[Self.D](1.5, 0.2, 2), vec[Self.D](Real(k) * 7 - 7, 5), rot_identity[Self.D](), MOTION_KINEMATIC))
+            self.movers.append(self.w.add_body(box[Self.D](1.5, 0.2, 2), vec[Self.D](Real(k) * 7 - 7, 5), rot_identity[Self.D](), Motion.kinematic))
         # sensors: static, kinematic, floating
-        var zone = self.w.add_body(box[Self.D](3, 2, 3), vec[Self.D](5, 2), rot_identity[Self.D](), MOTION_STATIC)
+        var zone = self.w.add_body(box[Self.D](3, 2, 3), vec[Self.D](5, 2), rot_identity[Self.D](), Motion.static)
         self.w.set_sensor(zone, True)
-        self.movers.append(self.w.add_body(ball[Self.D](1), vec[Self.D](-5, 1), rot_identity[Self.D](), MOTION_KINEMATIC))
+        self.movers.append(self.w.add_body(ball[Self.D](1), vec[Self.D](-5, 1), rot_identity[Self.D](), Motion.kinematic))
         self.w.set_sensor(self.movers[3], True)
-        var cloud = self.w.add_body(ball[Self.D](1.5), vec[Self.D](-9, 1), rot_identity[Self.D](), MOTION_DYNAMIC)
+        var cloud = self.w.add_body(ball[Self.D](1.5), vec[Self.D](-9, 1), rot_identity[Self.D](), Motion.dynamic)
         self.w.gravity_scale[cloud.slot] = 0
         self.w.set_sensor(cloud, True)
         # a chain from a wall, a pendulum on the still platform
         var up = self.fixed[1]
         for k in range(4):
             var at = vec[Self.D](-14.5 + Real(k) * 0.8, 9)
-            var link = self.w.add_body(box[Self.D](0.35, 0.1, 0.1), at, rot_identity[Self.D](), MOTION_DYNAMIC, 20)
+            var link = self.w.add_body(box[Self.D](0.35, 0.1, 0.1), at, rot_identity[Self.D](), Motion.dynamic, 20)
             _ = self.w.add_joint(up, link, JointDef[Self.D].hinge(vec[Self.D](-14.9 + Real(k) * 0.8, 9)))
             up = link
-        var bob = self.w.add_body(ball[Self.D](0.3), vec[Self.D](0.8, 3.9), rot_identity[Self.D](), MOTION_DYNAMIC, 20)
+        var bob = self.w.add_body(ball[Self.D](0.3), vec[Self.D](0.8, 3.9), rot_identity[Self.D](), Motion.dynamic, 20)
         _ = self.w.add_joint(self.movers[1], bob, JointDef[Self.D].ball(vec[Self.D](0, 4.7)))
         comptime if Self.D == 2:
             var g = TileGrid2(Vec2(6, 5), 1, 8, 3)
             for x in range(8):
-                g.set(x, 0, TILE_SOLID if x % 3 != 0 else TILE_ONE_WAY)
+                g.set(x, 0, Tile.solid if x % 3 != 0 else Tile.one_way)
                 if x % 4 == 0:
-                    g.set(x, 1, TILE_SOLID)
+                    g.set(x, 1, Tile.solid)
             self.w.set_tiles(g^)
         for _ in range(60):
             self.drop()
@@ -153,7 +152,7 @@ struct Room[D: Int](Movable):
         return Real(self.rng.next_f32())
 
     def wall(mut self, x: Real, y: Real, z: Real, hx: Real, hy: Real, hz: Real) raises:
-        self.fixed.append(self.w.add_body(box[Self.D](hx, hy, hz), vec[Self.D](x, y, z), rot_identity[Self.D](), MOTION_STATIC))
+        self.fixed.append(self.w.add_body(box[Self.D](hx, hy, hz), vec[Self.D](x, y, z), rot_identity[Self.D](), Motion.static))
 
     def place(mut self, low: Real, high: Real) -> VT[Self.D]:
         var x = self.r() * 26 - 13
@@ -166,7 +165,7 @@ struct Room[D: Int](Movable):
         return ball[Self.D](a) if self.rng.next_u32() % 3 == 0 else box[Self.D](a, b, a)
 
     def drop(mut self) raises:
-        var id = self.w.add_body(self.some_shape(0.5), self.place(6, 14), turn[Self.D](self.r() * 3), MOTION_DYNAMIC, 0.5 + self.r() * 20)
+        var id = self.w.add_body(self.some_shape(0.5), self.place(6, 14), turn[Self.D](self.r() * 3), Motion.dynamic, 0.5 + self.r() * 20)
         if self.rng.next_u32() % 4 == 0:
             self.w.restitution[id.slot] = 0.7
         self.loose.append(id)
@@ -188,7 +187,7 @@ struct Room[D: Int](Movable):
         elif k == 1:
             var at = self.w.c[f]
             self.w.remove_body(still)
-            self.fixed[fi] = self.w.add_body(self.some_shape(1), at, turn[Self.D](self.r() * 3), MOTION_STATIC)
+            self.fixed[fi] = self.w.add_body(self.some_shape(1), at, turn[Self.D](self.r() * 3), Motion.static)
         elif k == 2:
             self.w.c[f] = self.place(0, 8)
         elif k == 3:
@@ -239,7 +238,7 @@ struct Room[D: Int](Movable):
         var h: UInt64 = 1469598103934665603
         for i in range(len(self.w.events)):
             var e = self.w.events[i]
-            for x in [UInt64(e.kind), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
+            for x in [UInt64(e.kind.code()), UInt64(e.a + 2), UInt64(e.b + 2), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
                 h = (h ^ x) * 1099511628211
         return h
 
@@ -307,16 +306,16 @@ def check_counts[D: Int](mut s: Suite, tag: String) raises:
     var across = 100 if D == 3 else 2000
     var deep = 2000 // across
     for i in range(2000):
-        _ = w.add_body(box[D](1.5, 0.5, 1.5), vec[D](Real(i % across) * 3 + 1.5, -0.5, Real(i // across) * 3 + 1.5), rot_identity[D](), MOTION_STATIC)
+        _ = w.add_body(box[D](1.5, 0.5, 1.5), vec[D](Real(i % across) * 3 + 1.5, -0.5, Real(i // across) * 3 + 1.5), rot_identity[D](), Motion.static)
     var wide = 4000 // (40 if D == 3 else 1)
     for i in range(4000):
-        _ = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](Real(i % wide) * 1.2 + 1, 0.5, Real(i // wide) * 1.2 + 1), rot_identity[D](), MOTION_DYNAMIC)
+        _ = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](Real(i % wide) * 1.2 + 1, 0.5, Real(i // wide) * 1.2 + 1), rot_identity[D](), Motion.dynamic)
     s.eqi(settle(w, 300), 0, tag + "4,000 boxes on 2,000 tiles all sleep")
     w.step(DT)
     s.eqi(w.pair_tests, 0, tag + "asleep: the step looks at no pair")
     s.eqi(w.contact_count(), 0, tag + "asleep: no contacts")
     var before = w.hash()
-    var by = w.add_body(ball[D](0.3), vec[D](30, 2, Real(deep)), rot_identity[D](), MOTION_DYNAMIC)
+    var by = w.add_body(ball[D](0.3), vec[D](30, 2, Real(deep)), rot_identity[D](), Motion.dynamic)
     w.gravity_scale[by.slot] = 0
     w.set_velocity(by, vec[D](60, 0), BT[D](0))
     var most = 0
@@ -328,7 +327,7 @@ def check_counts[D: Int](mut s: Suite, tag: String) raises:
     w.remove_body(by)
     s.check(w.hash() == before, tag + "nothing at rest moved")
     w.broadphase = False
-    var one = w.add_body(ball[D](0.3), vec[D](30, 2, Real(deep)), rot_identity[D](), MOTION_DYNAMIC)
+    var one = w.add_body(ball[D](0.3), vec[D](30, 2, Real(deep)), rot_identity[D](), Motion.dynamic)
     w.step(DT)
     s.check(w.pair_tests >= 6000, tag + "without the trees one body is compared with all, got " + String(w.pair_tests))
     w.remove_body(one)
@@ -374,7 +373,7 @@ def at(mut s: Suite, y: Real, want: Real, label: String) raises:
 
 def rest_height[D: Int](mut w: World[D], x: Real) raises -> Real:
     """Drops a ball at `x` and returns its height 2 s later."""
-    var id = w.add_body(ball[D](0.25), vec[D](x, 4), rot_identity[D](), MOTION_DYNAMIC)
+    var id = w.add_body(ball[D](0.25), vec[D](x, 4), rot_identity[D](), Motion.dynamic)
     for _ in range(120):
         w.step(DT)
     var y = w.c[id.slot][1]
@@ -385,8 +384,8 @@ def rest_height[D: Int](mut w: World[D], x: Real) raises -> Real:
 def check_moves[D: Int](mut s: Suite, tag: String) raises:
     # 4. static bodies moved, turned and replaced from outside
     var w = World[D](vec[D](0, -10))
-    var shelf = w.add_body(box[D](1, 0.1, 1), vec[D](0, 2), rot_identity[D](), MOTION_STATIC)
-    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    var shelf = w.add_body(box[D](1, 0.1, 1), vec[D](0, 2), rot_identity[D](), Motion.static)
+    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     at(s, rest_height(w, 0), 2.35, tag + "the ball lies on the shelf")
     w.c[shelf.slot] = vec[D](8, 2)
     at(s, rest_height(w, 0), 0.25, tag + "shelf moved: the ball falls through where it was")
@@ -396,7 +395,7 @@ def check_moves[D: Int](mut s: Suite, tag: String) raises:
     w.q[shelf.slot] = rot_identity[D]()
     at(s, rest_height(w, 8.5), 2.35, tag + "shelf turned back: the ball lies on it")
     w.remove_body(shelf)
-    var block = w.add_body(box[D](1, 0.6, 1), vec[D](8, 2), rot_identity[D](), MOTION_STATIC)
+    var block = w.add_body(box[D](1, 0.6, 1), vec[D](8, 2), rot_identity[D](), Motion.static)
     s.eqi(block.slot, shelf.slot, tag + "the new body has the slot of the removed one")
     at(s, rest_height(w, 8), 2.85, tag + "a thicker body in its slot and at its centre: the ball lies on that")
     w.remove_body(block)
@@ -407,10 +406,10 @@ def check_nan[D: Int](mut s: Suite, tag: String) raises:
     # 5. poses and speeds that are not numbers
     var none = nan[DType.float32]()
     var w = World[D](vec[D](0, -10))
-    var floor = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    var shelf = w.add_body(box[D](1, 0.1, 1), vec[D](0, 2), rot_identity[D](), MOTION_STATIC)
-    var idle = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](-6, 0.5), rot_identity[D](), MOTION_DYNAMIC)
-    var near = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](4, 0.5), rot_identity[D](), MOTION_DYNAMIC)
+    var floor = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    var shelf = w.add_body(box[D](1, 0.1, 1), vec[D](0, 2), rot_identity[D](), Motion.static)
+    var idle = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](-6, 0.5), rot_identity[D](), Motion.dynamic)
+    var near = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](4, 0.5), rot_identity[D](), Motion.dynamic)
     s.eqi(settle(w, 300), 0, tag + "NaN scene at rest")
     w.c[shelf.slot] = VT[D](none)
     at(s, rest_height(w, 0), 0.25, tag + "static body at NaN: a ball falls through")
@@ -422,7 +421,7 @@ def check_nan[D: Int](mut s: Suite, tag: String) raises:
     s.check(w.awake[idle.slot] and w.c[idle.slot] == place, tag + "sleeping body at NaN: the next step puts it back, awake")
     s.check(not w.awake[near.slot], tag + "sleeping body at NaN: another sleeper stays asleep")
     s.eqi(settle(w, 300), 0, tag + "and it sleeps again")
-    var hit = w.add_body(ball[D](0.25), vec[D](-6, 3), rot_identity[D](), MOTION_DYNAMIC)
+    var hit = w.add_body(ball[D](0.25), vec[D](-6, 3), rot_identity[D](), Motion.dynamic)
     var woke = False
     for _ in range(120):
         w.step(DT)
@@ -434,10 +433,10 @@ def check_nan[D: Int](mut s: Suite, tag: String) raises:
     for kind in range(5):
         var what = ["ball at NaN", "ball with NaN spin", "box at NaN", "ball at 3e38 m/s", "heavy rolling ball at 3e38 m/s"][kind]
         var u = World[D](vec[D](0, -10))
-        var ground = u.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-        var other = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](4, 0.5), rot_identity[D](), MOTION_DYNAMIC)
+        var ground = u.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+        var other = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](4, 0.5), rot_identity[D](), Motion.dynamic)
         var dense: Real = 100 if kind == 4 else 1
-        var odd = u.add_body(box[D](0.5, 0.5, 0.5) if kind == 2 else ball[D](0.5), vec[D](-4, 0.5), rot_identity[D](), MOTION_DYNAMIC, dense)
+        var odd = u.add_body(box[D](0.5, 0.5, 0.5) if kind == 2 else ball[D](0.5), vec[D](-4, 0.5), rot_identity[D](), Motion.dynamic, dense)
         if kind == 4:
             var rough = Material(friction=0.6)
             rough.rolling = 0.1
@@ -477,9 +476,9 @@ def check_nan_mixed(mut s: Suite) raises:
         var w = MixedWorld(Vec3(0, -10, 0, 0))
         var y: Real
         if kind % 2 == 0:
-            var floor = w.body(w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)).slot
-            var other = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(4, 0.5), Rot2.identity(), MOTION_DYNAMIC)).slot
-            var ball = w.body(w.add_3d(Shape3.sphere(0.5), Vec3(-4, 0.5, 0, 0), Quat.identity(), MOTION_DYNAMIC, dense))
+            var floor = w.body(w.add_2d(Poly2.box(20, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)).slot
+            var other = w.body(w.add_2d(Poly2.box(0.5, 0.5), Vec2(4, 0.5), Rot2.identity(), Motion.dynamic)).slot
+            var ball = w.body(w.add_3d(Shape3.sphere(0.5), Vec3(-4, 0.5, 0, 0), Quat.identity(), Motion.dynamic, dense))
             w.w3.set_material(ball, rough)
             var odd = ball.slot
             w.w3.mask[odd] = 2
@@ -491,9 +490,9 @@ def check_nan_mixed(mut s: Suite) raises:
             s.check(finite(w.w2s[0], floor), tag + ": the floor stays finite")
             y = w.w2s[0].c[other][1]
         else:
-            var floor = w.body(w.add_3d(Shape3.box(20, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)).slot
-            var other = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(4, 0.5, 0, 0), Quat.identity(), MOTION_DYNAMIC)).slot
-            var ball = w.body(w.add_2d(Poly2.circle(Vec2(0, 0), 0.5), Vec2(-4, 0.5), Rot2.identity(), MOTION_DYNAMIC, dense))
+            var floor = w.body(w.add_3d(Shape3.box(20, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)).slot
+            var other = w.body(w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(4, 0.5, 0, 0), Quat.identity(), Motion.dynamic)).slot
+            var ball = w.body(w.add_2d(Poly2.circle(Vec2(0, 0), 0.5), Vec2(-4, 0.5), Rot2.identity(), Motion.dynamic, dense))
             w.w2s[0].set_material(ball, rough)
             var odd = ball.slot
             w.w2s[0].mask[odd] = 2
@@ -510,13 +509,13 @@ def check_nan_mixed(mut s: Suite) raises:
 def check_islands[D: Int](mut s: Suite, tag: String) raises:
     # 6. islands of three: two boxes and one across them
     var w = World[D](vec[D](0, -10))
-    _ = w.add_body(box[D](40, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](40, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     var ids = List[BodyId]()
     for k in range(4):
         var x = Real(k) * 8 - 12
-        ids.append(w.add_body(box[D](0.5, 0.5, 0.5), vec[D](x - 1, 0.5), rot_identity[D](), MOTION_DYNAMIC, 5))
-        ids.append(w.add_body(box[D](1.6, 0.2, 0.5), vec[D](x, 1.2), rot_identity[D](), MOTION_DYNAMIC, 5))
-        ids.append(w.add_body(box[D](0.5, 0.5, 0.5), vec[D](x + 1, 0.5), rot_identity[D](), MOTION_DYNAMIC, 5))
+        ids.append(w.add_body(box[D](0.5, 0.5, 0.5), vec[D](x - 1, 0.5), rot_identity[D](), Motion.dynamic, 5))
+        ids.append(w.add_body(box[D](1.6, 0.2, 0.5), vec[D](x, 1.2), rot_identity[D](), Motion.dynamic, 5))
+        ids.append(w.add_body(box[D](0.5, 0.5, 0.5), vec[D](x + 1, 0.5), rot_identity[D](), Motion.dynamic, 5))
     s.eqi(settle(w, 600), 0, tag + "four tables sleep")
 
     def awake_of(w: World[D], ids: List[BodyId], k: Int) -> Int:
@@ -525,7 +524,7 @@ def check_islands[D: Int](mut s: Suite, tag: String) raises:
             n += Int(w.is_valid(ids[k * 3 + m]) and w.awake[ids[k * 3 + m].slot])
         return n
 
-    var puck = w.add_body(ball[D](0.2), vec[D](-15, 0.6), rot_identity[D](), MOTION_DYNAMIC, 0.5)
+    var puck = w.add_body(ball[D](0.2), vec[D](-15, 0.6), rot_identity[D](), Motion.dynamic, 0.5)
     w.gravity_scale[puck.slot] = 0
     w.set_velocity(puck, vec[D](6, 0), BT[D](0))
     var first = 0
@@ -552,11 +551,11 @@ def check_islands[D: Int](mut s: Suite, tag: String) raises:
 
     # two islands side by side: moved there while both sleep
     var u = World[D](vec[D](0, -10))
-    _ = u.add_body(box[D](40, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    var left = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](0, 0.5), rot_identity[D](), MOTION_DYNAMIC)
-    var right = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](9, 0.5), rot_identity[D](), MOTION_DYNAMIC)
+    _ = u.add_body(box[D](40, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    var left = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](0, 0.5), rot_identity[D](), Motion.dynamic)
+    var right = u.add_body(box[D](0.5, 0.5, 0.5), vec[D](9, 0.5), rot_identity[D](), Motion.dynamic)
     s.eqi(settle(u, 300), 0, tag + "two boxes sleep")
-    var above = u.add_body(box[D](0.5, 0.1, 0.5), u.c[left.slot] + vec[D](0, 0.615), rot_identity[D](), MOTION_KINEMATIC)
+    var above = u.add_body(box[D](0.5, 0.1, 0.5), u.c[left.slot] + vec[D](0, 0.615), rot_identity[D](), Motion.kinematic)
     for _ in range(30):
         u.step(DT)
     s.check(not u.awake[left.slot], tag + "a platform 1.5 cm above a sleeper does not wake it")
@@ -571,10 +570,10 @@ def check_carried[D: Int](mut s: Suite, tag: String) raises:
     # 8. a box with a sensor around it, beside a static post
     var w = World[D](vec[D](0, -10))
     w.events_on = True
-    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
-    var post = w.add_body(box[D](0.2, 0.5, 0.2), vec[D](1.2, 0.5), rot_identity[D](), MOTION_STATIC)
-    var crate = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](0, 0.5), rot_identity[D](), MOTION_DYNAMIC)
-    var zone = w.add_body(box[D](1.5, 0.4, 1.5), vec[D](0, 0.5), rot_identity[D](), MOTION_DYNAMIC)
+    _ = w.add_body(box[D](20, 0.5, 5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
+    var post = w.add_body(box[D](0.2, 0.5, 0.2), vec[D](1.2, 0.5), rot_identity[D](), Motion.static)
+    var crate = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](0, 0.5), rot_identity[D](), Motion.dynamic)
+    var zone = w.add_body(box[D](1.5, 0.4, 1.5), vec[D](0, 0.5), rot_identity[D](), Motion.dynamic)
     w.set_sensor(zone, True)
     _ = w.add_joint(crate, zone, JointDef[D].weld(vec[D](0, 0.5)))
     w.step(DT)
@@ -583,7 +582,7 @@ def check_carried[D: Int](mut s: Suite, tag: String) raises:
     var woke = 0
     for t in range(240):
         if t == 120:
-            var hit = w.add_body(ball[D](0.2), vec[D](-3, 0.5), rot_identity[D](), MOTION_DYNAMIC, 0.5)
+            var hit = w.add_body(ball[D](0.2), vec[D](-3, 0.5), rot_identity[D](), Motion.dynamic, 0.5)
             w.gravity_scale[hit.slot] = 0
             w.set_velocity(hit, vec[D](6, 0), BT[D](0))
         var was = w.awake[zone.slot]
@@ -594,7 +593,7 @@ def check_carried[D: Int](mut s: Suite, tag: String) raises:
         for k in range(len(w.events)):
             var e = w.events[k]
             if min(e.a, e.b) == post.slot and max(e.a, e.b) == zone.slot:
-                seen += 1 if e.kind == EV_STAY else 100
+                seen += 1 if e.kind == ContactPhase.stay else 100
         wrong += Int(seen != 1)
     s.check(slept >= 1 and woke == 1, tag + "a carried sensor falls asleep and is woken by a hit on the box")
     s.eqi(wrong, 0, tag + "and reports the post beside it once in every tick")
@@ -605,11 +604,11 @@ def check_storm[D: Int](mut s: Suite, tag: String) raises:
     var w = World[D](vec[D](0, -10))
     var side = 1000 if D == 2 else 32
     var span = Real(side) * 0.6 + 2
-    _ = w.add_body(box[D](span, 0.5, span), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](span, 0.5, span), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     for i in range(1000):
-        _ = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](Real(i % side) * 1.2 - span + 2, 0.5, Real(i // side) * 1.2 - span + 2), rot_identity[D](), MOTION_DYNAMIC)
+        _ = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](Real(i % side) * 1.2 - span + 2, 0.5, Real(i // side) * 1.2 - span + 2), rot_identity[D](), Motion.dynamic)
     s.eqi(settle(w, 300), 0, tag + "1,000 boxes sleep, each an island")
-    var plate = w.add_body(box[D](span, 0.1, span), vec[D](0, 1.2), rot_identity[D](), MOTION_KINEMATIC)
+    var plate = w.add_body(box[D](span, 0.1, span), vec[D](0, 1.2), rot_identity[D](), Motion.kinematic)
     w.set_velocity(plate, vec[D](0, -1), BT[D](0))
     var woke = List[Int]()
     var last = 0

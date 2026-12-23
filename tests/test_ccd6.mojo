@@ -8,8 +8,7 @@ from collision.toi import swept_box_toi
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from physics.body_set import BodyId
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import BodyId, CcdMode
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -100,7 +99,7 @@ def _land_spinning(mut s: Suite) raises:
                     id = sc.add_capsule(b^, 0.05, 0.05, False)
                 else:
                     id = sc.add_sphere(b^, 0.05, False)
-                sc.set_ccd_mode(id, CCD_BULLET)
+                sc.set_ccd_mode(id, CcdMode.bullet)
                 var still = 0
                 var was_stuck = False
                 for _ in range(300):
@@ -395,7 +394,7 @@ def main() raises:
     _ = wall.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 20, 0.5, 20)), Vec3(20, 0.5, 20, 0), True)
     _ = wall.add(QuatBody6.at_rest(Vec3(0, 1, 0, 0), Inertia3.box(1, 0.25, 1, 0.25)), Vec3(0.25, 1, 0.25, 0), True)
     var bl = wall.add(QuatBody6.at_rest(Vec3(-0.3, 1.5, 0, 0), Inertia3.box(0.2, 0.05, 0.05, 0.05)), Vec3(0.05, 0.05, 0.05, 0), False)
-    wall.set_ccd_mode(bl, CCD_BULLET)
+    wall.set_ccd_mode(bl, CcdMode.bullet)
     var wcfg = SolverConfig()
     for _ in range(60):
         wall.step(DT, Vec3(0, -9.8, 0, 0), wcfg)
@@ -409,7 +408,7 @@ def main() raises:
     var sb = QuatBody6.at_rest(Vec3(0, 0.3, 0, 0), Inertia3.box(0.2, 0.05, 0.05, 0.05))
     sb.set_velocity(Vec3(0.3, -1, 0.5, 0), Vec3(5, 3, 40, 0))
     var sbi = spin.add(sb^, Vec3(0.05, 0.05, 0.05, 0), False)
-    spin.set_ccd_mode(sbi, CCD_BULLET)
+    spin.set_ccd_mode(sbi, CcdMode.bullet)
     var scfg = SolverConfig()
     scfg.ccd = True
     var slept_at = -1

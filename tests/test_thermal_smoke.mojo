@@ -25,7 +25,7 @@ from geometry.vec import Real
 from diag.counters import Counters
 from physics.thermal import HeatGrid
 from physics.mac_fluid import MacFluid2, Smoke2
-from physics.coupler import Coupler, EXPLICIT, INTERP
+from physics.coupler import Coupler, Exchange
 from physics.thermal_smoke import HeatPlate, SmokeGas
 
 comptime N = 64
@@ -36,7 +36,7 @@ comptime RHO_C_AIR: Real = 1206.0
 comptime H: Real = 50.0
 
 
-def setup(buoyancy: Real, scheme: Int, ratio: Int = 10) raises -> Coupler[HeatPlate, SmokeGas]:
+def setup(buoyancy: Real, scheme: Exchange, ratio: Int = 10) raises -> Coupler[HeatPlate, SmokeGas]:
     var g = HeatGrid(W, 3, 1, DX, 1.1e-4, 600.0)
     for i in range(W):
         g.fix(i, 0, 0, 600.0)
@@ -74,7 +74,7 @@ def main() raises:
     var s = Suite("thermal_smoke")
     var counters = Counters()
 
-    var c = setup(9.81 / 300.0, INTERP)
+    var c = setup(9.81 / 300.0, Exchange.interpolated)
     var y1 = Float64(0)
     var sum_abs = Float64(0)
     for step in range(30):
@@ -96,7 +96,7 @@ def main() raises:
     s.check(budget > 0.8 and budget < 1.2, "gas heat budget within 20 % (advection is not conservative)")
 
     # explicit vs interpolated: interface imbalance
-    var ce = setup(9.81 / 300.0, EXPLICIT)
+    var ce = setup(9.81 / 300.0, Exchange.held)
     for _ in range(30):
         ce.step(0.1, counters)
     var rel_e = abs(Float64(ce.b.total_in) + Float64(ce.a.total_in)) / Float64(ce.b.total_in)
@@ -104,7 +104,7 @@ def main() raises:
     s.check(rel <= rel_e, "INTERP does not exchange worse than EXPLICIT")
 
     # control: no buoyancy, no motion
-    var c0 = setup(0.0, INTERP)
+    var c0 = setup(0.0, Exchange.interpolated)
     for _ in range(10):
         c0.step(0.1, counters)
     var vmax = Real(0)
@@ -113,7 +113,7 @@ def main() raises:
     s.check(vmax == 0 and excess(c0)[0] > 0, "buoyancy 0: gas warms but stays still")
 
     # gas substep too large for the explicit exchange
-    var bad = setup(9.81 / 300.0, INTERP, 1)
+    var bad = setup(9.81 / 300.0, Exchange.interpolated, 1)
     var raised = False
     try:
         bad.step(1.0, counters)

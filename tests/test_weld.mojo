@@ -22,7 +22,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.joints6 import Joint6, JOINT_BROKEN, JOINT_WELD
+from physics.joints6 import Joint6, JointKind
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -100,7 +100,7 @@ def main() raises:
     for _ in range(60):
         br.step_soft(DT, G)
         reports += len(br.broken_joints)
-    s.check(br.joints[jb].kind == JOINT_BROKEN, "overloaded weld breaks")
+    s.check(br.joints[jb].kind == JointKind.broken, "overloaded weld breaks")
     s.eqi(reports, 1, "...reported once")
     s.check(br.bset.bodies[1].position()[1] < 3.5, "...and the load falls")
 
@@ -135,7 +135,7 @@ def main() raises:
     var ra = rb.add(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(2, 0.5, 0.5, 0.5)), Vec3(0.5, 0.5, 0.5, 0), False)
     var rc = rb.add(QuatBody6.at_rest(Vec3(0.6, 0, 0, 0), Inertia3.box(2, 0.5, 0.5, 0.5)), Vec3(0.5, 0.5, 0.5, 0), False)
     var jr = rb.add_joint(Joint6.weld(ra.index(), rc.index(), Vec3(0.3, 0, 0, 0), Vec3(-0.3, 0, 0, 0), Quat.identity()))
-    rb.joints[jr].kind = JOINT_BROKEN  # as if released
+    rb.joints[jr].kind = JointKind.broken  # as if released
     for _ in range(30):
         rb.step_soft(DT, Vec3(0, 0, 0, 0))
     s.check(

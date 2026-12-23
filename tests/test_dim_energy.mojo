@@ -32,7 +32,8 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import World, Shape3, rot_rotate, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_STATIC
+from physics2d.dim_world import World, Shape3, rot_rotate
+from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -40,7 +41,7 @@ comptime DT: Real = 1.0 / 60.0
 def ke2(w: World[2]) -> Float64:
     var s: Float64 = 0
     for k in range(len(w.c)):
-        if w.motion[k] != MOTION_DYNAMIC:
+        if w.motion[k] != Motion.dynamic:
             continue
         var v = w.v[k]
         s += 0.5 * Float64(w.mass[k]) * (Float64(v[0]) * Float64(v[0]) + Float64(v[1]) * Float64(v[1]))
@@ -51,7 +52,7 @@ def ke2(w: World[2]) -> Float64:
 def ke3(w: World[3]) -> Float64:
     var s: Float64 = 0
     for k in range(len(w.c)):
-        if w.motion[k] != MOTION_DYNAMIC:
+        if w.motion[k] != Motion.dynamic:
             continue
         var v = w.v[k]
         var lw = rot_rotate[3](w.q[k].conjugate(), w.w[k])
@@ -66,13 +67,13 @@ def room2(seed: Int, e: Real, kind: Int) raises -> Tuple[Float64, Int]:
     var w = World[2](Vec2(0, 0))
     for side in range(2):
         var p = Real(-5.005) if side == 0 else Real(5.005)
-        _ = w.add_body(Poly2.box(5.01, 0.005), Vec2(0, p), Rot2.identity(), MOTION_STATIC)
-        _ = w.add_body(Poly2.box(0.005, 5.01), Vec2(p, 0), Rot2.identity(), MOTION_STATIC)
+        _ = w.add_body(Poly2.box(5.01, 0.005), Vec2(0, p), Rot2.identity(), Motion.static)
+        _ = w.add_body(Poly2.box(0.005, 5.01), Vec2(p, 0), Rot2.identity(), Motion.static)
     var rng = Pcg32.seeded(UInt64(seed))
     for i in range(60):
         var kk = kind if kind < 3 else i % 3
         var sh = Poly2.box(0.15, 0.1) if kk == 0 else (Poly2.circle(Vec2(0, 0), 0.12) if kk == 1 else Poly2.box(0.4, 0.03))
-        var s = w.add_body(sh, Vec2(Real(i % 10) - 4.5, Real(i // 10) * 1.2 - 3), Rot2.identity(), MOTION_DYNAMIC).slot
+        var s = w.add_body(sh, Vec2(Real(i % 10) - 4.5, Real(i // 10) * 1.2 - 3), Rot2.identity(), Motion.dynamic).slot
         w.v[s] = Vec2(Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500)
         w.w[s] = Real(rng.next_f32()) * 60 - 30
         w.restitution[s] = e
@@ -95,12 +96,12 @@ def room3(seed: Int, e: Real, kind: Int) raises -> Tuple[Float64, Int]:
             h[ax] = 0.005
             var p = Vec3(0, 0, 0, 0)
             p[ax] = Real(-5.005) if side == 0 else Real(5.005)
-            _ = w.add_body(Shape3.box(h[0], h[1], h[2]), p, Quat.identity(), MOTION_STATIC)
+            _ = w.add_body(Shape3.box(h[0], h[1], h[2]), p, Quat.identity(), Motion.static)
     var rng = Pcg32.seeded(UInt64(seed))
     for i in range(60):
         var kk = kind if kind < 3 else i % 3
         var sh = Shape3.box(0.15, 0.1, 0.1) if kk == 0 else (Shape3.sphere(0.12) if kk == 1 else Shape3.box(0.4, 0.03, 0.2))
-        var s = w.add_body(sh, Vec3(Real(i % 5) * 2 - 4, Real((i // 5) % 4) * 2 - 3, Real(i // 20) * 2 - 2, 0), Quat.identity(), MOTION_DYNAMIC).slot
+        var s = w.add_body(sh, Vec3(Real(i % 5) * 2 - 4, Real((i // 5) % 4) * 2 - 3, Real(i // 20) * 2 - 2, 0), Quat.identity(), Motion.dynamic).slot
         w.v[s] = Vec3(Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500, Real(rng.next_f32()) * 1000 - 500, 0)
         w.w[s] = Vec3(Real(rng.next_f32()) * 60 - 30, 0, Real(rng.next_f32()) * 60 - 30, 0)
         w.restitution[s] = e
@@ -137,9 +138,9 @@ def main() raises:
 
     # 2. a clean bounce keeps its speed
     var w = World[2](Vec2(0, 0))
-    _ = w.add_body(Poly2.box(0.5, 5), Vec2(-3, 0), Rot2.identity(), MOTION_STATIC)
-    _ = w.add_body(Poly2.box(0.5, 5), Vec2(3, 0), Rot2.identity(), MOTION_STATIC)
-    var ball = w.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC).slot
+    _ = w.add_body(Poly2.box(0.5, 5), Vec2(-3, 0), Rot2.identity(), Motion.static)
+    _ = w.add_body(Poly2.box(0.5, 5), Vec2(3, 0), Rot2.identity(), Motion.static)
+    var ball = w.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(0, 0), Rot2.identity(), Motion.dynamic).slot
     w.v[ball] = Vec2(7, 0)
     w.restitution[ball] = 1
     for _ in range(600):
@@ -148,9 +149,9 @@ def main() raises:
 
     # 3. a drop next to another bounce
     var d = World[3](Vec3(0, -10, 0, 0))
-    _ = d.add_body(Shape3.box(50, 0.5, 50), Vec3(0, -0.5, 0, 0), Quat.identity(), MOTION_STATIC)
-    var one = d.add_body(Shape3.sphere(0.2), Vec3(0, 2.2, 0, 0), Quat.identity(), MOTION_DYNAMIC).slot
-    var two = d.add_body(Shape3.sphere(0.2), Vec3(20, 1.1, 0, 0), Quat.identity(), MOTION_DYNAMIC).slot
+    _ = d.add_body(Shape3.box(50, 0.5, 50), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
+    var one = d.add_body(Shape3.sphere(0.2), Vec3(0, 2.2, 0, 0), Quat.identity(), Motion.dynamic).slot
+    var two = d.add_body(Shape3.sphere(0.2), Vec3(20, 1.1, 0, 0), Quat.identity(), Motion.dynamic).slot
     d.restitution[one] = 0.8
     d.restitution[two] = 1
     var hit = False
@@ -166,7 +167,7 @@ def main() raises:
     var r = World[2](Vec2(0, 0))
     for i in range(6):
         var x = Real(i) * 0.4 if i > 0 else Real(-2)
-        var id = r.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(x, 0), Rot2.identity(), MOTION_DYNAMIC).slot
+        var id = r.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(x, 0), Rot2.identity(), Motion.dynamic).slot
         r.restitution[id] = 1
     r.v[0] = Vec2(10, 0)
     var p0 = r.mass[0] * 10
@@ -186,8 +187,8 @@ def main() raises:
         var worst: Float64 = 0
         for k in range(20):
             var g = World[3](Vec3(0, 0, 0, 0))
-            _ = g.add_body(Shape3.box(0.5, 5, 5), Vec3(4, 0, 0, 0), Quat.identity(), MOTION_STATIC)
-            var pl = g.add_body(Shape3.box(0.4, 0.03, 0.2), Vec3(0, 0, 0, 0), Quat.from_euler(Real(k) * 0.3, Real(k) * 0.17, Real(k) * 0.11), MOTION_DYNAMIC).slot
+            _ = g.add_body(Shape3.box(0.5, 5, 5), Vec3(4, 0, 0, 0), Quat.identity(), Motion.static)
+            var pl = g.add_body(Shape3.box(0.4, 0.03, 0.2), Vec3(0, 0, 0, 0), Quat.from_euler(Real(k) * 0.3, Real(k) * 0.17, Real(k) * 0.11), Motion.dynamic).slot
             g.restitution[pl] = e
             g.v[pl] = Vec3(300, 20, 0, 0)
             g.w[pl] = Vec3(30, 0, 30, 0)
@@ -199,8 +200,8 @@ def main() raises:
 
     # 6. a driven wall
     var k6 = World[2](Vec2(0, 0))
-    var wall = k6.add_body(Poly2.box(0.5, 5), Vec2(-2, 0), Rot2.identity(), MOTION_KINEMATIC).slot
-    var hitb = k6.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(0, 0), Rot2.identity(), MOTION_DYNAMIC).slot
+    var wall = k6.add_body(Poly2.box(0.5, 5), Vec2(-2, 0), Rot2.identity(), Motion.kinematic).slot
+    var hitb = k6.add_body(Poly2.circle(Vec2(0, 0), 0.2), Vec2(0, 0), Rot2.identity(), Motion.dynamic).slot
     k6.v[wall] = Vec2(5, 0)
     k6.restitution[hitb] = 1
     for _ in range(60):

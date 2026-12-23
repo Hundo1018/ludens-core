@@ -213,11 +213,11 @@ def main() raises:
     var kj = knee_leg.joint[2]
     var free_j = free_leg.joint[2]
     kn.reset_joint_ext(free_j)  # same zero reference, no limit
-    kn.joints[free_j].kind = 2  # read the knee angle as a hinge would
+    kn.joints[free_j].kind = .hinge  # read the knee angle as a hinge would
     kn.joints[free_j].axis_a = kc.joints[kj].axis_a
     kn.joints[free_j].axis_b = kc.joints[kj].axis_b
     kn.reset_joint_ext(free_j)
-    kn.joints[free_j].kind = 0  # but solve it as the ball joint it is
+    kn.joints[free_j].kind = .ball  # but solve it as the ball joint it is
     var worst_lim = Real(0)
     var worst_free = Real(0)
     var still = _local(30, -40, 0)

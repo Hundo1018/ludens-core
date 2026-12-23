@@ -48,7 +48,7 @@ comptime _SAME_DEPTH: Real = 1e-4  # depths this close are equal (EPA stops with
 comptime _SAME_SHARE: Real = 0.05  # ... or this close as a share: a face beats an edge that is no better (more points)
 
 
-struct HullShape(Movable, Deinitable):
+struct HullShape(Copyable, Movable, Deinitable):
     """Convex hull: LOCAL-frame vertices plus its face normals, stored FLAT.
 
     Both lists are `List[Real]` with stride 3, and so is the CONSTRUCTOR

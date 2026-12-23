@@ -8,9 +8,9 @@ from std.math import nan
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from physics2d.dim_mixed import DIM_ALREADY, DIM_REFUSED_INVALID
+from physics2d.dim_mixed import DimChange
 from embed.entities import NO_ENTITY
-from embed.world import EmbedWorld
+from embed.world import EmbedWorld, unpack_body
 from embed.scene_io import export_scene
 from embed.undo import UndoLog
 
@@ -127,6 +127,13 @@ def _removal(mut s: Suite) raises:
     w.scene.remove_body(w._id(e))
     _run(w, 1)
     s.check(not w.is_alive(f), "also when the parent's body was removed by the scene")
+    # a body added in the slot of one the scene removed, before the world looked at its entities again
+    var old = w.add_box(Vec3(6, 3, 0, 0), Vec3(0.2, 0.2, 0.2, 0), 1.0, False)
+    _ = w.entity_of(old)
+    w.scene.remove_body(w._id(old))
+    var new = w.add_box(Vec3(6, 3, 0, 0), Vec3(0.2, 0.2, 0.2, 0), 1.0, False)
+    w.remove(new)
+    s.check(unpack_body(new).slot == unpack_body(old).slot and not w.is_alive(new), "remove(body) takes this body, not the entity of the last one in its slot")
     # 4000 levels deep: no recursion
     var top = w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID)
     var at = top
@@ -195,11 +202,11 @@ def _dimension(mut s: Suite) raises:
     var p = w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID, 3, -1)
     s.check(w.entity_dim(a) == 3 and w.entity_plane(a) == -1 and w.entity_dim(p) == 3 and w.entity_plane(p) == -1, "entities are 3D, on no plane")
     var h = w.hash()
-    s.eqi(w.request_lower(p), DIM_REFUSED_INVALID, "request_lower is refused until 17.107 step 5")
-    s.eqi(w.request_lower(a, 0), DIM_REFUSED_INVALID, "also with a plane")
-    s.eqi(w.request_raise(p), DIM_ALREADY, "request_raise on a 3D entity: already there")
+    s.check(w.request_lower(p) == DimChange.refused_invalid, "request_lower is refused until 17.107 step 5")
+    s.check(w.request_lower(a, 0) == DimChange.refused_invalid, "also with a plane")
+    s.check(w.request_raise(p) == DimChange.already, "request_raise on a 3D entity: already there")
     w.despawn_entity(p)
-    s.eqi(w.request_raise(p), DIM_REFUSED_INVALID, "a dead entity: invalid")
+    s.check(w.request_raise(p) == DimChange.refused_invalid, "a dead entity: invalid")
     s.check(w.entity_dim(a) == 3 and h != w.hash(), "nothing was lowered")
 
 
@@ -318,11 +325,65 @@ def _entity_part(blob: List[UInt8]) -> Int:
     return start
 
 
+def _numbers(mut s: Suite, body: Bool) raises -> EmbedWorld:
+    """`a` is deleted, `b` made on its number, both are undone: `a` is back, and nobody else may get the handle of `b`."""
+    var what: String = "a body's entity" if body else "an entity"
+    var w = _world()
+    var h = w.add_box(Vec3(0, 3, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1.0, False) if body else Int64(-1)
+    var a = w.entity_of(h) if body else w.spawn_entity(NO_ENTITY, Vec3(1, 2, 3, 0), ID)
+    var log = UndoLog()
+    log.begin(w, "delete")
+    log.touch_entity(w, a)
+    w.despawn_entity(a)
+    log.commit(w)
+    log.begin(w, "add")
+    var g = w.add_box(Vec3(0, 3, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1.0, False) if body else Int64(-1)
+    var b = w.entity_of(g) if body else w.spawn_entity(NO_ENTITY, Vec3(1, 2, 3, 0), ID)
+    log.created_entity(w, b)
+    log.commit(w)
+    s.check((a & 0xFFFFFFFF) == (b & 0xFFFFFFFF) and log.undo(w) and log.undo(w) and w.entity_alive(a), what + " is back, another one had its number")
+    var v = _world()
+    v.load(w.save())
+    s.check(v.entity_alive(a) and not v.entity_alive(b) and v.hash() == w.hash() and v.save() == w.save(), what + ": loaded, the same world")
+    var next = v.clear_level()
+    var c = v.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID)
+    s.check(not v.entity_alive(a) and not v.entity_alive(b) and v.entity_alive(c) and len(next.entities) == 0, what + ": in a new level both handles are dead")
+    v.load(w.save())
+    var same = True
+    for _ in range(3):
+        w.despawn_entity(a)
+        v.despawn_entity(a)
+        a = w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID)
+        same = same and v.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID) == a and a != b
+    s.check(same, what + ": the next ones get the same new handles in both")
+    w.load(v.save())
+    return w^
+
+
 def _damage(mut s: Suite) raises:
-    """Every byte of the entity part set to 0xFF in turn: load refuses it, or the world it gives steps and saves."""
+    _damaged(s, _saved_level())
+    # with a number that was given out later than the entity that has it
+    var w = _numbers(s, False)
+    _ = _numbers(s, True)
+    var a = w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID)
+    var log = UndoLog()
+    log.begin(w, "delete")
+    log.touch_entity(w, a)
+    w.despawn_entity(a)
+    log.commit(w)
+    w.despawn_entity(w.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), ID))
+    s.check(log.undo(w), "undone, the number was used in between")
+    _damaged(s, w.save())
+
+
+def _saved_level() raises -> List[UInt8]:
     var w = _world()
     _ = _build(w)
-    var blob = w.save()
+    return w.save()
+
+
+def _damaged(mut s: Suite, blob: List[UInt8]) raises:
+    """Every byte of the entity part set to 0xFF in turn: load refuses it, or the world it gives steps and saves."""
     var start = _entity_part(blob)
     s.check(start > 0, "the entity part is found by its magic")
     var refused = 0
@@ -350,17 +411,14 @@ def _others(mut s: Suite) raises:
     _ = w.entity_of(a)
     _ = export_scene(w)
     var m = w.spawn_entity(w.entity_of(a), Vec3(0, 0, 0, 0), ID)
-    _ = m
     var doc = export_scene(w)
     s.check(len(doc.entities) == len(doc.bodies) + 1 and doc.entities[len(doc.bodies)].parent == len(doc.bodies) - 1, "an exported scene lists the entities, also the one without a body")
     var log = UndoLog()
-    log.begin("move")
-    var refused = False
-    try:
-        log.touch(w, a)
-    except:
-        refused = True
-    s.check(refused, "UndoLog has no record for parent links: touching such a body is refused")
+    log.begin(w, "move")
+    log.touch(w, a)
+    w.teleport(a, Vec3(0, 7, 0, 0), ID)
+    log.commit(w)
+    s.check(log.undo(w) and w.state(a).pos[1] == 3 and w.entity_children(w.entity_of(a)) == [m], "an edit of a body with something below it is undone")
 
 
 def main() raises:

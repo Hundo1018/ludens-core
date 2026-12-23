@@ -36,20 +36,24 @@ from numerics.bicgstab import bicgstab
 from numerics.dense import solve_dense
 from numerics.sparse import LinearOperator
 from physics.chain import Chain
+from physics.solver_config import ConeModel
 
-comptime CON_EQUALITY = 0
-comptime CON_LIMIT = 1
-comptime CON_FRICTION_LOSS = 2
-comptime CON_CONTACT = 3
-comptime CON_TANGENT = 4
+enum ConKind(Equatable, ImplicitlyCopyable, Writable):
+    """What one constraint row holds."""
 
-comptime CONE_PYRAMIDAL = 0
-comptime CONE_ELLIPTIC = 1
+    case equality
+    case limit
+    case friction_loss
+    case contact
+    case tangent
 
-# ROADMAP 17.51: how `resolve_loops` solves its rows
-comptime SOLVE_PGS = 0
-comptime SOLVE_DIRECT = 1  # `solve_active_set`
-comptime SOLVE_CG = 2  # `solve_cg`
+
+enum RowSolver(Equatable, ImplicitlyCopyable, Writable):
+    """How `resolve_loops` solves its rows (ROADMAP 17.51)."""
+
+    case pgs
+    case direct  # `solve_active_set`
+    case cg  # `solve_cg`
 
 
 @fieldwise_init
@@ -58,12 +62,12 @@ struct ConRow(Copyable, ImplicitlyCopyable, Movable):
     of the owning `ConstraintSet` lives at `jac[r * n + i]` (row-major,
     `i` over the `n` generalised coordinates)."""
 
-    var kind: Int
+    var kind: ConKind
     var bias: Real  # target residual velocity (Baumgarte / restitution)
     var cap: Real  # friction-loss bound; ignored otherwise
-    var normal_row: Int  # for CON_TANGENT: which normal scales the cone
+    var normal_row: Int  # for ConKind.tangent: which normal scales the cone
     var mu: Real
-    var partner: Int  # for CON_TANGENT: the other tangent of the same contact
+    var partner: Int  # for ConKind.tangent: the other tangent of the same contact
 
 
 struct ConstraintSet(Movable, Deinitable):
@@ -79,14 +83,14 @@ struct ConstraintSet(Movable, Deinitable):
     var jac: List[Real]  # rows * n, row-major
     var rows: List[ConRow]
     var force: List[Real]  # accumulated impulse per row
-    var cone: Int
+    var cone: ConeModel
 
     def __init__(out self, n: Int):
         self.n = n
         self.jac = List[Real]()
         self.rows = List[ConRow]()
         self.force = List[Real]()
-        self.cone = CONE_ELLIPTIC
+        self.cone = ConeModel.elliptic
 
     def count(self) -> Int:
         return len(self.rows)
@@ -101,16 +105,16 @@ struct ConstraintSet(Movable, Deinitable):
         return len(self.rows) - 1
 
     def add_equality(mut self, jac: List[Real], bias: Real) raises -> Int:
-        return self.add(jac, ConRow(CON_EQUALITY, bias, 0, -1, 0, -1))
+        return self.add(jac, ConRow(ConKind.equality, bias, 0, -1, 0, -1))
 
     def add_limit(mut self, jac: List[Real], bias: Real) raises -> Int:
-        return self.add(jac, ConRow(CON_LIMIT, bias, 0, -1, 0, -1))
+        return self.add(jac, ConRow(ConKind.limit, bias, 0, -1, 0, -1))
 
     def add_friction_loss(mut self, jac: List[Real], cap: Real) raises -> Int:
-        return self.add(jac, ConRow(CON_FRICTION_LOSS, 0, cap, -1, 0, -1))
+        return self.add(jac, ConRow(ConKind.friction_loss, 0, cap, -1, 0, -1))
 
     def add_contact(mut self, jac: List[Real], bias: Real) raises -> Int:
-        return self.add(jac, ConRow(CON_CONTACT, bias, 0, -1, 0, -1))
+        return self.add(jac, ConRow(ConKind.contact, bias, 0, -1, 0, -1))
 
     def add_tangents(
         mut self, jt1: List[Real], jt2: List[Real], normal_row: Int, mu: Real
@@ -119,9 +123,9 @@ struct ConstraintSet(Movable, Deinitable):
         elliptic projection needs both at once — a cone is a statement about
         the pair, and adding them one at a time would make it impossible to
         express."""
-        var a = self.add(jt1, ConRow(CON_TANGENT, 0, 0, normal_row, mu, -1))
-        var b = self.add(jt2, ConRow(CON_TANGENT, 0, 0, normal_row, mu, a))
-        self.rows[a] = ConRow(CON_TANGENT, 0, 0, normal_row, mu, b)
+        var a = self.add(jt1, ConRow(ConKind.tangent, 0, 0, normal_row, mu, -1))
+        var b = self.add(jt2, ConRow(ConKind.tangent, 0, 0, normal_row, mu, a))
+        self.rows[a] = ConRow(ConKind.tangent, 0, 0, normal_row, mu, b)
         return a
 
     def residual(self, qd: List[Real]) -> Real:
@@ -132,9 +136,9 @@ struct ConstraintSet(Movable, Deinitable):
         for r in range(len(self.rows)):
             var k = self.rows[r].kind
             var e = self._row_dot(r, qd) - self.rows[r].bias
-            if k == CON_EQUALITY:
+            if k == ConKind.equality:
                 worst = max(worst, abs(e))
-            elif k == CON_LIMIT or k == CON_CONTACT:
+            elif k == ConKind.limit or k == ConKind.contact:
                 worst = max(worst, -e)
         return worst
 
@@ -162,7 +166,7 @@ struct ConstraintSet(Movable, Deinitable):
             return 0
         for r in range(m):
             var k = self.rows[r].kind
-            if k != CON_EQUALITY and k != CON_LIMIT and k != CON_CONTACT:
+            if k != ConKind.equality and k != ConKind.limit and k != ConKind.contact:
                 raise Error("ConstraintSet.solve_active_set: equality, limit and contact rows only")
         var mj = self._minv_jt(hmat)
         var qd0 = qd.copy()
@@ -180,7 +184,7 @@ struct ConstraintSet(Movable, Deinitable):
             movable[r] = diag[r] > dmax * Real(1e-9)
         var active = List[Bool](length=m, fill=False)
         for r in range(m):
-            active[r] = movable[r] and (self.rows[r].kind == CON_EQUALITY or self._row_dot(r, qd0) < self.rows[r].bias)
+            active[r] = movable[r] and (self.rows[r].kind == ConKind.equality or self._row_dot(r, qd0) < self.rows[r].bias)
         var rounds = 0
         for _ in range(max_iter):
             rounds += 1
@@ -229,7 +233,7 @@ struct ConstraintSet(Movable, Deinitable):
             var worst_r = -1
             var worst_v = Real(-1e-9)
             for r in range(m):
-                if active[r] and self.rows[r].kind != CON_EQUALITY and f[r] < worst_v:
+                if active[r] and self.rows[r].kind != ConKind.equality and f[r] < worst_v:
                     worst_v = f[r]
                     worst_r = r
             if worst_r >= 0:
@@ -259,7 +263,7 @@ struct ConstraintSet(Movable, Deinitable):
         if m == 0:
             return 0
         for r in range(m):
-            if self.rows[r].kind != CON_EQUALITY:
+            if self.rows[r].kind != ConKind.equality:
                 raise Error("ConstraintSet.solve_cg: equality rows only")
         var mj = self._minv_jt(hmat)
         var f = List[Real](length=m, fill=0)
@@ -332,9 +336,9 @@ struct ConstraintSet(Movable, Deinitable):
             return 0
         for r in range(m):
             var k = self.rows[r].kind
-            if k != CON_EQUALITY and k != CON_LIMIT and k != CON_CONTACT and k != CON_TANGENT:
+            if k != ConKind.equality and k != ConKind.limit and k != ConKind.contact and k != ConKind.tangent:
                 raise Error("ConstraintSet.solve_cone_newton: friction-loss rows are not handled")
-        var pyramidal = self.cone == CONE_PYRAMIDAL
+        var pyramidal = self.cone == ConeModel.pyramidal
         var mj = self._minv_jt(hmat)
         var qd0 = qd.copy()
         # gram[r * m + s] = J_r H^-1 J_s^T
@@ -351,12 +355,12 @@ struct ConstraintSet(Movable, Deinitable):
         var sdir = List[Real](length=m, fill=0)
         for r in range(m):
             var k = self.rows[r].kind
-            if k == CON_EQUALITY:
+            if k == ConKind.equality:
                 state[r] = 1
-            elif (k == CON_LIMIT or k == CON_CONTACT) and self._row_dot(r, qd0) < self.rows[r].bias:
+            elif (k == ConKind.limit or k == ConKind.contact) and self._row_dot(r, qd0) < self.rows[r].bias:
                 state[r] = 1
         for r in range(m):
-            if self.rows[r].kind == CON_TANGENT and state[self.rows[r].normal_row] == 1:
+            if self.rows[r].kind == ConKind.tangent and state[self.rows[r].normal_row] == 1:
                 state[r] = 1
 
         var f = List[Real](length=m, fill=0)
@@ -418,20 +422,20 @@ struct ConstraintSet(Movable, Deinitable):
             var worst_v = Real(-1e-9)
             for r in range(m):
                 var k = self.rows[r].kind
-                if state[r] == 1 and (k == CON_LIMIT or k == CON_CONTACT) and f[r] < worst_v:
+                if state[r] == 1 and (k == ConKind.limit or k == ConKind.contact) and f[r] < worst_v:
                     worst_v = f[r]
                     worst_r = r
             if worst_r >= 0:
                 state[worst_r] = 0
                 for t in range(m):
-                    if self.rows[t].kind == CON_TANGENT and self.rows[t].normal_row == worst_r:
+                    if self.rows[t].kind == ConKind.tangent and self.rows[t].normal_row == worst_r:
                         state[t] = 0
                 continue
 
             # 2. a sliding group whose velocity has reversed against its direction sticks
             var stick_r = -1
             for r in range(m):
-                if self.rows[r].kind != CON_TANGENT or state[r] != 2:
+                if self.rows[r].kind != ConKind.tangent or state[r] != 2:
                     continue
                 if pyramidal:
                     if self._row_dot(r, qd) * sdir[r] < 0:
@@ -452,7 +456,7 @@ struct ConstraintSet(Movable, Deinitable):
             var slide_r = -1
             var slide_v = Real(1e-9)
             for r in range(m):
-                if self.rows[r].kind != CON_TANGENT or state[r] != 1:
+                if self.rows[r].kind != ConKind.tangent or state[r] != 1:
                     continue
                 var cap = self.rows[r].mu * f[self.rows[r].normal_row]
                 if pyramidal:
@@ -484,7 +488,7 @@ struct ConstraintSet(Movable, Deinitable):
             var add_v = Real(1e-7)
             for r in range(m):
                 var k = self.rows[r].kind
-                if state[r] == 0 and (k == CON_LIMIT or k == CON_CONTACT):
+                if state[r] == 0 and (k == ConKind.limit or k == ConKind.contact):
                     var short = self.rows[r].bias - self._row_dot(r, qd)
                     if short > add_v:
                         add_v = short
@@ -495,7 +499,7 @@ struct ConstraintSet(Movable, Deinitable):
                 return rounds
             state[add_r] = 1
             for t in range(m):
-                if self.rows[t].kind == CON_TANGENT and self.rows[t].normal_row == add_r:
+                if self.rows[t].kind == ConKind.tangent and self.rows[t].normal_row == add_r:
                     state[t] = 1
         for r in range(m):
             self.force[r] = f[r]
@@ -544,7 +548,7 @@ struct ConstraintSet(Movable, Deinitable):
         for _ in range(iters):
             for r in range(m):
                 var kind = self.rows[r].kind
-                if kind == CON_TANGENT and self.cone == CONE_ELLIPTIC:
+                if kind == ConKind.tangent and self.cone == ConeModel.elliptic:
                     # elliptic rows are solved as a pair, by the lower index
                     if self.rows[r].partner < r:
                         continue
@@ -561,11 +565,11 @@ struct ConstraintSet(Movable, Deinitable):
 
     def _project(self, r: Int, f: Real) -> Real:
         var row = self.rows[r]
-        if row.kind == CON_EQUALITY:
+        if row.kind == ConKind.equality:
             return f
-        if row.kind == CON_LIMIT or row.kind == CON_CONTACT:
+        if row.kind == ConKind.limit or row.kind == ConKind.contact:
             return f if f > 0 else Real(0)
-        if row.kind == CON_FRICTION_LOSS:
+        if row.kind == ConKind.friction_loss:
             return row.cap if f > row.cap else (-row.cap if f < -row.cap else f)
         # pyramidal tangent: each component bounded independently, which is
         # exactly the approximation that makes the admissible set a square
@@ -676,19 +680,19 @@ def _loop_rows(ch: Chain, loops: List[LoopClosure], bias_scale: Real) raises -> 
     return cs^
 
 
-def _solve_rows(mut cs: ConstraintSet, var h: List[Real], mut qd: List[Real], mode: Int, iters: Int) raises:
+def _solve_rows(mut cs: ConstraintSet, var h: List[Real], mut qd: List[Real], mode: RowSolver, iters: Int) raises:
     match mode:
-        case == SOLVE_DIRECT:
+        case .direct:
             _ = cs.solve_active_set(h^, qd)
-        case == SOLVE_CG:
+        case .cg:
             _ = cs.solve_cg(h^, qd, iters)
-        case _:
+        case .pgs:
             cs.solve(h^, qd, iters)
 
 
 def resolve_loops(
     mut ch: Chain, loops: List[LoopClosure], dt: Real,
-    mode: Int = SOLVE_DIRECT, iters: Int = 20, pos_iters: Int = 2,
+    mode: RowSolver = .direct, iters: Int = 20, pos_iters: Int = 2,
 ) raises -> Real:
     """After `Chain.step`: remove the loop-breaking part of q-dot (velocity
     rows, target 0), then pull q back onto the loop with pseudo-velocity

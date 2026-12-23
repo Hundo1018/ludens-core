@@ -66,7 +66,7 @@ def main() raises:
         var log = UndoLog()
         var target = hs[n // 2]
         var t0 = perf_counter_ns()
-        log.begin("move")
+        log.begin(w, "move")
         log.touch(w, target)
         w.teleport(target, Vec3(5.0, 50.0, 5.0, 0.0), w.state(target).rot)
         log.commit(w)
@@ -78,7 +78,7 @@ def main() raises:
         var ws = make(n, hs2)
         var snap = SnapshotUndo()
         var t3 = perf_counter_ns()
-        snap.begin(ws)
+        snap.begin(ws, "move")
         ws.teleport(hs2[n // 2], Vec3(5.0, 50.0, 5.0, 0.0), ws.state(hs2[n // 2]).rot)
         snap.commit(ws)
         var t4 = perf_counter_ns()

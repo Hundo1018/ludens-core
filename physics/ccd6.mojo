@@ -28,7 +28,7 @@ from collision.world_query import desc_distance, kid_distance, shape_distance, Q
 from diag.arena import ScratchList
 from spatial.bvh import BVH
 from .rigid6 import Body6, Pose6
-from .body_set import BodySet
+from .body_set import BodySet, CcdMode
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 
 comptime CCD_PAR_MIN = 64
@@ -45,9 +45,6 @@ comptime _SLACK: Real = 0.25  # a pair that touches may close by this much more 
 comptime _MET: Real = 0.5  # a pair this close when the tick began is the contact solver's (1 cm)
 
 
-comptime CCD_AUTO = 0  # swept when the step's cfg.ccd is on (the default)
-comptime CCD_OFF = 1  # never clamped (still an obstacle for others)
-comptime CCD_BULLET = 2  # always swept, even with cfg.ccd off, every candidate
 
 
 def _is_static_mesh(k: Int) -> Bool:
@@ -316,8 +313,8 @@ def ccd_advance[B: Body6](
     `should_collide` / sensors are consulted, so a filtered or sensor pair
     is never clamped (17.0f / F4c).
 
-    Per-body modes (17.46, `BodySet.ccd_mode`): CCD_OFF bodies are never
-    clamped; CCD_BULLET bodies are swept even when `all_bodies` is False
+    Per-body modes (17.46, `BodySet.ccd_mode`): CcdMode.off bodies are never
+    clamped; CcdMode.bullet bodies are swept even when `all_bodies` is False
     (the step's cfg.ccd off) and against every candidate, without the
     "cannot jump the thinnest feature" shortcut.
 
@@ -366,8 +363,8 @@ def _ccd_core[B: Body6](
     var any_fast = False
     for i in movers:
         var f = False
-        var mode = Int(bset.ccd_mode[i])
-        var wanted = mode == CCD_BULLET or (all_bodies and mode != CCD_OFF)
+        var mode = bset.ccd_mode[i]
+        var wanted = mode == CcdMode.bullet or (all_bodies and mode != CcdMode.off)
         if wanted and not bset.inactive(i) and colliders.shape[i] != SHAPE_SDF and not _is_static_mesh(colliders.shape[i]):
             var vi = bset.bodies[i].linear_velocity()
             var spin = length(bset.bodies[i].omega_world()) * length(colliders.half[i]) * h
@@ -421,7 +418,7 @@ def _mover_frac[B: Body6](
     """Clamp fraction of fast mover `i` against its swept-box candidates
     (reads only; the serial loop and `_FracTask` both call it)."""
     var best = Real(1)
-    var bullet = bset.ccd_mode[i] == CCD_BULLET
+    var bullet = bset.ccd_mode[i] == CcdMode.bullet
     var vi = bset.bodies[i].linear_velocity()
     var turn_i = length(bset.bodies[i].omega_world()) * _turn_radius(colliders, i)
     var cand = List[Int]()

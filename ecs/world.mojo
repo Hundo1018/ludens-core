@@ -80,12 +80,16 @@ struct World[B: StorageBackend](Movable, Deinitable):
             self._despawn_one(e)
             return
         try:
-            var gone = self.rels.subtree(e)
-            self.rels.clear_entities(gone)
-            for i in reversed(range(len(gone))):
-                self._despawn_one(gone[i])
+            self.despawn_all(self.rels.subtree(e))
         except err:
             debug_assert(False, "World.despawn: the relation indexes disagree")
+
+    def despawn_all(mut self, gone: List[Entity]) raises:
+        """Remove these entities, the last first, and every edge of theirs. What is below one of them and not listed
+        becomes a root."""
+        self.rels.clear_entities(gone)
+        for i in reversed(range(len(gone))):
+            self._despawn_one(gone[i])
 
     def _despawn_one(mut self, e: Entity):
         if self.tracking and self.backend.is_alive(e):
@@ -97,8 +101,9 @@ struct World[B: StorageBackend](Movable, Deinitable):
         self.backend.despawn(e)
 
     def respawn(mut self, e: Entity) -> Bool:
-        """Bring a despawned entity back with the same id and generation (undo of a delete). Only while its id has
-        not been reused by a later spawn; its components are not restored. False when it cannot be brought back."""
+        """Bring a despawned entity back with the same id and generation (undo of a delete). Only while its id is
+        free: an entity spawned on it since has to be despawned first (undo in order does that), and its handle stays
+        dead. Components are not restored. False when it cannot be brought back."""
         return self.backend.respawn(e)
 
     def is_alive(self, e: Entity) -> Bool:

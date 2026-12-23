@@ -33,7 +33,7 @@ from geometry.vec import Real, Vec3, cross, length
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
-from physics.joints6 import Joint6, AngularDrive, drive_error, JOINT_HINGE, JOINT_CONE_TWIST
+from physics.joints6 import Joint6, AngularDrive, drive_error, JointKind
 from physics.body_set import BodyId
 from procedural.anim_graph import Pose, blend
 
@@ -305,7 +305,7 @@ struct Ragdoll(Movable):
         var ia = sc.joints[j].a
         var ib = sc.joints[j].b
         var jt = sc.joints[j]
-        jt.kind = JOINT_HINGE
+        jt.kind = JointKind.hinge
         jt.axis_a = _local_dir(sc, ia, axis_world)
         jt.axis_b = _local_dir(sc, ib, axis_world)
         sc.joints[j] = jt
@@ -323,7 +323,7 @@ struct Ragdoll(Movable):
         var ia = sc.joints[j].a
         var ib = sc.joints[j].b
         var jt = sc.joints[j]
-        jt.kind = JOINT_CONE_TWIST
+        jt.kind = JointKind.cone_twist
         jt.axis_a = _local_dir(sc, ia, twist_axis_world)
         jt.axis_b = _local_dir(sc, ib, twist_axis_world)
         sc.joints[j] = jt

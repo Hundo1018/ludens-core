@@ -15,7 +15,7 @@ from harness.bench import BenchTable
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
-from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
+from collision.material import Combine
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -23,7 +23,7 @@ comptime N = 1024
 comptime STEPS = 60
 
 
-def _scene(mode: Int) raises -> ContactScene6[QuatBody6]:
+def _scene(mode: Combine) raises -> ContactScene6[QuatBody6]:
     """N dynamic boxes on one wide floor, spaced so no two boxes touch each
     other -- every contact this scene generates is exactly one box-floor
     pair, so N boxes == N contacts."""
@@ -58,12 +58,12 @@ def _run(mut sc: ContactScene6[QuatBody6]) raises -> Int:
 
 def main() raises:
     var t = BenchTable("Materials: combine-mode dispatch cost, N=1024 contacts")
-    var s_avg = _scene(COMBINE_AVERAGE)
+    var s_avg = _scene(Combine.average)
     t.add("AVERAGE", N, "step", _run(s_avg), STEPS)
-    var s_min = _scene(COMBINE_MIN)
+    var s_min = _scene(Combine.minimum)
     t.add("MIN", N, "step", _run(s_min), STEPS)
-    var s_mul = _scene(COMBINE_MULTIPLY)
+    var s_mul = _scene(Combine.multiply)
     t.add("MULTIPLY", N, "step", _run(s_mul), STEPS)
-    var s_max = _scene(COMBINE_MAX)
+    var s_max = _scene(Combine.maximum)
     t.add("MAX", N, "step", _run(s_max), STEPS)
     t.print_report()

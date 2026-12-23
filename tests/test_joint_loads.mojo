@@ -75,7 +75,7 @@ def main() raises:
     var br = sideways(True)
     br.scene.set_joint_break(0, 10.0, 1.0e9)
     run_ticks(br, 120)
-    s.check(br.scene.joints[0].kind == 3, "a load over the threshold released the joint")
+    s.check(br.scene.joints[0].kind == .broken, "a load over the threshold released the joint")
     var after_break = sideways(True)
     after_break.scene.set_joint_break(0, 10.0, 1.0e9)
     var seen = False

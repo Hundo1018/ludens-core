@@ -33,10 +33,10 @@ from embed.entities import BodyLocal, EntityDim, EntityPersistent, EntityPose, N
 from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from physics.ccd6 import CCD_AUTO
-from collision.material import COMBINE_AVERAGE, COMBINE_MAX
-from physics.joint_ext import MOTOR_NONE, MOTOR_POSITION, MOTOR_VELOCITY
-from physics.joints6 import JOINT_BALL, JOINT_BROKEN, JOINT_DISTANCE, JOINT_HINGE, JOINT_WELD, Joint6
+from physics.body_set import CcdMode
+from collision.material import Combine
+from physics.joint_ext import MotorMode
+from physics.joints6 import JointKind, Joint6
 from physics.rigid6 import Inertia3
 
 comptime SCENE_FORMAT_VERSION = 1
@@ -44,9 +44,10 @@ comptime BODY_BOX = 0
 comptime BODY_SPHERE = 1
 comptime BODY_CAPSULE = 2  # size = (radius, half length of the cylinder part, 0)
 
-comptime CHANGE_ADDED = 0
-comptime CHANGE_REMOVED = 1
-comptime CHANGE_CHANGED = 2
+enum ChangeKind(Equatable, ImplicitlyCopyable, Writable):
+    case added
+    case removed
+    case changed
 
 
 @fieldwise_init
@@ -56,8 +57,8 @@ struct BodyProps(Copyable, Movable):
     var friction: Real  # < 0 = unset (the step's default friction)
     var static_friction: Real  # < 0 = same as `friction`
     var restitution: Real
-    var friction_combine: Int
-    var restitution_combine: Int
+    var friction_combine: Combine
+    var restitution_combine: Combine
     var lin_damping: Real
     var ang_damping: Real
     var gravity_scale: Real
@@ -69,7 +70,7 @@ struct BodyProps(Copyable, Movable):
     var contact_zeta: Real
     var adhesion: Real
     var can_sleep: Bool
-    var ccd_mode: Int
+    var ccd_mode: CcdMode
     var report: Bool
     var sleep_lin: Real  # < 0 = the config's
     var sleep_ang: Real
@@ -78,8 +79,8 @@ struct BodyProps(Copyable, Movable):
     @staticmethod
     def defaults() -> Self:
         return Self(
-            Real(-1), Real(-1), Real(0), COMBINE_AVERAGE, COMBINE_MAX, Real(0), Real(0), Real(1), Real(0), Real(0),
-            Real(0), Real(0), Real(0), Real(0), Real(0), True, CCD_AUTO, False, Real(-1), Real(-1), 0,
+            Real(-1), Real(-1), Real(0), Combine.average, Combine.maximum, Real(0), Real(0), Real(1), Real(0), Real(0),
+            Real(0), Real(0), Real(0), Real(0), Real(0), True, CcdMode.auto, False, Real(-1), Real(-1), 0,
         )
 
 
@@ -172,16 +173,28 @@ struct SceneMember(Copyable, ImplicitlyCopyable, Movable):
     var group: Int
 
 
+def _combine_of(code: Int, p: String) raises -> Combine:
+    guard case .some(mode) = Combine.from_code(code) else:
+        raise Error("scene_from_fields: `" + p + "friction_combine` and `restitution_combine` must be -1 .. 3, got " + String(code))
+    return mode
+
+
+def _ccd_of(code: Int, at: String) raises -> CcdMode:
+    guard case .some(mode) = CcdMode.from_code(code) else:
+        raise Error(at + "ccd must be 0, 1 or 2")
+    return mode
+
+
 @fieldwise_init
 struct SceneJoint(Copyable, Movable):
-    """A joint between two bodies, named by their position in `SceneDoc.bodies`. `kind` is one of JOINT_BALL /
-    JOINT_DISTANCE / JOINT_HINGE / JOINT_WELD; `rest` is the distance of a distance joint; `axis_a` / `axis_b` are
+    """A joint between two bodies, named by their position in `SceneDoc.bodies`. `kind` is ball,
+    distance, hinge or weld; `rest` is the distance of a distance joint; `axis_a` / `axis_b` are
     the hinge axes (a weld keeps its reference rotation in `axis_a` and `rest`, as `Joint6.weld` does).
 
     The rest are the settings `ContactScene6.set_joint_limits / set_joint_motor / set_joint_spring / set_joint_break`
-    take, with a new joint's values by default (`SceneJoint.plain`): no limit, MOTOR_NONE, spring hertz 0, break
+    take, with a new joint's values by default (`SceneJoint.plain`): no limit, no motor, spring hertz 0, break
     thresholds Real.max. A group's rows are written only when one of its values differs from that default."""
-    var kind: Int
+    var kind: JointKind
     var a: Int
     var b: Int
     var la: Vec3
@@ -192,7 +205,7 @@ struct SceneJoint(Copyable, Movable):
     var lim_on: Bool
     var lo: Real
     var hi: Real
-    var motor: Int
+    var motor: MotorMode
     var target: Real
     var max_force: Real
     var m_hertz: Real
@@ -204,15 +217,15 @@ struct SceneJoint(Copyable, Movable):
     var break_torque: Real
 
     @staticmethod
-    def plain(kind: Int, a: Int, b: Int, la: Vec3, lb: Vec3, rest: Real, axis_a: Vec3, axis_b: Vec3) -> Self:
+    def plain(kind: JointKind, a: Int, b: Int, la: Vec3, lb: Vec3, rest: Real, axis_a: Vec3, axis_b: Vec3) -> Self:
         """A joint with no limit, motor, spring or break threshold."""
-        return Self(kind, a, b, la, lb, rest, axis_a, axis_b, False, 0, 0, MOTOR_NONE, 0, 0, 0, 0, 0, 0, 0, Real.max, Real.max)
+        return Self(kind, a, b, la, lb, rest, axis_a, axis_b, False, 0, 0, MotorMode.off, 0, 0, 0, 0, 0, 0, 0, Real.max, Real.max)
 
     def has_limit(self) -> Bool:
         return self.lim_on or self.lo != 0 or self.hi != 0
 
     def has_motor(self) -> Bool:
-        return self.motor != MOTOR_NONE or self.target != 0 or self.max_force != 0 or self.m_hertz != 0 or self.m_zeta != 0
+        return self.motor != MotorMode.off or self.target != 0 or self.max_force != 0 or self.m_hertz != 0 or self.m_zeta != 0
 
     def has_spring(self) -> Bool:
         return self.s_hertz != 0 or self.s_zeta != 0 or self.s_rest != 0
@@ -230,7 +243,7 @@ struct SceneField(Copyable, Movable):
 
 @fieldwise_init
 struct SceneChange(Copyable, Movable):
-    var kind: Int  # CHANGE_ADDED / CHANGE_REMOVED / CHANGE_CHANGED
+    var kind: ChangeKind
     var path: String
     var before: String  # empty when added
     var after: String  # empty when removed
@@ -270,7 +283,7 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     ref bs = world.scene.bset
     if bs.grav_on[i]:
         raise Error("export_scene: body " + String(i) + " has its own gravity (not representable in scene v1)")
-    if bs.frozen_motion[i] >= 0:
+    if bs.frozen_motion[i]:
         raise Error("export_scene: body " + String(i) + " is frozen (not representable in scene v1)")
     if bs.force[i] != Vec3(0, 0, 0, 0) or bs.torque[i] != Vec3(0, 0, 0, 0):
         raise Error("export_scene: body " + String(i) + " has a force or torque pending for the next step (not representable in scene v1)")
@@ -278,7 +291,7 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
         bs.friction[i], bs.static_friction[i], bs.restitution[i], bs.friction_combine[i], bs.restitution_combine[i],
         bs.lin_damping[i], bs.ang_damping[i], bs.gravity_scale[i], bs.max_lin[i], bs.max_ang[i],
         bs.rolling[i], bs.spinning[i], bs.contact_hertz[i], bs.contact_zeta[i], bs.adhesion[i],
-        bs.can_sleep[i], Int(bs.ccd_mode[i]), bs.report[i], bs.sleep_lin[i], bs.sleep_ang[i], bs.locks[i],
+        bs.can_sleep[i], bs.ccd_mode[i], bs.report[i], bs.sleep_lin[i], bs.sleep_ang[i], bs.locks[i],
     )
     var h = pack_body(world.scene.bset.id_of(i))
     return SceneBody(
@@ -309,7 +322,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
         if world.scene.bset.is_removed(i):
             continue
         var rec = export_body(world, i)
-        var owner = world.ents.slot_entity(i)
+        var owner = world.ents.entity_of(world.scene.bset.id_of(i))
         if owner.id >= 0 and world.ents.ecs.has[BodyLocal](owner) and world.ents.ecs.get[BodyLocal](owner).fixed and rec.kinematic:
             # a static body that its parent moved: static is what was authored, moving along is what the parent does
             rec.kinematic = False
@@ -328,10 +341,10 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
             pos += 1
     for c in range(len(world.scene.joints)):
         ref j = world.scene.joints[c]
-        if j.kind == JOINT_BROKEN:
+        if j.kind == JointKind.broken:
             continue  # removed or released: not authored content
-        if j.kind != JOINT_BALL and j.kind != JOINT_DISTANCE and j.kind != JOINT_HINGE and j.kind != JOINT_WELD:
-            raise Error("export_scene: joint " + String(c) + " has kind " + String(j.kind) + " (scene v1 has ball, distance, hinge and weld joints)")
+        if j.kind != JointKind.ball and j.kind != JointKind.distance and j.kind != JointKind.hinge and j.kind != JointKind.weld:
+            raise Error("export_scene: joint " + String(c) + " has kind " + String(j.kind.code()) + " (scene v1 has ball, distance, hinge and weld joints)")
         if not world.scene.joint_has_creation_frame(c):
             raise Error("export_scene: joint " + String(c) + " has a drive, a cone or D6 limit, or a zero-angle reference or collide flag that differs from where it was made (not representable in scene v1)")
         ref e = world.scene.jext[c]
@@ -468,8 +481,6 @@ def _validate_props(p: BodyProps, at: String) raises:
         raise Error(at + "contact zeta is set without contact hertz")
     if not (isfinite(p.adhesion) and p.adhesion >= 0):
         raise Error(at + "adhesion must be finite and >= 0")
-    if p.ccd_mode < 0 or p.ccd_mode > 2:
-        raise Error(at + "ccd must be 0, 1 or 2")
     if not (isfinite(p.sleep_lin) and isfinite(p.sleep_ang)):
         raise Error(at + "sleep thresholds must be finite")
     if p.locks < 0 or p.locks > 63:
@@ -528,20 +539,18 @@ def _validate(doc: SceneDoc) raises:
     for k in range(len(doc.joints)):
         ref j = doc.joints[k]
         var at = "import_scene: joint " + String(k) + ": "
-        if j.kind != JOINT_BALL and j.kind != JOINT_DISTANCE and j.kind != JOINT_HINGE and j.kind != JOINT_WELD:
-            raise Error(at + "unknown kind " + String(j.kind))
+        if j.kind != JointKind.ball and j.kind != JointKind.distance and j.kind != JointKind.hinge and j.kind != JointKind.weld:
+            raise Error(at + "unknown kind " + String(j.kind.code()))
         if j.a < 0 or j.a >= len(doc.bodies) or j.b < 0 or j.b >= len(doc.bodies):
             raise Error(at + "body index out of range")
         if j.a == j.b:
             raise Error(at + "the two bodies must differ")
         if not (_finite3(j.la) and _finite3(j.lb) and _finite3(j.axis_a) and _finite3(j.axis_b) and isfinite(j.rest)):
             raise Error(at + "anchors, axes and rest length must be finite")
-        if j.kind == JOINT_DISTANCE and j.rest < 0:
+        if j.kind == JointKind.distance and j.rest < 0:
             raise Error(at + "rest length must be >= 0")
         if not (isfinite(j.lo) and isfinite(j.hi) and j.lo <= j.hi):
             raise Error(at + "limits must be finite with lo <= hi")
-        if j.motor != MOTOR_NONE and j.motor != MOTOR_VELOCITY and j.motor != MOTOR_POSITION:
-            raise Error(at + "unknown motor mode " + String(j.motor))
         if not (isfinite(j.target) and isfinite(j.max_force) and j.max_force >= 0 and isfinite(j.m_hertz) and isfinite(j.m_zeta)):
             raise Error(at + "motor values must be finite with max_force >= 0")
         if not (isfinite(j.s_hertz) and isfinite(j.s_zeta) and isfinite(j.s_rest)):
@@ -771,8 +780,8 @@ def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     _push(out, p + "friction", _t(q.friction))
     _push(out, p + "static_friction", _t(q.static_friction))
     _push(out, p + "restitution", _t(q.restitution))
-    _push(out, p + "friction_combine", String(q.friction_combine))
-    _push(out, p + "restitution_combine", String(q.restitution_combine))
+    _push(out, p + "friction_combine", String(q.friction_combine.code()))
+    _push(out, p + "restitution_combine", String(q.restitution_combine.code()))
     _push(out, p + "lin_damping", _t(q.lin_damping))
     _push(out, p + "ang_damping", _t(q.ang_damping))
     _push(out, p + "gravity_scale", _t(q.gravity_scale))
@@ -784,7 +793,7 @@ def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     _push(out, p + "contact_zeta", _t(q.contact_zeta))
     _push(out, p + "adhesion", _t(q.adhesion))
     _push(out, p + "can_sleep", "true" if q.can_sleep else "false")
-    _push(out, p + "ccd", String(q.ccd_mode))
+    _push(out, p + "ccd", String(q.ccd_mode.code()))
     _push(out, p + "report", "true" if q.report else "false")
     _push(out, p + "sleep_lin", _t(q.sleep_lin))
     _push(out, p + "sleep_ang", _t(q.sleep_ang))
@@ -808,11 +817,11 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
             var p = "joint." + String(k) + "."
             ref j = doc.joints[k]
             var kn = "ball"
-            if j.kind == JOINT_DISTANCE:
+            if j.kind == JointKind.distance:
                 kn = "distance"
-            elif j.kind == JOINT_HINGE:
+            elif j.kind == JointKind.hinge:
                 kn = "hinge"
-            elif j.kind == JOINT_WELD:
+            elif j.kind == JointKind.weld:
                 kn = "weld"
             _push(out, p + "kind", kn)
             _push(out, p + "a", String(j.a))
@@ -828,9 +837,9 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
                 _push(out, p + "limit.hi", _t(j.hi))
             if j.has_motor():
                 var mn = "none"
-                if j.motor == MOTOR_VELOCITY:
+                if j.motor == MotorMode.velocity:
                     mn = "velocity"
-                elif j.motor == MOTOR_POSITION:
+                elif j.motor == MotorMode.position:
                     mn = "position"
                 _push(out, p + "motor.mode", mn)
                 _push(out, p + "motor.target", _t(j.target))
@@ -965,11 +974,11 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
                 UInt32(rows.uint(p + "material")), rows.uint(p + "user"),
                 BodyProps(
                     rows.real(p + "friction"), rows.real(p + "static_friction"), rows.real(p + "restitution"),
-                    rows.int(p + "friction_combine"), rows.int(p + "restitution_combine"),
+                    _combine_of(rows.int(p + "friction_combine"), p), _combine_of(rows.int(p + "restitution_combine"), p),
                     rows.real(p + "lin_damping"), rows.real(p + "ang_damping"), rows.real(p + "gravity_scale"),
                     rows.real(p + "max_lin"), rows.real(p + "max_ang"), rows.real(p + "rolling"),
                     rows.real(p + "spinning"), rows.real(p + "contact_hertz"), rows.real(p + "contact_zeta"),
-                    rows.real(p + "adhesion"), rows.flag(p + "can_sleep"), rows.int(p + "ccd"),
+                    rows.real(p + "adhesion"), rows.flag(p + "can_sleep"), _ccd_of(rows.int(p + "ccd"), p),
                     rows.flag(p + "report"), rows.real(p + "sleep_lin"), rows.real(p + "sleep_ang"),
                     rows.int(p + "locks"),
                 ),
@@ -983,13 +992,13 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
         for k in range(nj):
             var p = "joint." + String(k) + "."
             var kt = rows.text(p + "kind")
-            var kind = JOINT_BALL
+            var kind = JointKind.ball
             if kt == "distance":
-                kind = JOINT_DISTANCE
+                kind = JointKind.distance
             elif kt == "hinge":
-                kind = JOINT_HINGE
+                kind = JointKind.hinge
             elif kt == "weld":
-                kind = JOINT_WELD
+                kind = JointKind.weld
             elif kt != "ball":
                 raise Error("scene_from_fields: `" + p + "kind` must be ball, distance, hinge or weld, got `" + kt + "`")
             var sj = SceneJoint.plain(kind, rows.int(p + "a"), rows.int(p + "b"), rows.vec(p + "la"), rows.vec(p + "lb"), rows.real(p + "rest"), rows.vec(p + "axis_a"), rows.vec(p + "axis_b"))
@@ -1000,9 +1009,9 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
             if rows.has(p + "motor.mode"):
                 var mt = rows.text(p + "motor.mode")
                 if mt == "velocity":
-                    sj.motor = MOTOR_VELOCITY
+                    sj.motor = MotorMode.velocity
                 elif mt == "position":
-                    sj.motor = MOTOR_POSITION
+                    sj.motor = MotorMode.position
                 elif mt != "none":
                     raise Error("scene_from_fields: `" + p + "motor.mode` must be none, velocity or position, got `" + mt + "`")
                 sj.target = rows.real(p + "motor.target")
@@ -1070,12 +1079,12 @@ def scene_diff(a: List[SceneField], b: List[SceneField]) -> List[SceneChange]:
         var path = a[i].path
         var other = in_b.get(path)
         if not other:
-            out.append(SceneChange(CHANGE_REMOVED, path, a[i].text, String()))
+            out.append(SceneChange(ChangeKind.removed, path, a[i].text, String()))
         elif other.value() != a[i].text:
-            out.append(SceneChange(CHANGE_CHANGED, path, a[i].text, other.value()))
+            out.append(SceneChange(ChangeKind.changed, path, a[i].text, other.value()))
     for i in range(len(b)):
         if b[i].path not in in_a:
-            out.append(SceneChange(CHANGE_ADDED, b[i].path, String(), b[i].text))
+            out.append(SceneChange(ChangeKind.added, b[i].path, String(), b[i].text))
     return out^
 
 
@@ -1088,9 +1097,9 @@ def scene_apply(base: List[SceneField], changes: List[SceneChange]) raises -> Li
     var added = List[SceneField]()
     for i in range(len(changes)):
         ref c = changes[i]
-        if c.kind == CHANGE_ADDED:
+        if c.kind == ChangeKind.added:
             added.append(SceneField(c.path, c.after))
-        elif c.kind == CHANGE_REMOVED:
+        elif c.kind == ChangeKind.removed:
             removed[c.path] = True
             before[c.path] = c.before
         else:
@@ -1160,7 +1169,7 @@ def refresh_flags(mut world: EmbedWorld):
             continue
         if world.scene.bset.report[k]:
             any_report = True
-        if Int(world.scene.bset.ccd_mode[k]) == 2:
+        if world.scene.bset.ccd_mode[k] == .bullet:
             any_bullet = True
     world.scene.bset.any_report = any_report
     world.scene.bset.any_bullet = any_bullet
@@ -1186,7 +1195,7 @@ def _write_props(mut world: EmbedWorld, slot: Int, p: BodyProps, refresh: Bool =
     bs.contact_zeta[slot] = p.contact_zeta
     bs.adhesion[slot] = p.adhesion
     bs.can_sleep[slot] = p.can_sleep
-    bs.ccd_mode[slot] = UInt8(p.ccd_mode)
+    bs.ccd_mode[slot] = p.ccd_mode
     bs.report[slot] = p.report
     bs.sleep_lin[slot] = p.sleep_lin
     bs.sleep_ang[slot] = p.sleep_ang

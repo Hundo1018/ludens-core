@@ -36,14 +36,11 @@ from std.math import sqrt, nan
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
-from collision.material import (
-    COMBINE_GEOMETRIC, COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX,
-)
+from collision.material import Combine
 from physics2d.shape2d import Poly2, Rot2, PI
-from physics2d.dim_world import (
-    World, Shape3, BodyId, Material, VT, BT, ShapeT, RotT, MOTION_DYNAMIC, MOTION_STATIC, rot_identity,
-)
-from physics2d.dim_mixed import MixedWorld, Plane3, DIM_OK, DIM_REFUSED_LOCKS
+from physics2d.dim_world import World, Shape3, BodyId, Material, VT, BT, ShapeT, RotT, rot_identity
+from physics2d.motion import Motion
+from physics2d.dim_mixed import MixedWorld, Plane3, DimChange
 
 comptime DT: Real = Real(1) / 60
 
@@ -90,12 +87,12 @@ def slope[D: Int](tan: Real) -> VT[D]:
 
 def with_floor[D: Int](g: VT[D]) raises -> World[D]:
     var w = World[D](g)
-    _ = w.add_body(box[D](200, 0.5), vec[D](0, -0.5), rot_identity[D](), MOTION_STATIC)
+    _ = w.add_body(box[D](200, 0.5), vec[D](0, -0.5), rot_identity[D](), Motion.static)
     return w^
 
 
 def add[D: Int](mut w: World[D], s: ShapeT[D], x: Real, y: Real) raises -> BodyId:
-    var id = w.add_body(s, vec[D](x, y), rot_identity[D](), MOTION_DYNAMIC)
+    var id = w.add_body(s, vec[D](x, y), rot_identity[D](), Motion.dynamic)
     w.can_sleep[id.slot] = False
     return id
 
@@ -120,7 +117,7 @@ def slide_from[D: Int](tan: Real, mu_s: Real, v0: Real) raises -> Vec2:
     return Vec2(w.v[b.slot][0], w.c[b.slot][0])
 
 
-def deceleration[D: Int](mode_floor: Int, mode_box: Int) raises -> Real:
+def deceleration[D: Int](mode_floor: Combine, mode_box: Combine) raises -> Real:
     var w = with_floor[D](vec[D](0, -10))
     var b = add[D](w, box[D](0.5, 0.25), 0, 0.25)
     var f = BodyId(0, w.gen[0])
@@ -137,7 +134,7 @@ def deceleration[D: Int](mode_floor: Int, mode_box: Int) raises -> Real:
     return (10 - w.v[b.slot][0]) / 5  # over g x 0.5 s
 
 
-def rebound[D: Int](mode: Int) raises -> Real:
+def rebound[D: Int](mode: Combine) raises -> Real:
     """Upward speed after a ball (e = 0.9) falls on a floor (e = 0.3) at 5 m/s."""
     var w = with_floor[D](vec[D](0, 0))
     var b = add[D](w, ball[D](0.5), 0, 1)
@@ -181,15 +178,15 @@ def both[D: Int](mut s: Suite) raises:
 
     # 2. combine modes
     var names = [String("geometric"), String("average"), String("minimum"), String("product"), String("maximum")]
-    var modes = [COMBINE_GEOMETRIC, COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX]
+    var modes = [Combine.geometric, Combine.average, Combine.minimum, Combine.multiply, Combine.maximum]
     var want = [Real(0.4), Real(0.5), Real(0.2), Real(0.16), Real(0.8)]
     for k in range(5):
         var got = deceleration[D](modes[k], modes[k])
         s.check(abs(got - want[k]) < 0.01, d + "friction 0.2 on 0.8, " + names[k] + ": " + String(got) + " want " + String(want[k]))
-    s.check(abs(deceleration[D](COMBINE_MIN, COMBINE_MAX) - 0.8) < 0.01, d + "minimum against maximum: maximum wins")
-    s.check(abs(deceleration[D](COMBINE_MULTIPLY, COMBINE_GEOMETRIC) - 0.16) < 0.01, d + "product against the default: product wins")
-    s.check(abs(rebound[D](COMBINE_MAX) - 0.9) < 0.01, d + "restitution, maximum: 0.9")
-    s.check(abs(rebound[D](COMBINE_MIN) - 0.3) < 0.01, d + "restitution, minimum: 0.3")
+    s.check(abs(deceleration[D](Combine.minimum, Combine.maximum) - 0.8) < 0.01, d + "minimum against maximum: maximum wins")
+    s.check(abs(deceleration[D](Combine.multiply, Combine.geometric) - 0.16) < 0.01, d + "product against the default: product wins")
+    s.check(abs(rebound[D](Combine.maximum) - 0.9) < 0.01, d + "restitution, maximum: 0.9")
+    s.check(abs(rebound[D](Combine.minimum) - 0.3) < 0.01, d + "restitution, minimum: 0.3")
 
     # 3. rolling resistance
     var k_i: Real = 0.5 if D == 2 else 0.4
@@ -209,7 +206,7 @@ def both[D: Int](mut s: Suite) raises:
     for turn in range(2):
         var w = World[D](vec[D](0, -10))
         var f = w.add_body(
-            box[D](200, 0.5), vec[D](0, -0.5), rot_identity[D]() if turn == 0 else half_turn[D](), MOTION_STATIC
+            box[D](200, 0.5), vec[D](0, -0.5), rot_identity[D]() if turn == 0 else half_turn[D](), Motion.static
         )
         var b = add[D](w, box[D](0.5, 0.25), 0, 0.25)
         w.can_sleep[b.slot] = True
@@ -253,7 +250,7 @@ def both[D: Int](mut s: Suite) raises:
         for kind in range(2):
             var z = World[D](vec[D](0, 0))
             var wall = axis == 1 and kind == 1
-            var still = z.add_body(box[D](0.5, 0.5), vec[D](0, 0), rot_identity[D](), MOTION_STATIC if wall else MOTION_DYNAMIC)
+            var still = z.add_body(box[D](0.5, 0.5), vec[D](0, 0), rot_identity[D](), Motion.static if wall else Motion.dynamic)
             if not wall:
                 z.set_axis_locks(still, vec[D](0, Real(1) if kind == 0 else Real(0)), about_z[D](1))
             var hit = add[D](z, box[D](0.5, 0.5), Real(-3) if axis == 0 else Real(0), Real(0) if axis == 0 else Real(-3))
@@ -287,13 +284,13 @@ def both[D: Int](mut s: Suite) raises:
         elif k == 3:
             m.rolling = -0.1
         elif k == 4:
-            m.friction_combine = 9
+            m.static_friction = Real.max * 2
         elif k == 5:
             m.static_friction = nan[DType.float32]()
         elif k == 6:
             m.spinning = Real.max * 2
         elif k == 7:
-            m.restitution_combine = -5
+            m.rolling = nan[DType.float32]()
         try:
             if k == 8:
                 bw.set_surface_velocity(bb, vec[D](nan[DType.float32](), 0))
@@ -329,7 +326,7 @@ def only_3d(mut s: Suite) raises:
     var door = World[3](Vec3(0, 0, 0, 0))
     var leaf = add[3](door, Shape3.box(1, 1, 0.1), 0, 0)
     door.set_axis_locks(leaf, Vec3(1, 1, 1, 0), Vec3(1, 0, 1, 0))
-    var bullet = door.add_body(Shape3.sphere(0.2), Vec3(0.8, 0.7, -3, 0), Quat.identity(), MOTION_DYNAMIC)
+    var bullet = door.add_body(Shape3.sphere(0.2), Vec3(0.8, 0.7, -3, 0), Quat.identity(), Motion.dynamic)
     door.set_velocity(bullet, Vec3(0, 0, 20, 0), Vec3(0, 0, 0, 0))
     var other: Real = 0
     for _ in range(60):
@@ -342,10 +339,10 @@ def only_3d(mut s: Suite) raises:
 def changes(mut s: Suite) raises:
     # 8. lowering and raising
     var w = MixedWorld(Vec3(0, -10, 0, 0))
-    _ = w.add_2d(Poly2.box(50, 0.5), Vec2(0, -0.5), Rot2.identity(), MOTION_STATIC)
-    var id = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 5, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    _ = w.add_2d(Poly2.box(50, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var id = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 5, 0, 0), Quat.identity(), Motion.dynamic)
     var b = w.body(id)
-    var m = Material(friction=0.1, static_friction=0.2, friction_combine=COMBINE_MIN, restitution=0.7, restitution_combine=COMBINE_MULTIPLY, rolling=0.03, spinning=0.04)
+    var m = Material(friction=0.1, static_friction=0.2, friction_combine=Combine.minimum, restitution=0.7, restitution_combine=Combine.multiply, rolling=0.03, spinning=0.04)
     w.w3.set_material(b, m)
     w.w3.category[b.slot] = 4
     w.w3.mask[b.slot] = 0
@@ -355,7 +352,7 @@ def changes(mut s: Suite) raises:
     w.w3.can_sleep[b.slot] = False
     w.w3.set_surface_velocity(b, Vec3(1, 2, 3, 0))
     w.w3.set_axis_locks(b, Vec3(1, 0, 1, 0), Vec3(1, 1, 0, 0))
-    s.eqi(w.lower(id), DIM_OK, "lowered")
+    s.check(w.lower(id) == DimChange.ok, "lowered")
     var j = w.body(id).slot
     s.check(w.w2s[0].material(w.body(id)) == m, "the material is the same on the plane")
     s.check(w.w2s[0].category[j] == 4 and w.w2s[0].mask[j] == 0, "category and mask are the same on the plane")
@@ -366,7 +363,7 @@ def changes(mut s: Suite) raises:
         w.step(DT)
     s.check(w.w2s[0].c[j][1] < -2, "with mask 0 it falls through the 2D floor, y " + String(w.w2s[0].c[j][1]))
     w.w2s[0].gravity_scale[j] = 0.125
-    s.eqi(w.raise_up(id), DIM_OK, "raised")
+    s.check(w.raise_up(id) == DimChange.ok, "raised")
     var r = w.body(id)
     s.check(w.w3.material(r) == m and w.w3.mask[r.slot] == 0 and w.w3.gravity_scale[r.slot] == 0.125, "raised with its material, its mask and the gravity scale set on the plane")
     s.check(w.w3.surface[r.slot][2] == 3 and w.w3.free_lin[r.slot][2] == 0 and w.w3.free_ang[r.slot][0] == 0 and w.w3.free_ang[r.slot][2] == 1, "and the parts that left the plane")
@@ -374,21 +371,21 @@ def changes(mut s: Suite) raises:
     var o = MixedWorld(Vec3(0, 0, 0, 0))
     var c45 = sqrt(Real(0.5))
     var tilted = o.add_plane(Plane3.from_view(Vec3(0, 0, 0, 0), Vec3(c45, c45, 0, 0), Vec3(-c45, c45, 0, 0)))
-    var e = o.add_3d(Shape3.sphere(0.5), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var e = o.add_3d(Shape3.sphere(0.5), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
     o.w3.set_axis_locks(o.body(e), Vec3(1, 0, 0, 0), Vec3(0, 0, 0, 0))
-    s.eqi(o.lower(e, tilted), DIM_REFUSED_LOCKS, "x locked, plane axes at 45 degrees: refused")
+    s.check(o.lower(e, tilted) == DimChange.refused_locks, "x locked, plane axes at 45 degrees: refused")
     s.eqi(o.dimension(e), 3, "and still 3D")
     o.w3.set_axis_locks(o.body(e), Vec3(1, 1, 0, 0), Vec3(0, 0, 0, 0))
-    s.eqi(o.lower(e, tilted), DIM_OK, "x and y locked: both plane axes are locked")
+    s.check(o.lower(e, tilted) == DimChange.ok, "x and y locked: both plane axes are locked")
     var ej = o.body(e).slot
     s.check(o.w2s[tilted].free_lin[ej][0] == 0 and o.w2s[tilted].free_lin[ej][1] == 0, "neither axis of the plane is free")
     o.w2s[tilted].set_axis_locks(o.body(e), Vec2(0, 0), 0)
-    s.eqi(o.raise_up(e), DIM_REFUSED_LOCKS, "freed on the oblique plane: no world axis to free, raising is refused")
+    s.check(o.raise_up(e) == DimChange.refused_locks, "freed on the oblique plane: no world axis to free, raising is refused")
 
     # a plane that moves keeps them too, and forces given before a change act after it
     var p = MixedWorld(Vec3(0, 0, 0, 0))
     var k = p.add_plane(Plane3.xy(0))
-    var x = p.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0, 0), Quat.identity(), MOTION_DYNAMIC)
+    var x = p.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
     p.w3.set_material(p.body(x), m)
     p.w3.mask[p.body(x).slot] = 2
     p.w3.set_axis_locks(p.body(x), Vec3(0, 1, 0, 0), Vec3(0, 0, 0, 0))
@@ -398,12 +395,12 @@ def changes(mut s: Suite) raises:
     p.step(DT)
     var xj = p.body(x).slot
     s.check(p.dimension(x) == 2 and abs(p.w2s[k].v[xj][0] - 1) < 1e-5, "60 N on 1 kg for one tick, lowered in that tick: 1 m/s, " + String(p.w2s[k].v[xj][0]))
-    s.eqi(p.move_plane(k, Plane3.xz(0)), DIM_OK, "the plane turns from xy to xz")
+    s.check(p.move_plane(k, Plane3.xz(0)) == DimChange.ok, "the plane turns from xy to xz")
     xj = p.body(x).slot
     s.check(p.w2s[k].material(p.body(x)) == m and p.w2s[k].mask[xj] == 2, "material and mask are kept when the plane turns")
     s.check(p.w2s[k].free_lin[xj][0] == 1 and p.w2s[k].free_lin[xj][1] == 1, "the y lock is along the new normal: both axes free")
     s.check(abs(p.w2s[k].surface[xj][0] - 1) < 1e-5 and abs(p.w2s[k].surface[xj][1] + 3) < 1e-5, "the surface velocity is its part in the new plane, " + String(p.w2s[k].surface[xj][0]) + ", " + String(p.w2s[k].surface[xj][1]))
-    s.eqi(p.raise_up(x), DIM_OK, "raised")
+    s.check(p.raise_up(x) == DimChange.ok, "raised")
     s.check(p.w3.free_lin[p.body(x).slot][1] == 0 and p.w3.surface[p.body(x).slot][1] == 2, "with the y lock and the y part of the surface velocity")
     s.check(p.w3.surface[p.body(x).slot][0] == 1 and p.w3.surface[p.body(x).slot][2] == 3, "and the other parts bit for bit")
 
@@ -417,9 +414,9 @@ def across(mut s: Suite) raises:
             var c = Real(1) / sqrt(1 + tan * tan)
             var g = Vec3(10 * tan * c, -10 * c, 0, 0) if face == 0 else Vec3(10 * tan * c, 0, -10 * c, 0)
             var w = MixedWorld(g)
-            var f = w.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), MOTION_STATIC)
+            var f = w.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), Motion.static)
             var at = Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0)
-            var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), at, Quat.identity(), MOTION_DYNAMIC)
+            var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), at, Quat.identity(), Motion.dynamic)
             var mat = Material(friction=0.3, static_friction=0.6)
             w.w2s[0].set_material(w.body(f), mat)
             w.w3.set_material(w.body(e), mat)
@@ -434,16 +431,16 @@ def across(mut s: Suite) raises:
                 s.check(abs(v - want) < 0.03 * want, name + ": sliding it goes on under kinetic friction, " + String(v) + " want " + String(want))
         var bg = Vec3(0, -10, 0, 0) if face == 0 else Vec3(0, 0, -10, 0)
         var bw = MixedWorld(bg)
-        var belt = bw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), MOTION_STATIC)
+        var belt = bw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), Motion.static)
         bw.w2s[0].set_surface_velocity(bw.body(belt), Vec2(2, 0))
-        _ = bw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+        _ = bw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
         for _ in range(120):
             bw.step(DT)
         if face == 1:
             # started under a sleeping box
             var sw = MixedWorld(bg)
-            var sf = sw.add_2d(Poly2.box(50, 50), Vec2(0, 0), Rot2.identity(), MOTION_STATIC)
-            _ = sw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+            var sf = sw.add_2d(Poly2.box(50, 50), Vec2(0, 0), Rot2.identity(), Motion.static)
+            _ = sw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
             for _ in range(120):
                 sw.step(DT)
             s.check(not sw.w3.awake[0], "the 3D box sleeps on the 2D floor")
@@ -453,17 +450,17 @@ def across(mut s: Suite) raises:
             s.check(abs(sw.w3.v[0][0] - 2) < 0.03, "the belt wakes it and carries it at " + String(sw.w3.v[0][0]) + " m/s")
         # a 3D box locked along x stays on the belt
         var lw = MixedWorld(bg)
-        var lf = lw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), MOTION_STATIC)
+        var lf = lw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), Motion.static)
         lw.w2s[0].set_surface_velocity(lw.body(lf), Vec2(2, 0))
-        var le = lw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+        var le = lw.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
         lw.w3.set_axis_locks(lw.body(le), Vec3(1, 0, 0, 0), Vec3(1, 1, 1, 0))
         for _ in range(120):
             lw.step(DT)
         s.check(lw.w3.c[0][0] == 0 and abs(lw.w3.c[0][1 if face == 0 else 2] - 0.5) < 0.01, name + ": locked along x the belt does not move it")
         s.check(abs(bw.w3.v[0][0] - 2) < 0.03, name + ": a 2D belt carries a 3D box at " + String(bw.w3.v[0][0]) + " m/s")
         var rw = MixedWorld(bg)
-        _ = rw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), MOTION_STATIC)
-        var re = rw.add_3d(Shape3.sphere(0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), MOTION_DYNAMIC)
+        _ = rw.add_2d(Poly2.box(50, Real(0.5) if face == 0 else Real(50)), Vec2(0, Real(-0.5) if face == 0 else Real(0)), Rot2.identity(), Motion.static)
+        var re = rw.add_3d(Shape3.sphere(0.5), Vec3(0, 0.5, 0, 0) if face == 0 else Vec3(0, 0, 0.5, 0), Quat.identity(), Motion.dynamic)
         var rm = rw.w3.material(rw.body(re))
         rm.rolling = 0.02
         rw.w3.set_material(rw.body(re), rm)

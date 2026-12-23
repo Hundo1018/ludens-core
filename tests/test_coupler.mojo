@@ -12,7 +12,7 @@ from std.math import isfinite, sqrt
 from harness.runner import Suite
 from geometry.vec import Real
 from diag.counters import Counters, COUPLING_REJECTED
-from physics.coupler import Coupler, CoupledPart, EXPLICIT, INTERP, ITERATED
+from physics.coupler import Coupler, CoupledPart, Exchange
 from physics.state_io import StateWriter, StateReader
 from physics.serialize import BinWriter, BinReader
 
@@ -147,7 +147,7 @@ def energy(a: MassA, b: MassB) -> Real:
     return 0.5 * a.m * a.v * a.v + 0.5 * a.k * a.x * a.x + 0.5 * b.m * b.v * b.v + 0.5 * a.kc * d * d
 
 
-def make(kc: Real, ratio: Int, scheme: Int) raises -> Coupler[MassA, MassB]:
+def make(kc: Real, ratio: Int, scheme: Exchange) raises -> Coupler[MassA, MassB]:
     # A: 1 kg on 100 N/m; B: 0.01 kg on kc. Start: A displaced 0.1 m, B at rest at 0.
     return Coupler[MassA, MassB](MassA(0.1, 1.0, 100.0, kc), MassB(0.0, 0.01, kc), ratio, scheme)
 
@@ -173,7 +173,7 @@ def monolithic(kc: Real, h: Real, steps: Int) -> Real:
     return 0.5 * va * va + 0.5 * 100.0 * xa * xa + 0.5 * 0.01 * vb * vb + 0.5 * kc * d * d
 
 
-def worst_energy(kc: Real, ratio: Int, scheme: Int, steps: Int, mut counters: Counters) raises -> Real:
+def worst_energy(kc: Real, ratio: Int, scheme: Exchange, steps: Int, mut counters: Counters) raises -> Real:
     """Largest |E / E0 - 1| over `steps` steps of 4 ms."""
     var c = make(kc, ratio, scheme)
     var e0 = energy(c.a, c.b)
@@ -186,7 +186,7 @@ def worst_energy(kc: Real, ratio: Int, scheme: Int, steps: Int, mut counters: Co
 
 def nan_case(mut s: Suite, mut counters: Counters) raises:
     """One side NaN: B keeps the last finite data and continues, counter moves."""
-    var n = Coupler[MassA, MassB](MassA(0.1, 1.0, 100.0, 400.0, fail_at=101), MassB(0.0, 0.01, 400.0), 4, INTERP)
+    var n = Coupler[MassA, MassB](MassA(0.1, 1.0, 100.0, 400.0, fail_at=101), MassB(0.0, 0.01, 400.0), 4, Exchange.interpolated)
     run(n, 1e-3, 100, counters)
     var before = counters.get(COUPLING_REJECTED)
     var xa_last = n.a.x
@@ -200,17 +200,17 @@ def main() raises:
     var s = Suite("coupler")
     var counters = Counters()
 
-    # ratio 1: INTERP is EXPLICIT exactly
-    var ce = make(400.0, 1, EXPLICIT)
-    var ci = make(400.0, 1, INTERP)
+    # ratio 1: Exchange.interpolated is Exchange.held exactly
+    var ce = make(400.0, 1, Exchange.held)
+    var ci = make(400.0, 1, Exchange.interpolated)
     run(ce, 1e-3, 2000, counters)
     run(ci, 1e-3, 2000, counters)
     s.check(ce.a.x == ci.a.x and ce.b.x == ci.b.x and ce.b.v == ci.b.v, "ratio 1: INTERP == EXPLICIT bit for bit")
 
     # weak coupling: the three schemes agree (amplitude 0.1 m)
-    var w0 = make(1e-3, 4, EXPLICIT)
-    var w1 = make(1e-3, 4, INTERP)
-    var w2 = make(1e-3, 4, ITERATED)
+    var w0 = make(1e-3, 4, Exchange.held)
+    var w1 = make(1e-3, 4, Exchange.interpolated)
+    var w2 = make(1e-3, 4, Exchange.iterated)
     run(w0, 1e-3, 2000, counters)
     run(w1, 1e-3, 2000, counters)
     run(w2, 1e-3, 2000, counters)
@@ -223,9 +223,9 @@ def main() raises:
     var gaps = List[Real]()
     for dt in [Real(2e-3), Real(1e-3), Real(5e-4)]:
         var steps = Int(0.5 / dt + 0.5)
-        var g0 = make(40.0, 4, EXPLICIT)
-        var g1 = make(40.0, 4, INTERP)
-        var g2 = make(40.0, 4, ITERATED)
+        var g0 = make(40.0, 4, Exchange.held)
+        var g1 = make(40.0, 4, Exchange.interpolated)
+        var g2 = make(40.0, 4, Exchange.iterated)
         run(g0, dt, steps, counters)
         run(g1, dt, steps, counters)
         run(g2, dt, steps, counters)
@@ -238,16 +238,16 @@ def main() raises:
     var worse = 0
     for kc in [Real(400.0), Real(40.0)]:
         for ratio in [2, 4, 8, 16]:
-            var d0 = worst_energy(kc, ratio, EXPLICIT, 500, counters)
-            var d1 = worst_energy(kc, ratio, INTERP, 500, counters)
-            var d2 = worst_energy(kc, ratio, ITERATED, 500, counters)
+            var d0 = worst_energy(kc, ratio, Exchange.held, 500, counters)
+            var d1 = worst_energy(kc, ratio, Exchange.interpolated, 500, counters)
+            var d2 = worst_energy(kc, ratio, Exchange.iterated, 500, counters)
             print("  ", kc, "|", ratio, "|", d0, "|", d1, "|", d2)
             if not (d1 < d0):
                 worse += 1
     s.check(worse == 0, "ratio 2..16: interpolated substeps change the energy less than held data")
 
-    # ITERATED reaches its fixed point
-    var it = make(400.0, 4, ITERATED)
+    # Exchange.iterated reaches its fixed point
+    var it = make(400.0, 4, Exchange.iterated)
     var most = 0
     for _ in range(100):
         it.step(4e-3, counters)
@@ -256,8 +256,8 @@ def main() raises:
     s.check(most < it.max_iters, "ITERATED converges within its pass budget")
 
     # conservation diagnostic: imbalance shrinks with dt (first order)
-    var i1 = make(400.0, 4, INTERP)
-    var i2 = make(400.0, 4, INTERP)
+    var i1 = make(400.0, 4, Exchange.interpolated)
+    var i2 = make(400.0, 4, Exchange.interpolated)
     run(i1, 4e-3, 250, counters)
     run(i2, 2e-3, 500, counters)
     print("interface impulse imbalance, max per step: dt 4 ms", i1.max_imbalance, " dt 2 ms", i2.max_imbalance)
@@ -266,24 +266,20 @@ def main() raises:
     nan_case(s, counters)
 
     # substep ratio 1000:1 runs and stays bounded
-    var big = worst_energy(400.0, 1000, INTERP, 50, counters)
+    var big = worst_energy(400.0, 1000, Exchange.interpolated, 50, counters)
     print("ratio 1000:1, 0.2 s: worst |E/E0 - 1|", big)
     s.check(isfinite(big) and big < 1, "ratio 1000:1: finite, energy within 100 %")
 
     # bad arguments raise
     var raised = 0
     try:
-        _ = make(400.0, 0, EXPLICIT)
+        _ = make(400.0, 0, Exchange.held)
     except:
         raised += 1
-    try:
-        _ = make(400.0, 1, 7)
-    except:
-        raised += 1
-    s.check(raised == 2, "ratio < 1 and unknown scheme raise")
+    s.check(raised == 1, "ratio < 1 raises")
 
     # snapshot: a coupler restored from bytes continues bit for bit
-    for scheme in [EXPLICIT, INTERP, ITERATED]:
+    for scheme in [Exchange.held, Exchange.interpolated, Exchange.iterated]:
         var live = make(400.0, 4, scheme)
         run(live, 2e-3, 60, counters)
         var w = BinWriter()
@@ -296,11 +292,11 @@ def main() raises:
         s.check(
             back.a.x == live.a.x and back.b.x == live.b.x and back.b.v == live.b.v
             and back.max_imbalance == live.max_imbalance,
-            "snapshot after 60 steps, 60 more: same as uninterrupted (scheme " + String(scheme) + ")",
+            "snapshot after 60 steps, 60 more: same as uninterrupted (scheme " + String(scheme.code()) + ")",
         )
-    var other = make(400.0, 2, EXPLICIT)
+    var other = make(400.0, 2, Exchange.held)
     var ws = BinWriter()
-    make(400.0, 4, EXPLICIT).write_state(ws)
+    make(400.0, 4, Exchange.held).write_state(ws)
     var bad_schedule = False
     try:
         var r2 = BinReader(ws.b.copy())

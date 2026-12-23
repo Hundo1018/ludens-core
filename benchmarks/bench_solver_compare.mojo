@@ -11,7 +11,7 @@ the four rows are the solver choices `ContactScene6` has now:
   soft PGS 1 x 8    `SolverConfig` with 1 substep and 8 iterations
   soft step 4 x 2   the default (17.100 item 4): 4 substeps, 2 iterations
   soft step 8 x 1   8 substeps, 1 iteration (the "small steps" end)
-  block 4 x 2       the default with `contact_solver = CONTACT_BLOCK` (17.50):
+  block 4 x 2       the default with `contact_solver = .block` (17.50):
                     a manifold's points solved together
 
 Scenes (built by functions so they can move to `World[3]`, 17.107):
@@ -42,7 +42,7 @@ from harness.bench import now
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6, Joint6
-from physics.solver_config import SolverConfig, CONTACT_BLOCK
+from physics.solver_config import SolverConfig, ContactSolve
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -95,7 +95,7 @@ def _cfg(variant: Int) -> SolverConfig:
         c.substeps = 8
         c.iters = 1
     elif variant == 4:
-        c.contact_solver = CONTACT_BLOCK
+        c.contact_solver = ContactSolve.block
     return c^
 
 

@@ -34,7 +34,7 @@
 "collision.pipeline" = { status = "pending", issue = 159 }
 "collision.queries" = { status = "pending", issue = 159 }
 "collision.toi" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
-"collision.trimesh" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.trimesh" = { status = "exposed" }
 "collision.world_query" = { status = "exposed" }
 "diag.arena" = { status = "pending", issue = 159 }
 "diag.counters" = { status = "exposed" }
@@ -50,7 +50,8 @@
 "ecs.commands" = { status = "pending", issue = 159 }
 "ecs.component" = { status = "exposed" }
 "ecs.entity" = { status = "exposed" }
-"ecs.entity_undo" = { status = "pending", issue = 159 }
+"ecs.entity_undo" = { status = "exposed" }
+"ecs.field_diff" = { status = "exposed" }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
 "ecs.motor_transform" = { status = "pending", issue = 159 }
@@ -59,10 +60,11 @@
 "ecs.query" = { status = "pending", issue = 159 }
 "ecs.reactive_backend" = { status = "pending", issue = 159 }
 "ecs.relations" = { status = "exposed" }
-"ecs.schema" = { status = "pending", issue = 159 }
+"ecs.retired" = { status = "internal", reason = "實體編號的世代，只給六個 StorageBackend 用" }
+"ecs.schema" = { status = "exposed" }
 "ecs.sparse_backend" = { status = "exposed" }
 "ecs.sparse_set" = { status = "pending", issue = 159 }
-"ecs.storage" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"ecs.storage" = { status = "exposed" }
 "ecs.system" = { status = "pending", issue = 159 }
 "ecs.transform" = { status = "exposed" }
 "ecs.transform_systems" = { status = "pending", issue = 159 }
@@ -195,9 +197,10 @@
 "physics.adjoint" = { status = "pending", issue = 159 }
 "physics.artic_batch" = { status = "pending", issue = 159 }
 "physics.body_ref" = { status = "exposed" }
+"physics.body_image" = { status = "exposed" }
 "physics.body_set" = { status = "exposed" }
 "physics.capture" = { status = "exposed" }
-"physics.ccd6" = { status = "exposed" }
+"physics.ccd6" = { status = "internal", reason = "ContactScene6 的步進使用；宿主設定的 CcdMode 在 physics.body_set" }
 "physics.chain" = { status = "pending", issue = 159 }
 "physics.chain_scene" = { status = "pending", issue = 159 }
 "physics.chain_shapes" = { status = "pending", issue = 159 }
@@ -209,7 +212,7 @@
 "physics.collide_par" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.combustion" = { status = "pending", issue = 159 }
 "physics.constraints" = { status = "pending", issue = 159 }
-"physics.contact6" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"physics.contact6" = { status = "exposed" }
 "physics.continuum" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.cosserat_rod" = { status = "pending", issue = 159 }
 "physics.coupler" = { status = "pending", issue = 159 }
@@ -289,6 +292,7 @@
 "physics2d.dim_math" = { status = "pending", issue = 194 }
 "physics2d.dim_over" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
+"physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
 "physics2d.query2d" = { status = "pending", issue = 173 }

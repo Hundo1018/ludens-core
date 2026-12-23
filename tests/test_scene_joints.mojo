@@ -17,8 +17,8 @@ from embed.scene_io import SceneDoc, SceneJoint, export_scene, import_scene, sce
 from embed.world import EmbedWorld
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from physics.joint_ext import MOTOR_NONE, MOTOR_VELOCITY
-from physics.joints6 import JOINT_BALL
+from physics.joint_ext import MotorMode
+from physics.joints6 import JointKind
 
 comptime DT = 1.0 / 60.0
 
@@ -53,7 +53,7 @@ def add_ext(mut w: EmbedWorld) raises:
     w.scene.set_joint_limits(0, -1.0, 1.0)
     w.scene.clear_joint_limits(0)
     w.scene.set_joint_limits(1, -0.3, 0.3)
-    w.scene.set_joint_motor(1, MOTOR_VELOCITY, 2.0, 20.0)
+    w.scene.set_joint_motor(1, MotorMode.velocity, 2.0, 20.0)
     w.scene.set_joint_break(2, 30.0, 30.0)
     w.scene.set_joint_spring(3, 2.0, 0.3, 0.1)
 
@@ -124,8 +124,8 @@ def main() raises:
     var ext = build(he)
     add_ext(ext)
     var edoc = export_scene(ext)
-    s.check(edoc.joints[0].has_limit() and not edoc.joints[0].lim_on and edoc.joints[1].lim_on and edoc.joints[1].motor == MOTOR_VELOCITY
-            and edoc.joints[2].has_break() and edoc.joints[3].has_spring() and edoc.joints[3].motor == MOTOR_NONE,
+    s.check(edoc.joints[0].has_limit() and not edoc.joints[0].lim_on and edoc.joints[1].lim_on and edoc.joints[1].motor == MotorMode.velocity
+            and edoc.joints[2].has_break() and edoc.joints[3].has_spring() and edoc.joints[3].motor == MotorMode.off,
             "export: the cleared limit, hinge limit and motor, weld break threshold and distance spring are in the document")
     var erows = scene_to_fields(edoc)
     var grp = 0
@@ -204,21 +204,18 @@ def main() raises:
         raised = "must differ" in String(e)
     s.check(raised, "a joint from a body to itself is refused")
     bad = good.copy()
-    bad.joints[0].kind = 42
+    bad.joints[0].kind = .rope
     raised = False
     try:
         import_scene(tgt, bad)
     except e:
         raised = "unknown kind" in String(e)
-    s.check(raised, "an unknown joint kind is refused")
+    s.check(raised, "a joint kind scene v1 does not have is refused")
     bad = good.copy()
     bad.joints[1].lim_on = True
     bad.joints[1].lo = 0.5
     bad.joints[1].hi = -0.5
     s.check(import_fails(bad, "lo <= hi"), "a limit with lo > hi is refused, the world untouched")
-    bad = good.copy()
-    bad.joints[1].motor = 7
-    s.check(import_fails(bad, "unknown motor mode"), "an unknown motor mode is refused")
     bad = good.copy()
     bad.joints[2].break_force = 0.0
     s.check(import_fails(bad, "break thresholds"), "a break threshold of 0 is refused")

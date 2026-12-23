@@ -32,8 +32,9 @@ from std.math import sqrt
 from geometry.vec import Real, Vec2
 from geometry.trig import cos
 from physics2d.shape2d import Poly2, dot2, len2, cross_sv
-from physics2d.world2d import World2, BodyId2, MOTION_KINEMATIC, MOTION_DYNAMIC
-from physics2d.tile2d import TILE_ONE_WAY
+from physics2d.world2d import World2, BodyId2
+from physics2d.motion import Motion
+from physics2d.tile2d import Tile
 from physics2d.distance2d import distance
 from physics2d.query2d import cast_shape, overlap_tiles
 from .jump_feel import JumpFeel, JumpConfig
@@ -79,7 +80,7 @@ struct Character2(Copyable, Movable):
             raise Error("Character2: need radius > 0 and half_height > radius")
         self.cfg = cfg
         var h = cfg.half_height - cfg.radius
-        self.body = w.add_capsule(pos, Vec2(0, -h), Vec2(0, h), cfg.radius, MOTION_KINEMATIC)
+        self.body = w.add_capsule(pos, Vec2(0, -h), Vec2(0, h), cfg.radius, Motion.kinematic)
         self.pos = pos
         self.vel = Vec2(0, 0)
         self.on_ground = False
@@ -112,7 +113,7 @@ struct Character2(Copyable, Movable):
         var pressed = jump_pressed
         # moving platform under the feet
         var carry = Vec2(0, 0)
-        if grounded and w.is_valid(self.ground_body) and w.motion[self.ground_body.slot] == MOTION_KINEMATIC:
+        if grounded and w.is_valid(self.ground_body) and w.motion[self.ground_body.slot] == Motion.kinematic:
             var gb = self.ground_body
             var r = self.feet() - w.center(gb)
             carry = (w.velocity(gb) + cross_sv(w.angular_velocity(gb), r)) * dt
@@ -172,7 +173,7 @@ struct Character2(Copyable, Movable):
                     sh = self.shape()
                     moved = True
             for i in range(w.slots()):
-                if not w.alive[i] or i == self.body.slot or w.motion[i] == MOTION_DYNAMIC or w.one_way[i]:
+                if not w.alive[i] or i == self.body.slot or w.motion[i] == Motion.dynamic or w.one_way[i]:
                     continue
                 if (w.category[i] & self.mask) == 0:
                     continue
@@ -198,7 +199,7 @@ struct Character2(Copyable, Movable):
                 break
             var n = h.normal
             self.pos = self.pos + d * h.fraction + n * self.cfg.skin
-            if h.body.slot >= 0 and w.motion[h.body.slot] == MOTION_DYNAMIC:
+            if h.body.slot >= 0 and w.motion[h.body.slot] == Motion.dynamic:
                 w.apply_impulse(h.body, -n * (self.cfg.push_force * dt), h.point)
             var walkable = n[1] >= self.cos_slope
             if not walkable and n[1] > 0 and n[1] < self.cos_slope:
@@ -237,7 +238,7 @@ struct Character2(Copyable, Movable):
         self.ground_body = h.body
         self.ground_cell = h.cell
         if h.cell >= 0:
-            self.ground_one_way = w.tiles.kinds[h.cell] == TILE_ONE_WAY
+            self.ground_one_way = w.tiles.kinds[h.cell] == Tile.one_way
         elif h.body.slot >= 0:
             self.ground_one_way = w.one_way[h.body.slot]
         # keep the feet `skin` above the ground both ways: a fall that ends

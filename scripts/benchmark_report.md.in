@@ -1861,7 +1861,7 @@ noted here as the honest scaling ceiling.
 @bench benchmarks/bench_sleep_wake.mojo
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
-Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
+Four combine modes (`Combine.average`, `minimum`, `multiply`, `maximum`), one pair-rule
 function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
@@ -2721,20 +2721,27 @@ hashes equal.
 
 ## Undo and redo (17.43)
 
-The seam: `UndoLog` keeps the record of each body an edit touched, before and after; `SnapshotUndo` keeps a
-whole-world snapshot before and after. `tests/test_undo.mojo` checks that both return the same world. The first table
-is one edit step (k bodies moved with one `teleport_many`) on a world of n boxes: time to commit the step, time to
-undo it, and the bytes the step keeps. The last column is snapshot time over record time (commit + undo): above 1
-the records are faster.
+The seam: `UndoLog` keeps what an edit changed (the changed fields of a body, an entity or a joint; a whole row, and
+the data of its shape, only for what was added, removed or given another shape); `SnapshotUndo` keeps a whole-world
+snapshot before and after. `tests/test_undo_parity.mojo` runs scripts of 69 kinds of edits through both and checks that
+every undo and redo gives the same world. Each row is one edit through both logs: the time of the edit with its
+transaction, of undo and of redo, and the bytes the step keeps. The last column is snapshot time over log time (edit +
+undo): above 1 the log is faster.
 
-What to read from it. Records cost is proportional to the bodies touched and independent of the world size for a
-small edit; snapshots cost the whole world every step whatever the edit. So for one body the records win by a factor
-that grows with the world, and for an edit that touches every body the snapshot wins: it writes each body once in a
-compact form, while a record is the full editable description of a body (256 bytes, twice). The crossover is between
-10 % and all of the bodies.
+What to read from it:
 
-The second table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio:
-the point is that no column grows with the number of entities, and how the backends differ.
+- The bytes of a step depend on the edit and not on the world: one field of one body is a few hundred bytes in a world of
+  1000 bodies and in one of 100000, where the two snapshots of a step are 36 MB.
+- The time of the edit has a part that grows with the world, a few nanoseconds per body and per joint: an edit can wake
+  any body, so `begin` copies who sleeps and `commit` compares it, and `commit` looks for joints that went with a body.
+  Undo of a field has no such part. Undo of a new parent has one: the hierarchy is put in order again.
+- For an edit of every body both take about the same time, and the log keeps a quarter of the bytes.
+- A deleted body takes the data of its shape along (a mesh of 20000 triangles is 3.4 MB); a brush on a height field keeps
+  the blocks of 16 x 16 samples it touches, whatever the size of the field.
+- A step costs the same with 10 steps in the log and with 100000.
+
+The last table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio: the point
+is that no column grows with the number of entities, and how the backends differ.
 
 @bench benchmarks/bench_undo.mojo
 

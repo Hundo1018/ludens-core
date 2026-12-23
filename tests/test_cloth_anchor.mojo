@@ -26,7 +26,7 @@ from geometry.vec import Real, Vec3
 from diag.counters import Counters
 from physics.cloth import MeshCloth, grid_mesh
 from physics.cloth_anchor import ClothAnchorPart, AnchorPart
-from physics.coupler import Coupler, EXPLICIT
+from physics.coupler import Coupler, Exchange
 from physics.serialize import BinWriter, BinReader
 
 comptime DT: Real = 1e-3
@@ -65,7 +65,7 @@ def pair(M: Real, anchor_g: Vec3, ratio: Int, damping: Real) raises -> Coupler[C
     var r = offsets(c, att)
     var a = ClothAnchorPart(c^, att, G)
     var b = AnchorPart(ANCHOR, M, r^, anchor_g, ratio)
-    return Coupler[ClothAnchorPart, AnchorPart](a^, b^, ratio, EXPLICIT)
+    return Coupler[ClothAnchorPart, AnchorPart](a^, b^, ratio, Exchange.held)
 
 
 def cloth_momentum(c: MeshCloth) -> Vec3:

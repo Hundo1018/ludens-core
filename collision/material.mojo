@@ -10,8 +10,8 @@ coefficients combine (Unity `PhysicMaterial.combine`, PhysX
 `combine` is that arithmetic, `physics.body_set.BodySet` holds the
 per-body coefficient + combine-mode choice.
 
-Five modes, comptime constants so the per-contact dispatch (`combine`
-runs once per solved pair, every substep) is a cheap small-int branch, not
+Five modes, an enum so the per-contact dispatch (`combine`
+runs once per solved pair, every substep) is a cheap branch, not
 a virtual call or a string lookup. The PAIR's mode is decided by PhysX's
 rule: when the two bodies disagree, the HIGHER-VALUED mode wins -- so the
 ordering below (AVERAGE < MIN < MULTIPLY < MAX) is itself part of the
@@ -28,32 +28,66 @@ reason. `ContactScene6` does not offer it.
 from std.math import sqrt
 from geometry.vec import Real
 
-comptime COMBINE_GEOMETRIC = -1
-comptime COMBINE_AVERAGE = 0
-comptime COMBINE_MIN = 1
-comptime COMBINE_MULTIPLY = 2
-comptime COMBINE_MAX = 3
+enum Combine(Equatable, ImplicitlyCopyable, Writable):
+    """How the coefficients of two touching bodies become the pair's one."""
+
+    case geometric  # the square root of the product
+    case average
+    case minimum
+    case multiply
+    case maximum
+
+    def code(self) -> Int:
+        """The number snapshots and scenes store, and the rank of the PhysX
+        rule: of a pair's two modes the one with the higher number holds."""
+        match self:
+            case .geometric:
+                return -1
+            case .average:
+                return 0
+            case .minimum:
+                return 1
+            case .multiply:
+                return 2
+            case .maximum:
+                return 3
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        """None for a number no case has."""
+        match code:
+            case -1:
+                return Self.geometric
+            case 0:
+                return Self.average
+            case 1:
+                return Self.minimum
+            case 2:
+                return Self.multiply
+            case 3:
+                return Self.maximum
+            case _:
+                return None
 
 
-def combine(a: Real, b: Real, mode_a: Int, mode_b: Int) -> Real:
+def combine(a: Real, b: Real, mode_a: Combine, mode_b: Combine) -> Real:
     """One pair's combined coefficient from its two bodies' own coefficient
-    + combine-mode choice. PhysX rule: `max(mode_a, mode_b)` picks which
+    + combine-mode choice. PhysX rule: the mode with the higher `code` picks which
     formula runs (see the module docstring for why AVERAGE is 0 and MAX is
     3). `restitution`'s old hardcoded `max(a, b)` is `combine` with both
-    modes fixed at `COMBINE_MAX` -- the identity BodySet's default
+    modes fixed at `Combine.maximum` -- the identity BodySet's default
     `restitution_combine` reproduces; friction's old single shared `mu`
     (`a == b == mu`) is `combine` with both modes at the default
-    `COMBINE_AVERAGE`, where `(mu + mu) * 0.5 == mu` bit-exactly (IEEE 754
+    `Combine.average`, where `(mu + mu) * 0.5 == mu` bit-exactly (IEEE 754
     doubling then halving is exact for any finite float)."""
-    var mode = max(mode_a, mode_b)
-    match mode:
-        case == COMBINE_GEOMETRIC:
+    match mode_a if mode_a.code() >= mode_b.code() else mode_b:
+        case .geometric:
             return sqrt(a * b)
-        case == COMBINE_MIN:
-            return min(a, b)
-        case == COMBINE_MULTIPLY:
-            return a * b
-        case == COMBINE_MAX:
-            return max(a, b)
-        case _:
+        case .average:
             return (a + b) * Real(0.5)
+        case .minimum:
+            return min(a, b)
+        case .multiply:
+            return a * b
+        case .maximum:
+            return max(a, b)

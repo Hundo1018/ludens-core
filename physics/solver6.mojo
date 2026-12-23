@@ -89,7 +89,7 @@ from geometry.sdf_grid import SdfGrid
 from collision.collider_set import CompoundSpec, ShapeDesc, SHAPE_COMPOUND, COMPOUND_MAX_CHILDREN, ACTIVE_ANGLE_DEFAULT
 from .mass_props import compound_mass
 from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
-from collision.contact_events import ContactEvent, pack_key, diff_events, EV_STAY, EV_ENDED
+from collision.contact_events import ContactEvent, pack_key, diff_events, ContactPhase
 from collision.broadphase import BroadPhase, Pair
 from collision.bp_dbvh import DbvhBroadPhase
 from collision.hull import HullShape
@@ -103,10 +103,10 @@ from diag.arena import FrameArena, ScratchList
 from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
-from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
-from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_REMOVED
-from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
-from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
+from .rigid6 import Body6, QuatBody6, Inertia3, placed_vertices, Pose6
+from .body_set import BodySet, BodyId, BodyMotion
+from collision.material import Combine
+from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
 from .contact6 import (
@@ -133,39 +133,11 @@ from .contact6 import (
     apply_rules,
 )
 from .joints6 import (
-    Joint6,
-    _scaled_linear,
-    JOINT_BALL,
-    JOINT_DISTANCE,
-    JOINT_HINGE,
-    JOINT_WELD,
-    warm_start_joints,
-    joint_sweep,
-    JOINT_BROKEN,
-    check_breaks,
-    sample_loads,
-    AngularDrive,
-    warm_start_drives,
-    drive_sweep,
-    joint_island,
-    JOINT_SLIDER,
-    JOINT_CONE_TWIST,
-    JOINT_ROPE,
-    JOINT_D6,
+    Joint6, _scaled_linear, JointKind, warm_start_joints, joint_sweep, check_breaks, sample_loads, AngularDrive,
+    warm_start_drives, drive_sweep, joint_island,
 )
 from .joint_ext import (
-    JointExt,
-    MOTOR_NONE,
-    MOTOR_VELOCITY,
-    MOTOR_POSITION,
-    ext_sweep,
-    warm_start_ext,
-    ext_impulse,
-    sample_ext_loads,
-    D6_FREE,
-    D6_LOCKED,
-    D6_LIMITED,
-    D6_ALL_LOCKED,
+    JointExt, JointRow, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
     joint_coordinate,
 )
 from .islands import (
@@ -175,7 +147,8 @@ from .islands import (
     update_sleep,
     wake_island,
 )
-from .ccd6 import ccd_advance, ccd_advance_island, CCD_AUTO, CCD_OFF, CCD_BULLET, TickStart
+from .ccd6 import ccd_advance, ccd_advance_island, TickStart
+from .body_set import CcdMode
 from .collide_par import narrow_parallel, prep_parallel, pairs_parallel, NARROW_PAR_MIN, BP_PAR_MIN
 from .soft_couple import softbody_pass
 
@@ -187,11 +160,13 @@ from .soft_couple import softbody_pass
 # reads back with zero wrong entries.
 
 
-# `ContactScene6.add_force` modes (ROADMAP 17.48; Unity's ForceMode names).
-comptime FORCE_MODE_FORCE = 0  # N, over the next step
-comptime FORCE_MODE_IMPULSE = 1  # N s, now
-comptime FORCE_MODE_VELOCITY_CHANGE = 2  # m/s, now (mass-independent)
-comptime FORCE_MODE_ACCELERATION = 3  # m/s^2, over the next step (mass-independent)
+enum ForceMode(Equatable, ImplicitlyCopyable, Writable):
+    """How `ContactScene6.add_force` reads its vector (ROADMAP 17.48; Unity's ForceMode names)."""
+
+    case force  # N, over the next step
+    case impulse  # N s, now
+    case velocity_change  # m/s, now (mass-independent)
+    case acceleration  # m/s^2, over the next step (mass-independent)
 
 
 @fieldwise_init
@@ -281,7 +256,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var _np_margin: Real
     var np_reused: Int
     var _tick_start: TickStart  # for the swept pose advance (17.46), filled by a step with CCD
-    var impulse_estimator: Int  # this step's SolverConfig.impulse_estimator (17.49)
+    var impulse_estimator: ImpulseEstimate  # this step's SolverConfig.impulse_estimator (17.49)
     # ROADMAP 17.49: per joint, this step's summed linear / angular impulse
     # and the time it covers (`joint_reaction`).
     var jsum_f: List[Vec3]
@@ -388,7 +363,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_margin = -1
         self.np_reused = 0
         self._tick_start = TickStart()
-        self.impulse_estimator = IMPULSE_SUBSTEP_SUM
+        self.impulse_estimator = ImpulseEstimate.substep_sum
         self.jsum_f = List[Vec3]()
         self.jsum_t = List[Vec3]()
         self.jspan = List[Real]()
@@ -446,6 +421,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if t < 0 or t >= len(self.tier_period):
                 raise Error("set_body_tiers: tier out of range")
         self.tier_of = tiers.copy()
+        self._trim_tiers()
+
+    def _trim_tiers(mut self):
+        """No tier 0 at the end of `tier_of`: the list is as long as the last body with another tier needs."""
+        while len(self.tier_of) > 0 and self.tier_of[len(self.tier_of) - 1] == 0:
+            self.tier_of.shrink(len(self.tier_of) - 1)
+
+    def _set_tier(mut self, i: Int, tier: Int):
+        """The tier of the body in slot `i`."""
+        if self.body_tier(i) == tier:
+            return
+        while len(self.tier_of) <= i:
+            self.tier_of.append(0)
+        self.tier_of[i] = tier
+        self._trim_tiers()
 
     def clear_tiers(mut self):
         self.tier_iters = List[Int]()
@@ -501,28 +491,28 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var ref_w = tangent_basis(axa)[0]
         ex.ref_a = self._local_dir(jt.a, ref_w)
         ex.ref_b = self._local_dir(jt.b, ref_w)
-        if jt.kind == JOINT_SLIDER or jt.kind == JOINT_D6:
+        if jt.kind == JointKind.slider or jt.kind == JointKind.d6:
             ex.ref_rel = self.bset.bodies[jt.a].rotation().conjugate() * self.bset.bodies[jt.b].rotation()
-        if jt.kind == JOINT_D6:
+        if jt.kind == JointKind.d6:
             ex.d6_mode = D6_ALL_LOCKED
             ex.collide = False
-        if jt.kind == JOINT_ROPE:
+        if jt.kind == JointKind.rope:
             ex.lim_on = True
             ex.lo = 0
             ex.hi = jt.rest
-        if jt.kind == JOINT_WELD:
+        if jt.kind == JointKind.weld:
             ex.collide = False
         return ex
 
     def remove_joint(mut self, c: Int) raises:
         """Take joint `c` out of the simulation. The slot stays (joint indices do not shift, so drives, break
-        thresholds and held indices stay valid) and becomes a `JOINT_BROKEN` one, which nothing solves, and a
+        thresholds and held indices stay valid) and becomes a `JointKind.broken` one, which nothing solves, and a
         body it referenced can then be removed. Removing a joint twice is an error."""
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.remove_joint: joint index out of range")
-        if self.joints[c].kind == JOINT_BROKEN:
+        if self.joints[c].kind == JointKind.broken:
             raise Error("ContactScene6.remove_joint: the joint is already removed or broken")
-        self.joints[c].kind = JOINT_BROKEN
+        self.joints[c].kind = JointKind.broken
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
         self._ensure_ext()
@@ -530,16 +520,47 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def restore_joint(mut self, c: Int, rec: Joint6) raises:
         """Put joint slot `c` back to `rec`, e.g. to undo `remove_joint` or to make a slot inert again. A live
         record needs both bodies alive. Accumulated impulses restart at zero, as for a joint just added."""
+        self._check_joint(c, rec)
+        self._put_joint(c, rec)
+        self._ensure_ext()
+
+    def _check_joint(self, c: Int, rec: Joint6) raises:
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.restore_joint: joint index out of range")
-        if rec.kind != JOINT_BROKEN:
+        if rec.kind != JointKind.broken:
             if rec.a < 0 or rec.a >= len(self.bset.bodies) or rec.b < 0 or rec.b >= len(self.bset.bodies):
                 raise Error("ContactScene6.restore_joint: body index out of range")
             if self.bset.is_removed(rec.a) or self.bset.is_removed(rec.b):
                 raise Error("ContactScene6.restore_joint: a body of the joint is not alive")
+
+    def _put_joint(mut self, c: Int, rec: Joint6):
         self.joints[c] = rec
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
+
+    def joint_row(self, c: Int) raises -> JointRow:
+        if c < 0 or c >= len(self.joints):
+            raise Error("ContactScene6.joint_row: joint index out of range")
+        return JointRow(self.joints[c], self.jext[c], self.break_force[c], self.break_torque[c])
+
+    def set_joint_row(mut self, c: Int, r: JointRow) raises:
+        """Put joint slot `c` back to `r` with its limits, motor, spring and break thresholds (`restore_joint` puts back
+        the joint alone). A live joint needs both bodies alive; impulses restart at zero."""
+        self.set_joint_rows([c], [r])
+
+    def set_joint_rows(mut self, slots: List[Int], rows: List[JointRow]) raises:
+        """`set_joint_row` for `rows[k]` in slot `slots[k]`, every k; when one cannot be put back, none is."""
+        if len(slots) == 0:
+            return
+        for k in range(len(slots)):
+            self._check_joint(slots[k], rows[k].joint)
+        for k in range(len(slots)):
+            ref r = rows[k]
+            self._put_joint(slots[k], r.joint)
+            self.jext[slots[k]] = r.ext.at_rest()
+            self.break_force[slots[k]] = r.break_force
+            self.break_torque[slots[k]] = r.break_torque
+            self.any_break = self.any_break or r.break_force < Real.max or r.break_torque < Real.max
         self._ensure_ext()
 
     def joint_is_plain(self, c: Int) -> Bool:
@@ -577,7 +598,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var any = False
         for c in range(len(self.joints)):
             var k = self.joints[c].kind
-            if k == JOINT_SLIDER or k == JOINT_ROPE or self.jext[c].active():
+            if k == JointKind.slider or k == JointKind.rope or self.jext[c].active():
                 any = True
         self.any_ext = any
 
@@ -594,13 +615,43 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.break_torque[j] = torque
         self.any_break = True
 
+    def _check_rule(self, r: ContactRule, who: String) raises:
+        if r.body < 0 or r.body >= len(self.bset.bodies):
+            raise Error("ContactScene6." + who + ": body index out of range")
+        if self.bset.is_removed(r.body):
+            raise Error("ContactScene6." + who + ": the body has been removed")
+
     def add_contact_rule(mut self, r: ContactRule) raises -> Int:
         """Register a per-contact rule (one-way platform, conveyor, friction
-        override -- `physics.contact6.ContactRule`)."""
-        if r.body < 0 or r.body >= len(self.bset.bodies):
-            raise Error("ContactScene6.add_contact_rule: body index out of range")
+        override -- `physics.contact6.ContactRule`). Returns its index, which
+        stays the same until the rule or its body is removed; a later rule
+        then gets it."""
+        self._check_rule(r, "add_contact_rule")
+        for k in range(len(self.rules)):
+            if self.rules[k].body < 0:
+                self.rules[k] = r
+                return k
         self.rules.append(r)
         return len(self.rules) - 1
+
+    def set_contact_rule(mut self, k: Int, r: ContactRule) raises:
+        """Replace rule `k`, e.g. to change a belt's speed."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.set_contact_rule: no such rule")
+        self._check_rule(r, "set_contact_rule")
+        self.rules[k] = r
+
+    def remove_contact_rule(mut self, k: Int) raises:
+        """Drop rule `k`. The other rules keep their indices."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.remove_contact_rule: no such rule")
+        self.rules[k] = ContactRule.free()
+        self._trim_rules()
+
+    def _trim_rules(mut self):
+        """No free index at the end of `rules`: the list is as long as the last rule in use."""
+        while len(self.rules) > 0 and self.rules[len(self.rules) - 1].body < 0:
+            self.rules.shrink(len(self.rules) - 1)
 
     def add_drive(mut self, d: AngularDrive) raises -> Int:
         """Register a soft angular motor between bodies `d.a` and `d.b`
@@ -622,7 +673,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         `BodySet.push` (the one append site, F5), in lockstep with exactly
         one `self.colliders.add*` call, so the two index spaces stay
         aligned (collider `i` <-> body `i`; `add` below asserts it)."""
-        return self.bset.push(b^, MOTION_STATIC if is_static else MOTION_DYNAMIC)
+        return self.bset.push(b^, BodyMotion.static if is_static else BodyMotion.dynamic)
 
     def _debug_assert_dynamic_inertia(self, b: Self.B, is_static: Bool):
         """audit E1/E2: a DYNAMIC body with `mass <= 0` or a zero/negative
@@ -783,7 +834,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 v.append(half_len if sgn == 1 else -half_len)
                 v.append(r * sin(a))
         var id = self.add_hull(b^, v^, is_static)
-        self.colliders.hulls[self.colliders.hull_id[id.index()]].round_r = r
+        self.colliders.set_round_radius(id.index(), r)
         return id
 
     def add_trimesh(
@@ -870,7 +921,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     " drive; remove the drive first"
                 )
         for c in range(len(self.joints)):
-            if self.joints[c].kind != JOINT_BROKEN and (self.joints[c].a == i or self.joints[c].b == i):
+            if self.joints[c].kind != JointKind.broken and (self.joints[c].a == i or self.joints[c].b == i):
                 raise Error(
                     "ContactScene6.remove_body: body is referenced by a"
                     " joint; remove the joint first"
@@ -896,18 +947,24 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         dangling joint would be a live out-of-bounds-meaning read, not just
         stale data. The caller removes/replaces the joint first.
 
-        `ColliderSet` keeps collider `i`'s shape data in place -- it has no
-        free list of its own (unlike `BodySet`), so a reused slot's `add*`
-        call OVERWRITES it via the `at` parameter (`ColliderSet.add`'s
-        docstring) rather than the two index spaces drifting apart. Until
-        that reuse happens, the stale row is simply never read again: every
-        candidate-pair loop in `_collect_pairs` now skips `is_removed`
-        bodies before touching `self.colliders` at that index."""
+        `ColliderSet` has no free list of its own (unlike `BodySet`): a reused slot's `add*` call overwrites collider
+        `i` via the `at` parameter (`ColliderSet.add`'s docstring). Until then the slot is blank, so a snapshot does not
+        carry the shape of a body that is gone (17.43), and every candidate-pair loop in `_collect_pairs` skips
+        `is_removed` bodies before touching `self.colliders` at that index. The vertices stay in the tables until the
+        scene is loaded."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
         self.bset.remove(id)
+        self.colliders.clear_slot(i)
+        # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
+        self._drop_kin(i)
+        for ref r in self.rules:
+            if r.body == i:
+                r = ContactRule.free()
+        self._trim_rules()
+        self._set_tier(i, 0)
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
             if self.cache[c].a != i and self.cache[c].b != i:
@@ -942,15 +999,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_restitution: e must be in [0, 1]")
         self.bset.restitution[i] = e
 
-    def set_restitution_combine(mut self, i: Int, mode: Int) raises:
+    def set_restitution_combine(mut self, i: Int, mode: Combine) raises:
         """ROADMAP 17.23: which formula a pair touching body `i` uses when
         the two bodies' restitution combine modes disagree (`physics
         .material.combine`'s docstring has the PhysX "higher mode wins"
-        rule). Default `COMBINE_MAX` reproduces today's hardcoded
+        rule). Default `Combine.maximum` reproduces today's hardcoded
         `max(a, b)`."""
         self._check_body_index(i, "set_restitution_combine")
-        if mode != COMBINE_AVERAGE and mode != COMBINE_MIN and mode != COMBINE_MULTIPLY and mode != COMBINE_MAX:
-            raise Error("ContactScene6.set_restitution_combine: unknown combine mode")
+        if mode == .geometric:
+            raise Error("ContactScene6.set_restitution_combine: the geometric mode is not offered here")
         self.bset.restitution_combine[i] = mode
 
     def set_friction(mut self, i: Int, mu: Real) raises:
@@ -1120,13 +1177,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             return fallback
         return self.bset.eff_friction(body, fallback)
 
-    def set_friction_combine(mut self, i: Int, mode: Int) raises:
+    def set_friction_combine(mut self, i: Int, mode: Combine) raises:
         """Same pair-priority rule as `set_restitution_combine`, for
-        friction. Default `COMBINE_AVERAGE` reproduces today's single
+        friction. Default `Combine.average` reproduces today's single
         shared `mu` bit-exactly (`collision.material.combine`'s docstring)."""
         self._check_body_index(i, "set_friction_combine")
-        if mode != COMBINE_AVERAGE and mode != COMBINE_MIN and mode != COMBINE_MULTIPLY and mode != COMBINE_MAX:
-            raise Error("ContactScene6.set_friction_combine: unknown combine mode")
+        if mode == .geometric:
+            raise Error("ContactScene6.set_friction_combine: the geometric mode is not offered here")
         self.bset.friction_combine[i] = mode
 
     def set_kinematic(mut self, id: BodyId) raises:
@@ -1142,16 +1199,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.set_kinematic: invalid BodyId")
         var i = id.index()
-        self.bset.motion[i] = MOTION_KINEMATIC
+        self.bset.motion[i] = BodyMotion.kinematic
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
         # ROADMAP 17.45: a triangle mesh moves with its body from now on --
         # remember its vertices in the body frame (once)
-        if self.colliders.shape[i] == SHAPE_TRIMESH:
-            for k in self.kin_mesh:
-                if k == i:
-                    return
+        if self.colliders.shape[i] == SHAPE_TRIMESH and self._kin_index(i) < 0:
             ref m = self.colliders.meshes[self.colliders.mesh_id[i]]
             var loc = List[Real](capacity=len(m.v))
             for vtx in range(len(m.v) // 3):
@@ -1159,9 +1213,35 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[0])
                 loc.append(l[1])
                 loc.append(l[2])
-            self.kin_mesh.append(i)
-            self.kin_local.append(loc^)
-            self.kin_at.append(Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+            self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def _kin_index(self, i: Int) -> Int:
+        """Body `i`'s place in the kinematic-mesh lists, or -1."""
+        for k in range(len(self.kin_mesh)):
+            if self.kin_mesh[k] == i:
+                return k
+        return -1
+
+    def _put_kin(mut self, i: Int, var loc: List[Real], at: Pose6):
+        """Add or replace body `i`'s entry in the kinematic-mesh lists. They are kept in slot order, so a scene does not
+        depend on the order the meshes were made kinematic in (undo puts one back)."""
+        var k = 0
+        while k < len(self.kin_mesh) and self.kin_mesh[k] < i:
+            k += 1
+        if k < len(self.kin_mesh) and self.kin_mesh[k] == i:
+            self.kin_local[k] = loc^
+            self.kin_at[k] = at
+            return
+        self.kin_mesh.insert(k, i)
+        self.kin_local.insert(k, loc^)
+        self.kin_at.insert(k, at)
+
+    def _drop_kin(mut self, i: Int):
+        var k = self._kin_index(i)
+        if k >= 0:
+            _ = self.kin_mesh.pop(k)
+            _ = self.kin_local.pop(k)
+            _ = self.kin_at.pop(k)
 
     def set_dynamic(mut self, id: BodyId) raises:
         """ROADMAP 17.68: hand a kinematic body back to the dynamics (a
@@ -1177,7 +1257,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_dynamic: body is not kinematic")
         if self.colliders.shape[i] == SHAPE_TRIMESH:
             raise Error("ContactScene6.set_dynamic: a triangle mesh cannot become dynamic")
-        self.bset.motion[i] = MOTION_DYNAMIC
+        self.bset.motion[i] = BodyMotion.dynamic
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1
@@ -1192,7 +1272,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_kinematic(i):
             raise Error("ContactScene6.set_static: body is not kinematic")
         self.bset.bodies[i].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
-        self.bset.motion[i] = MOTION_STATIC
+        self.bset.motion[i] = BodyMotion.static
 
     def _refresh_kinematic_meshes(mut self) raises:
         """Re-place each kinematic mesh at its body's current pose (vertices,
@@ -1211,13 +1291,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if pos[0] == at.pos[0] and pos[1] == at.pos[1] and pos[2] == at.pos[2] and rot.x == at.rot.x and rot.y == at.rot.y and rot.z == at.rot.z and rot.w == at.rot.w:
                 continue
             self.kin_at[k] = Pose6(pos, rot)
-            var w = List[Real](capacity=len(self.kin_local[k]))
-            for vtx in range(len(self.kin_local[k]) // 3):
-                var p = self.bset.bodies[i].act(Vec3(self.kin_local[k][3 * vtx], self.kin_local[k][3 * vtx + 1], self.kin_local[k][3 * vtx + 2], 0))
-                w.append(p[0])
-                w.append(p[1])
-                w.append(p[2])
-            self.colliders.move_trimesh(i, w)
+            self.colliders.move_trimesh(i, placed_vertices(self.bset.bodies[i], self.kin_local[k]))
 
     def set_velocity(mut self, id: BodyId, v: Vec3, w: Vec3) raises:
         """Directly set body `id`'s linear/angular velocity (world frame) --
@@ -1262,19 +1336,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.freeze: invalid BodyId")
         var i = id.index()
-        if self.bset.frozen_motion[i] >= 0 or self.bset.is_static(i):
+        if self.bset.frozen_motion[i] or self.bset.is_static(i):
             return
         self.bset.frozen_motion[i] = self.bset.motion[i]
-        self.bset.motion[i] = MOTION_STATIC
+        self.bset.motion[i] = BodyMotion.static
 
     def unfreeze(mut self, id: BodyId) raises:
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.unfreeze: invalid BodyId")
         var i = id.index()
-        if self.bset.frozen_motion[i] < 0:
+        if not self.bset.frozen_motion[i]:
             return
-        self.bset.motion[i] = self.bset.frozen_motion[i]
-        self.bset.frozen_motion[i] = -1
+        self.bset.motion[i] = self.bset.frozen_motion[i].value()
+        self.bset.frozen_motion[i] = None
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.sleep_mixed = True  # #180
@@ -1282,7 +1356,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def is_frozen(self, id: BodyId) raises -> Bool:
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.is_frozen: invalid BodyId")
-        return self.bset.frozen_motion[id.index()] >= 0
+        return Bool(self.bset.frozen_motion[id.index()])
 
     def is_sleeping(self, id: BodyId) raises -> Bool:
         """ROADMAP 17.25: e.g. so a character controller (17.2) knows
@@ -1355,22 +1429,20 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.jext[c].acc_hi = 0
         self._ensure_ext()
 
-    def set_d6_axis(mut self, j: Int, axis: Int, mode: Int, lo: Real = 0, hi: Real = 0) raises:
+    def set_d6_axis(mut self, j: Int, axis: Int, mode: D6Axis, lo: Real = 0, hi: Real = 0) raises:
         """ROADMAP 17.47: one axis of a D6 joint -- `axis` 0..2 = translation
         along a's x / y / z (m), 3..5 = rotation about them (rad, the
-        rotation-vector component); `mode` D6_FREE, D6_LOCKED or
-        D6_LIMITED with lo <= hi."""
+        rotation-vector component); `mode` free, locked or
+        limited with lo <= hi."""
         var c = self._ext_index(j, "set_d6_axis")
-        if self.joints[c].kind != JOINT_D6:
+        if self.joints[c].kind != JointKind.d6:
             raise Error("ContactScene6.set_d6_axis: not a D6 joint")
         if axis < 0 or axis > 5:
             raise Error("ContactScene6.set_d6_axis: axis must be 0..5")
-        if mode != D6_FREE and mode != D6_LOCKED and mode != D6_LIMITED:
-            raise Error("ContactScene6.set_d6_axis: unknown mode")
-        if mode == D6_LIMITED and not (lo <= hi):
+        if mode == .limited and not (lo <= hi):
             raise Error("ContactScene6.set_d6_axis: need lo <= hi")
         ref ex = self.jext[c]
-        ex.d6_mode = (ex.d6_mode & ~(3 << (2 * axis))) | (mode << (2 * axis))
+        ex.d6_mode = (ex.d6_mode & ~(3 << (2 * axis))) | (mode.code() << (2 * axis))
         if axis < 3:
             ex.d6_lo_lin[axis] = lo
             ex.d6_hi_lin[axis] = hi
@@ -1385,22 +1457,20 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """Swing cone of a cone-twist joint: the angle between the two twist
         axes stays <= `angle` (rad; < 0 removes it)."""
         var c = self._ext_index(j, "set_cone_limit")
-        if self.joints[c].kind != JOINT_CONE_TWIST:
+        if self.joints[c].kind != JointKind.cone_twist:
             raise Error("ContactScene6.set_cone_limit: not a cone-twist joint")
         self.jext[c].cone = angle
         self._ensure_ext()
 
     def set_joint_motor(
-        mut self, j: Int, mode: Int, target: Real, max_force: Real,
+        mut self, j: Int, mode: MotorMode, target: Real, max_force: Real,
         hertz: Real = 5, zeta: Real = 1,
     ) raises:
-        """Motor along the joint coordinate. MOTOR_VELOCITY drives its rate to
-        `target` (rad/s or m/s); MOTOR_POSITION pulls it toward `target` like
+        """Motor along the joint coordinate. `.velocity` drives its rate to
+        `target` (rad/s or m/s); `.position` pulls it toward `target` like
         a spring of `hertz` / `zeta`. Either is capped at `max_force` (N m or
-        N). MOTOR_NONE switches it off."""
+        N). `.off` switches it off."""
         var c = self._ext_index(j, "set_joint_motor")
-        if mode != MOTOR_NONE and mode != MOTOR_VELOCITY and mode != MOTOR_POSITION:
-            raise Error("ContactScene6.set_joint_motor: unknown mode")
         if not (max_force >= 0):
             raise Error("ContactScene6.set_joint_motor: max_force must be >= 0")
         self.jext[c].motor = mode
@@ -1434,18 +1504,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
 
     # ------------------------------------------------ force reporting (17.49)
 
-    def set_ccd_mode(mut self, id: BodyId, mode: Int) raises:
-        """ROADMAP 17.46: body `id`'s CCD mode -- CCD_AUTO (default: swept
-        when cfg.ccd is on), CCD_OFF (never swept), CCD_BULLET (always swept,
+    def set_ccd_mode(mut self, id: BodyId, mode: CcdMode) raises:
+        """ROADMAP 17.46: body `id`'s CCD mode -- CcdMode.auto (default: swept
+        when cfg.ccd is on), CcdMode.off (never swept), CcdMode.bullet (always swept,
         even with cfg.ccd off, so a scene can pay for CCD on its
         projectiles only)."""
         var i = self._check_id(id, "set_ccd_mode")
-        if mode != CCD_AUTO and mode != CCD_OFF and mode != CCD_BULLET:
-            raise Error("ContactScene6.set_ccd_mode: unknown mode")
-        self.bset.ccd_mode[i] = UInt8(mode)
+        self.bset.ccd_mode[i] = mode
         var any = False
         for k in range(len(self.bset.ccd_mode)):
-            if self.bset.ccd_mode[k] == CCD_BULLET and not self.bset.is_removed(k):
+            if self.bset.ccd_mode[k] == CcdMode.bullet and not self.bset.is_removed(k):
                 any = True
         self.bset.any_bullet = any
 
@@ -1661,7 +1729,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         else:
             self.bset.sleep_timer[i] = 0
 
-    def add_force(mut self, id: BodyId, f: Vec3, mode: Int = FORCE_MODE_FORCE) raises:
+    def add_force(mut self, id: BodyId, f: Vec3, mode: ForceMode = .force) raises:
         """Force at the centre of mass. FORCE (N) and ACCELERATION (m/s^2)
         accumulate and act over the next step; IMPULSE (N s) and
         VELOCITY_CHANGE (m/s) act now. Static and kinematic bodies ignore it;
@@ -1672,18 +1740,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._touch(i)
         var m = Real(1) / self.bset.bodies[i].inv_mass()
         match mode:
-            case == FORCE_MODE_FORCE:
+            case .force:
                 self.bset.force[i] = self.bset.force[i] + f
                 self.bset.any_props = True
-            case == FORCE_MODE_ACCELERATION:
+            case .acceleration:
                 self.bset.force[i] = self.bset.force[i] + f * m
                 self.bset.any_props = True
-            case == FORCE_MODE_IMPULSE:
+            case .impulse:
                 self.bset.bodies[i].apply_impulse(f, self.bset.bodies[i].position())
-            case _:
+            case .velocity_change:
                 self.bset.bodies[i].apply_impulse(f * m, self.bset.bodies[i].position())
 
-    def add_force_at(mut self, id: BodyId, f: Vec3, at: Vec3, mode: Int = FORCE_MODE_FORCE) raises:
+    def add_force_at(mut self, id: BodyId, f: Vec3, at: Vec3, mode: ForceMode = .force) raises:
         """Force at world point `at`: the force plus its torque about the
         centre of mass (FORCE accumulates; IMPULSE acts now; other modes raise)."""
         var i = self._check_id(id, "add_force_at")
@@ -1691,13 +1759,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             return
         self._touch(i)
         match mode:
-            case == FORCE_MODE_FORCE:
+            case .force:
                 self.bset.force[i] = self.bset.force[i] + f
                 self.bset.torque[i] = self.bset.torque[i] + cross(at - self.bset.bodies[i].position(), f)
                 self.bset.any_props = True
-            case == FORCE_MODE_IMPULSE:
+            case .impulse:
                 self.bset.bodies[i].apply_impulse(f, at)
-            case _:
+            case .velocity_change | .acceleration:
                 raise Error("ContactScene6.add_force_at: only FORCE and IMPULSE modes")
 
     def add_torque(mut self, id: BodyId, t: Vec3) raises:
@@ -2023,7 +2091,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             edges[e + 1] = pairs[c].b
             e += 2
         for c in range(len(self.joints)):
-            if self.joints[c].kind == JOINT_BROKEN:
+            if self.joints[c].kind == JointKind.broken:
                 continue
             edges[e] = self.joints[c].a
             edges[e + 1] = self.joints[c].b
@@ -2160,9 +2228,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._weld.reset(len(self.joints))
         var has_weld = False
         for c in range(len(self.joints)):
-            if self.joints[c].kind == JOINT_BROKEN:
+            if self.joints[c].kind == JointKind.broken:
                 continue
-            if self.joints[c].kind == JOINT_WELD or (c < len(self.jext) and not self.jext[c].collide):
+            if self.joints[c].kind == JointKind.weld or (c < len(self.jext) and not self.jext[c].collide):
                 var wa = min(self.joints[c].a, self.joints[c].b)
                 var wb = max(self.joints[c].a, self.joints[c].b)
                 self._weld.put(wa * n + wb, 1)
@@ -2207,7 +2275,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     removed[bad[k]] = True
             # `collect_bp_pairs` still wants a plain `List[Bool]` of which
             # bodies are static (it lives in `collision`, which cannot
-            # import `physics.body_set`'s `MOTION_*` constants -- physics is
+            # import `physics.body_set.BodyMotion` -- physics is
             # a higher layer); build it from `self.bset.motion` once here
             # rather than widen that seam's parameter type for one caller.
             # `collect_bp_pairs` drops a pair when BOTH entries read `True`
@@ -2407,18 +2475,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         sub: Int, substeps: Int, h: Real,
     ):
         """ROADMAP 17.49: fold this substep's contact and joint impulses into
-        the step totals -- every substep (IMPULSE_SUBSTEP_SUM) or only the
-        last one, scaled by `substeps` (IMPULSE_LAST_SUBSTEP). `label` limits
+        the step totals -- every substep (`substep_sum`) or only the
+        last one, scaled by `substeps` (`last_substep`). `label` limits
         the joints to one island (-2 = all), as `joint_sweep` does."""
         var scale = Real(1)
-        if self.impulse_estimator == IMPULSE_LAST_SUBSTEP:
+        if self.impulse_estimator == ImpulseEstimate.last_substep:
             if sub != substeps - 1:
                 return
             scale = Real(substeps)
         accumulate_step_impulse(self.bset, pairs, lo, hi, scale, h)
         for c in range(len(self.joints)):
             ref jt = self.joints[c]
-            if jt.kind == JOINT_BROKEN:
+            if jt.kind == JointKind.broken:
                 continue
             if label != -2 and joint_island(self.bset, jt) != label:
                 continue
@@ -2562,7 +2630,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             ev.layer_b = self.colliders.category[ev.b]
             ev.material_a = self.colliders.material(ev.a, ev.feat & 0xFFFF)
             ev.material_b = self.colliders.material(ev.b, ev.feat & 0xFFFF)
-            if ev.kind == EV_ENDED:
+            if ev.kind == ContactPhase.ended:
                 ev.peak = before
                 continue
             var c = self._at.get(k, -1)
@@ -2587,10 +2655,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     # 17.90: sliding speed for friction / scrape sounds; reads state only
                     var rel = self.bset.bodies[ev.b].velocity_at(ev.point) - self.bset.bodies[ev.a].velocity_at(ev.point)
                     ev.tvel = rel - pr.m.normal * dot(rel, pr.m.normal)
-            ev.peak = max(before, ev.impulse) if ev.kind == EV_STAY else ev.impulse
+            ev.peak = max(before, ev.impulse) if ev.kind == ContactPhase.stay else ev.impulse
         self._peaks.reset(len(self.events))  # key -> index into `events`, the ended ones left out
         for e in range(len(self.events)):
-            if self.events[e].kind != EV_ENDED:
+            if self.events[e].kind != ContactPhase.ended:
                 self._peaks.put(pack_key(self.events[e].a, self.events[e].b, self.events[e].feat), e)
         self._cur_peak.clear()
         for i in range(len(cur)):
@@ -2942,7 +3010,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             ref jt = self.joints[j]
             self.jexcess[j] = Vec3(0, 0, 0, 0)
             self.jexcess_up[j] = -1
-            if not _scaled_linear(jt.kind) or jt.kind == JOINT_BROKEN:
+            if not _scaled_linear(jt.kind) or jt.kind == JointKind.broken:
                 continue
             if j >= len(self.jspan) or self.jspan[j] <= 0:
                 continue
@@ -3161,7 +3229,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.max_push = cfg.max_push_speed
         self.impulse_estimator = cfg.impulse_estimator
         self.bset.cone = cfg.friction_cone
-        self.bset.block = cfg.contact_solver == CONTACT_BLOCK
+        self.bset.block = cfg.contact_solver == ContactSolve.block
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         self._reset_joint_sums()
         debug_assert(cfg.substeps >= 1, "ContactScene6.step: cfg.substeps must be >= 1")
@@ -3804,7 +3872,7 @@ struct StatePick(Movable):
         self.joints = List[Int]()
         for j in range(len(sc.joints)):
             ref jt = sc.joints[j]
-            if jt.kind != JOINT_BROKEN and self.to[jt.a] >= 0 and self.to[jt.b] >= 0:
+            if jt.kind != JointKind.broken and self.to[jt.a] >= 0 and self.to[jt.b] >= 0:
                 self.joints.append(j)
         self.slots = slots^
         self.whole = False
@@ -3865,10 +3933,10 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         # `is_static` bit alone cannot distinguish DYNAMIC from KINEMATIC);
         # it is kept in the stream for its position's own stability, not
         # read back.
-        out.wi(sc.bset.motion[i])
+        out.wi(sc.bset.motion[i].code())
         out.wf(sc.bset.friction[i])
-        out.wi(sc.bset.friction_combine[i])
-        out.wi(sc.bset.restitution_combine[i])
+        out.wi(sc.bset.friction_combine[i].code())
+        out.wi(sc.bset.restitution_combine[i].code())
         out.wi(1 if sc.bset.can_sleep[i] else 0)
         # Shape payload for the kinds that keep their geometry in a side
         # table -- a snapshot that restored a hull body without its
@@ -3933,7 +4001,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
     out.wi(len(pick.joints))
     for j in pick.joints:
         var jt = sc.joints[j]
-        out.wi(jt.kind)
+        out.wi(jt.kind.code())
         out.wi(pick.to[jt.a])
         out.wi(pick.to[jt.b])
         out.wv(jt.la)
@@ -4038,12 +4106,12 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
             out.wv(sc.bset.grav[i])
     var any_frozen = False
     for i in pick.slots:
-        if sc.bset.frozen_motion[i] >= 0:
+        if sc.bset.frozen_motion[i]:
             any_frozen = True
     out.wi(1 if any_frozen else 0)
     if any_frozen:
         for i in pick.slots:
-            out.wi(sc.bset.frozen_motion[i])
+            out.wi(sc.bset.frozen_motion[i].value().code() if sc.bset.frozen_motion[i] else -1)
     out.wi(1 if sc.bset.any_props else 0)
     if sc.bset.any_props:
         for i in pick.slots:
@@ -4116,7 +4184,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         out.wf(ex.lo)
         out.wf(ex.hi)
         out.wf(ex.cone)
-        out.wi(ex.motor)
+        out.wi(ex.motor.code())
         out.wf(ex.target)
         out.wf(ex.max_force)
         out.wf(ex.m_hertz)
@@ -4209,13 +4277,13 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
     # 17.46 per-body CCD modes (non-default only)
     var nccd = 0
     for i in pick.slots:
-        if sc.bset.ccd_mode[i] != 0:
+        if sc.bset.ccd_mode[i] != .auto:
             nccd += 1
     out.wi(nccd)
     for i in pick.slots:
-        if sc.bset.ccd_mode[i] != 0:
+        if sc.bset.ccd_mode[i] != .auto:
             out.wi(pick.to[i])
-            out.wi(Int(sc.bset.ccd_mode[i]))
+            out.wi(sc.bset.ccd_mode[i].code())
 
 
 comptime _TIER_MAX = 4096  # iterations / substeps a loaded tier table may ask for (#207)
@@ -4285,14 +4353,15 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var sensor = r.ri() == 1
         # ROADMAP 17.0g-2 additions (`write_state`'s docstring has the exact
         # field order/rationale).
-        var motion = r.ri()
-        if motion < MOTION_STATIC or motion > MOTION_KINEMATIC:
+        guard case .some(motion) = BodyMotion.from_code(r.ri()) else:
             raise Error(
                 "physics.serialize: corrupt snapshot (invalid motion type)"
             )
         var friction = r.rf()
-        var friction_combine = r.ri()
-        var restitution_combine = r.ri()
+        guard case .some(friction_combine) = Combine.from_code(r.ri()) else:
+            raise Error("physics.serialize: corrupt snapshot (invalid combine mode)")
+        guard case .some(restitution_combine) = Combine.from_code(r.ri()) else:
+            raise Error("physics.serialize: corrupt snapshot (invalid combine mode)")
         var can_sleep = r.ri() == 1
         var id = sc.bset.push(
             QuatBody6(
@@ -4424,7 +4493,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     # removed slots go back on the free list, after every slot is pushed (a push takes a free slot): otherwise the
     # next body added after a load got another slot than in the world that was saved
     for i in range(nb):
-        if sc.bset.motion[i] == MOTION_REMOVED:
+        if sc.bset.motion[i] == BodyMotion.removed:
             sc.bset.free.append(i)
     var nj = r.ri()
     if nj < 0:
@@ -4443,9 +4512,9 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var ratio = r.rf()
         if a < 0 or a >= len(sc.bset.bodies) or b < 0 or b >= len(sc.bset.bodies):
             raise Error("physics.serialize: corrupt snapshot (joint body index out of range)")
-        if kind < JOINT_BALL or kind > JOINT_D6:
+        guard case .some(known) = JointKind.from_code(kind) else:
             raise Error("physics.serialize: corrupt snapshot (joint kind)")
-        sc.joints.append(Joint6(kind, a, b, la, lb, rest, axa, axb, acc, acca, ratio))
+        sc.joints.append(Joint6(known, a, b, la, lb, rest, axa, axb, acc, acca, ratio))
         # break thresholds are read after the island labels (format 4)
         sc.break_force.append(Real.max)
         sc.break_torque.append(Real.max)
@@ -4568,6 +4637,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         if t < 0 or t >= nt:
             raise Error("physics.serialize: corrupt snapshot (tier out of range)")
         sc.tier_of.append(t)
+    sc._trim_tiers()
     var nil = r.ri()
     if nil < 0 or nil > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")
@@ -4587,9 +4657,10 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     if r.ri() == 1:
         for i in range(len(sc.bset.bodies)):
             var fm = r.ri()
-            if fm < -1 or fm > MOTION_KINEMATIC:
+            var kept = BodyMotion.from_code(fm)
+            if fm != -1 and not kept:
                 raise Error("physics.serialize: corrupt snapshot (invalid frozen motion type)")
-            sc.bset.frozen_motion[i] = fm
+            sc.bset.frozen_motion[i] = kept
     sc.bset.any_props = r.ri() == 1
     if sc.bset.any_props:
         for i in range(len(sc.bset.bodies)):
@@ -4682,8 +4753,12 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var d6d = r.rv()
         var d6e = r.rv()
         var d6f = r.rv()
+        guard case .some(motor_mode) = MotorMode.from_code(motor) else:
+            raise Error("physics.serialize: corrupt snapshot (motor mode)")
+        if d6m < 0 or d6m > 0xFFF or d6m & (d6m >> 1) & 0x555:
+            raise Error("physics.serialize: corrupt snapshot (D6 axis mode)")
         sc.jext.append(JointExt(
-            lim_on, lo, hi, cone, motor, target, max_force, mh, mz, sh, sz, sr,
+            lim_on, lo, hi, cone, motor_mode, target, max_force, mh, mz, sh, sz, sr,
             ra, rb, Quat(qx, qy, qz, qw), collide, a_lo, a_hi, a_m, a_s, a_c,
             d6m, d6a, d6b, d6c, d6d, d6e, d6f,
         ))
@@ -4718,9 +4793,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var qy = r.rf()
         var qz = r.rf()
         var qw = r.rf()
-        sc.kin_mesh.append(bi)
-        sc.kin_local.append(loc^)
-        sc.kin_at.append(Pose6(kp, Quat(qx, qy, qz, qw)))
+        sc._put_kin(bi, loc^, Pose6(kp, Quat(qx, qy, qz, qw)))
     var nsf = r.ri()
     if nsf < 0 or nsf > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (surface count)")
@@ -4757,11 +4830,11 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         raise Error("physics.serialize: corrupt snapshot (ccd mode count)")
     for _ in range(nccd):
         var bi = r.ri()
-        var md = r.ri()
-        if bi < 0 or bi >= len(sc.bset.bodies) or md < 0 or md > 2:
+        var md = CcdMode.from_code(r.ri())
+        if bi < 0 or bi >= len(sc.bset.bodies) or not md:
             raise Error("physics.serialize: corrupt snapshot (ccd mode)")
-        sc.bset.ccd_mode[bi] = UInt8(md)
-        if md == CCD_BULLET:
+        sc.bset.ccd_mode[bi] = md.value()
+        if md.value() == .bullet:
             sc.bset.any_bullet = True
 
 

@@ -562,49 +562,52 @@ def _round_on_flat_seam(
     m.depths[0] = r - h
 
 
-comptime SIDE_FRONT = 0
-comptime SIDE_BACK = 1
-comptime SIDE_EDGE = 2
+enum _MeshSide(Equatable, ImplicitlyCopyable, Writable):
+    """Which side of a mesh triangle a body is on."""
+
+    case front
+    case back
+    case edge  # over a convex edge: another triangle's top is what it meets
 
 
-def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_n: Vec3, c: Vec3) -> Int:
+def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_n: Vec3, c: Vec3) -> _MeshSide:
     """Which side of triangle `t` of mesh `b` a body centred at `c` is on (ROADMAP 17.46, #273: a mesh blocks from both sides, and the side the
     centre is on is the side the body is pushed to).
 
     Being behind the PLANE is not enough: a ball on top of a closed box is
     behind the plane of the side wall it is about to roll past. Its closest
     point on that wall is then the convex edge the wall shares with the top,
-    so the top is what it meets (`SIDE_EDGE`). A heightfield is solid below:
+    so the top is what it meets (`_MeshSide.edge`). A heightfield is solid below:
     always the front."""
     if colliders.shape[b] != SHAPE_TRIMESH:
-        return SIDE_FRONT
+        return _MeshSide.front
     var v0 = tri.points[0]
     var v1 = tri.points[1]
     var v2 = tri.points[2]
     if dot(c - v0, face_n) >= 0:
-        return SIDE_FRONT
+        return _MeshSide.front
     var convex = colliders.mesh_convex(b, t)
     if convex == 0:
-        return SIDE_BACK
+        return _MeshSide.back
     var q = closest_point_on_triangle(c, v0, v1, v2)
     var tol = max(length(v1 - v0), max(length(v2 - v1), length(v0 - v2))) * Real(1e-5)
     if (convex & 1) and _near_segment(q, v0, v1, tol):
-        return SIDE_EDGE
+        return _MeshSide.edge
     if (convex & 2) and _near_segment(q, v1, v2, tol):
-        return SIDE_EDGE
+        return _MeshSide.edge
     if (convex & 4) and _near_segment(q, v2, v0, tol):
-        return SIDE_EDGE
-    return SIDE_BACK
+        return _MeshSide.edge
+    return _MeshSide.back
 
 
 def _facing(
     colliders: ColliderSet, b: Int, t: Int, c: Vec3, mut tri: ConvexPoly[3], mut tf: List[Real]
-) -> Int:
+) -> _MeshSide:
     """Turn triangle `t` (vertices, face normal) round when
     the body centred at `c` is behind it, so everything after sees its front. Returns the
-    `SIDE_*` the body was on."""
+    side the body was on."""
     var side = _mesh_side(colliders, b, t, tri, Vec3(tf[0], tf[1], tf[2], 0), c)
-    if side != SIDE_BACK:
+    if side != _MeshSide.back:
         return side
     var v1 = tri.points[1]
     tri.points[1] = tri.points[2]
@@ -614,24 +617,24 @@ def _facing(
     return side
 
 
-def _active_facing(colliders: ColliderSet, b: Int, t: Int, side: Int) -> UInt8:
+def _active_facing(colliders: ColliderSet, b: Int, t: Int, side: _MeshSide) -> UInt8:
     """Active-edge bits of triangle `t` as `_facing` left it. Asked for only
     after a hit: a heightfield searches its grid for them."""
     var act = colliders.mesh_active(b, t)
-    if side == SIDE_BACK:
+    if side == _MeshSide.back:
         # edges (01, 12, 20) of (v0, v2, v1) are the old (20, 12, 01)
         act = (act & 2) | ((act & 1) << 2) | ((act & 4) >> 2)
     return act
 
 
-def _pushes_in(side: Int, normal: Vec3, tf: List[Real]) -> Bool:
-    """A body over a convex edge (`SIDE_EDGE`) pushed back INTO this
+def _pushes_in(side: _MeshSide, normal: Vec3, tf: List[Real]) -> Bool:
+    """A body over a convex edge (`_MeshSide.edge`) pushed back INTO this
     triangle's solid side (`normal` points body -> mesh): the front of a
     crate just past the edge of a closed box overlaps the side wall by
     millimetres, the narrowphase takes that as the shortest way out, and the
     crate lost 1 of 1.5 m/s and hopped (`test_mesh_two_sided`). The triangle
     across the edge carries it."""
-    return side == SIDE_EDGE and normal[0] * tf[0] + normal[1] * tf[1] + normal[2] * tf[2] > Real(1e-3)
+    return side == _MeshSide.edge and normal[0] * tf[0] + normal[1] * tf[1] + normal[2] * tf[2] > Real(1e-3)
 
 
 def try_mesh_pair(

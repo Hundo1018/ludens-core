@@ -30,7 +30,7 @@
   - 17.10:BENCHMARK_REPORT 只有預設(trace 編譯為無)的兩列 1.40 vs 1.38 ns/op;-D LUDENS_TRACE 建置的數字沒有表列,屬無數字的主張;乾淨數字列在遺留待辦。
   - 17.16:test_netcode 與 gameplay/netcode.mojo grep ccd/spawn/despawn/remove_body 零命中;只驗到 island sleep。遺留待辦只列 interest/authority/插值/時鐘漂移,沒有 CCD 與族群變動。
   - 17.34:FrameArena 在引擎套件零使用者(只在 diag/arena.mojo、diag/counters.mojo 註解、test_diag_arena、bench_diag);ROADMAP 17.75 現況自己寫「17.34 標 ✅ 但引擎內沒有任何使用者」;接線轉給 17.79,17.79 也沒做。
-  - 17.43:段內「狀態」仍寫 🔶 部分完成,與 2026-11-22 的 ✅ 整理註互相矛盾;地形 / 凸殼 / 網格的 undo 說「隨 17.97 切片做」,但 17.97 段內沒有任何 undo 項;遺留待辦寫「bench 列未進 BENCHMARK_REPORT.md」已過時(報告已有 Undo and redo (17.43))。
+  - 17.43:段內「狀態」仍寫 🔶 部分完成,與 2026-11-22 的 ✅ 整理註互相矛盾;地形 / 凸殼 / 網格的 undo 說「隨 17.97 切片做」,但 17.97 段內沒有任何 undo 項;遺留待辦寫「bench 列未進 BENCHMARK_REPORT.md」已過時(報告已有 Undo and redo (17.43))。 **12-23 補齊,改回 ✅。**
   - 17.46:test_ccd_shapes / test_ccd6 只有 hull/橢球/複合子彈、旋轉板、1e4 m/s、對撞、起始接觸、SDF、島平行、逐 body 模式;車輛裂縫、碎片 hull、NaN、多面取最早、1e3 鏈都沒有測試;段內寫「待辦:無」。(2026-12-22 補齊,見該條)
   - 17.53:只有 QueryIndex(BVH)== linear 的 parity;DBVH/grid/tree 後端沒有;SceneQuery 改為「保留、兩者不接」,不是題目給的兩個選項之一,CATEGORY 仍把 SceneQuery 列為 seam。
   - 17.75:FrameArena.from_block 存在,但 _collect_pairs 等求解器暫存沒有改走它(引擎內零使用者);17.75 把它推給 17.79,17.79 未做。
@@ -130,7 +130,7 @@
 | [動畫與程序化](#動畫與程序化) | procedural:anim / IK / tween / spline / noise / FSM / PCG | 12 | 0 | 0 | 0 |
 | [角色、載具、破壞與 gameplay 物理](#角色載具破壞與-gameplay-物理) | gameplay:character / ragdoll / vehicle / fracture / interpolation | 11 | 0 | 1 | 1 |
 | [gameplay 服務、AI、導航與網路](#gameplay-服務ai導航與網路) | 規則框架、AI、導航、rollback | 6 | 1 | 1 | 0 |
-| [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 20 | 2 | 0 | 0 |
+| [ECS、排程、執行期與診斷](#ecs排程執行期與診斷) | ecs、scheduler、diag、runtime、存檔 / 回放 | 21 | 1 | 0 | 0 |
 | [嵌入、腳本與平台](#嵌入腳本與平台) | C-ABI、Python 綁定、宿主整合、平台、wasm、音訊 / 視訊 | 7 | 4 | 0 | 4 |
 | [工程、測試、效能與工具鏈](#工程測試效能與工具鏈) | gate、benchmark、CI、Mojo 版本搬遷、範例 | 14 | 1 | 0 | 1 |
 
@@ -201,7 +201,7 @@
 | 滑鼠點選物件(picking) | 17.13 raycast / shapecast | ✅ |
 | 跨存讀穩定的物件身分(選取、參照不因重載失效) | 17.0g `BodyId` · ECS entity id · 3.3 relationships(階層 / outliner) | ✅ |
 | 編輯即時反映(欄位變更推播給視圖) | 4.4 push-based observers | ✅ |
-| Undo / redo | 17.43(`EmbedWorld` 物體與關節:`embed/undo.mojo`;ECS 實體的刪除、元件變更與交易:`ecs/entity_undo.mojo`) | ✅ 物體(方塊 / 球體 / 膠囊 / 運動學)、關節的 `UndoLog` 與 `SnapshotUndo`,以及實體刪除、元件變更 / 移除與交易的復原;地形編輯、凸殼 / 網格隨 17.97 的切片做(2026-11-22 整理) |
+| Undo / redo | 17.43(`EmbedWorld` 的內容:`embed/undo.mojo`;宿主 ECS 的實體與元件:`ecs/entity_undo.mojo`;兩者同一個歷史:`embed/history.mojo`) | ✅ 九種形狀的物體、關節、馬達、接觸規則、材質、地形、實體的父子 / 群組 / 標籤,只存有變的欄位;`UndoLog` 對 `SnapshotUndo` 逐位相同(2026-12-23 補齊)。不含軟體、水、碎裂物與整個場景的設定 |
 | Play-in-editor:進入播放、停止後還原 | 6.10 快照 / 17.40 存檔 | ✅ |
 | 時間軸拖動 / 回看模擬 | 17.39 `seek` / `first_divergence` | ✅ |
 | Profiler 面板 | 17.10 trace(Chrome trace 匯出)· 17.80(執行期追蹤開關、物理擷取檔與回看) | ✅(runtime 開關與擷取檔 → 17.80 ⬜) |
@@ -211,7 +211,7 @@
 | 曲線 / 路徑的控制點編輯 | 17.36 樣條(控制點資料模型) | ✅ |
 | 資產匯入(glTF / USD) | 17.12 對照組所列 · 17.45 碰撞網格烘焙(焊接 / 修復 / 簡化、mesh → SDF)· 17.63 模擬快取 / 稀疏體積交換 | ⬜(同 17.12;平台方向 C 下為主要場景來源) |
 
-擋住外部編輯器的是 **17.97 宿主入口**(實體、`ChildOf`、換關卡;17.12 core 端剩下的切片併入)與 ludens-engine 的場景格式實作(#125);17.43 的核心 API 已完成(2026-11-22 整理)。
+擋住外部編輯器的是 **17.97 宿主入口**(實體、`ChildOf`、換關卡;17.12 core 端剩下的切片併入)與 ludens-engine 的場景格式實作(#125);17.43 的核心 API 已完成(2026-12-23 補齊)。
 
 ## 優先序
 
@@ -3789,7 +3789,7 @@
 | 17.38 | [遊戲事件匯流排 / 訊息系統](ROADMAP_HISTORY.md#1738-遊戲事件匯流排--訊息系統--wave-a) | ✅ | A | `scheduler/events.mojo` 提供 `EventChannel` seam:`Channel[E]`(pull,正式路徑)對照 `PushChannel[E]`(fan-out),投遞依呼叫序決定、雙緩衝、每個讀者有自己的游標,未讀而丟棄的事件計入 `diag.counters`;測試有 `test_events` / `test_events_gameloop` / `test_events_contacts`,bench 為 `bench_events`。 |
 | 17.39 | [輸入錄製 / 決定論回放(QA・ghost,非網路)](ROADMAP_HISTORY.md#1739-輸入錄製--決定論回放qaghost非網路--wave-b) | ✅ | B | `gameplay/replay.mojo` 提供 `SimState` / `Recorder`(錄製輸入、定期存快照、每 tick 存 FNV-1a 狀態雜湊)以及 `replay_from_start` / `seek` / `first_divergence` / `ghost`;`test_replay` 8/8 驗證 seek 與全程重跑逐位相同;`bench_replay` 在快照間隔 10 時尋位只要 0.10 ms,全程重跑則是 32.6 ms。 |
 | 17.40 | [存檔系統(相對於決定論快照)](ROADMAP_HISTORY.md#1740-存檔系統相對於決定論快照--wave-b) | ✅ | B | `gameplay/save.mojo` 建在 17.11 schema 上,提供 `SaveWriter` / `SaveReader`:具名區段,按欄位名載入,處理新增、刪除、改型的欄位並以 `ReadReport` 回報;`save_bodies` / `load_bodies` 只存動態體的姿態與速度;`test_save` 11/11 驗證存檔涵蓋的欄位與 6.10 快照逐位相同;`bench_save` 的存檔大小為 74 KB,快照為 932 KB。 |
-| 17.43 | [Undo / redo 交易層(編輯器前置)](#1743-undo--redo-交易層編輯器前置) | 🔶 | B | 規劃在 `CommandBuffer`(4.4)與 17.11 `TypeSchema` 之上建交易式 undo / redo 層(begin/commit/abort、反向操作記錄、物理場景 inverse op),以 `UndoLog` 差分 vs `SnapshotUndo` 全快照為 seam;物體、關節的交易層與實體的刪除、元件變更、交易復原已完成(`embed/undo.mojo`、`ecs/entity_undo.mojo`),地形編輯、凸殼 / 網格與 bench 列未做。 |
+| 17.43 | [Undo / redo 交易層(編輯器前置)](#1743-undo--redo-交易層編輯器前置) | ✅ | B | 交易式 undo / redo(begin / commit / abort、巢狀、合併、步數與記憶體上限),以 `UndoLog` 差分 vs `SnapshotUndo` 全快照為 seam;涵蓋九種形狀、關節、規則、材質、馬達、地形、實體的父子與群組、宿主元件,同一個歷史(`embed/history.mojo`)。1e5 個物體改一欄:318 bytes,編輯加復原比快照快 325 倍。 |
 | 17.77 | [ECS 表達力](#1777-ecs-表達力--wave-b) | ✅ | B | N 元查詢與迭代、過濾器、變更偵測、單例 / 資源、有狀態系統與使用者系統註冊、延遲結構變更補齊 |
 | 17.79 | [資源治理](#1779-資源治理--wave-b) | ✅ | B | 記憶體記帳、容量上限與滿載政策、預留與穩態零配置、收縮、執行緒 / GPU 資源政策、資源上限觸發的退讓 |
 | 17.80 | [觀測](#1780-觀測--wave-b工具執行期追蹤開關物理擷取檔與回看) | ✅ | B | (a)runtime 追蹤開關、(b)緩衝政策、(c)多執行緒與 GPU 軌、(d)counter 軌、(e)物理擷取檔、(f)回看 |
@@ -3887,9 +3887,8 @@
 > **進度註(2026-11-06,接觸查詢,#113)**:`EmbedWorld.touching(a, b)` 與 `touching_count()` 讀最近一個 physics tick 回報的 BEGAN / STAY 事件(ENDED 不算,兩種引數順序皆可),唯讀、不改世界雜湊,消費者是 ludens-engine 事件表的接觸條件(#24)。`tests/test_embed_touching.mojo`(unit,6/6):箱子從 0.5 m 落到地面,第 19 個 tick(解析:sqrt(2 x 0.5 / 9.81) = 0.319 s = 19.2 tick)回報接觸,其後靜止期間每 tick 為真且與遠處箱子無關;`touching_count` 等於該 tick 非 ENDED 事件數;查詢不改雜湊;向上拋離後回報 ENDED 的那個 tick 讀為 False。變異:不排除 ENDED 時該檢查失敗(第一版測試只檢查「任一 tick 為假」,沒抓到這個變異,已改成檢查 ENDED 當 tick)。
 #### 17.43 Undo / redo 交易層(編輯器前置)
 
-> **整理(2026-11-22)**:✅(2026-11-22 整理):headless 核心 API 已涵蓋 `EmbedWorld` 的物體與關節,以及 ECS 實體的刪除、元件變更與交易。地形、凸殼 / 網格的復原隨 17.97 / 17.12 的切片一起做;undo 歷史的 UI 依「邊界」屬編輯器(ludens-engine)。
-
-> **狀態**:🔶 部分完成(2026-11-02 改為排程;2026-11-06 完成:`EmbedWorld` 的物體(含膠囊、運動學)與關節、ECS 實體刪除的復原;2026-11-12 完成:實體元件變更 / 移除與交易的復原;地形編輯、凸殼 / 網格為後續片。原 2026-10-09 修訂列為不排,原標 Wave B)
+> **狀態**:✅ 完成(2026-12-23:原條目的缺口與交付逐條有測試,對應表在 [設計筆記](design/17.43-undo.md);2026-11-02 改為排程,原 2026-10-09 修訂列為不排)。
+> undo 歷史的 UI 依「邊界」屬編輯器(ludens-engine)。
 > **緣起**:2026-09-30 編輯器邊界分類找出的缺口 —— 外部編輯器依賴的 15 項核心能力中,除 17.12(gated)外唯一未編號者。編輯器邊界分類表把 Undo / redo 標為 🔶「零件在,交易 / 反向操作層未做」,並指出真正擋住外部編輯器的是 17.12 場景 / prefab 格式與 17.43 undo 交易層。
 > **現況**:零件已在但未組合:
 > - `ecs/commands.mojo` `CommandBuffer`(4.4)只記**正向**結構變更(實際只有 despawn / relate / unrelate,`ecs/commands.mojo:43-49`;延遲 add 在 `SetBuffer.set`,延遲 remove 不存在 —— 2026-10-10 校正),`apply` 後不留反向資訊。
@@ -3918,12 +3917,27 @@
 > - `SnapshotUndo`:同契約的另一個實作,每步兩份 `save()`;不還原宿主材質 id(`save` 不含)。
 > - `tests/test_undo.mojo` 52 項。10 步腳本(移動、速度、碰撞層、使用者資料、摩擦、新增、刪除、阻尼、接觸回報、CCD)每個 undo / redo 後,`UndoLog` 與 `SnapshotUndo` 的場景列都等於當時記錄的列,存活句柄相同;不含新增 / 刪除的腳本全部復原後,快照雜湊等於原始,再跑 300 tick 與未編輯的世界逐位相同;槽位被別的物體佔用後依序復原仍回到原句柄。變異測試:拿掉 undo 的旗標還原,2 項失敗;拿掉世代高水位,2 項失敗。
 > - 量測(一般執行,方塊,單一物體移動,單次):`UndoLog` 提交 / 復原 1e3:41 / 20 µs,1e4:44 / 138 µs,1e5:275 µs / 1.05 ms,每步 512 bytes;`SnapshotUndo` 提交 / 復原 1e3:0.67 / 1.0 ms,1e4:6.4 / 9.8 ms,1e5:142 / 113 ms,每步 0.36 / 3.6 / 36 MB。1e5 時復原的 1 ms 大部分是為了重算「有人回報 / CCD」旗標而掃描全部物體。
-> **遺留待辦**(2026-11-10 對照 main 更新;關節見 `tests/test_undo_joints.mojo`,膠囊與運動學見 `tests/test_scene_kinematic.mojo`,實體刪除見下方兩則進度註):實體交易與 `embed/undo.mojo` `UndoLog` 合成同一個堆疊(目前是兩個各自的堆疊,由宿主記順序);以 17.11 schema 記單一欄位的位元組差分(目前記整個元件的型別化值);凸殼 / 網格形狀與地形編輯的反向操作;整批變更(全場景變形)時快照較省的情形尚未量;bench 列未進 `BENCHMARK_REPORT.md`。
+> **遺留待辦**:無(2026-11-10 列的五項由下方 2026-12-23 的進度註完成:同一個歷史、欄位差分、凸殼 / 網格與地形、全場景變形的量測、bench 列)。
 
 > **進度註(2026-11-06,實體復原的前置:`respawn`,#83)**:`StorageBackend.respawn(e) -> Bool` 與 `World.respawn`:把剛被 `despawn` 的實體以相同 id 與世代帶回(復原刪除時,編輯器持有的選取、階層父子、關係參照才仍然有效)。條件:該 id 還在空閒清單上、世代正好是 `e.gen + 1`(沒被後來的 spawn 重用);否則回 False 且世界不變。只還原身分,不還原元件。六個後端(sparse、archetype、bitset、reactive、naive、chunked)各自實作,`tests/test_ecs_respawn.mojo`(component,6/6):六個後端對同一情境的 20 項觀察逐項相同且等於預期值;涵蓋復原後同 id 同世代、實體數、元件已清空、查詢只見一次、對存活實體 / 已被重用的 id / 憑空的 id / 負 id / 錯誤世代的拒絕、重用者資料不變、兩輪 despawn → respawn。變異:拿掉世代檢查,chunked 與參考不一致,測試失敗。**未做**:註冊表驅動的「實體全部元件」擷取與還原、`EcsUndoLog`(touch / created / deleted 記錄、巢狀、合併、深度上限)、階層與關係在刪除父節點再復原後的整合驗收。#83 仍開著。
 > **進度註(2026-11-06,實體刪除的復原,#83)**:`ecs/entity_undo.mojo` 的 `EntityUndo[B, *Cs]`:`delete` 把實體的元件複製進同後端同元件組的墓地世界後從主世界 despawn;`undo` 以 `World.respawn` 帶回相同 id 與世代並把元件複製回來;`redo` 再刪;新的 `delete` 截斷 redo。元件以型別值複製,不經位元組,所以不需要 schema。`tests/test_entity_undo.mojo`(component,6/6):根、帶 `Link(root)` 的子、旁觀者;先刪子再刪根,undo 兩次依序帶回根、子,id / 世代 / 元件相同,子的 Link 指向存活的根,實體數回到 3;redo 兩次再移除;新刪除使 redo 失效;刪除後 id 被新 spawn 佔用時 undo 回 False、新實體不變、步驟留在堆疊;對已死實體 delete 會 raise;六個後端 20 項觀察逐項相同。第一版測試有兩個預期值是我算錯的(第 13 項的對象、堆疊深度 3 應為 2),依推演修正,沒有照輸出調整。**深度上限**:`EntityUndo(max_steps)`(預設 1000),超過時丟棄最舊的步驟並釋放它在墓地中的實體;測試:上限 2、刪四個,保留兩步、墓地剩兩個實體、第三次 undo 回 False,sparse set / archetype / chunked 一致(變異:拿掉上限,測試失敗)。**未做**:欄位修改(set / remove 元件)的前後值記錄、交易的巢狀 / 合併、與 `embed.undo.UndoLog` 合為同一個歷史、階層(`ecs/hierarchy`)與關係(`ecs/relations`)資源中的子節點清單在刪除父節點再復原後的整合驗收。#83 仍開著。
 > **進度註(2026-11-12,元件變更與交易,#83)**:`EntityUndo` 加上 `change(w, e, value, merge)`、`remove[C](w, e)`、`begin` / `commit`。變更記在同一個墓地世界:一筆變更有「之前」與「之後」兩個墓地實體,各持有該元件的型別化值或沒有(= 實體當時沒有這個元件),所以新增元件的復原是移除、移除的復原是放回原值。`merge` 讓堆疊頂端同一實體同一元件的變更吸收新值(拖曳是一步,復原回到拖曳前)。交易以編號把多筆紀錄綁成一步,巢狀只在最外層 `commit` 收尾,空交易不留步;交易開著時 `undo` / `redo` 拒絕。整步無法復原時(交易內被刪實體的 id 已被重用)先把這次已復原的部分重做回去再回 False,世界不變。深度上限以交易計,丟掉最舊一步時釋放它的墓地實體;新編輯截斷 redo 時也釋放。復原與重做走 `World.set` / `World.remove`,變更追蹤(`changed[C]`)看得到。`tests/test_entity_change_undo.mojo` 15 項,六個後端結果相同(以 sparse set 為參考,另與手寫期望值比對);變異檢查:讓 `merge` 失效、讓復原不移除元件,各使 1 項失敗。既有 `tests/test_entity_undo.mojo` 9 項不變。
 > **進度註(2026-11-12,量測與多物體步驟的線性化,#83)**:`benchmarks/bench_undo.mojo`(報告「Undo and redo (17.43)」)。量測先找出 `UndoLog` 對一步改 k 個物體是 O(k·n):(1) `Transaction.find` 線性掃描 → 加 `slot_of: Dict`;(2) 每筆紀錄各做一次全場 `refresh_flags` → 每步一次;(3) 每筆紀錄各做一次全場島嶼喚醒 → 新增 `physics.islands.wake_islands(bset, idx)`,每步一次。修正前 100 000 物體全改的 undo 為 25 s,修正後 0.057 s。全量 `pixi run benchmark`(同一台機器、median of 7)的結果:改 1 個物體時紀錄比快照快 113×(n=1e3)/ 199×(1e4)/ 291×(1e5);改 10 % 時快 1.9–2.4×;全改時快照較快(比值 0.17–0.20),記憶體為 512 bytes / 物體對 51 bytes / 物體。交叉點在 10 % 與全部之間。`EntityUndo` 在六個後端上各欄不隨實體數成長(例:sparse set 刪除 1 個 19.8 / 21.2 / 19.8 µs 於 1e3 / 1e4 / 1e5)。`tests/test_wake_islands.mojo`(13 項;把函式改成不喚醒時 8 項失敗)。未量:undo 深度軸、GPU 後端。
+> **進度註(2026-12-23,剩餘部分)**:設計、參考與驗收表在 [design/17.43-undo.md](design/17.43-undo.md)。
+> - **作法**:兩邊都存在的東西只記有變的欄位(`ecs/field_diff.mojo` 以 17.11 的 schema 比對位元組),新增 / 刪除 / 換形狀才存整列與幾何。交易開始時記下誰在睡與整個場景的規則、材質、馬達,提交時只留有變的。
+>   所以「改摩擦 → 模擬 → 復原」只還原摩擦,物體不會跳回當時的位置(之前會)。`touch_entity` 連同下面的實體、物體、關節;父子與群組不必指名(`RelationStore.watch`);`touch_terrain` 記圓碰到的 16×16 樣本區塊。
+>   `max_bytes` 上限;內層 `abort` 只退內層(之前整筆交易都退)。`History[B, *Cs]`(`embed/history.mojo`)把物體與宿主元件放進同一個歷史。`EntityUndo` 改記欄位差分,並能復原新增與中止交易。
+> - **測試**(檢查數):`test_undo` 52、`test_undo_shapes` 90、`test_undo_scene` 47、`test_undo_terrain` 39、`test_undo_joints` 18、`test_undo_corners` 60、`test_undo_merge` 40、`test_undo_entities` 353、
+>   `test_undo_history` 71、`test_undo_parity` 2、`test_relations_watch` 22、`test_field_diff` 18、`test_entity_undo` 25、`test_entity_change_undo` 27、`test_ecs_respawn` 12;途中修錯的測試:`test_slot_reuse` 19、`test_snapshot_rules` 23、
+>   `test_collider_row` 24、`test_body_image` 81、`test_snapshot_handles` 19、`test_epa` 12、`test_cylinder` 11、`test_entity_follow` 54。
+> - **比對**:`tests/test_undo_parity.mojo` 以 69 種編輯打亂順序組成 24 份腳本,每次編輯後與來回每個還原點,`UndoLog`、`SnapshotUndo` 與當時記錄的世界相同;清掉暖啟動後再跑 120 tick 仍相同。
+> - **測試抓不抓得到錯**:在新程式裡故意改壞 199 處(拿掉一行、少記一欄、把比較反過來、還原時少做一步),198 處各使至少一項測試失敗;剩下 1 處改壞後行為相同,因為那一行是多餘的,已刪。
+> - **量測**(`bench_undo`,4 核容器、Mojo 1.3、7 次中位數,µs):1e5 個物體改一欄,`UndoLog` 編輯 303、復原 3.0、318 bytes;`SnapshotUndo` 60 916、47 184、36 MB。全部移動:108 004 / 14 232 / 8.2 MB 對 78 707 / 58 610 / 36 MB。
+>   刪除一個 20 000 三角形的網格 3.4 MB(快照 4.6 MB,但時間是 59 倍);1025² 地形挖半徑 8:17 / 13 µs、9 172 bytes(快照 8 724 / 11 059 µs、8.8 MB)。歷史深度 10 → 1e5 步,每步時間不變(編輯 3 µs、復原 0.2 – 0.4 µs)。
+>   改之前的 `UndoLog` 用同樣方法重量,1e5 個物體改一欄是 7.6 / 155 µs、512 bytes:復原快 52 倍,編輯慢 40 倍,因為現在要記誰在睡(每個物體約 3 ns)。移動 10 % 時舊版 57 895 / 4 739 µs,現在 9 468 / 1 668 µs。
+> - **途中修掉的錯**(各有先失敗的測試,清單在設計筆記):移除會動的網格後同一格讀到索引 −1;移除物體的接觸規則套到下一個物體;接觸規則不在存檔裡(快照格式 10);圓柱讀檔後變成多邊形柱(格式 11);EPA 在 Float32 下讀空清單而中止;
+>   ECS 刪除的編號被別人用過一次後就回不來;`set_active_angle` / `set_materials` 沒有讓窄相快取失效。
+> - **不涵蓋**(原條目沒有列):軟體 / 布 / 繩、水、碎裂物、重力與求解器設定。
 #### 17.77 ECS 表達力 — Wave B
 
 > **狀態**:✅ 完成(2026-10-14:過濾器 with / without / any(六後端原生)、N 元查詢、`for_each3`、pull 變更偵測、資源、延遲 remove / despawn / spawn、
@@ -4910,7 +4924,7 @@
 | 17.88 | [工具鏈升級:Mojo 1.2.0 / modular 26.7.0 與新語言特性](#1788-工具鏈升級mojo-120--modular-267-與新語言特性--wave-a工程) | ✅ | A | 精確鎖定 1.2.0 / 26.7.0、`match` / `if case` / `Defaultable` 採用、golden 逐段歸因、函式型參數結構體的編譯器問題與 `Tween` 改寫 |
 | 17.98 | [編譯期參數化(位元不變)](#1798-編譯期參數化位元不變) | ✅ | B | 執行期旗標每步分派一次到編譯期特化的核心;求解器 seam 改為 policy trait;`QuatBody6[I]`、`EmbedWorld[B, BP]`;固定大小值;每項 golden 逐段不變 |
 | 17.102 | [靜態檢查:過時文件與可機器檢查的程式規則](#17102-靜態檢查過時文件與可機器檢查的程式規則) | ✅ | B | `pixi run lint`:不存在的程式名稱引用、CLAUDE.md 程式規則、ruff、shellcheck;pre-commit 依檔案類型挑選,pre-push 與 CI 全跑 |
-| 17.110 | [工具鏈升級:Mojo 1.3.0 / modular 26.8.0 與新語言特性](#17110-工具鏈升級mojo-130--modular-268-與新語言特性) | 🔶 | A | 精確鎖定 1.3.0 / 26.8.0;種類與狀態改用 `enum`、帶資料的種類改用 `union`、「沒有」改用 `Optional`;`physics`、`collision`、`physics2d`、`embed` 未改 |
+| 17.110 | [工具鏈升級:Mojo 1.3.0 / modular 26.8.0 與新語言特性](#17110-工具鏈升級mojo-130--modular-268-與新語言特性) | 🔶 | A | 精確鎖定 1.3.0 / 26.8.0;種類與狀態改用 `enum`、帶資料的種類改用 `union`、「沒有」改用 `Optional`;未改:`collision` 的 `SHAPE_*` |
 
 ### 已完成條目的遺留待辦
 
@@ -4940,7 +4954,10 @@
 >   存檔位元組、雜湊、C-ABI 的數字不變(`code()` / `from_code()`)。膠囊射線原本在角色控制器與命中判定各有一份,併成 `geometry/ray_capsule.mojo`。
 > - 指令數(cachegrind,改寫前 → 後):行為樹探針 44,260,707 → 33,244,465(−25 %);31 種緩動的 `ease_dyn` 53,566,761 → 45,040,502(−16 %;第一版因 LLVM 先算完
 >   所有曲線而多 49 %,改成不內聯後消除);LBM 24³ 40 步 2,010,532,056 → 2,010,531,812。
-> **未做**:`physics`、`collision`、`physics2d`、`embed` 的整數種類(`SHAPE_*`、`JOINT_*` 等),等這些套件開著的 PR 合併後再改。
+> - 改寫(`physics`、`collision`):24 個 `enum`、3 個 `union`:關節與馬達、接觸階段與接觸修改、CCD 與施力模式、致動器、約束、力場、碎裂、耦合、
+>   物體運動種類、求解器選項、材質合併方式、元件事件、復原紀錄。快照與 C-ABI 的數字不變;讀到沒有定義的數字會拒絕整份快照(原本會接受其中一部分)。
+> - 改寫(`physics2d`):6 個 `enum`(`DimChange`、`Motion`、`Meets`、`Place`、`Tile`、`Side`)。10000 個實體的每步時間(5 次交替,中位數,新 / 舊):柱狀場景 0.99、板與箱 0.96。
+> **未做**:`collision` 的 `SHAPE_*`(等 17.43 的復原功能)與 `physics2d` 的 `SHAPE3_*`(17.107 的後續步驟會改)。`embed` 的 `PHASE_*`、`EVENT_*` 是 C-ABI 數字,維持整數。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
 > **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;選配的工具鏈升版金絲雀未做)。
@@ -5448,7 +5465,7 @@
 | 17.40 | [存檔系統(相對於決定論快照)](ROADMAP_HISTORY.md#1740-存檔系統相對於決定論快照--wave-b) | ECS、排程、執行期與診斷 | ✅ |
 | 17.41 | [繩索 / 纜線約束](ROADMAP_HISTORY.md#1741-繩索--纜線約束--wave-b) | 軟體、布料、連續體與流體 | ✅ |
 | 17.42 | [LBM 風洞收尾(Phase 14 遺留併入)](ROADMAP_HISTORY.md#1742-lbm-風洞收尾phase-14-遺留併入--wave-b) | 軟體、布料、連續體與流體 | ✅ |
-| 17.43 | [Undo / redo 交易層(編輯器前置)](#1743-undo--redo-交易層編輯器前置) | ECS、排程、執行期與診斷 | 🔶 |
+| 17.43 | [Undo / redo 交易層(編輯器前置)](#1743-undo--redo-交易層編輯器前置) | ECS、排程、執行期與診斷 | ✅ |
 | 17.44 | [複合形狀](#1744-複合形狀--wave-b) | 剛體動力學、接觸與關節 | ✅ |
 | 17.45 | [網格碰撞品質](#1745-網格碰撞品質--wave-a資產前處理) | 碰撞形狀、寬窄相與世界查詢 | ✅ |
 | 17.46 | [CCD 形狀覆蓋](#1746-ccd-形狀覆蓋--wave-b) | 碰撞形狀、寬窄相與世界查詢 | ✅ |

@@ -21,7 +21,8 @@ that every case settles in fewer rounds than `MAX_ROUNDS`.
 from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
-from physics.constraints import ConstraintSet, CONE_PYRAMIDAL, CONE_ELLIPTIC
+from physics.constraints import ConstraintSet
+from physics.solver_config import ConeModel
 
 comptime MU: Real = 0.5
 comptime MAX_ROUNDS = 40
@@ -67,7 +68,7 @@ def vel(n: Int, a: Real, b: Real, c: Real, d: Real = 0) -> List[Real]:
     return q^
 
 
-def scene(cone: Int, with_limit: Bool) raises -> ConstraintSet:
+def scene(cone: ConeModel, with_limit: Bool) raises -> ConstraintSet:
     """Coordinates 0..2 carry the contact; coordinate 3 (if present) a limit."""
     var n = 4 if with_limit else 3
     var cs = ConstraintSet(n)
@@ -136,7 +137,7 @@ def main() raises:
     var s = Suite("constraints_newton")
 
     # A: the tangential speed 0.1 is below mu f_n = 0.5, so the contact sticks
-    var a = scene(CONE_ELLIPTIC, False)
+    var a = scene(ConeModel.elliptic, False)
     var qa = vel(3, 0.1, -1, 0)
     var ra = newton(a, qa)
     print("  stick: rounds", ra, "vx", qa[0], "vy", qa[1])
@@ -145,25 +146,25 @@ def main() raises:
     s.almost(Float64(qa[1]), 0.0, "normal speed is removed by the contact", tol=1e-6)
 
     # B: slide along the axis; both cones agree when the velocity is axis-aligned
-    for cone in [CONE_ELLIPTIC, CONE_PYRAMIDAL]:
+    for cone in [ConeModel.elliptic, ConeModel.pyramidal]:
         var b = scene(cone, False)
         var qb = vel(3, 1, -1, 0)
         var rb = newton(b, qb)
-        print("  axis slide, cone", cone, "rounds", rb, "vx", qb[0], "vz", qb[2])
+        print("  axis slide, cone", 1 if cone == .elliptic else 0, "rounds", rb, "vx", qb[0], "vz", qb[2])
         s.check(rb < MAX_ROUNDS, "axis slide settles within max_iter")
         s.almost(Float64(qb[0]), 0.5, "axis slide loses mu f_n = 0.5 of speed", tol=1e-6)
 
     # C: incline. Elliptic keeps the direction; pyramidal turns it.
-    var ce = scene(CONE_ELLIPTIC, False)
+    var ce = scene(ConeModel.elliptic, False)
     var qe = vel(3, 1, -1, 0.2)
     var re = newton(ce, qe)
-    var pe = scene(CONE_ELLIPTIC, False)
+    var pe = scene(ConeModel.elliptic, False)
     var qpe = vel(3, 1, -1, 0.2)
     pgs(pe, qpe)
-    var cp = scene(CONE_PYRAMIDAL, False)
+    var cp = scene(ConeModel.pyramidal, False)
     var qp = vel(3, 1, -1, 0.2)
     var rp = newton(cp, qp)
-    var pp = scene(CONE_PYRAMIDAL, False)
+    var pp = scene(ConeModel.pyramidal, False)
     var qpp = vel(3, 1, -1, 0.2)
     pgs(pp, qpp)
     print("  elliptic newton: rounds", re, "vx", qe[0], "vz", qe[2], "vz/vx", ratio(qe))
@@ -182,7 +183,7 @@ def main() raises:
     s.almost(Float64(qp[2]), Float64(qpp[2]), "pyramidal Newton matches PGS on vz", tol=1e-3)
 
     # D: a limit row (coordinate 3, velocity -1) solved with the same contact
-    var d = scene(CONE_ELLIPTIC, True)
+    var d = scene(ConeModel.elliptic, True)
     var qd4 = vel(4, 1, -1, 0, -1)
     var rd = newton(d, qd4)
     print("  limit + contact + friction: rounds", rd, "vx", qd4[0], "vy", qd4[1], "q3", qd4[3])
@@ -201,10 +202,10 @@ def main() raises:
         var vx = 0.2 + 0.15 * kk
         var vz = 0.6 * (kk - 12) / 12
         var vy = -(0.5 + 0.1 * kk)
-        var ee = scene(CONE_ELLIPTIC, False)
+        var ee = scene(ConeModel.elliptic, False)
         var qn = vel(3, vx, vy, vz)
         var rr = newton(ee, qn)
-        var pg = scene(CONE_ELLIPTIC, False)
+        var pg = scene(ConeModel.elliptic, False)
         var qg = vel(3, vx, vy, vz)
         pgs(pg, qg)
         if rr > worst_rounds:
@@ -222,7 +223,7 @@ def main() raises:
     # against the KKT conditions directly, from the stored impulses.
     var nc = 18
     var cc = ConstraintSet(nc)
-    cc.cone = CONE_ELLIPTIC
+    cc.cone = ConeModel.elliptic
     for k in range(6):
         var base = (k * 3) % nc
         var nr = cc.add_contact(unit(nc, base), 0)
@@ -269,7 +270,7 @@ def main() raises:
     # solution; PGS is not wrong. This pins the gap so a change shows as a
     # diff; it is not a PGS fix (13.5 leaves the PGS solver as it is).
     var cpg = ConstraintSet(nc)
-    cpg.cone = CONE_ELLIPTIC
+    cpg.cone = ConeModel.elliptic
     for k in range(6):
         var base = (k * 3) % nc
         var nr = cpg.add_contact(unit(nc, base), 0)
@@ -294,7 +295,7 @@ def main() raises:
     # column). Same active-set path, so the forces must agree with the dense LU
     # answer and the round count must match.
     var ck = ConstraintSet(nc)
-    ck.cone = CONE_ELLIPTIC
+    ck.cone = ConeModel.elliptic
     for k in range(6):
         var base = (k * 3) % nc
         var nr = ck.add_contact(unit(nc, base), 0)
