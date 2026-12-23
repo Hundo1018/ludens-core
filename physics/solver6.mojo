@@ -106,7 +106,7 @@ from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
 from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
 from .body_set import BodySet, BodyId, MOTION_STATIC, MOTION_DYNAMIC, MOTION_KINEMATIC, MOTION_REMOVED
-from .material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
+from collision.material import COMBINE_AVERAGE, COMBINE_MIN, COMBINE_MULTIPLY, COMBINE_MAX
 from .solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP, CONTACT_BLOCK, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
@@ -1122,7 +1122,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def set_friction_combine(mut self, i: Int, mode: Int) raises:
         """Same pair-priority rule as `set_restitution_combine`, for
         friction. Default `COMBINE_AVERAGE` reproduces today's single
-        shared `mu` bit-exactly (`physics.material.combine`'s docstring)."""
+        shared `mu` bit-exactly (`collision.material.combine`'s docstring)."""
         self._check_body_index(i, "set_friction_combine")
         if mode != COMBINE_AVERAGE and mode != COMBINE_MIN and mode != COMBINE_MULTIPLY and mode != COMBINE_MAX:
             raise Error("ContactScene6.set_friction_combine: unknown combine mode")

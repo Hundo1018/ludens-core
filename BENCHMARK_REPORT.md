@@ -8,7 +8,7 @@ performance-competitive. Timings are wall-clock ns via `perf_counter_ns`
 with `keep()` guarding against dead-code elimination; absolute numbers are
 machine-specific, so read the *relative* columns.
 
-Host: CPU "Intel(R) Xeon(R) Processor @ 2.10GHz", 4 logical cores, accelerator none detected (generated 2026-12-22 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
+Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-23 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
 
 
 ## Engine implementations — movement workload
@@ -3861,38 +3861,66 @@ The per-feature benches above stop at a few thousand bodies. These scenes are th
 Gauss-Seidel chain 30 contacts deep), a 20-row pyramid, 10 000 boxes piled in a walled pit (one island the
 island-parallel path cannot split), and 5 000 resting boxes all woken in the same tick. Times are per tick with
 p50 / p99 / max, so one slow tick shows. The scale table runs the ECS movement system at 1e4 / 1e5 / 1e6 entities
-and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free: every tick still rebuilds the
-broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
+and one layer of resting boxes up to 1e5, awake and asleep. Asleep is not free in `solver6`: every tick still rebuilds
+the broadphase over all bodies and reruns the narrowphase on resting pairs. Callgrind on 2 000 sleeping boxes, share of
 the step's instructions, inclusive (the recursive BVH functions overlap, so the rows do not add up): pair collection
 78 %, BVH queries 35 %, BVH rebuild 26 %, narrowphase `try_pair` 21 %, `make_contact` 14 %, contact sweeps 10 %.
+
+The wake storm and the layer also run in `World[3]` and `World[2]` of `physics2d` (the solver over the dimension,
+17.107). There static and sleeping bodies wait in two trees and a tick computes only the others (17.103), so what a
+sleeping body costs is one comparison of its pose with the pose its shape was made for. The target was 5 % of the
+awake row. The max of the asleep rows is the first tick after all fell asleep, which still indexes the contacts of
+the last awake tick (0.6 of its 0.9 ms with 10 000 bodies); bodies go into the tree in the tick that they fall asleep in.
+`World[2]` stacks its rows on floors of their own, 3 m apart. The last two rows are `MixedWorld`: columns of 4 boxes, 3D
+and 2D in turn, so every contact between boxes is one across the dimensions; until 2026-12-23 such a column never slept.
 
 ### Physics stress (ms per tick; 4 substeps x 4 iterations, broadphase on)
 
 | scene | dynamic bodies | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| tower 30 | 30 | 120 | 0.418976 | 0.652727 | 0.740339 | top y 29.24393 (rest 29.5), islands 1 |
-| pyramid 20 rows | 210 | 120 | 1.085799 | 14.086953 | 14.212627 | islands 1, awake 0 |
-| pit 10000 | 10000 | 20 | 896.690357 | 1358.021392 | 1358.021392 | after 120 ticks: islands 7, pairs 52011, awake 10000 |
-| wake storm 5000: all asleep | 5000 | 30 | 13.186699 | 15.344573 | 15.344573 | asleep after 30 ticks |
-| wake storm 5000: the waking tick | 5000 | 1 | 61.305231 | 61.305231 | 61.305231 | awake 5000 |
-| wake storm 5000: next 30 ticks | 5000 | 30 | 21.094713 | 65.394789 | 65.394789 |  |
+| tower 30 | 30 | 120 | 0.393166 | 0.537238 | 0.748333 | top y 29.244047 (rest 29.5), islands 1 |
+| pyramid 20 rows | 210 | 120 | 6.814438 | 8.405709 | 8.990399 | islands 1, awake 0 |
+| pit 10000 | 10000 | 20 | 787.620508 | 895.974927 | 895.974927 | after 120 ticks: islands 2, pairs 50427, awake 10000 |
+| wake storm 5000: all asleep | 5000 | 30 | 8.775691 | 12.826815 | 12.826815 | asleep after 30 ticks |
+| wake storm 5000: the waking tick | 5000 | 1 | 53.976368 | 53.976368 | 53.976368 | awake 5000 |
+| wake storm 5000: next 30 ticks | 5000 | 30 | 10.536408 | 57.897085 | 57.897085 |  |
+| `World[3]` wake storm 5000: all asleep | 5000 | 30 | 0.075821 | 0.276628 | 0.276628 | asleep after 30 ticks |
+| `World[3]` wake storm 5000: the waking tick | 5000 | 1 | 21.167378 | 21.167378 | 21.167378 | awake 5000 |
+| `World[3]` wake storm 5000: next 30 ticks | 5000 | 30 | 2.144368 | 2.978347 | 2.978347 |  |
+| `World[2]` wake storm 5000: all asleep | 5000 | 30 | 0.061951 | 0.292057 | 0.292057 | asleep after 30 ticks |
+| `World[2]` wake storm 5000: the waking tick | 5000 | 1 | 6.987344 | 6.987344 | 6.987344 | awake 5000 |
+| `World[2]` wake storm 5000: next 30 ticks | 5000 | 30 | 2.047923 | 2.486146 | 2.486146 |  |
 
 ### Scale (ms per tick / frame)
 
 | case | entities | ticks | p50 | p99 | max | notes |
 |---|---:|---:|---:|---:|---:|---|
-| ecs sparse-set | 10000 | 20 | 0.321453 | 0.347669 | 0.347669 | spawn 71.1713 ns / entity, update 32.1453 ns / entity |
-| ecs archetype (SoA views) | 10000 | 20 | 0.007008 | 0.007672 | 0.007672 | spawn 232.8281 ns / entity, update 0.7008 ns / entity |
-| ecs sparse-set | 100000 | 20 | 3.573404 | 3.781305 | 3.781305 | spawn 64.18889 ns / entity, update 35.73404 ns / entity |
-| ecs archetype (SoA views) | 100000 | 20 | 0.072033 | 0.093311 | 0.093311 | spawn 241.74039 ns / entity, update 0.72033 ns / entity |
-| ecs sparse-set | 1000000 | 20 | 38.825989 | 47.318121 | 47.318121 | spawn 86.935984 ns / entity, update 38.825989 ns / entity |
-| ecs archetype (SoA views) | 1000000 | 20 | 1.095831 | 1.787734 | 1.787734 | spawn 265.072175 ns / entity, update 1.095831 ns / entity |
-| layer 10000: awake | 10000 | 10 | 168.228789 | 194.01366 | 194.01366 | per body 16822.8789 ns |
-| layer 10000: asleep | 10000 | 10 | 30.946434 | 31.746819 | 31.746819 | asleep after 30 ticks, per body 3094.6434 ns |
-| layer 30000: awake | 30000 | 10 | 451.594645 | 552.337736 | 552.337736 | per body 15053.154833333334 ns |
-| layer 30000: asleep | 30000 | 10 | 104.389959 | 105.411747 | 105.411747 | asleep after 30 ticks, per body 3479.6653 ns |
-| layer 100000: awake | 100000 | 10 | 1690.89473 | 2164.685963 | 2164.685963 | per body 16908.9473 ns |
-| layer 100000: asleep | 100000 | 10 | 395.60197 | 480.853346 | 480.853346 | asleep after 30 ticks, per body 3956.0197 ns |
+| ecs sparse-set | 10000 | 20 | 0.238466 | 0.314737 | 0.314737 | spawn 71.3681 ns / entity, update 23.8466 ns / entity |
+| ecs archetype (SoA views) | 10000 | 20 | 0.004935 | 0.00735 | 0.00735 | spawn 192.1967 ns / entity, update 0.4935 ns / entity |
+| ecs sparse-set | 100000 | 20 | 2.894518 | 3.080745 | 3.080745 | spawn 59.66189 ns / entity, update 28.94518 ns / entity |
+| ecs archetype (SoA views) | 100000 | 20 | 0.054116 | 0.135633 | 0.135633 | spawn 197.19356 ns / entity, update 0.54116 ns / entity |
+| ecs sparse-set | 1000000 | 20 | 33.179537 | 40.656703 | 40.656703 | spawn 78.180161 ns / entity, update 33.179537 ns / entity |
+| ecs archetype (SoA views) | 1000000 | 20 | 0.806815 | 1.518215 | 1.518215 | spawn 216.423729 ns / entity, update 0.806815 ns / entity |
+| layer 10000: awake | 10000 | 10 | 125.025683 | 141.494159 | 141.494159 | per body 12502.5683 ns |
+| layer 10000: asleep | 10000 | 10 | 26.135898 | 30.098695 | 30.098695 | asleep after 30 ticks, per body 2613.5898 ns |
+| `World[3]` layer 10000: awake | 10000 | 10 | 65.447383 | 73.932632 | 73.932632 | per body 6544.7383 ns |
+| `World[3]` layer 10000: asleep | 10000 | 10 | 0.341968 | 1.592622 | 1.592622 | asleep after 30 ticks, per body 34.1968 ns, 0.5225082873061555 % of awake |
+| `World[2]` layer 10000: awake | 10000 | 10 | 24.748955 | 27.994923 | 27.994923 | per body 2474.8955 ns |
+| `World[2]` layer 10000: asleep | 10000 | 10 | 0.303787 | 0.591815 | 0.591815 | asleep after 30 ticks, per body 30.3787 ns, 1.227474048904287 % of awake |
+| layer 30000: awake | 30000 | 10 | 352.178542 | 926.955986 | 926.955986 | per body 11739.284733333334 ns |
+| layer 30000: asleep | 30000 | 10 | 73.191027 | 88.786613 | 88.786613 | asleep after 30 ticks, per body 2439.7009 ns |
+| `World[3]` layer 30000: awake | 30000 | 10 | 150.34736 | 171.466989 | 171.466989 | per body 5011.578666666666 ns |
+| `World[3]` layer 30000: asleep | 30000 | 10 | 0.72168 | 4.945057 | 4.945057 | asleep after 30 ticks, per body 24.056 ns, 0.48000842848188346 % of awake |
+| `World[2]` layer 30000: awake | 30000 | 10 | 87.870093 | 90.884305 | 90.884305 | per body 2929.0031 ns |
+| `World[2]` layer 30000: asleep | 30000 | 10 | 0.704614 | 5.194589 | 5.194589 | asleep after 30 ticks, per body 23.487133333333333 ns, 0.8018814774669694 % of awake |
+| layer 100000: awake | 100000 | 10 | 1530.057582 | 5576.632303 | 5576.632303 | per body 15300.57582 ns |
+| layer 100000: asleep | 100000 | 10 | 256.353464 | 279.898779 | 279.898779 | asleep after 30 ticks, per body 2563.53464 ns |
+| `World[3]` layer 100000: awake | 100000 | 10 | 755.974222 | 1029.513327 | 1029.513327 | per body 7559.74222 ns |
+| `World[3]` layer 100000: asleep | 100000 | 10 | 1.836277 | 10.318118 | 10.318118 | asleep after 30 ticks, per body 18.36277 ns, 0.24290206551513868 % of awake |
+| `World[2]` layer 100000: awake | 100000 | 10 | 230.775656 | 252.812859 | 252.812859 | per body 2307.75656 ns |
+| `World[2]` layer 100000: asleep | 100000 | 10 | 2.446944 | 15.770911 | 15.770911 | asleep after 30 ticks, per body 24.46944 ns, 1.0603128780619737 % of awake |
+| `MixedWorld` columns 10000: awake | 10000 | 10 | 49.49021 | 72.297824 | 72.297824 | per body 4949.021 ns |
+| `MixedWorld` columns 10000: asleep | 10000 | 10 | 0.457855 | 1.631957 | 1.631957 | 0 awake after 30 ticks, per body 45.7855 ns, 0.9251425686009415 % of awake |
 
 ### Parallel narrowphase and contact prep (17.54)
 
@@ -3932,7 +3960,7 @@ platform's motion into the dynamic boxes riding it. A static body's velocity
 is never read at all. This table pins N=16..1024 dynamic boxes on one wide
 platform and times a full `step_soft` with the platform STATIC vs KINEMATIC
 (velocity held constant) — the delta is exactly that one extra
-`velocity_at` read per contact point, at solver scale; `physics.material
+`velocity_at` read per contact point, at solver scale; `collision.material
 .combine`'s per-pair dispatch (next section) runs identically either way, so
 it does not show up in this delta.
 
@@ -4006,7 +4034,7 @@ noted here as the honest scaling ceiling.
 ## Physics — materials: per-pair combine-mode dispatch cost (ROADMAP 17.23)
 
 Four combine modes (`COMBINE_AVERAGE`/`MIN`/`MULTIPLY`/`MAX`), one pair-rule
-function (`physics.material.combine`, PhysX's "the higher-priority mode of
+function (`collision.material.combine`, PhysX's "the higher-priority mode of
 the two bodies wins"), called ONCE per contact PAIR per substep (not once
 per contact point — `_solve_pair` computes `pair_mu` before its point loop).
 This table runs the exact same N=1024-contact scene with all four modes set
@@ -4023,10 +4051,10 @@ doesn't move the needle at solver scale.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| AVERAGE | 1024 | step | 12084101.78 | 0.00 | 725.05 |
-| MIN | 1024 | step | 14558385.37 | 0.00 | 873.50 |
-| MULTIPLY | 1024 | step | 12876827.62 | 0.00 | 772.61 |
-| MAX | 1024 | step | 13466900.32 | 0.00 | 808.01 |
+| AVERAGE | 1024 | step | 5907508.68 | 0.00 | 354.45 |
+| MIN | 1024 | step | 4858044.92 | 0.00 | 291.48 |
+| MULTIPLY | 1024 | step | 5777009.75 | 0.00 | 346.62 |
+| MAX | 1024 | step | 4965850.40 | 0.00 | 297.95 |
 
 
 ## Physics — per-body parameters (ROADMAP 17.48)
