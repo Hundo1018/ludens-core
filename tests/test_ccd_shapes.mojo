@@ -5,8 +5,9 @@ A thin static wall (0.05 thick, at x = 0) and a bullet moving 1 m per step
 toward it (60 m/s, 20x the wall's thickness) from x = -2.5.
 
   1. Ordinary: a hull, an ellipsoid and a compound bullet stop at the wall
-     with CCD on (their centre never passes x = 0); with CCD off each of them
-     tunnels (the control: the defect is real).
+     with CCD on (their centre never passes x = 0). At 60 m/s their speculative
+     contact stops them without CCD as well; between 1500 and 3000 m/s it does
+     not (the control: the defect is real), and CCD still does.
   2. Integration: a box bullet against a one-quad trimesh wall (triangle
      candidates); a spinning compound plank (two arms, 6 rad/step tip speed
      beyond its thickness) hitting a thin post is stopped where linear CCD
@@ -131,10 +132,16 @@ def main() raises:
         print("  ", names[k], "bullet at 60 m/s: max x with CCD", on, " without", off)
         s.check(on < 0, names[k] + " bullet stops at the wall with CCD")
         if k == 0:
-            # the ellipsoid and the compound are already caught by their
-            # speculative contact (its margin grows with the speed); the
-            # hull's patch is not, so it is the control here
-            s.check(off > 0.5, "hull bullet tunnels without CCD (control)")
+            # the speculative contact (its margin grows with the speed)
+            # catches a bullet at 60 m/s, so the control is a faster one
+            var far = Real(-1e9)
+            var held = Real(-1e9)
+            for v in [Real(1500), 2000, 2500, 3000]:
+                far = max(far, _shoot(k, False, v))
+                held = max(held, _shoot(k, True, v))
+            print("   hull bullets at 1500 .. 3000 m/s: max x with CCD", held, " without", far)
+            s.check(far > 0.5, "hull bullet tunnels without CCD (control)")
+            s.check(held < 0, "and stops at the wall with it")
 
     # ---- trimesh wall --------------------------------------------------------
     var mw = ContactScene6[QuatBody6]()
@@ -241,8 +248,8 @@ def main() raises:
 
     # ---- per-body modes (17.46) ----
     var bullet_only = _shoot(0, False, 60, CCD_BULLET)
-    var off_in_on = _shoot(0, True, 60, CCD_OFF)
-    print("  per-body CCD: BULLET with cfg.ccd off -> max x", bullet_only, "; OFF with cfg.ccd on ->", off_in_on)
+    var off_in_on = _shoot(0, True, 2000, CCD_OFF)
+    print("  per-body CCD: BULLET with cfg.ccd off -> max x", bullet_only, "; OFF with cfg.ccd on, 2000 m/s ->", off_in_on)
     s.check(bullet_only < 0, "a CCD_BULLET hull stops at the wall with the scene's CCD off")
     s.check(off_in_on > 0.5, "a CCD_OFF hull tunnels with the scene's CCD on")
     var ms = ContactScene6[QuatBody6]()

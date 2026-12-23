@@ -7,7 +7,6 @@ collision/hull.mojo:SkinVert  # history: the removed SkinVert mitigation
 geometry/skinning.mojo:SkinVert  # history: "used to live here"
 diag/arena.mojo:UntrackedOrigin  # quoted from the mojo-syntax skill text
 docs/CATEGORY.md:FrameAllocator  # considered and rejected design, stated as such
-ecs/relations.mojo:ChildOf  # example relation name; relation ids are user comptime Ints
 experiments/exp_tier_phases.mojo:BroadPhase.update_moved  # proposed method this experiment measured; not built (ROADMAP 17.85)
 gameplay/objectives.mojo:ItemPickedUp  # example event type in prose
 gameplay/vehicle_wheel.mojo:VehicleConstraint  # Jolt API named for comparison
