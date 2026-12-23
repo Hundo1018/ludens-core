@@ -1,4 +1,4 @@
-"""Transform components + a parent link, built on the linear-algebra module.
+"""Transform components, built on the linear-algebra module.
 
 `Transform` (3D) / `Transform2` (2D) are ordinary `ComponentType`s holding a
 local TRS plus a *cached world matrix* and dirty flags. The split mirrors the
@@ -6,13 +6,10 @@ engine's existing dimension convention (`OBB` is 2D-only) because the
 rotation representation differs — a `Quat` in 3D, a scalar angle in 2D — so a
 single `[dim]`-parametric type would not share a field layout.
 
-`Parent` stores the parent entity *id* (not an `Entity`) so it stays trivial
-copy-in/out data under the storage contract (`get` returns a copy; the archetype
-backend relocates rows). The parent→children adjacency is *derived* each pass by
-`Hierarchy.build`, never stored as a growable list inside a component.
+The parent of an entity is not a component: it is a `CHILD_OF` edge (`World.set_parent`), and `ecs.hierarchy` derives
+the parents-first order from those each pass.
 
-IDs: `Transform`/`Transform2` = 0, `Parent` = 1 — dense from 0 for a world whose
-component set is exactly {transform, parent}.
+IDs: `Transform`/`Transform2` = 0.
 """
 
 from .component import ComponentType
@@ -80,9 +77,3 @@ struct Transform2(ComponentType):
         r.translation = t
         r.local_dirty = True
         return r
-
-
-@fieldwise_init
-struct Parent(ComponentType):
-    comptime ID: Int = 1
-    var entity: Int  # parent entity id; -1 (or absent component) means root

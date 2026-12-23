@@ -3,7 +3,7 @@
 An editor must be able to take an edit back with every handle still valid. `EntityUndo` keeps what an edit replaced
 in a graveyard world of the same backend and component pack:
 
-- `delete(w, e)` moves e's components to the graveyard and despawns e; `undo` brings e back under the same id and
+- `delete(w, e)` takes e with its descendants (`World.set_parent`) as one step. For each it moves the components to the graveyard and despawns e; `undo` brings e back under the same id and
   generation (`World.respawn`) and copies the components back, so components that hold other entities (a hierarchy
   parent link, a relation) point at live handles again.
 - `change(w, e, value)` sets a component and keeps the value it had (or that it had none); `remove[C](w, e)` removes
@@ -26,6 +26,7 @@ empty transaction leaves no step. `undo` returns False with the world unchanged 
 when an entity of the step cannot come back because a spawn made after the delete took its id (the step stays)."""
 from .component import ComponentType
 from .entity import Entity
+from .relations import EdgeAt
 from .storage import StorageBackend
 from .world import World
 
@@ -44,6 +45,7 @@ struct DelStep(Copyable, Movable):
     var cid: Int
     var after: Entity
     var txn: Int  # steps of one transaction share this number and undo together
+    var edges: List[EdgeAt]  # delete: the relations the entity had, with their places in the lists
 
 
 struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
@@ -126,31 +128,42 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
 
     # ------------------------------------------------------------------ delete
 
-    def _move_out(mut self, mut w: World[Self.B], e: Entity) -> Entity:
-        """Copy e's components to a new graveyard entity and despawn e from `w`."""
+    def _move_out(mut self, mut w: World[Self.B], e: Entity, txn: Int) raises -> DelStep:
+        """Copy e's components to a new graveyard entity, take its edges and despawn e from `w`."""
         var g = self.grave.spawn()
         comptime for i in range(Self.N):
             comptime T = Self.Cs[i]
             if w.has[T](e):
                 self.grave.set(g, w.get[T](e))
+        var edges = w.rels.detach(e)
         w.despawn(e)
-        return g
+        return DelStep(e, g, STEP_DELETE, -1, Entity(-1, 0), txn, edges^)
 
-    def _move_back(mut self, mut w: World[Self.B], e: Entity, g: Entity) -> Bool:
-        if not w.respawn(e):
+    def _move_back(mut self, mut w: World[Self.B], s: DelStep) raises -> Bool:
+        if not w.respawn(s.gone):
             return False
         comptime for i in range(Self.N):
             comptime T = Self.Cs[i]
-            if self.grave.has[T](g):
-                w.set(e, self.grave.get[T](g))
-        self.grave.despawn(g)
+            if self.grave.has[T](s.grave):
+                w.set(s.gone, self.grave.get[T](s.grave))
+        self.grave.despawn(s.grave)
+        # an edge whose other end was deleted outside this history is gone for good
+        var edges = List[EdgeAt]()
+        for x in s.edges:
+            if w.is_alive(x.src) and w.is_alive(x.dst):
+                edges.append(x)
+        w.rels.attach_back(edges)
         return True
 
     def delete(mut self, mut w: World[Self.B], e: Entity) raises:
         if not w.is_alive(e):
             raise Error("EntityUndo.delete: the entity is not alive")
-        var g = self._move_out(w, e)
-        self._record(DelStep(e, g, STEP_DELETE, -1, Entity(-1, 0), self._txn()))
+        var gone = w.rels.subtree(e)
+        self.begin()
+        for i in reversed(range(len(gone))):  # children first: each goes alone, and undo starts from the top
+            var step = self._move_out(w, gone[i], self.open_txn)
+            self._record(step)
+        self.commit()
 
     # ------------------------------------------------------------------ component edits
 
@@ -182,7 +195,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         var after = self.grave.spawn()
         self.grave.set(after, value.copy())
         w.set(e, value^)
-        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn()))
+        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn(), List[EdgeAt]()))
 
     def remove[C: ComponentType](mut self, mut w: World[Self.B], e: Entity) raises:
         """Remove a component as one undo step. Removing one the entity does not have records nothing."""
@@ -194,11 +207,11 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         self.grave.set(before, w.get[C](e))
         var after = self.grave.spawn()  # holds nothing: the component is absent afterwards
         w.remove[C](e)
-        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn()))
+        self._record(DelStep(e, before, STEP_CHANGE, C.ID, after, self._txn(), List[EdgeAt]()))
 
     # ------------------------------------------------------------------ undo / redo
 
-    def undo(mut self, mut w: World[Self.B]) -> Bool:
+    def undo(mut self, mut w: World[Self.B]) raises -> Bool:
         if len(self.past) == 0 or self.depth > 0:
             return False
         var txn = self.past[len(self.past) - 1].txn
@@ -207,7 +220,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         while k >= 0 and self.past[k].txn == txn:
             var s = self.past[k].copy()
             if s.kind == STEP_DELETE:
-                if not self._move_back(w, s.gone, s.grave):
+                if not self._move_back(w, s):
                     # put back what this call already undid, newest last, and refuse
                     var j = len(self.future) - 1
                     while j >= 0 and self.future[j].txn == txn:
@@ -216,7 +229,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
                         j -= 1
                     return False
                 _ = self.past.pop()
-                self.future.append(DelStep(s.gone, Entity(-1, 0), STEP_DELETE, -1, Entity(-1, 0), txn))
+                self.future.append(DelStep(s.gone, Entity(-1, 0), STEP_DELETE, -1, Entity(-1, 0), txn, List[EdgeAt]()))
             else:
                 if not w.is_alive(s.gone):
                     var j = len(self.future) - 1
@@ -231,15 +244,14 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             k -= 1
         return True
 
-    def _redo_one(mut self, mut w: World[Self.B], s: DelStep):
+    def _redo_one(mut self, mut w: World[Self.B], s: DelStep) raises:
         if s.kind == STEP_DELETE:
-            var g = self._move_out(w, s.gone)
-            self.past.append(DelStep(s.gone, g, STEP_DELETE, -1, Entity(-1, 0), s.txn))
+            self.past.append(self._move_out(w, s.gone, s.txn))
         else:
             self._put(w, s.gone, s.cid, s.after)
             self.past.append(s.copy())
 
-    def redo(mut self, mut w: World[Self.B]) -> Bool:
+    def redo(mut self, mut w: World[Self.B]) raises -> Bool:
         if len(self.future) == 0 or self.depth > 0:
             return False
         var txn = self.future[len(self.future) - 1].txn

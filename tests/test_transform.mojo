@@ -13,23 +13,23 @@ from ecs.storage import StorageBackend
 from ecs.sparse_backend import SparseSetBackend
 from ecs.archetype import ArchetypeBackend
 from ecs.entity import Entity
-from ecs.transform import Transform, Parent
+from ecs.transform import Transform
 from ecs.hierarchy import Hierarchy
 from ecs.transform_systems import propagate_full, propagate_dirty
 from geometry.vec import Vec3
 from geometry.mat import transform_point4
 
 
-def build_scene[B: StorageBackend](mut w: World[B]) -> List[Entity]:
+def build_scene[B: StorageBackend](mut w: World[B]) raises -> List[Entity]:
     # root at (10,0,0); child local (1,0,0) under root; grandchild local (0,2,0) under child
     var root = w.spawn()
     w.set(root, Transform.at(Vec3(10, 0, 0, 0)))
     var child = w.spawn()
     w.set(child, Transform.at(Vec3(1, 0, 0, 0)))
-    w.set(child, Parent(root.id))
+    w.set_parent(child, root)
     var gc = w.spawn()
     w.set(gc, Transform.at(Vec3(0, 2, 0, 0)))
-    w.set(gc, Parent(child.id))
+    w.set_parent(gc, child)
     var es = List[Entity]()
     es.append(root)
     es.append(child)
@@ -41,7 +41,7 @@ def world_origin[B: StorageBackend](w: World[B], e: Entity) -> Vec3:
     return transform_point4(w.get[Transform](e).world, Vec3(0, 0, 0, 0))
 
 
-def check_hierarchy[B: StorageBackend](mut s: Suite, tag: String):
+def check_hierarchy[B: StorageBackend](mut s: Suite, tag: String) raises:
     var w = World[B]()
     var es = build_scene(w)
     var h = Hierarchy.build(w)
@@ -78,7 +78,7 @@ def compare_worlds[B: StorageBackend, C: StorageBackend](
                 )
 
 
-def check_parity[B: StorageBackend](mut s: Suite, tag: String):
+def check_parity[B: StorageBackend](mut s: Suite, tag: String) raises:
     var wf = World[B]()
     var ef = build_scene(wf)
     var wd = World[B]()
@@ -110,8 +110,8 @@ def check_parity[B: StorageBackend](mut s: Suite, tag: String):
 
 def main() raises:
     var s = Suite("transform")
-    check_hierarchy[SparseSetBackend[Transform, Parent]](s, "sparse")
-    check_hierarchy[ArchetypeBackend[Transform, Parent]](s, "archetype")
-    check_parity[SparseSetBackend[Transform, Parent]](s, "sparse")
-    check_parity[ArchetypeBackend[Transform, Parent]](s, "archetype")
+    check_hierarchy[SparseSetBackend[Transform]](s, "sparse")
+    check_hierarchy[ArchetypeBackend[Transform]](s, "archetype")
+    check_parity[SparseSetBackend[Transform]](s, "sparse")
+    check_parity[ArchetypeBackend[Transform]](s, "archetype")
     s.finish()
