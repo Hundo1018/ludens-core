@@ -427,18 +427,18 @@ def make_contact[B: Body6](
         if ca or cb:
             var n = rc.m.normal
             var target = Real(0)
-            if case .Some(wa) = ca:
+            if case .some(wa) = ca:
                 target = dot(bset.bodies[rc.a].act(wa), n) + round_reach(bset, colliders, rc.a, n, kid_a)
-            if case .Some(wb) = cb:
+            if case .some(wb) = cb:
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
-        if case .Some(wa) = ca:
+        if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)
         else:
             pr.ra[k] = bset.bodies[rc.a].to_local(p)
-        if case .Some(wb) = cb:
+        if case .some(wb) = cb:
             pr.rb[k] = wb
             pr.ob[k] = p - bset.bodies[rc.b].act(wb)
         else:
@@ -1465,9 +1465,9 @@ def restitution_pass[B: Body6](
 struct _ColorTask[B: Body6, F: Int](Task):
     """One same-colour pair per item: no two share a dynamic body."""
 
-    var bset: Pointer[BodySet[Self.B], MutUntrackedOrigin]
-    var pairs2: Pointer[List[ContactConstraint], MutUntrackedOrigin]
-    var cache: Pointer[SweepCache, MutUntrackedOrigin]
+    var bset: Pointer[BodySet[Self.B], MutUnsafeUntrackedOrigin]
+    var pairs2: Pointer[List[ContactConstraint], MutUnsafeUntrackedOrigin]
+    var cache: Pointer[SweepCache, MutUnsafeUntrackedOrigin]
     var lo: Int
     var h: Real
     var bias_rate: Real
@@ -1482,9 +1482,9 @@ struct _ColorTask[B: Body6, F: Int](Task):
         h: Real, bias_rate: Real, mass_scale: Real, impulse_scale: Real, use_bias: Bool, mu: Real,
         max_push: Real,
     ):
-        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.cache = Pointer(to=cache).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.bset = Pointer(to=bset).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.pairs2 = Pointer(to=pairs2).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.cache = Pointer(to=cache).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.lo = lo
         self.h = h
         self.bias_rate = bias_rate
@@ -1586,6 +1586,8 @@ def apply_rules[B: Body6](
                     pr.vsurf = pr.vsurf + (u - nn * dot(u, nn))
                 case == RULE_FRICTION:
                     pr.mu_override = ru.value
+                case _:
+                    pass
         if keep:
             kept.append(pr)
     pairs = kept^

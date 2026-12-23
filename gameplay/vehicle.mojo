@@ -281,17 +281,17 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
     def __init__(out self, chassis: BodyId, var cfg: VehicleConfig, var cast: Self.W):
         self.chassis = chassis
         self.cast = cast^
+        self.cfg = cfg^
         self.wheels = List[WheelState]()
         self.partner = List[Int]()
-        var n = len(cfg.wheels)
+        var n = len(self.cfg.wheels)
         for w in range(n):
-            self.wheels.append(WheelState.fresh(cfg.susp.length))
+            self.wheels.append(WheelState.fresh(self.cfg.susp.length))
             var p = -1
             for o in range(n):
-                if o != w and cfg.wheels[o].axle == cfg.wheels[w].axle:
+                if o != w and self.cfg.wheels[o].axle == self.cfg.wheels[w].axle:
                     p = o
             self.partner.append(p)
-        self.cfg = cfg^
         self.gear = 1
         self.shift_timer = 0
         self.steer_angle = 0

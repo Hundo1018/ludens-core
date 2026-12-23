@@ -185,8 +185,7 @@ def main() raises:
     except:
         twice = True
     var bag_before = f.inventories[0].count_of(0)
-    sc = scene()  # the host rebuilt the world for level 2
-    d.loaded(2, lg)
+    d.loaded(2, lg)  # the host rebuilt the world for level 2
     var wrong = False
     try:
         d.loaded(3, lg)

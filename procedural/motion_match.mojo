@@ -162,6 +162,10 @@ struct MotionMatchDB(Movable):
         var raws = List[List[Real]]()
         self.frame_of = List[Int]()
         self.offset = List[Int]()
+        self.scale = List[Real]()
+        self.db = MotionDB()
+        self.tracks = List[MotionTrack]()
+        self.horizons = List[Real]()
         var clip_of = List[Int]()
         var sumsq = List[Real](length=self.dim, fill=Real(0))
         for i in range(len(tracks)):
@@ -178,13 +182,11 @@ struct MotionMatchDB(Movable):
                 self.frame_of.append(f)
                 clip_of.append(i)
         var total = len(raws)
-        self.scale = List[Real]()
         for d in range(self.dim):
             var sd = sqrt(sumsq[d] / Real(total))
             if sd < Real(1e-9):
                 sd = Real(1)
             self.scale.append(sd)
-        self.db = MotionDB()
         self.db.dim = self.dim
         for row in range(total):
             for d in range(self.dim):

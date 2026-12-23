@@ -89,9 +89,9 @@ def balance_margin(poly: List[Vec3], p: Vec3) -> Real:
     inside. Needs >= 3 vertices (otherwise -inf: no area to stand on)."""
     var n = len(poly)
     if n < 3:
-        return -Real.MAX
+        return -Real.max
     var inside = True
-    var best = Real.MAX
+    var best = Real.max
     var sign = Real(0)
     for i in range(n):
         var a = poly[i]

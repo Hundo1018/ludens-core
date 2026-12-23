@@ -68,15 +68,15 @@ struct _SystemTask[Bk: StorageBackend, *Systems: ActorSystem](Task):
     """One system actor per item for a host `Dispatch` (ROADMAP 17.75)."""
 
     comptime M = Self.Systems[0].M
-    var world: Pointer[World[Self.Bk], MutUntrackedOrigin]
-    var inboxes: Pointer[List[List[Self.M]], MutUntrackedOrigin]
-    var outboxes: Pointer[List[List[Envelope[Self.M]]], MutUntrackedOrigin]
+    var world: Pointer[World[Self.Bk], MutUnsafeUntrackedOrigin]
+    var inboxes: Pointer[List[List[Self.M]], MutUnsafeUntrackedOrigin]
+    var outboxes: Pointer[List[List[Envelope[Self.M]]], MutUnsafeUntrackedOrigin]
     var run_all: Bool
 
     def __init__(out self, mut world: World[Self.Bk], mut inboxes: List[List[Self.M]], mut outboxes: List[List[Envelope[Self.M]]], run_all: Bool):
-        self.world = Pointer(to=world).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.inboxes = Pointer(to=inboxes).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.outboxes = Pointer(to=outboxes).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.world = Pointer(to=world).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.inboxes = Pointer(to=inboxes).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.outboxes = Pointer(to=outboxes).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.run_all = run_all
 
     def run(self, i: Int):
@@ -124,7 +124,7 @@ struct SystemActorScheduler[
                         for j in range(len(produced)):
                             outboxes[k].append(rebind[Envelope[M]](produced[j]))
 
-            if case .Some(host) = self.host:
+            if case .some(host) = self.host:
                 var st = _SystemTask[Self.B, *Self.Systems](world, inboxes, outboxes, run_all)
                 dispatch_for(host, st, K)
                 _ = len(inboxes)  # keep alive past the untracked-pointer use

@@ -256,6 +256,9 @@ struct ArticBatch(Movable):
         self.count = count
         self.model = List[Real](length=n * MODEL_STRIDE, fill=0)
         self.parent = List[Int32](capacity=n)
+        self.state = List[Real](length=count * 3 * n, fill=0)
+        self.qdd = List[Real](length=count * n, fill=0)
+        self.ws = List[Real](length=count * n * WS, fill=0)
         for i in range(n):
             ref l = chain.links[i]
             var o = i * MODEL_STRIDE
@@ -269,13 +272,10 @@ struct ArticBatch(Movable):
             if chain.parent[i] >= i:
                 raise Error("ArticBatch: parents must come before children")
             self.parent.append(Int32(chain.parent[i]))
-        self.state = List[Real](length=count * 3 * n, fill=0)
         for k in range(count):
             for i in range(n):
                 self.state[k * 3 * n + i] = chain.q[i]
                 self.state[k * 3 * n + n + i] = chain.qd[i]
-        self.qdd = List[Real](length=count * n, fill=0)
-        self.ws = List[Real](length=count * n * WS, fill=0)
 
     def q(self, k: Int, i: Int) -> Real:
         return self.state[k * 3 * self.n + i]

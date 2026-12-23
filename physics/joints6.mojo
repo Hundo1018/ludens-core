@@ -361,6 +361,8 @@ def joint_sweep[B: Body6](
                                 bset.bodies[jt.a].apply_angular_impulse(-limp * _js(bset, jt.a))
                             if bset.is_dynamic(jt.b):
                                 bset.bodies[jt.b].apply_angular_impulse(limp * _js(bset, jt.b))
+                    case _:
+                        pass
             joints[c] = jt
 
 

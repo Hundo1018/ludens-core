@@ -180,6 +180,8 @@ def apply_fields[B: Body6](
                     f = f + (w - sc.bset.bodies[i].linear_velocity()) * fd.strength
                 case == FIELD_DRAG:
                     f = f - sc.bset.bodies[i].linear_velocity() * (fd.strength * m)
+                case _:
+                    pass
         if f[0] == 0 and f[1] == 0 and f[2] == 0:
             continue
         if sc.bset.sleeping[i]:

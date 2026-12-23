@@ -74,7 +74,7 @@ struct _Run(Copyable, Movable):
 
 
 def _run[BP: BroadPhase](n: Int, iters: Int) -> _Run:
-    var best = Int.MAX
+    var best = Int.max
     var h: UInt64 = 0
     var share: Float64 = -1
     for _ in range(ROUNDS):

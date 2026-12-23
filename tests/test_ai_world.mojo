@@ -97,7 +97,7 @@ def main() raises:
 
     var per = Perception()
     var cfg = SenseConfig(25, 160, 1, 90, 1.6)
-    var guard = per.add_observer(_v(5, 0, 10), _v(1, 0, 0), 0, cfg)
+    var sentry = per.add_observer(_v(5, 0, 10), _v(1, 0, 0), 0, cfg)
     var intruder = per.add_target(_v(20, 0, 10), 1)
     var bt = guard_tree()
     var bb = Blackboard(4)
@@ -127,7 +127,7 @@ def main() raises:
             rays += 1
         per.commit_sight(vis, tick)
         per.forget(tick)
-        per.to_blackboard(guard, tick, bb, K_VIS, K_POS, K_DIST, K_AGE)
+        per.to_blackboard(sentry, tick, bb, K_VIS, K_POS, K_DIST, K_AGE)
         actions.append(bt.decide(0, bb))
     s.check(rays > 300, "sight rays were cast every tick")
     s.eqi(actions[30], PATROL, "intruder behind the wall: patrol")
@@ -143,10 +143,10 @@ def main() raises:
 
     # hearing wakes a guard that cannot see
     var heard = per.hear(_v(20, 0, 10), 18, 1, intruder, 400)
-    s.eqi(heard, 1, "the guard hears the noise through the wall")
-    per.to_blackboard(guard, 400, bb, K_VIS, K_POS, K_DIST, K_AGE)
+    s.eqi(heard, 1, "the sentry hears the noise through the wall")
+    per.to_blackboard(sentry, 400, bb, K_VIS, K_POS, K_DIST, K_AGE)
     s.check(not bb.flag(K_VIS) and bb.has(K_POS), "heard, not seen: last known position only")
-    s.eqi(bt.decide(0, bb), SEARCH, "and the guard goes to search")
+    s.eqi(bt.decide(0, bb), SEARCH, "and the sentry goes to search")
 
     # EQS: a search point near the last known position, on the navmesh,
     # reachable from the guard, hidden from the last known position
@@ -165,7 +165,7 @@ def main() raises:
 
     # a dead target is forgotten
     per.remove_target(intruder)
-    per.to_blackboard(guard, 401, bb, K_VIS, K_POS, K_DIST, K_AGE)
+    per.to_blackboard(sentry, 401, bb, K_VIS, K_POS, K_DIST, K_AGE)
     s.check(not bb.has(K_POS), "removed target: memory cleared")
     s.eqi(bt.decide(0, bb), PATROL, "back to patrol")
     s.finish()

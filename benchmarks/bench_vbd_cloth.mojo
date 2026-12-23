@@ -37,7 +37,8 @@ def _err_str[W: Int, H: Int](s: ClothState) -> String:
     var frac = pc100 % 100
     var fs = String(frac)
     if frac < 10:
-        fs = "0" + fs
+        var padded = "0" + fs
+        fs = padded^
     return String(pc100 // 100) + "." + fs + "%"
 
 

@@ -82,7 +82,7 @@ def main() raises:
     var hs = List[Real]()
     for _ in range(41 * 41):
         hs.append(0)
-    _ = d.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs^, 41, 41, 0.5, -10, -10)
+    _ = d.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs, 41, 41, 0.5, -10, -10)
     for k in range(3):
         var t = QuatBody6.at_rest(Vec3(Real(k) * 1.2 - 5, 0.3, 0, 0), Inertia3.box(1, 0.4, 0.3, 0.4))
         t.set_velocity(Vec3(3, 0, 0.7, 0), Vec3(0, 0, 0, 0))
@@ -92,7 +92,7 @@ def main() raises:
     var hs2 = List[Real]()
     for _ in range(41 * 41):
         hs2.append(0)
-    _ = e.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs2^, 41, 41, 0.5, -10, -10)
+    _ = e.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs2, 41, 41, 0.5, -10, -10)
     for k in range(3):
         _ = e.add(QuatBody6.at_rest(Vec3(Real(k) * 1.2 - 5, 0.3, 0.1, 0), Inertia3.box(1, 0.4, 0.3, 0.4)), Vec3(0.4, 0.3, 0.4, 0), False)
     report("3 boxes resting, flat heightfield", tally(e, 300))

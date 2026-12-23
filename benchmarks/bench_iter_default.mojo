@@ -131,7 +131,7 @@ def _heavy(iters: Int) raises -> Real:
 
 
 def _pile_ms(n: Int, iters: Int) raises -> Real:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(3):
         var cfg = SolverConfig()
         cfg.iters = iters

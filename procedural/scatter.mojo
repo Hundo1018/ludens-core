@@ -120,7 +120,7 @@ def thin(pts: List[Vec2], density: List[Real], seed: Int) -> List[Vec2]:
 
 def min_distance(pts: List[Vec2]) -> Real:
     """Smallest pairwise distance (O(n^2); for tests and tools)."""
-    var best = Real.MAX
+    var best = Real.max
     for i in range(len(pts)):
         for j in range(i + 1, len(pts)):
             var d = pts[i] - pts[j]

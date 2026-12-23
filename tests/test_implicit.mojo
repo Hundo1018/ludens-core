@@ -42,6 +42,7 @@ struct Grid(ParamDerivative, Movable):
         self.ei = List[Int]()
         self.ej = List[Int]()
         self.theta = List[Real]()
+        self.b0 = List[Real](length=M * M, fill=0)
         for r in range(M):
             for c in range(M):
                 var k = r * M + c
@@ -54,7 +55,6 @@ struct Grid(ParamDerivative, Movable):
         for e in range(len(self.ei)):
             self.theta.append(1 + 0.5 * sin(Real(e)))
         self.s = 1
-        self.b0 = List[Real](length=M * M, fill=0)
         self.b0[4 * M + 4] = 1
         self.b0[11 * M + 11] = -1
 

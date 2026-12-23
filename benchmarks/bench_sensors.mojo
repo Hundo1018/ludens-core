@@ -72,7 +72,7 @@ def _imu_rows(mut t: BenchTable, n_links: Int, n_sensors: Int) raises:
     var ms = rig[1].copy()
     comptime ITERS = 200
 
-    var best_one = Int.MAX
+    var best_one = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -87,7 +87,7 @@ def _imu_rows(mut t: BenchTable, n_links: Int, n_sensors: Int) raises:
         n_links, "read", best_one, ITERS * n_sensors,
     )
 
-    var best_batch = Int.MAX
+    var best_batch = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -108,7 +108,7 @@ def _cost_rows(mut t: BenchTable, n_links: Int) raises:
     var c = _chain(n_links)
     var qdd = _zeros(n_links)
 
-    var best_step = Int.MAX
+    var best_step = Int.max
     for _ in range(REPS):
         var cc = _chain(n_links)
         var tau = _zeros(n_links)
@@ -126,7 +126,7 @@ def _cost_rows(mut t: BenchTable, n_links: Int) raises:
     var rig = _rig(n_links, n_links)
     var ls = rig[0].copy()
     var ms = rig[1].copy()
-    var best_rig = Int.MAX
+    var best_rig = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):

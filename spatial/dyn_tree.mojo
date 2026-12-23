@@ -204,7 +204,7 @@ struct DynTree[dim: Int](Movable, Sized):
             return False
         var worst = 2 * Int32(bit_width(UInt64(self._leaves))) + 8
         var forced = hx - hy > worst or hy - hx > worst
-        var best: Real = Real.MAX if forced else Real(0)
+        var best: Real = Real.max if forced else Real(0)
         var level = self.nodes[a].item
         var down = -1  # the child of `a` that moves down
         var into = -1  # the child of `a` it moves into

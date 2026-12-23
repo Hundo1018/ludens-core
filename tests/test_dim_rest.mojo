@@ -258,16 +258,16 @@ def in_sweep_order[D: Int](w: World[D]) -> Bool:
     its tiles before its partners, then by the second body. Contacts of a
     body that fell asleep in this step are left out: its bounds are those of
     the end of the step by now."""
-    var pa: Real = -Real.MAX
+    var pa: Real = -Real.max
     var ia = -1
-    var pb: Real = -Real.MAX
+    var pb: Real = -Real.max
     var ib = -1
     for k in range(len(w.contacts)):
         var ct = w.contacts[k]
         if ct.b in w._dozed or ct.a in w._dozed:
             continue
         var a = ct.b
-        var xb: Real = -Real.MAX
+        var xb: Real = -Real.max
         var b = ct.cell
         if ct.a >= 0:
             a = ct.a
@@ -468,7 +468,7 @@ def check_nan_mixed(mut s: Suite) raises:
         var heavy = kind >= 2
         var tag = "3D ball at 3e38 m/s on a 2D floor" if kind % 2 == 0 else "2D ball at 3e38 m/s on a 3D floor"
         if heavy:
-            tag = "heavy rolling " + tag
+            tag = String("heavy rolling ", tag)
         var dense: Real = 100 if heavy else 1
         var rough = Material(friction=0.6)
         if heavy:

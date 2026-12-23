@@ -466,7 +466,7 @@ def bridge[D: Int](mut s: Suite, d: String, limit: Real) raises -> Int:
             if not isfinite(w.c[i][1]):
                 bad += 1
     s.eqi(bad, 0, d + "bridge: all finite")
-    if limit == Real.MAX:
+    if limit == Real.max:
         s.check(worst < 0.05, d + "bridge of 20 planks under 10 falling boxes: gap under 5 cm: " + String(worst))
     return broke
 
@@ -603,7 +603,7 @@ def both[D: Int](mut s: Suite, d: String) raises:
     flight[D](s, d)
     gates[D](s, d)
     conserve[D](s, d)
-    _ = bridge[D](s, d, Real.MAX)
+    _ = bridge[D](s, d, Real.max)
     var broke = bridge[D](s, d + "weak ", 60)
     s.check(broke > 0, d + "a weak bridge breaks: " + String(broke) + " joints")
     loop[D](s, d)

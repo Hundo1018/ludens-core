@@ -165,13 +165,13 @@ struct _LevelTask[B: StorageBackend, *Systems: DeclaredSystem](Task):
     share no written component, so any dispatcher, order or thread count
     gives the same world."""
 
-    var world: Pointer[World[Self.B], MutUntrackedOrigin]
-    var order: Pointer[List[Int], MutUntrackedOrigin]
+    var world: Pointer[World[Self.B], MutUnsafeUntrackedOrigin]
+    var order: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var lo: Int
 
     def __init__(out self, mut world: World[Self.B], mut order: List[Int], lo: Int):
-        self.world = Pointer(to=world).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.order = Pointer(to=order).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.world = Pointer(to=world).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.order = Pointer(to=order).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.lo = lo
 
     def run(self, k: Int):

@@ -96,30 +96,30 @@ struct _WakeTask[Bk: StorageBackend, H: EntityHandler](Task):
     """Stage 1 for a host `Dispatch` (ROADMAP 17.75): actor i touches only its
     own entity and outbox slot."""
 
-    var world: Pointer[World[Self.Bk], MutUntrackedOrigin]
-    var actors: Pointer[List[Entity], MutUntrackedOrigin]
-    var outboxes: Pointer[List[List[Envelope[Self.H.M]]], MutUntrackedOrigin]
+    var world: Pointer[World[Self.Bk], MutUnsafeUntrackedOrigin]
+    var actors: Pointer[List[Entity], MutUnsafeUntrackedOrigin]
+    var outboxes: Pointer[List[List[Envelope[Self.H.M]]], MutUnsafeUntrackedOrigin]
 
     def __init__(out self, mut world: World[Self.Bk], mut actors: List[Entity], mut outboxes: List[List[Envelope[Self.H.M]]]):
-        self.world = Pointer(to=world).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.actors = Pointer(to=actors).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.outboxes = Pointer(to=outboxes).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.world = Pointer(to=world).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.actors = Pointer(to=actors).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.outboxes = Pointer(to=outboxes).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
 
     def run(self, i: Int):
         Self.H.update[Self.Bk](self.world[], self.actors[][i], self.outboxes[][i])
 
 
 struct _DeliverTask[Bk: StorageBackend, H: EntityHandler](Task):
-    var world: Pointer[World[Self.Bk], MutUntrackedOrigin]
-    var actors: Pointer[List[Entity], MutUntrackedOrigin]
-    var inboxes: Pointer[List[List[Self.H.M]], MutUntrackedOrigin]
-    var next_out: Pointer[List[List[Envelope[Self.H.M]]], MutUntrackedOrigin]
+    var world: Pointer[World[Self.Bk], MutUnsafeUntrackedOrigin]
+    var actors: Pointer[List[Entity], MutUnsafeUntrackedOrigin]
+    var inboxes: Pointer[List[List[Self.H.M]], MutUnsafeUntrackedOrigin]
+    var next_out: Pointer[List[List[Envelope[Self.H.M]]], MutUnsafeUntrackedOrigin]
 
     def __init__(out self, mut world: World[Self.Bk], mut actors: List[Entity], mut inboxes: List[List[Self.H.M]], mut next_out: List[List[Envelope[Self.H.M]]]):
-        self.world = Pointer(to=world).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.actors = Pointer(to=actors).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.inboxes = Pointer(to=inboxes).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.next_out = Pointer(to=next_out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.world = Pointer(to=world).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.actors = Pointer(to=actors).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.inboxes = Pointer(to=inboxes).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.next_out = Pointer(to=next_out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
 
     def run(self, i: Int):
         if len(self.inboxes[][i]) > 0:
@@ -183,7 +183,7 @@ struct EntityActorScheduler[
         def wake(i: Int) {mut world, imm actors, mut outboxes}:
             Self.H.update[Self.B](world, actors[i], outboxes[i])
 
-        if case .Some(host) = self.host:
+        if case .some(host) = self.host:
             var wt = _WakeTask[Self.B, Self.H](world, actors, outboxes)
             dispatch_for(host, wt, n)
             # the task's pointers are untracked: without these uses Mojo may
@@ -210,7 +210,7 @@ struct EntityActorScheduler[
                         world, actors[i], inboxes[i], next_out[i]
                     )
 
-            if case .Some(host) = self.host:
+            if case .some(host) = self.host:
                 var dt = _DeliverTask[Self.B, Self.H](world, actors, inboxes, next_out)
                 dispatch_for(host, dt, n)
                 _ = len(actors)

@@ -140,7 +140,7 @@ struct SceneJoint(Copyable, Movable):
 
     The rest are the settings `ContactScene6.set_joint_limits / set_joint_motor / set_joint_spring / set_joint_break`
     take, with a new joint's values by default (`SceneJoint.plain`): no limit, MOTOR_NONE, spring hertz 0, break
-    thresholds Real.MAX. A group's rows are written only when one of its values differs from that default."""
+    thresholds Real.max. A group's rows are written only when one of its values differs from that default."""
     var kind: Int
     var a: Int
     var b: Int
@@ -166,7 +166,7 @@ struct SceneJoint(Copyable, Movable):
     @staticmethod
     def plain(kind: Int, a: Int, b: Int, la: Vec3, lb: Vec3, rest: Real, axis_a: Vec3, axis_b: Vec3) -> Self:
         """A joint with no limit, motor, spring or break threshold."""
-        return Self(kind, a, b, la, lb, rest, axis_a, axis_b, False, 0, 0, MOTOR_NONE, 0, 0, 0, 0, 0, 0, 0, Real.MAX, Real.MAX)
+        return Self(kind, a, b, la, lb, rest, axis_a, axis_b, False, 0, 0, MOTOR_NONE, 0, 0, 0, 0, 0, 0, 0, Real.max, Real.max)
 
     def has_limit(self) -> Bool:
         return self.lim_on or self.lo != 0 or self.hi != 0
@@ -178,7 +178,7 @@ struct SceneJoint(Copyable, Movable):
         return self.s_hertz != 0 or self.s_zeta != 0 or self.s_rest != 0
 
     def has_break(self) -> Bool:
-        return self.break_force < Real.MAX or self.break_torque < Real.MAX
+        return self.break_force < Real.max or self.break_torque < Real.max
 
 
 @fieldwise_init

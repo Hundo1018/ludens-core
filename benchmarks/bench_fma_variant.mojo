@@ -40,7 +40,7 @@ def main() raises:
                 "-I", "build", "-o", exe, "tools/wasm/ref_entry.mojo",
             ),
         )
-        var best = Int.MAX
+        var best = Int.max
         var out = String()
         for _ in range(RUNS):
             var t0 = Int(py=time.perf_counter_ns())
