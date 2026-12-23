@@ -125,7 +125,13 @@ comptime TIMER_FIRES_DROPPED: Int = 25
 because the caller did not `take_fired` them, and dropped the newest
 (ROADMAP 17.72)."""
 
-comptime COUNT: Int = 26
+comptime DIM_REQUEST_REFUSED: Int = 26
+"""`physics2d.dim_mixed.MixedWorld` refused a request to lower an entity to a
+plane or raise it back (the shadow overlaps, the place is taken, the entity
+was made in 2D, no such entity); nothing changed (ROADMAP 17.107). Counted
+on the 3D world's bank."""
+
+comptime COUNT: Int = 27
 
 
 def counter_name(id: Int) -> String:
@@ -188,6 +194,8 @@ def _name(id: Int) -> String:
             return "coupling_rejected"
         case == TIMER_FIRES_DROPPED:
             return "timer_fires_dropped"
+        case == DIM_REQUEST_REFUSED:
+            return "dim_request_refused"
         case _:
             return "counter_" + String(id)
 
