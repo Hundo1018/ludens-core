@@ -35,7 +35,7 @@ from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.fracture import FractureSet
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from diag.counters import NAN_QUARANTINED
 from gameplay.vehicle import Vehicle, VehicleConfig, VehicleInput, spawn_chassis
 from gameplay.vehicle_wheel import RayWheel
@@ -194,7 +194,7 @@ def _rest(ccd: Bool) raises -> List[Vec3]:
     _ = sc.add(_st(Vec3(0.3, 1, 0, 0)), Vec3(0.025, 1, 2, 0), True)
     var b = QuatBody6.at_rest(Vec3(0.17, 0.1, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1))
     var bi = sc.add_hull(b^, _cube_verts(0.1), False)
-    sc.set_ccd_mode(bi, CCD_BULLET)
+    sc.set_ccd_mode(bi, CcdMode.bullet)
     var out = List[Vec3]()
     for _ in range(120):
         sc.step_soft(DT, G, ccd=ccd)

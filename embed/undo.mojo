@@ -32,7 +32,7 @@ not restore host material ids (`save` does not hold them).
 from embed.scene_io import SceneBody, body_equal, body_record, refresh_flags, restore_body, same_shape, write_body_record
 from embed.world import EmbedWorld, unpack_body
 from physics.islands import wake_islands
-from physics.joints6 import JOINT_BROKEN, Joint6
+from physics.joints6 import JointKind, Joint6
 
 
 @fieldwise_init
@@ -70,7 +70,7 @@ struct BodyRec(Copyable, Movable):
 @fieldwise_init
 struct JointRec(Copyable, Movable):
     """One joint slot's state before and after a transaction. Joint slots never shift (`remove_joint` keeps the slot),
-    so the slot number is the identity; an inert (`JOINT_BROKEN`) record means "no joint"."""
+    so the slot number is the identity; an inert (`JointKind.broken`) record means "no joint"."""
     var slot: Int
     var before: Joint6
     var after: Joint6
@@ -150,7 +150,7 @@ def _apply_step(mut world: EmbedWorld, t: Transaction, to_before: Bool) raises:
     reverse), then joints that become live."""
     for k in range(len(t.jrecs)):
         var target = t.jrecs[k].before if to_before else t.jrecs[k].after
-        if target.kind == JOINT_BROKEN:
+        if target.kind == JointKind.broken:
             world.restore_joint(t.jrecs[k].slot, target)
     var written = List[Int]()  # slots written in place
     if to_before:
@@ -169,7 +169,7 @@ def _apply_step(mut world: EmbedWorld, t: Transaction, to_before: Bool) raises:
         wake_islands(world.scene.bset, written)
     for k in range(len(t.jrecs)):
         var target = t.jrecs[k].before if to_before else t.jrecs[k].after
-        if target.kind != JOINT_BROKEN:
+        if target.kind != JointKind.broken:
             world.restore_joint(t.jrecs[k].slot, target)
 
 
@@ -251,7 +251,7 @@ struct UndoLog(Movable):
         if self.cur.find_joint(slot) >= 0:
             raise Error("UndoLog.created_joint: the joint is already in this transaction")
         var inert = world.joint_record(slot)
-        inert.kind = JOINT_BROKEN
+        inert.kind = JointKind.broken
         self.cur.jrecs.append(JointRec(slot, inert, inert))
 
     def commit(mut self, world: EmbedWorld) raises:

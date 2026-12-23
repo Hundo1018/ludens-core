@@ -159,7 +159,7 @@ def main() raises:
     var axle = mo.add_box(_v(0, 0, -1), _v(0.1, 0.1, 0.1), 1, True)  # beside the wheel, so their colliders do not touch
     var wheel = mo.add_box(_v(0, 0, 0), _v(0.5, 0.5, 0.1), 1, False)
     var mj = mo.add_hinge_joint(axle, wheel, _v(0, 0, 1), _v(0, 0, 0), _v(0, 0, 1))
-    mo.set_joint_motor(mj, 1, 2, 100)
+    mo.set_joint_motor(mj, .velocity, 2, 100)
     _run(mo, 60)
     var spin = mo.state(wheel).omega[2]
     s.check(abs(abs(spin) - 2) < 0.05, "a velocity motor spins the wheel at its 2 rad/s target (" + String(spin) + ")")
@@ -170,7 +170,7 @@ def main() raises:
     var mj2 = sleepy.add_hinge_joint(axle2, wheel2, _v(0, 0, 1), _v(0, 0, 0), _v(0, 0, 1))
     _run(sleepy, 240)
     var slept = sleepy.is_sleeping(wheel2)
-    sleepy.set_joint_motor(mj2, 1, 2, 100)
+    sleepy.set_joint_motor(mj2, .velocity, 2, 100)
     _run(sleepy, 60)
     var spin2 = sleepy.state(wheel2).omega[2]
     s.check(slept and abs(abs(spin2) - 2) < 0.05,

@@ -26,7 +26,7 @@ from collision.world_query import desc_distance, kid_distance, shape_distance, Q
 from spatial.bvh import BVH
 from collision.toi import swept_box_toi
 from .rigid6 import Body6
-from .body_set import BodySet
+from .body_set import BodySet, CcdMode
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 
 comptime CCD_PAR_MIN = 64
@@ -38,11 +38,6 @@ comptime _CORE_TOL: Real = 1e-4  # the core counts as touching this close (m)
 comptime _CA_TOL: Real = 0.005  # stop conservative advancement this far from contact
 comptime _CA_ITERS = 32
 comptime _CCD_BACKOFF: Real = 0.01  # clamped fraction is backed off by this much (of the substep)
-
-
-comptime CCD_AUTO = 0  # swept when the step's cfg.ccd is on (the default)
-comptime CCD_OFF = 1  # never clamped (still an obstacle for others)
-comptime CCD_BULLET = 2  # always swept, even with cfg.ccd off, every candidate
 
 
 def _is_box_like(k: Int) -> Bool:
@@ -273,8 +268,8 @@ def ccd_advance[B: Body6](
     `should_collide` / sensors are consulted, so a filtered or sensor pair
     is never clamped (17.0f / F4c).
 
-    Per-body modes (17.46, `BodySet.ccd_mode`): CCD_OFF bodies are never
-    clamped; CCD_BULLET bodies are swept even when `all_bodies` is False
+    Per-body modes (17.46, `BodySet.ccd_mode`): CcdMode.off bodies are never
+    clamped; CcdMode.bullet bodies are swept even when `all_bodies` is False
     (the step's cfg.ccd off) and against every candidate, without the
     "cannot jump the thinnest feature" shortcut.
 
@@ -323,8 +318,8 @@ def _ccd_core[B: Body6](
     var any_fast = False
     for i in movers:
         var f = False
-        var mode = Int(bset.ccd_mode[i])
-        var wanted = mode == CCD_BULLET or (all_bodies and mode != CCD_OFF)
+        var mode = bset.ccd_mode[i]
+        var wanted = mode == CcdMode.bullet or (all_bodies and mode != CcdMode.off)
         if wanted and not bset.inactive(i) and colliders.shape[i] != SHAPE_SDF and not _is_static_mesh(colliders.shape[i]):
             var vi = bset.bodies[i].linear_velocity()
             var spin = length(bset.bodies[i].omega_world()) * length(colliders.half[i]) * h
@@ -383,7 +378,7 @@ def _mover_frac[B: Body6](
     (reads only; the serial loop and `_FracTask` both call it)."""
     var best = Real(1)
     var ki = colliders.shape[i]
-    var bullet = bset.ccd_mode[i] == CCD_BULLET
+    var bullet = bset.ccd_mode[i] == CcdMode.bullet
     var vi = bset.bodies[i].linear_velocity()
     var cand = List[Int]()
     bvh.query_region(boxes[box_of[i]], cand)

@@ -30,7 +30,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig, IMPULSE_SUBSTEP_SUM, IMPULSE_LAST_SUBSTEP
 from physics.joints6 import Joint6
-from collision.contact_events import ContactEvent, EV_BEGAN, EV_STAY, EV_ENDED, impacts
+from collision.contact_events import ContactEvent, ContactPhase, impacts
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -61,7 +61,7 @@ def _drop(e: Real, est: Int, v0: Real) raises -> Tuple[Real, Real, Real]:
         var vbefore = -sc.bset.bodies[id.index()].vel[1]
         sc.step(DT, G, cfg)
         for k in range(len(sc.events)):
-            if sc.events[k].kind == EV_BEGAN:
+            if sc.events[k].kind == ContactPhase.began:
                 return (sc.events[k].impulse, sc.events[k].approach, vbefore)
     return (Real(-1), Real(-1), Real(-1))
 
@@ -82,7 +82,7 @@ def _stack(est: Int) raises -> ContactScene6[QuatBody6]:
 def _stay_force(sc: ContactScene6[QuatBody6], a: Int, b: Int) -> Real:
     for k in range(len(sc.events)):
         ref ev = sc.events[k]
-        if ev.kind == EV_STAY and ((ev.a == a and ev.b == b) or (ev.a == b and ev.b == a)):
+        if ev.kind == ContactPhase.stay and ((ev.a == a and ev.b == b) or (ev.a == b and ev.b == a)):
             return ev.force
     return -1
 
@@ -242,7 +242,7 @@ def main() raises:
     var stays = 0
     var stay_imp = Real(0)
     for k in range(len(sz.events)):
-        if sz.events[k].kind == EV_STAY:
+        if sz.events[k].kind == ContactPhase.stay:
             stays += 1
             stay_imp += sz.events[k].impulse
     print("  sleeping box: asleep", asleep, " stay events", stays, " their impulse", stay_imp)
@@ -262,9 +262,9 @@ def main() raises:
     for _ in range(40):
         se.step_soft(DT, G)
         for k in range(len(se.events)):
-            if se.events[k].kind == EV_BEGAN and began_imp == 0:
+            if se.events[k].kind == ContactPhase.began and began_imp == 0:
                 began_imp = se.events[k].impulse
-            if se.events[k].kind == EV_ENDED and ended_peak < 0:
+            if se.events[k].kind == ContactPhase.ended and ended_peak < 0:
                 ended_peak = se.events[k].peak
     print("  bouncing ball: began impulse", began_imp, " ended peak", ended_peak)
     s.check(ended_peak > 0 and ended_peak >= began_imp, "ENDED carries the contact's peak impulse")
@@ -286,7 +286,7 @@ def main() raises:
     var tot = Real(0)
     var finite = True
     for k in range(len(sm.events)):
-        if sm.events[k].kind == EV_STAY:
+        if sm.events[k].kind == ContactPhase.stay:
             tris += 1
             tot += sm.events[k].impulse
         if not (sm.events[k].impulse == sm.events[k].impulse and sm.events[k].force == sm.events[k].force):

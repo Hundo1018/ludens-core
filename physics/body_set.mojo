@@ -34,6 +34,35 @@ from collision.collider_set import Pose3
 from .rigid6 import Body6
 from collision.material import COMBINE_AVERAGE, COMBINE_MAX
 
+enum CcdMode(Equatable, ImplicitlyCopyable, Writable):
+    """When continuous collision sweeps one body (ROADMAP 17.46). `code` is the number in snapshots."""
+
+    case auto  # when the step's cfg.ccd is on
+    case off  # never clamped (still an obstacle for others)
+    case bullet  # always, even with cfg.ccd off, every candidate
+
+    def code(self) -> Int:
+        match self:
+            case .auto:
+                return 0
+            case .off:
+                return 1
+            case .bullet:
+                return 2
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        match code:
+            case 0:
+                return Self.auto
+            case 1:
+                return Self.off
+            case 2:
+                return Self.bullet
+            case _:
+                return None
+
+
 # Motion type (replaces `statics: List[Bool]`, 54 references before this
 # commit). The values below are stable ABI for `physics/serialize.mojo`'s
 # on-disk format -- appended, never inserted, never renumbered.
@@ -142,10 +171,10 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # only for pairs touching a flagged body (PhysX eNOTIFY_* per actor).
     var report: List[Bool]
     var any_report: Bool
-    # ROADMAP 17.46: per-body CCD mode (physics.ccd6 CCD_AUTO / CCD_OFF /
-    # CCD_BULLET); `any_bullet` turns the CCD stage on for the flagged
+    # ROADMAP 17.46: per-body CCD mode (physics.ccd6 CcdMode.auto / CcdMode.off /
+    # CcdMode.bullet); `any_bullet` turns the CCD stage on for the flagged
     # bodies even when the step's cfg.ccd is off
-    var ccd_mode: List[UInt8]
+    var ccd_mode: List[CcdMode]
     var any_bullet: Bool
     # ROADMAP 17.50 contact model: per-body static friction (< 0 = same as
     # the kinetic `friction`), rolling and spin resistance (m: the torque
@@ -211,7 +240,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.any_props = False
         self.report = List[Bool]()
         self.any_report = False
-        self.ccd_mode = List[UInt8]()
+        self.ccd_mode = List[CcdMode]()
         self.any_bullet = False
         self.static_friction = List[Real]()
         self.rolling = List[Real]()
@@ -299,7 +328,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.sleep_lin[slot] = -1
             self.sleep_ang[slot] = -1
             self.report[slot] = False
-            self.ccd_mode[slot] = 0
+            self.ccd_mode[slot] = .auto
             self.static_friction[slot] = -1
             self.rolling[slot] = 0
             self.spinning[slot] = 0
@@ -334,7 +363,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.sleep_lin.append(-1)
         self.sleep_ang.append(-1)
         self.report.append(False)
-        self.ccd_mode.append(0)
+        self.ccd_mode.append(.auto)
         self.static_friction.append(-1)
         self.rolling.append(0)
         self.spinning.append(0)

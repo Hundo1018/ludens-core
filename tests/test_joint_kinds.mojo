@@ -26,8 +26,8 @@ from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.joints6 import Joint6, JOINT_HINGE
-from physics.joint_ext import MOTOR_VELOCITY
+from physics.joints6 import Joint6, JointKind
+from physics.joint_ext import MotorMode
 from physics.serialize import scene_to_bytes, scene_from_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -52,12 +52,12 @@ def _cardan(beta: Real) raises -> Tuple[Real, Real]:
     # ground hinges: a about x through its centre, b about d through its centre
     var ha = sc.add_joint(Joint6.hinge(g, a.index(), Vec3(-0.5, 10, 0, 0), ZERO, Vec3(1, 0, 0, 0)))
     var hb_axis_local = Vec3(1, 0, 0, 0)  # b's long axis is d
-    _ = sc.add_joint(Joint6(JOINT_HINGE, g, b.index(), d * 0.5 + Vec3(0, 10, 0, 0), ZERO, 0, d, hb_axis_local, ZERO, ZERO, 1))
+    _ = sc.add_joint(Joint6(JointKind.hinge, g, b.index(), d * 0.5 + Vec3(0, 10, 0, 0), ZERO, 0, d, hb_axis_local, ZERO, ZERO, 1))
     # the cross: a's pin along z, b's along d x z (in b's frame: -y)
     var uj = sc.add_joint(Joint6.universal(a.index(), b.index(), Vec3(0.5, 0, 0, 0), Vec3(-0.5, 0, 0, 0), Vec3(0, 0, 1, 0), Vec3(0, -1, 0, 0)))
     for k in range(3):
         sc.set_collide_connected(k, False)
-    sc.set_joint_motor(ha, MOTOR_VELOCITY, 2, 1e4)
+    sc.set_joint_motor(ha, MotorMode.velocity, 2, 1e4)
     var lo = Real(1e9)
     var hi = Real(-1e9)
     var steps_per_rev = Int(3.14159265 / DT)  # 2 pi / 2 rad/s

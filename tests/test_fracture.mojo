@@ -43,7 +43,7 @@ from geometry.convex_decomp import voxelize, SplitDecomposer, decompose_with
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from physics.fracture import FractureSet, debris_config, write_fracture, read_fracture
 from physics.serialize import scene_to_bytes, scene_from_bytes, BinWriter, BinReader
 from diag.counters import FRAGMENT_EVICTED
@@ -89,7 +89,7 @@ def case_wall(mut s: Suite) raises:
     print("  wall:", set.fragments(), "fragments", nb, "bonds", na, "footing anchors")
     s.check(set.fragments() >= 35, "the wall became ~40 fragments")
     s.check(nb > set.fragments() and na >= 3, "bonded: more bonds than fragments, footing anchored")
-    s.eqi(sc.joints[set.bond_joint[0]].kind, 4, "bonds are WELD joints")
+    s.eqi(sc.joints[set.bond_joint[0]].kind.code(), 4, "bonds are WELD joints")
 
     var settle_broken = 0
     for _ in range(90):

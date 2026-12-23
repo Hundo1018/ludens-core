@@ -7,7 +7,7 @@ other hulls, soft bodies -- takes part in island sleep, and is solved by the sam
 sweep as anything else. Nothing here is a parallel physics path.
 
   * BONDS. Two fragments that shared a Voronoi face are joined by one WELD joint
-    (`physics.joints6.JOINT_WELD`: ball + full angular lock) anchored at the
+    (`JointKind.weld`: ball + full angular lock) anchored at the
     centre of the shared face. The bond's strength is a stress times the seam
     area, and it is installed as the joint's break threshold
     (`ContactScene6.set_joint_break`, 17.29), so a weld breaks when the force
@@ -44,13 +44,13 @@ from geometry.mat3 import Mat3x3, sym_eigen3
 from geometry.fracture_cut import FragmentSet, cut_by_planes
 from collision.broadphase import BroadPhase
 from collision.collider_set import CompoundSpec
-from collision.contact_events import ContactEvent, EV_ENDED
+from collision.contact_events import ContactEvent, ContactPhase
 from diag.counters import FRAGMENT_EVICTED
 from .rigid6 import QuatBody6, Inertia3
 from .mass_props import quat_from_mat
 from .solver6 import ContactScene6
 from .solver_config import SolverConfig
-from .joints6 import Joint6, JOINT_BROKEN, JOINT_WELD
+from .joints6 import Joint6, JointKind
 from .body_set import BodyId
 from .state_io import StateWriter, StateReader, f64_bits, f64_from_bits
 
@@ -627,7 +627,7 @@ struct FractureSet(Movable):
         for b in range(len(self.bond_live)):
             if not self.bond_live[b]:
                 continue
-            if sc.joints[self.bond_joint[b]].kind != JOINT_BROKEN:
+            if sc.joints[self.bond_joint[b]].kind != JointKind.broken:
                 continue
             self.bond_live[b] = False
             if self.bond_a[b] >= 0:
@@ -649,7 +649,7 @@ struct FractureSet(Movable):
         var hits = List[Int]()
         for k in range(len(events)):
             ref ev = events[k]
-            if ev.kind != EV_ENDED and ev.impulse > 0 and isfinite(ev.impulse) and ev.approach >= rule.min_approach:
+            if ev.kind != ContactPhase.ended and ev.impulse > 0 and isfinite(ev.impulse) and ev.approach >= rule.min_approach:
                 hits.append(k)
         if len(hits) == 0:
             return 0
@@ -668,7 +668,7 @@ struct FractureSet(Movable):
             if ga < 0 and gb < 0:
                 continue
             for b in range(len(self.bond_live)):
-                if not self.bond_live[b] or sc.joints[self.bond_joint[b]].kind == JOINT_BROKEN:
+                if not self.bond_live[b] or sc.joints[self.bond_joint[b]].kind == JointKind.broken:
                     continue
                 var g = group[max(self.bond_a[b], self.bond_b[b])]
                 if g != ga and g != gb:
@@ -711,7 +711,7 @@ struct FractureSet(Movable):
         """Point every BROKEN joint row that names `body` at body `safe`, so
         the body can be removed (`remove_body` refuses a referenced body)."""
         for c in range(len(sc.joints)):
-            if sc.joints[c].kind != JOINT_BROKEN:
+            if sc.joints[c].kind != JointKind.broken:
                 continue
             if sc.joints[c].a == body:
                 sc.joints[c].a = safe
@@ -751,7 +751,7 @@ struct FractureSet(Movable):
             # a user joint (not a bond) on the fragment blocks the removal
             var blocked = False
             for c in range(len(sc.joints)):
-                if sc.joints[c].kind != JOINT_BROKEN and (
+                if sc.joints[c].kind != JointKind.broken and (
                     sc.joints[c].a == self.body[pick] or sc.joints[c].b == self.body[pick]
                 ):
                     blocked = True
@@ -813,7 +813,7 @@ struct FractureSet(Movable):
             if not (side_a or side_b):
                 continue
             var target = first
-            if sc.joints[j].kind != JOINT_BROKEN:
+            if sc.joints[j].kind != JointKind.broken:
                 var la = sc.joints[j].la if side_a else sc.joints[j].lb
                 var best = Float64(1e300)
                 target = -1

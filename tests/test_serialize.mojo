@@ -5,7 +5,7 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6, Joint6
 from physics.softbody import SoftBody
 from physics.serialize import scene_to_string, scene_from_string
-from collision.contact_events import ContactEvent, EV_BEGAN
+from collision.contact_events import ContactEvent, ContactPhase
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -110,7 +110,7 @@ def _test_event_continuity(mut s: Suite) raises:
         if step == 0:
             first_step_began = 0
             for i in range(len(sc2.events)):
-                if sc2.events[i].kind == EV_BEGAN:
+                if sc2.events[i].kind == ContactPhase.began:
                     first_step_began += 1
     s.check(
         all_match,

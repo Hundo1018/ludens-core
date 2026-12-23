@@ -24,7 +24,7 @@ the mode state machine, balance assist with step recovery, grab / carry.
   * `grab(sc, hand, object, ...)`: a weld joint from a hand body to an
     object at their current relative pose, breakable above `break_force` /
     `break_torque` (`set_joint_break`, 17.29); `release` marks it
-    `JOINT_BROKEN`.
+    `JointKind.broken`.
 """
 
 from std.math import sqrt
@@ -32,7 +32,7 @@ from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
-from physics.joints6 import Joint6, JOINT_BROKEN
+from physics.joints6 import Joint6, JointKind
 from physics.body_set import BodyId
 from physics.state_io import StateWriter, StateReader
 from .balance import center_of_mass, capture_point, balance_margin
@@ -231,10 +231,10 @@ def grab(mut sc: ContactScene6[QuatBody6], hand: BodyId, obj: BodyId, break_forc
 
 
 def release(mut sc: ContactScene6[QuatBody6], joint: Int) raises:
-    """Let go: the weld becomes `JOINT_BROKEN` (never solved again), as a
+    """Let go: the weld becomes `JointKind.broken` (never solved again), as a
     joint that broke under load does."""
     if joint < 0 or joint >= len(sc.joints):
         raise Error("release: joint index out of range")
     var jt = sc.joints[joint]
-    jt.kind = JOINT_BROKEN
+    jt.kind = JointKind.broken
     sc.joints[joint] = jt

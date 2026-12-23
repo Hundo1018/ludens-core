@@ -148,7 +148,7 @@ def native_abi9() raises -> UInt64:
     var axle = w.add_box(_v(6, 3, -1), _v(0.1, 0.1, 0.1), 0, True)
     var wheel = w.add_box(_v(6, 3, 0), _v(0.5, 0.5, 0.1), 1, False)
     var mj = w.add_hinge_joint(axle, wheel, _v(0, 0, 1), _v(0, 0, 0), _v(0, 0, 1))
-    w.set_joint_motor(mj, 1, 2, 100, 5, 1)
+    w.set_joint_motor(mj, .velocity, 2, 100, 5, 1)
     var hook = w.add_box(_v(8, 5, 0), _v(0.1, 0.1, 0.1), 0, True)
     var load = w.add_box(_v(8, 4, 0), _v(0.25, 0.25, 0.25), 50, False)
     var bj = w.add_ball_joint(hook, load, _v(0, -0.5, 0), _v(0, 0.5, 0))

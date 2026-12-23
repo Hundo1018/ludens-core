@@ -43,7 +43,7 @@ from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from harness.runner import Suite
 from scheduler.rng import Pcg32
-from collision.contact_events import EV_BEGAN, EV_ENDED, EV_STAY
+from collision.contact_events import ContactPhase
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_joint import JointDef
 from physics2d.dim_mixed import DIM_OK, EntityId, MixedWorld, Plane3
@@ -541,8 +541,8 @@ def check_reports(mut s: Suite) raises:
         w.step(DT if n % 2 == 0 else 2 * DT)
         lost = max(lost, abs(len(w.events) - count))
         for k in range(len(w.events)):
-            ended += Int(w.events[k].kind == EV_ENDED)
-            begun += Int(w.events[k].kind == EV_BEGAN)
+            ended += Int(w.events[k].kind == ContactPhase.ended)
+            begun += Int(w.events[k].kind == ContactPhase.began)
         for k in range(len(ids)):
             var f = w.net_contact_force(ids[k])
             var d = f - last[k]
@@ -684,7 +684,7 @@ def events_hash(w: MixedWorld) -> UInt64:
     var h: UInt64 = 1469598103934665603
     for i in range(len(w.events)):
         var e = w.events[i]
-        for x in [UInt64(e.kind), UInt64(e.a + 5), UInt64(e.b + 5), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
+        for x in [UInt64(e.kind.code()), UInt64(e.a + 5), UInt64(e.b + 5), UInt64(e.feat), UInt64(Int(e.impulse * 1024))]:
             h = (h ^ x) * 1099511628211
     return h
 

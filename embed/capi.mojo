@@ -53,6 +53,7 @@ from embed.world import (
     PHASE_POST,
 )
 from embed.navigation import EmbedNav
+from physics.joint_ext import MotorMode
 from embed.transfer import XFER_OK, transfer_check, transfer_load, transfer_save
 from diag.counters import COUNT as COUNTER_COUNT, counter_name
 
@@ -1802,7 +1803,9 @@ def ld_joint_set_motor(
         return Int32(_why(h))
     var p = o.value()
     try:
-        p[].w.set_joint_motor(Int(j), Int(mode), Real(target), Real(max_force), Real(hertz), Real(zeta))
+        guard case .some(m) = MotorMode.from_code(Int(mode)) else:
+            raise Error("ContactScene6.set_joint_motor: unknown mode")
+        p[].w.set_joint_motor(Int(j), m, Real(target), Real(max_force), Real(hertz), Real(zeta))
         return Int32(LD_OK)
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))

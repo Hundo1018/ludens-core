@@ -104,7 +104,7 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:
-        w.set_joint_motor(0, 1, 3.0, 50.0)
+        w.set_joint_motor(0, .velocity, 3.0, 50.0)
     elif k == K_JSPRING:
         w.set_joint_spring(0, 2.0, 0.5, 0.3)
     elif k == K_TAGS:

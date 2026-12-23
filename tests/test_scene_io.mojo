@@ -13,24 +13,12 @@
 from harness.runner import Suite
 from embed.world import EmbedWorld
 from embed.scene_io import (
-    BODY_BOX,
-    BODY_SPHERE,
-    BodyProps,
-    CHANGE_ADDED,
-    CHANGE_CHANGED,
-    SceneBody,
-    SceneDoc,
-    SceneField,
-    export_scene,
-    import_scene,
-    scene_apply,
-    scene_diff,
-    scene_from_fields,
-    scene_to_fields,
+    BODY_BOX, BODY_SPHERE, BodyProps, ChangeKind, SceneBody, SceneDoc, SceneField, export_scene, import_scene,
+    scene_apply, scene_diff, scene_from_fields, scene_to_fields,
 )
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from collision.material import COMBINE_AVERAGE, COMBINE_MAX
 
 comptime DT = 1.0 / 60.0
@@ -144,12 +132,12 @@ def main() raises:
     var added = 0
     var only_expected = True
     for i in range(len(changes)):
-        if changes[i].kind == CHANGE_CHANGED:
+        if changes[i].kind == ChangeKind.changed:
             changed += 1
             var p = changes[i].path
             if p != "gravity.y" and p != "body.2.pos.x" and p != "bodies.count":
                 only_expected = False
-        elif changes[i].kind == CHANGE_ADDED:
+        elif changes[i].kind == ChangeKind.added:
             added += 1
     s.eqi(changed, 3, "diff: 3 changed rows (gravity.y, body.2.pos.x, bodies.count)")
     s.eqi(added, 44, "diff: 44 added rows for the one new body")
@@ -260,13 +248,13 @@ def main() raises:
     pw.scene.set_contact_softness(7, 40.0, 0.6)
     pw.scene.set_adhesion(8, 1.5)
     pw.scene.set_can_sleep(pw.scene.bset.id_of(1), False)
-    pw.scene.set_ccd_mode(pw.scene.bset.id_of(7), CCD_BULLET)
+    pw.scene.set_ccd_mode(pw.scene.bset.id_of(7), CcdMode.bullet)
     pw.scene.set_contact_reporting(pw.scene.bset.id_of(2), True)
     pw.scene.set_sleep_thresholds(pw.scene.bset.id_of(8), 0.05, 0.04)
     pw.scene.set_axis_locks(pw.scene.bset.id_of(3), False, False, True, True, True, False)
     var pdoc = export_scene(pw)
     s.check(pdoc.bodies[1].props.friction == 0.3 and pdoc.bodies[2].props.restitution == 0.6, "export reads friction and restitution")
-    s.check(pdoc.bodies[7].props.ccd_mode == CCD_BULLET and pdoc.bodies[3].props.locks == (4 | 8 | 16), "export reads the CCD mode and the lock mask")
+    s.check(pdoc.bodies[7].props.ccd_mode == CcdMode.bullet and pdoc.bodies[3].props.locks == (4 | 8 | 16), "export reads the CCD mode and the lock mask")
     var pcopy = fresh()
     import_scene(pcopy, scene_from_fields(scene_to_fields(pdoc)))
     s.check(pcopy.hash() == pw.hash(), "properties: world -> rows -> world hashes equal at tick 0")
@@ -284,7 +272,7 @@ def main() raises:
         if two[i].path == "body.3.friction":
             two[i].text = "0.25"
     var pd = scene_diff(one, two)
-    s.check(len(pd) == 1 and pd[0].path == "body.3.friction" and pd[0].kind == CHANGE_CHANGED, "diff: one property change is one row")
+    s.check(len(pd) == 1 and pd[0].path == "body.3.friction" and pd[0].kind == ChangeKind.changed, "diff: one property change is one row")
 
     var no_pending = build(hp)
     no_pending.scene.bset.force[3] = Vec3(1.0, 0.0, 0.0, 0.0)

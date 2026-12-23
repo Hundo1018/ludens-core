@@ -32,7 +32,7 @@ from geometry.vec import Real, Vec3, length
 from collision.collider_set import CompoundSpec
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.ccd6 import CCD_BULLET
+from physics.body_set import CcdMode
 from physics.serialize import scene_from_bytes, scene_to_bytes
 
 comptime DT: Real = 1.0 / 60.0
@@ -118,7 +118,7 @@ def _fall(k: Int, up: Bool, y: Real, speed: Real, g: Vec3, ccd: Bool, steps: Int
     _sheet(sc, up)
     var i = _spawn(sc, k, Vec3(0.13, y, 0.21, 0), Vec3(0, -speed, 0, 0))
     if ccd:
-        sc.set_ccd_mode(sc.bset.id_of(i), CCD_BULLET)
+        sc.set_ccd_mode(sc.bset.id_of(i), CcdMode.bullet)
     var lo = y
     for _ in range(steps):
         sc.step_soft(DT, g, ccd=ccd)

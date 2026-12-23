@@ -24,7 +24,7 @@ from geometry.quat import Quat
 from geometry.vec import Real, Vec3, length
 from harness.runner import Suite
 from physics.contact6 import ContactRule
-from physics.joints6 import JOINT_BROKEN
+from physics.joints6 import JointKind
 from scheduler.rng import SplitMix64, range_f, range_i
 
 comptime O = Vec3(0, 0, 0, 0)
@@ -509,7 +509,7 @@ def test_director(mut s: Suite) raises:
     w.despawn_entity(got.root)
     var held = 0
     for j in w.scene.joints:
-        held += 1 if j.kind != JOINT_BROKEN else 0
+        held += 1 if j.kind != JointKind.broken else 0
     s.check(len(w.bodies()) == 3 and held == 2, "unloading by removing the level's root")
 
 
