@@ -42,7 +42,8 @@ def _fmt(x: Float64) -> String:
     var v = Int(x * 1000.0 + 0.5)
     var s = String(v % 1000)
     while s.byte_length() < 3:
-        s = "0" + s
+        var padded = "0" + s
+        s = padded^
     return String(v // 1000) + "." + s
 
 

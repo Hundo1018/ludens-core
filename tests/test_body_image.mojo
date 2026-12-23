@@ -405,13 +405,13 @@ def test_flags(mut s: Suite) raises:
         elif k == 15:
             a.set_ccd_mode(id, 2)
         else:
-            a.set_joint_break(0, 10, Real.MAX)
+            a.set_joint_break(0, 10, Real.max)
         var f = read_flags(a)
         up += Int(f != 0)
         settle_flags(a, 0)
         stay += Int(read_flags(a) == f)
         a.bset.set_row(1, none)
-        a.break_force[0] = Real.MAX
+        a.break_force[0] = Real.max
         settle_flags(a, 0)
         down += Int(read_flags(a) == 0)
         settle_flags(a, f)

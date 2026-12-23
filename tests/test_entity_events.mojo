@@ -374,7 +374,7 @@ def _saved(mut s: Suite) raises:
     w.add_to_group(floor, g)
     w.add_to_group(kid, g)
     w.set_entity_tags(kid, UInt64(1) << 63)
-    w.send_event(kid, Int64.MIN, Int64.MAX)
+    w.send_event(kid, Int64.min, Int64.max)
     w.send_event(floor, 2, 3)
     var bytes = w.save()
     var c = EmbedWorld(1.0 / 60.0, Vec3(0, -9.81, 0, 0))
@@ -397,6 +397,14 @@ def _saved(mut s: Suite) raises:
             if c.hash() == before:
                 refused += 1
     s.check(refused == tried, "a file cut anywhere in the entity part is refused, the world unchanged")
+
+    var t = w.spawn_entity(NO_ENTITY, ZERO, ID)
+    w.send_event(t, 1, 1)
+    w.send_event(kid, 2, 2)
+    w.despawn_entity(t)
+    c.load(w.save())
+    s.check(c.hash() == w.hash() and len(c.ents.sent) == 1, "an event on its way to an entity that is gone by then does not stop a load")
+    s.check(_equal(_drain(w), _drain(c)), "and is delivered to nobody in both")
 
 
 def _random(mut s: Suite) raises:

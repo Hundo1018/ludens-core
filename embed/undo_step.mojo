@@ -658,8 +658,8 @@ def _join_rest(mut a: Step, b: Step):
     var i = 0
     var j = 0
     while i < len(a.rest) or j < len(b.rest):
-        var x = a.rest[i].slot if i < len(a.rest) else Int.MAX
-        var y = b.rest[j].slot if j < len(b.rest) else Int.MAX
+        var x = a.rest[i].slot if i < len(a.rest) else Int.max
+        var y = b.rest[j].slot if j < len(b.rest) else Int.max
         var e = a.rest[i] if x <= y else b.rest[j]
         if x <= y:
             i += 1

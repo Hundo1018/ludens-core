@@ -266,7 +266,7 @@ def test_fields(mut s: Suite) raises:
     # a break threshold is a switch of the same kind
     var before_break = stage(0)
     var c = before_break.add_distance_joint(before_break.bodies()[3], before_break.bodies()[4], O, O, 1)
-    before_break.set_joint_break(0, Real.MAX, Real.MAX)
+    before_break.set_joint_break(0, Real.max, Real.max)
     before_break.scene.any_break = False
     before = bytes_of(before_break)
     log.begin(before_break, "breakable")

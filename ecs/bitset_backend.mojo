@@ -20,7 +20,7 @@ from .retired import Retired
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 def _word(i: Int) -> Int:
@@ -50,7 +50,7 @@ struct BitsetBackend[*CTs: ComponentType](StorageBackend):
         self.slots = List[Slot](capacity=Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[Optional[T]]](Layout[List[Optional[T]]](count=1)).unsafe_leak()
+            var p = alloc[List[Optional[T]]](Layout[List[Optional[T]]](length=1)).unsafe_leak()
             p.unsafe_write(List[Optional[T]]())
             self.slots.append(p.unsafe_bitcast[NoneType]())
         self.masks = List[List[UInt64]]()
@@ -77,7 +77,7 @@ struct BitsetBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[List[Optional[C]]](Layout[List[Optional[C]]](count=1)).unsafe_leak()):
+    def _store[C: ComponentType](self) -> type_of(alloc[List[Optional[C]]](Layout[List[Optional[C]]](length=1)).unsafe_leak()):
         return self.slots[Self._slot_of[C]()].unsafe_bitcast[List[Optional[C]]]()
 
     def _set_mask(mut self, slot: Int, id: Int):

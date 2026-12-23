@@ -32,6 +32,7 @@ The oldest steps are dropped past `max_steps` or `max_bytes`; the latest one is 
 
 from std.collections import Deque
 from std.sys import size_of
+from std.traits.copyable import is_trivially_copyable
 from .component import ComponentType
 from .entity import Entity
 from .field_diff import DiffSpan, FieldDiffs, RowFields
@@ -100,7 +101,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
         self.held = 0
         comptime for i in range(Self.N):
             comptime T = Self.Cs[i]
-            comptime if T.__copy_ctor_is_trivial:
+            comptime if is_trivially_copyable[T]:
                 self.rows.append(RowFields(schema_of[T]()))
             else:
                 self.rows.append(RowFields(TypeSchema("", 0, 0)))
@@ -369,7 +370,7 @@ struct EntityUndo[B: StorageBackend, *Cs: ComponentType](Movable):
             return
         var step = DelStep.bare(e, STEP_FIELDS, self._txn())
         step.cid = C.ID
-        if C.__copy_ctor_is_trivial and w.has[C](e):
+        if is_trivially_copyable[C] and w.has[C](e):
             _ = step.fields.record(self.rows[Self._slot_of[C]()], w.get[C](e), value)
             w.set(e, value^)
             if len(step.fields.field) > 0:

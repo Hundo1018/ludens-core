@@ -39,7 +39,7 @@ def _beam(nx: Int, ny: Int, nz: Int, coro: Bool) -> FemBody:
 
 def _force_ns(mut b: FemBody) -> Int:
     var n = b.node_count()
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var fx = List[Real]()
         var fy = List[Real]()
@@ -90,7 +90,8 @@ def _fmt(v: Real) -> String:
     var frac = x % 100
     var fs = String(frac)
     if frac < 10:
-        fs = "0" + fs
+        var padded = "0" + fs
+        fs = padded^
     return String(x // 100) + "." + fs
 
 

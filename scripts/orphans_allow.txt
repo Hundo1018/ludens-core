@@ -48,7 +48,6 @@ ai.influence  # [api] influence maps (test_ai_influence)
 ai.perception  # [api] perception (test_ai_perception)
 ai.smart_objects  # [api] smart objects (test_ai_smart)
 ai.steering  # [api] steering / flocking (test_ai_steering)
-diag.arena  # [api] frame arena (test_diag_arena)
 diag.invariant  # [api] invariant helpers (test_diag_invariant)
 ecs.system  # [api] system trait for ECS users (test_system_soa)
 ecs.transform_systems  # [api] transform propagation systems (test_transform)
@@ -132,3 +131,5 @@ physics.combustion  # [api] fuel + heat grid fire, no host wiring yet (17.61, #9
 geometry.sparse_sdf  # [api] narrow-band SDF grid for hosts that bake large static shapes (17.52 follow-up, tests/test_sparse_sdf); the solver shape still takes the dense SdfGrid
 procedural.spring  # [api] damped springs and inertial blends a game drives each frame, no host wiring yet (17.108, #171, tests/test_spring)
 nav.grid  # [api] grid A*, flow field, line of sight, field of view and occupancy a game drives, no host wiring yet (17.109, #174, tests/test_grid_nav)
+procedural.foot_lock  # [api] per-foot lock a game calls between its clip and the leg IK (17.3, tests/test_foot_lock)
+procedural.ik_ad  # [seam] Jacobian IK by automatic differentiation vs closed form / FABRIK, and the closed form's gradients (17.3, test_ik_ad)

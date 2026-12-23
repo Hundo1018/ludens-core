@@ -20,7 +20,7 @@ ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟�
 
 ## 工具鏈
 
-- Linux x86-64 + pixi。版本以 `pixi.toml` 為準(目前精確鎖定 `mojo ==1.2.0`、`modular ==26.7.0`);
+- Linux x86-64 + pixi。版本以 `pixi.toml` 為準(目前精確鎖定 `mojo ==1.3.0`、`modular ==26.8.0`);
   ROADMAP 中的 1.0.0 / 1.1.0 / 26.5.0 / 26.6.0 是舊紀錄。升版是刻意變更,需重跑整套 test + benchmark。
 - 跨檔 import 只透過 `build/*.mojoc` 預編譯套件解析(原始碼目錄不會被搜尋),
   所以任何 run/test 之前都要先 `pixi run build`。
@@ -107,7 +107,8 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
 - 引擎套件不 `print`;內層迴圈不 raise;`raises` 必須是真的會 raise。
 - `match` 比對具名常數要寫 `case == NAME:`;裸 `case NAME:` 是綁定新變數、會比對任何值。同一算式改成 `match` 可能使最後幾位捨入不同
   (`physics/mass_props.mojo` 為此保留 `if/elif`),所以改寫後要看 gate golden。`Defaultable` 結構若沒有手寫 `__init__`,會由欄位逐一預設建構,
-  欄位型別必須都是 `Defaultable`。Mojo 1.2.0 無法編譯存放函式型參數的結構體,用 trait + 空結構體(例:`procedural.tween.Interpolator`)。
+  欄位型別必須都是 `Defaultable`。函式可以當結構體參數或欄位(Mojo 1.3 起;1.2.0 編不過存放它的結構體)。
+- `__init__` 裡，有解構函式的欄位要在任何巢狀迴圈(迴圈裡還有迴圈)之前給第一個值：Mojo 1.3.0 會對還沒給值的欄位執行解構(記憶體錯誤，可能沒有任何訊息)。`pixi run lint` 的 `late-field` 檢查(`scripts/late_field_init.py`)會列出違反的建構函式;1.4 開發版已修好。
 - 被恢復的數值失敗要有測試:強制注入失敗,斷言模擬繼續且 counter 有變動。
 - GPU:每個 process 只用一個 `DeviceContext`(共用 context 的 `*_run_ctx` driver),多個 context 會 hang。
 
@@ -121,7 +122,7 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
 - 行為不變的重構必須讓 golden 各段完全不變;新增測試檔會新增段落,確認後用 `--update-golden` 記錄。
 - golden 只有一份(x86-64,`tests/golden/test_stdout.txt`),x86-64 逐位元比對。linux-aarch64 / darwin-arm64 每晚以容差比對同一份
   (`scripts/golden_tol.py`;因 FMA 超出容差的行列在 `tests/platform_lines.txt`,只比文字);PR 上只在改 `pixi.toml` / `pixi.lock`
-  或加 `portability` label 時跑。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
+  或加 `portability` label 時跑,且只跑 linux-aarch64;macOS 只在每晚與手動觸發時跑(GitHub 的 macOS 機器常排不到)。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
 - 測試骨架:
 
 ```mojo

@@ -341,9 +341,9 @@ struct SplitDecomposer(ConvexDecomposer, Copyable, Movable):
         var ids = List[Int]()
         ids.append(next_id)
         next_id += 1
-        var guard = 0
-        while len(sets) < self.max_parts and guard < 4 * self.max_parts + 8:
-            guard += 1
+        var rounds = 0
+        while len(sets) < self.max_parts and rounds < 4 * self.max_parts + 8:
+            rounds += 1
             var w = 0
             for s in range(1, len(sets)):
                 if excess[s] > excess[w]:

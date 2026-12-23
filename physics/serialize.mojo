@@ -274,7 +274,7 @@ def _read_rules[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6,
             raise Error("physics.serialize: corrupt snapshot (contact rule kind)")
         if body < -1 or body >= len(sc.bset.bodies) or (body < 0 and k == n - 1) or (body >= 0 and sc.bset.is_removed(body)):
             raise Error("physics.serialize: corrupt snapshot (contact rule body)")
-        if not (dot(dir, dir) < Real.MAX and abs(value) < Real.MAX):
+        if not (dot(dir, dir) < Real.max and abs(value) < Real.max):
             raise Error("physics.serialize: corrupt snapshot (contact rule value)")
         sc.rules.append(ContactRule(kind, body, dir, value))
 
@@ -306,7 +306,7 @@ def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6
     for _ in range(n):
         var i = r.ri()
         var x = r.rf()
-        if i <= last or i >= len(sc.bset.bodies) or sc.colliders.shape[i] != SHAPE_HULL or not (x > 0 and x < Real.MAX):
+        if i <= last or i >= len(sc.bset.bodies) or sc.colliders.shape[i] != SHAPE_HULL or not (x > 0 and x < Real.max):
             raise Error("physics.serialize: corrupt snapshot (cylinder)")
         sc.colliders.set_round_radius(i, x)
         last = i
@@ -445,7 +445,7 @@ def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: Lis
     var gen = sc.bset.gen_new
     for i in range(len(sc.bset.generation)):
         gen = max(gen, sc.bset.generation[i], sc.bset.gen_hwm[i])
-    if gen == UInt32.MAX:
+    if gen == UInt32.max:
         raise Error("keep_bodies: out of body generations")
     gen += 1
     var pick = StatePick(sc, slots^)

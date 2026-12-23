@@ -33,7 +33,7 @@ from geometry.vec import Real, Vec3
 from collision.manifold import Axes3
 from collision.collider_set import Pose3
 from .rigid6 import Body6, Inertia3, Pose6
-from .material import COMBINE_AVERAGE, COMBINE_MAX
+from collision.material import COMBINE_AVERAGE, COMBINE_MAX
 
 # Motion type (replaces `statics: List[Bool]`, 54 references before this
 # commit). The values below are stable ABI for `physics/serialize.mojo`'s

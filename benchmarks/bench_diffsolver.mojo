@@ -49,7 +49,7 @@ def _world[F: SolverField](vx: F) -> SphereWorld[F]:
 
 
 def _layout_rows(mut t: BenchTable, n: Int) raises:
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var ws = List[SphereWorld[RealF]]()
         for k in range(n):
@@ -64,7 +64,7 @@ def _layout_rows(mut t: BenchTable, n: Int) raises:
     t.add("scalar worlds, sequential", n, "world-step", best, n * FRAMES)
 
     var nb = (n + 7) // 8
-    var b2 = Int.MAX
+    var b2 = Int.max
     for _ in range(REPS):
         var ws = List[SphereWorld[BatchReal[8]]]()
         for k in range(nb):
@@ -78,7 +78,7 @@ def _layout_rows(mut t: BenchTable, n: Int) raises:
         b2 = min(b2, d)
     t.add("BatchReal[8] lanes, sequential", n, "world-step", b2, n * FRAMES)
 
-    var b3 = Int.MAX
+    var b3 = Int.max
     for _ in range(REPS):
         var ws = List[SphereWorld[BatchReal[8]]]()
         for k in range(nb):
@@ -117,7 +117,7 @@ def _grad_rows(mut t: BenchTable, np: Int) raises:
     for i in range(np):
         base.append(1 + Real(i % 5) * 0.25)
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for p in range(np):
@@ -133,7 +133,7 @@ def _grad_rows(mut t: BenchTable, np: Int) raises:
         best = min(best, Int(perf_counter_ns()) - t0)
     t.add("central FD (2·NP rollouts)", np, "gradient", best, 1)
 
-    var b2 = Int.MAX
+    var b2 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for p in range(np):
@@ -147,7 +147,7 @@ def _grad_rows(mut t: BenchTable, np: Int) raises:
         b2 = min(b2, Int(perf_counter_ns()) - t0)
     t.add("forward DualReal (NP rollouts)", np, "gradient", b2, 1)
 
-    var b3 = Int.MAX
+    var b3 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var p0 = 0
@@ -166,7 +166,7 @@ def _grad_rows(mut t: BenchTable, np: Int) raises:
         b3 = min(b3, Int(perf_counter_ns()) - t0)
     t.add("forward DualBatch (NP/4 rollouts)", np, "gradient", b3, 1)
 
-    var b4 = Int.MAX
+    var b4 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var tape = Tape()
@@ -183,7 +183,7 @@ def _grad_rows(mut t: BenchTable, np: Int) raises:
 
 
 def _rev_batch_rows(mut t: BenchTable):
-    var b1 = Int.MAX
+    var b1 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for k in range(8):
@@ -195,7 +195,7 @@ def _rev_batch_rows(mut t: BenchTable):
             keep(tape.grad(w.bodies[0].pos.x.idx)[v.idx])
         b1 = min(b1, Int(perf_counter_ns()) - t0)
     t.add("8 x RevReal (8 rollouts + 8 sweeps)", 8, "world-gradient", b1, 8)
-    var b2 = Int.MAX
+    var b2 = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         var tape = BatchTape[8]()

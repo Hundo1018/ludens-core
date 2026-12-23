@@ -72,10 +72,8 @@ def csv_contains(csv: String, item: String) -> Bool:
 
 
 def read_text(path: String) raises -> String:
-    var f = open(path, "r")
-    var content = f.read()
-    f.close()
-    return content
+    with open(path, "r") as f:
+        return f.read()
 
 
 def read_lines(path: String) raises -> List[String]:
@@ -270,8 +268,7 @@ def emit_names(
         if item.byte_length() == 0:
             continue
         var nm = item
-        var as_idx = item.find(" as ")
-        if as_idx >= 0:
+        if case .some(as_idx) = item.find(" as "):
             nm = String(item[byte=0:as_idx].strip())
         out.append(
             ImportRow(path, lineno, stmt_line, package, module_, target_pkg, target_mod, nm, is_rel)
@@ -300,8 +297,7 @@ def parse_stmt_lines(
     var first = String(stmt_lines[0].strip())
     if first.startswith("from "):
         var rest = String(first[byte=5 : first.byte_length()])
-        var imp_idx = rest.find(" import ")
-        if imp_idx < 0:
+        guard case .some(imp_idx) = rest.find(" import ") else:
             return
         var modpart = String(rest[byte=0:imp_idx].strip())
         var is_rel = modpart.startswith(".")
@@ -334,8 +330,7 @@ def parse_stmt_lines(
             if item.byte_length() == 0:
                 continue
             var mod_expr = item
-            var as_idx = item.find(" as ")
-            if as_idx >= 0:
+            if case .some(as_idx) = item.find(" as "):
                 mod_expr = String(item[byte=0:as_idx].strip())
             var parts2 = List[String]()
             for p in mod_expr.split("."):
@@ -574,9 +569,8 @@ def save_index(path: String, decls: List[Decl], imports: List[ImportRow]) raises
         out += "," if i + 1 < len(imports) else ""
         out += "\n"
     out += "  ]\n}\n"
-    var f = open(path, "w")
-    f.write(out)
-    f.close()
+    with open(path, "w") as f:
+        f.write(out)
 
 
 def load_index(path: String, mut decls: List[Decl], mut imports: List[ImportRow]) raises:
@@ -1155,8 +1149,7 @@ def parse_tier_header(path: String) raises -> TierHeader:
         return TierHeader(False, String(""), False, String(""))
     var rest = String(first[byte = TAG.byte_length() : first.byte_length()].strip())
     comptime OV_TAG = "(override:"
-    var ov_idx = rest.find(OV_TAG)
-    if ov_idx < 0:
+    guard case .some(ov_idx) = rest.find(OV_TAG) else:
         return TierHeader(True, rest, False, String(""))
     var tier_part = String(rest[byte=0:ov_idx].strip())
     var reason_raw = String(rest[byte = ov_idx + OV_TAG.byte_length() : rest.byte_length()].strip())
@@ -1419,7 +1412,7 @@ def locs_from_uses(imports: List[ImportRow], target: String) -> List[Loc]:
     where the literal `pkg.mod` text sits); symbol form (`Name`) reports the
     name's own physical line — both to match what `git grep` would find."""
     var out = List[Loc]()
-    if target.find(".") >= 0:
+    if "." in target:
         var parts = List[String]()
         for p in target.split("."):
             parts.append(String(p))
@@ -1472,13 +1465,11 @@ def grep_locs_from_output(text: String) -> List[Loc]:
     var out = List[Loc]()
     for line in text.splitlines():
         var s = String(line)
-        var idx1 = s.find(":")
-        if idx1 < 0:
+        guard case .some(idx1) = s.find(":") else:
             continue
         var path = String(s[byte=0:idx1])
         var rest = String(s[byte = idx1 + 1 : s.byte_length()])
-        var idx2 = rest.find(":")
-        if idx2 < 0:
+        guard case .some(idx2) = rest.find(":") else:
             continue
         var num_str = String(rest[byte=0:idx2])
         try:
@@ -1573,15 +1564,14 @@ def cmd_bench(lt: LayerTable, dirs: Dirs, decls: List[Decl], imports: List[Impor
 
 
 def write_file(path: String, content: String) raises:
-    var f = open(path, "w")
-    f.write(content)
-    f.close()
+    with open(path, "w") as f:
+        f.write(content)
 
 
 def violation_count_containing(violations: List[Violation], needle: String) -> Int:
     var c = 0
     for v in violations:
-        if v.message.find(needle) >= 0:
+        if needle in v.message:
             c += 1
     return c
 

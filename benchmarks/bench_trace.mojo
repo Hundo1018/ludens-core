@@ -68,8 +68,8 @@ def _ab[FA: def () -> None, FB: def () -> None](a: FA, b: FB, rounds: Int) -> _A
     for _ in range(3):
         a()
         b()
-    var best_a = Int.MAX
-    var best_b = Int.MAX
+    var best_a = Int.max
+    var best_b = Int.max
     var q = List[Float64]()
     for r in range(rounds):
         var ta: Int

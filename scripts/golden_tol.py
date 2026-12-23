@@ -32,7 +32,7 @@ import re
 import sys
 
 # hex hashes (8+ digits with a letter), inf / nan, then decimal numbers
-NUM = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b|[-+]?(?:inf|nan)\b|[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
+NUM = re.compile(r"\b0x[0-9a-f]+\b|\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b|[-+]?(?:inf|nan)\b|[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
 FLOAT = re.compile(r"^[-+]?(?:\d+\.\d*|\.\d+|\d+[eE][-+]?\d+|\d+\.\d*[eE][-+]?\d+|\.\d+[eE][-+]?\d+)$")
 DEFAULT_SKIP = "tests/platform_lines.txt"
 

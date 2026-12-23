@@ -32,7 +32,7 @@ from std.memory import alloc, Layout
 
 # The alloc-typed byte pointer (same idiom as geometry.field.TapePtr):
 #  rebuilds it from a type-erased address.
-comptime _BytePtr = type_of(alloc[UInt8](Layout[UInt8](count=1)).unsafe_leak())
+comptime _BytePtr = type_of(alloc[UInt8](Layout[UInt8](length=1)).unsafe_leak())
 comptime _MAGIC = 0x4C534348  # "LSCH"
 
 
@@ -66,7 +66,7 @@ struct TypeSchema(Copyable, Movable):
 def _walk[T: AnyType](prefix: String, base: Int, mut out: List[FieldInfo]):
     comptime names = reflect[T].field_names()
     comptime for i in range(reflect[T].field_count()):
-        comptime FT = reflect[T].field_at[i].T
+        comptime FT = reflect[T].FieldAt[i].T
         var nm = prefix + String(materialize[names[i]]())
         var off = base + reflect[T].field_offset[index=i]()
         comptime if reflect[FT].is_struct() and reflect[FT].field_count() >= 2:

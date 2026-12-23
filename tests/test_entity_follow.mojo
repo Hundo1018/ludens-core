@@ -201,7 +201,7 @@ def _teleports(mut s: Suite) raises:
             elif k == 1:
                 w.teleport_entity(ec, ZERO, Quat(0, 0, 0, 0))
             elif k == 2:
-                w.teleport_entity(Int64.MAX, ZERO, ID)
+                w.teleport_entity(Int64.max, ZERO, ID)
             else:
                 w.set_entity_local_pose(w.entity_of(free), ZERO, ID)
         except:

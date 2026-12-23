@@ -173,7 +173,7 @@ def _fails(what: Int, mut w: EmbedWorld, e: Int64, kid: Int64, dead: Int64) rais
         elif what == 12:
             _ = w.entity_pose(NO_ENTITY)
         elif what == 13:
-            _ = w.entity_children(Int64.MAX)
+            _ = w.entity_children(Int64.max)
         else:
             _ = w.entity_dim(dead)
     except:

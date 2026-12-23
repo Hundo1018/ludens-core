@@ -62,7 +62,7 @@ def _row(mut t: BenchTable, n: Int, with_contact: Bool, factor: Bool = True) rai
     var poses = List[Pose3]()
     poses.append(slab[1].copy())
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var c = _chain(n)
         c.q[0] = 1.2
@@ -97,7 +97,7 @@ def _row_flat(mut t: BenchTable, n: Int, factor: Bool, aba: Bool = False) raises
     var slab = ground.add_ground_slab(-1.01)
     var poses = List[Pose3]()
     poses.append(slab[1].copy())
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var c = _chain(n)
         c.q[0] = 1.5707963

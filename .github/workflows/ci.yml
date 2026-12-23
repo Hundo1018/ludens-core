@@ -13,7 +13,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # by event too: a push to main cancelled the nightly run of 2026-12-22, the only one that gates macOS
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -124,6 +125,11 @@ jobs:
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y --no-install-recommends valgrind > /dev/null
           pixi run icount -- --check
+      # Memory allocations per step of a warm scene (ROADMAP 17.79): 0 for boxes on the serial path and for two
+      # `Runtime` scenes. An exact count, so it does not depend on the runner. About 1 minute, on one shard only.
+      - name: steady-state allocation gate (17.79)
+        if: matrix.shard == 1
+        run: pixi run alloc-probe -- --check
       - name: upload shard log, file times and new outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,7 +229,7 @@ jobs:
   # there, so main-watch opens an issue when they go red; on a PR when it
   # changes the toolchain pin, adds or changes a test file (issue #263: a new
   # test's threshold held on x86-64 and failed only on the nightly arm64 run),
-  # or carries the `portability` label, and not blocking.
+  # or carries the `portability` label, not blocking, and on arm64 Linux only.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -260,7 +266,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04-arm, macos-15]
+        # macOS runs nightly and on dispatch only: on 2026-12-22 (16:00 to 21:00 UTC) 16 of 20 macOS jobs of
+        # PRs were cancelled by GitHub ("not acquired by Runner") after 25 to 104 minutes in the queue.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04-arm", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 180

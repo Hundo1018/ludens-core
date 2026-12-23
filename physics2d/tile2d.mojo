@@ -179,7 +179,7 @@ def _corner_ok(grid: TileGrid2, x: Int, y: Int, tile: Poly2, m: Manifold2) -> Bo
             return True
     var p = m.p0.point
     var j = 0
-    var best = Real.MAX
+    var best = Real.max
     for i in range(tile.count):
         var dd = tile.vert(i) - p
         var d2 = dot2(dd, dd)
@@ -223,7 +223,7 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
         centre = centre + body.vert(j)
     centre = centre / Real(body.count)
     var best = -1
-    var best_sep = -Real.MAX
+    var best_sep = -Real.max
     for i in range(tile.count):
         if not grid.edge_exposed(x, y, tile, i):
             continue
@@ -231,7 +231,7 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
         var plane = dot2(tile.vert(i), n)
         if dot2(centre, n) < plane:
             continue
-        var deepest = Real.MAX
+        var deepest = Real.max
         for j in range(body.count):
             deepest = min(deepest, dot2(body.vert(j), n) - body.radius - plane)
         if deepest > best_sep:

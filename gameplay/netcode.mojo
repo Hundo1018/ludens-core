@@ -540,7 +540,7 @@ struct RollbackPeer[S: NetSim](NetPeer):
         self.mispredicted = 0
 
     def confirmed(self) -> Int:
-        var c = Int.MAX
+        var c = Int.max
         for p in range(self.sim.players()):
             c = min(c, self.log.contiguous(p))
         return c

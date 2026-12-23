@@ -129,7 +129,7 @@ def _saved(mut s: Suite) raises:
             c[at] = UInt8(v)
             bad += Int(_refused(c^))
             tried += 1
-    for x in [Real(0), Real(-1), Real.MAX * 2, (Real.MAX * 2) * 0]:
+    for x in [Real(0), Real(-1), Real.max * 2, (Real.max * 2) * 0]:
         var c = bytes.copy()
         var u = UInt32(x.to_bits())
         for k in range(4):

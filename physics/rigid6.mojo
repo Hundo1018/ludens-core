@@ -23,6 +23,7 @@ Both bodies share `Inertia3` (mass + principal diagonal). Parity gates live in
 """
 
 from std.math import sqrt
+from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3, dot, cross
 from geometry.quat import Quat
 from geometry.motor import Motor3
@@ -125,6 +126,96 @@ struct Inertia3(Copyable, ImplicitlyCopyable, Movable, Deinitable):
                 "Inertia3.validated: principal moments must all be > 0"
             )
         return self
+
+
+comptime _Rows3 = Array[Vec3, 3]
+
+
+def _rodrigues(f: Vec3) -> _Rows3:
+    """Rotation matrix rows of exp(f̂): R = 1 + a·f̂ + b·f̂² (series-guarded)."""
+    var t2 = f[0] * f[0] + f[1] * f[1] + f[2] * f[2]
+    var a = 1 - t2 / 6  # series fallback for tiny angles
+    var b = 0.5 - t2 / 24
+    if t2 > 1e-8:
+        var t = sqrt(t2)
+        a = sin(t) / t
+        b = (1 - cos(t)) / t2
+    var r = _Rows3(fill=Vec3(0, 0, 0, 0))
+    r[0] = Vec3(
+        1 + b * (-f[1] * f[1] - f[2] * f[2]),
+        -a * f[2] + b * f[0] * f[1],
+        a * f[1] + b * f[0] * f[2],
+        0,
+    )
+    r[1] = Vec3(
+        a * f[2] + b * f[0] * f[1],
+        1 + b * (-f[0] * f[0] - f[2] * f[2]),
+        -a * f[0] + b * f[1] * f[2],
+        0,
+    )
+    r[2] = Vec3(
+        -a * f[1] + b * f[0] * f[2],
+        a * f[0] + b * f[1] * f[2],
+        1 + b * (-f[0] * f[0] - f[1] * f[1]),
+        0,
+    )
+    return r^
+
+
+def _ax_fjd(r: _Rows3, jd: Vec3) -> Vec3:
+    """Axial vector of `F·J_d − (F·J_d)ᵀ` for diagonal J_d (M_ij = F_ij·jd_j)."""
+    return Vec3(
+        r[2][1] * jd[1] - r[1][2] * jd[2],
+        r[0][2] * jd[2] - r[2][0] * jd[0],
+        r[1][0] * jd[0] - r[0][1] * jd[1],
+        0,
+    )
+
+
+def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Real) -> Tuple[Vec3, Vec3]:
+    """One torque-free Moser-Veselov step (ROADMAP 4.1b, `LgvciSpin`):
+    the relative rotation vector `f` over `h` and the new body rate. The body
+    momentum is carried by an exact rotation (`Pi' = F^T Pi`), so |L| is
+    kept to roundoff and the energy stays bounded by |L|^2 / (2 I_min) even
+    when the fixed point has not converged (|w| h near or past 1). The
+    fixed point `f <- f + I^-1(h Pi - ax(F J_d - J_d F^T))` contracts at
+    rate O(h |w|) from `f = h w`.
+
+    The bodies' ω update (ROADMAP 17.46): the explicit `w + h I^-1(-w x Iw)`
+    they used gains energy every step and diverged once |w| h neared 1 on a
+    body with unequal moments -- a fracture fragment spun at 134 rad/s
+    (h = 1/240) went NaN within 3 s (`test_spin_stability`)."""
+    if inertia.ix == inertia.iy and inertia.iy == inertia.iz:
+        # w x Iw = 0: the rate is constant and F = exp(h w) exactly (a cube,
+        # a sphere -- most of a crate pile)
+        return (wb * h, wb)
+    # J_d from the principal moments: I = tr(J_d)·1 − J_d.
+    var jd = Vec3(
+        (-inertia.ix + inertia.iy + inertia.iz) * 0.5,
+        (inertia.ix - inertia.iy + inertia.iz) * 0.5,
+        (inertia.ix + inertia.iy - inertia.iz) * 0.5,
+        0,
+    )
+    var pi = inertia.apply(wb)
+    var g = pi * h  # h·Π
+    var f = wb * h
+    var r = _rodrigues(f)
+    for _ in range(5):
+        var df = inertia.apply_inv(g - _ax_fjd(r, jd))
+        f = f + df
+        r = _rodrigues(f)
+        # converged to float precision: at |w| h << 1 that is one or two
+        # passes, not five
+        if dot(df, df) <= 1e-14 * dot(f, f):
+            break
+    # Π' = Fᵀ·Π — an exact rotation of the body momentum.
+    var pi2 = Vec3(
+        r[0][0] * pi[0] + r[1][0] * pi[1] + r[2][0] * pi[2],
+        r[0][1] * pi[0] + r[1][1] * pi[1] + r[2][1] * pi[2],
+        r[0][2] * pi[0] + r[1][2] * pi[1] + r[2][2] * pi[2],
+        0,
+    )
+    return (f, inertia.apply_inv(pi2))
 
 
 @fieldwise_init
@@ -282,10 +373,11 @@ struct QuatBody6(
         return dot(n, cross(u, r))
 
     def integrate_force(mut self, dt: Real, force: Vec3, torque: Vec3):
-        # Euler equations in the world frame: ω̇ = I_w⁻¹(τ − ω × I_w ω).
-        var gyro = torque - cross(self.omega, self.angular_momentum())
-        var dwb = self.inertia.apply_inv(self.q.conjugate().rotate(gyro))
-        self.omega = self.omega + self.q.rotate(dwb) * dt
+        # Euler equations, gyroscopic part by `lgvci_rate`, torque explicit.
+        var qc = self.q.conjugate()
+        var wb = lgvci_rate(qc.rotate(self.omega), self.inertia, dt)[1]
+        wb = wb + self.inertia.apply_inv(qc.rotate(torque)) * dt
+        self.omega = self.q.rotate(wb)
         self.vel = self.vel + force * (dt / self.inertia.mass)
 
     def integrate_pose(mut self, dt: Real):
@@ -431,8 +523,7 @@ struct ScrewBody6(
         var vb = self.vel_body()
         var tb = q.conjugate().rotate(torque)
         var fb = q.conjugate().rotate(force)
-        var gyro = tb - cross(wb, self.inertia.apply(wb))
-        wb = wb + self.inertia.apply_inv(gyro) * dt
+        wb = lgvci_rate(wb, self.inertia, dt)[1] + self.inertia.apply_inv(tb) * dt
         # Body-frame transport of the linear velocity: v̇_b = f_b/m − ω × v_b.
         vb = vb + (fb / self.inertia.mass - cross(wb, vb)) * dt
         self.vel = screw_velocity(wb, vb)

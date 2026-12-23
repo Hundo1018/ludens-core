@@ -20,7 +20,7 @@ from .component import ComponentType
 from .world import World
 from .storage import StorageBackend
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 @fieldwise_init
@@ -99,7 +99,7 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
         self.slots = List[Slot](capacity=Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[_SetRec[T]]](Layout[List[_SetRec[T]]](count=1)).unsafe_leak()
+            var p = alloc[List[_SetRec[T]]](Layout[List[_SetRec[T]]](length=1)).unsafe_leak()
             p.unsafe_write(List[_SetRec[T]]())
             self.slots.append(p.unsafe_bitcast[NoneType]())
         self.order = List[Int]()

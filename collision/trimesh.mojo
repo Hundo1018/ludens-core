@@ -31,9 +31,9 @@ silently loses its tail elements the moment it crosses a function boundary —
 """
 
 from std.math import sqrt, floor
-from geometry.trig import cos
+from geometry.trig import cos, sin
 from std.collections import Dict
-from geometry.vec import Real, Vec3, dot, length, normalize
+from geometry.vec import Real, Vec3, dot, cross, length, normalize
 from geometry.aabb import AABB
 from spatial.bvh import BVH
 from geometry.ray import Ray
@@ -127,9 +127,9 @@ struct TriMesh(Copyable, Movable, Deinitable):
     ramp would be pushed along whichever of ITS faces happened to overlap
     least, which is the box's axis, not the slope's.
 
-    Single-sided, by the winding. A level's triangles have an inside, and
-    accepting contact from behind would let a fast body that has already
-    tunnelled be pushed further through instead of back out."""
+    Contacts block from both sides (`contact_gen._facing`, ROADMAP 17.46):
+    the winding only says which side is the front. A `HeightField` has one
+    solid side."""
 
     var v: List[Real]  # vertices, stride 3
     var idx: List[Int]  # 3 vertex indices per triangle
@@ -141,6 +141,11 @@ struct TriMesh(Copyable, Movable, Deinitable):
     # mesh, and `contact_gen.try_mesh_pair` then stops flat seams between
     # coplanar triangles from producing edge normals.
     var active: List[UInt8]
+    # ROADMAP 17.46: per triangle, bit k set = edge (v_k, v_{k+1}) is CONVEX
+    # seen from the front (the neighbour bends away behind this triangle by
+    # more than `classify_edges`' angle). A body whose closest point is such an
+    # edge is beside or above the neighbour, not behind this triangle.
+    var convex: List[UInt8]
     # ROADMAP 17.53: per-triangle surface material id (empty = none set;
     # `ColliderSet.material` then reports -1)
     var material: List[UInt16]
@@ -174,6 +179,7 @@ struct TriMesh(Copyable, Movable, Deinitable):
         self.active = List[UInt8](capacity=nt)
         for _ in range(nt):
             self.active.append(7)
+        self.convex = List[UInt8](length=nt, fill=0)
         self.material = List[UInt16]()
         self.default_active = False
         self.bvh = BVH[3]()  # before any self method call: all fields must be live
@@ -199,21 +205,10 @@ struct TriMesh(Copyable, Movable, Deinitable):
             # so build time is the cheap side of the trade by a wide margin.
             self.bvh.build_boxes(boxes, proxies, sah=True)
 
-    def set_active_angle(mut self, angle: Real):
-        """Compute the active-edge flags from the mesh itself (ROADMAP 17.19):
-        an edge shared by exactly two triangles (same vertex indices) whose
-        normals differ by at most `angle` radians is inactive; boundary
-        edges, creases and edges shared by more than two stay active. A
-        negative angle makes every edge active again. The same rule as
-        `HeightField.set_active_angle`, for meshes whose seams share
-        vertices."""
+    def _edge_neighbours(self) -> List[Int]:
+        """Per triangle edge (3 t + k) the triangle across it: -1 a boundary,
+        -2 an edge shared by more than two."""
         var nt = self.ntri()
-        self.default_active = False
-        if angle < 0:
-            for t in range(nt):
-                self.active[t] = 7
-            return
-        var c = cos(angle)
         var first = Dict[Int, Int]()  # edge key -> first triangle * 3 + edge
         var other = List[Int](length=3 * nt, fill=-1)  # neighbour triangle per edge, -2 = shared by > 2
         var nv = len(self.v) // 3 + 1
@@ -233,6 +228,59 @@ struct TriMesh(Copyable, Movable, Deinitable):
                     else:
                         other[f] = -2
                         other[3 * t + k] = -2
+        return other^
+
+    def classify_edges(mut self, angle: Real, active: Bool = True):
+        """Fill `convex`, and `active` unless the caller installs its own
+        flags, from one pass over the edges (`ColliderSet.add_trimesh`)."""
+        var other = self._edge_neighbours()
+        self._find_convex(other, angle)
+        if active:
+            self._find_active(other, angle)
+
+    def _find_convex(mut self, other: List[Int], angle: Real):
+        """The triangle across the edge lies behind this one's plane by more
+        than `angle` radians."""
+        var sa = sin(angle)
+        for t in range(self.ntri()):
+            var bits = UInt8(0)
+            var n = Vec3(self.nrm[3 * t], self.nrm[3 * t + 1], self.nrm[3 * t + 2], 0)
+            for k in range(3):
+                var o = other[3 * t + k]
+                if o < 0:
+                    continue
+                var a = self._vert(self.idx[3 * t + k])
+                var e = self._vert(self.idx[3 * t + (k + 1) % 3]) - a
+                var el = length(e)
+                # the neighbour's vertex off the shared edge
+                var far = Vec3(0, 0, 0, 0)
+                for q in range(3):
+                    var vi = self.idx[3 * o + q]
+                    if vi != self.idx[3 * t + k] and vi != self.idx[3 * t + (k + 1) % 3]:
+                        far = self._vert(vi) - a
+                if el > 0 and dot(far, n) < -sa * length(cross(far, e)) / el:
+                    bits |= UInt8(1) << UInt8(k)
+            self.convex[t] = bits
+
+    def set_active_angle(mut self, angle: Real):
+        """Compute the active-edge flags from the mesh itself (ROADMAP 17.19):
+        an edge shared by exactly two triangles (same vertex indices) whose
+        normals differ by at most `angle` radians is inactive; boundary
+        edges, creases and edges shared by more than two stay active. A
+        negative angle makes every edge active again. The same rule as
+        `HeightField.set_active_angle`, for meshes whose seams share
+        vertices."""
+        var nt = self.ntri()
+        self.default_active = False
+        if angle < 0:
+            for t in range(nt):
+                self.active[t] = 7
+            return
+        self._find_active(self._edge_neighbours(), angle)
+
+    def _find_active(mut self, other: List[Int], angle: Real):
+        var nt = self.ntri()
+        var c = cos(angle)
         for t in range(nt):
             var bits = UInt8(0)
             var n0 = Vec3(self.nrm[3 * t], self.nrm[3 * t + 1], self.nrm[3 * t + 2], 0)
@@ -379,8 +427,8 @@ struct HeightField(Copyable, Movable, Deinitable):
                 self._refresh_block(bx, bz)
 
     def _refresh_block(mut self, bx: Int, bz: Int):
-        var lo = Real.MAX
-        var hi = -Real.MAX
+        var lo = Real.max
+        var hi = -Real.max
         for iz in range(bz * BLOCK_SIDE, min((bz + 1) * BLOCK_SIDE, self.nz)):
             for ix in range(bx * BLOCK_SIDE, min((bx + 1) * BLOCK_SIDE, self.nx)):
                 var y = self.h[iz * self.nx + ix]

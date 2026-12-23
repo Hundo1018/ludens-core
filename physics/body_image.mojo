@@ -140,6 +140,6 @@ def _needed_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP]) -> Int:
         if not sc.bset.is_removed(i):
             out |= body_flags(sc, i)
     for c in range(len(sc.joints)):
-        if sc.joints[c].kind != JOINT_BROKEN and (sc.break_force[c] < Real.MAX or sc.break_torque[c] < Real.MAX):
+        if sc.joints[c].kind != JOINT_BROKEN and (sc.break_force[c] < Real.max or sc.break_torque[c] < Real.max):
             out |= FLAG_BREAK
     return out

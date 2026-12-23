@@ -44,7 +44,7 @@ def _scene(n: Int, extent: Real) -> List[BoxProxy[3]]:
 
 
 def _cpu_row(mut t: BenchTable, name: String, items: List[BoxProxy[3]], n: Int, kind: Int) raises:
-    var best = Int.MAX
+    var best = Int.max
     var count = 0
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
@@ -74,7 +74,7 @@ def _cpu_row(mut t: BenchTable, name: String, items: List[BoxProxy[3]], n: Int, 
 
 
 def _gpu_row[N: Int](mut t: BenchTable, mut ctx: DeviceContext, items: List[BoxProxy[3]]) raises:
-    var best = Int.MAX
+    var best = Int.max
     var count = 0
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())

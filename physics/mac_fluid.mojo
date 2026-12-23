@@ -582,13 +582,13 @@ struct MacFluid[D: Int](Movable):
                 r = pcg(mop, rhs, self.p, tol, 4 * m)
             else:
                 warm_start_or_zero(op, rhs, self.p)
-                if case .Some(ref mg) = self.mg:
+                if case .some(ref mg) = self.mg:
                     r = pcg_mg(op, rebind[PeriodicPoissonMG](mg), rhs, self.p, tol, 4 * m)
                 else:
                     r = pcg(op, rhs, self.p, tol, 4 * m)
         else:
             warm_start_or_zero(op, rhs, self.p)
-            if case .Some(ref mg) = self.mg:
+            if case .some(ref mg) = self.mg:
                 r = pcg_mg3(op, rebind[PeriodicPoissonMG3](mg), rhs, self.p, tol, 4 * m)
             else:
                 r = pcg(op, rhs, self.p, tol, 4 * m)

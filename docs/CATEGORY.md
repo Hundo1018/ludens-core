@@ -72,6 +72,7 @@ F_arch(W) ───F_arch(f)────▶  F_arch(W')
 | 熱傳導離散:有限差分格網 vs 線性四面體(17.61) | physics/thermal.mojo | 同一熱方程 dT/dt = α∇²T 的兩個離散;在 1D 半無限棒的 erfc 閉式解上 parity | `test_thermal`(兩者對 erf 0.014 / 0.025 K,互差 0.016 K) | `bench_thermal` |
 | 耦合排程:顯式交錯 vs 子步插值 vs Aitken 迭代(17.61) | physics/coupler.mojo | `Coupler[A, B]` 對任意兩個 `CoupledPart` 的三種排程;ratio 1 時插值 = 顯式逐位元相同,弱耦合三者一致,dt 減半時三者互差減半 | `test_coupler`(子步比 2–16 插值的能量誤差皆低於顯式;介面衝量不平衡隨 dt 下降) | `bench_coupler` |
 | 蒙皮方法 × 影響數:DLB / LBS × K(17.65) | geometry/skinning.mojo | 全骨同一剛體運動時 DLB = LBS = 該運動;K = 2 與 `skin_motor` 逐位相同;K = 1 = 該骨 motor;扭轉體積處分歧(量給出) | `test_skin_k` | `bench_skin_k` |
+| 角色控制器的掃掠底層:真 shape sweep(`ShapeSweep`)vs 射線近似(`RaySweep`)(17.1) | gameplay/character.mojo(`CharacterControllerOf[S: CharacterSweep]`) | 同一場景、同輸入下角色落點一致(射線近似以取樣誤差為界);射線命中從不早於真掃掠;小於射線間距的障礙只有真掃掠看得到 | `test_character_sweep`(20 組場景落點差 0–5.8 mm;400 條隨機掃掠遲到 p95 1.7 mm;5 mm 小球真掃掠 40/40、射線漏 35) | `bench_character_sweep` |
 | 角色本體後端:kinematic `Mover` vs `DynamicCharacter`(17.66) | gameplay/movement.mojo、gameplay/phys_character.mojo | 平地同輸入下穩態速度與煞停距離一致;外力響應(衝量、對腳下物體的反作用)只有動態後端有 | `test_phys_character`(煞停 0.58333 vs 0.583333 m) | `bench_phys_character` |
 | 浸沒體積:取樣積分 vs `polytope` 精確切割(17.74,延伸 17.28) | gameplay/watercraft.mojo、physics/fields.mojo | 同一「物體在水面下的體積與形心」;軸對齊盒上精確切割 = 閉式解,取樣誤差隨層數收斂 | `test_force_elements`(0.6 vs 0.6 m³) | `bench_force_elements` |
 | 點分佈取樣器:Poisson-disk / dart throwing / 抖動格(17.69) | procedural/scatter.mojo | 宣稱最小間距者皆滿足之(Poisson / dart ≥ r、抖動 0.25 ≥ 0.5 格);同 seed 逐位相同 | `test_pcg` | `bench_pcg` |
@@ -293,7 +294,7 @@ O(readers) 次複製、單位成本應該打平」的預期漲得更多——讀
 持續大幅領先——與表 1 的結論一致:這個 seam 的分歧軸是 reader 數,不是事件
 數。
 
-### 2.5 `physics.body_set` 動作型別與 `physics.material` 組合模式(Phase 17.0g-2,2026-09-28)
+### 2.5 `physics.body_set` 動作型別與 `collision.material` 組合模式(Phase 17.0g-2,2026-09-28)
 
 17.0g-1 把 `statics: List[Bool]` 換成 Int 動作常數(`MOTION_STATIC`/
 `MOTION_DYNAMIC`)時就在文件裡點名「KINEMATIC 之後補上,只能附加不能插入」;
@@ -305,7 +306,7 @@ API 刻意**不算**新 seam——既有的 `wake_islands`/`update_sleep`(今在
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
 | body 動作型別:`MOTION_STATIC`/`MOTION_DYNAMIC`/`MOTION_KINEMATIC` | physics/body_set.mojo、physics/contact6.mojo(`solve_contact`/`solve_point`、`warm_start_contacts` 等接觸求解站台)、physics/joints6.mojo(`joint_sweep`/`warm_start_joints` 等關節求解站台) | 同一「位姿推進」態射的三個實例;`BodySet.moves`(讀速度:dynamic∪kinematic)與`is_dynamic`(質量項/衝量:僅 dynamic)兩個謂詞的交集決定每個站台的行為——kinematic 靜止時兩個謂詞在其 slot 上的取值與 static 完全相同,退化為同一分支,逐位相等 | `test_kinematic.mojo`(KEY PARITY TEST:零速度 kinematic 與 static 在同場景跑 200 步,每個動態 body 逐位相同;整合案例含 island/sleep/broadphase seam 與序列化續跑;極端案例含 kinematic 撞靜態牆零接觸、`move_to` 巨位移仍有限、kinematic 夾擠動態體仍有限) | `bench_kinematic`(N=16..1024 個動態箱疊在 kinematic 對 static 平台上,量測 kinematic 路徑多付出的 `velocity_at` 讀取成本) |
-| 材質組合模式:`COMBINE_AVERAGE`/`COMBINE_MIN`/`COMBINE_MULTIPLY`/`COMBINE_MAX`(`physics.material.combine`,PhysX「較高優先模式勝」規則) | physics/material.mojo、physics/body_set.mojo(逐 body `friction`/`friction_combine`/`restitution_combine`)、physics/contact6.mojo(`solve_contact`、`restitution_pass`) | 同一「逐對係數」態射的四個求值分支,選哪一支由兩個 body 各自的模式取 `max` 決定(而非某個全域開關);兩個係數相等時四個分支在該點退化為同一個數值(`combine(1,1,·,·) == 1` 對全部四模式成立,是四個分支的共同不動點) | `test_materials.mojo`(普通:`combine` 四種公式的直接算術含優先權規則;整合/極端:兩 body 係數與模式皆為 1.0 時四模式跑出逐位相同的軌跡——parity;冰面對橡膠依組合模式排序的滑行距離,配合 `MULTIPLY<=MIN<=AVERAGE<=MAX`(係數皆在 [0,1] 時恆成立)的解析證明;預設 `restitution_combine=MAX` 重現既有 `max(a,b)` 彈跳行為) | `bench_materials`(N=1024 個同時接觸,四種組合模式各跑一輪 solver step——分派開銷應與選哪個模式無關,只是分支目標不同) |
+| 材質組合模式:`COMBINE_AVERAGE`/`COMBINE_MIN`/`COMBINE_MULTIPLY`/`COMBINE_MAX`(`collision.material.combine`,PhysX「較高優先模式勝」規則) | collision/material.mojo、physics/body_set.mojo(逐 body `friction`/`friction_combine`/`restitution_combine`)、physics/contact6.mojo(`solve_contact`、`restitution_pass`) | 同一「逐對係數」態射的四個求值分支,選哪一支由兩個 body 各自的模式取 `max` 決定(而非某個全域開關);兩個係數相等時四個分支在該點退化為同一個數值(`combine(1,1,·,·) == 1` 對全部四模式成立,是四個分支的共同不動點) | `test_materials.mojo`(普通:`combine` 四種公式的直接算術含優先權規則;整合/極端:兩 body 係數與模式皆為 1.0 時四模式跑出逐位相同的軌跡——parity;冰面對橡膠依組合模式排序的滑行距離,配合 `MULTIPLY<=MIN<=AVERAGE<=MAX`(係數皆在 [0,1] 時恆成立)的解析證明;預設 `restitution_combine=MAX` 重現既有 `max(a,b)` 彈跳行為) | `bench_materials`(N=1024 個同時接觸,四種組合模式各跑一輪 solver step——分派開銷應與選哪個模式無關,只是分支目標不同) |
 
 摩擦係數的「未設定」哨兵值(`BodySet.friction[i] < 0`)是恆等閘門的關鍵:
 `eff_friction` 在未呼叫 `set_friction` 時用該步的 `cfg.default_friction` 頂
@@ -367,12 +368,13 @@ O(island size) 或常數(最後一段倍率略高於線性,讀作單次呼叫量
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
-| 兩段鏈 IK:解析(`two_bone`)vs 迭代(`fabrik`) | procedural/ik.mojo | 同一「末端到目標且保骨長」映射的閉式與不動點迭代兩實作;選哪個膝位置由 pole(解析)或起始姿勢(迭代)決定,末端與骨長相同 | `test_ik`(末端相同、骨長保持;極端:不可達、目標在根、pole 共線、零長骨、NaN) | `bench_ik`(解析 vs FABRIK 同腿;FABRIK 4/16/64 關節) |
+| 兩段鏈 IK:解析(`two_bone`)vs 迭代(`fabrik`)vs 自動微分 Jacobian(`jacobian_ik`) | procedural/ik.mojo、procedural/ik_ad.mojo | 同一「末端到目標且保骨長」映射的閉式與不動點迭代兩實作;選哪個膝位置由 pole(解析)或起始姿勢(迭代)決定,末端與骨長相同 | `test_ik`(末端相同、骨長保持;極端:不可達、目標在根、pole 共線、零長骨、NaN)、`test_ik_ad`(三種解法 200 個隨機目標末端相同;閉式解的梯度 == 有限差分 == 反向模式) | `bench_ik`(三種同腿;FABRIK 與 Jacobian 4–64 關節) |
 
 ### 2.11 主動布娃娃驅動(Phase 17.2,2026-09-29)
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
+| 布娃娃驅動的前饋:`NoFeed`(純 PD)vs `InverseDynamicsFeed` | gameplay/ragdoll.mojo(`JointFeed`) | 同一段動畫、同一組驅動,差別只在加到關節兩端的力矩(大小相等、方向相反)與速度領先量;`NoFeed` 是恆等 | `test_ragdoll_feed`(`NoFeed` == `follow` 逐位;上限為 0 時兩者逐位相同;九種擺動 × 剛性下誤差至少小 5 倍;力矩對解析值) | `bench_ragdoll`(驅動 vs 驅動 + 前饋) |
 | 關節驅動:無驅動 vs `AngularDrive`(強度 0..1) | physics/joints6.mojo、physics/solver6.mojo、gameplay/ragdoll.mojo | 驅動器是疊加在關節約束上的軟態射;力矩上限為 0 時為恆等(零衝量),逐骨權重 0/1 在姿態混合上是投影 | `test_ragdoll`(零上限 == 無驅動逐位;混合權重 0 == 動畫、1 == 物理) | `bench_ragdoll`(N 條腿,驅動 vs 僅關節) |
 
 ### 2.12 接觸修改與關節斷裂(Phase 17.26 / 17.29,2026-09-29)

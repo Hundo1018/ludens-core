@@ -55,7 +55,8 @@ def _ratio_str(r: Real) -> String:
     var frac = v % 100
     var fs = String(frac)
     if frac < 10:
-        fs = "0" + fs
+        var padded = "0" + fs
+        fs = padded^
     return String(v // 100) + "." + fs
 
 

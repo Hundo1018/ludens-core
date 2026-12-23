@@ -337,6 +337,13 @@ struct EntityLayer(Movable):
             p = p.then(chain[i])
         return p
 
+    def _live_events(self) -> Int:
+        """How many of `sent` will be delivered: an event whose target was removed since is dropped, and is not saved."""
+        var n = 0
+        for v in self.sent:
+            n += Int(self.ecs.is_alive(self.unpack(v.target)))
+        return n
+
     def is_plain(self, bset: BodySet[QuatBody6]) -> Bool:
         """Would a fresh layer, made from these bodies alone, hold the same entities? Then nothing needs saving."""
         if not self.on:
@@ -344,7 +351,7 @@ struct EntityLayer(Movable):
         var n = self.ecs.backend.counter
         if n != self.ecs.entity_count() or not self.ecs.rels.is_empty():
             return False
-        if len(self.sent) > 0 or len(self.ecs.query1[EntityTags]()) > 0 or self.ecs.backend.gen_new != 0:
+        if self._live_events() > 0 or len(self.ecs.query1[EntityTags]()) > 0 or self.ecs.backend.gen_new != 0:
             return False
         if len(self.ecs.query1[EntityPersistent]()) > 0 or len(self.ecs.backend.retired.next) > 0:
             return False
@@ -457,8 +464,10 @@ struct EntityLayer(Movable):
             out.append(UInt64(g.src.id))
             out.append(UInt64(g.dst.id))
             out.append(UInt64(g.fwd_at))
-        out.append(UInt64(len(self.sent)))
+        out.append(UInt64(self._live_events()))
         for v in self.sent:
+            if not self.ecs.is_alive(self.unpack(v.target)):
+                continue
             out.append(UInt64(v.target))
             out.append(UInt64(v.code))
             out.append(UInt64(v.value))

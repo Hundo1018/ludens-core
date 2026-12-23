@@ -1,7 +1,8 @@
 """Active ragdoll cost (ROADMAP 17.2): N three-bone legs (animated pelvis,
 simulated thigh + shin) stepped with their angular drives, against the same
-scene with the drives removed (joints only). The difference is what driving
-a ragdoll by an animation costs on top of simulating it.
+scene with the drives removed (joints only), and with the drives helped by
+`InverseDynamicsFeed`. The differences are what driving a ragdoll by an
+animation costs on top of simulating it, and what the feed adds.
 """
 
 from std.benchmark import keep
@@ -14,7 +15,7 @@ from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
 from physics.joints6 import AngularDrive
 from procedural.anim_graph import Pose, to_world
-from gameplay.ragdoll import Ragdoll
+from gameplay.ragdoll import Ragdoll, InverseDynamicsFeed
 
 comptime DT: Real = 1.0 / 60.0
 comptime FRAMES = 60
@@ -62,27 +63,34 @@ def _scene(n: Int, mut rds: List[Ragdoll], mut anims: List[Pose]) raises -> Cont
     return sc^
 
 
-def _row(mut t: BenchTable, n: Int, drives: Bool) raises:
+def _row(mut t: BenchTable, n: Int, drives: Bool, fed: Bool = False) raises:
     var rds = List[Ragdoll]()
     var anims = List[Pose]()
     var sc = _scene(n, rds, anims)
     if not drives:
         sc.drives = List[AngularDrive]()
     var g = Vec3(0, -9.8, 0, 0)
+    var feeds = List[InverseDynamicsFeed]()
+    for _ in range(n):
+        feeds.append(InverseDynamicsFeed())
     var t0 = Int(perf_counter_ns())
     for _ in range(FRAMES):
-        if drives:
+        if fed:
+            for k in range(n):
+                rds[k].follow_with(sc, anims[k], DT, g, feeds[k])
+        elif drives:
             for k in range(n):
                 rds[k].follow(sc, anims[k], DT)
         sc.step_soft(DT, g)
     var d = Int(perf_counter_ns()) - t0
     keep(sc.bset.bodies[1].position()[1])
-    t.add("legs with drives" if drives else "legs, joints only", n, "frame", d, FRAMES)
+    t.add("legs with drives and feed" if fed else "legs with drives" if drives else "legs, joints only", n, "frame", d, FRAMES)
 
 
 def main() raises:
     var t = BenchTable("Active ragdoll: N three-bone legs per frame, drives vs joints only")
     for n in [1, 16, 128]:
+        _row(t, n, True, True)
         _row(t, n, True)
         _row(t, n, False)
     t.print_report()

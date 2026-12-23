@@ -5,7 +5,7 @@
 README.md:SkinVert  # history: the struct wrapper, stated as removed
 collision/hull.mojo:SkinVert  # history: the removed SkinVert mitigation
 geometry/skinning.mojo:SkinVert  # history: "used to live here"
-diag/arena.mojo:UntrackedOrigin  # quoted from the mojo-syntax skill text
+diag/arena.mojo:UnsafeUntrackedOrigin  # quoted from the mojo-syntax skill text
 docs/CATEGORY.md:FrameAllocator  # considered and rejected design, stated as such
 experiments/exp_tier_phases.mojo:BroadPhase.update_moved  # proposed method this experiment measured; not built (ROADMAP 17.85)
 gameplay/objectives.mojo:ItemPickedUp  # example event type in prose
@@ -20,10 +20,10 @@ geometry/trig.mojo:__rem_pio2f  # musl libm function this port follows
 geometry/trig.mojo:__rem_pio2_large  # musl libm function this port does not follow
 harness/gradcheck.mojo:_fd  # history: the per-test helpers this module replaced
 numerics/cholesky.mojo:cs_chol  # CSparse function cited (Davis 2006)
-physics/material.mojo:PhysicMaterial.combine  # Unity API named for comparison
-physics/material.mojo:PxCombineMode  # PhysX API named for comparison
-physics/material.mojo:PhysicsMaterial  # Jolt API named for comparison
-physics/material.mojo:FrictionCombineMode  # UE API named for comparison
+collision/material.mojo:PhysicMaterial.combine  # Unity API named for comparison
+collision/material.mojo:PxCombineMode  # PhysX API named for comparison
+collision/material.mojo:PhysicsMaterial  # Jolt API named for comparison
+collision/material.mojo:FrictionCombineMode  # UE API named for comparison
 physics/pbf.mojo:s_corr  # paper notation (Macklin & Mueller 2013 tensile correction)
 physics/solver6.mojo:_Pt  # history: wrappers that "used to sit here"
 physics/solver6.mojo:_LV  # history: wrappers that "used to sit here"

@@ -10,7 +10,7 @@ coefficients combine (Unity `PhysicMaterial.combine`, PhysX
 `combine` is that arithmetic, `physics.body_set.BodySet` holds the
 per-body coefficient + combine-mode choice.
 
-Four modes, comptime constants so the per-contact dispatch (`combine`
+Five modes, comptime constants so the per-contact dispatch (`combine`
 runs once per solved pair, every substep) is a cheap small-int branch, not
 a virtual call or a string lookup. The PAIR's mode is decided by PhysX's
 rule: when the two bodies disagree, the HIGHER-VALUED mode wins -- so the
@@ -19,10 +19,16 @@ contract, not just enum bookkeeping. AVERAGE is deliberately the lowest
 priority: it is also the identity default (ROADMAP 17.0g-2's "defaults
 must reproduce today exactly" rule), so a body that never opts into a
 combine mode never silently overrides one that did.
+
+GEOMETRIC, the square root of the product (Box2D's rule), is the default of
+friction in `physics2d.dim_world` and ranks below AVERAGE for the same
+reason. `ContactScene6` does not offer it.
 """
 
+from std.math import sqrt
 from geometry.vec import Real
 
+comptime COMBINE_GEOMETRIC = -1
 comptime COMBINE_AVERAGE = 0
 comptime COMBINE_MIN = 1
 comptime COMBINE_MULTIPLY = 2
@@ -41,6 +47,8 @@ def combine(a: Real, b: Real, mode_a: Int, mode_b: Int) -> Real:
     doubling then halving is exact for any finite float)."""
     var mode = max(mode_a, mode_b)
     match mode:
+        case == COMBINE_GEOMETRIC:
+            return sqrt(a * b)
         case == COMBINE_MIN:
             return min(a, b)
         case == COMBINE_MULTIPLY:

@@ -60,7 +60,7 @@ def run(mode: Int, name: String):
     var x = List[Float32](length=N, fill=0)
     var y = List[Float32](length=N, fill=0)
     var z = List[Float32](length=N, fill=0)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t = 0
         for _ in range(PASSES):
@@ -70,13 +70,13 @@ def run(mode: Int, name: String):
             var pz = z.unsafe_ptr()
             var t0 = now()
             for i in range(0, N, W):
-                var a = px.load[width=W](i)
-                var b = py.load[width=W](i)
-                var c = pz.load[width=W](i)
+                var a = px.unsafe_load[width=W](i)
+                var b = py.unsafe_load[width=W](i)
+                var c = pz.unsafe_load[width=W](i)
                 var s = _inv(a * a + b * b + c * c, mode)
-                px.store(i, a * s)
-                py.store(i, b * s)
-                pz.store(i, c * s)
+                px.unsafe_store(i, a * s)
+                py.unsafe_store(i, b * s)
+                pz.unsafe_store(i, c * s)
             t += now() - t0
         best = min(best, t)
     keep(x[17])
@@ -88,9 +88,9 @@ def run(mode: Int, name: String):
     var py = y.unsafe_ptr()
     var pz = z.unsafe_ptr()
     for i in range(0, N, W):
-        var a = px.load[width=W](i)
-        var b = py.load[width=W](i)
-        var c = pz.load[width=W](i)
+        var a = px.unsafe_load[width=W](i)
+        var b = py.unsafe_load[width=W](i)
+        var c = pz.unsafe_load[width=W](i)
         var l2 = a * a + b * b + c * c
         var s = _inv(l2, mode)
         for k in range(W):

@@ -22,7 +22,7 @@ comptime DT = 1.0 / 60.0
 comptime O = Vec3(0, 0, 0, 0)
 comptime ONE = Vec3(0.5, 0.5, 0.5, 0)
 comptime ID = Quat(0, 0, 0, 1)
-comptime END = UInt64.MAX
+comptime END = UInt64.max
 
 
 def world() raises -> EmbedWorld:

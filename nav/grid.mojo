@@ -208,7 +208,7 @@ struct GridMap[D: Int](Copyable, Movable):
         return True
 
     def place(mut self, origin: Cell, extent: Cell, id: Int) raises:
-        if id < 0 or id > Int(Int32.MAX):
+        if id < 0 or id > Int(Int32.max):
             raise Error("GridMap.place: id must be in 0..2^31-1")
         if not self.can_place(origin, extent):
             raise Error("GridMap.place: the box does not fit (outside, blocked or owned)")
@@ -227,7 +227,7 @@ struct GridMap[D: Int](Copyable, Movable):
         """Would `a` still reach `b` with the box placed? False when the box does not fit. The grid is unchanged."""
         if not self.can_place(origin, extent) or not self.inside(a) or not self.inside(b):
             return False
-        self._fill(origin, extent, Int32.MAX)
+        self._fill(origin, extent, Int32.max)
         var ok = reachable(self, a, b, diagonal)
         self._fill(origin, extent, -1)
         return ok
@@ -686,10 +686,10 @@ struct GridAStar[D: Int](Movable):
 
 
 struct _FindTask[D: Int](Copyable):
-    var grid: Pointer[GridMap[Self.D], MutUntrackedOrigin]
-    var starts: Pointer[List[Cell], MutUntrackedOrigin]
-    var goals: Pointer[List[Cell], MutUntrackedOrigin]
-    var out: Pointer[List[GridPath], MutUntrackedOrigin]
+    var grid: Pointer[GridMap[Self.D], MutUnsafeUntrackedOrigin]
+    var starts: Pointer[List[Cell], MutUnsafeUntrackedOrigin]
+    var goals: Pointer[List[Cell], MutUnsafeUntrackedOrigin]
+    var out: Pointer[List[GridPath], MutUnsafeUntrackedOrigin]
     var chunk: Int
     var diagonal: Bool
     var jump: Bool
@@ -698,10 +698,10 @@ struct _FindTask[D: Int](Copyable):
         out self, mut grid: GridMap[Self.D], mut starts: List[Cell], mut goals: List[Cell], mut out: List[GridPath],
         chunk: Int, diagonal: Bool, jump: Bool,
     ):
-        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.starts = Pointer(to=starts).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.starts = Pointer(to=starts).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.chunk = chunk
         self.diagonal = diagonal
         self.jump = jump
@@ -756,10 +756,10 @@ def find_many[D: Int](
 
 
 struct _FlowTask[D: Int](Copyable):
-    var grid: Pointer[GridMap[Self.D], MutUntrackedOrigin]
-    var goals: Pointer[List[List[Cell]], MutUntrackedOrigin]
-    var out: Pointer[List[GridFlow[Self.D]], MutUntrackedOrigin]
-    var reached: Pointer[List[Int], MutUntrackedOrigin]
+    var grid: Pointer[GridMap[Self.D], MutUnsafeUntrackedOrigin]
+    var goals: Pointer[List[List[Cell]], MutUnsafeUntrackedOrigin]
+    var out: Pointer[List[GridFlow[Self.D]], MutUnsafeUntrackedOrigin]
+    var reached: Pointer[List[Int], MutUnsafeUntrackedOrigin]
     var chunk: Int
     var diagonal: Bool
 
@@ -767,10 +767,10 @@ struct _FlowTask[D: Int](Copyable):
         out self, mut grid: GridMap[Self.D], mut goals: List[List[Cell]], mut out: List[GridFlow[Self.D]],
         mut reached: List[Int], chunk: Int, diagonal: Bool,
     ):
-        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.out = Pointer(to=out).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.reached = Pointer(to=reached).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.goals = Pointer(to=goals).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.out = Pointer(to=out).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.reached = Pointer(to=reached).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.chunk = chunk
         self.diagonal = diagonal
 

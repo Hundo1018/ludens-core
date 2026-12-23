@@ -73,7 +73,7 @@ def _contacts(n: Int, pairs: Int, cone: Int) raises -> ConstraintSet:
 def _cone_rows(mut t: BenchTable, n: Int, pairs: Int) raises:
     for c in range(2):
         var cone = CONE_PYRAMIDAL if c == 0 else CONE_ELLIPTIC
-        var best = Int.MAX
+        var best = Int.max
         for _ in range(REPS):
             var t0 = Int(perf_counter_ns())
             for _ in range(ITERS):
@@ -211,9 +211,9 @@ def _matched(n: Int, pairs: Int, cone: Int) raises:
             need = iters
             break
         iters *= 2
-    var pgs_best = Int.MAX
-    var newton_best = Int.MAX
-    var krylov_best = Int.MAX
+    var pgs_best = Int.max
+    var newton_best = Int.max
+    var krylov_best = Int.max
     var csk = _contacts(n_, pairs, cone)
     var qk = _start(n_)
     var krylov_rounds = csk.solve_cone_newton(_mass(n_), qk, 200, krylov=True)

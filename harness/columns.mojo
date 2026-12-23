@@ -14,6 +14,6 @@ def list_columns[T: AnyType]() -> List[String]:
     var out = List[String]()
     comptime names = reflect[T].field_names()
     comptime for i in range(reflect[T].field_count()):
-        if String(reflect[reflect[T].field_at[i].T].base_name()) == "List":
+        if String(reflect[reflect[T].FieldAt[i].T].base_name()) == "List":
             out.append(String(materialize[names[i]]()))
     return out^

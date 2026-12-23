@@ -1332,13 +1332,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def _step_water(mut self) raises:
         var left = Real(self.dt)
-        var guard = 0
-        while left > 0 and guard < 64:
+        var substeps = 0
+        while left > 0 and substeps < 64:
             var h = min(left, self.water.max_dt())
             self.water.step(h)
             self.diffuse.update(self.water, h)
             left -= h
-            guard += 1
+            substeps += 1
 
     def add_fracture_box(
         mut self, pos: Vec3, half: Vec3, pieces: Int, seed: Int, stress: Real, density: Real

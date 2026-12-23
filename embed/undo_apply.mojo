@@ -255,7 +255,8 @@ def _apply_bodies(
             continue
         var i = unpack_body(e.handle).index()
         ref x = st.more[0]
-        x.images[k].im.shape = _shape_data(world, x, k)
+        var shape = _shape_data(world, x, k)
+        x.images[k].im.shape = shape
         write_image(world.scene, unpack_body(e.handle), x.images[k].im)
         _put_host(world, e.handle, x.images[k].user, x.images[k].material)
         cold.append(i)
@@ -359,8 +360,8 @@ def _wake_over(world: EmbedWorld, g: GroundEdit, mut wake: List[Int]):
     var hi = List[Vec3]()
     for k in range(len(g.blocks)):
         var ix0, _, iz0, _ = f.block_corners(g.blocks[k])
-        lo.append(Vec3(Real.MAX, 0, Real.MAX, 0))
-        hi.append(Vec3(-Real.MAX, 0, -Real.MAX, 0))
+        lo.append(Vec3(Real.max, 0, Real.max, 0))
+        hi.append(Vec3(-Real.max, 0, -Real.max, 0))
         for c in range(BLOCK_CORNERS):
             var i = k * BLOCK_CORNERS + c
             if g.before[i].to_bits() != g.after[i].to_bits():

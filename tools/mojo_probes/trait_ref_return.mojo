@@ -1,6 +1,6 @@
 # expect: REJECTED
 # mode: must-fail
-# Mojo 1.2.0 refuses a `ref [self]` result in a trait method ("might expand to a RegisterPassable type"), so a
+# Mojo 1.3.0 refuses a `ref [self]` result in a trait method ("might expand to a RegisterPassable type"), so a
 # StorageBackend.get_ref cannot be part of the trait.
 trait Store:
     def slot(mut self, i: Int) -> ref [self] Int: ...

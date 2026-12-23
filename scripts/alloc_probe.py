@@ -11,6 +11,7 @@ count) before and after a fixed number of warm steps.
 
     pixi run alloc-probe
     pixi run alloc-probe -- --sites serial   # + the top call sites of a scene
+    pixi run alloc-probe -- --check      # exit 1 unless every scene in ZERO allocates nothing
     pixi run alloc-probe -- --selftest   # parser check on synthetic output
 """
 
@@ -21,6 +22,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = "benchmarks/probes/alloc_probe.mojo"
+# scenes that must not allocate once warm, and the control that proves the counter counts
+ZERO = ("serial", "runtime-tower", "runtime-mixed", "landing")
 
 SHIM = r"""
 #define _GNU_SOURCE
@@ -29,8 +32,18 @@ SHIM = r"""
 #include <stddef.h>
 #include <stdatomic.h>
 #include <execinfo.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 static __thread int in_bt;
+static __thread int begun;
 static atomic_long n_alloc;
+/* Each worker thread of the Mojo runtime allocates its own state once, when it first gets a core. On a busy machine
+   that can be late enough to fall between two marks (3 of 60 runs); it is no step's allocation. */
+static int starting(void) {
+    if (begun) return 0;
+    begun = 1;
+    return syscall(SYS_gettid) != getpid();
+}
 /* call-site histogram for KGEN allocations (open addressing, racy but fine
    for a profile) */
 #define SITES 4096
@@ -101,7 +114,7 @@ void *memalign(size_t a, size_t n) {
 }
 void *malloc(size_t n) {
     if (!real_malloc) init();
-    atomic_fetch_add(&n_alloc, 1);
+    if (!starting()) atomic_fetch_add(&n_alloc, 1);
     return real_malloc(n);
 }
 void *calloc(size_t a, size_t b) {
@@ -176,14 +189,32 @@ def parse(text):
             marks.append((cur, int(l.split()[1])))
     for i in range(0, len(marks) - 1, 2):
         out.append((marks[i][0], marks[i + 1][1] - marks[i][1]))
-    return out, steps
+    # the markers' own printing allocates; the "empty" scene says how much
+    base = dict(out).get("empty", 0)
+    return [(name, n - base) for name, n in out if name != "empty"], steps
+
+
+def failures(res, steps):
+    """What `--check` reports: a ZERO scene that allocates or is missing, or a control that counted nothing."""
+    got = dict(res)
+    bad = ["%s: missing" % z for z in ZERO if z not in got]
+    bad += ["%s: %d allocations in %d steps, want 0" % (z, got[z], steps) for z in ZERO if got.get(z)]
+    if got.get("control") != steps:
+        bad.append("control: %s allocations in %d steps, want one per step: the counter is wrong" % (got.get("control"), steps))
+    return bad
 
 
 def main():
     if "--selftest" in sys.argv:
         r, s = parse("STEPS 10\nSCENE a\nMARK 5\nSCENE a\nMARK 25\nSCENE b\nMARK 30\nSCENE b\nMARK 30\n")
         assert s == 10 and r == [("a", 20), ("b", 0)]
-        print("alloc-probe selftest: 1 / 1")
+        r, s = parse("STEPS 10\nSCENE empty\nMARK 0\nSCENE empty\nMARK 3\nSCENE a\nMARK 5\nSCENE a\nMARK 25\n")
+        assert r == [("a", 17)]
+        zero = [(z, 0) for z in ZERO]
+        assert failures([("control", 10)] + zero, 10) == []
+        assert len(failures([("control", 0)] + zero, 10)) == 1
+        assert len(failures([("control", 10), (ZERO[0], 1)], 10)) == len(ZERO)
+        print("alloc-probe selftest: 5 / 5")
         return
     with tempfile.TemporaryDirectory() as d:
         c = os.path.join(d, "shim.c")
@@ -193,7 +224,7 @@ def main():
             f.write(SHIM)
         subprocess.run(["cc", "-O2", "-shared", "-fPIC", c, "-o", so, "-ldl"], check=True)
         cpu = ["--target-cpu", "x86-64"] if os.uname().machine == "x86_64" else []
-        subprocess.run(["mojo", "build"] + cpu + ["-I", "build", PROBE, "-o", exe], cwd=ROOT, check=True)
+        subprocess.run(["mojo", "build", "--debug-level", "line-tables"] + cpu + ["-I", "build", PROBE, "-o", exe], cwd=ROOT, check=True)
         env = dict(os.environ, LD_PRELOAD=so)
         r = subprocess.run([exe], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
         if r.returncode != 0:
@@ -203,6 +234,11 @@ def main():
         print("|---|---:|")
         for name, n in res:
             print("| %s | %.1f |" % (name, n / steps))
+        if "--check" in sys.argv:
+            bad = failures(res, steps)
+            if bad:
+                sys.exit("alloc-probe: " + "; ".join(bad))
+            print("alloc-probe: OK (0 allocations per step in " + ", ".join(ZERO) + ")")
         if "--sites" in sys.argv:
             scene = sys.argv[sys.argv.index("--sites") + 1]
             top = sorted(sites(r.stdout, scene).items(), key=lambda kv: -kv[1])[:15]
@@ -211,7 +247,7 @@ def main():
                 f, off = pc.rsplit("+", 1)
                 if f.endswith("/alloc") or f == exe:
                     out = subprocess.run(["addr2line", "-f", "-C", "-e", exe, off], capture_output=True, text=True, check=False).stdout.split("\n")
-                    names.append(out[0])
+                    names.append(os.path.basename(out[1]) + "  " + out[0])
                 else:
                     names.append(os.path.basename(f) + "+" + off)
             print("\ntop allocation sites in '%s' (per step):" % scene)

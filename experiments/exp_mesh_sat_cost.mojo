@@ -7,6 +7,7 @@ divided by the candidate count is the per-triangle narrowphase cost. Prints a ma
 
     pixi run mojo run --target-cpu x86-64 -I build experiments/exp_mesh_sat_cost.mojo
 """
+from diag.arena import ScratchList
 from std.time import perf_counter_ns
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
@@ -66,7 +67,7 @@ def main() raises:
                         sc.colliders.mesh_candidates(m, AABB[3](kb.min - wide, kb.max + wide), tt)
                     var t1 = perf_counter_ns()
                     for _ in range(reps):
-                        var out = List[RawContact]()
+                        var out = ScratchList[RawContact]()
                         try_mesh_pair(sc.colliders, b, m, pb, pm, margin, out)
                         nout = len(out)
                     var t2 = perf_counter_ns()

@@ -44,26 +44,26 @@ def make[D: Int](size: Cell) raises -> GridMap[D]:
 
 
 struct _Relax[D: Int](Copyable):
-    var grid: Pointer[GridMap[Self.D], MutUntrackedOrigin]
-    var mv: Pointer[Moves[Self.D], MutUntrackedOrigin]
-    var cost: Pointer[List[Real], MutUntrackedOrigin]
-    var done: Pointer[List[Bool], MutUntrackedOrigin]
-    var front: Pointer[List[Int], MutUntrackedOrigin]
-    var pv: Pointer[List[List[Int]], MutUntrackedOrigin]
-    var pc: Pointer[List[List[Real]], MutUntrackedOrigin]
+    var grid: Pointer[GridMap[Self.D], MutUnsafeUntrackedOrigin]
+    var mv: Pointer[Moves[Self.D], MutUnsafeUntrackedOrigin]
+    var cost: Pointer[List[Real], MutUnsafeUntrackedOrigin]
+    var done: Pointer[List[Bool], MutUnsafeUntrackedOrigin]
+    var front: Pointer[List[Int], MutUnsafeUntrackedOrigin]
+    var pv: Pointer[List[List[Int]], MutUnsafeUntrackedOrigin]
+    var pc: Pointer[List[List[Real]], MutUnsafeUntrackedOrigin]
     var chunk: Int
 
     def __init__(
         out self, mut grid: GridMap[Self.D], mut mv: Moves[Self.D], mut cost: List[Real], mut done: List[Bool],
         mut front: List[Int], mut pv: List[List[Int]], mut pc: List[List[Real]], chunk: Int,
     ):
-        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.mv = Pointer(to=mv).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.cost = Pointer(to=cost).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.done = Pointer(to=done).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.front = Pointer(to=front).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.pv = Pointer(to=pv).unsafe_origin_cast[MutUntrackedOrigin]()
-        self.pc = Pointer(to=pc).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.grid = Pointer(to=grid).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.mv = Pointer(to=mv).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.cost = Pointer(to=cost).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.done = Pointer(to=done).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.front = Pointer(to=front).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.pv = Pointer(to=pv).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        self.pc = Pointer(to=pc).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.chunk = chunk
 
     def run(self, k: Int):

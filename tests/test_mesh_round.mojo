@@ -18,7 +18,8 @@ did not move at all: speed after 1 s -0.0006 m/s where rolling gives
      neighbour ahead touches it at the shared edge with a forward-down
      normal and the speculative contact brakes it (control check).
   3. Extreme: a ball centred exactly over a shared vertex rests at r; a ball
-     behind a single-sided triangle is not pushed through it.
+     rising into the back of a floor is pushed out on its own side, not through
+     (17.46: meshes block from both sides).
 """
 
 from std.math import sin, cos, pi
@@ -149,8 +150,9 @@ def main() raises:
     var under = QuatBody6.at_rest(Vec3(1.5, -0.3, -1.5, 0), Inertia3.sphere(1, 0.5))
     under.vel = Vec3(0, 1, 0, 0)
     _ = back.add_sphere(under^, 0.5, False)
-    back.step_soft(DT, Vec3(0, 0, 0, 0))
-    s.check(back.bset.bodies[1].vel[1] > 0.99, "ball behind the single-sided face passes up untouched")
+    for _ in range(120):
+        back.step_soft(DT, Vec3(0, 0, 0, 0))
+    s.check(back.bset.bodies[1].pos[1] < -0.49, "ball behind the face, 0.2 m into it and rising, comes out on its own side")
 
     # ---- instancing: one local-space mesh at two poses (17.45) ---------
     var inst = ContactScene6[QuatBody6]()

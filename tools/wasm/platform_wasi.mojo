@@ -23,7 +23,7 @@ from embed.capi import (
 
 
 def _scene(nb: Int) -> Optional[Handle]:
-    var slot = alloc[Handle](Layout[Handle](count=1)).unsafe_leak()
+    var slot = alloc[Handle](Layout[Handle](length=1)).unsafe_leak()
     _ = ld_world_create(1.0 / 60.0, 0, -9.81, 0, rebind[HandlePtr](slot))
     var w: Optional[Handle] = slot[]
     slot.unsafe_free()
@@ -51,7 +51,7 @@ def pw_bench(nb: Int32, ticks: Int32, reps: Int32) abi("C") -> Int32:
         var t0 = perf_counter_ns()
         _ = ld_world_step_ticks(w, ticks)
         var dt = perf_counter_ns() - t0
-        var out = alloc[UInt64](Layout[UInt64](count=1)).unsafe_leak()
+        var out = alloc[UInt64](Layout[UInt64](length=1)).unsafe_leak()
         out[] = 0
         _ = ld_world_hash(w, rebind[U64Ptr](out))
         print("scene", 12 + Int(nb), Int(ticks), Float64(dt) / 1e6 / Float64(ticks), hex(out[]))

@@ -172,8 +172,8 @@ struct Channel[E: EventPayload](EventChannel):
             for r in range(len(self.cursors)):
                 if self.cursors[r] <= self.prev[i].seq:
                     self.dropped_unread += 1
-        self.prev = self.cur^
-        self.cur = List[_Seq[Self.E]]()
+        swap(self.prev, self.cur)
+        self.cur.clear()  # keeps its memory for the next frame (ROADMAP 17.79)
 
     def sync_counters(mut self, mut counters: Counters):
         """Fold `dropped_unread` into a shared `diag` bank and reset the

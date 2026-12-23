@@ -40,6 +40,11 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
     var approach: Real  # normal approach speed at contact prep (m/s, >= 0)
     var peak: Real  # largest per-step `impulse` since the contact began
     var tvel: Vec3  # relative velocity of b against a at `point`, normal part removed (m/s; 17.90)
+    # who touched whom, as of this step, sensors and ENDED included
+    var layer_a: UInt32  # `ColliderSet.category` of a and of b
+    var layer_b: UInt32
+    var material_a: Int  # surface material id of the touched triangle of a (`ColliderSet.material`); -1 for none
+    var material_b: Int
 
     def __init__(out self, a: Int, b: Int, feat: Int, kind: Int):
         """A key-only event; the payload starts at zero."""
@@ -54,6 +59,10 @@ struct ContactEvent(Copyable, ImplicitlyCopyable, Movable):
         self.approach = 0
         self.peak = 0
         self.tvel = Vec3(0, 0, 0, 0)
+        self.layer_a = 0
+        self.layer_b = 0
+        self.material_a = -1
+        self.material_b = -1
 
 
 def pack_key(a: Int, b: Int, feat: Int) -> Int:
@@ -100,3 +109,214 @@ def impacts(events: List[ContactEvent], min_impulse: Real) -> List[ContactEvent]
         if events[i].kind == EV_BEGAN and events[i].impulse > min_impulse:
             out.append(events[i])
     return out^
+
+
+struct Touch(Copyable, ImplicitlyCopyable, Movable):
+    """One pair of bodies that touch in a step, before it is known whether
+    they did in the last one (`TouchLog`). A body below 0 is a tile grid.
+    `push` is the whole impulse on `b`, friction included."""
+
+    var a: Int
+    var b: Int
+    var feat: Int
+    var sensor: Bool
+    var sure: Bool  # False: near, and touching only if the pair touched in the last step
+    var impulse: Real
+    var approach: Real
+    var point: Vec3
+    var normal: Vec3
+    var tvel: Vec3
+    var push: Vec3
+
+    def __init__(out self, a: Int, b: Int, feat: Int, *, sensor: Bool, sure: Bool = True):
+        self.a = a
+        self.b = b
+        self.feat = feat
+        self.sensor = sensor
+        self.sure = sure
+        self.impulse = 0
+        self.approach = 0
+        self.point = Vec3(0, 0, 0, 0)
+        self.normal = Vec3(0, 0, 0, 0)
+        self.tvel = Vec3(0, 0, 0, 0)
+        self.push = Vec3(0, 0, 0, 0)
+
+    def key(self) -> Int:
+        return pack_key(self.a & 0x1FFFFF, self.b & 0x1FFFFF, self.feat)
+
+    def add(mut self, o: Self):
+        """Counts another touch of the same key in: point, normal and slide
+        are those of the larger impulse."""
+        if o.impulse > self.impulse:
+            self.point = o.point
+            self.normal = o.normal
+            self.tvel = o.tvel
+        self.impulse += o.impulse
+        self.push = self.push + o.push
+        self.approach = max(self.approach, o.approach)
+        self.sure = self.sure or o.sure
+
+    def flipped(self) -> Self:
+        var t = self
+        t.a = self.b
+        t.b = self.a
+        t.normal = -self.normal
+        t.tvel = -self.tvel
+        t.push = -self.push
+        return t
+
+
+struct TouchLog(Movable):
+    """What touched in the last step, and the diff against it."""
+
+    var keys: List[Int]
+    var peaks: List[Real]
+    var gone: List[Int]  # keys of removed bodies: they end in the next step
+    var gone_peaks: List[Real]
+
+    def __init__(out self):
+        self.keys = List[Int]()
+        self.peaks = List[Real]()
+        self.gone = List[Int]()
+        self.gone_peaks = List[Real]()
+
+    def forget(mut self, body: Int):
+        """Body `body` was removed: its contacts end, and a new body with
+        the same number begins its own."""
+        var keys = List[Int](capacity=len(self.keys))
+        var peaks = List[Real](capacity=len(self.keys))
+        for i in range(len(self.keys)):
+            var k = self.keys[i]
+            if k >> 42 == body or (k >> 21) & 0x1FFFFF == body:
+                self.gone.append(k)
+                self.gone_peaks.append(self.peaks[i])
+            else:
+                keys.append(k)
+                peaks.append(self.peaks[i])
+        self.keys = keys^
+        self.peaks = peaks^
+
+    def advance(mut self, touches: List[Touch], dt: Real, mut events: List[ContactEvent]) -> List[Touch]:
+        """Writes this step's events in key order (those of removed bodies
+        first) and returns the touches that count, in key order too, one per
+        pair and feature: several of one key are added up.
+
+        The contacts of sleeping bodies are those the last call returned, so
+        they come in key order at the end of `touches`. Only what comes before
+        that sorted end is sorted; then both are walked beside the keys of the
+        last step. (`tests/test_touch_log.mojo` has the version with two
+        dictionaries, which looked every contact up in each step.)"""
+        events.clear()
+        for i in range(len(self.gone)):
+            _append_ended(events, self.gone[i], self.gone_peaks[i])
+        self.gone.clear()
+        self.gone_peaks.clear()
+        var n = len(touches)
+        var keys = List[Int](capacity=n)
+        for i in range(n):
+            keys.append(touches[i].key())
+        var run = max(n - 1, 0)  # first of the sorted end
+        while run > 0 and keys[run - 1] <= keys[run]:
+            run -= 1
+        var front = List[_Keyed](capacity=run)
+        for i in range(run):
+            front.append(_Keyed(keys[i], i))
+        sort(front, _cmp_keyed)
+        var out = List[Touch](capacity=n)
+        var cur = List[Int](capacity=n)
+        var peaks = List[Real](capacity=n)
+        var p = 0  # in `front`
+        var q = run  # in the sorted end
+        var o = 0  # in the keys of the last step
+        while p < run or q < n:
+            var i = q
+            if p < run and (q >= n or front[p].key <= keys[q]):
+                i = front[p].i
+                p += 1
+            else:
+                q += 1
+            var k = keys[i]
+            var t = touches[i]
+            while True:
+                if p < run and front[p].key == k:
+                    t.add(touches[front[p].i])
+                    p += 1
+                elif q < n and keys[q] == k:
+                    t.add(touches[q])
+                    q += 1
+                else:
+                    break
+            while o < len(self.keys) and self.keys[o] < k:
+                _append_ended(events, self.keys[o], self.peaks[o])
+                o += 1
+            var before = o < len(self.keys) and self.keys[o] == k
+            if not before and not t.sure:
+                continue
+            var ev = _unpack_event(k, EV_STAY if before else EV_BEGAN)
+            ev.a = t.a
+            ev.b = t.b
+            ev.impulse = t.impulse
+            ev.force = t.impulse / dt
+            ev.point = t.point
+            ev.normal = t.normal
+            ev.approach = t.approach
+            ev.tvel = t.tvel
+            ev.peak = max(self.peaks[o] if before else Real(0), t.impulse)
+            o += Int(before)
+            events.append(ev)
+            out.append(t)
+            cur.append(k)
+            peaks.append(ev.peak)
+        while o < len(self.keys):
+            _append_ended(events, self.keys[o], self.peaks[o])
+            o += 1
+        self.keys = cur^
+        self.peaks = peaks^
+        return out^
+
+
+@fieldwise_init
+struct _Keyed(Copyable, ImplicitlyCopyable, Movable):
+    var key: Int
+    var i: Int
+
+
+def _cmp_keyed(a: _Keyed, b: _Keyed) -> Bool:
+    return a.key < b.key or (a.key == b.key and a.i < b.i)
+
+
+def _append_ended(mut events: List[ContactEvent], key: Int, peak: Real):
+    var ev = _unpack_event(key, EV_ENDED)
+    if ev.a >= _GRID_FIRST:
+        ev.a -= 0x200000
+    if ev.b >= _GRID_FIRST:
+        ev.b -= 0x200000
+    ev.peak = peak
+    events.append(ev)
+
+
+comptime _GRID_FIRST: Int = 0x1FFFFF - 1023
+"""Packed body numbers from here up are the tile grids -1024 .. -1."""
+
+
+def touches_of(touches: List[Touch], body: Int) -> List[Touch]:
+    """The contacts of one body, each seen from it (`a` is the body, the
+    normal points to the other). Sensor overlaps are included."""
+    var out = List[Touch]()
+    for i in range(len(touches)):
+        if touches[i].a == body:
+            out.append(touches[i])
+        elif touches[i].b == body:
+            out.append(touches[i].flipped())
+    return out^
+
+
+def net_push(touches: List[Touch], body: Int) -> Vec3:
+    """Sum of the contact impulses on one body, friction included."""
+    var sum = Vec3(0, 0, 0, 0)
+    for i in range(len(touches)):
+        if touches[i].b == body:
+            sum = sum + touches[i].push
+        elif touches[i].a == body:
+            sum = sum - touches[i].push
+    return sum

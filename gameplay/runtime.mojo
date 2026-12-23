@@ -135,6 +135,13 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
     var tags: TagRegistry
     var rules_on: Bool
 
+    # what one tick copies out of the scene, kept so a tick allocates nothing (ROADMAP 17.79)
+    var _poses: List[PoseQT]
+    var _pos: List[Vec3]
+    var _rot: List[Quat]
+    var _live: List[Bool]
+    var _gens: List[UInt32]
+
     def __init__(out self, dt: Real, gravity: Vec3, max_steps: Int = 8, outbox_capacity: Int = 4096, fired_capacity: Int = 4096):
         self.world = World[Self.B]()
         self.scene = ContactScene6[Self.Body]()
@@ -148,6 +155,11 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         self.cfg = SolverConfig()
         self.gravity = gravity
         self.events = Channel[ContactEvent]()
+        self._poses = List[PoseQT]()
+        self._pos = List[Vec3]()
+        self._rot = List[Quat]()
+        self._live = List[Bool]()
+        self._gens = List[UInt32]()
         self.timers = TimerHeap()
         self.history = PoseHistory()
         self.in_flight = False
@@ -208,10 +220,10 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         return e
 
     def _capture_history(mut self):
-        var poses = List[PoseQT](capacity=len(self.scene.bset.bodies))
+        self._poses.clear()
         for i in range(len(self.scene.bset.bodies)):
-            poses.append(PoseQT(self.scene.bset.bodies[i].position(), self.scene.bset.bodies[i].rotation()))
-        self.history.capture(poses)
+            self._poses.append(PoseQT(self.scene.bset.bodies[i].position(), self.scene.bset.bodies[i].rotation()))
+        self.history.capture(self._poses)
 
     def render_pose[I: PoseInterpolator = DqNlerp](
         self, e: Entity, extrapolate: Bool = False
@@ -625,10 +637,18 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
         Cost is O(bodies) positions/rotations copied once per tick, already
         paid for by `write_state`-style snapshots elsewhere in this engine."""
         var n = len(self.scene.bset.bodies)
-        var pos = List[Vec3](capacity=n)
-        var rot = List[Quat](capacity=n)
-        var live = List[Bool](capacity=n)
-        var gens = List[UInt32](capacity=n)
+        var pos = List[Vec3]()
+        var rot = List[Quat]()
+        var live = List[Bool]()
+        var gens = List[UInt32]()
+        swap(pos, self._pos)
+        swap(rot, self._rot)
+        swap(live, self._live)
+        swap(gens, self._gens)
+        pos.clear()
+        rot.clear()
+        live.clear()
+        gens.clear()
         for i in range(n):
             pos.append(self.scene.bset.bodies[i].position())
             rot.append(self.scene.bset.bodies[i].rotation())
@@ -645,3 +665,7 @@ struct Runtime[B: StorageBackend, Body: Body6](Movable, Deinitable):
             t.world_dirty = True
 
         self.world.for_each2[Transform, RigidBodyRef](sync_pose)
+        swap(pos, self._pos)
+        swap(rot, self._rot)
+        swap(live, self._live)
+        swap(gens, self._gens)
