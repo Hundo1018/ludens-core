@@ -1134,7 +1134,13 @@ struct World[D: Int](Movable):
         var wrong = d.problem()
         if wrong != "":
             raise Error("World.add_joint: " + wrong)
-        var jt = Joint[Self.D](d, i, j, self._joint_body(i), self._joint_body(j))
+        return self._put_joint(Joint[Self.D](d, i, j, self._joint_body(i), self._joint_body(j)))
+
+    def _put_joint(mut self, var jt: Joint[Self.D]) -> JointId:
+        var i = jt.a
+        var j = jt.b
+        var collide = jt.collide
+        jt.gen = 0
         var slot = len(self.joints)
         if len(self._free_joints) > 0:
             slot = self._free_joints.pop()
@@ -1142,7 +1148,7 @@ struct World[D: Int](Movable):
             self.joints[slot] = jt^
         else:
             self.joints.append(jt^)
-        if not d.collide:
+        if not collide:
             var key = (min(i, j) << 32) | max(i, j)
             self._apart[key] = self._apart.get(key, 0) + 1
         self._wake(i)
@@ -1175,6 +1181,12 @@ struct World[D: Int](Movable):
                 _ = self._apart.pop(key, 0)
         self._wake(a)
         self._wake(b)
+
+    def _pass_each_other(self, i: Int, j: Int) -> Bool:
+        """Do the collision filters or a joint keep two bodies from touching?"""
+        if (self.category[i] & self.mask[j]) == 0 or (self.category[j] & self.mask[i]) == 0:
+            return True
+        return ((min(i, j) << 32) | max(i, j)) in self._apart
 
     def has_joints(self, id: BodyId) -> Bool:
         for k in range(len(self.joints)):
