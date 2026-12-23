@@ -1624,13 +1624,40 @@ union ContactEffect(Equatable, ImplicitlyCopyable):
     case conveyor(Vec3)  # friction drags toward the body's surface moving at this velocity (m/s)
     case friction(Real)  # this coefficient instead of the combined one
 
+    def parts(self) -> Tuple[Int, Vec3, Real]:
+        """What a snapshot has: the number of the kind, its vector and its value, 0 where the kind has none."""
+        match self:
+            case .one_way(dir, depth):
+                return (0, dir, depth)
+            case .conveyor(vel):
+                return (1, vel, Real(0))
+            case .friction(mu):
+                return (2, Vec3(0, 0, 0, 0), mu)
+
+    @staticmethod
+    def from_parts(kind: Int, v: Vec3, x: Real) -> Optional[Self]:
+        """None for a number no kind has."""
+        match kind:
+            case 0:
+                return Self.one_way(v, x)
+            case 1:
+                return Self.conveyor(v)
+            case 2:
+                return Self.friction(x)
+            case _:
+                return None
+
 
 @fieldwise_init
 struct ContactRule(Equatable, ImplicitlyCopyable):
     """A rule applied to one body's contacts of the frame, after collection."""
 
-    var body: Int
+    var body: Int  # -1 in a free entry of `ContactScene6.rules`
     var effect: ContactEffect
+
+    @staticmethod
+    def free() -> Self:
+        return Self(-1, .friction(0))
 
 
 def apply_rules[B: Body6](

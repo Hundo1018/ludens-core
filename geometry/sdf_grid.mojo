@@ -89,7 +89,7 @@ def winding_number(verts: List[Real], idx: List[Int], p: Vec3) -> Float64:
     return w / (4 * _PI)
 
 
-struct SdfGrid(Movable, DistanceField3):
+struct SdfGrid(Copyable, Movable, DistanceField3):
     var res: Int  # nodes per axis
     var origin: Vec3
     var cell: Real

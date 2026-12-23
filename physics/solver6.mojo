@@ -104,7 +104,7 @@ from diag.arena import FrameArena, ScratchList
 from diag.level import Level, DEBUG_DRAW_ON, TRACE_ON
 from diag.trace import TraceBuffer
 from diag.draw import DrawQueue
-from .rigid6 import Body6, QuatBody6, Inertia3, Pose6
+from .rigid6 import Body6, QuatBody6, Inertia3, placed_vertices, Pose6
 from .body_set import BodySet, BodyId, BodyMotion
 from collision.material import Combine
 from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
@@ -138,7 +138,7 @@ from .joints6 import (
     warm_start_drives, drive_sweep, joint_island,
 )
 from .joint_ext import (
-    JointExt, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
+    JointExt, JointRow, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
     joint_coordinate,
 )
 from .islands import (
@@ -420,6 +420,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if t < 0 or t >= len(self.tier_period):
                 raise Error("set_body_tiers: tier out of range")
         self.tier_of = tiers.copy()
+        self._trim_tiers()
+
+    def _trim_tiers(mut self):
+        """No tier 0 at the end of `tier_of`: the list is as long as the last body with another tier needs."""
+        while len(self.tier_of) > 0 and self.tier_of[len(self.tier_of) - 1] == 0:
+            self.tier_of.shrink(len(self.tier_of) - 1)
+
+    def _set_tier(mut self, i: Int, tier: Int):
+        """The tier of the body in slot `i`."""
+        if self.body_tier(i) == tier:
+            return
+        while len(self.tier_of) <= i:
+            self.tier_of.append(0)
+        self.tier_of[i] = tier
+        self._trim_tiers()
 
     def clear_tiers(mut self):
         self.tier_iters = List[Int]()
@@ -504,6 +519,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def restore_joint(mut self, c: Int, rec: Joint6) raises:
         """Put joint slot `c` back to `rec`, e.g. to undo `remove_joint` or to make a slot inert again. A live
         record needs both bodies alive. Accumulated impulses restart at zero, as for a joint just added."""
+        self._check_joint(c, rec)
+        self._put_joint(c, rec)
+        self._ensure_ext()
+
+    def _check_joint(self, c: Int, rec: Joint6) raises:
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.restore_joint: joint index out of range")
         if rec.kind != JointKind.broken:
@@ -511,9 +531,35 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 raise Error("ContactScene6.restore_joint: body index out of range")
             if self.bset.is_removed(rec.a) or self.bset.is_removed(rec.b):
                 raise Error("ContactScene6.restore_joint: a body of the joint is not alive")
+
+    def _put_joint(mut self, c: Int, rec: Joint6):
         self.joints[c] = rec
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
+
+    def joint_row(self, c: Int) raises -> JointRow:
+        if c < 0 or c >= len(self.joints):
+            raise Error("ContactScene6.joint_row: joint index out of range")
+        return JointRow(self.joints[c], self.jext[c], self.break_force[c], self.break_torque[c])
+
+    def set_joint_row(mut self, c: Int, r: JointRow) raises:
+        """Put joint slot `c` back to `r` with its limits, motor, spring and break thresholds (`restore_joint` puts back
+        the joint alone). A live joint needs both bodies alive; impulses restart at zero."""
+        self.set_joint_rows([c], [r])
+
+    def set_joint_rows(mut self, slots: List[Int], rows: List[JointRow]) raises:
+        """`set_joint_row` for `rows[k]` in slot `slots[k]`, every k; when one cannot be put back, none is."""
+        if len(slots) == 0:
+            return
+        for k in range(len(slots)):
+            self._check_joint(slots[k], rows[k].joint)
+        for k in range(len(slots)):
+            ref r = rows[k]
+            self._put_joint(slots[k], r.joint)
+            self.jext[slots[k]] = r.ext.at_rest()
+            self.break_force[slots[k]] = r.break_force
+            self.break_torque[slots[k]] = r.break_torque
+            self.any_break = self.any_break or r.break_force < Real.max or r.break_torque < Real.max
         self._ensure_ext()
 
     def joint_is_plain(self, c: Int) -> Bool:
@@ -568,13 +614,43 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.break_torque[j] = torque
         self.any_break = True
 
+    def _check_rule(self, r: ContactRule, who: String) raises:
+        if r.body < 0 or r.body >= len(self.bset.bodies):
+            raise Error("ContactScene6." + who + ": body index out of range")
+        if self.bset.is_removed(r.body):
+            raise Error("ContactScene6." + who + ": the body has been removed")
+
     def add_contact_rule(mut self, r: ContactRule) raises -> Int:
         """Register a per-contact rule (one-way platform, conveyor, friction
-        override -- `physics.contact6.ContactRule`)."""
-        if r.body < 0 or r.body >= len(self.bset.bodies):
-            raise Error("ContactScene6.add_contact_rule: body index out of range")
+        override -- `physics.contact6.ContactRule`). Returns its index, which
+        stays the same until the rule or its body is removed; a later rule
+        then gets it."""
+        self._check_rule(r, "add_contact_rule")
+        for k in range(len(self.rules)):
+            if self.rules[k].body < 0:
+                self.rules[k] = r
+                return k
         self.rules.append(r)
         return len(self.rules) - 1
+
+    def set_contact_rule(mut self, k: Int, r: ContactRule) raises:
+        """Replace rule `k`, e.g. to change a belt's speed."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.set_contact_rule: no such rule")
+        self._check_rule(r, "set_contact_rule")
+        self.rules[k] = r
+
+    def remove_contact_rule(mut self, k: Int) raises:
+        """Drop rule `k`. The other rules keep their indices."""
+        if k < 0 or k >= len(self.rules) or self.rules[k].body < 0:
+            raise Error("ContactScene6.remove_contact_rule: no such rule")
+        self.rules[k] = ContactRule.free()
+        self._trim_rules()
+
+    def _trim_rules(mut self):
+        """No free index at the end of `rules`: the list is as long as the last rule in use."""
+        while len(self.rules) > 0 and self.rules[len(self.rules) - 1].body < 0:
+            self.rules.shrink(len(self.rules) - 1)
 
     def add_drive(mut self, d: AngularDrive) raises -> Int:
         """Register a soft angular motor between bodies `d.a` and `d.b`
@@ -757,7 +833,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 v.append(half_len if sgn == 1 else -half_len)
                 v.append(r * sin(a))
         var id = self.add_hull(b^, v^, is_static)
-        self.colliders.hulls[self.colliders.hull_id[id.index()]].round_r = r
+        self.colliders.set_round_radius(id.index(), r)
         return id
 
     def add_trimesh(
@@ -870,18 +946,24 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         dangling joint would be a live out-of-bounds-meaning read, not just
         stale data. The caller removes/replaces the joint first.
 
-        `ColliderSet` keeps collider `i`'s shape data in place -- it has no
-        free list of its own (unlike `BodySet`), so a reused slot's `add*`
-        call OVERWRITES it via the `at` parameter (`ColliderSet.add`'s
-        docstring) rather than the two index spaces drifting apart. Until
-        that reuse happens, the stale row is simply never read again: every
-        candidate-pair loop in `_collect_pairs` now skips `is_removed`
-        bodies before touching `self.colliders` at that index."""
+        `ColliderSet` has no free list of its own (unlike `BodySet`): a reused slot's `add*` call overwrites collider
+        `i` via the `at` parameter (`ColliderSet.add`'s docstring). Until then the slot is blank, so a snapshot does not
+        carry the shape of a body that is gone (17.43), and every candidate-pair loop in `_collect_pairs` skips
+        `is_removed` bodies before touching `self.colliders` at that index. The vertices stay in the tables until the
+        scene is loaded."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
         self.bset.remove(id)
+        self.colliders.clear_slot(i)
+        # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
+        self._drop_kin(i)
+        for ref r in self.rules:
+            if r.body == i:
+                r = ContactRule.free()
+        self._trim_rules()
+        self._set_tier(i, 0)
         var kept = List[ContactConstraint]()
         for c in range(len(self.cache)):
             if self.cache[c].a != i and self.cache[c].b != i:
@@ -1122,10 +1204,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
         # ROADMAP 17.45: a triangle mesh moves with its body from now on --
         # remember its vertices in the body frame (once)
-        if self.colliders.shape[i] == SHAPE_TRIMESH:
-            for k in self.kin_mesh:
-                if k == i:
-                    return
+        if self.colliders.shape[i] == SHAPE_TRIMESH and self._kin_index(i) < 0:
             ref m = self.colliders.meshes[self.colliders.mesh_id[i]]
             var loc = List[Real](capacity=len(m.v))
             for vtx in range(len(m.v) // 3):
@@ -1133,9 +1212,35 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[0])
                 loc.append(l[1])
                 loc.append(l[2])
-            self.kin_mesh.append(i)
-            self.kin_local.append(loc^)
-            self.kin_at.append(Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+            self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def _kin_index(self, i: Int) -> Int:
+        """Body `i`'s place in the kinematic-mesh lists, or -1."""
+        for k in range(len(self.kin_mesh)):
+            if self.kin_mesh[k] == i:
+                return k
+        return -1
+
+    def _put_kin(mut self, i: Int, var loc: List[Real], at: Pose6):
+        """Add or replace body `i`'s entry in the kinematic-mesh lists. They are kept in slot order, so a scene does not
+        depend on the order the meshes were made kinematic in (undo puts one back)."""
+        var k = 0
+        while k < len(self.kin_mesh) and self.kin_mesh[k] < i:
+            k += 1
+        if k < len(self.kin_mesh) and self.kin_mesh[k] == i:
+            self.kin_local[k] = loc^
+            self.kin_at[k] = at
+            return
+        self.kin_mesh.insert(k, i)
+        self.kin_local.insert(k, loc^)
+        self.kin_at.insert(k, at)
+
+    def _drop_kin(mut self, i: Int):
+        var k = self._kin_index(i)
+        if k >= 0:
+            _ = self.kin_mesh.pop(k)
+            _ = self.kin_local.pop(k)
+            _ = self.kin_at.pop(k)
 
     def set_dynamic(mut self, id: BodyId) raises:
         """ROADMAP 17.68: hand a kinematic body back to the dynamics (a
@@ -1185,13 +1290,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if pos[0] == at.pos[0] and pos[1] == at.pos[1] and pos[2] == at.pos[2] and rot.x == at.rot.x and rot.y == at.rot.y and rot.z == at.rot.z and rot.w == at.rot.w:
                 continue
             self.kin_at[k] = Pose6(pos, rot)
-            var w = List[Real](capacity=len(self.kin_local[k]))
-            for vtx in range(len(self.kin_local[k]) // 3):
-                var p = self.bset.bodies[i].act(Vec3(self.kin_local[k][3 * vtx], self.kin_local[k][3 * vtx + 1], self.kin_local[k][3 * vtx + 2], 0))
-                w.append(p[0])
-                w.append(p[1])
-                w.append(p[2])
-            self.colliders.move_trimesh(i, w)
+            self.colliders.move_trimesh(i, placed_vertices(self.bset.bodies[i], self.kin_local[k]))
 
     def set_velocity(mut self, id: BodyId, v: Vec3, w: Vec3) raises:
         """Directly set body `id`'s linear/angular velocity (world frame) --
@@ -4537,6 +4636,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         if t < 0 or t >= nt:
             raise Error("physics.serialize: corrupt snapshot (tier out of range)")
         sc.tier_of.append(t)
+    sc._trim_tiers()
     var nil = r.ri()
     if nil < 0 or nil > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")
@@ -4692,9 +4792,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var qy = r.rf()
         var qz = r.rf()
         var qw = r.rf()
-        sc.kin_mesh.append(bi)
-        sc.kin_local.append(loc^)
-        sc.kin_at.append(Pose6(kp, Quat(qx, qy, qz, qw)))
+        sc._put_kin(bi, loc^, Pose6(kp, Quat(qx, qy, qz, qw)))
     var nsf = r.ri()
     if nsf < 0 or nsf > len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (surface count)")

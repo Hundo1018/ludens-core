@@ -28,10 +28,11 @@ overwriting a reused slot through `ColliderSet.add`'s `at` parameter.
 `physics/fracture.mojo` removes bodies through it.
 """
 
+from geometry.quat import Quat
 from geometry.vec import Real, Vec3
 from collision.manifold import Axes3
 from collision.collider_set import Pose3
-from .rigid6 import Body6
+from .rigid6 import Body6, Inertia3, Pose6
 from collision.material import Combine
 from .solver_config import ConeModel
 
@@ -129,6 +130,42 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
 
     def write_to[W: Writer](self, mut w: W):
         w.write("BodyId(", self.slot, ",", self.gen, ")")
+
+
+@fieldwise_init
+struct BodyRow[B: Body6](Copyable, Movable):
+    """One body: its place in the per-body lists of `BodySet` (ROADMAP 17.43). Not here: `sleeping`, `sleep_timer` and
+    `island`, which belong to the whole island, the slot's generation, and `cscale`, which every step sets.
+    `test_body_image` fails when `BodySet` has a list that is neither here nor in that list of exceptions."""
+
+    var body: Self.B
+    var motion: BodyMotion
+    var restitution: Real
+    var can_sleep: Bool
+    var friction: Real
+    var friction_combine: Combine
+    var restitution_combine: Combine
+    var grav_on: Bool
+    var grav: Vec3
+    var frozen_motion: Int  # `BodyMotion.code`, -1: not frozen; rows are compared byte by byte (17.43)
+    var lin_damping: Real
+    var ang_damping: Real
+    var gravity_scale: Real
+    var locks: Int
+    var max_lin: Real
+    var max_ang: Real
+    var force: Vec3
+    var torque: Vec3
+    var sleep_lin: Real
+    var sleep_ang: Real
+    var report: Bool
+    var ccd_mode: CcdMode
+    var static_friction: Real
+    var rolling: Real
+    var spinning: Real
+    var contact_hertz: Real
+    var contact_zeta: Real
+    var adhesion: Real
 
 
 struct BodySet[B: Body6](Movable, Deinitable, Sized):
@@ -229,8 +266,9 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     # generation (undo of a remove restores the body's old BodyId). -1 = none.
     var reuse_slot: Int
     var reuse_gen: UInt32
-    # The highest generation a slot has ever had. `remove` always moves a slot past it, so rewinding a slot's
-    # generation for an undo can never hand a later body a generation an older handle already holds.
+    # The highest generation a slot has given to a body. `remove` always moves a slot past it, so rewinding a slot's
+    # generation for an undo can never hand a later body a generation an older handle already holds. The one an empty
+    # slot waits with counts from the moment `push` gives it out: a body removed and put back leaves no trace here.
     var gen_hwm: List[UInt32]
     var gen_new: UInt32  # generation of a slot that never held a body; above 0 once the bodies were renumbered (`keep_bodies`)
 
@@ -330,37 +368,10 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
             self.reuse_slot = -1
             self.bodies[slot] = b^
             self.motion[slot] = motion
-            self.sleeping[slot] = False
-            self.sleep_timer[slot] = 0
-            self.island[slot] = -1
-            self.restitution[slot] = 0
-            self.can_sleep[slot] = True
-            self.friction[slot] = -1
-            self.friction_combine[slot] = Combine.average
-            self.restitution_combine[slot] = Combine.maximum
-            self.grav_on[slot] = False
-            self.grav[slot] = Vec3(0, 0, 0, 0)
-            self.frozen_motion[slot] = None
-            self.lin_damping[slot] = 0
-            self.ang_damping[slot] = 0
-            self.gravity_scale[slot] = 1
-            self.locks[slot] = 0
-            self.max_lin[slot] = 0
-            self.max_ang[slot] = 0
-            self.force[slot] = Vec3(0, 0, 0, 0)
-            self.torque[slot] = Vec3(0, 0, 0, 0)
-            self.sleep_lin[slot] = -1
-            self.sleep_ang[slot] = -1
-            self.report[slot] = False
-            self.ccd_mode[slot] = .auto
-            self.static_friction[slot] = -1
-            self.rolling[slot] = 0
-            self.spinning[slot] = 0
-            self.contact_hertz[slot] = 0
-            self.contact_zeta[slot] = 0
-            self.adhesion[slot] = 0
+            self._fresh(slot)
             if regen:
                 self.generation[slot] = self.reuse_gen
+            self.gen_hwm[slot] = max(self.gen_hwm[slot], self.generation[slot])
             return BodyId(slot, self.generation[slot])
         var slot = len(self.bodies)
         self.bodies.append(b^)
@@ -398,6 +409,38 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.gen_hwm.append(self.gen_new)
         return BodyId(slot, self.gen_new)
 
+    def _fresh(mut self, slot: Int):
+        """What a new body starts with, apart from the body itself and its motion type."""
+        self.sleeping[slot] = False
+        self.sleep_timer[slot] = 0
+        self.island[slot] = -1
+        self.restitution[slot] = 0
+        self.can_sleep[slot] = True
+        self.friction[slot] = -1
+        self.friction_combine[slot] = .average
+        self.restitution_combine[slot] = .maximum
+        self.grav_on[slot] = False
+        self.grav[slot] = Vec3(0, 0, 0, 0)
+        self.frozen_motion[slot] = None
+        self.lin_damping[slot] = 0
+        self.ang_damping[slot] = 0
+        self.gravity_scale[slot] = 1
+        self.locks[slot] = 0
+        self.max_lin[slot] = 0
+        self.max_ang[slot] = 0
+        self.force[slot] = Vec3(0, 0, 0, 0)
+        self.torque[slot] = Vec3(0, 0, 0, 0)
+        self.sleep_lin[slot] = -1
+        self.sleep_ang[slot] = -1
+        self.report[slot] = False
+        self.ccd_mode[slot] = .auto
+        self.static_friction[slot] = -1
+        self.rolling[slot] = 0
+        self.spinning[slot] = 0
+        self.contact_hertz[slot] = 0
+        self.contact_zeta[slot] = 0
+        self.adhesion[slot] = 0
+
     def remove(mut self, id: BodyId):
         """Tombstone the slot (`removed`) and bump its generation, so
         a `BodyId` captured before this call reads `is_valid() == False`
@@ -409,16 +452,56 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         debug_assert(self.is_valid(id), "BodySet.remove: stale BodyId")
         var slot = id.slot
         self.motion[slot] = .removed
-        self.sleeping[slot] = False
-        self.sleep_timer[slot] = 0
-        self.island[slot] = -1
-        var g = self.generation[slot]
-        if self.gen_hwm[slot] > g:
-            g = self.gen_hwm[slot]
-        g += 1
-        self.generation[slot] = g
-        self.gen_hwm[slot] = g
+        # nothing of the body stays, so a snapshot does not depend on what is gone (17.43)
+        self._fresh(slot)
+        self.bodies[slot].set_pose(Pose6(Vec3(0, 0, 0, 0), Quat.identity()))
+        self.bodies[slot].set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        self.bodies[slot].set_inertia(Inertia3(1, 1, 1, 1))
+        self.generation[slot] = max(self.generation[slot], self.gen_hwm[slot]) + 1
         self.free.append(slot)
+
+    # ---------------------------------------------------------------- rows (undo, ROADMAP 17.43)
+
+    def row(self, i: Int) -> BodyRow[Self.B]:
+        return BodyRow[Self.B](
+            self.bodies[i].copy(), self.motion[i], self.restitution[i], self.can_sleep[i], self.friction[i],
+            self.friction_combine[i], self.restitution_combine[i], self.grav_on[i], self.grav[i],
+            self.frozen_motion[i].value().code() if self.frozen_motion[i] else -1, self.lin_damping[i], self.ang_damping[i], self.gravity_scale[i], self.locks[i],
+            self.max_lin[i], self.max_ang[i], self.force[i], self.torque[i], self.sleep_lin[i], self.sleep_ang[i],
+            self.report[i], self.ccd_mode[i], self.static_friction[i], self.rolling[i], self.spinning[i],
+            self.contact_hertz[i], self.contact_zeta[i], self.adhesion[i],
+        )
+
+    def set_row(mut self, i: Int, r: BodyRow[Self.B]):
+        """Make body `i` what `r` says. The scene-wide flags (`any_props`, ...) are the caller's."""
+        self.bodies[i] = r.body.copy()
+        self.motion[i] = r.motion
+        self.restitution[i] = r.restitution
+        self.can_sleep[i] = r.can_sleep
+        self.friction[i] = r.friction
+        self.friction_combine[i] = r.friction_combine
+        self.restitution_combine[i] = r.restitution_combine
+        self.grav_on[i] = r.grav_on
+        self.grav[i] = r.grav
+        self.frozen_motion[i] = BodyMotion.from_code(r.frozen_motion)
+        self.lin_damping[i] = r.lin_damping
+        self.ang_damping[i] = r.ang_damping
+        self.gravity_scale[i] = r.gravity_scale
+        self.locks[i] = r.locks
+        self.max_lin[i] = r.max_lin
+        self.max_ang[i] = r.max_ang
+        self.force[i] = r.force
+        self.torque[i] = r.torque
+        self.sleep_lin[i] = r.sleep_lin
+        self.sleep_ang[i] = r.sleep_ang
+        self.report[i] = r.report
+        self.ccd_mode[i] = r.ccd_mode
+        self.static_friction[i] = r.static_friction
+        self.rolling[i] = r.rolling
+        self.spinning[i] = r.spinning
+        self.contact_hertz[i] = r.contact_hertz
+        self.contact_zeta[i] = r.contact_zeta
+        self.adhesion[i] = r.adhesion
 
     def is_valid(self, id: BodyId) -> Bool:
         """False for an out-of-range slot, a stale generation, or a

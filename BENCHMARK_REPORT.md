@@ -6059,57 +6059,134 @@ hashes equal.
 
 ## Undo and redo (17.43)
 
-The seam: `UndoLog` keeps the record of each body an edit touched, before and after; `SnapshotUndo` keeps a
-whole-world snapshot before and after. `tests/test_undo.mojo` checks that both return the same world. The first table
-is one edit step (k bodies moved with one `teleport_many`) on a world of n boxes: time to commit the step, time to
-undo it, and the bytes the step keeps. The last column is snapshot time over record time (commit + undo): above 1
-the records are faster.
+The seam: `UndoLog` keeps what an edit changed (the changed fields of a body, an entity or a joint; a whole row, and
+the data of its shape, only for what was added, removed or given another shape); `SnapshotUndo` keeps a whole-world
+snapshot before and after. `tests/test_undo_parity.mojo` runs scripts of 69 kinds of edits through both and checks that
+every undo and redo gives the same world. Each row is one edit through both logs: the time of the edit with its
+transaction, of undo and of redo, and the bytes the step keeps. The last column is snapshot time over log time (edit +
+undo): above 1 the log is faster.
 
-What to read from it. Records cost is proportional to the bodies touched and independent of the world size for a
-small edit; snapshots cost the whole world every step whatever the edit. So for one body the records win by a factor
-that grows with the world, and for an edit that touches every body the snapshot wins: it writes each body once in a
-compact form, while a record is the full editable description of a body (256 bytes, twice). The crossover is between
-10 % and all of the bodies.
+What to read from it:
 
-The second table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio:
-the point is that no column grows with the number of entities, and how the backends differ.
+- The bytes of a step depend on the edit and not on the world: one field of one body is a few hundred bytes in a world of
+  1000 bodies and in one of 100000, where the two snapshots of a step are 36 MB.
+- The time of the edit has a part that grows with the world, a few nanoseconds per body and per joint: an edit can wake
+  any body, so `begin` copies who sleeps and `commit` compares it, and `commit` looks for joints that went with a body.
+  Undo of a field has no such part. Undo of a new parent has one: the hierarchy is put in order again.
+- For an edit of every body both take about the same time, and the log keeps a quarter of the bytes.
+- A deleted body takes the data of its shape along (a mesh of 20000 triangles is 3.4 MB); a brush on a height field keeps
+  the blocks of 16 x 16 samples it touches, whatever the size of the field.
+- A step costs the same with 10 steps in the log and with 100000.
 
-### Undo: one edit step on an `EmbedWorld`, records against snapshots (microseconds, median of 7 )
+The last table is `EntityUndo` (ECS entities) on each storage backend. It has one implementation, so no ratio: the point
+is that no column grows with the number of entities, and how the backends differ.
 
-| bodies | bodies moved | UndoLog commit | UndoLog undo | UndoLog bytes | SnapshotUndo commit | SnapshotUndo undo | SnapshotUndo bytes | snapshot / records (commit + undo) |
-|---:|:--|---:|---:|---:|---:|---:|---:|---:|
-| 1000 | 1 | 6.711 | 4.701 | 512 | 460.841 | 833.232 | 51497 | 113.39581142656853 |
-| 1000 | 10 % | 597.868 | 54.966 | 51200 | 420.099 | 802.865 | 51497 | 1.873315421684532 |
-| 1000 | all | 6066.461 | 500.441 | 512000 | 446.388 | 791.956 | 51497 | 0.18857354655208805 |
-| 10000 | 1 | 22.86 | 45.059 | 512 | 4722.181 | 8775.373 | 514354 | 198.73016387167067 |
-| 10000 | 10 % | 5949.531 | 594.026 | 512000 | 4596.266 | 8472.048 | 514354 | 1.9971269448711153 |
-| 10000 | all | 65161.899 | 5353.197 | 5120000 | 5083.529 | 8737.651 | 514354 | 0.19600313669005007 |
-| 100000 | 1 | 162.748 | 408.791 | 512 | 74288.531 | 92284.952 | 5142925 | 291.4472730644803 |
-| 100000 | 10 % | 71755.921 | 7201.838 | 5120000 | 79790.731 | 110456.095 | 5142925 | 2.409476008557943 |
-| 100000 | all | 888650.967 | 57322.519 | 51200000 | 70831.396 | 94354.889 | 5142925 | 0.17462041742679454 |
+Microseconds, median of 7
+
+### Undo: bodies edited in one step
+
+| bodies | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | one field of 1 | 2.672 | 0.217 | 0.208 | 318 | 320.79 | 312.125 | 317.266 | 360480 | 219.07753547940462 |
+| 1000 | 1 moved | 3.086 | 0.252 | 0.247 | 342 | 283.724 | 298.428 | 313.716 | 360480 | 174.40143798681845 |
+| 1000 | 10 % moved | 44.098 | 8.16 | 7.956 | 8460 | 317.381 | 297.137 | 285.109 | 360480 | 11.759309579394545 |
+| 1000 | all moved | 428.931 | 80.198 | 79.429 | 82260 | 365.179 | 323.273 | 289.28 | 360480 | 1.3522152538943961 |
+| 10000 | one field of 1 | 17.578 | 0.214 | 0.225 | 318 | 4004.463 | 3849.974 | 4252.204 | 3600480 | 441.4589141187051 |
+| 10000 | 1 moved | 20.292 | 0.289 | 0.269 | 342 | 3842.05 | 3771.811 | 3919.563 | 3600480 | 369.94611534910837 |
+| 10000 | 10 % moved | 660.292 | 137.896 | 111.574 | 82260 | 3945.325 | 3737.258 | 4121.856 | 3600480 | 9.625029441685417 |
+| 10000 | all moved | 6158.813 | 926.743 | 888.776 | 820260 | 4926.962 | 3768.881 | 3783.816 | 3600480 | 1.227263322737129 |
+| 100000 | one field of 1 | 303.102 | 2.95 | 0.557 | 318 | 60916.426 | 47183.772 | 46503.662 | 36000480 | 353.20859853881046 |
+| 100000 | 1 moved | 309.584 | 2.007 | 0.51 | 342 | 62867.75 | 57910.941 | 58577.043 | 36000480 | 387.6193182729924 |
+| 100000 | 10 % moved | 9468.305 | 1668.28 | 1649.958 | 820260 | 63821.016 | 58544.154 | 58623.62 | 36000480 | 10.987674408267885 |
+| 100000 | all moved | 108003.838 | 14231.597 | 13683.342 | 8200260 | 78706.837 | 58609.581 | 58071.961 | 36000480 | 1.1233765233461148 |
+
+### Undo: one body deleted, scene of 10000 boxes
+
+| shape | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| box | 28.719 | 0.643 | 3.084 | 1460 | 4399.607 | 5491.507 | 5423.991 | 3600872 | 336.86785641305084 |
+| sphere | 28.582 | 0.645 | 3.042 | 1460 | 4353.12 | 5428.273 | 5333.291 | 3601232 | 334.66975741608786 |
+| capsule | 28.122 | 0.653 | 3.063 | 1460 | 4406.442 | 5516.19 | 5451.244 | 3601592 | 344.8351694178975 |
+| ellipsoid | 31.891 | 0.893 | 3.154 | 1460 | 4392.951 | 5390.087 | 5386.294 | 3601952 | 298.4089189848707 |
+| cylinder | 23.342 | 0.734 | 2.462 | 2212 | 4506.086 | 5749.912 | 5399.647 | 3602748 | 425.98429971756104 |
+| hull, 64 points | 30.002 | 0.776 | 3.254 | 2296 | 4580.032 | 5778.391 | 5659.712 | 3603820 | 336.55282994346607 |
+| compound of 8 | 29.927 | 0.726 | 3.143 | 2116 | 4530.186 | 5770.966 | 5744.838 | 3604856 | 336.05689492056246 |
+| distance field 32^3 | 32.075 | 23.715 | 3.147 | 132596 | 4757.175 | 6146.832 | 5738.997 | 3736704 | 195.44733823265818 |
+| height field 129 x 129 | 112.703 | 19.229 | 3.128 | 68824 | 4628.033 | 6360.245 | 6131.191 | 3934760 | 83.28743595185398 |
+| mesh, 20000 triangles | 310.612 | 69.265 | 2.492 | 3423992 | 4890.977 | 17648.172 | 5744.102 | 4604148 | 59.33275507598511 |
+
+### Undo: a brush on a height field
+
+| samples | radius | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 257 x 257 | 2 samples | 12.243 | 6.718 | 6.453 | 9172 | 731.836 | 959.666 | 914.873 | 889304 | 89.20953536205897 |
+| 257 x 257 | 8 samples | 9.905 | 6.234 | 6.104 | 9172 | 721.727 | 928.775 | 921.203 | 889304 | 102.26792242394201 |
+| 257 x 257 | 32 samples | 40.486 | 27.882 | 27.799 | 33844 | 793.69 | 980.421 | 992.354 | 889304 | 25.949435408378193 |
+| 1025 x 1025 | 2 samples | 19.401 | 14.035 | 14.026 | 9172 | 8916.669 | 11457.136 | 11826.271 | 8765912 | 609.3373908362245 |
+| 1025 x 1025 | 8 samples | 17.067 | 13.437 | 13.303 | 9172 | 8724.159 | 11059.028 | 11694.391 | 8765912 | 648.5440270128507 |
+| 1025 x 1025 | 32 samples | 47.196 | 34.868 | 34.84 | 33844 | 8520.486 | 10860.036 | 11239.885 | 8765912 | 236.16350653148766 |
+
+### Undo: entities of the scene
+
+| entities | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | tag 1 | 5.552 | 0.727 | 0.558 | 454 | 510.128 | 507.912 | 449.983 | 489248 | 162.1340977862717 |
+| 1000 | new parent for 1 | 4.991 | 16.586 | 13.259 | 700 | 446.522 | 457.797 | 406.393 | 489280 | 41.91124808824211 |
+| 1000 | delete 11 (a parent and what is below it) | 13.808 | 21.746 | 20.343 | 10868 | 465.553 | 417.663 | 433.108 | 488672 | 24.841536817235752 |
+| 10000 | tag 1 | 19.699 | 0.476 | 0.382 | 454 | 6221.066 | 5962.18 | 6182.198 | 4887008 | 603.8783643122676 |
+| 10000 | new parent for 1 | 32.739 | 131.924 | 146.793 | 700 | 5708.544 | 5819.487 | 5680.825 | 4887040 | 70.0098443487608 |
+| 10000 | delete 101 (a parent and what is below it) | 171.819 | 264.004 | 252.012 | 92948 | 7005.751 | 6148.239 | 5545.41 | 4881392 | 30.18195460083566 |
+| 100000 | tag 1 | 257.847 | 3.254 | 0.718 | 454 | 92348.304 | 66515.377 | 63184.229 | 48864608 | 608.437658224212 |
+| 100000 | new parent for 1 | 322.892 | 1262.791 | 1256.3 | 700 | 97747.873 | 77518.248 | 82925.948 | 48864640 | 110.53036514864573 |
+| 100000 | delete 1001 (a parent and what is below it) | 2524.027 | 4149.879 | 3545.126 | 913748 | 93819.426 | 74377.091 | 74154.094 | 48808592 | 25.202110578123214 |
+
+### Undo: a chain, every body joined to the next
+
+| bodies | edit | UndoLog edit | undo | redo | bytes | SnapshotUndo edit | undo | redo | bytes | snapshot / log (edit + undo) |
+|---:|:--|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | one field of 1 | 5.103 | 0.24 | 0.209 | 318 | 987.742 | 974.137 | 1129.661 | 975864 | 367.18678644956015 |
+| 1000 | limits of a joint | 6.797 | 1.861 | 1.887 | 348 | 1311.691 | 1492.024 | 1466.124 | 975864 | 323.82940632940637 |
+| 1000 | 1 deleted, 2 joints | 16.5 | 4.21 | 8.238 | 1596 | 1062.9 | 1381.458 | 1432.97 | 975896 | 118.02790922259778 |
+| 10000 | one field of 1 | 44.216 | 0.417 | 0.252 | 318 | 14233.123 | 15544.067 | 15049.622 | 9759864 | 667.1563641251988 |
+| 10000 | limits of a joint | 257.077 | 124.291 | 111.17 | 348 | 15054.282 | 13670.589 | 13730.583 | 9759864 | 75.32061158775775 |
+| 10000 | 1 deleted, 2 joints | 422.567 | 115.972 | 221.526 | 1596 | 11266.538 | 11288.289 | 11954.705 | 9759896 | 41.881510902645864 |
+
+### Undo: steps in the log (one field of one of 1000 bodies each; microseconds per step)
+
+| log | steps | edit | undo | redo | bytes per step | MB |
+|:--|---:|---:|---:|---:|---:|---:|
+| UndoLog | 1 | 24.478 | 9.397 | 6.277 | 319 | 0.000319 |
+| UndoLog | 10 | 3.0921000000000003 | 0.34950000000000003 | 0.6371 | 319 | 0.00319 |
+| UndoLog | 100 | 2.7691800000000004 | 0.20259000000000002 | 0.22296000000000002 | 319 | 0.0319 |
+| UndoLog | 1000 | 2.634298 | 0.33041 | 0.39403 | 319 | 0.319 |
+| UndoLog | 10000 | 2.965289 | 0.29980809999999997 | 0.40140139999999996 | 319 | 3.19 |
+| UndoLog | 100000 | 3.09406911 | 0.29300752 | 0.42017296 | 319 | 31.9 |
+| SnapshotUndo | 1 | 270.50600000000003 | 328.70300000000003 | 300.406 | 360480 | 0.36048 |
+| SnapshotUndo | 10 | 283.6551 | 302.2783 | 309.8118 | 360480 | 3.6048 |
+| SnapshotUndo | 100 | 303.47416000000004 | 379.29282 | 345.26300000000003 | 360480 | 36.048 |
 
 ### Undo: ECS entities, `EntityUndo` on each storage backend (microseconds, median of 7 )
 
 | backend | entities | delete 1 | undo | change 1 component | undo | 100 changes in one transaction | undo |
 |:--|---:|---:|---:|---:|---:|---:|---:|
-| sparse set | 1000 | 19.765 | 0.414 | 0.295 | 0.169 | 20.84 | 7.147 |
-| sparse set | 10000 | 21.19 | 0.622 | 0.394 | 0.189 | 23.171 | 7.683 |
-| sparse set | 100000 | 19.754 | 0.492 | 0.328 | 0.167 | 21.492 | 6.874 |
-| archetype | 1000 | 23.32 | 0.657 | 0.553 | 0.156 | 46.971 | 8.357 |
-| archetype | 10000 | 24.419 | 0.878 | 0.687 | 0.18 | 49.628 | 8.993 |
-| archetype | 100000 | 18.474 | 0.717 | 0.488 | 0.118 | 38.937 | 7.678 |
-| chunked | 1000 | 20.78 | 0.541 | 0.413 | 0.245 | 22.309 | 12.01 |
-| chunked | 10000 | 20.821 | 0.475 | 0.387 | 0.269 | 23.969 | 12.225 |
-| chunked | 100000 | 23.69 | 0.538 | 0.391 | 0.286 | 26.012 | 14.048 |
-| bitset | 1000 | 9.44 | 0.315 | 0.301 | 0.14 | 21.985 | 7.65 |
-| bitset | 10000 | 10.903 | 0.528 | 0.425 | 0.191 | 24.048 | 8.804 |
-| bitset | 100000 | 10.465 | 0.472 | 0.416 | 0.161 | 23.956 | 8.416 |
-| reactive | 1000 | 25.353 | 0.585 | 0.661 | 0.23 | 39.157 | 13.312 |
-| reactive | 10000 | 25.553 | 0.618 | 0.479 | 0.21 | 39.499 | 13.432 |
-| reactive | 100000 | 17.016 | 0.479 | 0.402 | 0.163 | 25.702 | 8.747 |
-| naive | 1000 | 8.076 | 0.205 | 0.149 | 0.111 | 10.904 | 5.511 |
-| naive | 10000 | 8.036 | 0.168 | 0.157 | 0.114 | 11.017 | 5.548 |
-| naive | 100000 | 8.117 | 0.161 | 0.155 | 0.138 | 11.006 | 5.55 |
+| sparse set | 1000 | 4.12 | 0.217 | 0.379 | 0.189 | 28.623 | 12.448 |
+| sparse set | 10000 | 4.041 | 0.219 | 0.383 | 0.156 | 28.18 | 12.298 |
+| sparse set | 100000 | 4.238 | 0.355 | 0.386 | 0.237 | 31.694 | 12.864 |
+| archetype | 1000 | 4.169 | 0.251 | 0.357 | 0.185 | 27.58 | 12.544 |
+| archetype | 10000 | 4.235 | 0.249 | 0.378 | 0.198 | 30.484 | 13.46 |
+| archetype | 100000 | 4.488 | 0.276 | 0.435 | 0.257 | 30.285 | 12.995 |
+| chunked | 1000 | 3.887 | 0.261 | 0.396 | 0.194 | 28.773 | 13.25 |
+| chunked | 10000 | 4.119 | 0.295 | 0.412 | 0.216 | 28.496 | 13.476 |
+| chunked | 100000 | 3.966 | 0.25 | 0.401 | 0.167 | 29.021 | 12.978 |
+| bitset | 1000 | 4.146 | 0.229 | 0.463 | 0.232 | 29.858 | 13.575 |
+| bitset | 10000 | 4.026 | 0.217 | 0.44 | 0.207 | 27.682 | 13.019 |
+| bitset | 100000 | 3.979 | 0.237 | 0.396 | 0.197 | 27.782 | 13.227 |
+| reactive | 1000 | 4.127 | 0.305 | 0.433 | 0.231 | 30.285 | 15.792 |
+| reactive | 10000 | 4.537 | 0.53 | 0.638 | 0.325 | 30.918 | 20.875 |
+| reactive | 100000 | 4.295 | 0.299 | 0.431 | 0.201 | 30.889 | 16.042 |
+| naive | 1000 | 5.292 | 0.284 | 0.563 | 0.277 | 33.682 | 16.169 |
+| naive | 10000 | 3.896 | 0.171 | 0.427 | 0.187 | 32.301 | 15.247 |
+| naive | 100000 | 3.863 | 0.147 | 0.356 | 0.162 | 26.461 | 12.032 |
 
 ## Large worlds (17.8)
 

@@ -135,11 +135,34 @@ struct JointExt(Copyable, ImplicitlyCopyable, Movable):
             0, z, z, z, z, z, z,
         )
 
+    def at_rest(self) -> Self:
+        """The same ext with every accumulated impulse 0."""
+        var out = self
+        out.acc_lo = 0
+        out.acc_hi = 0
+        out.acc_motor = 0
+        out.acc_spring = 0
+        out.acc_cone = 0
+        out.d6_acc_lin = Vec3(0, 0, 0, 0)
+        out.d6_acc_ang = Vec3(0, 0, 0, 0)
+        return out
+
     def active(self) -> Bool:
         return self.lim_on or self.cone >= 0 or self.motor != MotorMode.off or self.s_hertz > 0 or self.d6_mode != 0
 
     def d6_axis_mode(self, k: Int) -> D6Axis:
         return D6Axis.from_code((self.d6_mode >> (2 * k)) & 3).or_else(.free)
+
+
+@fieldwise_init
+struct JointRow(Copyable, ImplicitlyCopyable, Movable):
+    """What a host sets on one joint (ROADMAP 17.43, undo): the joint, its limits / motor / spring, and its break
+    thresholds. The impulses in it are not put back (`ContactScene6.set_joint_row`)."""
+
+    var joint: Joint6
+    var ext: JointExt
+    var break_force: Real
+    var break_torque: Real
 
 
 comptime D6_ALL_LOCKED = 0b010101010101

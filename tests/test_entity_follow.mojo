@@ -246,6 +246,65 @@ def _changes(mut s: Suite) raises:
     _tick(w, 2)
 
 
+def _made_dynamic(mut s: Suite) raises:
+    """Followers made dynamic through the scene, which the world is not told: they are the solver's at once, not only from
+    the next tick on."""
+    var w = _world(0)
+    var root = w.spawn_entity(NO_ENTITY, ZERO, ID)
+    var shelf = _box(w, Vec3(2, 5, 0, 0), 0.5, True)
+    var lift = _box(w, Vec3(-2, 5, 0, 0), 0.5, True)
+    w.set_kinematic(lift)
+    for h in [shelf, lift]:
+        w.set_entity_parent(w.entity_of(h), root)
+    w.set_entity_local_pose(root, Vec3(0, 0.1, 0, 0), ID)
+    _tick(w)  # the shelf is kinematic from now on, as it has moved
+    for h in [shelf, lift]:
+        w.scene.set_dynamic(w._id(h))
+        w.set_velocity(h, ZERO, ZERO)
+    var es: List[Int64] = [w.entity_of(shelf), w.entity_of(lift)]
+    w.set_entity_local_pose(root, Vec3(0, 3, 1, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 0.5))
+    s.check(_near(w, es[0]) and _near(w, es[1]), "the parent moves: the local pose of a body that stays is another one")
+    var refused = 0
+    for e in es:
+        try:
+            w.set_entity_local_pose(e, Vec3(1, 1, 1, 0), ID)
+        except:
+            refused += 1
+    s.eqi(refused, 2, "and cannot be set")
+    var v = _world()
+    v.load(w.save())
+    s.check(_same(v.entity_local_pose(es[0]), w.entity_local_pose(es[0])) and v.hash() == w.hash(), "a copy says the same")
+    var above = _box(w, Vec3(2, 7, 0, 0), 0.5, True)
+    w.set_entity_parent(w.entity_of(above), es[0])
+    _tick(w, 3)
+    s.check(w.scene.bset.is_static(w._id(above).index()), "a static body on one that stands still stays static")
+
+    for h in [shelf, lift]:
+        w.set_kinematic(h)
+        w.scene.set_dynamic(w._id(h))
+        w.teleport(h, w.state(h).pos + Vec3(0, 1, 0, 0), ID)
+        w.set_kinematic(h)
+    var at = w.state(shelf).pos
+    _tick(w, 2)
+    s.check(length(w.state(shelf).pos - at) == 0, "kinematic again before the next tick: it follows from where it is by now")
+    w.set_entity_local_pose(root, Vec3(0, 4, 1, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 0.5))
+    _tick(w)
+    s.check(abs(w.state(shelf).pos[1] - at[1] - 1) < 1e-5, "and goes along")
+    w.set_entity_parent(es[0], NO_ENTITY)
+    s.check(w.scene.bset.is_kinematic(w._id(shelf).index()), "let go it stays kinematic, as it was made last")
+
+    # a static body that moved with its parent, made dynamic and then kinematic before the next tick
+    var rack = _box(w, Vec3(4, 9, 0, 0), 0.5, True)
+    var er = w.entity_of(rack)
+    w.set_entity_parent(er, root)
+    w.set_entity_local_pose(root, Vec3(0, 5, 1, 0), ID)
+    _tick(w)
+    w.scene.set_dynamic(w._id(rack))
+    w.set_kinematic(rack)
+    w.set_entity_parent(er, NO_ENTITY)
+    s.check(w.scene.bset.is_kinematic(w._id(rack).index()), "let go it is not static again: the game made it kinematic")
+
+
 def _shapes(mut s: Suite) raises:
     var w = _world()
     var p = _box(w, Vec3(0, 5, 0, 0), 0.5, True)
@@ -392,6 +451,7 @@ def main() raises:
     _group(s)
     _teleports(s)
     _changes(s)
+    _made_dynamic(s)
     _shapes(s)
     _level(s)
     _saves(s)

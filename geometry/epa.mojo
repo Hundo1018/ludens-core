@@ -211,6 +211,15 @@ def _mk_face(
     return _Face(i0, i1, i2, n, dot(n, v0))
 
 
+def _closest(faces: List[_Face]) -> Int:
+    """The first of the faces with the smallest distance from the origin."""
+    var best = 0
+    for i in range(1, len(faces)):
+        if faces[i].d < faces[best].d:
+            best = i
+    return best
+
+
 def _add_edge(mut edges: List[_Edge], a: Int, b: Int):
     """Accumulate horizon edges: an edge shared by two removed faces cancels,
     edges seen once form the horizon loop."""
@@ -285,18 +294,12 @@ def epa3[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
     faces.append(_mk_face(verts, 0, 2, 3, interior))
     faces.append(_mk_face(verts, 1, 2, 3, interior))
 
-    var best = 0
+    var best = _closest(faces)
     for _ in range(64):
-        best = 0
-        var best_d = faces[0].d
-        for i in range(1, len(faces)):
-            if faces[i].d < best_d:
-                best_d = faces[i].d
-                best = i
-        if best_d >= Real(1e29):
-            return _touch_fallback(a, b)  # every face degenerate
+        if faces[best].d >= Real(1e29):
+            break
         var w = _wsupport(a, b, faces[best].n)
-        if dot(w.v, faces[best].n) - best_d < Real(1e-4):
+        if dot(w.v, faces[best].n) - faces[best].d < Real(1e-4):
             break  # support no longer expands past the closest face
         var kept = List[_Face]()
         var edges = List[_Edge]()
@@ -309,6 +312,8 @@ def epa3[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
                 kept.append(faces[i])
         if len(kept) == len(faces):
             break  # numerically stuck: accept the current closest face
+        if len(kept) == 0:
+            return _touch_fallback(a, b)  # in front of every face: too flat for Float32 to have an inside
         var wi = len(verts)
         verts.append(w)
         for e in range(len(edges)):
@@ -316,6 +321,9 @@ def epa3[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
                 _mk_face(verts, edges[e].a, edges[e].b, wi, interior)
             )
         faces = kept^
+        best = _closest(faces)
+    if faces[best].d >= Real(1e29):
+        return _touch_fallback(a, b)  # every face degenerate
 
     # Witness points: barycentric coordinates of the origin's projection
     # onto the closest face, applied to the tracked A/B supports.

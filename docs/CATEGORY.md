@@ -196,6 +196,7 @@ LES 對照列,`test_lbm_les` 的 seam 從此有量測(見末列)。
 | 線性解:全域 CG/PCG vs 局部 Jacobi 掃;Jacobi 前條件子 on/off | numerics/cg.mojo、sparse.mojo | 同一線性系統的迭代子家族;matrix-free 與顯式 CSR 兩路徑 | `test_numerics` | `bench_numerics` |
 | FEM 隱式步的線性解:matrix-free CG / 組裝後稀疏 Cholesky(RCM)/ IC(0)-PCG(17.84,`FemBody.solver`) | physics/fem.mojo、numerics/cholesky.mojo | 同一 `A = M − dt² ∂f/∂x` 系統的三種解法;組裝矩陣作用於向量 = matrix-free 運算子(2.7e-5 / 57.9);2 s 懸臂尖端軌跡三者差 ≤ 2.1e-7 m;非對稱系統另有 GMRES(m)(`numerics/gmres.mojo`,`test_solvers`) | `test_fem_solvers`、`test_solvers` | `bench_fem` |
 | LBM Smagorinsky LES vs 純 BGK(常數為 0 ⇒ 逐位相同) | fluid/lbm.mojo(`eddy_viscosity`) | 同一碰撞算子的湍流閉合變體;優勢區是粗網格高 Re(BGK 發散、LES 收斂) | `test_lbm_les` | `bench_lbm`(LES 表) |
+| 編輯的還原:欄位差分 `UndoLog` vs 整份快照 `SnapshotUndo`(17.43,`EditLog` trait) | embed/undo.mojo | 同一「編輯 ↦ 還原點」態射的兩種表示:差分只存變了的欄位與被刪物體的整列,快照存兩份世界;編輯後沒跑 tick 時,兩者還原出的世界除了暖啟動值與空格位的使用次數以外逐位相同。中間跑過 tick 就不同:快照連模擬的結果一起退回,差分只退編輯 | `test_undo_parity`(69 種編輯打亂順序的 24 組腳本,每個還原點相同,再跑 120 tick 仍相同) | `bench_undo` |
 
 ### 2.2 `diag`(可觀測性層,Phase 17.9/17.10/17.32–17.34,2026-09-27)
 

@@ -476,7 +476,7 @@ state_io snapshot of the pair: 16744 bytes
   rolling down 20 deg: 8 segments 2.2345397  16 segments 2.234531  analytic 2/3 g sin 2.2345319
   standing r 0.3 hl 0.7 on a 16-gon base: y 0.69989836  axis y 1.0
   lying on the floor: y 0.29952282
-[PASS] cylinder - 7 / 7 checks
+[PASS] cylinder - 11 / 11 checks
 --- tests/test_dbvh.mojo ---
   1e4 boxes, 5 frames: brute-force pairs 2306
 [PASS] dbvh - 5 / 5 checks
@@ -579,7 +579,7 @@ lattice: 50 / 50  ring: 12
   300 signatures over 9 types: with A 150 / 150  A without B 75 / 75
 [PASS] ecs_query - 24 / 24 checks
 --- tests/test_ecs_respawn.mojo ---
-[PASS] ecs_respawn - 6 / 6 checks
+[PASS] ecs_respawn - 12 / 12 checks
 --- tests/test_ellipsoid.mojo ---
   equal radii 0.5 on a box floor: y 0.4997246  sphere r 0.5: y 0.49972457
   radii (1, 0.5, 0.7) lying: y 0.4997246
@@ -599,11 +599,11 @@ lattice: 50 / 50  ring: 12
 --- tests/test_embed_touching.mojo ---
 [PASS] embed_touching - 6 / 6 checks
 --- tests/test_entity_change_undo.mojo ---
-[PASS] entity_change_undo - 15 / 15 checks
+[PASS] entity_change_undo - 27 / 27 checks
 --- tests/test_entity_undo.mojo ---
 [PASS] entity_undo - 25 / 25 checks
 --- tests/test_epa.mojo ---
-[PASS] epa - 8 / 8 checks
+[PASS] epa - 12 / 12 checks
 --- tests/test_erosion.mojo ---
 fBm tile: total height 923.3265364848921 -> 923.3265046216547  relative to sum |h| 6.981836141718487e-09
 sloped tile: height change lower quarter 2848.1264634132385  upper half -3509.4590520858765  max |change| 4.850215
@@ -1391,7 +1391,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
   sleeping stacks + filter change at step 150: copied after the change 2848
   heightfield raised under resting boxes at step 120: box at x 0, y 0.29970452
-[PASS] np_reuse - 8 / 8 checks
+[PASS] np_reuse - 12 / 12 checks
 --- tests/test_numerics.mojo ---
   poisson n 8  iters 4  residual 0.0  worst error 0.0
   poisson n 64  iters 32  residual 0.0  worst error 0.0
@@ -1707,8 +1707,9 @@ joint_break : hash differs | save -> load restores
 entity_tags : hash differs | save -> load restores
 entity_group : hash differs | save -> load restores
 entity_sent : hash differs | save -> load restores
+contact_rule : hash differs | save -> load restores
 water : hash differs after one more tick
-[PASS] save_coverage - 25 / 25 checks
+[PASS] save_coverage - 26 / 26 checks
 --- tests/test_scene_io.mojo ---
 [PASS] scene_io - 44 / 44 checks
 --- tests/test_scene_joints.mojo ---
@@ -2476,13 +2477,13 @@ hierarchy script archetype cycles refused 471 entities removed 405
 --- tests/test_scratch_block.mojo ---
 [PASS] scratch_block - 52 / 52 checks
 --- tests/test_snapshot_handles.mojo ---
-[PASS] snapshot_handles - 12 / 12 checks
+[PASS] snapshot_handles - 19 / 19 checks
 --- tests/test_embed_entities.mojo ---
-[PASS] embed_entities - 67 / 67 checks
+[PASS] embed_entities - 79 / 79 checks
 --- tests/test_entity_follow.mojo ---
   crate on the deck: largest gap 0.0006876886
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
-[PASS] entity_follow - 46 / 46 checks
+[PASS] entity_follow - 54 / 54 checks
 --- tests/test_entity_events.mojo ---
   random pile: 57504 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 49 / 49 checks
@@ -2492,3 +2493,35 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] netcode_churn - 39 / 39 checks
 --- tests/test_snapshot_scales.mojo ---
 [PASS] snapshot_scales - 11 / 11 checks
+--- tests/test_undo_scene.mojo ---
+[PASS] undo_scene - 47 / 47 checks
+--- tests/test_undo_shapes.mojo ---
+[PASS] undo_shapes - 90 / 90 checks
+--- tests/test_undo_terrain.mojo ---
+  one small dig on 1024 x 1024 corners: 9171 bytes
+[PASS] undo_terrain - 39 / 39 checks
+--- tests/test_undo_entities.mojo ---
+[PASS] undo_entities - 353 / 353 checks
+--- tests/test_undo_history.mojo ---
+[PASS] undo_history - 71 / 71 checks
+--- tests/test_undo_corners.mojo ---
+[PASS] undo_corners - 60 / 60 checks
+--- tests/test_undo_merge.mojo ---
+  60 random runs: 600 steps, merged into 176
+[PASS] undo_merge - 40 / 40 checks
+--- tests/test_undo_parity.mojo ---
+[PASS] undo_parity - 2 / 2 checks
+--- tests/test_relations_watch.mojo ---
+[PASS] relations_watch - 22 / 22 checks
+--- tests/test_field_diff.mojo ---
+[PASS] field_diff - 18 / 18 checks
+--- tests/test_body_image.mojo ---
+[PASS] body_image - 81 / 81 checks
+--- tests/test_collider_row.mojo ---
+[PASS] collider_row - 24 / 24 checks
+--- tests/test_slot_reuse.mojo ---
+  second mesh, first corner after 1 s at 1 m/s: -2.0000007 2.0 -3.0
+  crate on the plain floor after 2 s: vx 6.321352e-08
+[PASS] slot_reuse - 19 / 19 checks
+--- tests/test_snapshot_rules.mojo ---
+[PASS] snapshot_rules - 23 / 23 checks
