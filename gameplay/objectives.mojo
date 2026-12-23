@@ -5,8 +5,8 @@ flag change - any integer event type) up to a target; it becomes active
 when all its prerequisites are complete. `optional` objectives do not block
 `all_required_done`. Progress is plain values, so it saves and replays.
 
-Dispatch is the seam: `DISPATCH_LINEAR` scans every objective per event,
-`DISPATCH_INDEXED` looks up the objectives listening to that event type
+Dispatch is the seam: `ObjectiveDispatch.linear` scans every objective per event,
+`ObjectiveDispatch.indexed` looks up the objectives listening to that event type
 (an inverted index extended on `add`). Either way only the listeners'
 activeness is snapshotted before the hits. Both complete the same objectives in
 the same order (`test_flow`); the index pays off with many objectives and
@@ -22,8 +22,29 @@ gate" can be an objective without a separate event per flag.
 
 from .flow import Flags
 
-comptime DISPATCH_LINEAR = 0
-comptime DISPATCH_INDEXED = 1
+
+enum ObjectiveDispatch(Equatable, ImplicitlyCopyable, Writable):
+    """How an event finds the objectives that listen to it; both give the same result."""
+
+    case linear
+    case indexed
+
+    def code(self) -> Int:
+        match self:
+            case .linear:
+                return 0
+            case .indexed:
+                return 1
+
+    @staticmethod
+    def from_code(code: Int) raises -> Self:
+        match code:
+            case 0:
+                return .linear
+            case 1:
+                return .indexed
+            case _:
+                raise Error(String("ObjectiveDispatch: no dispatch ", code))
 
 
 @fieldwise_init
@@ -38,11 +59,11 @@ struct Objective(Copyable, ImplicitlyCopyable, Movable):
 struct ObjectiveLog(Copyable, Movable):
     var objs: List[Objective]
     var prereq: List[List[Int]]
-    var mode: Int
+    var mode: ObjectiveDispatch
     var index: List[List[Int]]  # event type -> objectives
     var completed: List[Int]  # in completion order
 
-    def __init__(out self, mode: Int = DISPATCH_INDEXED):
+    def __init__(out self, mode: ObjectiveDispatch = .indexed):
         self.objs = List[Objective]()
         self.prereq = List[List[Int]]()
         self.mode = mode
@@ -88,7 +109,7 @@ struct ObjectiveLog(Copyable, Movable):
         # snapshot which listeners are active before any hit, so an
         # objective unlocked by this event starts counting with the next one
         var listeners = List[Int]()
-        if self.mode == DISPATCH_LINEAR:
+        if self.mode == .linear:
             for i in range(len(self.objs)):
                 if self.objs[i].event_type == event_type:
                     listeners.append(i)

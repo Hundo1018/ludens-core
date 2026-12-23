@@ -20,6 +20,7 @@ solver's speculative stage already bounds angular tunnelling for box-scale
 spin, and the cast is re-run every substep.
 """
 
+from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, cross
 from collision.manifold import Axes3
 
@@ -81,7 +82,7 @@ def swept_box_toi(
         var d0 = dot(d, l)
         var v = dot(rel_disp, l)
         var r = _radius(axa, ha, l) + _radius(axb, hb, l)
-        var pen = (r - abs(d0)) / dot(l, l) ** 0.5  # overlap at t = 0 along unit l
+        var pen = (r - abs(d0)) / sqrt(dot(l, l))  # overlap at t = 0 along unit l
         if pen < min_pen:
             min_pen = pen
             closing = v * d0 < 0 or (d0 == 0 and abs(v) >= 1e-12)

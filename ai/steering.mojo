@@ -14,8 +14,8 @@ dense flock stalls and its headings jitter instead of aligning (measured in
 `test_ai_steering`'s development: local alignment stayed near 0.5).
 Deterministic.
 
-`Formation`: slot offsets in the leader's frame (`FORMATION_LINE`,
-`FORMATION_COLUMN`, `FORMATION_WEDGE`); `slot_world(leader_pos, leader_fwd,
+`Formation`: slot offsets in the leader's frame (`FormationKind`:
+line, column, wedge); `slot_world(leader_pos, leader_fwd,
 i)` gives slot i in the world; followers `arrive` at their slots.
 """
 
@@ -24,9 +24,11 @@ from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot
 from spatial.cell_sort import CellSort
 
-comptime FORMATION_LINE = 0
-comptime FORMATION_COLUMN = 1
-comptime FORMATION_WEDGE = 2
+
+enum FormationKind(Equatable, ImplicitlyCopyable, Writable):
+    case line
+    case column
+    case wedge
 
 
 def _len(v: Vec3) -> Real:
@@ -258,10 +260,10 @@ struct Flock(Movable, Sized):
 
 
 struct Formation(Copyable, Movable):
-    var kind: Int
+    var kind: FormationKind
     var spacing: Real
 
-    def __init__(out self, kind: Int, spacing: Real):
+    def __init__(out self, kind: FormationKind, spacing: Real):
         self.kind = kind
         self.spacing = spacing
 
@@ -269,14 +271,15 @@ struct Formation(Copyable, Movable):
         """Offset of slot i (0 = right behind / beside the leader) in the
         leader frame: +x right, -z behind."""
         var s = self.spacing
-        if self.kind == FORMATION_LINE:
-            var side = Real(1) if i % 2 == 0 else Real(-1)
-            return Vec3(side * s * Real(i // 2 + 1), 0, 0, 0)
-        if self.kind == FORMATION_COLUMN:
-            return Vec3(0, 0, -s * Real(i + 1), 0)
         var side = Real(1) if i % 2 == 0 else Real(-1)
         var row = Real(i // 2 + 1)
-        return Vec3(side * s * row, 0, -s * row, 0)
+        match self.kind:
+            case .line:
+                return Vec3(side * s * row, 0, 0, 0)
+            case .column:
+                return Vec3(0, 0, -s * Real(i + 1), 0)
+            case .wedge:
+                return Vec3(side * s * row, 0, -s * row, 0)
 
     def slot_world(self, leader_pos: Vec3, leader_fwd: Vec3, i: Int) -> Vec3:
         var f = leader_fwd

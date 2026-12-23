@@ -60,6 +60,7 @@ from std.math import sqrt, acos
 from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.quat import Quat
+from geometry.ray_capsule import closest_on_segment, ray_capsule
 from collision.world_query import QueryFilter, Hit, QueryShape, Penetration, pose3_of
 from physics.rigid6 import Body6
 from physics.solver6 import ContactScene6
@@ -106,71 +107,18 @@ struct ShapeSweep(CharacterSweep):
         return sc.shape_cast(QueryShape.rounded_box(half, rounding), pose3_of(at, orient), d, dist, f)
 
 
-def _closest_on_seg(a: Vec3, b: Vec3, p: Vec3) -> Vec3:
-    var ab = b - a
-    var l2 = dot(ab, ab)
-    if l2 <= _EPS * _EPS:
-        return a
-    var t = max(Real(0), min(Real(1), dot(p - a, ab) / l2))
-    return a + ab * t
-
-
-def _ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: Real) -> Real:
-    """Entry distance of the ray (o, unit d) into the sphere, -1 if none."""
-    var oc = o - c
-    var bb = dot(d, oc)
-    var cc = dot(oc, oc) - r * r
-    var h = bb * bb - cc
-    if h < 0:
-        return -1
-    var t = -bb - sqrt(h)
-    return t if t >= 0 else Real(-1)
-
-
-def _ray_capsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: Real) -> Real:
-    """Entry distance of the ray (o, unit d) into the capsule a-b radius r:
-    0 if o is inside, -1 if it misses. The first entry of a union of
-    convex pieces is the earliest entry of any piece."""
-    var sp = _closest_on_seg(a, b, o)
-    if dot(o - sp, o - sp) <= r * r:
-        return 0
-    var best = Real(-1)
-    for c in [a, b]:
-        var t = _ray_sphere(o, d, c, r)
-        if t >= 0 and (best < 0 or t < best):
-            best = t
-    var ba = b - a
-    var baba = dot(ba, ba)
-    if baba > _EPS * _EPS:
-        var oa = o - a
-        var bard = dot(ba, d)
-        var baoa = dot(ba, oa)
-        var rdoa = dot(d, oa)
-        var oaoa = dot(oa, oa)
-        var qa = baba - bard * bard
-        if qa > _EPS:
-            var qb = baba * rdoa - baoa * bard
-            var qc = baba * oaoa - baoa * baoa - r * r * baba
-            var h = qb * qb - qa * qc
-            if h >= 0:
-                var t = (-qb - sqrt(h)) / qa
-                var y = baoa + t * bard
-                if t >= 0 and y > 0 and y < baba and (best < 0 or t < best):
-                    best = t
-    return best
-
-
 def _capsule_time(h: Hit, a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real) -> Hit:
     """When the capsule moving along `d` reaches the hit point, with the
     contact normal from that point toward the capsule's axis."""
     if not h.hit:
         return Hit.miss()
-    var t = _ray_capsule(h.point, -d, a, b, r)
-    if t < 0 or t > dist:
+    guard case .some(t) = ray_capsule(h.point, -d, a, b, r) else:
+        return Hit.miss()
+    if t > dist:
         return Hit.miss()
     var out = h
     out.t = t
-    var c = _closest_on_seg(a + d * t, b + d * t, h.point)
+    var c = closest_on_segment(a + d * t, b + d * t, h.point)
     var n = c - h.point
     var nl = length(n)
     if nl > _EPS and t > 0:
@@ -351,7 +299,7 @@ struct RaySweep(CharacterSweep):
                     pts.append(a + ax * s + u * r)
         # Every ray hit is a point q on an obstacle's surface; the capsule
         # reaches q exactly when the ray from q backwards along the move
-        # enters the capsule (`_ray_capsule`). The earliest such time over
+        # enters the capsule (`ray_capsule`). The earliest such time over
         # all hits is the answer, with the normal from q to the capsule's
         # axis, so an edge between two rays (a step's corner) still gives
         # the rounded normal the shape sweep would.
@@ -370,7 +318,7 @@ struct RaySweep(CharacterSweep):
             if best_k < 0:
                 break
             var p0 = pts[best_k]
-            var sp = _closest_on_seg(a, b, p0)
+            var sp = closest_on_segment(a, b, p0)
             var n0 = p0 - sp
             var nl = length(n0)
             if nl < _EPS:
@@ -380,7 +328,7 @@ struct RaySweep(CharacterSweep):
             pts = List[Vec3](capacity=len(patch) + 1)
             pts.append(p0)
             for q in patch:
-                var sq = _closest_on_seg(a, b, q)
+                var sq = closest_on_segment(a, b, q)
                 var e = q - sq
                 var el = length(e)
                 if el < _EPS:

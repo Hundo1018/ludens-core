@@ -48,13 +48,7 @@ from physics.state_io import StateWriter, StateReader
 from diag.counters import VEHICLE_FORCE_DROPPED
 from .vehicle_tire import TireModel, solve_axis
 from .vehicle_wheel import WheelCast, RayWheel, WheelHit
-from .vehicle_drive import (
-    DriveConfig,
-    TorqueCurve,
-    split_axle,
-    RAD_S_TO_RPM,
-    DIFF_OPEN,
-)
+from .vehicle_drive import DriveConfig, TorqueCurve, split_axle, RAD_S_TO_RPM, Differential
 
 comptime _UP = Vec3(0, 1, 0, 0)
 comptime _FWD = Vec3(1, 0, 0, 0)
@@ -505,7 +499,7 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
             if axles == 2 and (axle_mask & 1) == 1:
                 share = self.cfg.drive.front_bias if a == 0 else (1 - self.cfg.drive.front_bias)
             axle_t[a] = total * share
-        if axles == 2 and self.cfg.drive.axle_diff_kind != DIFF_OPEN:
+        if axles == 2 and self.cfg.drive.axle_diff_kind != Differential.open:
             # a diff / limited slip between the two driven axles replaces the fixed split: the slower axle gets more
             var w1 = Real(0)
             var n1 = 0

@@ -31,10 +31,7 @@ from physics.solver_config import SolverConfig
 from physics.serialize import BinWriter, BinReader
 from physics.joints6 import JOINT_BROKEN
 from gameplay.ragdoll import Ragdoll
-from gameplay.ragdoll_ctl import (
-    segment_masses, RagdollModes, balance_assist, grab, release,
-    MODE_ACTIVE, MODE_STUMBLE, MODE_LIMP, MODE_GETUP,
-)
+from gameplay.ragdoll_ctl import segment_masses, RagdollModes, balance_assist, grab, release, RagdollMode
 from gameplay.balance import center_of_mass
 
 comptime DT: Real = 1.0 / 60.0
@@ -67,19 +64,19 @@ def main() raises:
     var md = RagdollModes()
     md.on_hit(50)
     var st = md.update(0.1, 0, True, True, 1)
-    var stumble_ok = md.mode == MODE_STUMBLE and st == md.stumble_strength
+    var stumble_ok = md.mode == RagdollMode.stumble and st == md.stumble_strength
     for _ in range(6):
         st = md.update(0.1, 0, True, True, 1)
-    var back_ok = md.mode == MODE_ACTIVE and st == 1
+    var back_ok = md.mode == RagdollMode.active and st == 1
     md.on_hit(150)
     st = md.update(0.1, 2.0, False, False, 1)
-    var limp_ok = md.mode == MODE_LIMP and st == 0 and md.blend == 1
+    var limp_ok = md.mode == RagdollMode.limp and st == 0 and md.blend == 1
     for _ in range(10):
         _ = md.update(0.1, 2.0, True, False, 1)  # still sliding: stays limp
-    var held = md.mode == MODE_LIMP
+    var held = md.mode == RagdollMode.limp
     for _ in range(6):
         st = md.update(0.1, 0.05, True, False, -0.8)
-    var getup_ok = md.mode == MODE_GETUP and not md.face_up and st == 1
+    var getup_ok = md.mode == RagdollMode.getup and not md.face_up and st == 1
     # snapshot mid get-up, continue both
     _ = md.update(0.2, 0, True, True, 1)
     var w = BinWriter()
@@ -95,16 +92,16 @@ def main() raises:
         blends.append(md.blend)
         same = same and md.mode == copy.mode and md.blend == copy.blend and md.timer == copy.timer
     print("get-up blend:", blends[0], blends[2], blends[4], " mode at end", md.mode)
-    var end_ok = md.mode == MODE_ACTIVE and md.blend == 0
+    var end_ok = md.mode == RagdollMode.active and md.blend == 0
     var lost = RagdollModes()
     _ = lost.update(0.1, 0, True, False, 1)
-    var lost1 = lost.mode == MODE_STUMBLE
+    var lost1 = lost.mode == RagdollMode.stumble
     for _ in range(7):
         _ = lost.update(0.1, 0, True, False, 1)
     s.check(stumble_ok and back_ok, "hit 50: STUMBLE at 0.3, ACTIVE again after 0.6 s balanced")
     s.check(limp_ok and held and getup_ok, "hit 150: LIMP, held while sliding, GETUP face down after 0.5 s still")
     s.check(end_ok and blends[0] > blends[4], "get-up blend falls to 0, then ACTIVE")
-    s.check(lost1 and lost.mode == MODE_LIMP, "balance lost: STUMBLE, then LIMP")
+    s.check(lost1 and lost.mode == RagdollMode.limp, "balance lost: STUMBLE, then LIMP")
     s.check(same, "mode state round-trips through BinWriter / BinReader and continues the same")
 
     # 3. balance assist in zero gravity

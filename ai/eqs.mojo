@@ -74,8 +74,10 @@ struct EnvQuery(Movable, Sized):
     def project_to_navmesh(mut self, mesh: NavMesh, max_dy: Real = 2.0):
         for i in range(len(self.pts)):
             var p = self.pts[i]
-            var s = mesh.field.span_at(p, max_dy)
-            if s < 0 or mesh.span_poly[s] < 0:
+            guard case .some(s) = mesh.field.span_at(p, max_dy) else:
+                self.alive[i] = False
+                continue
+            if mesh.span_poly[s] < 0:
                 self.alive[i] = False
                 continue
             self.pts[i] = Vec3(p[0], mesh.height_at(mesh.span_poly[s], p), p[2], 0)

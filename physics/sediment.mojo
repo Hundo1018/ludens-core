@@ -22,6 +22,7 @@ own pressure); only drag is exchanged, so `fluid_impulse` is minus the
 grains' drag impulse exactly.
 """
 
+from std.math import sqrt
 from geometry.vec import Real, Vec3
 from fluid.lbm import Lbm
 from .cloth_air import lattice_corners, lattice_velocity, lattice_momentum
@@ -76,7 +77,7 @@ struct Sediment(Movable):
     def settling_speed(self, gravity: Vec3) -> Real:
         """Stokes terminal speed in still fluid, |g| (1 - rho / rho_p) / beta."""
         var g = gravity * (1 - self.rho / self.rho_p)
-        return (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) ** 0.5 / self.beta()
+        return sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) / self.beta()
 
     def fluid_velocity(self, p: Vec3) -> Vec3:
         return lattice_velocity(self.lbm, self.origin, self.dx, self.dt, p)

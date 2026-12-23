@@ -15,7 +15,7 @@ from std.math import sqrt, pi
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from procedural.inertialize import Inertializer, INERT_SPLIT, INERT_MOTOR
+from procedural.inertialize import Inertializer, PoseSpace
 
 
 def _pose(p: Vec3, q: Quat) -> Tuple[List[Real], List[Real]]:
@@ -24,7 +24,7 @@ def _pose(p: Vec3, q: Quat) -> Tuple[List[Real], List[Real]]:
     return (a^, b^)
 
 
-def _at(space: Int, src_p: Vec3, src_q: Quat, dst_p: Vec3, dst_q: Quat, elapsed: Real) -> List[Real]:
+def _at(space: PoseSpace, src_p: Vec3, src_q: Quat, dst_p: Vec3, dst_q: Quat, elapsed: Real) -> List[Real]:
     var src = _pose(src_p, src_q)
     var dst = _pose(dst_p, dst_q)
     var inz = Inertializer(1, space)
@@ -58,26 +58,26 @@ def main() raises:
     var dst_p = Vec3(1, 0, 0, 0)
     var src_p = qr.rotate(dst_p)
     var one = Quat(0, 0, 0, 1)
-    var m = _at(INERT_MOTOR, src_p, qr, dst_p, one, 0.5)
-    var sp = _at(INERT_SPLIT, src_p, qr, dst_p, one, 0.5)
+    var m = _at(PoseSpace.motor, src_p, qr, dst_p, one, 0.5)
+    var sp = _at(PoseSpace.split, src_p, qr, dst_p, one, 0.5)
     var rm = sqrt(m[0] * m[0] + m[2] * m[2])
     var rs = sqrt(sp[0] * sp[0] + sp[2] * sp[2])
     print("  rotated 90 deg about a pivot, halfway: distance to pivot  motor", rm, " split", rs)
     s.check(abs(rm - 1) < 1e-4 and abs(rs - 0.70710678) < 1e-4, "motor offset swings on the arc; split cuts the chord")
 
-    var t1 = _at(INERT_MOTOR, Vec3(0.3, 0.2, -0.1, 0), one, Vec3(0, 0, 0, 0), one, 0.37)
-    var t2 = _at(INERT_SPLIT, Vec3(0.3, 0.2, -0.1, 0), one, Vec3(0, 0, 0, 0), one, 0.37)
+    var t1 = _at(PoseSpace.motor, Vec3(0.3, 0.2, -0.1, 0), one, Vec3(0, 0, 0, 0), one, 0.37)
+    var t2 = _at(PoseSpace.split, Vec3(0.3, 0.2, -0.1, 0), one, Vec3(0, 0, 0, 0), one, 0.37)
     var q1 = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.8)
-    var r1 = _at(INERT_MOTOR, Vec3(0, 0, 0, 0), q1, Vec3(0, 0, 0, 0), one, 0.37)
-    var r2 = _at(INERT_SPLIT, Vec3(0, 0, 0, 0), q1, Vec3(0, 0, 0, 0), one, 0.37)
+    var r1 = _at(PoseSpace.motor, Vec3(0, 0, 0, 0), q1, Vec3(0, 0, 0, 0), one, 0.37)
+    var r2 = _at(PoseSpace.split, Vec3(0, 0, 0, 0), q1, Vec3(0, 0, 0, 0), one, 0.37)
     print("  pure translation: motor vs split", _dist(t1, t2, 0, 3), ";  rotation about the origin:", _dist(r1, r2, 3, 7))
     s.check(_dist(t1, t2, 0, 7) < 1e-5 and _dist(r1, r2, 0, 7) < 1e-5, "translation-only and rotation-about-origin offsets: both spaces agree")
 
-    var s0 = _at(INERT_MOTOR, src_p, qr, dst_p, one, 0)
+    var s0 = _at(PoseSpace.motor, src_p, qr, dst_p, one, 0)
     var src = _flat(src_p, qr)
-    var end = _at(INERT_MOTOR, src_p, qr, dst_p, one, 1.0)
+    var end = _at(PoseSpace.motor, src_p, qr, dst_p, one, 1.0)
     var dst = _flat(dst_p, one)
     s.check(_dist(s0, src, 0, 3) < 1e-5 and end == dst, "starts on the shown pose, ends exactly on the target")
-    var z = _at(INERT_MOTOR, dst_p, one, dst_p, one, 0.3)
+    var z = _at(PoseSpace.motor, dst_p, one, dst_p, one, 0.3)
     s.check(_dist(z, dst, 0, 7) < 1e-6, "zero offset leaves the target")
     s.finish()

@@ -20,7 +20,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from gameplay.character import CharacterController
-from gameplay.movement import Mover, MODE_WALK, MODE_FALL, MODE_CLIMB, MODE_DRIVE
+from gameplay.movement import Mover, MoveMode
 from gameplay.replay import SimState, take, restore, checksum
 from scheduler.rng import SplitMix64
 
@@ -75,15 +75,15 @@ def main() raises:
         sc.step_soft(DT, G)
         m.update(sc, Vec3(0, 0, 0, 0), False, False, DT, G, none)
         var seat = sc.bset.bodies[car.index()].act(Vec3(0, 1, 0, 0))
-        if m.cc.position != seat or m.mode != MODE_DRIVE:
+        if m.cc.position != seat or m.mode != MoveMode.drive:
             on_seat = False
     s.check(on_seat, "driving: the character sits exactly on the seat every tick")
     m.exit_vehicle(sc, Vec3(-2, 0.5, 0, 0))
     for _ in range(90):
         sc.step_soft(DT, G)
         m.update(sc, Vec3(0, 0, 0, 0), False, False, DT, G, none)
-    print("  after 1 s driving and exiting: x", m.cc.position[0], " foot", m.cc.foot()[1], " mode", m.mode)
-    s.check(m.mode == MODE_WALK and abs(m.cc.foot()[1]) < 0.03 and abs(m.cc.position[0] - 1) < 0.05, "exits 2 m behind the car's centre (x 3 - 2) and lands")
+    print("  after 1 s driving and exiting: x", m.cc.position[0], " foot", m.cc.foot()[1], " mode", m.mode.code())
+    s.check(m.mode == MoveMode.walk and abs(m.cc.foot()[1]) < 0.03 and abs(m.cc.position[0] - 1) < 0.05, "exits 2 m behind the car's centre (x 3 - 2) and lands")
 
     # replay: a snapshot taken in the middle of a climb continues bit for bit
     var sums = List[UInt64]()
@@ -97,7 +97,7 @@ def main() raises:
                 var snap = take(st)
                 st = restore(snap)
             if t == 40:
-                print("  tick 40: mover mode", st.movers[0].mode, "(4 = climbing)")
+                print("  tick 40: mover mode", st.movers[0].mode.code(), "(4 = climbing)")
             st.movers[0].update(st.scene, Vec3(0, 0, 2, 0), False, False, DT, G, none)
         sums.append(checksum(st))
     s.check(sums[0] == sums[1], "SimState carries movers: restored mid-climb, the same checksum")

@@ -13,13 +13,13 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.fields import WaterVolume
 from gameplay.character import CharacterController
-from gameplay.movement import Mover, MoveConfig, MODEL_DIRECT, MODEL_ACCEL, MODEL_QUAKE
+from gameplay.movement import Mover, MoveConfig, MoveModel
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
 
 
-def _run(model: Int, swim: Bool) raises -> Int:
+def _run(model: MoveModel, swim: Bool) raises -> Int:
     var sc = ContactScene6[QuatBody6]()
     _ = sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 60, 0.5, 60)), Vec3(60, 0.5, 60, 0), True)
     var waters = List[WaterVolume]()
@@ -46,8 +46,8 @@ def main() raises:
     print("### Movement modes (17.67): one update\n")
     print("| model | mode | ns per update |")
     print("|---|---|---:|")
-    print("| direct | walk |", _run(MODEL_DIRECT, False), "|")
-    print("| acceleration | walk |", _run(MODEL_ACCEL, False), "|")
-    print("| quake | walk |", _run(MODEL_QUAKE, False), "|")
-    print("| acceleration | swim |", _run(MODEL_ACCEL, True), "|")
+    print("| direct | walk |", _run(MoveModel.direct, False), "|")
+    print("| acceleration | walk |", _run(MoveModel.accel, False), "|")
+    print("| quake | walk |", _run(MoveModel.quake, False), "|")
+    print("| acceleration | swim |", _run(MoveModel.accel, True), "|")
     print("")

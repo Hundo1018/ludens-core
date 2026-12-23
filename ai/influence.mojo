@@ -47,11 +47,11 @@ struct InfluenceMap(Movable):
     def idx(self, x: Int, z: Int) -> Int:
         return x + z * self.nx
 
-    def cell_of(self, p: Vec3) -> Int:
+    def cell_of(self, p: Vec3) -> Optional[Int]:
         var x = Int(floor((p[0] - self.origin[0]) / self.cell))
         var z = Int(floor((p[2] - self.origin[2]) / self.cell))
         if x < 0 or z < 0 or x >= self.nx or z >= self.nz:
-            return -1
+            return None
         return self.idx(x, z)
 
     def center(self, c: Int) -> Vec3:
@@ -63,8 +63,9 @@ struct InfluenceMap(Movable):
         return self.v[layer * self.nx * self.nz + c]
 
     def at(self, layer: Int, p: Vec3) -> Real:
-        var c = self.cell_of(p)
-        return self.get(layer, c) if c >= 0 else Real(0)
+        guard case .some(c) = self.cell_of(p) else:
+            return Real(0)
+        return self.get(layer, c)
 
     def clear(mut self, layer: Int):
         var base = layer * self.nx * self.nz
@@ -74,14 +75,13 @@ struct InfluenceMap(Movable):
     def block_from_navmesh(mut self, mesh: NavMesh):
         """A cell is blocked when no walkable navmesh span lies under its centre."""
         for c in range(self.nx * self.nz):
-            self.blocked[c] = mesh.find_span(self.center(c)) < 0
+            self.blocked[c] = mesh.find_span(self.center(c)) is None
 
     def stamp(mut self, layer: Int, p: Vec3, strength: Real, radius: Real):
         """Add strength x (1 - d / radius) to every unblocked cell within radius."""
         var base = layer * self.nx * self.nz
         var r = Int(radius / self.cell) + 1
-        var c0 = self.cell_of(p)
-        if c0 < 0:
+        guard case .some(c0) = self.cell_of(p) else:
             return
         var x0 = c0 % self.nx
         var z0 = c0 // self.nx
@@ -173,8 +173,7 @@ struct TeamVision(Movable):
         var r = Int(radius / grid.cell)
         var r2 = radius * radius
         for u in units:
-            var c0 = grid.cell_of(u)
-            if c0 < 0:
+            guard case .some(c0) = grid.cell_of(u) else:
                 continue
             var x0 = c0 % grid.nx
             var z0 = c0 // grid.nx

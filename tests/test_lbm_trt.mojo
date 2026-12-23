@@ -22,18 +22,18 @@
 from std.math import pi, sin, log
 from harness.runner import Suite
 from geometry.vec import Real
-from fluid.lbm import Lbm, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 from fluid.d3q19 import equilibrium
 
 comptime N = 11
 
 
 def _poiseuille(nu: Real, lam: Real) -> Real:
-    var ch = Lbm(4, N, 4, nu, BC_PERIODIC)
+    var ch = Lbm(4, N, 4, nu, Boundary.periodic)
     for z in range(4):
         for x in range(4):
-            ch.flag[ch.idx(x, 0, z)] = CELL_SOLID
-            ch.flag[ch.idx(x, N - 1, z)] = CELL_SOLID
+            ch.flag[ch.idx(x, 0, z)] = Cell.solid
+            ch.flag[ch.idx(x, N - 1, z)] = Cell.solid
     ch.init_uniform(1.0, 0, 0, 0)
     ch.force_x = Real(1e-5)
     ch.trt_lambda = lam
@@ -63,7 +63,7 @@ def main() raises:
 
     comptime NY = 32
     var nu_in = Real(0.03)
-    var l = Lbm(4, NY, 4, nu_in, BC_PERIODIC)
+    var l = Lbm(4, NY, 4, nu_in, Boundary.periodic)
     l.trt_lambda = 3.0 / 16.0
     for z in range(4):
         for y in range(NY):
@@ -85,8 +85,8 @@ def main() raises:
     print("  shear wave under TRT: nu measured", nu_m, " input", nu_in)
     s.check(abs(nu_m / nu_in - 1) < 0.05, "TRT recovers the input viscosity (5 %)")
 
-    var a = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
-    var b = Lbm(6, 6, 6, 0.1, BC_PERIODIC)
+    var a = Lbm(6, 6, 6, 0.1, Boundary.periodic)
+    var b = Lbm(6, 6, 6, 0.1, Boundary.periodic)
     for c in range(a.cells()):
         var x = c % 6
         for i in range(19):

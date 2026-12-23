@@ -10,8 +10,8 @@
     played that fraction of its clip; a duration and an easing curve
     (`procedural.tween` ids); while a transition runs, another may only cut
     in if the running one is `interruptible`;
-  * two transition implementations (a seam): `TRANS_FADE` samples both
-    clips and blends them with the eased weight; `TRANS_INERTIAL` samples
+  * two transition implementations (a seam): `AnimSwitch.fade` samples both
+    clips and blends them with the eased weight; `AnimSwitch.inertial` samples
     only the new clip and decays the pose difference recorded at the switch
     (`procedural.inertialize`). Once a transition is over both give the new
     clip's sample exactly;
@@ -25,26 +25,27 @@ so a copy is a snapshot: a copy taken mid-transition continues bit for bit.
 """
 
 from geometry.vec import Real
-from .anim import AnimClip, blend_poses, BLEND_DLB
+from .anim import AnimClip, blend_poses, PoseBlend
 from .anim_events import EventTrack
 from .inertialize import Inertializer
-from .tween import ease_dyn
-
-comptime COND_GT = 0  # float param > value
-comptime COND_LT = 1  # float param < value
-comptime COND_TRUE = 2  # bool param set
-comptime COND_FALSE = 3  # bool param clear
-comptime COND_TRIGGER = 4  # trigger param set (consumed on use)
-
-comptime TRANS_FADE = 0
-comptime TRANS_INERTIAL = 1
+from .tween import Ease, ease_dyn
 
 
-@fieldwise_init
-struct Cond(Copyable, ImplicitlyCopyable, Movable):
-    var kind: Int
-    var param: Int
-    var value: Real
+union Cond(ImplicitlyCopyable, Writable):
+    """One condition of a transition; the first `Int` is the parameter's index."""
+
+    case greater(Int, Real)  # float parameter > value
+    case less(Int, Real)  # float parameter < value
+    case is_true(Int)
+    case is_false(Int)
+    case triggered(Int)  # trigger parameter set; consumed when the transition is taken
+
+
+enum AnimSwitch(Equatable, ImplicitlyCopyable, Writable):
+    """How a transition shows the two clips; see the module docstring."""
+
+    case fade
+    case inertial
 
 
 @fieldwise_init
@@ -54,7 +55,7 @@ struct AnimTransition(Copyable, Movable):
     var conds: List[Cond]
     var exit_time: Real  # fraction of the source clip; < 0 = none
     var duration: Real
-    var ease: Int
+    var ease: Ease
     var interruptible: Bool
 
 
@@ -66,8 +67,8 @@ struct AnimStateDef(Copyable, ImplicitlyCopyable, Movable):
 
 struct AnimGraph(Copyable, Movable):
     var bones: Int
-    var mode: Int
-    var blend: Int
+    var mode: AnimSwitch
+    var blend: PoseBlend
     var states: List[AnimStateDef]
     var transitions: List[AnimTransition]
     var floats: List[Real]
@@ -79,7 +80,7 @@ struct AnimGraph(Copyable, Movable):
     var prev_time: Real
     var elapsed: Real
     var tr_len: Real
-    var tr_ease: Int
+    var tr_ease: Ease
     var tr_interruptible: Bool
     var in_transition: Bool
     var inert: Inertializer
@@ -91,7 +92,7 @@ struct AnimGraph(Copyable, Movable):
     var _last_r: List[Real]
     var _has_last: Bool
 
-    def __init__(out self, bones: Int, mode: Int = TRANS_FADE, blend: Int = BLEND_DLB):
+    def __init__(out self, bones: Int, mode: AnimSwitch = .fade, blend: PoseBlend = .dlb):
         self.bones = bones
         self.mode = mode
         self.blend = blend
@@ -106,7 +107,7 @@ struct AnimGraph(Copyable, Movable):
         self.prev_time = 0
         self.elapsed = 0
         self.tr_len = 0
-        self.tr_ease = 0
+        self.tr_ease = Ease.linear
         self.tr_interruptible = True
         self.in_transition = False
         self.inert = Inertializer(bones)
@@ -140,19 +141,21 @@ struct AnimGraph(Copyable, Movable):
         return len(self.triggers) - 1
 
     def _holds(self, c: Cond) -> Bool:
-        if c.kind == COND_GT:
-            return self.floats[c.param] > c.value
-        if c.kind == COND_LT:
-            return self.floats[c.param] < c.value
-        if c.kind == COND_TRUE:
-            return self.bools[c.param]
-        if c.kind == COND_FALSE:
-            return not self.bools[c.param]
-        return self.triggers[c.param]
+        match c:
+            case .greater(p, v):
+                return self.floats[p] > v
+            case .less(p, v):
+                return self.floats[p] < v
+            case .is_true(p):
+                return self.bools[p]
+            case .is_false(p):
+                return not self.bools[p]
+            case .triggered(p):
+                return self.triggers[p]
 
-    def _pick(self, clips: List[AnimClip]) -> Int:
+    def _pick(self, clips: List[AnimClip]) -> Optional[Int]:
         if self.in_transition and not self.tr_interruptible:
-            return -1
+            return None
         for k in range(len(self.transitions)):
             ref t = self.transitions[k]
             if t.dst == self.current:
@@ -170,7 +173,7 @@ struct AnimGraph(Copyable, Movable):
                     break
             if ok:
                 return k
-        return -1
+        return None
 
     def tick(
         mut self, dt: Real, clips: List[AnimClip], tracks: List[EventTrack],
@@ -178,13 +181,12 @@ struct AnimGraph(Copyable, Movable):
     ):
         """Advance by `dt` seconds, write the pose into `pos` / `rot` (3 and 4
         reals per bone) and append the events fired this tick."""
-        var k = self._pick(clips)
-        if k >= 0:
+        if case .some(k) = self._pick(clips):
             var dst = self.transitions[k].dst
             for c in self.transitions[k].conds:
-                if c.kind == COND_TRIGGER:
-                    self.triggers[c.param] = False
-            if self.mode == TRANS_INERTIAL and self._has_last:
+                if case .triggered(p) = c:
+                    self.triggers[p] = False
+            if self.mode == .inertial and self._has_last:
                 clips[self.states[dst].clip].sample(0, self._pb, self._rb)
                 self.inert.start(self._last_p, self._last_r, self._pb, self._rb, self.transitions[k].duration)
             self.prev = self.current
@@ -206,19 +208,19 @@ struct AnimGraph(Copyable, Movable):
         if self.in_transition:
             self.prev_time += dt * self.states[self.prev].speed
             self.elapsed += dt
-            if self.mode == TRANS_INERTIAL:
+            if self.mode == .inertial:
                 self.inert.advance(dt)
             if self.elapsed >= self.tr_len:
                 self.in_transition = False
         # evaluate
-        if self.in_transition and self.mode == TRANS_FADE:
+        if self.in_transition and self.mode == .fade:
             clips[self.states[self.prev].clip].sample(self.prev_time, self._pa, self._ra)
             clips[self.states[self.current].clip].sample(self.time, self._pb, self._rb)
             var w = ease_dyn(self.tr_ease, self.elapsed / self.tr_len)
             blend_poses(self._pa, self._ra, self._pb, self._rb, self.bones, w, self.blend, pos, rot)
         else:
             clips[self.states[self.current].clip].sample(self.time, pos, rot)
-            if self.in_transition and self.mode == TRANS_INERTIAL:
+            if self.in_transition and self.mode == .inertial:
                 self.inert.apply(pos, rot)
         for i in range(3 * self.bones):
             self._last_p[i] = pos[i]

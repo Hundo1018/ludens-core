@@ -29,7 +29,7 @@ def _mean_ux(l: Lbm) -> Real:
     var p = Real(0)
     var mass = Real(0)
     for c in range(l.cells()):
-        if l.flag[c] == 0:
+        if l.flag[c] == .fluid:
             var rho = l.density(c)
             p += rho * l.velocity(c)[0]
             mass += rho

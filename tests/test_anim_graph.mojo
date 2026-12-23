@@ -25,7 +25,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from gameplay.character import CharacterController
-from procedural.anim import AnimClip, BLEND_DLB, BLEND_LINEAR, BLEND_GEODESIC
+from procedural.anim import AnimClip, PoseBlend
 from procedural.anim_graph import (
     Pose, sample_phase, blend, BlendSpace1D, BlendSpace2D, layer,
     make_additive, apply_additive, root_motion, strip_root, Skeleton,

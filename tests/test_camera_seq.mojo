@@ -24,7 +24,7 @@ from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from procedural.camera_math import CameraPose, Frustum, perspective, look_rotation, spring_damp, Shake
 from procedural.sequence import Sequence, SeqCursor
-from procedural.tween import EASE_CUBIC_OUT, EASE_LINEAR
+from procedural.tween import Ease
 from gameplay.camera_rig import SpringArm, CameraBrain
 
 
@@ -87,7 +87,7 @@ def main() raises:
     var kv = seq.add_vec3_track()
     var kq = seq.add_quat_track()
     for i in range(11):
-        seq.key_scalar(ks, Real(i), Real(i * i % 7), EASE_CUBIC_OUT if i % 2 == 0 else EASE_LINEAR)
+        seq.key_scalar(ks, Real(i), Real(i * i % 7), Ease(.cubic, .end) if i % 2 == 0 else Ease.linear)
         seq.key_vec3(kv, Real(i), Vec3(Real(i), Real(10 - i), Real(i % 3), 0))
         seq.key_quat(kq, Real(i), Quat.from_axis_angle(Vec3(0, 1, 0, 0), Real(i) * 0.5))
     seq.events.add(2.5, 1)
@@ -150,7 +150,7 @@ def main() raises:
     var ca = CameraPose(Vec3(0, 0, 0, 0), Quat(0, 0, 0, 1), 1.0, 1.5, 0.1, 100)
     var cb = CameraPose(Vec3(10, 0, 0, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1.0), 0.5, 1.5, 0.1, 100)
     var cams: List[CameraPose] = [ca, cb]
-    var brain = CameraBrain(1.0, EASE_LINEAR)
+    var brain = CameraBrain(1.0, Ease.linear)
     var shown = brain.update(cams, [2, 1], 0.1, ca)
     var mid = shown
     for k in range(10):

@@ -26,7 +26,7 @@ happened to pass.
 from std.math import sqrt, pi, sin, log
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_PERIODIC, BC_TUNNEL, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 from fluid.d3q19 import viscosity_from_tau, equilibrium
 
 
@@ -44,7 +44,7 @@ def main() raises:
     # ---- 1. shear wave decay recovers the viscosity ----
     comptime NY = 32
     var nu_in = Real(0.03)
-    var l = Lbm(4, NY, 4, nu_in, BC_PERIODIC)
+    var l = Lbm(4, NY, 4, nu_in, Boundary.periodic)
     var u0 = Real(0.01)
     for z in range(4):
         for y in range(NY):
@@ -76,7 +76,7 @@ def main() raises:
 
     # ---- 2. speed of sound ----
     comptime NX = 64
-    var snd = Lbm(NX, 4, 4, Real(0.001), BC_PERIODIC)
+    var snd = Lbm(NX, 4, 4, Real(0.001), Boundary.periodic)
     snd.init_uniform(1.0, 0, 0, 0)
     var c0 = snd.idx(NX // 2, 2, 2)
     for i in range(19):
@@ -115,11 +115,11 @@ def main() raises:
     for si in range(2):
         var n = sizes[si]
         var nu = Real(0.1)
-        var ch = Lbm(4, n, 4, nu, BC_PERIODIC)
+        var ch = Lbm(4, n, 4, nu, Boundary.periodic)
         for z in range(4):
             for x in range(4):
-                ch.flag[ch.idx(x, 0, z)] = CELL_SOLID
-                ch.flag[ch.idx(x, n - 1, z)] = CELL_SOLID
+                ch.flag[ch.idx(x, 0, z)] = Cell.solid
+                ch.flag[ch.idx(x, n - 1, z)] = Cell.solid
         ch.init_uniform(1.0, 0, 0, 0)
         ch.force_x = Real(1e-5)
         for _ in range(8000):
@@ -150,7 +150,7 @@ def main() raises:
     var r = Real(4.0)
     var u = Real(0.004)
     var nu4 = Real(0.16)
-    var t = Lbm(64, 32, 32, nu4, BC_TUNNEL)
+    var t = Lbm(64, 32, 32, nu4, Boundary.tunnel)
     t.init_uniform(1.0, u, 0, 0)
     t.inlet_u = u
     t.set_solid_sphere(20, 15.5, 15.5, r)

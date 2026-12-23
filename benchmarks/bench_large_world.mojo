@@ -22,7 +22,7 @@ from geometry.quat import Quat
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
-from gameplay.large_world import WorldPos, RebasedF32, Rebaser, WorldPartition, BodySpec, SPEC_BOX
+from gameplay.large_world import WorldPos, RebasedF32, Rebaser, WorldPartition, BodySpec, BodyShape
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -103,7 +103,7 @@ def main() raises:
     var wp = WorldPartition(32, 48, 80)
     for cx in range(64):
         for k in range(16):
-            _ = wp.add(BodySpec(SPEC_BOX, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(cx) * 32 + 2 + Float64(k % 4) * 6, 0.25, 4 + Float64(k // 4) * 6), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
+            _ = wp.add(BodySpec(BodyShape.box, _v(0.25, 0.25, 0.25), 1, False, WorldPos(Float64(cx) * 32 + 2 + Float64(k % 4) * 6, 0.25, 4 + Float64(k // 4) * 6), Quat.identity(), _v(0, 0, 0), _v(0, 0, 0)))
     var scene = ContactScene6[QuatBody6]()
     var obs = List[WorldPos]()
     obs.append(WorldPos(0, 1, 16))

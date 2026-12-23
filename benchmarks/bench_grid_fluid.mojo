@@ -9,7 +9,7 @@ from std.math import pi, sin, cos
 from std.benchmark import keep
 from geometry.vec import Real
 from physics.mac_fluid import MacFluid2
-from fluid.lbm import Lbm, BC_PERIODIC
+from fluid.lbm import Lbm, Boundary
 from fluid.d3q19 import equilibrium
 from harness.bench import BenchTable, now
 from physics.flip import FlipWater2
@@ -68,7 +68,7 @@ def main() raises:
         t1 = now()
         keep(g.u[3])
         t.add("MAC " + String(n) + "^2 (MGPCG " + String(iters // steps) + " iterations / step)", n * n, "cell-step", t1 - t0, steps * n * n)
-        var l = Lbm(n, n, 1, 0.05, BC_PERIODIC)
+        var l = Lbm(n, n, 1, 0.05, Boundary.periodic)
         var k = 2 * Real(pi) / Real(n)
         for j in range(n):
             for i in range(n):

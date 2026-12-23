@@ -17,7 +17,7 @@
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
-from fluid.lbm import Lbm, BC_PERIODIC, CELL_SOLID
+from fluid.lbm import Lbm, Boundary, Cell
 
 comptime N = 31
 comptime NU: Real = 0.1
@@ -29,13 +29,13 @@ def _channel(axis_wall: Int, axis_force: Int) -> List[Real]:
     `axis_wall`), at the middle of the other axes."""
     var dims = [4, 4, 4]
     dims[axis_wall] = N
-    var l = Lbm(dims[0], dims[1], dims[2], NU, BC_PERIODIC)
+    var l = Lbm(dims[0], dims[1], dims[2], NU, Boundary.periodic)
     for z in range(dims[2]):
         for y in range(dims[1]):
             for x in range(dims[0]):
                 var c = [x, y, z]
                 if c[axis_wall] == 0 or c[axis_wall] == N - 1:
-                    l.flag[l.idx(x, y, z)] = CELL_SOLID
+                    l.flag[l.idx(x, y, z)] = Cell.solid
     l.init_uniform(1.0, 0, 0, 0)
     match axis_force:
         case 0:
@@ -80,7 +80,7 @@ def main() raises:
     s.check(wx < 0.01 * umax and wz < 0.01 * umax and dz < 2e-3 * peak, "driven along z: the Poiseuille parabola, as along x")
     s.check(wy < 0.01 * umax and dy < 2e-3 * peak, "driven along y (walls in x): the same")
 
-    var box = Lbm(8, 8, 8, NU, BC_PERIODIC)
+    var box = Lbm(8, 8, 8, NU, Boundary.periodic)
     box.init_uniform(1.0, 0, 0, 0)
     box.force_z = F
     for _ in range(200):
@@ -94,8 +94,8 @@ def main() raises:
     print("  open box, 200 steps along z: mean uz", mean, " want", 200 * F)
     s.check(abs(mean / (200 * F) - 1) < 1e-3, "an open box gains F per cell per step")
 
-    var a = Lbm(6, 6, 6, NU, BC_PERIODIC)
-    var b = Lbm(6, 6, 6, NU, BC_PERIODIC)
+    var a = Lbm(6, 6, 6, NU, Boundary.periodic)
+    var b = Lbm(6, 6, 6, NU, Boundary.periodic)
     a.init_uniform(1.0, 0.01, 0, 0)
     b.init_uniform(1.0, 0.01, 0, 0)
     a.force_x = F

@@ -17,12 +17,10 @@ refused while Stunned. Channel: a 90-tick channel effect, cancellable.
 
 from harness.runner import Suite
 from gameplay.rules import (
-    FX, OP_ADD, KIND_DURATION, KIND_PERIODIC, STACK_REFRESH,
-    Actor, Rules, EffectDef, TagRegistry, actor_to_bytes, actor_from_bytes,
+    FX, ModOp, EffectKind, Stacking, Actor, Rules, EffectDef, TagRegistry, actor_to_bytes, actor_from_bytes,
 )
 from gameplay.abilities import (
-    Abilities, AbilityDef, OK, FAIL_DEAD, FAIL_BLOCKED_TAG, FAIL_COOLDOWN,
-    FAIL_COST, FAIL_NO_TARGET, CUE_ACTIVATE, CUE_HIT, CUE_CANCEL, CUE_FAIL,
+    Abilities, AbilityDef, CueEvent, Refusal,
 )
 
 comptime HEALTH = 0
@@ -46,10 +44,10 @@ def main() raises:
     var chan = reg.with_parents(reg.intern("State.Channeling"))
     var fire = reg.with_parents(reg.intern("State.Burning.Fire"))
     var r = Rules(HEALTH)
-    var cool = r.define(EffectDef(KIND_DURATION, 60, 0, ARMOR, OP_ADD, 0, cd, 0, STACK_REFRESH, 1))
-    var burn = r.define(EffectDef(KIND_PERIODIC, 30, 10, HEALTH, OP_ADD, -1 * FX, fire, 0, STACK_REFRESH, 1))
-    var stunned = r.define(EffectDef(KIND_DURATION, 1000, 0, ARMOR, OP_ADD, 0, stun, 0, STACK_REFRESH, 1))
-    var channel = r.define(EffectDef(KIND_DURATION, 90, 0, ARMOR, OP_ADD, 0, chan, 0, STACK_REFRESH, 1))
+    var cool = r.define(EffectDef(.lasting(60), ARMOR, .add, 0, cd, 0, .refresh()))
+    var burn = r.define(EffectDef(.periodic(30, 10), HEALTH, .add, -1 * FX, fire, 0, .refresh()))
+    var stunned = r.define(EffectDef(.lasting(1000), ARMOR, .add, 0, stun, 0, .refresh()))
+    var channel = r.define(EffectDef(.lasting(90), ARMOR, .add, 0, chan, 0, .refresh()))
     var ab = Abilities()
     var fb = ab.define(AbilityDef(0, stun, MANA, 30 * FX, cool, cd, 2, 25 * FX, 1, -1))
     ab.add_target_effect(fb, burn)
@@ -63,12 +61,12 @@ def main() raises:
     var cues = ab.take_cues()
     var hits = 0
     for c in cues:
-        if c.kind == CUE_HIT:
+        if case .hit(_, _) = c.event:
             hits += 1
     print("fireball: mana", actors[0].attrs.base[MANA], " target hp", actors[1].attrs.base[HEALTH], actors[2].attrs.base[HEALTH], " cues", len(cues))
-    s.check(res == OK and actors[0].attrs.base[MANA] == 70 * FX, "activation pays 30 mana")
+    s.check(res == None and actors[0].attrs.base[MANA] == 70 * FX, "activation pays 30 mana")
     s.check(actors[1].attrs.base[HEALTH] == 75 * FX and actors[2].attrs.base[HEALTH] == 80 * FX, "25 fire damage, 20 on the resistant target")
-    s.check(r.stacks(actors[1], burn) == 1 and r.stacks(actors[2], burn) == 1 and len(cues) == 3 and cues[0].kind == CUE_ACTIVATE and hits == 2, "burn applied to both; cues ACTIVATE + 2 HIT")
+    s.check(r.stacks(actors[1], burn) == 1 and r.stacks(actors[2], burn) == 1 and len(cues) == 3 and cues[0].event == .activated() and hits == 2, "burn applied to both; cues ACTIVATE + 2 HIT")
 
     # refusals
     var mana_before = actors[0].attrs.base[MANA]
@@ -77,10 +75,10 @@ def main() raises:
     var allowed_at = -1
     for _ in range(80):
         r.step(actors)
-        if allowed_at < 0 and ab.check(r, actors, 0, fb, 1) == OK:
+        if allowed_at < 0 and ab.check(r, actors, 0, fb, 1) == None:
             allowed_at = r.tick
     print("cooldown: refused with", on_cd, " allowed again at tick", allowed_at)
-    s.check(on_cd == FAIL_COOLDOWN and unchanged and allowed_at == 60, "cooldown refuses without changes until tick 60")
+    s.check(on_cd == Refusal.cooldown and unchanged and allowed_at == 60, "cooldown refuses without changes until tick 60")
     _ = ab.take_cues()  # the cooldown refusal's FAIL cue
     actors[3].attrs.set_base(MANA, 10 * FX)
     var poor = ab.activate(r, actors, 3, fb, [1])
@@ -92,9 +90,9 @@ def main() raises:
     var dead = ab.activate(r, actors, 2, fb, [1])
     var fails = 0
     for c in ab.take_cues():
-        if c.kind == CUE_FAIL:
+        if case .refused(_) = c.event:
             fails += 1
-    s.check(poor == FAIL_COST and st == FAIL_BLOCKED_TAG and none == FAIL_NO_TARGET and dead == FAIL_DEAD and fails == 4, "cost, stun, no target, dead caster refused with reasons and FAIL cues")
+    s.check(poor == Refusal.cost and st == Refusal.blocked_tag and none == Refusal.no_target and dead == Refusal.dead and fails == 4, "cost, stun, no target, dead caster refused with reasons and FAIL cues")
 
     # channel
     _ = ab.activate(r, actors, 1, ch, List[Int]())
@@ -111,7 +109,7 @@ def main() raises:
         if ended < 0 and (actors[1].all_tags(r.defs) & chan) == 0:
             ended = r.tick - t0
     print("channel: on", on, " re-cast while channelling", again, " cancel", c1, c2, " uncancelled ends after", ended, "ticks")
-    s.check(on and again == FAIL_BLOCKED_TAG and c1 and off and not c2, "channel grants its tag; cancel ends it once")
+    s.check(on and again == Refusal.blocked_tag and c1 and off and not c2, "channel grants its tag; cancel ends it once")
     s.check(ended == 90, "uncancelled channel ends at 90 ticks")
 
     # cooldown survives a save
@@ -125,9 +123,9 @@ def main() raises:
     var restored = List[Actor]()
     restored.append(back^)
     restored.append(actor())
-    var refused = ab.activate(r, restored, 0, fb, [1]) == FAIL_COOLDOWN
+    var refused = ab.activate(r, restored, 0, fb, [1]) == Refusal.cooldown
     for _ in range(40):
         r.step(restored)
-    var after = ab.check(r, restored, 0, fb, 1) == OK
+    var after = ab.check(r, restored, 0, fb, 1) == None
     s.check(refused and after, "restored mid-cooldown: refused until the effect expires")
     s.finish()
