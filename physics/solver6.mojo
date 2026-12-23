@@ -273,6 +273,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var _np_sraws: List[RawContact]
     var _np_pose: List[Pose3]
     var _np_vel: List[Vec3]
+    var _np_omega: List[Vec3]
     var _np_epoch: Int
     var _np_spec: Real
     var _np_margin: Real
@@ -368,6 +369,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_sraws = List[RawContact]()
         self._np_pose = List[Pose3]()
         self._np_vel = List[Vec3]()
+        self._np_omega = List[Vec3]()
         self._np_epoch = -1
         self._np_spec = -1
         self._np_margin = -1
@@ -2019,11 +2021,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         is the one the plain loop would build, in candidate order."""
         var poses = List[Pose3](capacity=n)
         var vels = List[Vec3](capacity=n)
-        var spins = List[Real](capacity=n)
+        var omegas = List[Vec3](capacity=n)
         for i in range(n):
             poses.append(self._pose(i))
             vels.append(self._reach_vel(i))
-            spins.append(self._reach_spin(i))
+            omegas.append(self.bset.bodies[i].omega_world())
         var valid = (
             self._np_epoch == self.colliders.epoch and self._np_spec == spec_dt
             and self._np_margin == margin_base and len(self._np_pose) == n
@@ -2034,7 +2036,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if st:
                 var p = poses[i].position
                 var q = self._np_pose[i].position
-                st = p == q and vels[i] == self._np_vel[i]
+                st = p == q and vels[i] == self._np_vel[i] and omegas[i] == self._np_omega[i]
                 if st:
                     for k in range(3):
                         if poses[i].axes[k] != self._np_pose[i].axes[k]:
@@ -2061,7 +2063,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     sraws.append(self._np_sraws[q].copy())
                 reused += 1
             else:
-                try_pair(self.colliders, i, j, poses[i], poses[j], vels[i], vels[j], spec_dt, raws, sraws, margin_base, spins[i], spins[j])
+                try_pair(self.colliders, i, j, poses[i], poses[j], vels[i], vels[j], spec_dt, raws, sraws, margin_base, omegas[i], omegas[j])
             keys[i * n + j] = c
             nlo.append(a)
             ncnt.append(len(raws) - a)
@@ -2076,6 +2078,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._np_sraws = sraws.copy()
         self._np_pose = poses^
         self._np_vel = vels^
+        self._np_omega = omegas^
         self._np_epoch = self.colliders.epoch
         self._np_spec = spec_dt
         self._np_margin = margin_base
@@ -2269,14 +2272,14 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if fan and not reuse:
             var poses = List[Pose3](capacity=n)
             var vels = List[Vec3](capacity=n)
-            var spins = List[Real](capacity=n)
+            var omegas = List[Vec3](capacity=n)
             for i in range(n):
                 poses.append(self._pose(i))
                 vels.append(self._reach_vel(i))
-                spins.append(self._reach_spin(i))
+                omegas.append(self.bset.bodies[i].omega_world())
             var cnt = List[Int](length=len(ci), fill=0)
             var scnt = List[Int](length=len(ci), fill=0)
-            narrow_parallel(self.colliders, poses, vels, ci, cj, spec_dt, margin_base, raws, sraws, cnt, scnt, workers, dispatch, spins)
+            narrow_parallel(self.colliders, poses, vels, ci, cj, spec_dt, margin_base, raws, sraws, cnt, scnt, workers, dispatch, omegas)
         elif reuse:
             self._narrow_reuse(ci, cj, n, spec_dt, margin_base, raws, sraws)
         else:
@@ -2287,7 +2290,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     self.colliders, i, j, self._pose(i), self._pose(j),
                     self._reach_vel(i), self._reach_vel(j),
                     spec_dt, raws, sraws, margin_base,
-                    self._reach_spin(i), self._reach_spin(j),
+                    self.bset.bodies[i].omega_world(), self.bset.bodies[j].omega_world(),
                 )
         self.trace.end()
         self.trace.begin("contact_prep")
@@ -3312,13 +3315,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._release_overloaded()
         self.cache = pairs^  # impulses persist to the next frame
         self.step_index += 1
-
-    def _reach_spin(self, i: Int) -> Real:
-        """The `|w| r` part of `_reach_vel(i)`'s length (box pairs decide
-        their contact points on the linear part only, ROADMAP 17.19)."""
-        var w = self.bset.bodies[i].omega_world()
-        var hf = self.colliders.half[i]
-        return sqrt(dot(w, w)) * sqrt(dot(hf, hf))
 
     def _reach_vel(self, i: Int) -> Vec3:
         """The velocity the speculative margin and the fat AABB see for body

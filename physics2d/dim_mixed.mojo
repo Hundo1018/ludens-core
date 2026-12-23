@@ -28,7 +28,8 @@ the stored bits are used as they are, so `lower` followed at once by
 `raise_up` restores the 3D world's `hash()`.
 
 A request that cannot be done is refused: the result code says why, the
-state does not change, and `refused` counts it (design note
+state does not change, and `refused` and the 3D world's
+`diag.counters` bank (`DIM_REQUEST_REFUSED`) count it (design note
 `docs/design/17.107-dimension-param.md`, case table rows 5 and 6):
 
   * `lower`: the shadow would overlap a body already on the plane, or the
@@ -78,14 +79,20 @@ as a slab would: each contact point of a box becomes two, at the ends of the
 line through it along the normal that is inside the box, so a 3D box on a 2D
 floor is not tipped out of the plane by what stands on it.
 
-Not done yet for these cross-dimension contacts: a broadphase (every crossing 3D body is tested against
-every 2D body), restitution, and sleep (bodies touching across dimensions
-are kept awake).
+Broadphase: each plane's 2D bodies are sorted by the low end of their
+bounds along the plane's first axis, and a 3D body is tested against those
+whose bounds reach its own along that axis, in slot order
+(`MixedWorld.broadphase = False` tests every 2D body; same contacts,
+`tests/test_dim_broad.mojo`).
+
+Not done yet for these cross-dimension contacts: restitution, and sleep
+(bodies touching across dimensions are kept awake).
 """
 
-from std.math import sqrt
+from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize
 from geometry.quat import Quat
+from diag.counters import DIM_REQUEST_REFUSED
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
 from .collide2d import collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance
@@ -107,7 +114,8 @@ comptime DIM_ALREADY = 1  # already in the requested dimension; nothing done
 comptime DIM_REFUSED_OVERLAP = 2  # lower: the shadow overlaps a body on the plane
 comptime DIM_REFUSED_OCCUPIED = 3  # raise_up: the place in 3D is taken
 comptime DIM_REFUSED_NATIVE_2D = 4  # raise_up: the entity was made in 2D
-comptime DIM_REFUSED_INVALID = 5  # no such entity
+comptime DIM_REFUSED_INVALID = 5  # no such entity or plane
+comptime DIM_REFUSED_IN_USE = 6  # remove_plane: the default plane, or entities made in 2D are on it
 
 comptime _HULL_EPS: Real = 1e-6
 
@@ -254,6 +262,29 @@ def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real:
     var e1 = q.rotate(Vec3(0, 1, 0, 0))
     var e2 = q.rotate(Vec3(0, 0, 1, 0))
     return inertia_body[0] * e0[2] * e0[2] + inertia_body[1] * e1[2] * e1[2] + inertia_body[2] * e2[2] * e2[2]
+
+
+@fieldwise_init
+struct _Pose3(Copyable, ImplicitlyCopyable, Movable):
+    var pos: Vec3
+    var q: Quat
+    var vel: Vec3
+    var ang: Vec3
+
+
+@fieldwise_init
+struct _Moved(Copyable, Movable):
+    """One 2D entity of a plane at the plane's new place (`move_plane`)."""
+
+    var entity: Int
+    var lowered: Bool  # lowered from 3D: a new shadow; else made in 2D: the centre is projected
+    var shape: Poly2  # lowered: the new shadow, own frame
+    var placed: Poly2  # in the new plane's coordinates
+    var pos: Vec2
+    var vel: Vec2
+    var is_static: Bool
+    var p3: _Pose3
+    var q_rel: Quat
 
 
 @fieldwise_init
@@ -459,6 +490,18 @@ struct _Face(Copyable, ImplicitlyCopyable, Movable):
     var held_still: Bool  # the 2D body is static or asleep: it takes no friction impulse
     var tangent_impulse: Vec2  # along the plane's u and v
     var tangent_mass: Vec2
+    var id: Int  # which point of the pair: a vertex of the 3D shape, or FACE_MARK + a mark of the 2D shape
+    var gen_a: UInt32  # generations of the two slots, so a reused slot is not taken for the old body
+    var gen_b: UInt32
+
+
+comptime FACE_MARK: Int = 512
+
+
+def _face_key(plane: Int, a: Int, b: Int, id: Int) -> Int:
+    """One number per point of a face contact: up to 2^21 bodies a side
+    and 1024 points a pair."""
+    return (plane << 52) | (a << 31) | (b << 10) | id
 
 
 def _face_points(s: Shape3, toward: Vec3) -> List[Vec3]:
@@ -562,6 +605,16 @@ struct MixedWorld(Movable):
     var prev_cross: List[_Cross]  # last tick's, for warm starting
     var prev_cross_points: List[_CrossPoint]
     var prev_cross_index: Dict[Int, Int]  # `_cross_key` -> index in prev_cross
+    var prev_faces: List[_Face]  # last tick's, for warm starting
+    var plane_alive: List[Bool]  # False once `remove_plane` took the plane; indices are not reused
+    var broadphase: Bool  # False: every 3D body against every 2D body of the plane (same contacts, for comparison)
+    var pair_tests: Int  # 2D bodies looked at by the last step's 3D-2D collide
+    var bp_order: List[List[Int]]  # per plane: live 2D slots by (bounds min x, slot)
+    var bp_lo: List[List[Real]]  # per plane, per slot: bounds min and max along the plane's first axis
+    var bp_hi: List[List[Real]]
+    var bp_width: List[Real]  # per plane: the widest bounds
+    var bp_speed: List[Real]  # per plane: the fastest 2D body
+    var prev_face_index: Dict[Int, Int]  # `_face_key` -> index in prev_faces
     var pending: List[_Request]  # applied when the next step starts
     var softs: List[_Soft]  # per plane: contact softness, static softness (this tick)
     var default: Int  # the plane `lower` uses when none is given
@@ -580,6 +633,16 @@ struct MixedWorld(Movable):
         self.prev_cross = List[_Cross]()
         self.prev_cross_points = List[_CrossPoint]()
         self.prev_cross_index = Dict[Int, Int]()
+        self.prev_faces = List[_Face]()
+        self.plane_alive = List[Bool]()
+        self.broadphase = True
+        self.pair_tests = 0
+        self.bp_order = List[List[Int]]()
+        self.bp_lo = List[List[Real]]()
+        self.bp_hi = List[List[Real]]()
+        self.bp_width = List[Real]()
+        self.bp_speed = List[Real]()
+        self.prev_face_index = Dict[Int, Int]()
         self.pending = List[_Request]()
         self.softs = List[_Soft]()
         self.default = 0
@@ -591,10 +654,14 @@ struct MixedWorld(Movable):
         in-plane components (row 13). 2D entities of different planes do not
         touch each other. Returns the plane's index."""
         self.planes.append(plane)
+        self.plane_alive.append(True)
         var w2 = World[2](Vec2(dot(self.gravity, plane.u), dot(self.gravity, plane.v)))
         w2.max_mass_ratio = MIXED_MASS_RATIO
         self.w2s.append(w2^)
         return len(self.planes) - 1
+
+    def _plane_ok(self, plane: Int) -> Bool:
+        return plane >= 0 and plane < len(self.planes) and self.plane_alive[plane]
 
     def plane_count(self) -> Int:
         return len(self.planes)
@@ -608,7 +675,7 @@ struct MixedWorld(Movable):
         """Make `plane` the default, e.g. the plane the camera looks at
         (`Plane3.from_view`). Entities already 2D stay on their plane.
         False, and nothing changes, when the plane does not exist."""
-        if plane < 0 or plane >= len(self.planes):
+        if not self._plane_ok(plane):
             return False
         self.default = plane
         return True
@@ -626,7 +693,7 @@ struct MixedWorld(Movable):
     ) raises -> EntityId:
         """An entity made on a plane (plane coordinates). It cannot be
         raised to 3D."""
-        if plane < 0 or plane >= len(self.planes):
+        if not self._plane_ok(plane):
             raise Error("MixedWorld.add_2d: no such plane")
         var b = self.w2s[plane].add_body(shape, pos, rot, motion, density)
         var e = _Entity(2, b)
@@ -654,13 +721,14 @@ struct MixedWorld(Movable):
 
     def _refuse(mut self, code: Int) -> Int:
         self.refused += 1
+        self.w3.counters.incr(DIM_REQUEST_REFUSED)
         return code
 
     def lower(mut self, id: EntityId, on: Int = -1) raises -> Int:
         """3D -> 2D: replace the body by its shadow on plane `on` (the
         default plane when negative)."""
         var plane = on if on >= 0 else self.default
-        if id.index < 0 or id.index >= len(self.entities) or plane < 0 or plane >= len(self.planes):
+        if id.index < 0 or id.index >= len(self.entities) or not self._plane_ok(plane):
             return self._refuse(DIM_REFUSED_INVALID)
         var e = self.entities[id.index]
         if e.dim == 2:
@@ -710,10 +778,14 @@ struct MixedWorld(Movable):
         """Does a 2D shape in plane coordinates penetrate the cross-section
         of a 3D body passing through that plane (slot `ignore` excepted)?
         Those cross-sections are on the plane too (row 5)."""
-        var pl = self.planes[plane]
+        return self._overlaps_section_on(self.planes[plane], placed, ignore, False)
+
+    def _overlaps_section_on(self, pl: Plane3, placed: Poly2, ignore: Int, dynamic_only: Bool) raises -> Bool:
         var pb = placed.bounds()
         for i in range(len(self.w3.alive)):
             if not self.w3.alive[i] or i == ignore:
+                continue
+            if dynamic_only and self.w3.motion[i] != MOTION_DYNAMIC:
                 continue
             var pc = pl.to_plane(self.w3.c[i])
             var reach = _reach(self.w3.shape[i])
@@ -730,16 +802,9 @@ struct MixedWorld(Movable):
                     return True
         return False
 
-    def raise_up(mut self, id: EntityId) raises -> Int:
-        """2D -> 3D for an entity that was lowered: the original shape and
-        what was stored, turned by the angle it turned on the plane."""
-        if id.index < 0 or id.index >= len(self.entities):
-            return self._refuse(DIM_REFUSED_INVALID)
-        var e = self.entities[id.index]
-        if e.dim == 3:
-            return DIM_ALREADY
-        if e.native == 2:
-            return self._refuse(DIM_REFUSED_NATIVE_2D)
+    def _pose3(self, e: _Entity) -> _Pose3:
+        """Where an entity lowered from 3D is in the world now: what
+        `raise_up` gives it back."""
         var pl = self.planes[e.plane]
         var i = e.body.slot
         var c2 = self.w2s[e.plane].c[i]
@@ -769,6 +834,24 @@ struct MixedWorld(Movable):
         var ang = e.w3
         if turned or wn != e.w2:
             ang = pl.dir_from_plane(wx, wy, wn)
+        return _Pose3(pos, q, vel, ang)
+
+    def raise_up(mut self, id: EntityId) raises -> Int:
+        """2D -> 3D for an entity that was lowered: the original shape and
+        what was stored, turned by the angle it turned on the plane."""
+        if id.index < 0 or id.index >= len(self.entities):
+            return self._refuse(DIM_REFUSED_INVALID)
+        var e = self.entities[id.index]
+        if e.dim == 3:
+            return DIM_ALREADY
+        if e.native == 2:
+            return self._refuse(DIM_REFUSED_NATIVE_2D)
+        var i = e.body.slot
+        var p3 = self._pose3(e)
+        var pos = p3.pos
+        var q = p3.q
+        var vel = p3.vel
+        var ang = p3.ang
         var placed = shape_place[3](e.shape, pos, q)
         if self.w3.overlaps(placed):
             return self._refuse(DIM_REFUSED_OCCUPIED)
@@ -779,6 +862,174 @@ struct MixedWorld(Movable):
         e.body = b
         e.dim = 3
         self.entities[id.index] = e
+        return DIM_OK
+
+    def move_plane(mut self, plane: Int, to: Plane3) raises -> Int:
+        """Puts plane `plane` at `to` (another origin, another direction, or
+        both). Its entities stay where they are in the world and are
+        projected onto the new place: an entity lowered from 3D gets the
+        shadow of its 3D shape there (and is raised later to where it is in
+        the world, not to where the plane went), an entity made in 2D keeps
+        its shape and angle and its centre is projected. If two of them
+        would then overlap, or one would overlap a moving 3D body's section
+        of the new plane, the move is refused and nothing changes. Sliding
+        the origin within the plane only renumbers coordinates and is never
+        refused."""
+        if not self._plane_ok(plane):
+            return self._refuse(DIM_REFUSED_INVALID)
+        for k in range(3):
+            if not (isfinite(to.origin[k]) and isfinite(to.u[k]) and isfinite(to.v[k]) and isfinite(to.n[k])):
+                return self._refuse(DIM_REFUSED_INVALID)
+        var old = self.planes[plane]
+        var same_set = dot(to.origin - old.origin, old.n) == 0
+        for k in range(3):
+            if to.u[k] != old.u[k] or to.v[k] != old.v[k] or to.n[k] != old.n[k]:
+                same_set = False
+        if same_set:
+            # the same plane with another origin: every coordinate shifts by one vector, nothing else changes
+            var d3 = to.to_plane(old.origin)
+            var d = Vec2(d3[0], d3[1])
+            for ei in range(len(self.entities)):
+                var e = self.entities[ei]
+                if e.dim != 2 or e.plane != plane:
+                    continue
+                var j = e.body.slot
+                var unmoved = self.w2s[plane].c[j][0] == e.c2[0] and self.w2s[plane].c[j][1] == e.c2[1]
+                self.w2s[plane].c[j] = self.w2s[plane].c[j] + d
+                self.w2s[plane].c0[j] = self.w2s[plane].c[j]
+                self.w2s[plane]._refresh_shape(j)
+                if e.native == 3 and unmoved:
+                    e.c2 = self.w2s[plane].c[j]  # still "not moved by the 2D step": raised with its old bits
+                    self.entities[ei] = e
+            self.planes[plane] = to
+            return DIM_OK
+        var moved = List[_Moved]()
+        for ei in range(len(self.entities)):
+            var e = self.entities[ei]
+            if e.dim != 2 or e.plane != plane:
+                continue
+            var j = e.body.slot
+            var is_static = self.w2s[plane].motion[j] == MOTION_STATIC
+            if e.native == 3:
+                var p3 = self._pose3(e)
+                var pc = to.to_plane(p3.pos)
+                var q_rel = to.rel(p3.q)
+                var shadow = shadow_of(e.shape, q_rel)
+                var pos = Vec2(pc[0], pc[1])
+                var pv = to.dir_to_plane(p3.vel)
+                moved.append(_Moved(ei, True, shadow, shape_place[2](shadow, pos, Rot2.identity()), pos, Vec2(pv[0], pv[1]), is_static, p3, q_rel))
+            else:
+                var c = self.w2s[plane].c[j]
+                var v = self.w2s[plane].v[j]
+                var pc = to.to_plane(old.from_plane(c[0], c[1], 0))
+                var pv = to.dir_to_plane(old.dir_from_plane(v[0], v[1], 0))
+                var pos = Vec2(pc[0], pc[1])
+                var origin = pos - self.w2s[plane].q[j].rotate(self.w2s[plane].local_center[j])
+                moved.append(
+                    _Moved(
+                        ei,
+                        False,
+                        self.w2s[plane].shape[j],
+                        shape_place[2](self.w2s[plane].shape[j], origin, self.w2s[plane].q[j]),
+                        pos,
+                        Vec2(pv[0], pv[1]),
+                        is_static,
+                        _Pose3(Vec3(0, 0, 0, 0), Quat.identity(), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0)),
+                        Quat.identity(),
+                    )
+                )
+        if not same_set:
+            for a in range(len(moved)):
+                var ba = moved[a].placed.bounds()
+                if not moved[a].is_static and self._overlaps_section_on(to, moved[a].placed, -1, True):
+                    return self._refuse(DIM_REFUSED_OVERLAP)
+                for b in range(a + 1, len(moved)):
+                    if moved[a].is_static and moved[b].is_static:
+                        continue
+                    var bb = moved[b].placed.bounds()
+                    if bb[0][0] > ba[1][0] or bb[1][0] < ba[0][0] or bb[0][1] > ba[1][1] or bb[1][1] < ba[0][1]:
+                        continue
+                    var m = collide(moved[a].placed, moved[b].placed, Real(0))
+                    for k in range(m.count):
+                        if m.point(k).separation < -LINEAR_SLOP:
+                            return self._refuse(DIM_REFUSED_OVERLAP)
+        # commit: lowered entities get a new body (their shadow changed), the others move in place
+        for k in range(len(moved)):
+            if moved[k].lowered:
+                self.w2s[plane].remove_body(self.entities[moved[k].entity].body)
+        for k in range(len(moved)):
+            var mv = moved[k].copy()
+            var e = self.entities[mv.entity]
+            if mv.lowered:
+                var pc = to.to_plane(mv.p3.pos)
+                var pv = to.dir_to_plane(mv.p3.vel)
+                var pw = to.dir_to_plane(mv.p3.ang)
+                e.z = pc[2]
+                e.q_rel = mv.q_rel
+                e.vz = pv[2]
+                e.wx = pw[0]
+                e.wy = pw[1]
+                e.c3 = mv.p3.pos
+                e.q = mv.p3.q
+                e.v3 = mv.p3.vel
+                e.w3 = mv.p3.ang
+                e.c2 = mv.pos
+                e.v2 = mv.vel
+                e.w2 = pw[2]
+                var nb = self.w2s[plane].add_body_mass(mv.shape, mv.pos, Rot2.identity(), e.motion, e.mass, inertia_about_z(e.inertia, mv.q_rel))
+                self.w2s[plane].set_velocity(nb, e.v2, e.w2)
+                e.body = nb
+                self.entities[mv.entity] = e
+            else:
+                var j = e.body.slot
+                self.w2s[plane].c[j] = mv.pos
+                self.w2s[plane].c0[j] = mv.pos
+                self.w2s[plane].v[j] = mv.vel
+                self.w2s[plane]._refresh_shape(j)
+                if not same_set and not mv.is_static:
+                    self.w2s[plane]._wake(j)
+        self.planes[plane] = to
+        self.w2s[plane].gravity = Vec2(dot(self.gravity, to.u), dot(self.gravity, to.v))
+        if not same_set:
+            # last tick's 3D-2D contacts were found on the old plane
+            self.cross.clear()
+            self.cross_points.clear()
+            self.faces.clear()
+            for i in range(len(self.w3.alive)):
+                if self.w3.alive[i] and self.w3.motion[i] == MOTION_DYNAMIC:
+                    self.w3._wake(i)
+        return DIM_OK
+
+    def remove_plane(mut self, plane: Int) raises -> Int:
+        """Takes plane `plane` away. Its entities lowered from 3D are raised
+        first; if the place of one of them is taken nothing changes
+        (`DIM_REFUSED_OCCUPIED`). The default plane and a plane with entities
+        made in 2D on it are refused (`DIM_REFUSED_IN_USE`): move or change
+        the default, or remove those entities, first. The index is not used
+        again."""
+        if not self._plane_ok(plane):
+            return self._refuse(DIM_REFUSED_INVALID)
+        if plane == self.default:
+            return self._refuse(DIM_REFUSED_IN_USE)
+        var on = List[Int]()
+        for ei in range(len(self.entities)):
+            var e = self.entities[ei]
+            if e.dim != 2 or e.plane != plane:
+                continue
+            if e.native == 2:
+                return self._refuse(DIM_REFUSED_IN_USE)
+            var p3 = self._pose3(e)
+            if self.w3.overlaps(shape_place[3](e.shape, p3.pos, p3.q)):
+                return self._refuse(DIM_REFUSED_OCCUPIED)
+            on.append(ei)
+        for k in range(len(on)):
+            var r = self.raise_up(EntityId(on[k]))
+            if r != DIM_OK:
+                # two of them would overlap each other in 3D: put back what was raised
+                for b in range(k):
+                    _ = self.lower(EntityId(on[b]), plane)
+                return r
+        self.plane_alive[plane] = False
         return DIM_OK
 
     def request_lower(mut self, id: EntityId, on: Int = -1):
@@ -826,6 +1077,98 @@ struct MixedWorld(Movable):
         """3D-2D contacts found by the last `step`, all planes."""
         return len(self.cross)
 
+    def _bp_build(mut self):
+        """Sorts each plane's live 2D bodies by the low end of their bounds
+        along the plane's first axis (`World._sort_order`'s insertion sort:
+        near O(n) from one tick to the next)."""
+        while len(self.bp_order) < len(self.planes):
+            self.bp_order.append(List[Int]())
+            self.bp_lo.append(List[Real]())
+            self.bp_hi.append(List[Real]())
+            self.bp_width.append(0)
+            self.bp_speed.append(0)
+        self.pair_tests = 0
+        if not self.broadphase:
+            return
+        for pk in range(len(self.planes)):
+            var n = len(self.w2s[pk].alive)
+            var listed = List[Bool](length=n, fill=False)
+            var order = List[Int](capacity=n)
+            for k in range(len(self.bp_order[pk])):
+                var j = self.bp_order[pk][k]
+                if j < n and self.w2s[pk].alive[j]:
+                    order.append(j)
+                    listed[j] = True
+            for j in range(n):
+                if self.w2s[pk].alive[j] and not listed[j]:
+                    order.append(j)
+            self.bp_lo[pk].resize(n, 0)
+            self.bp_hi[pk].resize(n, 0)
+            var width: Real = 0
+            var speed: Real = 0
+            for k in range(len(order)):
+                var j = order[k]
+                var ob = self.w2s[pk].world_shape[j].bounds()
+                self.bp_lo[pk][j] = ob[0][0]
+                self.bp_hi[pk][j] = ob[1][0]
+                width = max(width, ob[1][0] - ob[0][0])
+                speed = max(speed, len2(self.w2s[pk].v[j]))
+            for k in range(1, len(order)):
+                var key = order[k]
+                var kx = self.bp_lo[pk][key]
+                var q = k - 1
+                while q >= 0:
+                    var o = order[q]
+                    var ox = self.bp_lo[pk][o]
+                    if ox < kx or (ox == kx and o < key):
+                        break
+                    order[q + 1] = o
+                    q -= 1
+                order[q + 1] = key
+            self.bp_order[pk] = order^
+            self.bp_width[pk] = width
+            self.bp_speed[pk] = speed
+
+    def _bp_query(mut self, pk: Int, x0: Real, x1: Real, mut out: List[Int]):
+        """The live 2D slots of plane pk whose bounds reach into [x0, x1]
+        along the plane's first axis, in slot order; every live slot when
+        the broadphase is off."""
+        out.clear()
+        if not self.broadphase:
+            for j in range(len(self.w2s[pk].alive)):
+                if self.w2s[pk].alive[j]:
+                    out.append(j)
+            self.pair_tests += len(out)
+            return
+        var n = len(self.bp_order[pk])
+        # the first position whose low end is past x1
+        var a = 0
+        var b = n
+        while a < b:
+            var mid = (a + b) // 2
+            if self.bp_lo[pk][self.bp_order[pk][mid]] > x1:
+                b = mid
+            else:
+                a = mid + 1
+        var k = a - 1
+        var stop = x0 - self.bp_width[pk]
+        while k >= 0:
+            var j = self.bp_order[pk][k]
+            if self.bp_lo[pk][j] < stop:
+                break
+            if self.bp_hi[pk][j] >= x0:
+                out.append(j)
+            k -= 1
+        # slot order: the order the full loop visits them in
+        for i in range(1, len(out)):
+            var key = out[i]
+            var q = i - 1
+            while q >= 0 and out[q] > key:
+                out[q + 1] = out[q]
+                q -= 1
+            out[q + 1] = key
+        self.pair_tests += len(out)
+
     def _cross_collide(mut self, dt: Real):
         self.prev_cross = self.cross.copy()
         self.prev_cross_points = self.cross_points.copy()
@@ -835,6 +1178,7 @@ struct MixedWorld(Movable):
             self.prev_cross_index[_cross_key(pc.plane, pc.a, pc.b)] = k
         self.cross.clear()
         self.cross_points.clear()
+        var near = List[Int]()
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
             for i in range(len(self.w3.alive)):
@@ -858,9 +1202,11 @@ struct MixedWorld(Movable):
                 var sb = placed.bounds()
                 var pv = pl.dir_to_plane(self.w3.v[i])
                 var va = Vec2(pv[0], pv[1])
-                for j in range(len(self.w2s[pk].alive)):
-                    if not self.w2s[pk].alive[j]:
-                        continue
+                # no 2D body's own margin is larger than this one
+                var reach2 = (SPECULATIVE + (self.bp_speed[pk] + len2(va)) * dt) * Real(1.001) + Real(1e-5)
+                self._bp_query(pk, sb[0][0] - reach2, sb[1][0] + reach2, near)
+                for nk in range(len(near)):
+                    var j = near[nk]
                     var b_dyn = self.w2s[pk].motion[j] == MOTION_DYNAMIC
                     if not a_dyn and not b_dyn:
                         continue
@@ -926,7 +1272,7 @@ struct MixedWorld(Movable):
                         )
                     )
 
-    def _face_add(mut self, pk: Int, i: Int, j: Int, r: Vec3, toward: Vec3, sep: Real):
+    def _face_add(mut self, pk: Int, i: Int, j: Int, r: Vec3, toward: Vec3, sep: Real, id: Int):
         """Records 3D body i held by 2D body j of plane pk at offset r, and
         wakes whichever of the two must not sleep through it."""
         var pl = self.planes[pk]
@@ -956,6 +1302,9 @@ struct MixedWorld(Movable):
                 not (b_moves and self.w2s[pk].awake[j]),
                 Vec2(0, 0),
                 Vec2(0, 0),
+                id,
+                self.w3.gen[i],
+                self.w2s[pk].gen[j],
             )
         )
 
@@ -965,9 +1314,14 @@ struct MixedWorld(Movable):
         reaching it this tick)."""
         var n3 = len(self.w3.alive)
         var held = List[Bool](length=n3, fill=False)
+        var near = List[Int]()
         var old = List[Int]()
+        self.prev_faces = self.faces.copy()
+        self.prev_face_index.clear()
         for k in range(len(self.faces)):
-            old.append(self.faces[k].a)
+            var of = self.faces[k]
+            old.append(of.a)
+            self.prev_face_index[_face_key(of.plane, of.a, of.b, of.id)] = k
         self.faces.clear()
         for pk in range(len(self.planes)):
             var pl = self.planes[pk]
@@ -994,15 +1348,15 @@ struct MixedWorld(Movable):
                         continue
                     var q3 = pl.to_plane(self.w3.c[i] + r)
                     var probe = Poly2.circle(Vec2(q3[0], q3[1]), Real(0.5) * LINEAR_SLOP)
-                    for j in range(len(self.w2s[pk].alive)):
-                        if not self.w2s[pk].alive[j]:
-                            continue
+                    self._bp_query(pk, q3[0], q3[0], near)
+                    for nk in range(len(near)):
+                        var j = near[nk]
                         var ob = self.w2s[pk].world_shape[j].bounds()
                         if q3[0] < ob[0][0] or q3[0] > ob[1][0] or q3[1] < ob[0][1] or q3[1] > ob[1][1]:
                             continue
                         if not distance(probe, self.w2s[pk].world_shape[j]).overlap:
                             continue
-                        self._face_add(pk, i, j, r, toward, side * q3[2])
+                        self._face_add(pk, i, j, r, toward, side * q3[2], pi)
                         held[i] = True
                         break
                 if self.w3.shape[i].kind == SHAPE3_SPHERE:
@@ -1011,9 +1365,9 @@ struct MixedWorld(Movable):
                 # body's own points that lie under the box hold it
                 var box = self.w3.world_shape[i]
                 var reach = _reach(self.w3.shape[i])
-                for j in range(len(self.w2s[pk].alive)):
-                    if not self.w2s[pk].alive[j]:
-                        continue
+                self._bp_query(pk, pc[0] - reach, pc[0] + reach, near)
+                for nk in range(len(near)):
+                    var j = near[nk]
                     var ws = self.w2s[pk].world_shape[j]
                     var ob = ws.bounds()
                     if pc[0] + reach < ob[0][0] or pc[0] - reach > ob[1][0] or pc[1] + reach < ob[0][1] or pc[1] - reach > ob[1][1]:
@@ -1043,7 +1397,7 @@ struct MixedWorld(Movable):
                         var vp = dot(self.w3.v[i] + cross(self.w3.w[i], r), toward)
                         if t_in + min(vp, Real(0)) * dt > SPECULATIVE:
                             continue
-                        self._face_add(pk, i, j, r, toward, t_in)
+                        self._face_add(pk, i, j, r, toward, t_in, FACE_MARK + mi)
                         held[i] = True
         # a body that was held and is not any more wakes up
         for k in range(len(old)):
@@ -1069,7 +1423,30 @@ struct MixedWorld(Movable):
                 var rbt = cross2(f.rb, t2)
                 var kt = self.w3.inv_m[f.a] + dot(rt, self.w3.inv_i[f.a].matvec(rt)) + mb + ib * rbt * rbt
                 f.tangent_mass[ti] = Real(1) / kt if kt > 0 else Real(0)
+            # warm start: last tick's impulses of the same point of the same pair
+            var old = self.prev_face_index.get(_face_key(f.plane, f.a, f.b, f.id), -1)
+            if old >= 0:
+                var of = self.prev_faces[old]
+                if of.gen_a == f.gen_a and of.gen_b == f.gen_b:
+                    f.normal_impulse = of.normal_impulse
+                    f.tangent_impulse = of.tangent_impulse
             self.faces[k] = f
+
+    def _face_warm_start(mut self):
+        for k in range(len(self.faces)):
+            var f = self.faces[k]
+            var a = f.a
+            if not self.w3.awake[a]:
+                continue
+            var pl = self.planes[f.plane]
+            # the 3D body takes the normal impulse and -tangent; the 2D body +tangent
+            var j3 = f.normal * f.normal_impulse - pl.u * f.tangent_impulse[0] - pl.v * f.tangent_impulse[1]
+            self.w3.v[a] = self.w3.v[a] + j3 * self.w3.inv_m[a]
+            self.w3.w[a] = self.w3.w[a] + self.w3.inv_i[a].matvec(cross(f.r, j3))
+            if not f.held_still:
+                var b = f.b
+                self.w2s[f.plane].v[b] = self.w2s[f.plane].v[b] + f.tangent_impulse * self.w2s[f.plane].inv_m[b]
+                self.w2s[f.plane].w[b] = self.w2s[f.plane].w[b] + self.w2s[f.plane].inv_i[b] * cross2(f.rb, f.tangent_impulse)
 
     def _face_solve(mut self, inv_h: Real, s: _Soft, use_bias: Bool):
         for k in range(len(self.faces)):
@@ -1310,6 +1687,7 @@ struct MixedWorld(Movable):
         # `_collide` makes no contacts for a body that is asleep (a 2D plate
         # woken after it had no contact with its floor for that tick and was
         # pushed 2 cm into it)
+        self._bp_build()
         self._cross_collide(dt)
         self._face_collide(dt)
         self.w3._collide(dt)
@@ -1338,6 +1716,7 @@ struct MixedWorld(Movable):
                 self.w2s[pk]._integrate_velocities(h)
                 self.w2s[pk]._warm_start()
             self._cross_warm_start()
+            self._face_warm_start()
             # 3D-2D contacts first, each world's own contacts after them: what
             # is solved last is kept best, and those include the floors
             self._cross_solve(inv_h, True)
