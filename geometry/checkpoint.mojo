@@ -76,7 +76,7 @@ def _sweep(t: Tape, mut adj: List[Real]):
 
 
 def _new_tape() -> TapePtr:
-    var p = alloc[Tape](Layout[Tape](count=1)).unsafe_leak()
+    var p = alloc[Tape](Layout[Tape](length=1)).unsafe_leak()
     p.unsafe_write(Tape())
     return p
 

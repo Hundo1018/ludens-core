@@ -650,6 +650,8 @@ struct ColliderSet(Movable, Deinitable):
                     var si = self.mesh_id[i]
                     self.sdfs[si].origin = self.sdfs[si].origin - d
                     self.world_aabb[i] = AABB[3](self.world_aabb[i].min - d, self.world_aabb[i].max - d)
+                case _:
+                    pass
 
     def deform_heightfield(
         mut self, i: Int, cx: Real, cz: Real, radius: Real, delta: Real,

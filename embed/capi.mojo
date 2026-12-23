@@ -53,7 +53,7 @@ from embed.navigation import EmbedNav
 from embed.transfer import XFER_OK, transfer_check, transfer_load, transfer_save
 from diag.counters import COUNT as COUNTER_COUNT, counter_name
 
-comptime Handle = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Handle = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 comptime F32Ptr = Pointer[Float32, MutAnyOrigin]
 comptime I64Ptr = Pointer[Int64, MutAnyOrigin]
 comptime I32Ptr = Pointer[Int32, MutAnyOrigin]
@@ -118,8 +118,8 @@ struct _CNav(Movable):
         self.error = String()
 
 
-comptime WPtr = type_of(alloc[_CWorld](Layout[_CWorld](count=1)).unsafe_leak())
-comptime NPtr = type_of(alloc[_CNav](Layout[_CNav](count=1)).unsafe_leak())
+comptime WPtr = type_of(alloc[_CWorld](Layout[_CWorld](length=1)).unsafe_leak())
+comptime NPtr = type_of(alloc[_CNav](Layout[_CNav](length=1)).unsafe_leak())
 
 
 def _thread() -> UInt:
@@ -211,7 +211,7 @@ def ld_world_create(dt: Float64, gx: Float32, gy: Float32, gz: Float32, out_worl
         return Int32(LD_ERR_ARG)
     try:
         var w = EmbedWorld(dt, _v(gx, gy, gz))
-        var p = alloc[_CWorld](Layout[_CWorld](count=1)).unsafe_leak()
+        var p = alloc[_CWorld](Layout[_CWorld](length=1)).unsafe_leak()
         p.unsafe_write(_CWorld(w^))
         out_world.value()[] = p.unsafe_bitcast[NoneType]()
         return Int32(LD_OK)
@@ -442,9 +442,9 @@ def ld_world_get_bodies(h: Optional[Handle], handles: Optional[I64Ptr], poses7: 
     for i in range(len(bset.bodies)):
         if bset.is_removed(i):
             continue
-        if case .Some(hp) = handles:
+        if case .some(hp) = handles:
             hp[unsafe_offset=j] = pack_body(bset.id_of(i))
-        if case .Some(d) = poses7:
+        if case .some(d) = poses7:
             var pos = bset.bodies[i].position()
             var q = bset.bodies[i].rotation()
             d[unsafe_offset=7 * j] = Float32(pos[0])
@@ -555,9 +555,9 @@ def ld_world_raycast(
         var r = p[].w.raycast(_v(ox, oy, oz), _v(dx, dy, dz), Real(max_t))
         if r.body < 0:
             return Int32(0)
-        if case .Some(ob) = out_body:
+        if case .some(ob) = out_body:
             ob[] = r.body
-        if case .Some(oh) = out_hit7:
+        if case .some(oh) = out_hit7:
             oh[unsafe_offset=0] = Float32(r.t)
             for k in range(3):
                 oh[unsafe_offset=1 + k] = Float32(r.point[k])
@@ -1172,11 +1172,11 @@ def ld_nav_bake(verts_xyz: Optional[F32Ptr], nverts: Int64, tris: Optional[I32Pt
     for i in range(Int(nidx)):
         ts.append(Int(tris.value()[unsafe_offset=i]))
     var cfg = NavBakeConfig.default()
-    if case .Some(c7) = cfg7:
+    if case .some(c7) = cfg7:
         cfg = NavBakeConfig(Real(c7[unsafe_offset=0]), Real(c7[unsafe_offset=1]), Real(c7[unsafe_offset=2]), Real(c7[unsafe_offset=3]), Real(c7[unsafe_offset=4]), Real(c7[unsafe_offset=5]), Int(c7[unsafe_offset=6]))
     try:
         var nav = EmbedNav(vs, ts, cfg)
-        var p = alloc[_CNav](Layout[_CNav](count=1)).unsafe_leak()
+        var p = alloc[_CNav](Layout[_CNav](length=1)).unsafe_leak()
         p.unsafe_write(_CNav(nav^))
         out_nav.value()[] = p.unsafe_bitcast[NoneType]()
         return Int32(LD_OK)
@@ -1356,9 +1356,9 @@ def ld_world_raycast_mask(
         var r = p[].w.raycast(_v(ox, oy, oz), _v(dx, dy, dz), Real(max_t), mask)
         if r.body < 0:
             return Int32(0)
-        if case .Some(ob) = out_body:
+        if case .some(ob) = out_body:
             ob[] = r.body
-        if case .Some(oh) = out_hit7:
+        if case .some(oh) = out_hit7:
             oh[unsafe_offset=0] = Float32(r.t)
             for k in range(3):
                 oh[unsafe_offset=1 + k] = Float32(r.point[k])
@@ -1613,9 +1613,9 @@ def ld_world_overlap_box(
 def _write_sweep(r: SweepResult, out_body: Optional[I64Ptr], out_hit8: Optional[F32Ptr]) -> Int32:
     if r.body < 0:
         return Int32(0)
-    if case .Some(ob) = out_body:
+    if case .some(ob) = out_body:
         ob[] = r.body
-    if case .Some(oh) = out_hit8:
+    if case .some(oh) = out_hit8:
         oh[unsafe_offset=0] = Float32(r.t)
         for k in range(3):
             oh[unsafe_offset=1 + k] = Float32(r.point[k])
@@ -1658,7 +1658,7 @@ def ld_world_sweep_box(
 
 def _vec_list(xyz: Optional[F32Ptr], n: Int64) -> List[Vec3]:
     var out = List[Vec3](capacity=Int(n))
-    if case .Some(a) = xyz:
+    if case .some(a) = xyz:
         for i in range(Int(n)):
             out.append(_v(a[unsafe_offset=3 * i], a[unsafe_offset=3 * i + 1], a[unsafe_offset=3 * i + 2]))
     return out^

@@ -291,7 +291,7 @@ def both[D: Int](mut s: Suite) raises:
         elif k == 5:
             m.static_friction = nan[DType.float32]()
         elif k == 6:
-            m.spinning = Real.MAX * 2
+            m.spinning = Real.max * 2
         elif k == 7:
             m.restitution_combine = -5
         try:

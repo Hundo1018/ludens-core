@@ -63,9 +63,9 @@ def _scene() raises -> NavMesh:
 def _run[A: Avoidance](mut t: BenchTable, var avoid: A, name: String, mesh: NavMesh, n: Int) raises:
     var c = Crowd[A](avoid^, CrowdParams.default())
     var rng = SplitMix64.seeded(UInt64(n) * 31 + 7)
-    var guard = 0
-    while len(c) < n and guard < 1000 * n:
-        guard += 1
+    var rounds = 0
+    while len(c) < n and rounds < 1000 * n:
+        rounds += 1
         var p = _v(1 + rng.next_f32() * 62, 0, 1 + rng.next_f32() * 62)
         if mesh.find_span(p) < 0:
             continue

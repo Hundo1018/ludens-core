@@ -215,7 +215,7 @@ def case_nan(mut s: Suite) raises:
     var b = w.add_circle(Vec2(0, 5), 0.5, MOTION_DYNAMIC)
     run(w, 10)
     var y = w.position(b)[1]
-    w.v[b.slot] = Vec2(Real.MAX, 0) * 10
+    w.v[b.slot] = Vec2(Real.max, 0) * 10
     w.step(DT)
     s.check(w.counters.get(NAN_QUARANTINED) == 1, "NaN counted")
     s.almost(Float64(w.position(b)[1]), Float64(y), "body put back at the step start", tol=1e-6)

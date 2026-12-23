@@ -77,7 +77,7 @@ def _arm_rows(mut tab: BenchTable, n: Int, sites: Int) raises:
     var c = _chain(n)
     var t = _tendon(n, sites, False)
 
-    var best_a = Int.MAX
+    var best_a = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -90,7 +90,7 @@ def _arm_rows(mut tab: BenchTable, n: Int, sites: Int) raises:
         "analytic arms, " + String(sites) + " sites", n, "eval", best_a, ITERS
     )
 
-    var best_f = Int.MAX
+    var best_f = Int.max
     for _ in range(REPS):
         var cc = _chain(n)
         var t0 = Int(perf_counter_ns())
@@ -110,7 +110,7 @@ def _wrap_rows(mut tab: BenchTable, n: Int) raises:
     var c = _chain(n)
     for wi in range(2):
         var t = _tendon(n, 4, wi == 1)
-        var best = Int.MAX
+        var best = Int.max
         for _ in range(REPS):
             var t0 = Int(perf_counter_ns())
             for _ in range(ITERS):
@@ -134,7 +134,7 @@ def _fixed_rows(mut tab: BenchTable, n: Int) raises:
     for _ in range(n):
         tau.append(0)
 
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for _ in range(ITERS):
@@ -147,7 +147,7 @@ def _fixed_rows(mut tab: BenchTable, n: Int) raises:
 
     var c = _chain(n)
     var st = _tendon(n, n, False)
-    var best_s = Int.MAX
+    var best_s = Int.max
     for _ in range(REPS):
         var t2 = List[Real]()
         for _ in range(n):

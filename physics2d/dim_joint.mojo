@@ -121,15 +121,15 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
 
     def __init__(
         out self,
-        lo: Real = -Real.MAX,
-        hi: Real = Real.MAX,
+        lo: Real = -Real.max,
+        hi: Real = Real.max,
         *,
         speed: Real = 0,
         max_force: Real = 0,
         hertz: Real = 0,
         zeta: Real = 1,
         rest: Real = 0,
-        max_spring: Real = Real.MAX,
+        max_spring: Real = Real.max,
     ):
         self.lo = lo
         self.hi = hi
@@ -145,14 +145,14 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
         self._spring = 0
 
     def valid(self) -> Bool:
-        var ok = self.lo <= self.hi and self.lo < Real.MAX and self.hi > -Real.MAX
+        var ok = self.lo <= self.hi and self.lo < Real.max and self.hi > -Real.max
         ok = ok and isfinite(self.speed) and self.max_force >= 0 and isfinite(self.max_force)
         ok = ok and self.hertz >= 0 and isfinite(self.hertz) and self.zeta >= 0 and isfinite(self.zeta)
         return ok and isfinite(self.rest) and self.max_spring >= 0
 
     @always_inline
     def acts(self) -> Bool:
-        return self.max_force > 0 or self.hertz > 0 or self.lo > -Real.MAX or self.hi < Real.MAX
+        return self.max_force > 0 or self.hertz > 0 or self.lo > -Real.max or self.hi < Real.max
 
     @always_inline
     def holds(self) -> Bool:
@@ -197,7 +197,7 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
         var m = Real(1) / k
         if self.hertz > 0:
             var s = Soft.make(self.hertz, self.zeta, h)
-            var cap = self.max_spring * h if self.max_spring < Real.MAX else Real.MAX
+            var cap = self.max_spring * h if self.max_spring < Real.max else Real.max
             var now = self._spring - m * s.mass_scale * (v + s.bias_rate * (q - self.rest)) - s.impulse_scale * self._spring
             now = min(max(now, -cap), cap)
             v += k * (now - self._spring)
@@ -213,11 +213,11 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
             var js = soft.impulse_scale if use_bias else Real(0)
             self._lo += -m * ms * (v + bias) - js * self._lo
             return self.impulse() - before
-        if self.lo > -Real.MAX:
+        if self.lo > -Real.max:
             var now = Self._side(self._lo, q - self.lo, v, m, h, soft, use_bias, max_back)
             v += k * (now - self._lo)
             self._lo = now
-        if self.hi < Real.MAX:
+        if self.hi < Real.max:
             self._hi = Self._side(self._hi, self.hi - q, -v, m, h, soft, use_bias, max_back)
         return self.impulse() - before
 
@@ -289,8 +289,8 @@ struct JointDef[D: Int](Copyable, Movable):
         self.frame = rot_identity[Self.D]()
         self.axes = Array[AxisDrive, 6](fill=AxisDrive(0, 0))
         self.collide = False
-        self.break_force = Real.MAX
-        self.break_torque = Real.MAX
+        self.break_force = Real.max
+        self.break_torque = Real.max
 
     @staticmethod
     def weld(at: VT[Self.D]) -> Self:
@@ -623,8 +623,8 @@ struct Joint[D: Int](Copyable, Movable):
         self.mark_b = rot_identity[Self.D]()
         self.picked = SIMD[DType.int32, 4](0)
         self.collide = False
-        self.break_force = Real.MAX
-        self.break_torque = Real.MAX
+        self.break_force = Real.max
+        self.break_torque = Real.max
         self.last_angle = 0
         self.held = Self.V(0)
         self.held_turn = Self.B(0)
@@ -1162,7 +1162,7 @@ def _slant(e: Vec3) -> Real:
 
 def _turn_reach(j: Joint[3], fa: Quat, fb: Quat) -> Tuple[Real, Real]:
     """How far b's turn frame `fb` may turn about z, one way and the other,
-    before the joint is further out than it is now; -+Real.MAX when it may
+    before the joint is further out than it is now; -+Real.max when it may
     turn half way round."""
     var o = Vec3(0, 0, 0, 0)
 
@@ -1175,7 +1175,7 @@ def _turn_reach(j: Joint[3], fa: Quat, fb: Quat) -> Tuple[Real, Real]:
     for way in range(2):
         var sign = Real(-1) if way == 0 else Real(1)
         var last: Real = 0
-        ends[way] = sign * Real.MAX
+        ends[way] = sign * Real.max
         for k in range(1, 181):
             var t = sign * Real(k) * (PI / 180)
             if out(t) > most:
@@ -1217,15 +1217,15 @@ def _axes_down(j: Joint[3], frame: Quat, gap: Vec3, mut d: Joint[2]):
         # held along a slanted axis: what is left of the plane is a line
         var l = sqrt(e[i][0] * e[i][0] + e[i][1] * e[i][1])
         var along = Vec2(-e[i][1], e[i][0]) / l
-        var lo = -Real.MAX
-        var hi = Real.MAX
+        var lo = -Real.max
+        var hi = Real.max
         for k in range(3):
             var c = along[0] * e[k][0] + along[1] * e[k][1]
             if k == i or abs(c) < ON_PLANE:
                 continue
             var q = dot(gap, e[k])
-            var one = (j.axes[k].lo - q) / c if j.axes[k].lo > -Real.MAX else -Real.MAX * (Real(1) if c > 0 else Real(-1))
-            var two = (j.axes[k].hi - q) / c if j.axes[k].hi < Real.MAX else Real.MAX * (Real(1) if c > 0 else Real(-1))
+            var one = (j.axes[k].lo - q) / c if j.axes[k].lo > -Real.max else -Real.max * (Real(1) if c > 0 else Real(-1))
+            var two = (j.axes[k].hi - q) / c if j.axes[k].hi < Real.max else Real.max * (Real(1) if c > 0 else Real(-1))
             lo = max(lo, min(one, two))
             hi = min(hi, max(one, two))
         lo = min(lo, Real(0))

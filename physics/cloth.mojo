@@ -127,8 +127,10 @@ struct MeshCloth(ContinuumSolver):
             if a < 0 or b < 0 or c < 0 or a >= n or b >= n or c >= n:
                 raise Error("MeshCloth: triangle index out of range")
             var area = 0.5 * _len(cross(self.x[b] - self.x[a], self.x[c] - self.x[a]))
-            for k in [a, b, c]:
-                mass[k] += area * density / 3
+            var third = area * density / 3
+            mass[a] += third  # not a loop over [a, b, c]: scripts/late_field_init.py
+            mass[b] += third
+            mass[c] += third
         self.w = List[Real](capacity=n)
         for i in range(n):
             self.w.append(1 / mass[i] if mass[i] > 0 else 0)
@@ -140,6 +142,33 @@ struct MeshCloth(ContinuumSolver):
         self.bb = List[Int]()
         self.brest = List[Real]()
         self.bedge = List[Int]()
+        self.lam = List[Real]()
+        self.torn = List[Bool]()
+        self.blam = List[Real]()
+        self.bphi = List[Real]()
+        self.stretch_compliance = stretch_compliance
+        self.bend_compliance = bend_compliance
+        self.break_force = 1e30
+        self.damping = 0.999
+        self.thickness = 0.01
+        self.friction = 0.3
+        self.wind = Vec3(0, 0, 0, 0)
+        self.drag = 0
+        self.substeps = 8
+        self.iters = 4
+        self.att_vert = List[Int]()
+        self.att_body = List[Int]()
+        self.att_local = List[Vec3]()
+        self.bend_model = BEND_CROSS_EDGE
+        self.max_stretch = 0
+        self.ecomp = List[Real]()
+        self.self_radius = 0
+        self.col_b = List[Int]()
+        self.col_b_lo = List[Int]()
+        self.col_s = List[Int]()
+        self.col_s_lo = List[Int]()
+        self.workers = 0
+        self.dispatch = Dispatch.parallel()
         var first_opp = Dict[Int, Int]()  # edge key -> opposite vertex of its first triangle
         var edge_of = Dict[Int, Int]()
         for t in range(len(tris) // 3):
@@ -164,33 +193,10 @@ struct MeshCloth(ContinuumSolver):
                     self.ea.append(lo)
                     self.eb.append(hi)
                     self.rest.append(_len(self.x[hi] - self.x[lo]))
-        self.lam = List[Real](length=len(self.ea), fill=0)
-        self.torn = List[Bool](length=len(self.ea), fill=False)
-        self.blam = List[Real](length=len(self.ba), fill=0)
-        self.stretch_compliance = stretch_compliance
-        self.bend_compliance = bend_compliance
-        self.break_force = 1e30
-        self.damping = 0.999
-        self.thickness = 0.01
-        self.friction = 0.3
-        self.wind = Vec3(0, 0, 0, 0)
-        self.drag = 0
-        self.substeps = 8
-        self.iters = 4
-        self.att_vert = List[Int]()
-        self.att_body = List[Int]()
-        self.att_local = List[Vec3]()
-        self.bend_model = BEND_CROSS_EDGE
-        self.max_stretch = 0
-        self.ecomp = List[Real]()
-        self.self_radius = 0
-        self.col_b = List[Int]()
-        self.col_b_lo = List[Int]()
-        self.col_s = List[Int]()
-        self.col_s_lo = List[Int]()
-        self.workers = 0
-        self.dispatch = Dispatch.parallel()
-        self.bphi = List[Real](capacity=len(self.ba))
+        self.lam.resize(len(self.ea), 0)
+        self.torn.resize(len(self.ea), False)
+        self.blam.resize(len(self.ba), 0)
+        self.bphi.reserve(len(self.ba))
         for e in range(len(self.ba)):
             self.bphi.append(self._angle(e))
 
@@ -696,7 +702,7 @@ struct _ColorTask(Task):
     """One colour of cloth constraints, in chunks of 256 (no two share a
     vertex, so chunks write disjoint vertices and multipliers)."""
 
-    var cloth: Pointer[MeshCloth, MutUntrackedOrigin]
+    var cloth: Pointer[MeshCloth, MutUnsafeUntrackedOrigin]
     var lo: Int
     var hi: Int
     var bend: Bool
@@ -704,7 +710,7 @@ struct _ColorTask(Task):
     var alpha: Real
 
     def __init__(out self, mut cloth: MeshCloth, lo: Int, hi: Int, bend: Bool, h: Real, alpha: Real):
-        self.cloth = Pointer(to=cloth).unsafe_origin_cast[MutUntrackedOrigin]()
+        self.cloth = Pointer(to=cloth).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.lo = lo
         self.hi = hi
         self.bend = bend

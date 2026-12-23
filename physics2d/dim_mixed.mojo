@@ -2610,7 +2610,7 @@ struct MixedWorld(Movable):
         var p = 0
         var c = 0
         while p < len(pairs) or c < len(seers):
-            var i = pairs[p] >> 32 if p < len(pairs) else Int.MAX
+            var i = pairs[p] >> 32 if p < len(pairs) else Int.max
             var sees = c < len(seers) and seers[c] <= i
             if sees:
                 i = seers[c]
@@ -3384,7 +3384,7 @@ struct MixedWorld(Movable):
             var n = ct.normal
             var tn = right_perp(n)
             var best = ct.first
-            var gap = Real.MAX
+            var gap = Real.max
             var push = Vec2(0, 0)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]

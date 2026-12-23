@@ -9,7 +9,7 @@ struct Foo(Copyable, Movable):
 
 
 def main() raises:
-    var p = alloc[Foo](Layout[Foo](count=1)).unsafe_leak()
+    var p = alloc[Foo](Layout[Foo](length=1)).unsafe_leak()
     p.unsafe_write(Foo(7, 8))
     print("foo =", p[].a, p[].b)
 

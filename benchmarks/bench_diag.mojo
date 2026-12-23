@@ -39,7 +39,7 @@ def bench_log(mut t: BenchTable):
     comptime N = 200_000
 
     # baseline: no diag call at all, same accumulate-a-counter shape.
-    var best_none = Int.MAX
+    var best_none = Int.max
     for _ in range(REPS):
         var acc = 0
         var t0 = now()
@@ -53,7 +53,7 @@ def bench_log(mut t: BenchTable):
 
     # disabled level: TRACE (5) is above the default LOG_LEVEL (INFO=3), so
     # `log[Level.TRACE]`'s body is `comptime if`-eliminated to nothing.
-    var best_off = Int.MAX
+    var best_off = Int.max
     for _ in range(REPS):
         var ring = LogRing[N]()
         var t2 = now()
@@ -69,7 +69,7 @@ def bench_log(mut t: BenchTable):
     # builds a LogRecord and pushes it. Ring is sized to N so no call hits the
     # drop branch -- this measures the enabled call path, not the drop path
     # (drops are covered by tests/test_diag_log.mojo's extreme cases).
-    var best_on = Int.MAX
+    var best_on = Int.max
     for _ in range(REPS):
         var ring2 = LogRing[N]()
         var t4 = now()
@@ -98,7 +98,7 @@ struct Rec(Copyable, Movable):
 
 def bench_arena_vs_list(mut t: BenchTable, n: Int, frames: Int) raises:
     # naive: a fresh List built (and dropped) every frame.
-    var best_list = Int.MAX
+    var best_list = Int.max
     for _ in range(REPS):
         var acc = 0
         var t0 = now()
@@ -115,7 +115,7 @@ def bench_arena_vs_list(mut t: BenchTable, n: Int, frames: Int) raises:
 
     # FrameArena: one allocation up front, bump-reset every frame.
     var arena = FrameArena(n * size_of[Rec]() + 64)
-    var best_arena = Int.MAX
+    var best_arena = Int.max
     for _ in range(REPS):
         var acc2 = 0
         var t2 = now()
@@ -138,7 +138,7 @@ def bench_arena_vs_list(mut t: BenchTable, n: Int, frames: Int) raises:
 def bench_draw_queue(mut t: BenchTable, n: Int, frames: Int):
     comptime dt = DType.float32
     var white = SIMD[DType.float32, 4](1, 1, 1, 1)
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(REPS):
         var q = DrawQueue[dt](n)
         var t0 = now()
@@ -171,7 +171,7 @@ def _phase_work(mut acc: Int, base: Int, count: Int):
 def bench_trace_overhead(mut t: BenchTable, spans: Int, work_per_span: Int) raises:
     var total = spans * work_per_span
     var trace = TraceBuffer(spans + 8)
-    var best_traced = Int.MAX
+    var best_traced = Int.max
     var acc = 0
     for _ in range(REPS):
         var t0 = now()
@@ -184,7 +184,7 @@ def bench_trace_overhead(mut t: BenchTable, spans: Int, work_per_span: Int) rais
     keep(acc)
     t.add("traced (" + TRACE_LABEL + ")", total, "op", best_traced, total)
 
-    var best_plain = Int.MAX
+    var best_plain = Int.max
     var acc2 = 0
     for _ in range(REPS):
         var t2 = now()

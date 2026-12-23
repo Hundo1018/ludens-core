@@ -100,10 +100,10 @@ struct _Cloud(_Src):
     """A borrowed point cloud: argmax of the Float64 dot, so a list behaves
     exactly as before the 17.52 generalisation."""
 
-    var p: Pointer[List[Vec3], ImmUntrackedOrigin]
+    var p: Pointer[List[Vec3], ImmUnsafeUntrackedOrigin]
 
     def __init__(out self, pts: List[Vec3]):
-        self.p = Pointer(to=pts).unsafe_origin_cast[ImmUntrackedOrigin]()
+        self.p = Pointer(to=pts).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
 
     def sup(self, d: _D3) -> _D3:
         ref pts = self.p[]
@@ -130,10 +130,10 @@ struct _Shape[S: Support3](_Src):
     """Any `Support3` shape (ROADMAP 17.52): the direction is rounded to the
     world scalar for the call."""
 
-    var s: Pointer[Self.S, ImmUntrackedOrigin]
+    var s: Pointer[Self.S, ImmUnsafeUntrackedOrigin]
 
     def __init__(out self, s: Self.S):
-        self.s = Pointer(to=s).unsafe_origin_cast[ImmUntrackedOrigin]()
+        self.s = Pointer(to=s).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
 
     def sup(self, d: _D3) -> _D3:
         return _D3.of(self.s[].support_point(d.vec()))

@@ -336,7 +336,7 @@ def rim_ways(s: Poly2, k: Int) -> Tuple[Vec2, Vec2]:
 def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
     """How far along the unit vector `along` a line enters the placed box,
     and through a face of which axis; it starts at `start` from the box's
-    centre. `Real.MAX` when it misses."""
+    centre. `Real.max` when it misses."""
     var t_in: Real = -1e30
     var t_out: Real = 1e30
     var face = 0
@@ -346,7 +346,7 @@ def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
         var d = dot(along, axis)
         if abs(d) < 1e-9:
             if abs(o) > box.h[ax]:
-                return (Real.MAX, 0)
+                return (Real.max, 0)
             continue
         var t0 = (-box.h[ax] - o) / d
         var t1 = (box.h[ax] - o) / d
@@ -354,7 +354,7 @@ def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
             t_in = min(t0, t1)
             face = ax
         t_out = min(t_out, max(t0, t1))
-    return (t_in, face) if t_in <= t_out else (Real.MAX, 0)
+    return (t_in, face) if t_in <= t_out else (Real.max, 0)
 
 
 def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
@@ -398,7 +398,7 @@ struct _Under(Movable):
     def __init__(out self):
         self.at = Array[Vec2, 64](fill=Vec2(0, 0))
         self.count = 0
-        self.floor = Real.MAX
+        self.floor = Real.max
 
     @always_inline
     def add(mut self, q: Vec2, height: Real):
@@ -430,7 +430,7 @@ struct _Held(Copyable, ImplicitlyCopyable, Movable):
 
 
 def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bool:
-    var lowest = Real.MAX
+    var lowest = Real.max
     # the box's corners: bit k of a corner's number is set on the - side of axis k
     var r = Array[Vec3, 8](fill=Vec3(0, 0, 0, 0))
     var p = Array[Vec2, 8](fill=Vec2(0, 0))
@@ -535,7 +535,7 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint]) -> Bo
             continue
         var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
         var hit = _entry(s, start, look.toward)
-        if hit[0] == Real.MAX or faces[hit[1]] == 2:
+        if hit[0] == Real.max or faces[hit[1]] == 2:
             continue
         under.add(q, hit[0])
         if hit[0] > low:

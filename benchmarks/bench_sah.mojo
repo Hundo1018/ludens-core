@@ -82,7 +82,7 @@ def _query_ns(bvh: BVH[3], rays: List[Ray[3]]) raises -> Int:
     """Min-of-reps: the three builds' query costs sit within ~15% of each
     other, so a single timed pass lets scheduler noise decide which one 'wins'
     and flips the amortisation verdict between runs."""
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(5):
         var t0 = Int(perf_counter_ns())
         var acc = 0
@@ -119,7 +119,7 @@ def _box_visits(t: BVH[3], node: Int, box: AABB[3]) -> Int:
 
 def _overlap_ns(t: BVH[3], leaves: List[_Leaf[3]]) raises -> Int:
     """Self-overlap: one region query per proxy box (what a broadphase built on this tree does), min of 5."""
-    var best = Int.MAX
+    var best = Int.max
     for _ in range(5):
         var t0 = Int(perf_counter_ns())
         var acc = 0

@@ -100,7 +100,7 @@ def main() raises:
     # `rows` is passed in rather than captured: a nested def cannot infer the
     # capture convention of an outer `var` on this nightly.
     def _best(par: Bool, workers: Int, r: Int) raises -> Int:
-        var best = Int.MAX
+        var best = Int.max
         for _ in range(REPS):
             var sc = _pyramid(r)
             var ns = _run(sc, par, True, 4, workers)

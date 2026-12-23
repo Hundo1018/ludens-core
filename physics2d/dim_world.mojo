@@ -324,7 +324,7 @@ def shape_inner_radius[D: Int](s: ShapeT[D], center: VT[D]) -> Real:
         if p.count < 3:
             return p.radius
         var c = rebind[Vec2](center)
-        var r = Real.MAX
+        var r = Real.max
         for i in range(p.count):
             r = min(r, dot2(p.norm(i), p.vert(i) - c))
         return r + p.radius
@@ -1852,7 +1852,7 @@ struct World[D: Int](Movable):
                 continue
             var t = Touch(ct.a, ct.b, max(ct.cell, 0), sensor=False, sure=False)
             var best = ct.first
-            var gap = Real.MAX
+            var gap = Real.max
             var push = Self.V(0)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
@@ -1964,8 +1964,8 @@ struct World[D: Int](Movable):
         lo = lo - m
         hi = hi + m
         if not ok or not vfinite[Self.D](lo) or not vfinite[Self.D](hi):
-            lo = vsplat[Self.D](Real.MAX)
-            hi = vsplat[Self.D](-Real.MAX)
+            lo = vsplat[Self.D](Real.max)
+            hi = vsplat[Self.D](-Real.max)
         self.lo[i] = lo
         self.hi[i] = hi
 
@@ -2266,7 +2266,7 @@ struct World[D: Int](Movable):
                 self._link(i, later[q].slot)
         sort(firsts, _cmp_key)
         var zones = List[_KeyPair]()
-        var last = _Key(Real.MAX, 0)
+        var last = _Key(Real.max, 0)
         var f = 0
         var n = len(self.order)
         for oi in range(n):
@@ -3151,7 +3151,7 @@ struct World[D: Int](Movable):
 
     def _quiet_times(mut self) -> List[Real]:
         """Per root of an island (`_find`): how long all of it has been quiet."""
-        var out = List[Real](length=len(self.alive), fill=Real.MAX)
+        var out = List[Real](length=len(self.alive), fill=Real.max)
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == MOTION_DYNAMIC:

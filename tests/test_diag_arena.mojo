@@ -91,8 +91,8 @@ def main() raises:
     var host = List[UInt8](capacity=64)
     for _ in range(64):
         host.append(0xAB)
-    var block = Span[UInt8, MutUntrackedOrigin](
-        unsafe_ptr=host.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](), length=64
+    var block = Span[UInt8, MutUnsafeUntrackedOrigin](
+        unsafe_ptr=host.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](), length=64
     )
     var hosted = FrameArena.from_block(block)
     s.eqi(hosted.capacity, 64, "host block: capacity is the block length")

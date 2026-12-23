@@ -98,6 +98,9 @@ struct MultiphaseSph(Movable):
         self.alpha = alpha
         self.lo = lo
         self.hi = hi
+        # before the loops: scripts/late_field_init.py
+        self.wall_tab = List[Real](length=_TAB + 1, fill=0)
+        self.wall_dtab = List[Real](length=_TAB + 1, fill=0)
         # interior lattice sum and the wall's share (virtual particles on
         # the lattice beyond each wall plane), tabulated over 0 .. 2h
         var h = self.h
@@ -109,8 +112,6 @@ struct MultiphaseSph(Movable):
                     var r = spacing * sqrt(Real(i * i + j * j + k * k))
                     dref += _w(r, h)
         self.delta_ref = dref
-        self.wall_tab = List[Real](length=_TAB + 1, fill=0)
-        self.wall_dtab = List[Real](length=_TAB + 1, fill=0)
         for t in range(_TAB + 1):
             var d = 2 * h * Real(t) / Real(_TAB)
             var acc = Real(0)

@@ -235,7 +235,7 @@ def path_apart(t: Throw) raises -> Tuple[Real, Real, Real]:
         ticks += 1
         var c = flat.at(e)
         var x = c + flat.w.w3.q[flat.w.body(e).slot].rotate(end)
-        var near = Real.MAX
+        var near = Real.max
         for k in range(len(way) - 1):
             var c0 = way[k][0]
             var x0 = way[k][1]

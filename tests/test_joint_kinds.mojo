@@ -94,7 +94,7 @@ def main() raises:
     var z = Vec3(0, 0, 1, 0)
     _ = sg.add_joint(Joint6.hinge(gg, wa.index(), Vec3(0, 10, 0, 0), ZERO, z))
     _ = sg.add_joint(Joint6.hinge(gg, wb.index(), Vec3(3, 10, 0, 0), ZERO, z))
-    var gj = sg.add_joint(Joint6.gear(wa.index(), wb.index(), z, z, 2))
+    _ = sg.add_joint(Joint6.gear(wa.index(), wb.index(), z, z, 2))
     for k in range(3):
         sg.set_collide_connected(k, False)
     var tau = Real(1)

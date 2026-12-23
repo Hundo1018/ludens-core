@@ -22,8 +22,8 @@ via `unsafe_offset` + `unsafe_bitcast[T]()`, and returns them as a `Span[T]`.
 (the compiler's own fixit says so) since neither this package nor any other
 in the engine had needed them before.
 
-Origin note: the returned `Span[T]` is declared `MutUntrackedOrigin` (per the
-`mojo-syntax` skill: "use `UntrackedOrigin` if lifetime is managed
+Origin note: the returned `Span[T]` is declared `MutUnsafeUntrackedOrigin` (per the
+`mojo-syntax` skill: "use `UnsafeUntrackedOrigin` if lifetime is managed
 explicitly"), not tied to `origin_of(self)`. That is a deliberate, documented
 unsafety: `Allocation.unsafe_ptr()` returns a pointer whose tracked origin is
 the `Allocation`'s OWN internal field (one level deeper than `self`), which
@@ -71,15 +71,15 @@ struct FrameArena(Movable):
     host must keep it alive while the arena is in use."""
 
     var _alloc: Allocation[UInt8]
-    var _block: Span[UInt8, MutUntrackedOrigin]
+    var _block: Span[UInt8, MutUnsafeUntrackedOrigin]
     var capacity: Int
     var offset: Int
     var overflow_count: Int
 
     def __init__(out self, capacity: Int):
-        self._alloc = alloc(Layout[UInt8](count=max(capacity, 1)))
-        self._block = Span[UInt8, MutUntrackedOrigin](
-            unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUntrackedOrigin](),
+        self._alloc = alloc(Layout[UInt8](length=max(capacity, 1)))
+        self._block = Span[UInt8, MutUnsafeUntrackedOrigin](
+            unsafe_ptr=self._alloc.unsafe_ptr().unsafe_origin_cast[MutUnsafeUntrackedOrigin](),
             length=capacity,
         )
         self.capacity = capacity
@@ -87,7 +87,7 @@ struct FrameArena(Movable):
         self.overflow_count = 0
 
     @staticmethod
-    def from_block(block: Span[UInt8, MutUntrackedOrigin]) -> Self:
+    def from_block(block: Span[UInt8, MutUnsafeUntrackedOrigin]) -> Self:
         """An arena over host memory: `block` is used as-is, never freed by
         the arena. Only a one-byte placeholder is allocated of its own."""
         var a = Self(0)
@@ -105,7 +105,7 @@ struct FrameArena(Movable):
     def used(self) -> Int:
         return self.offset
 
-    def alloc[T: AnyType](mut self, n: Int) raises -> Span[T, MutUntrackedOrigin]:
+    def alloc[T: AnyType](mut self, n: Int) raises -> Span[T, MutUnsafeUntrackedOrigin]:
         """Carve `n` uninitialized, `align_of[T]()`-aligned elements of `T` out
         of the arena's remaining space. Raises (and counts
         `overflow_count`) if `n` elements do not fit in what's left before the
@@ -128,5 +128,5 @@ struct FrameArena(Movable):
         self.offset = start + need
         var p = self._block.unsafe_ptr().unsafe_offset(start).unsafe_bitcast[
             T
-        ]().unsafe_origin_cast[MutUntrackedOrigin]()
-        return Span[T, MutUntrackedOrigin](unsafe_ptr=p, length=n)
+        ]().unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+        return Span[T, MutUnsafeUntrackedOrigin](unsafe_ptr=p, length=n)

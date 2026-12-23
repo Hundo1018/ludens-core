@@ -48,7 +48,7 @@ comptime MAX_ARCH = 256  # initial archetype-table capacity; it grows past this 
 # in a list, which a linear type cannot express, so it takes the pointer out
 # with `unsafe_leak()`. Same type as the old overload returned; the ownership
 # model here is unchanged, just no longer riding a deprecated path.
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](count=1)).unsafe_leak())
+comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 struct ArchView2[A: ComponentType, B: ComponentType](Copyable, ImplicitlyCopyable, Movable):
@@ -109,12 +109,12 @@ struct ArchView2[A: ComponentType, B: ComponentType](Copyable, ImplicitlyCopyabl
         self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr()[unsafe_offset=i] = value
 
     @always_inline
-    def unsafe_col_a(self) -> type_of(alloc[Self.A](Layout[Self.A](count=1)).unsafe_leak()):
+    def unsafe_col_a(self) -> type_of(alloc[Self.A](Layout[Self.A](length=1)).unsafe_leak()):
         """Raw pointer to A's contiguous column buffer (for SIMD / bulk ops)."""
         return self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr()
 
     @always_inline
-    def unsafe_col_b(self) -> type_of(alloc[Self.B](Layout[Self.B](count=1)).unsafe_leak()):
+    def unsafe_col_b(self) -> type_of(alloc[Self.B](Layout[Self.B](length=1)).unsafe_leak()):
         """Raw pointer to B's contiguous column buffer (for SIMD / bulk ops)."""
         return self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr()
 
@@ -135,7 +135,7 @@ struct Archetype[*CTs: ComponentType](Movable, Deinitable):
         self.remove_edges = Array[Int, Self.N](fill=-1)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[T]](Layout[List[T]](count=1)).unsafe_leak()
+            var p = alloc[List[T]](Layout[List[T]](length=1)).unsafe_leak()
             p.unsafe_write(List[T]())
             self.cols.append(p.unsafe_bitcast[NoneType]())
 
@@ -217,7 +217,7 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
         return target
 
     @always_inline
-    def col[C: ComponentType](self, arch: Int) -> type_of(alloc[List[C]](Layout[List[C]](count=1)).unsafe_leak()):
+    def col[C: ComponentType](self, arch: Int) -> type_of(alloc[List[C]](Layout[List[C]](length=1)).unsafe_leak()):
         """Type-erased pointer to archetype `arch`'s `C` column, bitcast to
         `List[C]`. Public for the same reason as `slot_of` (audit F18)."""
         return self.archetypes[arch].cols[Self.slot_of[C]()].unsafe_bitcast[List[C]]()
