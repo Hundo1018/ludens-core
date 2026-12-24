@@ -18,23 +18,24 @@ spheres, boxes and capsules, moving or fixed, and static planes, over any
 
 Differentiable subset boundary (stated here per testing law v3 §1):
   - constraints: contacts with Coulomb friction and restitution (of a pair the
-    larger of the two bodies'; a plane has none); no joints, no sleep, no CCD, no soft bodies, and no scaling by mass
-    ratio (`SolverConfig.max_mass_ratio`);
+    larger of the two bodies'; a plane has none), ball joints and hinges; no other joints, no limits, motors or
+    breaking, no sleep, no CCD, no soft bodies, and no scaling by mass ratio (`SolverConfig.max_mass_ratio`);
   - boxes and capsules: `collision/manifold_field.mojo`. The production
     narrowphase chooses the features (which face, edge, corner) from the
     numbers, and the points are computed again from those features over `F`;
     so a derivative is that of the features in use, and at a change of
     features it jumps. They turn by the exact exponential and the
     gyroscopic step of `QuatBody6`;
-  - a sphere's orientation integrates to first order (q += h/2 w q,
-    renormalised): it agrees with `QuatBody6` to O(h^2) per substep and only
+  - the orientation of a sphere without a joint integrates to first order
+    (q += h/2 w q, renormalised): it agrees with `QuatBody6` to O(h^2) per substep and only
     enters through the rotating contact anchors;
   - a gap wider than `SPEC_BASE` is a contact only if this step's motion can
     close it (`contact_gen.shapes_reach`), as in production. Sphere against
     sphere, and anything against a plane, do not ask: there a body can be
     stopped one frame before it arrives;
   - a plane stands in for the top face of a static box (`tests/test_diffsolver.mojo`
-    compares spheres, `tests/test_diff_boxes.mojo` the rest, with `ContactScene6`).
+    compares spheres, `tests/test_diff_boxes.mojo` the rest, with `ContactScene6`,
+    and `tests/test_diff_joints.mojo` the joints).
 
 Every branch of the solve is written branch-free with `SolverField.positive`
 (1 where > 0, else 0, zero derivative): a contact's presence, the
@@ -83,6 +84,7 @@ struct DiffBody[F: SolverField](Copyable, Movable):
     var mass: Self.F
     var half: V3[Self.F]
     var restitution: Self.F  # of a pair: the larger of the two
+    var jointed: Bool  # a sphere on a joint turns exactly, as its anchor does
     # of the pose, refreshed whenever it moves (not used by a sphere)
     var ax: AxesF[Self.F]
     var iw: Array[V3[Self.F], 3]  # rows of the world inverse inertia
@@ -256,6 +258,22 @@ struct DiffContact[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
 
 
 @fieldwise_init
+struct DiffJoint[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
+    """`joints6.Joint6`, a ball joint or a hinge: the anchors `la` and `lb`
+    coincide, and the two axes of a hinge stay aligned. All in body frames."""
+
+    var hinge: Bool
+    var a: Int
+    var b: Int
+    var la: V3[Self.F]
+    var lb: V3[Self.F]
+    var axis_a: V3[Self.F]
+    var axis_b: V3[Self.F]
+    var acc: V3[Self.F]
+    var acc_ang: V3[Self.F]
+
+
+@fieldwise_init
 struct _Patch(Copyable, Movable):
     """Where a pair's points are in the contact list, and what the next frame
     needs to find them again."""
@@ -299,6 +317,7 @@ struct DiffWorld[F: SolverField](Movable):
     var bodies: List[DiffBody[Self.F]]
     var planes: List[DiffPlane]
     var contacts: List[DiffContact[Self.F]]
+    var joints: List[DiffJoint[Self.F]]
     var patches: List[_Patch]
     """One per candidate pair, in the visiting order of `_pair`."""
     var _hulls: ColliderSet
@@ -329,6 +348,7 @@ struct DiffWorld[F: SolverField](Movable):
         self.bodies = List[DiffBody[Self.F]]()
         self.planes = List[DiffPlane]()
         self.contacts = List[DiffContact[Self.F]]()
+        self.joints = List[DiffJoint[Self.F]]()
         self.patches = List[_Patch]()
         self._hulls = ColliderSet()
         self.gravity = V3[Self.F].const(Vec3(0, -9.8, 0, 0))
@@ -348,7 +368,7 @@ struct DiffWorld[F: SolverField](Movable):
     ) -> Int:
         var z = V3[Self.F].zero()
         self.bodies.append(DiffBody[Self.F](
-            kind, fixed, pos, vel, z, q, mass, half, Self.F.zero(), AxesF[Self.F](fill=z), Array[V3[Self.F], 3](fill=z)
+            kind, fixed, pos, vel, z, q, mass, half, Self.F.zero(), False, AxesF[Self.F](fill=z), Array[V3[Self.F], 3](fill=z)
         ))
         self._forget()
         return len(self.bodies) - 1
@@ -377,6 +397,33 @@ struct DiffWorld[F: SolverField](Movable):
         self.planes.append(DiffPlane(n, offset))
         self._forget()
         return len(self.planes) - 1
+
+    def add_ball_joint(mut self, a: Int, b: Int, la: V3[Self.F], lb: V3[Self.F]) raises:
+        """The point `la` of body a and the point `lb` of body b stay together
+        (each in its body's frame). The two bodies still collide."""
+        self._add_joint(a, b, la, lb, Vec3(0, 0, 1, 0), False)
+
+    def add_hinge(mut self, a: Int, b: Int, la: V3[Self.F], lb: V3[Self.F], axis: Vec3) raises:
+        """A ball joint that turns about `axis` only. As in `Joint6.hinge` the
+        axis (unit) is the same in both body frames; set `joints[i].axis_b`
+        where the bodies are not made parallel."""
+        if not abs(length3(axis) - 1) < 1e-3:
+            raise Error("DiffWorld.add_hinge: the axis must be a unit vector")
+        self._add_joint(a, b, la, lb, axis, True)
+
+    def _add_joint(mut self, a: Int, b: Int, la: V3[Self.F], lb: V3[Self.F], axis: Vec3, hinge: Bool) raises:
+        var n = len(self.bodies)
+        if a < 0 or a >= n or b < 0 or b >= n:
+            raise Error("DiffWorld: a joint names a body that does not exist")
+        if a == b:
+            raise Error("DiffWorld: a joint needs two different bodies")
+        if self.bodies[a].fixed and self.bodies[b].fixed:
+            raise Error("DiffWorld: a joint between two fixed bodies")
+        var z = V3[Self.F].zero()
+        var u = V3[Self.F].const(axis)
+        self.joints.append(DiffJoint[Self.F](hinge, a, b, la, lb, u, u, z, z))
+        self.bodies[a].jointed = True
+        self.bodies[b].jointed = True
 
     def _forget(mut self):
         """Another set of pairs: every contact starts from zero."""
@@ -770,6 +817,68 @@ struct DiffWorld[F: SolverField](Movable):
             var pb = self._anchor(ct.b, ct.lb, ct.rb)
             self._push(ct, j, pa, pb)
 
+    @always_inline
+    def _twist(mut self, jt: DiffJoint[Self.F], l: V3[Self.F]):
+        """An angular impulse `l` on b and its opposite on a."""
+        ref a = self.bodies[jt.a]
+        if not a.fixed:
+            a.omega = a.omega - a.spin_response(l)
+        ref b = self.bodies[jt.b]
+        if not b.fixed:
+            b.omega = b.omega + b.spin_response(l)
+
+    @always_inline
+    def _pull(mut self, jt: DiffJoint[Self.F], j: V3[Self.F], pa: V3[Self.F], pb: V3[Self.F]):
+        """An impulse `j` on b at `pb` and its opposite on a at `pa`."""
+        if not self.bodies[jt.a].fixed:
+            self.bodies[jt.a].apply_impulse(V3[Self.F].zero() - j, pa)
+        if not self.bodies[jt.b].fixed:
+            self.bodies[jt.b].apply_impulse(j, pb)
+
+    def _warm_start_joints(mut self):
+        for c in range(len(self.joints)):
+            var jt = self.joints[c]
+            self._pull(jt, jt.acc, self.bodies[jt.a].act(jt.la), self.bodies[jt.b].act(jt.lb))
+            if jt.hinge:
+                self._twist(jt, jt.acc_ang)
+
+    def _solve_joint(mut self, c: Int, bias_rate: Self.F, mass_scale: Self.F, impulse_scale: Self.F):
+        """`joints6.joint_sweep`, one joint: the gap of the anchors along the
+        three world axes, then the two directions across a hinge's axis.
+        `bias_rate` 0 is the relax sweep."""
+        comptime V = V3[Self.F]
+        var jt = self.joints[c]
+        var zero = Self.F.zero()
+        var one = Self.F.const(1)
+        var pa = self.bodies[jt.a].act(jt.la)
+        var pb = self.bodies[jt.b].act(jt.lb)
+        var gap = pb - pa
+        for k in range(3):
+            var e = V(one if k == 0 else zero, one if k == 1 else zero, one if k == 2 else zero)
+            var vr = (self._vel(jt.b, pb) - self._vel(jt.a, pa)).dot(e)
+            var denom = self._k(jt.a, pa, e) + self._k(jt.b, pb, e)
+            var dl = zero - mass_scale * (vr + bias_rate * gap.dot(e)) * denom.recip() - impulse_scale * jt.acc.dot(e)
+            jt.acc = jt.acc + e * dl
+            self._pull(jt, e * dl, pa, pb)
+        if jt.hinge:
+            var oa = self.bodies[jt.a].q.rotate(jt.axis_a)
+            var err = oa.cross(self.bodies[jt.b].q.rotate(jt.axis_b))
+            var tb = tangent_basis_f(oa)
+            for ti in range(2):
+                var t = tb[0] if ti == 0 else tb[1]
+                var denom = zero
+                var vr = zero
+                if not self.bodies[jt.a].fixed:
+                    denom = denom + t.dot(self.bodies[jt.a].spin_response(t))
+                    vr = vr - self.bodies[jt.a].omega.dot(t)
+                if not self.bodies[jt.b].fixed:
+                    denom = denom + t.dot(self.bodies[jt.b].spin_response(t))
+                    vr = vr + self.bodies[jt.b].omega.dot(t)
+                var dl = zero - mass_scale * (vr + bias_rate * err.dot(t)) * denom.recip() - impulse_scale * jt.acc_ang.dot(t)
+                jt.acc_ang = jt.acc_ang + t * dl
+                self._twist(jt, t * dl)
+        self.joints[c] = jt
+
     def _solve_contact(
         mut self,
         c: Int,
@@ -916,6 +1025,10 @@ struct DiffWorld[F: SolverField](Movable):
                 self.bodies[i].gyrate(moment[i], inv_moment[i], h)
                 self.bodies[i].vel = self.bodies[i].vel + self.gravity * h
             self._warm_start()
+            self._warm_start_joints()
+            for _ in range(self.iters):
+                for c in range(len(self.joints)):
+                    self._solve_joint(c, bias_rate, mass_scale, impulse_scale)
             for _ in range(self.iters):
                 for c in range(len(self.contacts)):
                     self._solve_contact(c, h, bias_rate, mass_scale, impulse_scale, one)
@@ -924,11 +1037,15 @@ struct DiffWorld[F: SolverField](Movable):
                 if b.fixed:
                     continue
                 b.pos = b.pos + b.vel * h
-                if b.is_sphere():
+                if b.is_sphere() and not b.jointed:
                     b.q = b.q.integrate(b.omega, h)
                 else:
                     b.q = b.q.turned(b.omega, h)
-                    b.refresh(inv_moment[i])
+                    if not b.is_sphere():
+                        b.refresh(inv_moment[i])
+            for _ in range(2):
+                for c in range(len(self.joints)):
+                    self._solve_joint(c, zero, one, zero)
             for _ in range(2):
                 for c in range(len(self.contacts)):
                     self._solve_contact(c, h, bias_rate, one, zero, zero)
