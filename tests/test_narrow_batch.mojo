@@ -13,7 +13,7 @@ from std.math import sin, cos, sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from collision.collider_set import ColliderSet, Pose3, SHAPE_BOX, SHAPE_SPHERE, SHAPE_CAPSULE
+from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.manifold import Axes3, ContactManifold
 from collision.narrow_batch import NarrowBatch
 
@@ -66,9 +66,9 @@ def main() raises:
     for i in range(60):
         var k = i % 3
         match k:
-            case == SHAPE_BOX:
+            case == ShapeKind.box.code():
                 _ = cs.add(Vec3(r.range(0.2, 0.7), r.range(0.2, 0.7), r.range(0.2, 0.7), 0))
-            case == SHAPE_SPHERE:
+            case == ShapeKind.sphere.code():
                 _ = cs.add_sphere(r.range(0.2, 0.6))
             case _:
                 _ = cs.add_capsule(r.range(0.15, 0.4), r.range(0.2, 0.6))

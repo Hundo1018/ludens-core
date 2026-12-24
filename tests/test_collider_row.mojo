@@ -10,9 +10,7 @@
   5. `surface` / `set_surface` hold what can be edited in place on a mesh or heightfield: edge flags and materials.
 """
 
-from collision.collider_set import (
-    ColliderRow, ColliderSet, CompoundSpec, SHAPE_BOX, SHAPE_COMPOUND, SHAPE_HEIGHTFIELD, SHAPE_HULL, SHAPE_SDF, SHAPE_TRIMESH,
-)
+from collision.collider_set import ColliderRow, ColliderSet, CompoundSpec, ShapeKind
 from geometry.quat import Quat
 from geometry.sdf_grid import SdfGrid
 from geometry.vec import Real, Vec3
@@ -53,16 +51,16 @@ def hull_words(cs: ColliderSet, k: Int, mut out: List[UInt64]):
 def words(cs: ColliderSet, r: ColliderRow) -> List[UInt64]:
     """Everything the row says about the shape, the ids of its tables' rows left out and what is behind them put in."""
     var out = List[UInt64]()
-    out.append(UInt64(r.shape))
+    out.append(UInt64(r.shape.code()))
     put(out, r.half)
     put(out, r.world_aabb.min)
     put(out, r.world_aabb.max)
     out.append(UInt64(r.category))
     out.append(UInt64(r.mask))
     out.append(UInt64(r.sensor))
-    if r.shape == SHAPE_HULL:
+    if r.shape == ShapeKind.hull:
         hull_words(cs, r.hull_id, out)
-    elif r.shape == SHAPE_TRIMESH:
+    elif r.shape == ShapeKind.trimesh:
         ref m = cs.meshes[r.mesh_id]
         put_all(out, m.v)
         for i in m.idx:
@@ -80,7 +78,7 @@ def words(cs: ColliderSet, r: ColliderRow) -> List[UInt64]:
             out.append(UInt64(n.left + 1))
             out.append(UInt64(n.right + 1))
             out.append(UInt64(n.proxy + 1))
-    elif r.shape == SHAPE_HEIGHTFIELD:
+    elif r.shape == ShapeKind.heightfield:
         ref f = cs.fields[r.mesh_id]
         put_all(out, f.h)
         for i in [f.nx, f.nz, f.nbx, f.nbz]:
@@ -91,18 +89,18 @@ def words(cs: ColliderSet, r: ColliderRow) -> List[UInt64]:
         put_all(out, f.bmax)
         for a in f.material:
             out.append(UInt64(a))
-    elif r.shape == SHAPE_SDF:
+    elif r.shape == ShapeKind.sdf:
         ref g = cs.sdfs[r.mesh_id]
         out.append(UInt64(g.res))
         put(out, g.origin)
         out.append(word(g.cell))
         put_all(out, g.values)
-    elif r.shape == SHAPE_COMPOUND:
+    elif r.shape == ShapeKind.compound:
         var n = cs.comp_n[r.mesh_id]
         out.append(UInt64(n))
         for k in range(cs.comp_first[r.mesh_id], cs.comp_first[r.mesh_id] + n):
             var d = cs.kid_desc[k]
-            out.append(UInt64(d.kind))
+            out.append(UInt64(d.kind.code()))
             put(out, d.half)
             put(out, cs.kid_pos[k])
             var q = cs.kid_rot[k]
@@ -203,7 +201,7 @@ def test_rows(mut s: Suite) raises:
     var kinds = 0
     var exact = 0
     for i in range(KINDS):
-        kinds += Int(a.shape[i] == i)
+        kinds += Int(a.shape[i].code() == i)
         var before = words(a, a.row(i))
         var r = a.row(i)
         # another shape in the slot, then the row back: the table rows are still there
@@ -238,11 +236,11 @@ def test_copies(mut s: Suite) raises:
     var was = List[List[UInt64]]()
     for i in range(KINDS):
         was.append(words(a, a.row(i)))
-    _ = a.deform_heightfield(SHAPE_HEIGHTFIELD, 1, 4, 2, 5)
-    a.set_materials(SHAPE_TRIMESH, List[Int]())
-    a.hulls[a.hull_id[SHAPE_HULL]].v[0] = 77
-    a.sdfs[a.mesh_id[SHAPE_SDF]].values[3] = 77
-    a.kid_pos[a.comp_first[a.mesh_id[SHAPE_COMPOUND]]] = Vec3(7, 7, 7, 0)
+    _ = a.deform_heightfield(ShapeKind.heightfield.code(), 1, 4, 2, 5)
+    a.set_materials(ShapeKind.trimesh.code(), List[Int]())
+    a.hulls[a.hull_id[ShapeKind.hull.code()]].v[0] = 77
+    a.sdfs[a.mesh_id[ShapeKind.sdf.code()]].values[3] = 77
+    a.kid_pos[a.comp_first[a.mesh_id[ShapeKind.compound.code()]]] = Vec3(7, 7, 7, 0)
     var kept = 0
     var changed = 0
     for i in range(KINDS):
@@ -268,38 +266,38 @@ def test_same_data(mut s: Suite) raises:
     for i in range(KINDS):
         none += Int(n.same_data(a.row(i), shelf, rows[i]))
     s.eqi(none, 4, "a set without the row has not (four kinds are all in the row)")
-    var other = rows[SHAPE_HULL]
+    var other = rows[ShapeKind.hull.code()]
     other.hull_id = 0
-    s.check(not a.same_data(a.row(SHAPE_HULL), shelf, other), "another hull is another hull")
+    s.check(not a.same_data(a.row(ShapeKind.hull.code()), shelf, other), "another hull is another hull")
     # one number changed in each table
     var kept = 0
     for k in range(12):
         var b = ColliderSet()
         nine(b)
         if k == 0:
-            b.hulls[b.hull_id[SHAPE_HULL]].v[4] += 0.25
+            b.hulls[b.hull_id[ShapeKind.hull.code()]].v[4] += 0.25
         elif k == 1:
-            b.meshes[b.mesh_id[SHAPE_TRIMESH]].v[4] += 0.25
+            b.meshes[b.mesh_id[ShapeKind.trimesh.code()]].v[4] += 0.25
         elif k == 2:
-            b.meshes[b.mesh_id[SHAPE_TRIMESH]].active[1] ^= 1
+            b.meshes[b.mesh_id[ShapeKind.trimesh.code()]].active[1] ^= 1
         elif k == 3:
-            b.meshes[b.mesh_id[SHAPE_TRIMESH]].material[1] = 5
+            b.meshes[b.mesh_id[ShapeKind.trimesh.code()]].material[1] = 5
         elif k == 4:
-            b.fields[b.mesh_id[SHAPE_HEIGHTFIELD]].h[40] += 0.25
+            b.fields[b.mesh_id[ShapeKind.heightfield.code()]].h[40] += 0.25
         elif k == 5:
-            b.fields[b.mesh_id[SHAPE_HEIGHTFIELD]].active_cos = 0.5
+            b.fields[b.mesh_id[ShapeKind.heightfield.code()]].active_cos = 0.5
         elif k == 6:
-            b.sdfs[b.mesh_id[SHAPE_SDF]].values[9] += 0.25
+            b.sdfs[b.mesh_id[ShapeKind.sdf.code()]].values[9] += 0.25
         elif k == 7:
-            b.kid_pos[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2] = Vec3(7, 7, 7, 0)
+            b.kid_pos[b.comp_first[b.mesh_id[ShapeKind.compound.code()]] + 2] = Vec3(7, 7, 7, 0)
         elif k == 8:
-            b.hulls[b.kid_desc[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 1].hid].v[3] += 0.25
+            b.hulls[b.kid_desc[b.comp_first[b.mesh_id[ShapeKind.compound.code()]] + 1].hid].v[3] += 0.25
         elif k == 9:
-            b.hulls[b.hull_id[SHAPE_HULL]].round_r += 0.25
+            b.hulls[b.hull_id[ShapeKind.hull.code()]].round_r += 0.25
         elif k == 10:
-            b.kid_rot[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2].y += 0.25
+            b.kid_rot[b.comp_first[b.mesh_id[ShapeKind.compound.code()]] + 2].y += 0.25
         else:
-            b.kid_desc[b.comp_first[b.mesh_id[SHAPE_COMPOUND]] + 2].half[2] += 0.25
+            b.kid_desc[b.comp_first[b.mesh_id[ShapeKind.compound.code()]] + 2].half[2] += 0.25
         for i in range(KINDS):
             kept += Int(b.same_data(b.row(i), shelf, rows[i]))
     s.eqi(kept, 12 * (KINDS - 1), "one number changed: that shape differs and no other")
@@ -309,7 +307,7 @@ def test_surface(mut s: Suite) raises:
     var a = ColliderSet()
     nine(a)
     var ok = 0
-    for i in [SHAPE_TRIMESH, SHAPE_HEIGHTFIELD]:
+    for i in [ShapeKind.trimesh.code(), ShapeKind.heightfield.code()]:
         var before = words(a, a.row(i))
         var sf = a.surface(i)
         s.check(sf == a.surface(i), "a surface equals itself, kind " + String(i))
@@ -322,12 +320,12 @@ def test_surface(mut s: Suite) raises:
         a.set_surface(i, sf)
         ok += Int(words(a, a.row(i)) == before and a.epoch != e)
     s.eqi(ok, 2, "surfaces put back exactly, with a new epoch")
-    s.check(a.surface(SHAPE_BOX) == a.surface(SHAPE_HULL), "a shape without a surface has an empty one")
-    var r = a.row(SHAPE_TRIMESH)
-    var was = a.surface(SHAPE_TRIMESH)
-    _ = a.add(Vec3(1, 1, 1, 0), SHAPE_TRIMESH)
-    s.check(a.surface_of(r) == was and a.surface(SHAPE_TRIMESH) != was, "with another shape in the slot the row still finds it")
-    var f = a.row(SHAPE_HEIGHTFIELD)
+    s.check(a.surface(ShapeKind.box.code()) == a.surface(ShapeKind.hull.code()), "a shape without a surface has an empty one")
+    var r = a.row(ShapeKind.trimesh.code())
+    var was = a.surface(ShapeKind.trimesh.code())
+    _ = a.add(Vec3(1, 1, 1, 0), ShapeKind.trimesh.code())
+    s.check(a.surface_of(r) == was and a.surface(ShapeKind.trimesh.code()) != was, "with another shape in the slot the row still finds it")
+    var f = a.row(ShapeKind.heightfield.code())
     s.check(r.same_geometry(r) and not r.same_geometry(f), "row 0 of the meshes is not row 0 of the heightfields")
 
 

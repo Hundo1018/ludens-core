@@ -18,7 +18,7 @@ lattice: it evaluates the field at a brick's centre and skips the brick when the
 distance field is, is further than the brick's half diagonal plus the ring plus `band` from the surface. `to_dense`
 expands back (band nodes exact, the rest `sign * band`). Memory follows the stored bricks, `bytes()` reports it.
 
-Not done: serialization into the physics snapshot (a `SHAPE_SDF` collider still takes a dense `SdfGrid`; use
+Not done: serialization into the physics snapshot (a `ShapeKind.sdf` collider still takes a dense `SdfGrid`; use
 `to_dense`), and a brick table for grids that are mostly stored."""
 
 from std.math import floor, sqrt

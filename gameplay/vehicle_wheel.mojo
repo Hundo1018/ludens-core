@@ -30,7 +30,7 @@ road underneath it.
 """
 
 from geometry.vec import Real, Vec3, dot
-from collision.collider_set import ColliderSet, Pose3, SHAPE_TRIMESH, SHAPE_HEIGHTFIELD
+from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.world_query import (
     QueryFilter,
     ray_cast,
@@ -64,7 +64,7 @@ def _feat_at(cs: ColliderSet, poses: List[Pose3], body: Int, p: Vec3, n: Vec3, f
     """The triangle of mesh / heightfield `body` under surface point `p`
     (normal `n`): a 10 cm ray back through the surface. Swept wheels get no
     triangle from their cast; the ray recovers it for the material lookup."""
-    if body < 0 or (cs.shape[body] != SHAPE_TRIMESH and cs.shape[body] != SHAPE_HEIGHTFIELD):
+    if body < 0 or (cs.shape[body] != ShapeKind.trimesh and cs.shape[body] != ShapeKind.heightfield):
         return -1
     var r = ray_cast(cs, poses, p + n * 0.05, -n, 0.1, f)
     return r.feat if r.hit and r.body == body else -1

@@ -30,7 +30,7 @@ angular damping scaled by the submerged fraction. Submerged volume:
 
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
-from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE
+from collision.collider_set import ShapeKind
 from fluid.lbm import Lbm
 from .rigid6 import Body6
 from .solver6 import ContactScene6
@@ -263,7 +263,7 @@ def apply_buoyancy[B: Body6](
         if not sc.bset.is_dynamic(i):
             continue
         var kind = sc.colliders.shape[i]
-        if kind != SHAPE_BOX and kind != SHAPE_SPHERE:
+        if kind != ShapeKind.box and kind != ShapeKind.sphere:
             continue
         var p = sc.bset.bodies[i].position()
         var half = sc.colliders.half[i]
@@ -273,7 +273,7 @@ def apply_buoyancy[B: Body6](
                 continue
             var sub: Tuple[Real, Vec3]
             var total: Real
-            if kind == SHAPE_SPHERE:
+            if kind == ShapeKind.sphere:
                 sub = sphere_submerged(p, half[0], wv.hi[1])
                 total = 4 * _PI * half[0] * half[0] * half[0] / 3
             else:

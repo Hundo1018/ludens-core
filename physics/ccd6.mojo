@@ -9,19 +9,7 @@ from geometry.quat import Quat
 from geometry.aabb import AABB
 from geometry.gjk_distance import ConvexDistance, support_distance
 from geometry.support import SupportCapsule
-from collision.collider_set import (
-    ColliderSet,
-    Pose3,
-    ShapeDesc,
-    SHAPE_BOX,
-    SHAPE_SPHERE,
-    SHAPE_CAPSULE,
-    SHAPE_HULL,
-    SHAPE_TRIMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_SDF,
-    SHAPE_COMPOUND,
-)
+from collision.collider_set import ColliderSet, Pose3, ShapeDesc, ShapeKind
 from collision.world_query import desc_distance, kid_distance, shape_distance, QueryShape
 from spatial.bvh import BVH
 from collision.toi import swept_box_toi
@@ -40,14 +28,14 @@ comptime _CA_ITERS = 32
 comptime _CCD_BACKOFF: Real = 0.01  # clamped fraction is backed off by this much (of the substep)
 
 
-def _is_box_like(k: Int) -> Bool:
+def _is_box_like(k: ShapeKind) -> Bool:
     """Kinds the closed-form swept box TOI handles (sphere / capsule by
     their conservative box, as before 17.46)."""
-    return k == SHAPE_BOX or k == SHAPE_SPHERE or k == SHAPE_CAPSULE
+    return k == ShapeKind.box or k == ShapeKind.sphere or k == ShapeKind.capsule
 
 
-def _is_static_mesh(k: Int) -> Bool:
-    return k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD
+def _is_static_mesh(k: ShapeKind) -> Bool:
+    return k == ShapeKind.trimesh or k == ShapeKind.heightfield
 
 
 def _pose_at[B: Body6](bset: BodySet[B], i: Int, t: Real, h: Real) -> Pose3:
@@ -80,7 +68,7 @@ def _dist_at[B: Body6](
     var nrm = Vec3(0, 1, 0, 0)
     var wa = pi.position
     var wb = pi.position
-    if cs.shape[j] == SHAPE_SDF:
+    if cs.shape[j] == ShapeKind.sdf:
         # 17.46: each child's core points (+ radius) sampled in the grid
         # (`world_query.shape_distance`): exact for a sphere / capsule core,
         # the vertex distance for a box or hull -- a convex shape meets a
@@ -91,11 +79,11 @@ def _dist_at[B: Body6](
             var pa = cs.kid_pose(i, a, pi)
             var pts = List[Vec3]()
             var rad = Real(0)
-            if da.kind == SHAPE_HULL:
+            if da.kind == ShapeKind.hull:
                 var poly = cs.hull_world_d(da, pa)
                 for v in range(len(poly.points)):
                     pts.append(poly.points[v])
-            elif da.kind == SHAPE_SPHERE or da.kind == SHAPE_CAPSULE:
+            elif da.kind == ShapeKind.sphere or da.kind == ShapeKind.capsule:
                 var core = QueryShape(da.kind, da.half, List[Vec3]()).core(pa)
                 pts = core[0].copy()
                 rad = core[1]
@@ -153,7 +141,7 @@ def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, h: 
         wj = length(bset.bodies[j].omega_world())
         rj = length(cs.half[j])
     var hi = cs.half[i]
-    if cs.shape[i] == SHAPE_CAPSULE:
+    if cs.shape[i] == ShapeKind.capsule:
         hi[1] += hi[0]
     var ang = (length(bset.bodies[i].omega_world()) * length(hi) + wj * rj) * h
     var rel = (vi - vj) * h
@@ -194,15 +182,15 @@ def _core_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, 
     in a straight line, so rotation does not enter. A body at rest on `j` has
     its core clear of it and is never held."""
     var k = cs.shape[i]
-    if k == SHAPE_COMPOUND or cs.shape[j] == SHAPE_SDF:
+    if k == ShapeKind.compound or cs.shape[j] == ShapeKind.sdf:
         return 1
     var hi = cs.half[i]
-    var r = hi[0] if k == SHAPE_SPHERE or k == SHAPE_CAPSULE else min(hi[0], min(hi[1], hi[2]))
+    var r = hi[0] if k == ShapeKind.sphere or k == ShapeKind.capsule else min(hi[0], min(hi[1], hi[2]))
     r *= _CORE_SHARE
     var c = bset.bodies[i].position()
     var disp = bset.bodies[i].linear_velocity() * h
     var reach = length(disp) + r
-    if cs.shape[j] == SHAPE_BOX:
+    if cs.shape[j] == ShapeKind.box:
         var d = c - bset.bodies[j].position()
         var ax = bset.axes(j)
         for a in range(3):
@@ -320,7 +308,7 @@ def _ccd_core[B: Body6](
         var f = False
         var mode = bset.ccd_mode[i]
         var wanted = mode == CcdMode.bullet or (all_bodies and mode != CcdMode.off)
-        if wanted and not bset.inactive(i) and colliders.shape[i] != SHAPE_SDF and not _is_static_mesh(colliders.shape[i]):
+        if wanted and not bset.inactive(i) and colliders.shape[i] != ShapeKind.sdf and not _is_static_mesh(colliders.shape[i]):
             var vi = bset.bodies[i].linear_velocity()
             var spin = length(bset.bodies[i].omega_world()) * length(colliders.half[i]) * h
             f = dot(vi, vi) * h * h >= 1e-12 or spin * spin >= 1e-12
@@ -332,7 +320,7 @@ def _ccd_core[B: Body6](
         var box_of = List[Int](length=n, fill=-1)
         for j in pool:
             var b0 = colliders.fat_aabb(j, bset.pose3(j), Vec3(0, 0, 0, 0), 0)
-            if not bset.inactive(j) and not _is_static_mesh(colliders.shape[j]) and colliders.shape[j] != SHAPE_SDF:
+            if not bset.inactive(j) and not _is_static_mesh(colliders.shape[j]) and colliders.shape[j] != ShapeKind.sdf:
                 var hj = colliders.half[j]
                 var rr = length(hj) + length(Vec3(0, hj[0], 0, 0))
                 var grow = length(bset.bodies[j].omega_world()) * rr * h

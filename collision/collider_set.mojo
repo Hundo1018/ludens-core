@@ -37,9 +37,6 @@ from .manifold import (
     capsule_sphere_manifold,
 )
 
-# Shape kinds, named (previously bare 0-5 literals on `solver6.ContactScene6`).
-# Kinds 4/5 are static-only: a mesh/heightfield has no useful inertia tensor
-# and no closed volume (see `add_trimesh`/`add_heightfield`).
 # ROADMAP 17.19: the active-edge angle every mesh and heightfield collider
 # gets unless the caller passes flags or calls `set_active_angle`: seams
 # whose triangles differ by at most 5 degrees produce no edge normal. A box
@@ -47,30 +44,70 @@ from .manifold import (
 # active (the seams stopped it) and 0.404 m with this (analytic 0.408).
 comptime ACTIVE_ANGLE_DEFAULT: Real = 0.0872664626
 
-comptime SHAPE_BOX = 0
-comptime SHAPE_SPHERE = 1
-comptime SHAPE_CAPSULE = 2
-comptime SHAPE_HULL = 3
-comptime SHAPE_TRIMESH = 4
-comptime SHAPE_HEIGHTFIELD = 5
-# ROADMAP 17.52: a static signed distance grid (`geometry.sdf_grid.SdfGrid`,
-# world coordinates like the meshes). Routed by `contact_gen.try_pair` to
-# `try_sdf_pair` before the mesh path; the `>= SHAPE_TRIMESH` checks there
-# see it only after that branch.
-comptime SHAPE_SDF = 6
-# ROADMAP 17.52: a solid ellipsoid, radii in `half` along the body axes.
-# Contacts and queries go through its exact support mapping
-# (`geometry.support.SupportEllipsoid`, GJK distance + EPA): one point per
-# pair, routed in `pair_manifold` before the kind-ordered branches, and in
-# `contact_gen` before the `>= SHAPE_TRIMESH` checks.
-comptime SHAPE_ELLIPSOID = 7
-# ROADMAP 17.44: one body, several convex child shapes (box / sphere /
-# capsule / hull / ellipsoid), each at a local pose in the body frame. The
-# children live in the `kid_*` tables (rows `comp_first .. + comp_n` of
-# compound `mesh_id[i]`); `half` is the conservative box around all of them.
-# Pairs expand to child pairs (`contact_gen.try_compound_pair`), keyed by
-# feat = 1 + child_a * 1024 + child_b.
-comptime SHAPE_COMPOUND = 8
+
+enum ShapeKind(Equatable, ImplicitlyCopyable, Writable):
+    """What a collider is. `trimesh` and `heightfield` are static or kinematic only: they have no closed volume and no
+    useful inertia tensor (`add_trimesh`, `add_heightfield`)."""
+
+    case box
+    case sphere
+    case capsule
+    case hull
+    case trimesh
+    case heightfield
+    case sdf  # ROADMAP 17.52: a static signed distance grid (`geometry.sdf_grid.SdfGrid`), world coordinates like the meshes
+    case ellipsoid  # ROADMAP 17.52: radii in `half` along the body axes; contacts through its support mapping, one point
+    # ROADMAP 17.44: one body, several convex children (box / sphere / capsule / hull / ellipsoid), each at a local pose.
+    # They live in the `kid_*` tables (rows `comp_first .. + comp_n` of compound `mesh_id[i]`); `half` is the box around
+    # all of them. Pairs expand to child pairs (`contact_gen.try_compound_pair`), feat = 1 + child_a * 1024 + child_b.
+    case compound
+
+    def code(self) -> Int:
+        """The number in snapshots and in the GPU records; pairs are put in this order."""
+        match self:
+            case .box:
+                return 0
+            case .sphere:
+                return 1
+            case .capsule:
+                return 2
+            case .hull:
+                return 3
+            case .trimesh:
+                return 4
+            case .heightfield:
+                return 5
+            case .sdf:
+                return 6
+            case .ellipsoid:
+                return 7
+            case .compound:
+                return 8
+
+    @staticmethod
+    def from_code(code: Int) -> Optional[Self]:
+        """None for a number no case has."""
+        if code == 0:
+            return Self.box
+        if code == 1:
+            return Self.sphere
+        if code == 2:
+            return Self.capsule
+        if code == 3:
+            return Self.hull
+        if code == 4:
+            return Self.trimesh
+        if code == 5:
+            return Self.heightfield
+        if code == 6:
+            return Self.sdf
+        if code == 7:
+            return Self.ellipsoid
+        if code == 8:
+            return Self.compound
+        return None
+
+
 comptime COMPOUND_MAX_CHILDREN = 1024
 
 
@@ -135,7 +172,7 @@ struct CompoundSpec(Movable, Sized):
     keep their local vertices (flat, stride 3) in `hverts`, child k's from
     `hfirst[k]` (`hcount[k]` reals)."""
 
-    var kind: List[Int]
+    var kind: List[ShapeKind]
     var half: List[Vec3]
     var pos: List[Vec3]
     var rot: List[Quat]
@@ -144,7 +181,7 @@ struct CompoundSpec(Movable, Sized):
     var hcount: List[Int]
 
     def __init__(out self):
-        self.kind = List[Int]()
+        self.kind = List[ShapeKind]()
         self.half = List[Vec3]()
         self.pos = List[Vec3]()
         self.rot = List[Quat]()
@@ -155,7 +192,7 @@ struct CompoundSpec(Movable, Sized):
     def __len__(self) -> Int:
         return len(self.kind)
 
-    def _push(mut self, kind: Int, half: Vec3, pos: Vec3, rot: Quat):
+    def _push(mut self, kind: ShapeKind, half: Vec3, pos: Vec3, rot: Quat):
         self.kind.append(kind)
         self.half.append(half)
         self.pos.append(pos)
@@ -164,23 +201,23 @@ struct CompoundSpec(Movable, Sized):
         self.hcount.append(0)
 
     def box(mut self, half: Vec3, pos: Vec3, rot: Quat = Quat.identity()):
-        self._push(SHAPE_BOX, half, pos, rot)
+        self._push(ShapeKind.box, half, pos, rot)
 
     def sphere(mut self, r: Real, pos: Vec3):
-        self._push(SHAPE_SPHERE, Vec3(r, r, r, 0), pos, Quat.identity())
+        self._push(ShapeKind.sphere, Vec3(r, r, r, 0), pos, Quat.identity())
 
     def capsule(mut self, r: Real, half_len: Real, pos: Vec3, rot: Quat = Quat.identity()):
-        self._push(SHAPE_CAPSULE, Vec3(r, half_len, r, 0), pos, rot)
+        self._push(ShapeKind.capsule, Vec3(r, half_len, r, 0), pos, rot)
 
     def ellipsoid(mut self, radii: Vec3, pos: Vec3, rot: Quat = Quat.identity()):
-        self._push(SHAPE_ELLIPSOID, radii, pos, rot)
+        self._push(ShapeKind.ellipsoid, radii, pos, rot)
 
     def hull(mut self, verts: List[Real], pos: Vec3, rot: Quat = Quat.identity()):
         """Local vertices (flat, stride 3) of a convex hull child."""
         var h = Vec3(0, 0, 0, 0)
         for k in range(len(verts) // 3):
             h = Vec3(max(h[0], abs(verts[3 * k])), max(h[1], abs(verts[3 * k + 1])), max(h[2], abs(verts[3 * k + 2])), 0)
-        self._push(SHAPE_HULL, h, pos, rot)
+        self._push(ShapeKind.hull, h, pos, rot)
         self.hcount[len(self.hcount) - 1] = len(verts)
         for k in range(len(verts)):
             self.hverts.append(verts[k])
@@ -199,7 +236,7 @@ struct ShapeDesc(Copyable, ImplicitlyCopyable, Movable):
     (-1 when not a hull). A collider's own shape is `ColliderSet.desc(i)`;
     a compound's child is another `ShapeDesc` with its own local pose."""
 
-    var kind: Int
+    var kind: ShapeKind
     var half: Vec3
     var hid: Int
 
@@ -218,7 +255,7 @@ struct ColliderRow(Copyable, ImplicitlyCopyable, Movable):
     rows of the set it was read from; `ColliderSet.copy_geometry` makes them rows of another one. `test_collider_row`
     fails when the set has a list that is not here."""
 
-    var shape: Int
+    var shape: ShapeKind
     var half: Vec3
     var hull_id: Int
     var mesh_id: Int
@@ -263,7 +300,7 @@ struct ColliderSet(Movable, Deinitable):
     """Per-collider shape data, indexed the same as the owning `ContactScene6`
     indexes its bodies (collider `i` <-> body `i`)."""
 
-    var shape: List[Int]
+    var shape: List[ShapeKind]
     var half: List[Vec3]  # box half-extents (conservative for every kind)
     # ROADMAP 17.85: bumped by every mutating method, so a cached narrowphase
     # result is only reused while the shapes it was computed from are the
@@ -281,15 +318,15 @@ struct ColliderSet(Movable, Deinitable):
     var meshes: List[TriMesh]
     var fields: List[HeightField]
     var mesh_id: List[Int]
-    var sdfs: List[SdfGrid]  # SHAPE_SDF payloads, indexed by mesh_id (17.52)
-    # SHAPE_COMPOUND children (17.44): compound c owns kid rows
+    var sdfs: List[SdfGrid]  # ShapeKind.sdf payloads, indexed by mesh_id (17.52)
+    # ShapeKind.compound children (17.44): compound c owns kid rows
     # comp_first[c] .. + comp_n[c]; c = mesh_id[i].
     var kid_desc: List[ShapeDesc]
     var kid_pos: List[Vec3]
     var kid_rot: List[Quat]
     var comp_first: List[Int]
     var comp_n: List[Int]
-    # World AABB of collider `i`, valid only for SHAPE_TRIMESH/SHAPE_HEIGHTFIELD
+    # World AABB of collider `i`, valid only for ShapeKind.trimesh/ShapeKind.heightfield
     # (zero otherwise). Computed once at `add_trimesh`/`add_heightfield` time
     # from the mesh's own (already world-space) vertices, so `fat_aabb` never
     # has to consult -- and cannot be fooled by -- the owning body's pose
@@ -316,7 +353,7 @@ struct ColliderSet(Movable, Deinitable):
     var reduce_mesh: Bool
 
     def __init__(out self):
-        self.shape = List[Int]()
+        self.shape = List[ShapeKind]()
         self.epoch = 0
         self.half = List[Vec3]()
         self.hulls = List[HullShape]()
@@ -355,7 +392,7 @@ struct ColliderSet(Movable, Deinitable):
         var i = at
         if i < 0 or i == len(self.shape):
             i = len(self.shape)
-            self.shape.append(SHAPE_BOX)
+            self.shape.append(ShapeKind.box)
             self.half.append(half)
             self.hull_id.append(-1)
             self.mesh_id.append(-1)
@@ -368,7 +405,7 @@ struct ColliderSet(Movable, Deinitable):
                 i < len(self.shape),
                 "ColliderSet.add: `at` must be an existing slot or the next index",
             )
-            self.shape[i] = SHAPE_BOX
+            self.shape[i] = ShapeKind.box
             self.half[i] = half
             self.hull_id[i] = -1
             self.mesh_id[i] = -1
@@ -381,7 +418,7 @@ struct ColliderSet(Movable, Deinitable):
     def clear_slot(mut self, i: Int):
         """The body in slot `i` is gone: nothing of its collider stays in the row. No `epoch` bump, because no pair of a
         removed body is looked up again before `add` takes the slot."""
-        self.shape[i] = SHAPE_BOX
+        self.shape[i] = ShapeKind.box
         self.half[i] = Vec3(0, 0, 0, 0)
         self.hull_id[i] = -1
         self.mesh_id[i] = -1
@@ -421,7 +458,7 @@ struct ColliderSet(Movable, Deinitable):
     def add_sphere(mut self, r: Real, at: Int = -1) -> Int:
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         var i = self.add(Vec3(r, r, r, 0), at)
-        self.shape[i] = SHAPE_SPHERE
+        self.shape[i] = ShapeKind.sphere
         return i
 
     def add_capsule(mut self, r: Real, half_len: Real, at: Int = -1) -> Int:
@@ -429,7 +466,7 @@ struct ColliderSet(Movable, Deinitable):
         # `half` stores (r, half_len, r) -- readers take half[1] as the
         # segment half length; `fat_aabb` adds the cap radius to the box
         var i = self.add(Vec3(r, half_len, r, 0), at)
-        self.shape[i] = SHAPE_CAPSULE
+        self.shape[i] = ShapeKind.capsule
         return i
 
     def add_ellipsoid(mut self, radii: Vec3, at: Int = -1) -> Int:
@@ -438,7 +475,7 @@ struct ColliderSet(Movable, Deinitable):
         bounding box."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         var i = self.add(radii, at)
-        self.shape[i] = SHAPE_ELLIPSOID
+        self.shape[i] = ShapeKind.ellipsoid
         return i
 
     def support_ellipsoid(self, i: Int, pose: Pose3) -> SupportEllipsoid:
@@ -457,13 +494,13 @@ struct ColliderSet(Movable, Deinitable):
         ellipsoid), normal from `e` to `o`; see `support_manifold`."""
         var se = self.support_ellipsoid_d(e, pe)
         var k = o.kind
-        if k == SHAPE_ELLIPSOID:
+        if k == ShapeKind.ellipsoid:
             return support_manifold(se, self.support_ellipsoid_d(o, po), margin)
-        if k == SHAPE_BOX:
+        if k == ShapeKind.box:
             return support_manifold(se, SupportBox(po.position, po.axes[0], po.axes[1], po.axes[2], o.half), margin)
-        if k == SHAPE_SPHERE:
+        if k == ShapeKind.sphere:
             return support_manifold(se, SupportCapsule(po.position, po.axes[1], o.half[0], 0), margin)
-        if k == SHAPE_CAPSULE:
+        if k == ShapeKind.capsule:
             return support_manifold(se, SupportCapsule(po.position, po.axes[1], o.half[0], o.half[1]), margin)
         if self.round_radius_d(o) > 0:
             return support_manifold(se, SupportCylinder(po.position, po.axes[1], self.round_radius_d(o), o.half[1]), margin)
@@ -481,7 +518,7 @@ struct ColliderSet(Movable, Deinitable):
         for k in range(len(spec)):
             var kind = spec.kind[k]
             var hid = -1
-            if kind == SHAPE_HULL:
+            if kind == ShapeKind.hull:
                 hid = len(self.hulls)
                 self.hulls.append(HullShape(spec.child_verts(k)))
             var d = ShapeDesc(kind, spec.half[k], hid)
@@ -493,7 +530,7 @@ struct ColliderSet(Movable, Deinitable):
             hi = Vec3(max(hi[0], spec.pos[k][0] + e[0]), max(hi[1], spec.pos[k][1] + e[1]), max(hi[2], spec.pos[k][2] + e[2]), 0)
         var half = Vec3(max(abs(lo[0]), abs(hi[0])), max(abs(lo[1]), abs(hi[1])), max(abs(lo[2]), abs(hi[2])), 0)
         var i = self.add(half, at)
-        self.shape[i] = SHAPE_COMPOUND
+        self.shape[i] = ShapeKind.compound
         self.mesh_id[i] = len(self.comp_first)
         self.comp_first.append(first)
         self.comp_n.append(len(spec))
@@ -502,11 +539,11 @@ struct ColliderSet(Movable, Deinitable):
     def _child_extent(self, d: ShapeDesc, rot: Quat) -> Vec3:
         """Half extents, in the parent frame, of child `d` turned by `rot`."""
         var h = d.half
-        if d.kind == SHAPE_CAPSULE:
+        if d.kind == ShapeKind.capsule:
             h[1] += h[0]
-        if d.kind == SHAPE_SPHERE:
+        if d.kind == ShapeKind.sphere:
             return h
-        if d.kind == SHAPE_HULL:
+        if d.kind == ShapeKind.hull:
             ref hs = self.hulls[d.hid]
             var e = Vec3(0, 0, 0, 0)
             for v in range(hs.nv()):
@@ -523,19 +560,19 @@ struct ColliderSet(Movable, Deinitable):
 
     def kid_count(self, i: Int) -> Int:
         """Children of collider `i`: its compound's count, else 1 (itself)."""
-        if self.shape[i] == SHAPE_COMPOUND:
+        if self.shape[i] == ShapeKind.compound:
             return self.comp_n[self.mesh_id[i]]
         return 1
 
     def kid(self, i: Int, k: Int) -> ShapeDesc:
-        if self.shape[i] == SHAPE_COMPOUND:
+        if self.shape[i] == ShapeKind.compound:
             return self.kid_desc[self.comp_first[self.mesh_id[i]] + k]
         return self.desc(i)
 
     def kid_pose(self, i: Int, k: Int, pose: Pose3) -> Pose3:
         """World pose of child `k` of collider `i` (its own pose when `i` is
         not a compound)."""
-        if self.shape[i] != SHAPE_COMPOUND:
+        if self.shape[i] != ShapeKind.compound:
             return pose.copy()
         var r = self.comp_first[self.mesh_id[i]] + k
         ref ax = pose.axes
@@ -553,7 +590,7 @@ struct ColliderSet(Movable, Deinitable):
     def kid_box(self, d: ShapeDesc, pose: Pose3, grow: Real) -> AABB[3]:
         """World AABB of a child shape at `pose`, grown by `grow`."""
         var h = d.half
-        if d.kind == SHAPE_CAPSULE:
+        if d.kind == ShapeKind.capsule:
             h[1] += h[0]
         ref ax = pose.axes
         var wh = Vec3(0, 0, 0, 0)
@@ -567,13 +604,13 @@ struct ColliderSet(Movable, Deinitable):
         convex kind through its support mapping (GJK outside, EPA inside):
         the per-child probe of compound queries and soft particles (17.44)."""
         var pt = SupportCapsule(p, Vec3(0, 1, 0, 0), 0, 0)
-        if d.kind == SHAPE_BOX:
+        if d.kind == ShapeKind.box:
             return _probe(pt, SupportBox(pose.position, pose.axes[0], pose.axes[1], pose.axes[2], d.half))
-        if d.kind == SHAPE_SPHERE:
+        if d.kind == ShapeKind.sphere:
             return _probe(pt, SupportCapsule(pose.position, pose.axes[1], d.half[0], 0))
-        if d.kind == SHAPE_CAPSULE:
+        if d.kind == ShapeKind.capsule:
             return _probe(pt, SupportCapsule(pose.position, pose.axes[1], d.half[0], d.half[1]))
-        if d.kind == SHAPE_ELLIPSOID:
+        if d.kind == ShapeKind.ellipsoid:
             return _probe(pt, self.support_ellipsoid_d(d, pose))
         return _probe(pt, self.hull_world_d(d, pose))
 
@@ -603,7 +640,7 @@ struct ColliderSet(Movable, Deinitable):
                 if abs(verts[3 * vi + k]) > h[k]:
                     h[k] = abs(verts[3 * vi + k])
         var i = self.add(h, at)
-        self.shape[i] = SHAPE_HULL
+        self.shape[i] = ShapeKind.hull
         self.hull_id[i] = len(self.hulls)
         self.hulls.append(HullShape(verts))
         return i
@@ -629,7 +666,7 @@ struct ColliderSet(Movable, Deinitable):
             m.default_active = True
         var bb = m.bounds()
         var i = self.add(bb.half_extents(), at)
-        self.shape[i] = SHAPE_TRIMESH
+        self.shape[i] = ShapeKind.trimesh
         self.mesh_id[i] = len(self.meshes)
         self.world_aabb[i] = bb
         self.meshes.append(m^)
@@ -664,7 +701,7 @@ struct ColliderSet(Movable, Deinitable):
         f.set_active_angle(ACTIVE_ANGLE_DEFAULT)
         var bb = f.bounds()
         var i = self.add(bb.half_extents(), at)
-        self.shape[i] = SHAPE_HEIGHTFIELD
+        self.shape[i] = ShapeKind.heightfield
         self.mesh_id[i] = len(self.fields)
         self.world_aabb[i] = bb
         self.fields.append(f^)
@@ -678,7 +715,7 @@ struct ColliderSet(Movable, Deinitable):
         var span = grid.cell * Real(max(grid.res - 1, 0))
         var bb = AABB[3](grid.origin, grid.origin + Vec3(span, span, span, 0))
         var i = self.add(bb.half_extents(), at)
-        self.shape[i] = SHAPE_SDF
+        self.shape[i] = ShapeKind.sdf
         self.mesh_id[i] = len(self.sdfs)
         self.world_aabb[i] = bb
         self.sdfs.append(grid^)
@@ -696,7 +733,7 @@ struct ColliderSet(Movable, Deinitable):
         for i in range(len(self.shape)):
             var k = self.shape[i]
             match k:
-                case == SHAPE_TRIMESH:
+                case == ShapeKind.trimesh:
                     var mi = self.mesh_id[i]
                     var v = self.meshes[mi].v.copy()
                     for j in range(len(v) // 3):
@@ -712,7 +749,7 @@ struct ColliderSet(Movable, Deinitable):
                     m.material = self.meshes[mi].material.copy()
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
-                case == SHAPE_HEIGHTFIELD:
+                case == ShapeKind.heightfield:
                     var fi = self.mesh_id[i]
                     ref f = self.fields[fi]
                     var h = f.h.copy()
@@ -723,7 +760,7 @@ struct ColliderSet(Movable, Deinitable):
                     nf.material = f.material.copy()
                     self.fields[fi] = nf^
                     self.world_aabb[i] = self.fields[fi].bounds()
-                case == SHAPE_SDF:
+                case == ShapeKind.sdf:
                     var si = self.mesh_id[i]
                     self.sdfs[si].origin = self.sdfs[si].origin - d
                     self.world_aabb[i] = AABB[3](self.world_aabb[i].min - d, self.world_aabb[i].max - d)
@@ -739,7 +776,7 @@ struct ColliderSet(Movable, Deinitable):
         summary (`incremental`) or by rescanning every height; the two give
         the same box. Returns the number of corners edited."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
-        if self.shape[i] != SHAPE_HEIGHTFIELD:
+        if self.shape[i] != ShapeKind.heightfield:
             raise Error("ColliderSet.deform_heightfield: collider is not a heightfield")
         var k = self.mesh_id[i]
         var edited = self.fields[k].deform(cx, cz, radius, delta)
@@ -829,15 +866,15 @@ struct ColliderSet(Movable, Deinitable):
     def holds(self, r: ColliderRow) -> Bool:
         """The tables have the row that `r` names."""
         match r.shape:
-            case == SHAPE_HULL:
+            case == ShapeKind.hull:
                 return 0 <= r.hull_id < len(self.hulls)
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 return 0 <= r.mesh_id < len(self.meshes)
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 return 0 <= r.mesh_id < len(self.fields)
-            case == SHAPE_SDF:
+            case == ShapeKind.sdf:
                 return 0 <= r.mesh_id < len(self.sdfs)
-            case == SHAPE_COMPOUND:
+            case == ShapeKind.compound:
                 return 0 <= r.mesh_id < len(self.comp_first)
             case _:
                 pass
@@ -848,19 +885,19 @@ struct ColliderSet(Movable, Deinitable):
         return `r` naming the copy. Adds no collider. A shape that is all in its row is returned as it is."""
         var out = r
         match r.shape:
-            case == SHAPE_HULL:
+            case == ShapeKind.hull:
                 out.hull_id = len(self.hulls)
                 self.hulls.append(src.hulls[r.hull_id].copy())
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 out.mesh_id = len(self.meshes)
                 self.meshes.append(src.meshes[r.mesh_id].copy())
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 out.mesh_id = len(self.fields)
                 self.fields.append(src.fields[r.mesh_id].copy())
-            case == SHAPE_SDF:
+            case == ShapeKind.sdf:
                 out.mesh_id = len(self.sdfs)
                 self.sdfs.append(src.sdfs[r.mesh_id].copy())
-            case == SHAPE_COMPOUND:
+            case == ShapeKind.compound:
                 out.mesh_id = len(self.comp_first)
                 self.comp_first.append(len(self.kid_desc))
                 self.comp_n.append(src.comp_n[r.mesh_id])
@@ -883,27 +920,27 @@ struct ColliderSet(Movable, Deinitable):
         if r.shape != o.shape or not self.holds(r) or not src.holds(o):
             return False
         match r.shape:
-            case == SHAPE_HULL:
+            case == ShapeKind.hull:
                 return _same_hull(self.hulls[r.hull_id], src.hulls[o.hull_id])
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 ref a = self.meshes[r.mesh_id]
                 ref b = src.meshes[o.mesh_id]
                 return (
                     a.v == b.v and a.idx == b.idx and a.active == b.active and a.default_active == b.default_active
                     and a.material == b.material
                 )
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 ref a = self.fields[r.mesh_id]
                 ref b = src.fields[o.mesh_id]
                 return (
                     a.nx == b.nx and a.nz == b.nz and a.cell == b.cell and a.ox == b.ox and a.oz == b.oz
                     and a.active_cos == b.active_cos and a.h == b.h and a.material == b.material
                 )
-            case == SHAPE_SDF:
+            case == ShapeKind.sdf:
                 ref a = self.sdfs[r.mesh_id]
                 ref b = src.sdfs[o.mesh_id]
                 return a.res == b.res and a.cell == b.cell and a.origin == b.origin and a.values == b.values
-            case == SHAPE_COMPOUND:
+            case == ShapeKind.compound:
                 var n = self.comp_n[r.mesh_id]
                 if n != src.comp_n[o.mesh_id]:
                     return False
@@ -944,12 +981,12 @@ struct ColliderSet(Movable, Deinitable):
     def surface_of(self, r: ColliderRow) -> Surface:
         """`surface` of the mesh or heightfield that `r` names, whether or not a collider still has it."""
         var out = Surface()
-        if r.shape == SHAPE_TRIMESH:
+        if r.shape == ShapeKind.trimesh:
             ref m = self.meshes[r.mesh_id]
             out.active = m.active.copy()
             out.default_active = m.default_active
             out.material = m.material.copy()
-        elif r.shape == SHAPE_HEIGHTFIELD:
+        elif r.shape == ShapeKind.heightfield:
             ref f = self.fields[r.mesh_id]
             out.active_cos = f.active_cos
             out.material = f.material.copy()
@@ -961,12 +998,12 @@ struct ColliderSet(Movable, Deinitable):
     def set_surface_of(mut self, r: ColliderRow, s: Surface):
         """Put back what `surface_of` gave for the same mesh or heightfield."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
-        if r.shape == SHAPE_TRIMESH:
+        if r.shape == ShapeKind.trimesh:
             ref m = self.meshes[r.mesh_id]
             m.active = s.active.copy()
             m.default_active = s.default_active
             m.material = s.material.copy()
-        elif r.shape == SHAPE_HEIGHTFIELD:
+        elif r.shape == ShapeKind.heightfield:
             ref f = self.fields[r.mesh_id]
             f.active_cos = s.active_cos
             f.material = s.material.copy()
@@ -982,14 +1019,14 @@ struct ColliderSet(Movable, Deinitable):
 
     def round_radius_d(self, d: ShapeDesc) -> Real:
         """Cylinder radius of hull collider `i` (ROADMAP 17.52), else 0."""
-        if d.kind == SHAPE_HULL:
+        if d.kind == ShapeKind.hull:
             return self.hulls[d.hid].round_r
         return 0
 
     def mesh_ray_candidates(self, i: Int, o: Vec3, d: Vec3, max_t: Real, mut out: List[Int]):
         """Triangles of static collider `i` along a ray segment (ROADMAP
         17.53): BVH descent for a trimesh, a grid DDA for a heightfield."""
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             self.meshes[self.mesh_id[i]].ray_candidates(o, d, max_t, out)
         else:
             self.fields[self.mesh_id[i]].ray_candidates(o, d, max_t, out)
@@ -999,13 +1036,13 @@ struct ColliderSet(Movable, Deinitable):
         static kinds answer this differently -- BVH descent vs cell
         arithmetic -- and that is the only place they differ; everything
         downstream is shared."""
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             self.meshes[self.mesh_id[i]].candidates(box, out)
         else:
             self.fields[self.mesh_id[i]].candidates(box, out)
 
     def mesh_tri(self, i: Int, t: Int) -> ConvexPoly[3]:
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             return self.meshes[self.mesh_id[i]].tri(t)
         return self.fields[self.mesh_id[i]].tri(t)
 
@@ -1013,7 +1050,7 @@ struct ColliderSet(Movable, Deinitable):
         """Active-edge flags of triangle `t` (ROADMAP 17.45); a heightfield
         computes them from its grid with its active angle
         (`ACTIVE_ANGLE_DEFAULT` unless `set_active_angle` changed it)."""
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
 
@@ -1028,9 +1065,9 @@ struct ColliderSet(Movable, Deinitable):
         17.19 made `ACTIVE_ANGLE_DEFAULT` the default)."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         match self.shape[i]:
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 self.meshes[self.mesh_id[i]].set_active_angle(angle)
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 self.fields[self.mesh_id[i]].set_active_angle(angle)
             case _:
                 raise Error("ColliderSet.set_active_angle: collider is not a mesh or heightfield")
@@ -1040,9 +1077,9 @@ struct ColliderSet(Movable, Deinitable):
         `i` (ROADMAP 17.53); raises for any other kind."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         match self.shape[i]:
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 self.meshes[self.mesh_id[i]].set_materials(ids)
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 self.fields[self.mesh_id[i]].set_materials(ids)
             case _:
                 raise Error("ColliderSet.set_materials: collider is not a mesh or heightfield")
@@ -1052,16 +1089,16 @@ struct ColliderSet(Movable, Deinitable):
         is set, `t` is out of range, or `i` is not a mesh / heightfield."""
         if i < 0 or i >= len(self.shape) or t < 0:
             return -1
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             ref m = self.meshes[self.mesh_id[i]].material
             return Int(m[t]) if t < len(m) else -1
-        if self.shape[i] == SHAPE_HEIGHTFIELD:
+        if self.shape[i] == ShapeKind.heightfield:
             ref m = self.fields[self.mesh_id[i]].material
             return Int(m[t]) if t < len(m) else -1
         return -1
 
     def mesh_tri_faces(self, i: Int, t: Int) -> List[Real]:
-        if self.shape[i] == SHAPE_TRIMESH:
+        if self.shape[i] == ShapeKind.trimesh:
             return self.meshes[self.mesh_id[i]].tri_faces(t)
         return self.fields[self.mesh_id[i]].tri_faces(t)
 
@@ -1088,12 +1125,12 @@ struct ColliderSet(Movable, Deinitable):
         a real face (see `collision/hull.mojo`)."""
         ref ax = pose.axes
         var k = d.kind
-        if k == SHAPE_HULL:
+        if k == ShapeKind.hull:
             return self.hulls[d.hid].world_normals(ax[0], ax[1], ax[2])
         var hs = d.half + infl
-        if k == SHAPE_SPHERE:
+        if k == ShapeKind.sphere:
             hs = Vec3(d.half[0] + mr, d.half[0] + mr, d.half[0] + mr, 0)
-        elif k == SHAPE_CAPSULE:
+        elif k == ShapeKind.capsule:
             hs = Vec3(d.half[0] + mr, d.half[1] + d.half[0] + mr, d.half[0] + mr, 0)
         return HullShape.box_world_normals(hs, ax[0], ax[1], ax[2])
 
@@ -1110,7 +1147,7 @@ struct ColliderSet(Movable, Deinitable):
         of the round side is still better than no contact at all."""
         ref ax = pose.axes
         var k = d.kind
-        if k == SHAPE_HULL:
+        if k == ShapeKind.hull:
             # Inflate the hull the same way the box path inflates its boxes,
             # by pushing each vertex out along its own octant. For a box hull
             # this reproduces `half + infl` exactly; for a general hull it is
@@ -1128,9 +1165,9 @@ struct ColliderSet(Movable, Deinitable):
                 p.add(pose.position + ax[0] * w[0] + ax[1] * w[1] + ax[2] * w[2])
             return p^
         var hs = d.half + infl
-        if k == SHAPE_SPHERE:
+        if k == ShapeKind.sphere:
             hs = Vec3(d.half[0] + mr, d.half[0] + mr, d.half[0] + mr, 0)
-        elif k == SHAPE_CAPSULE:
+        elif k == ShapeKind.capsule:
             hs = Vec3(d.half[0] + mr, d.half[1] + d.half[0] + mr, d.half[0] + mr, 0)
         return HullShape.box_world(hs, pose.position, ax[0], ax[1], ax[2])
 
@@ -1141,7 +1178,7 @@ struct ColliderSet(Movable, Deinitable):
         """True for a HULL collider that is not a centred box: octant inflation
         would bend its faces, so the speculative margin goes to
         `hull_manifold` instead (see there)."""
-        return d.kind == SHAPE_HULL and not self.hulls[d.hid].box_like
+        return d.kind == ShapeKind.hull and not self.hulls[d.hid].box_like
 
     def desc(self, i: Int) -> ShapeDesc:
         """Collider `i`'s own shape as the pair dispatch sees it."""
@@ -1161,13 +1198,13 @@ struct ColliderSet(Movable, Deinitable):
         """Shape-pair dispatch (kinds normalised so a-kind <= b-kind; the
         manifold normal is flipped back when the pair had to be swapped).
 
-        Callers must pre-filter out static-mesh kinds (SHAPE_TRIMESH /
-        SHAPE_HEIGHTFIELD) -- `contact_gen.try_pair` routes those through
+        Callers must pre-filter out static-mesh kinds (ShapeKind.trimesh /
+        ShapeKind.heightfield) -- `contact_gen.try_pair` routes those through
         `try_mesh_pair`'s triangle-candidate path before either shape can
         reach here (17.0f / F4a). What is left below is exhaustive over the
         remaining kinds {BOX, SPHERE, CAPSULE, HULL}: with ka <= kb, every
         pair through (0,0)-(2,3) is either an explicit branch or caught by
-        `kb == SHAPE_HULL` (hull is the largest of the four, so that branch
+        `kb == ShapeKind.hull` (hull is the largest of the four, so that branch
         alone covers every hull combination), leaving exactly (CAPSULE,
         CAPSULE) for the explicit branch below -- an unrecognised pair past
         that point is a broken invariant upstream (a caller that let a mesh
@@ -1178,7 +1215,7 @@ struct ColliderSet(Movable, Deinitable):
         var pa = pose_i.copy()
         var pb = pose_j.copy()
         var flip = False
-        if da.kind > db.kind:
+        if da.kind.code() > db.kind.code():
             da = dj
             db = di
             pa = pose_j.copy()
@@ -1201,12 +1238,12 @@ struct ColliderSet(Movable, Deinitable):
         # spinning at 2000 rad/s inflated a wall by 2.8 m and was pushed
         # through it)
         var fast = infl[0] > max(keep, keep * 0.5 + thin_ab * 0.25)
-        if kb == SHAPE_ELLIPSOID:
+        if kb == ShapeKind.ellipsoid:
             # ROADMAP 17.52: the largest kind, so always `b` here; computed
             # from the ellipsoid's side (exact shapes, the whole margin)
             m = self.ellipsoid_pair_d(db, pb, da, pa, mr * 2)
             m.normal = -m.normal
-        elif ka == SHAPE_BOX and kb == SHAPE_BOX:
+        elif ka == ShapeKind.box and kb == ShapeKind.box:
             # Box-box (ROADMAP 17.19, 2026-11-25): a slow pair inflates the
             # extents as before (bit-identical to the earlier manifold). A
             # fast pair -- infl past `thr`, i.e. relative travel per step
@@ -1227,7 +1264,7 @@ struct ColliderSet(Movable, Deinitable):
                 pa.position, pa.axes, da.half + kv,
                 pb.position, pb.axes, db.half + kv, infl[0] - k,
             )
-        elif ka == SHAPE_BOX and kb == SHAPE_SPHERE:
+        elif ka == ShapeKind.box and kb == ShapeKind.sphere:
             # sphere_box normal is sphere->box == b->a: flip once more
             if fast:
                 m = sphere_box_manifold(pb.position, db.half[0] + mr + infl[0], pa.position, pa.axes, da.half)
@@ -1237,7 +1274,7 @@ struct ColliderSet(Movable, Deinitable):
                     pa.position, pa.axes, da.half + infl,
                 )
             m.normal = -m.normal
-        elif ka == SHAPE_BOX and kb == SHAPE_CAPSULE:
+        elif ka == ShapeKind.box and kb == ShapeKind.capsule:
             if fast:
                 m = capsule_box_manifold(
                     pb.position, pb.axes[1], db.half[1], db.half[0] + mr + infl[0], pa.position, pa.axes, da.half,
@@ -1249,12 +1286,12 @@ struct ColliderSet(Movable, Deinitable):
                     pa.position, pa.axes, da.half + infl,
                 )
             m.normal = -m.normal
-        elif ka == SHAPE_SPHERE and kb == SHAPE_SPHERE:
+        elif ka == ShapeKind.sphere and kb == ShapeKind.sphere:
             m = sphere_sphere_manifold(
                 pa.position, da.half[0] + mr,
                 pb.position, db.half[0] + mr,
             )
-        elif ka == SHAPE_SPHERE and kb == SHAPE_CAPSULE:
+        elif ka == ShapeKind.sphere and kb == ShapeKind.capsule:
             # capsule_sphere normal is capsule->sphere == b->a
             m = capsule_sphere_manifold(
                 pb.position, pb.axes[1],
@@ -1262,11 +1299,11 @@ struct ColliderSet(Movable, Deinitable):
                 pa.position, da.half[0] + mr,
             )
             m.normal = -m.normal
-        elif kb == SHAPE_HULL:
+        elif kb == ShapeKind.hull:
             # any-vs-hull: both sides go through the convex point-cloud path.
             # Placed before capsule-capsule because the kinds are normalised
             # (ka <= kb) and hull is the highest kind BELOW the static mesh
-            # kinds, so kb == SHAPE_HULL catches hull-box, hull-sphere,
+            # kinds, so kb == ShapeKind.hull catches hull-box, hull-sphere,
             # hull-capsule and hull-hull alike.
             # A HULL side is not inflated by the speculative margin (inflation
             # bends the faces of any non-box hull -- see `hull_manifold`); its
@@ -1299,7 +1336,7 @@ struct ColliderSet(Movable, Deinitable):
             # is exact there (the polygon hull would roll like a polygon).
             # Only when the hull normal is across the axis (|n . axis| < 0.5):
             # an end cap on the box stays on the hull path.
-            if ka == SHAPE_BOX and self.round_radius_d(db) > 0 and m.hit:
+            if ka == ShapeKind.box and self.round_radius_d(db) > 0 and m.hit:
                 if abs(dot(m.normal, pb.axes[1])) < 0.5:
                     var ri = self.round_radius_d(db) + mr
                     var bi = da.half + infl
@@ -1308,7 +1345,7 @@ struct ColliderSet(Movable, Deinitable):
                         bi = da.half
                     m = capsule_box_manifold(pb.position, pb.axes[1], db.half[1], ri, pa.position, pa.axes, bi)
                     m.normal = -m.normal
-        elif ka == SHAPE_CAPSULE and kb == SHAPE_CAPSULE:
+        elif ka == ShapeKind.capsule and kb == ShapeKind.capsule:
             m = capsule_capsule_manifold(
                 pa.position, pa.axes[1], da.half[1], da.half[0] + mr,
                 pb.position, pb.axes[1], db.half[1], db.half[0] + mr,
@@ -1333,14 +1370,14 @@ struct ColliderSet(Movable, Deinitable):
         fat-AABB overlap is a conservative superset of any inflated-OBB
         overlap (the broadphase parity guarantee).
 
-        SHAPE_TRIMESH/SHAPE_HEIGHTFIELD are the exception: their `world_aabb`
+        ShapeKind.trimesh/ShapeKind.heightfield are the exception: their `world_aabb`
         (set once at `add_trimesh`/`add_heightfield` time, world-space,
         ignoring the owning body's pose per the documented contract) is
         returned instead of a box centred on `pose.position` -- grown by the
         same r_i so the parity guarantee above still holds even though a
         static mesh never moves (17.0f / F3)."""
         var k = self.shape[i]
-        if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD or k == SHAPE_SDF:
+        if k == ShapeKind.trimesh or k == ShapeKind.heightfield or k == ShapeKind.sdf:
             var r0 = Real(0)
             if spec_dt > 0:
                 r0 = margin_base * 0.5 + sqrt(dot(vel, vel)) * spec_dt
@@ -1350,7 +1387,7 @@ struct ColliderSet(Movable, Deinitable):
             )
         ref ax = pose.axes
         var h = self.half[i]
-        if k == SHAPE_CAPSULE:
+        if k == ShapeKind.capsule:
             # `half` is (r, half_len, r): the segment's box. The end caps
             # reach r further along the axis (ROADMAP 17.53 found a ray
             # hitting a cap outside this box).
@@ -1436,12 +1473,12 @@ struct ColliderSet(Movable, Deinitable):
         ELLIPSOID (17.52): GJK distance from the particle centre to the
         exact support mapping; EPA when the centre is inside."""
         var k = self.shape[i]
-        if k == SHAPE_COMPOUND:  # 17.44: nearest child, exact per child
+        if k == ShapeKind.compound:  # 17.44: nearest child, exact per child
             var pr = self.compound_probe(i, pose, p)
             if pr[0] >= r:
                 return (False, p, Vec3(0, 1, 0, 0))
             return (True, pr[1] + pr[2] * r, pr[2])
-        if k == SHAPE_ELLIPSOID:
+        if k == ShapeKind.ellipsoid:
             var se = self.support_ellipsoid(i, pose)
             var pt = SupportCapsule(p, Vec3(0, 1, 0, 0), 0, 0)
             var d = support_distance(pt, 0, se, 0)
@@ -1453,7 +1490,7 @@ struct ColliderSet(Movable, Deinitable):
             var w = epa3(pt, se)
             var n_in = -w.normal
             return (True, w.point_b + n_in * r, n_in)
-        if k == SHAPE_HULL:
+        if k == ShapeKind.hull:
             ref hs = self.hulls[self.hull_id[i]]
             var nf = hs.nf()
             if nf == 0:
@@ -1478,7 +1515,7 @@ struct ColliderSet(Movable, Deinitable):
                 pose.position + ax[0] * lp2[0] + ax[1] * lp2[1] + ax[2] * lp2[2]
             )
             return (True, target, wn)
-        if k == SHAPE_SDF:
+        if k == ShapeKind.sdf:
             ref g = self.sdfs[self.mesh_id[i]]
             var dd = g.distance(p)
             if dd >= r:
@@ -1487,7 +1524,7 @@ struct ColliderSet(Movable, Deinitable):
             var gl = sqrt(dot(gn, gn))
             var nn = gn / gl if gl > 1e-12 else Vec3(0, 1, 0, 0)
             return (True, p + nn * (r - dd), nn)
-        if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD:
+        if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
             var wide = Vec3(r, r, r, 0)
             var box = AABB[3](p - wide, p + wide)
             var tris = List[Int]()
@@ -1518,7 +1555,7 @@ struct ColliderSet(Movable, Deinitable):
                 return (False, p, Vec3(0, 1, 0, 0))
             var dist = sqrt(best_d2)
             var n: Vec3
-            if k == SHAPE_TRIMESH:
+            if k == ShapeKind.trimesh:
                 # through a triangle since `prev`? No, when the way was shorter than the distance left.
                 var way = p - prev
                 if dot(way, way) >= best_d2:

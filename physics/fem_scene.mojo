@@ -52,7 +52,7 @@ plate: without CCD nodes end beyond it, with CCD none.
 
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
-from collision.collider_set import SHAPE_BOX, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_TRIMESH
+from collision.collider_set import ShapeKind
 from .rigid6 import Body6
 from .solver6 import ContactScene6
 from .continuum import FemContinuum
@@ -225,7 +225,7 @@ def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Ve
     particles in `strand_ext`)."""
     var kind = scene.colliders.shape[b]
     ref body = scene.bset.bodies[b]
-    if kind == SHAPE_BOX:
+    if kind == ShapeKind.box:
         var lp = body.to_local(x)
         var hh = scene.colliders.half[b]
         var pen = Real(1e30)
@@ -256,10 +256,10 @@ def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Ve
                 tl[k] = sg * (hh[k] + r)
         var n = body.act(n_local) - body.act(Vec3(0, 0, 0, 0))
         return (True, body.act(tl), n)
-    if kind == SHAPE_SPHERE or kind == SHAPE_CAPSULE:
+    if kind == ShapeKind.sphere or kind == ShapeKind.capsule:
         var hh = scene.colliders.half[b]
         var cen = body.position()
-        if kind == SHAPE_CAPSULE:
+        if kind == ShapeKind.capsule:
             var axw = body.act(Vec3(0, hh[1], 0, 0)) - cen
             var t = dot(x - cen, axw) / max(dot(axw, axw), Real(1e-12))
             t = min(max(t, Real(-1)), Real(1))
@@ -273,7 +273,7 @@ def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Ve
         var n = d * (1 / dl) if d2 > 1e-12 else Vec3(0, 1, 0, 0)
         return (True, cen + n * rr, n)
     var from_x = x_prev
-    if kind == SHAPE_TRIMESH and scene.bset.is_kinematic(b):
+    if kind == ShapeKind.trimesh and scene.bset.is_kinematic(b):
         from_x = x_prev + body.velocity_at(x_prev) * dt  # the mesh moved with its body since
     return scene.colliders.soft_particle_contact(b, scene.bset.pose3(b), x, from_x, r)
 

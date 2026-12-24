@@ -72,21 +72,9 @@ from collision.world_query import (
     query_index as wq_query_index,
 )
 from geometry.gjk_distance import ConvexDistance
-from collision.collider_set import (
-    SPEC_BASE,
-    ColliderSet,
-    Pose3,
-    SHAPE_BOX,
-    SHAPE_SPHERE,
-    SHAPE_CAPSULE,
-    SHAPE_HULL,
-    SHAPE_TRIMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_SDF,
-    SHAPE_ELLIPSOID,
-)
+from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeKind
 from geometry.sdf_grid import SdfGrid
-from collision.collider_set import CompoundSpec, ShapeDesc, SHAPE_COMPOUND, COMPOUND_MAX_CHILDREN, ACTIVE_ANGLE_DEFAULT
+from collision.collider_set import CompoundSpec, ShapeDesc, COMPOUND_MAX_CHILDREN, ACTIVE_ANGLE_DEFAULT, ShapeKind
 from .mass_props import compound_mass
 from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
 from collision.contact_events import ContactEvent, pack_key, diff_events, ContactPhase
@@ -773,11 +761,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var h = spec.half[k]
             var kind = spec.kind[k]
             var bad = h[0] <= 0
-            if kind == SHAPE_BOX or kind == SHAPE_ELLIPSOID:
+            if kind == ShapeKind.box or kind == ShapeKind.ellipsoid:
                 bad = bad or h[1] <= 0 or h[2] <= 0
-            elif kind == SHAPE_CAPSULE:
+            elif kind == ShapeKind.capsule:
                 bad = bad or h[1] < 0
-            elif kind == SHAPE_HULL:
+            elif kind == ShapeKind.hull:
                 bad = spec.hcount[k] < 12
             if bad:
                 raise Error("ContactScene6.add_compound: child " + String(k) + " has no volume")
@@ -791,7 +779,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var lp = qpc.rotate(spec.pos[k] - mp.com)
             var lq = qpc * spec.rot[k]
             var kind = spec.kind[k]
-            if kind == SHAPE_HULL:
+            if kind == ShapeKind.hull:
                 moved.hull(spec.child_verts(k), lp, lq)
             else:
                 moved._push(kind, spec.half[k], lp, lq)
@@ -1144,9 +1132,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var mesh = -1
             var ka = self.colliders.shape[pr.a]
             var kb = self.colliders.shape[pr.b]
-            if kb == SHAPE_TRIMESH or kb == SHAPE_HEIGHTFIELD:
+            if kb == ShapeKind.trimesh or kb == ShapeKind.heightfield:
                 mesh = pr.b
-            elif ka == SHAPE_TRIMESH or ka == SHAPE_HEIGHTFIELD:
+            elif ka == ShapeKind.trimesh or ka == ShapeKind.heightfield:
                 mesh = pr.a
             if mesh < 0:
                 continue
@@ -1204,7 +1192,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
         # ROADMAP 17.45: a triangle mesh moves with its body from now on --
         # remember its vertices in the body frame (once)
-        if self.colliders.shape[i] == SHAPE_TRIMESH and self._kin_index(i) < 0:
+        if self.colliders.shape[i] == ShapeKind.trimesh and self._kin_index(i) < 0:
             ref m = self.colliders.meshes[self.colliders.mesh_id[i]]
             var loc = List[Real](capacity=len(m.v))
             for vtx in range(len(m.v) // 3):
@@ -1254,7 +1242,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var i = id.index()
         if not self.bset.is_kinematic(i):
             raise Error("ContactScene6.set_dynamic: body is not kinematic")
-        if self.colliders.shape[i] == SHAPE_TRIMESH:
+        if self.colliders.shape[i] == ShapeKind.trimesh:
             raise Error("ContactScene6.set_dynamic: a triangle mesh cannot become dynamic")
         self.bset.motion[i] = BodyMotion.dynamic
         self.bset.sleeping[i] = False
@@ -1701,17 +1689,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var h = self.colliders.half[i]
         var inertia: Inertia3
         match k:
-            case == SHAPE_BOX:
+            case == ShapeKind.box:
                 inertia = Inertia3.box(density * 8 * h[0] * h[1] * h[2], h[0], h[1], h[2])
-            case == SHAPE_SPHERE:
+            case == ShapeKind.sphere:
                 var r = h[0]
                 inertia = Inertia3.sphere(density * Real(4.18879020478639) * r * r * r, r)
-            case == SHAPE_CAPSULE:
+            case == ShapeKind.capsule:
                 var r = h[0]
                 var hl = h[1]
                 var vol = Real(3.14159265358979) * r * r * (2 * hl) + Real(4.18879020478639) * r * r * r
                 inertia = Inertia3.capsule(density * vol, r, hl)
-            case == SHAPE_ELLIPSOID:
+            case == ShapeKind.ellipsoid:
                 inertia = Inertia3.ellipsoid(density * Real(4.18879020478639) * h[0] * h[1] * h[2], h[0], h[1], h[2])
             case _:
                 raise Error("ContactScene6.set_mass_from_density: only box, sphere, capsule and ellipsoid colliders")
@@ -3916,7 +3904,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         out.wf(b.inertia.iz)
         out.wv(sc.colliders.half[i])
         out.wi(1 if sc.bset.is_static(i) else 0)
-        out.wi(sc.colliders.shape[i])
+        out.wi(sc.colliders.shape[i].code())
         out.wf(sc.bset.restitution[i])
         out.wi(1 if pick.whole and sc.bset.sleeping[i] else 0)
         out.wf(sc.bset.sleep_timer[i] if pick.whole else 0)
@@ -3944,12 +3932,12 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
         # level mesh can be large: this format is a full state snapshot,
         # not an asset reference.
         match sc.colliders.shape[i]:
-            case == SHAPE_HULL:
+            case == ShapeKind.hull:
                 ref hl = sc.colliders.hulls[sc.colliders.hull_id[i]]
                 out.wi(len(hl.v))
                 for k in range(len(hl.v)):
                     out.wf(hl.v[k])
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 ref ms = sc.colliders.meshes[sc.colliders.mesh_id[i]]
                 out.wi(len(ms.v))
                 for k in range(len(ms.v)):
@@ -3957,7 +3945,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
                 out.wi(len(ms.idx))
                 for k in range(len(ms.idx)):
                     out.wi(ms.idx[k])
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
                 out.wi(hf.nx)
                 out.wi(hf.nz)
@@ -3967,14 +3955,14 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
                 out.wi(len(hf.h))
                 for k in range(len(hf.h)):
                     out.wf(hf.h[k])
-            case == SHAPE_SDF:
+            case == ShapeKind.sdf:
                 ref sg = sc.colliders.sdfs[sc.colliders.mesh_id[i]]
                 out.wi(sg.res)
                 out.wv(sg.origin)
                 out.wf(sg.cell)
                 for k in range(len(sg.values)):
                     out.wf(sg.values[k])
-            case == SHAPE_COMPOUND:
+            case == ShapeKind.compound:
                 # 17.44: every child (kind, size, local pose, hull vertices)
                 var cid = sc.colliders.mesh_id[i]
                 var f0 = sc.colliders.comp_first[cid]
@@ -3983,14 +3971,14 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
                 for k in range(nk):
                     var d = sc.colliders.kid_desc[f0 + k]
                     var q = sc.colliders.kid_rot[f0 + k]
-                    out.wi(d.kind)
+                    out.wi(d.kind.code())
                     out.wv(d.half)
                     out.wv(sc.colliders.kid_pos[f0 + k])
                     out.wf(q.x)
                     out.wf(q.y)
                     out.wf(q.z)
                     out.wf(q.w)
-                    if d.kind == SHAPE_HULL:
+                    if d.kind == ShapeKind.hull:
                         ref kh = sc.colliders.hulls[d.hid]
                         out.wi(len(kh.v))
                         for v in range(len(kh.v)):
@@ -4126,7 +4114,7 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
             out.wf(sc.bset.sleep_ang[i])
     var flagged = List[Int]()  # mesh bodies whose flags are not the default ones
     for i in pick.slots:
-        if sc.colliders.shape[i] == SHAPE_TRIMESH:
+        if sc.colliders.shape[i] == ShapeKind.trimesh:
             ref ms = sc.colliders.meshes[sc.colliders.mesh_id[i]]
             # 17.19: flags that add_trimesh computes on load are omitted
             if not ms.default_active:
@@ -4242,19 +4230,19 @@ def write_state_of[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, 
     var surf = List[Int]()
     for i in pick.slots:
         var kk = sc.colliders.shape[i]
-        if kk == SHAPE_HEIGHTFIELD:
+        if kk == ShapeKind.heightfield:
             ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
             # 17.19: the default angle's cosine is what add_heightfield sets on load
             if hf.active_cos != cos(ACTIVE_ANGLE_DEFAULT) or len(hf.material) > 0:
                 surf.append(i)
-        elif kk == SHAPE_TRIMESH:
+        elif kk == ShapeKind.trimesh:
             if len(sc.colliders.meshes[sc.colliders.mesh_id[i]].material) > 0:
                 surf.append(i)
     out.wi(len(surf))
     for k in range(len(surf)):
         var i = surf[k]
         out.wi(pick.to[i])
-        if sc.colliders.shape[i] == SHAPE_HEIGHTFIELD:
+        if sc.colliders.shape[i] == ShapeKind.heightfield:
             ref hf = sc.colliders.fields[sc.colliders.mesh_id[i]]
             out.wf(hf.active_cos)
             out.wi(len(hf.material))
@@ -4341,8 +4329,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         # Discarded to `_` rather than bound, per the unused-binding lint
         # (mojo_1.1_migration.md Gotcha #5).
         _ = r.ri()
-        var kind = r.ri()
-        if kind < SHAPE_BOX or kind > SHAPE_COMPOUND:
+        guard case .some(kind) = ShapeKind.from_code(r.ri()) else:
             raise Error("physics.serialize: corrupt snapshot (collider kind)")
         var restitution = r.rf()
         var sleeping = r.ri() == 1
@@ -4393,7 +4380,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             AABB[3](Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
         )
         match kind:
-            case == SHAPE_HULL:
+            case == ShapeKind.hull:
                 var nv = r.ri()
                 if nv < 12 or nv % 3 != 0:
                     raise Error("physics.serialize: corrupt snapshot (hull vertex count)")
@@ -4402,7 +4389,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                     hv.append(_finite(r.rf()))
                 sc.colliders.hull_id[bi] = len(sc.colliders.hulls)
                 sc.colliders.hulls.append(HullShape(hv))
-            case == SHAPE_TRIMESH:
+            case == ShapeKind.trimesh:
                 var nv = r.ri()
                 if nv < 9 or nv % 3 != 0:
                     raise Error("physics.serialize: corrupt snapshot (mesh vertex count)")
@@ -4426,7 +4413,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 tm.default_active = True
                 sc.colliders.world_aabb[bi] = tm.bounds()
                 sc.colliders.meshes.append(tm^)
-            case == SHAPE_HEIGHTFIELD:
+            case == ShapeKind.heightfield:
                 var nx = r.ri()
                 var nz = r.ri()
                 var cell = r.rf()
@@ -4443,7 +4430,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 hfld.set_active_angle(ACTIVE_ANGLE_DEFAULT)  # 17.19, as `ColliderSet.add_heightfield`
                 sc.colliders.world_aabb[bi] = hfld.bounds()
                 sc.colliders.fields.append(hfld^)
-            case == SHAPE_SDF:
+            case == ShapeKind.sdf:
                 var res = r.ri()
                 if res < 1 or res > 512:
                     raise Error("physics.serialize: corrupt snapshot (sdf resolution)")
@@ -4456,14 +4443,15 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                 sc.colliders.mesh_id[bi] = len(sc.colliders.sdfs)
                 sc.colliders.world_aabb[bi] = AABB[3](org, org + Vec3(span, span, span, 0))
                 sc.colliders.sdfs.append(grid^)
-            case == SHAPE_COMPOUND:
+            case == ShapeKind.compound:
                 var nk = r.ri()
                 if nk < 1 or nk > COMPOUND_MAX_CHILDREN:
                     raise Error("physics.serialize: corrupt snapshot (compound child count)")
                 var f0 = len(sc.colliders.kid_desc)
                 for _ in range(nk):
-                    var ck = r.ri()
-                    if ck != SHAPE_BOX and ck != SHAPE_SPHERE and ck != SHAPE_CAPSULE and ck != SHAPE_HULL and ck != SHAPE_ELLIPSOID:
+                    guard case .some(ck) = ShapeKind.from_code(r.ri()) else:
+                        raise Error("physics.serialize: corrupt snapshot (compound child kind)")
+                    if ck != ShapeKind.box and ck != ShapeKind.sphere and ck != ShapeKind.capsule and ck != ShapeKind.hull and ck != ShapeKind.ellipsoid:
                         raise Error("physics.serialize: corrupt snapshot (compound child kind)")
                     var ch = r.rv()
                     var cp = r.rv()
@@ -4472,7 +4460,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
                     var qz = r.rf()
                     var qw = r.rf()
                     var hid = -1
-                    if ck == SHAPE_HULL:
+                    if ck == ShapeKind.hull:
                         var nv = r.ri()
                         if nv < 12 or nv % 3 != 0:
                             raise Error("physics.serialize: corrupt snapshot (hull vertex count)")
@@ -4678,7 +4666,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         raise Error("physics.serialize: corrupt snapshot (active-edge mesh count)")
     for _ in range(nflag):
         var bi = r.ri()
-        if bi < 0 or bi >= len(sc.bset.bodies) or sc.colliders.shape[bi] != SHAPE_TRIMESH:
+        if bi < 0 or bi >= len(sc.bset.bodies) or sc.colliders.shape[bi] != ShapeKind.trimesh:
             raise Error("physics.serialize: corrupt snapshot (active-edge flags on a non-mesh body)")
         ref ms = sc.colliders.meshes[sc.colliders.mesh_id[bi]]
         ms.default_active = False
@@ -4779,7 +4767,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
     sc.kin_at = List[Pose6]()
     for _ in range(nkm):
         var bi = r.ri()
-        if bi < 0 or bi >= len(sc.bset.bodies) or sc.colliders.shape[bi] != SHAPE_TRIMESH:
+        if bi < 0 or bi >= len(sc.bset.bodies) or sc.colliders.shape[bi] != ShapeKind.trimesh:
             raise Error("physics.serialize: corrupt snapshot (kinematic mesh on a non-mesh body)")
         var nl = r.ri()
         if nl != len(sc.colliders.meshes[sc.colliders.mesh_id[bi]].v):
@@ -4798,7 +4786,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         raise Error("physics.serialize: corrupt snapshot (surface count)")
     for _ in range(nsf):
         var bi = r.ri()
-        if bi < 0 or bi >= len(sc.bset.bodies) or (sc.colliders.shape[bi] != SHAPE_TRIMESH and sc.colliders.shape[bi] != SHAPE_HEIGHTFIELD):
+        if bi < 0 or bi >= len(sc.bset.bodies) or (sc.colliders.shape[bi] != ShapeKind.trimesh and sc.colliders.shape[bi] != ShapeKind.heightfield):
             raise Error("physics.serialize: corrupt snapshot (surface data on a non-mesh body)")
         var acos = r.rf()
         var nm = r.ri()
@@ -4807,7 +4795,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var ids = List[Int](capacity=_cap(nm))
         for _ in range(nm):
             ids.append(r.ri())
-        if sc.colliders.shape[bi] == SHAPE_HEIGHTFIELD:
+        if sc.colliders.shape[bi] == ShapeKind.heightfield:
             sc.colliders.fields[sc.colliders.mesh_id[bi]].active_cos = acos
         sc.colliders.set_materials(bi, ids)
     var nmu = r.ri()
