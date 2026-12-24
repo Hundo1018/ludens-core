@@ -589,16 +589,23 @@ def squeezed(kind: Int, v: Real, half: Real, side: Real) raises -> Real:
     return least
 
 
-def rammed_at_rim(pull: Vec3, x: Real, z: Real, along: Real, down: Real, turn: Real, push: Real, late: Real) raises -> Bool:
+def rammed_at_rim(pull: Vec3, x: Real, z: Real, along: Real, down: Real, turn: Real, push: Real, late: Real, block_first: Bool = False) raises -> Bool:
     """A box at the rim of a wall that begins at x = 0, its centre outside, is
     on its way through the wall's plane at `down` while a block pushes it at the
     wall, which arrives after `late` ticks at `push`. Does the box's centre get
-    into the wall, or over it to the other side?"""
+    into the wall, or over it to the other side? Added before the box, the block
+    is the first body of their pair, and its contact points are others."""
     var w = MixedWorld(pull)
     _ = w.add_2d(Poly2.box(1, 5), Vec2(1, 0), Rot2.identity(), Motion.static, 1)
-    var box = w.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(x, 0, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), turn * DEG), Motion.dynamic, 1)
     var half = Real(0.1) * (cos(turn * DEG) + abs(sin(turn * DEG)))
-    var block = w.add_3d(Shape3.box(0.1, 3, 3), Vec3(x - half - 0.1 - push * DT * late, 0, 0, 0), Quat.identity(), Motion.kinematic, 1)
+    var ids = List[EntityId]()
+    for k in range(2):
+        if (k == 0) == block_first:
+            ids.append(w.add_3d(Shape3.box(0.1, 3, 3), Vec3(x - half - 0.1 - push * DT * late, 0, 0, 0), Quat.identity(), Motion.kinematic, 1))
+        else:
+            ids.append(w.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(x, 0, z, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), turn * DEG), Motion.dynamic, 1))
+    var box = ids[1 if block_first else 0]
+    var block = ids[0 if block_first else 1]
     w.w3.set_material(w.body(box), Material(friction=0))
     w.w3.set_material(w.body(block), Material(friction=0))
     var i = w.body(box).slot
@@ -1059,8 +1066,18 @@ def main() raises:
                 for push in [Real(8), Real(16)]:
                     for down in [Real(5), Real(10), Real(20)]:
                         for turn in [Real(0), Real(10)]:
-                            rammed += Int(rammed_at_rim(Vec3(0, 0, pull, 0), x, z, push, down, turn, push, 0))
-    s.eqi(rammed, 0, "a box pushed at a wall while it goes through the wall's plane beside it: none of 384 gets into the wall")
+                            for first in [False, True]:
+                                rammed += Int(rammed_at_rim(Vec3(0, 0, pull, 0), x, z, push, down, turn, push, 0, first))
+    s.eqi(rammed, 0, "a box pushed at a wall while it goes through the wall's plane beside it: none of 768 gets into the wall")
+    # with gravity along the normal, which made a landing of what the rim had held: 13 of 4000 upright ones, and 19 of
+    # 4000 that lean. Of those #341 is left
+    for lean in [Real(0), Real(15)]:
+        rammed = 0
+        var some = Dice(5)
+        for k in range(4000):
+            var push = some.next(8, 16)
+            rammed += Int(rammed_at_rim(Vec3(0, 0, -10, 0), some.next(-0.08, -0.005), some.next(0.03, 0.07), push, some.next(5, 20), some.next(-1, 1) * lean, push, 0, k % 2 == 1))
+        s.check(rammed <= (0 if lean == 0 else 4), "4000 at random with gravity along the normal, up to " + String(lean) + " degrees off level: in the wall " + String(rammed))
     # x, z, along, down, turn, push, late: a random search found these, and what is up to 3 % off fails in the same way
     var struck_late = [
         [Real(-0.0466), Real(0.0866), Real(10.1), Real(24.8), Real(8.7), Real(25.9), Real(0.71)],
