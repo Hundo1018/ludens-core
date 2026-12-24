@@ -49,7 +49,29 @@ trait SolverField(Field):
     once here rather than at every call site. Written that way the same
     code runs on one world (`RealF`), carries a derivative (`DualReal`,
     `DualBatch`, `RevReal`), or steps one world per SIMD lane
-    (`BatchReal[W]`), where different lanes take different branches."""
+    (`BatchReal[W]`), where different lanes take different branches.
+
+    What is not arithmetic -- which faces of two boxes touch -- is decided per
+    lane on plain values: `lane(k)` reads one, `lanes` makes a constant that
+    differs from lane to lane, and `pick` takes another operand in each."""
+
+    comptime LANES: Int
+    """How many worlds one value holds."""
+
+    def lane(self, k: Int) -> Real:
+        """The value in world `k`, without its derivative."""
+        ...
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        """A constant with `v[k]` in lane `k` (`LANES` entries)."""
+        ...
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        """`xs[idx[k]]` in lane `k` (`LANES` indices), with its derivative; what
+        is not picked in a lane does not reach it, a NaN neither."""
+        ...
 
     def recip(self) -> Self: ...
 
@@ -112,6 +134,19 @@ struct RealF(SolverField):
     def smooth_positive(self, k: Real) -> Self:
         return Self(_sigmoid(k * self.v))
 
+    comptime LANES = 1
+
+    def lane(self, k: Int) -> Real:
+        return self.v
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        return Self.const(v[0])
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        return xs[idx[0]]
+
     def exp(self) -> Self:
         return Self(exp(self.v))
 
@@ -162,6 +197,19 @@ struct DualReal(SolverField):
     def smooth_positive(self, k: Real) -> Self:
         var s = _sigmoid(k * self.a)
         return Self(s, self.b * (k * s * (1 - s)))
+
+    comptime LANES = 1
+
+    def lane(self, k: Int) -> Real:
+        return self.a
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        return Self.const(v[0])
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        return xs[idx[0]]
 
     def exp(self) -> Self:
         var e = exp(self.a)
@@ -221,6 +269,19 @@ struct DualBatch(SolverField):
         var s = _sigmoid(k * self.a)
         return Self(s, self.b * (k * s * (1 - s)))
 
+    comptime LANES = 1
+
+    def lane(self, k: Int) -> Real:
+        return self.a
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        return Self.const(v[0])
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        return xs[idx[0]]
+
     def exp(self) -> Self:
         var e = exp(self.a)
         return Self(e, self.b * e)
@@ -272,6 +333,25 @@ struct BatchReal[W: Int](SolverField):
 
     def smooth_positive(self, k: Real) -> Self:
         return Self(1 / (1 + exp(-(self.v * k))))
+
+    comptime LANES = Self.W
+
+    def lane(self, k: Int) -> Real:
+        return self.v[k]
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        var out = SIMD[WorldType, Self.W](0)
+        for k in range(Self.W):
+            out[k] = v[k]
+        return Self(out)
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        var out = SIMD[WorldType, Self.W](0)
+        for k in range(Self.W):
+            out[k] = xs[idx[k]].v[k]
+        return Self(out)
 
     def exp(self) -> Self:
         return Self(exp(self.v))
@@ -414,6 +494,19 @@ struct RevReal(SolverField):
             return Self(s, -1, None)
         var t = self.tape.value()
         return Self(s, t[].push(self.idx, -1, k * s * (1 - s), 0), t)
+
+    comptime LANES = 1
+
+    def lane(self, k: Int) -> Real:
+        return self.v
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        return Self.const(v[0])
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        return xs[idx[0]]
 
     def exp(self) -> Self:
         var e = exp(self.v)
@@ -565,6 +658,19 @@ struct RevDual(SolverField):
         var d = DualReal.const(k) * s * (DualReal.const(1) - s)
         return Self(s, t[].push(self.idx, -1, d, DualReal.zero()), t)
 
+    comptime LANES = 1
+
+    def lane(self, k: Int) -> Real:
+        return self.v.a
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        return Self.const(v[0])
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        return xs[idx[0]]
+
     def exp(self) -> Self:
         var e = self.v.exp()
         if self.idx < 0:
@@ -706,6 +812,40 @@ struct RevBatch[W: Int](SolverField):
             return Self(s, -1, None)
         var t = self.tape.value()
         return Self(s, t[].push(self.idx, -1, k * s * (1 - s), Self.V(0)), t)
+
+    comptime LANES = Self.W
+
+    def lane(self, k: Int) -> Real:
+        return self.v[k]
+
+    @staticmethod
+    def lanes(v: List[Real]) -> Self:
+        var out = Self.V(0)
+        for k in range(Self.W):
+            out[k] = v[k]
+        return Self(out, -1, None)
+
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        var out = Self.V(0)
+        for k in range(Self.W):
+            out[k] = xs[idx[k]].v[k]
+        # a chain of nodes: each adds one operand, in the lanes that picked it
+        var at = -1
+        var tape: Optional[BatchTapePtr[Self.W]] = None
+        for j in range(len(xs)):
+            if xs[j].idx < 0:
+                continue
+            var here = Self.V(0)
+            for k in range(Self.W):
+                if idx[k] == j:
+                    here[k] = 1
+            if here.reduce_max() == 0:
+                continue
+            var t = xs[j].tape.value()
+            at = t[].push(at, xs[j].idx, Self.V(1), here)
+            tape = t
+        return Self(out, at, tape)
 
     def exp(self) -> Self:
         var e = exp(self.v)
