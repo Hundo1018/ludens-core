@@ -34,11 +34,11 @@ only observable here that can see any of it.
 """
 
 from harness.runner import Suite
+from harness.target import FUSED_PRODUCTS
 from geometry.vec import Real
 from geometry.field import RealF, DualReal, DualBatch, Tape, RevReal, rev_seed
 from harness.adjoint_cases import DRAG_PROGRAM, drag_generated, drag_rollout, run_program
 from std.math import isfinite
-from std.sys import CompilationTarget
 from physics.diffsim import rollout_ctrl, rollout_ctrl_adjoint, DiffState2
 from harness.gradcheck import GradProblem, gradcheck, default_steps
 from physics.adjoint import (
@@ -139,8 +139,7 @@ def _drag(mut s: Suite):
     s.check(same, "6 flights: values and gradients are finite")
     # The unrolled program rounds a product and a sum once where the machine
     # can; a tape's operations are apart, so there the two are only close.
-    comptime ONCE = CompilationTarget.has_fma()
-    s.check(apart <= (1e-3 if ONCE else 0.0), "value and gradient equal to the tape's, bit for bit without fused products")
+    s.check(apart <= (1e-3 if FUSED_PRODUCTS else 0.0), "value and gradient equal to the tape's, bit for bit without fused products")
     s.check(bounced >= 3, "the ground is part of it: the height it starts at matters")
     s.check(worst < 2e-3, "and forward mode agrees")
 
