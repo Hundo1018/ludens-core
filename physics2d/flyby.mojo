@@ -14,7 +14,7 @@ from geometry.vec import Real, Vec2
 from .shape2d import Poly2, Rot2, cross_sv, dot2, len2
 from .collide2d import Manifold2
 from .distance2d import CAST_TOLERANCE
-from .tile2d import Tile, TileGrid2, collide_tile
+from .tile2d import ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile
 
 comptime _GOLDEN: Real = 0.618034
 comptime PUSHES: Real = 2  # ticks of closing within which a contact pushes: the last relax pass looks one substep past the tick
@@ -135,7 +135,8 @@ def circle_passes_tile(
 
     Where it hits another cell on its way, one of those must have a contact.
     A cell whose edge towards the ball is covered by its neighbour has none
-    yet, and then the one of the neighbour stays: it has to stop the ball."""
+    yet, nor has the next one-way cell, and then the one of the neighbour
+    stays: it has to stop the ball."""
     if not circle_passes(ball, at, v, m, grid.cell_shape(x, y), at, Vec2(0, 0), 0, dt):
         return False
     var c0 = grid.cell_of(lo)
@@ -144,7 +145,9 @@ def circle_passes_tile(
     for cy in range(max(c0[1], 0), min(c1[1], grid.height - 1) + 1):
         for cx in range(max(c0[0], 0), min(c1[0], grid.width - 1) + 1):
             var kind = grid.kinds[cy * grid.width + cx]
-            if kind == Tile.empty or kind == Tile.one_way or (cx == x and cy == y):
+            if kind == Tile.empty or (cx == x and cy == y):
+                continue
+            if kind == Tile.one_way and (not one_way or at[1] - ball.radius < grid.top(cy) - ONE_WAY_TOLERANCE):
                 continue
             if stays_off(_PastFlat(grid.cell_shape(cx, cy), at, Vec2(0, 0), v, 0, 0, 0), len2(v), False, ball.radius + GRAZE, dt):
                 continue

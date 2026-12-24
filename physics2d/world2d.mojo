@@ -643,7 +643,11 @@ struct World2(Movable):
         return self.v[i] + g * (dt * Real(self.substeps + 1) / Real(2 * self.substeps))
 
     def _passes(self, i: Int, j: Int, m: Manifold2, dt: Real) -> Bool:
-        """Is body i a circle that goes by body j in this tick?"""
+        """Is body i a circle that goes by body j in this tick? A one-way
+        body keeps its contact: of a row of them the next one does not hold
+        what comes to its corner."""
+        if self.one_way[j]:
+            return False
         return circle_passes(self.world_shape[i], self.c[i], self._on_the_way(i, dt), m, self.world_shape[j], self.c[j], self._on_the_way(j, dt), self.w[j], dt)
 
     def _one_way_ok(self, a: Int, b: Int, m: Manifold2) -> Bool:

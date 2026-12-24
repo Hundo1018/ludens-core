@@ -19,6 +19,8 @@ to the side.
      not go by).
   4. A long bar that turns into the ball's way.
   5. Tiles: a ball that passes a ledge and lands on the floor.
+  6. Balls that come slanting down on a row of one-way tiles, or of one-way
+     bodies, stay on it, in `World[D]` and `World2`.
 """
 
 from std.math import cos, sin, sqrt, exp, log
@@ -265,6 +267,46 @@ def past_ledge(v: Real, phase: Real) raises -> Tuple[Real, Real]:
     return (side, w.c[i][1] - 1.4)
 
 
+def one_way_row(mut dice: Dice, tiles: Bool, old: Bool) raises -> Bool:
+    """A ball comes slanting down at up to 60 m/s on a row of one-way tiles or
+    one-way bodies: does it get through? `old`: in `World2`."""
+    var side = [Real(0.1), Real(0.25), Real(0.5), Real(1)][Int(dice.next(0, 3.999))]
+    var r = dice.next(0.05, 0.4)
+    var v = Vec2(dice.fast(2, 60), -dice.fast(2, 60))
+    var at = Vec2(dice.next(-1, 1), r + dice.next(0.01, 1))
+    var n = Int(Real(50) / side) if tiles else Int(Real(16) / side)
+    var from_x = Real(-4)
+    var g = TileGrid2(Vec2(from_x, -side), side, n, 1)
+    for x in range(n):
+        g.set(x, 0, Tile.one_way)
+    g.friction = 0
+    if old:
+        var w = World2(Vec2(0, -10))
+        if tiles:
+            w.set_tiles(g^)
+        else:
+            for x in range(n):
+                var b = w.add_body(Poly2.box(side * 0.5, side * 0.5), Vec2(from_x + (Real(x) + 0.5) * side, -side * 0.5), Rot2.identity(), Motion.static, 1)
+                w.one_way[b.slot] = True
+        var e = w.add_body(Poly2.circle(Vec2(0, 0), r), at, Rot2.identity(), Motion.dynamic, 1).slot
+        w.v[e] = v
+        for _ in range(40 if tiles else 12):
+            w.step(DT)
+        return w.c[e][1] < 0 and w.c[e][0] < from_x + Real(n) * side
+    var w = World[2](Vec2(0, -10))
+    if tiles:
+        w.set_tiles(g^)
+    else:
+        for x in range(n):
+            var b = w.add_body(Poly2.box(side * 0.5, side * 0.5), Vec2(from_x + (Real(x) + 0.5) * side, -side * 0.5), Rot2.identity(), Motion.static, 1)
+            w.one_way[b.slot] = True
+    var e = w.add_body(Poly2.circle(Vec2(0, 0), r), at, Rot2.identity(), Motion.dynamic, 1).slot
+    w.v[e] = v
+    for _ in range(40 if tiles else 12):
+        w.step(DT)
+    return w.c[e][1] < 0 and w.c[e][0] < from_x + Real(n) * side
+
+
 def main() raises:
     var s = Suite("dim_flyby")
 
@@ -345,4 +387,19 @@ def main() raises:
             side = max(side, f[0])
             off = max(off, abs(f[1]))
     s.check(side < 0.01 and off < 0.01, "48 balls past a ledge land on the floor under them: to the side " + String(side) + " m/s, off the floor by " + String(off))
+    # 6. one-way rows
+    for old in [False, True]:
+        var name = String("World2") if old else String("World[2]")
+        for tiles in [True, False]:
+            var dice = Dice(367)
+            var fell = 0
+            for _ in range(1000 if tiles else 500):
+                fell += Int(one_way_row(dice, tiles, old))
+            if tiles:
+                s.eqi(fell, 0, name + ": 1000 balls that come slanting down on one-way tiles: get through")
+            else:
+                # 11 and 15 before balls passed bodies too; without the
+                # exception for one-way bodies 19 and 30
+                s.check(fell <= 17, name + ": 500 such balls on a row of one-way bodies: get through " + String(fell) + " (at most 17)")
+
     s.finish()
