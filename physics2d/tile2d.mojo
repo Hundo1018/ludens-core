@@ -11,7 +11,7 @@ them (the "ghost collision" of per-tile boxes). A contact whose SAT normal
 would point through a covered edge is replaced by a contact against the
 exposed edge the body penetrates least. A slope's diagonal is always
 exposed. What a cell's corner does is decided by all four cells around it
-(`_holds`): the top of a roof of two slopes holds a body, although neither
+(`holds`): the top of a roof of two slopes holds a body, although neither
 slope has both of its edges exposed there.
 
 One-way cells expose only their top edge and only to a body whose lowest
@@ -254,7 +254,7 @@ def _corner_at(grid: TileGrid2, x: Int, y: Int, p: Vec2) -> Optional[Tuple[Vec2,
     return outer_corner(solid_around(grid.get(gx, gy), grid.get(gx - 1, gy), grid.get(gx - 1, gy - 1), grid.get(gx, gy - 1)))
 
 
-def _holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool:
+def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool:
     """Can cell (x, y) push a body along `n`? Along the normal of an exposed
     edge, and from a corner of the ground along the normals between those of
     the two surfaces that meet there."""
@@ -287,9 +287,20 @@ def _other_side(grid: TileGrid2, x: Int, y: Int, p: Vec2, body: Poly2) -> Real:
     return max(_separation(body, p, Vec2(a[1], -a[0])), _separation(body, p, Vec2(-b[1], b[0])))
 
 
-def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real, allow_one_way: Bool) -> Manifold2:
+def collide_tile(
+    grid: TileGrid2,
+    x: Int,
+    y: Int,
+    body: Poly2,
+    speculative: Real,
+    allow_one_way: Bool,
+    one_way_depth: Real = ONE_WAY_TOLERANCE,
+    middle: Optional[Vec2] = None,
+) -> Manifold2:
     """Contact of `body` (world frame) with cell (x, y); the normal points
-    from the tile to the body."""
+    from the tile to the body. A one-way cell holds what is at most
+    `one_way_depth` below its top. A body that is deep in the tiles gets out
+    through a face that has its `middle` outside (none: that of its corners)."""
     var k = grid.get(x, y)
     if k == Tile.empty:
         return Manifold2.empty()
@@ -305,21 +316,24 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
             return Manifold2.empty()
         var m = collide_face(tile.vert(2), tile.vert(3), body, speculative)
         for i in range(m.count):
-            if m.point(i).separation < -ONE_WAY_TOLERANCE:
+            if m.point(i).separation < -one_way_depth:
                 return Manifold2.empty()
         return m
     var m = collide(tile, body, speculative)
     if m.count == 0:
         return m
-    if _holds(grid, x, y, tile, m.normal):
+    if holds(grid, x, y, tile, m.normal):
         return m
     # the exposed edge the body penetrates least, among the edges the
     # body's centre is outside of. If it penetrates another surface at one of
     # the edge's ends less, that surface holds it
     var centre = Vec2(0, 0)
-    for j in range(body.count):
-        centre = centre + body.vert(j)
-    centre = centre / Real(body.count)
+    if middle:
+        centre = middle.value()
+    else:
+        for j in range(body.count):
+            centre = centre + body.vert(j)
+        centre = centre / Real(body.count)
     var best = -1
     var best_sep = -Real.max
     for i in range(tile.count):

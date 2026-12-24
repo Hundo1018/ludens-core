@@ -294,7 +294,9 @@ struct BatchReal[W: Int](SolverField):
     (ROADMAP 17.18: the env dimension innermost). Every operation is
     lane-wise IEEE arithmetic, so lane `k` of a batched computation is
     bit-identical to the same computation on `RealF` with lane `k`'s inputs
-    -- the batch is a layout, not a different computation. `value()` is lane
+    -- the batch is a layout, not a different computation. Only a target that
+    fuses a product and a sum may differ in the last bit: arm rounds the other
+    product of `a * b - c * d` in a vector than in a scalar. `value()` is lane
     0 (the `Field` contract wants one number); read `v[k]` for the rest."""
 
     var v: SIMD[WorldType, Self.W]

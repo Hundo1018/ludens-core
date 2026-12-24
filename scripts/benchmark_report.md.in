@@ -1783,8 +1783,11 @@ and the block contact solver. Every soft variant holds the ten-box tower at
 the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
 error); the legacy `step` without soft contacts or substeps collapses it.
 The second table clears the cross-frame impulse cache before every step:
-with it, two iterations hold the tower; without it, the tower falls until
-128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+with it, this tower stands at two iterations; without it, it falls until
+128 iterations. At two iterations a millimetre decides which towers stand
+(of 48 with offsets up to 6 cm, 7 or 8 fall within 300 steps and 45 within
+600, on x86-64 with / without FMA); at four none falls. `tests/test_solver_gates.mojo` turns
+the four-iteration row into a check.
 
 @bench benchmarks/bench_solver_compare.mojo
 
