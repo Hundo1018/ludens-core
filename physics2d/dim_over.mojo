@@ -28,6 +28,10 @@ sides, or it turns through the plate in one tick. When it does not part them
 it is dropped: beside a plate's corner, the point under the next face of a
 plank that tipped over the rim stopped its fall by 0.34 m/s in a tick.
 
+The rules ask the plate only for what a `Sheet` can tell, so the solid cells
+of a tile map under the body, which have holes, hold it by the same ones
+(`dim_tiles.TileSheet`).
+
 `plate_gap` is the distance of a 3D body from such a plate, and `plate_cast`
 finds where a body that moves without turning first touches one.
 """
@@ -58,6 +62,65 @@ comptime STEEPEST: Real = 0.25881905
 """What lies on a rim has a normal within 75 degrees (this is the cosine) of
 the plane's. Steeper, it stands beside the 2D shape, and its cross-section
 meets it."""
+
+
+trait Sheet:
+    """What of a plane a 3D body can lie on, without thickness: one 2D shape
+    (`Plate`), or the solid cells of a tile map under the body."""
+
+    comptime one_piece: Bool
+    """It is convex: what is over it at both ends is over it all the way."""
+
+    def over(self, p: Vec2) -> Bool:
+        """Is the point in it, or at most `RIM_SLACK` beside it?"""
+        ...
+
+    def holds(self, p: Vec2) -> Bool:
+        """Is the point in it?"""
+        ...
+
+    def rims(self) -> Int:
+        """How many parts of its outline `cut` knows."""
+        ...
+
+    def cut(self, rim: Int, p: Vec2, d: Vec2) -> _Span:
+        """The part of the line p + t d inside it, as far as this part of the
+        outline ends it."""
+        ...
+
+    def corners(self) -> Int:
+        """How many points of its outline have it as their hull."""
+        ...
+
+    def corner(self, k: Int) -> Vec2:
+        ...
+
+    def ways(self, k: Int) -> Tuple[Vec2, Vec2]:
+        """From corner k into it along both sides (unit vectors)."""
+        ...
+
+    def is_round(self) -> Bool:
+        """Its corners are only some of the points of a round outline."""
+        ...
+
+    def farthest(self, d: Vec2) -> Vec2:
+        """Its point farthest along the unit vector `d`, for a round one."""
+        ...
+
+    def nears(self) -> Int:
+        """How many points `nearest` may have."""
+        ...
+
+    def nearest(self, k: Int, p: Vec2) -> Optional[Tuple[Vec2, Vec2]]:
+        """A point of its outline than which none beside it is nearer to `p`,
+        which is not in it, and which way the outline runs there: 0 at a
+        corner, and for one that is in one piece."""
+        ...
+
+    def keeps(self, s: Shape3, look: Above, q: Vec2, height: Real) -> Bool:
+        """Does it hold the placed body `s`, which is `height` above its point
+        `q`?"""
+        ...
 
 
 @fieldwise_init
@@ -91,9 +154,9 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         return OverPoint(r, self.toward, Vec2(0, 0), True, height, soon)
 
     @always_inline
-    def lands(self, r: Vec3, height: Real, ws: Poly2, over: Bool) -> Bool:
-        """Does the 2D shape hold the 3D body's point at `r`? `over`: it is
-        over the shape now. One that comes down counts where it is when it is
+    def lands[S: Sheet](self, s: Shape3, r: Vec3, height: Real, sheet: S, over: Bool) -> Bool:
+        """Does the sheet hold the corner of the box `s` at `r`? `over`: it is
+        over the sheet now. One that comes down counts where it is when it is
         down, `LINEAR_SLOP` below the plane, or at the end of the tick: what
         slides off a plate goes down past the rim, and the plane stopped it
         there and turned it."""
@@ -104,7 +167,14 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         var t = min(max(height + LINEAR_SLOP, Real(0)) / falls, self.dt)
         var p = self.down(r)
         var go = (Vec2(dot(v, self.u), dot(v, self.v)) - self.vel2 - cross_sv(self.spin2, p - self.at2)) * t
-        return over if dot2(go, go) < 1e-8 else outside(ws, p + go) <= 0
+        if dot2(go, go) < 1e-8:
+            return over
+        if S.one_piece or not sheet.holds(p + go):
+            return sheet.holds(p + go)
+        # there may be tiles there that the box is beside
+        var then = self
+        then.at = self.at + go
+        return sheet.keeps(s, then, p + go, height)
 
     @always_inline
     def sinks(self, normal: Vec3, into: Vec2) -> Bool:
@@ -112,6 +182,17 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         go down along `into`, over the shape? Then the body is nearer to the
         shape there, and the rim has no such normal."""
         return dot(normal, self.u) * into[0] + dot(normal, self.v) * into[1] > _LEVEL
+
+    def misses(self, d: Vec3, along: Vec2, r: Real) -> Bool:
+        """Does a ball with radius `r` go past a point of the outline in this
+        tick, without touching it? Its centre is at `d` from there now, and
+        the outline runs `along`, 0 at a corner."""
+        var a = self.u * along[0] + self.v * along[1]
+        var v = self.vel - self.u * self.vel2[0] - self.v * self.vel2[1]
+        v = v - a * dot(v, a)
+        var l = dot(v, v)
+        var q = d + v * (min(max(-dot(d, v) / l, Real(0)), self.dt) if l > 0 else Real(0))
+        return dot(q, q) > (r + SPECULATIVE) * (r + SPECULATIVE)
 
     @always_inline
     def rim(self, r: Vec3, height: Real, normal: Vec3) -> OverPoint:
@@ -364,46 +445,73 @@ def _entry(box: Shape3, start: Vec3, along: Vec3) -> Tuple[Real, Int]:
     return (t_in, face) if t_in <= t_out else (Real.max, 0)
 
 
-def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real = FACE_DEPTH) -> Bool:
-    """Does the placed 3D shape lie on the placed 2D shape `ws` in this tick,
-    or above it? Then `out` has the points that hold it: those that are, or
-    can come, within `SPECULATIVE`. Not when the plate is deeper than `deep`
-    in the body anywhere."""
+def top_over(s: Shape3, look: Above, q: Vec2, height: Real) -> Real:
+    """How high the upper surface of the placed body is over point `q` of the
+    plane, over which its lower one is at `height`."""
+    var off = q - look.at
+    if s.kind == SHAPE3_SPHERE:
+        var left = s.r * s.r - dot2(off, off)
+        return look.height + sqrt(left) if left > 0 else height
+    var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
+    var down = _entry(s, start, -look.toward)[0]
+    return -down if down != Real.max else height
+
+
+def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real = FACE_DEPTH) -> Bool:
+    """Does the placed 3D shape lie on the sheet in this tick, or above it?
+    Then `out` has the points that hold it: those that are, or can come,
+    within `SPECULATIVE`. Not when the sheet is deeper than `deep` in the body
+    anywhere."""
     out.clear()
     if s.kind == SHAPE3_SPHERE:
-        _ball_over(s.r, look, ws, out, deep)
-    elif not _box_over(s, look, ws, out, deep):
+        _ball_over(s, look, sheet, out, deep)
+    elif not _box_over(s, look, sheet, out, deep):
         return False
     return len(out) > 0
 
 
-def _ball_over(r: Real, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real):
-    var p: OverPoint
-    if outside(ws, look.at) <= 0:
-        p = look.level(look.toward * -r, look.height - r)
-    else:
-        # the plate's nearest point is on its rim
-        var off = look.at - nearest_on(ws, look.at)
+def _ball_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real):
+    var r = s.r
+    if sheet.holds(look.at):
+        var p = look.level(look.toward * -r, look.height - r)
+        if p.soon <= SPECULATIVE and p.sep > -deep and sheet.keeps(s, look, look.at, p.sep):
+            out.append(p)
+        return
+    for k in range(sheet.nears()):
+        # the sheet's nearest point there is on its rim
+        var q = sheet.nearest(k, look.at)
+        if not q:
+            continue
+        var off = look.at - q.value()[0]
         var d = look.u * off[0] + look.v * off[1] + look.toward * look.height
         var l = sqrt(dot(d, d))
         if look.height < STEEPEST * l or l == 0:
-            return
+            continue
+        if not S.one_piece and look.misses(d, q.value()[1], r):
+            continue  # it flies through a hole
         var n = d * (Real(1) / l)
-        p = look.slanted(n * -r, l - r, n, off * (Real(1) / l))
-    if p.soon <= SPECULATIVE and p.sep > -deep:
-        out.append(p)
+        var again = False  # where two parts of the outline end in one point
+        for o in out:
+            again = again or dot(o.normal, n) > Real(1) - Real(1e-5)
+        if again:
+            continue
+        var p = look.slanted(n * -r, l - r, n, off * (Real(1) / l))
+        if p.soon <= SPECULATIVE and p.sep > -deep and sheet.keeps(s, look, q.value()[0], p.sep):
+            out.append(p)
 
 
 struct _Under(Movable):
-    """The corners of the part of the plate that is under the box, and the
+    """The corners of the part of the sheet that is under the box, and the
     least height of the box over it."""
 
-    var at: Array[Vec2, 64]
+    var at: Array[Vec2, 64]  # a plate has at most 40
+    var more: List[Vec2]
     var count: Int
     var floor: Real
 
     def __init__(out self):
         self.at = Array[Vec2, 64](fill=Vec2(0, 0))
+        self.more = List[Vec2]()
         self.count = 0
         self.floor = Real.max
 
@@ -413,15 +521,18 @@ struct _Under(Movable):
         if self.count < 64:
             self.at[self.count] = q
             self.count += 1
+        else:
+            self.more.append(q)
 
     def parted(self, look: Above, held: _Held) -> Bool:
-        """Once the box has come down on the plate, does the plane of this
+        """Once the box has come down on the sheet, does the plane of this
         contact part the two, to within `FACE_DEPTH`?"""
         var up = dot(held.normal, look.toward)
         var n2 = Vec2(dot(held.normal, look.u), dot(held.normal, look.v))
         var q = look.down(held.r)
-        for k in range(self.count):
-            if held.height - dot2(n2, self.at[k] - q) / up < self.floor - FACE_DEPTH:
+        for k in range(self.count + len(self.more)):
+            var p = self.at[k] if k < 64 else self.more[k - 64]
+            if held.height - dot2(n2, p - q) / up < self.floor - FACE_DEPTH:
                 return False
         return True
 
@@ -436,14 +547,14 @@ struct _Held(Copyable, ImplicitlyCopyable, Movable):
     var normal: Vec3
 
 
-def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Real) -> Bool:
+def _box_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real) -> Bool:
     var lowest = Real.max
     # the box's corners: bit k of a corner's number is set on the - side of axis k
     var r = Array[Vec3, 8](fill=Vec3(0, 0, 0, 0))
     var p = Array[Vec2, 8](fill=Vec2(0, 0))
     var h = Array[Real, 8](fill=Real(0))
     var near = 0  # corners so low that an edge from them may hold
-    var over = 0  # corners over the shape
+    var over = 0  # corners over the sheet
     var low = (SPECULATIVE + look.reach) / STEEPEST
     for k in range(8):
         r[k] = (
@@ -468,15 +579,17 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep:
             faces[ax] = 1 if f > 0 else 0
             up[ax] = axis if f > 0 else -axis
     var under = _Under()
-    var down = List[_Held]()  # points from which the surface goes down over the shape
+    var down = List[_Held]()  # points from which the surface goes down over the sheet
     for k in range(8):
         var lower = k & 1 == faces[0] or (k >> 1) & 1 == faces[1] or k >> 2 == faces[2]
         if near & (1 << k) == 0 and not lower:
             continue
         p[k] = look.down(r[k])
-        var inside = outside(ws, p[k]) <= RIM_SLACK
+        var inside = sheet.over(p[k])
         if inside:
             over |= 1 << k
+            if not sheet.keeps(s, look, p[k], h[k]):
+                continue
             if lower:
                 under.add(p[k], h[k])
         if near & (1 << k) == 0:
@@ -484,7 +597,7 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep:
         if inside:
             lowest = min(lowest, h[k])
         var held = look.level(r[k], h[k])
-        if held.soon <= SPECULATIVE and look.lands(r[k], h[k], ws, inside):
+        if held.soon <= SPECULATIVE and look.lands(s, r[k], h[k], sheet, inside):
             out.append(held)
     # the edges of the lower surface that cross the outline
     for ax in range(3):
@@ -496,53 +609,62 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep:
             var ends = (1 << k0) | (1 << k1)
             var on_b = e & 1 == faces[b]
             var on_c = e >> 1 == faces[c]
-            if over & ends == ends or not (on_b or on_c):
+            if (S.one_piece and over & ends == ends) or not (on_b or on_c):
                 continue
-            var in_ = _span(ws, p[k0], p[k1] - p[k0])
-            if in_.t0 > in_.t1:
-                continue
-            for end in range(2):
-                var t = in_.t0 if end == 0 else in_.t1
-                if t <= 0 or t >= 1 or over & (1 << (k0 if end == 0 else k1)) != 0:
+            for rim in range(sheet.rims()):
+                var in_ = sheet.cut(rim, p[k0], p[k1] - p[k0])
+                if in_.t0 > in_.t1:
                     continue
-                var at = r[k0] + (r[k1] - r[k0]) * t
-                var height = h[k0] + (h[k1] - h[k0]) * t
-                under.add(p[k0] + (p[k1] - p[k0]) * t, height)
-                if height > low:
-                    continue
-                var normal = up[b] if on_b else up[c]
-                var out2 = in_.n0 if end == 0 else in_.n1
-                if on_b and on_c:
-                    normal = _ridge(s.a0 if ax == 0 else (s.a1 if ax == 1 else s.a2), look.u * -out2[1] + look.v * out2[0], up[b], up[c], look.toward)
-                var held = look.rim(at, height, normal)
-                if held.soon > SPECULATIVE:
-                    continue
-                lowest = min(lowest, held.sep)
-                if dot(normal, look.toward) < STEEPEST:
-                    continue
-                if look.sinks(normal, -out2):
-                    down.append(_Held(at, height, normal))
-                else:
-                    out.append(held)
-    # the shape's own corners under a face; of a round one also the point farthest down the face's slope
+                for end in range(2):
+                    var t = in_.t0 if end == 0 else in_.t1
+                    if t <= 0 or t >= 1:
+                        continue
+                    var q = p[k0] + (p[k1] - p[k0]) * t
+                    var next = k0 if end == 0 else k1
+                    if over & (1 << next) != 0 and (S.one_piece or len2(q - p[next]) <= Real(2) * RIM_SLACK):
+                        continue  # the box's corner says it
+                    var at = r[k0] + (r[k1] - r[k0]) * t
+                    var height = h[k0] + (h[k1] - h[k0]) * t
+                    var out2 = in_.n0 if end == 0 else in_.n1
+                    if not sheet.keeps(s, look, q, height):
+                        continue
+                    under.add(q, height)
+                    if height > low:
+                        continue
+                    var normal = up[b] if on_b else up[c]
+                    if on_b and on_c:
+                        normal = _ridge(s.a0 if ax == 0 else (s.a1 if ax == 1 else s.a2), look.u * -out2[1] + look.v * out2[0], up[b], up[c], look.toward)
+                    var held = look.rim(at, height, normal)
+                    if held.soon > SPECULATIVE:
+                        continue
+                    lowest = min(lowest, held.sep)
+                    if dot(normal, look.toward) < STEEPEST:
+                        continue
+                    if look.sinks(normal, -out2):
+                        down.append(_Held(at, height, normal))
+                    else:
+                        out.append(held)
+    # the sheet's own corners under a face; of a round one also the point farthest down the face's slope
     var far = dot(s.h, s.h)
-    var corners = rim_count(ws)
-    for k in range(corners + (3 if ws.radius > 0 else 0)):
+    var corners = sheet.corners()
+    for k in range(corners + (3 if sheet.is_round() else 0)):
         var q: Vec2
         if k < corners:
-            q = rim_point(ws, k)
+            q = sheet.corner(k)
         else:
             var slope = Vec2(dot(up[k - corners], look.u), dot(up[k - corners], look.v))
             var l = len2(slope)
             if cosine[k - corners] < STEEPEST or l < _WALL:
                 continue
-            q = farthest_on(ws, slope * (Real(1) / l))
+            q = sheet.farthest(slope * (Real(1) / l))
         var off = q - look.at
-        if dot2(off, off) > far or len(out) == OVER_MAX:
+        if dot2(off, off) > far or (S.one_piece and len(out) == OVER_MAX):
             continue
         var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
         var hit = _entry(s, start, look.toward)
         if hit[0] == Real.max or faces[hit[1]] == 2:
+            continue
+        if not sheet.keeps(s, look, q, hit[0]):
             continue
         under.add(q, hit[0])
         if hit[0] > low:
@@ -555,13 +677,13 @@ def _box_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep:
         lowest = min(lowest, held.sep)
         if cosine[hit[1]] < STEEPEST:
             continue
-        var into = rim_ways(ws, k) if k < corners else (Vec2(0, 0), Vec2(0, 0))
+        var into = sheet.ways(k) if k < corners else (Vec2(0, 0), Vec2(0, 0))
         if look.sinks(normal, into[0]) or look.sinks(normal, into[1]):
             down.append(_Held(at, hit[0], normal))
         else:
             out.append(held)
     for held in down:
-        if len(out) < OVER_MAX and under.parted(look, held):
+        if (len(out) < OVER_MAX or not S.one_piece) and under.parted(look, held):
             out.append(look.rim(held.r, held.height, held.normal))
     return lowest > -deep
 
@@ -589,22 +711,76 @@ def _ridge(edge: Vec3, rim: Vec3, up_b: Vec3, up_c: Vec3, toward: Vec3) -> Vec3:
 comptime _CAST_ITERS = 32
 
 
-@fieldwise_init
-struct _Plate(Copyable, ImplicitlyCopyable, Movable, Support3):
-    """A 2D shape as a convex solid without thickness in the plane z = 0."""
+struct Plate[origin: Origin[mut=False]](Copyable, ImplicitlyCopyable, Movable, Sheet, Support3):
+    """A placed 2D shape as a convex solid without thickness: in the plane
+    z = 0 where it is asked as a solid."""
 
-    var s: Poly2
+    comptime one_piece = True
+
+    var s: Pointer[Poly2, Self.origin]
+
+    @always_inline
+    def __init__(out self, ref[Self.origin] s: Poly2):
+        self.s = Pointer(to=s)
+
+    @always_inline
+    def over(self, p: Vec2) -> Bool:
+        return outside(self.s[], p) <= RIM_SLACK
+
+    @always_inline
+    def holds(self, p: Vec2) -> Bool:
+        return outside(self.s[], p) <= 0
+
+    @always_inline
+    def rims(self) -> Int:
+        return 1
+
+    @always_inline
+    def cut(self, rim: Int, p: Vec2, d: Vec2) -> _Span:
+        return _span(self.s[], p, d)
+
+    @always_inline
+    def corners(self) -> Int:
+        return rim_count(self.s[])
+
+    @always_inline
+    def corner(self, k: Int) -> Vec2:
+        return rim_point(self.s[], k)
+
+    @always_inline
+    def ways(self, k: Int) -> Tuple[Vec2, Vec2]:
+        return rim_ways(self.s[], k)
+
+    @always_inline
+    def is_round(self) -> Bool:
+        return self.s[].radius > 0
+
+    @always_inline
+    def farthest(self, d: Vec2) -> Vec2:
+        return farthest_on(self.s[], d)
+
+    @always_inline
+    def nears(self) -> Int:
+        return 1
+
+    @always_inline
+    def nearest(self, k: Int, p: Vec2) -> Optional[Tuple[Vec2, Vec2]]:
+        return (nearest_on(self.s[], p), Vec2(0, 0))
+
+    @always_inline
+    def keeps(self, s: Shape3, look: Above, q: Vec2, height: Real) -> Bool:
+        return True
 
     def support_point(self, d: Vec3) -> Vec3:
         var e = Vec2(d[0], d[1])
         var l = len2(e)
-        var p = farthest_on(self.s, e * (Real(1) / l) if l > 0 else Vec2(1, 0))
+        var p = farthest_on(self.s[], e * (Real(1) / l) if l > 0 else Vec2(1, 0))
         return Vec3(p[0], p[1], 0, 0)
 
     def center_point(self) -> Vec3:
         var p = Vec2(0, 0)
-        for k in range(self.s.count):
-            p = p + self.s.vert(k) * (Real(1) / Real(self.s.count))
+        for k in range(self.s[].count):
+            p = p + self.s[].vert(k) * (Real(1) / Real(self.s[].count))
         return Vec3(p[0], p[1], 0, 0)
 
 
@@ -632,7 +808,7 @@ def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Real, Vec3]:
         var n = Vec3(p[0] - q[0], p[1] - q[1], at[2], 0)
         var l = sqrt(dot(n, n))
         return (l - s.r, n * (Real(1) / l) if l > 0 else n)
-    var g = support_distance(_Plate(ws), 0, SupportBox(at, s.a0, s.a1, s.a2, s.h), 0)
+    var g = support_distance(Plate(ws), 0, SupportBox(at, s.a0, s.a1, s.a2, s.h), 0)
     return (g.dist, g.normal if g.dist > 0 else Vec3(0, 0, 0, 0))
 
 

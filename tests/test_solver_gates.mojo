@@ -6,7 +6,7 @@ follow-up, 2026-12-14).
 starting offsets, the scene is chaotic at the millimetre level), and a long
 chain with a heavy end holds together through its swing.
 2.2: the two normal modes of a double pendulum swing at their analytic
-periods, and warm starting is what lets two iterations hold the tower
+periods, and warm starting is what lets four iterations hold the tower
 (without it the tower falls).
 
 Scenes are built by functions so the same checks can later run on
@@ -141,20 +141,28 @@ def main() raises:
         var want = 2.0 * pi / sqrt(w2)
         s.check(len(cross) >= 15 and abs(period / want - 1.0) < 0.01, "double pendulum mode " + String(mode) + ": period within 1 % of analytic")
 
-    # 2.2: warm starting. One substep, two iterations: with the cross-frame
-    # impulse cache the tower settles at the converged sag (2.97 vs 2.93 cm
-    # at 128 iterations); with the cache cleared every step it falls (4.5 m)
-    # and needs 128 iterations to stand (bench_solver_compare table 2).
-    var c2 = SolverConfig()
-    c2.substeps = 1
-    c2.iters = 2
-    var warm = tower(10, 0)
-    var cold = tower(10, 0)
-    for _ in range(300):
-        warm.step(DT, G, c2)
-        cold.cache.clear()
-        cold.step(DT, G, c2)
-    s.check(max_sag(warm, 10) < 0.04, "2 iterations, warm start: tower stands (sag under 4 cm)")
-    s.check(max_sag(cold, 10) > 1.0, "2 iterations, cache cleared every step: tower falls")
+    # 2.2: warm starting. One substep, four iterations, eight offsets, 1000
+    # steps: with the cross-frame impulse cache every tower stands at the
+    # converged sag (2.8 cm), with the cache cleared every step every one falls
+    # (4.5 m). Until 2026-12-24 this was two iterations, one tower and 300 steps, and
+    # it passed by that tower's luck: of 48 offsets 11 to 16 fell within 300
+    # steps and 47 or 48 within 600 (x86-64 and skylake, main 065d0b7).
+    var c4 = SolverConfig()
+    c4.substeps = 1
+    c4.iters = 4
+    var warm_worst = Float64(0)
+    var cold_best = Float64(1e30)
+    for k in range(8):
+        var warm = tower(10, Real(k) * 0.00125)
+        var cold = tower(10, Real(k) * 0.00125)
+        for f in range(1000):
+            warm.step(DT, G, c4)
+            if f < 300:
+                cold.cache.clear()
+                cold.step(DT, G, c4)
+        warm_worst = max(warm_worst, max_sag(warm, 10))
+        cold_best = min(cold_best, max_sag(cold, 10))
+    s.check(warm_worst < 0.04, "4 iterations, warm start, 8 offsets: every tower stands 1000 steps (sag under 4 cm)")
+    s.check(cold_best > 1.0, "4 iterations, cache cleared every step: every tower falls")
 
     s.finish()
