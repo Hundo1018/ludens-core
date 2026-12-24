@@ -2887,7 +2887,10 @@
 >   所以 `test_world_f64` 以 64 位元再跑一次:6 個場景的梯度對中央差分差 ≤ 4.2e-9(相對)。
 > - `test_diff_boxes_batch`:8 個特徵各不相同的世界與單獨跑逐位相同,梯度差 ≤ 1.4e-5;一個世界 NaN 或溢出時其他 7 個不變。
 > - `bench_diffsolver`:四個物體接觸中的一步,前向 球 0.018 / 盒 0.09 / 膠囊 0.036 ms;每接觸點的小函式固定展開後,單一球的世界由 2.5 降到 2.0 µs。
-> - 還沒做:恢復係數、範例 22 的盒堆辨識、關節、落地瞬間的梯度偏差、tape 速度與 comptime 伴隨(切片 2–6)。做的時候找到的接觸錯誤:#325、#326、#328–#330(PR #352)、#357、#358。
+> - 切片 2(恢復係數,`DiffBody.restitution`):`test_diff_boxes` 另加 8 個反彈場景(e = 0.5、1、斜著落下、低於門檻、兩者取大、同時落在兩個 e 不同的平台、球與膠囊、側面撞擊),
+>   每一格對 `ContactScene6` ≤ 0.011 mm。`test_diff_restitution`:平放落下的 dh/de 1.30665,公式 v·t 為 1.30667;對 e、起始高度、起始速度的梯度以 64 位元對差分差 ≤ 1.4e-9(相對);
+>   8 個 e 各不相同的世界(0、1、NaN 在內)與單獨跑逐位相同。沒有反彈的場景數字不變。
+> - 還沒做:範例 22 的盒堆辨識、關節、落地瞬間的梯度偏差、tape 速度與 comptime 伴隨(切片 3–6)。做的時候找到的接觸錯誤:#325、#326、#328–#330(PR #352)、#357、#358。
 > **進度註(2026-10-13)**:三塊先行。(1)`harness/gradcheck.mojo`:`GradProblem` trait(`dim` / `value` / `gradient` / `schedule`)+ `gradcheck(p, x, steps)`
 > 回傳每個步長的誤差(max |fd − g| / max(1, max |g|))、每個步長因分支改變而略過的分量數與最佳步長;`max_rel_diff` 比兩個解析梯度(前向 vs 反向)。
 > (2)`numerics/bicgstab.mojo`:`bicgstab[Op: LinearOperator]`(Float64 遞迴、可選 Jacobi),`residual` 回報**真殘差**而非遞迴估計,

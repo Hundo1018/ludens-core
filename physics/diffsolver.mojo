@@ -17,8 +17,8 @@ spheres, boxes and capsules, moving or fixed, and static planes, over any
   * `BatchReal[W]`          W worlds stepped together, one per SIMD lane.
 
 Differentiable subset boundary (stated here per testing law v3 §1):
-  - constraints: contacts with Coulomb friction; no joints, no restitution
-    pass (e = 0), no sleep, no CCD, no soft bodies, and no scaling by mass
+  - constraints: contacts with Coulomb friction and restitution (of a pair the
+    larger of the two bodies'; a plane has none); no joints, no sleep, no CCD, no soft bodies, and no scaling by mass
     ratio (`SolverConfig.max_mass_ratio`);
   - boxes and capsules: `collision/manifold_field.mojo`. The production
     narrowphase chooses the features (which face, edge, corner) from the
@@ -82,6 +82,7 @@ struct DiffBody[F: SolverField](Copyable, Movable):
     var q: QF[Self.F]
     var mass: Self.F
     var half: V3[Self.F]
+    var restitution: Self.F  # of a pair: the larger of the two
     # of the pose, refreshed whenever it moves (not used by a sphere)
     var ax: AxesF[Self.F]
     var iw: Array[V3[Self.F], 3]  # rows of the world inverse inertia
@@ -251,6 +252,7 @@ struct DiffContact[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
     var acc: Self.F
     var acc_t1: Self.F
     var acc_t2: Self.F
+    var vn0: Self.F  # normal speed when the step began (only where something bounces)
 
 
 @fieldwise_init
@@ -315,6 +317,9 @@ struct DiffWorld[F: SolverField](Movable):
     its features. The impulse clamps and the friction cone stay sharp unless
     `clamp_k` > 0."""
     var clamp_k: Real
+    # Arrivals faster than this (m/s) bounce (`SolverConfig.restitution_threshold`).
+    var restitution_threshold: Real
+    var _bounces: Bool  # some body has a restitution; without one no step pays for it
     """ROADMAP 17.84: 0 (default) = sharp; > 0 = the normal-impulse clamp
     (accumulated impulse >= 0) and the friction cone (|tangent| <= mu
     lambda_n) use `relu_k(., clamp_k)`, so a gradient sees an impulse
@@ -334,6 +339,8 @@ struct DiffWorld[F: SolverField](Movable):
         self.zeta = 10
         self.contact_k = 0
         self.clamp_k = 0
+        self.restitution_threshold = 1
+        self._bounces = False
 
     def _add(
         mut self, kind: ShapeKind, fixed: Bool, pos: V3[Self.F], vel: V3[Self.F], q: QF[Self.F], half: V3[Self.F],
@@ -341,7 +348,7 @@ struct DiffWorld[F: SolverField](Movable):
     ) -> Int:
         var z = V3[Self.F].zero()
         self.bodies.append(DiffBody[Self.F](
-            kind, fixed, pos, vel, z, q, mass, half, AxesF[Self.F](fill=z), Array[V3[Self.F], 3](fill=z)
+            kind, fixed, pos, vel, z, q, mass, half, Self.F.zero(), AxesF[Self.F](fill=z), Array[V3[Self.F], 3](fill=z)
         ))
         self._forget()
         return len(self.bodies) - 1
@@ -385,7 +392,7 @@ struct DiffWorld[F: SolverField](Movable):
     def _blank(self, a: Int, b: Int) -> DiffContact[Self.F]:
         var z = V3[Self.F].zero()
         var f0 = Self.F.zero()
-        return DiffContact[Self.F](a, b, z, z, z, z, z, z, z, f0, f0, f0, f0, f0)
+        return DiffContact[Self.F](a, b, z, z, z, z, z, z, z, f0, f0, f0, f0, f0, f0)
 
     # ------------------------------------------------------------ collect
 
@@ -469,6 +476,8 @@ struct DiffWorld[F: SolverField](Movable):
         ct.t1 = tb[0]
         ct.t2 = tb[1]
         ct.ra = point - A.pos
+        if self._bounces:
+            ct.vn0 = (self._vel(b, point) - self._vel(a, point)).dot(n)
         ct.depth = depth
         ct.on = (depth + margin).positive() if self.contact_k <= 0 else (depth + margin).smooth_positive(self.contact_k)
         ct.acc = ct.acc * ct.on
@@ -653,6 +662,8 @@ struct DiffWorld[F: SolverField](Movable):
                 ct.rb = at - core_b[1]
             else:
                 ct.lb = self.bodies[b].to_local(at)
+            if self._bounces:
+                ct.vn0 = (self._vel(b, at) - self._vel(a, at)).dot(n)
             ct.depth = m.depths[s]
             ct.on = Self.F.lanes([Real(1) if s < c else Real(0) for c in m.count])
             var absent = List[Int]()
@@ -816,9 +827,65 @@ struct DiffWorld[F: SolverField](Movable):
             self._push(ct, t * dtl, pwa, pwb)
         self.contacts[c] = ct
 
+    def _bounce(mut self):
+        """`physics.contact6.restitution_pass`: a point that arrived faster than the threshold leaves with `e` times that
+        speed. A lane whose point did not is left as it is, bit for bit."""
+        comptime V = V3[Self.F]
+        var fast = List[List[Int]]()  # per contact and lane: 1 = it bounces
+        var es = List[Self.F]()
+        for ct in self.contacts:
+            var e = self.bodies[ct.a].restitution
+            if ct.b >= 0:
+                var eb = self.bodies[ct.b].restitution
+                e = Self.F.pick([e, eb], [1 if eb.lane(k) > e.lane(k) or eb.lane(k) != eb.lane(k) else 0 for k in range(Self.F.LANES)])
+            es.append(e)
+            var row = List[Int]()
+            for k in range(Self.F.LANES):
+                # (a restitution that is not a number must show, not be read as 0)
+                row.append(1 if ct.on.lane(k) > 0 and not e.lane(k) <= 0 and ct.vn0.lane(k) < -self.restitution_threshold else 0)
+            fast.append(row^)
+        var acc = List[Self.F](length=len(self.contacts), fill=Self.F.zero())
+        for _ in range(4):
+            for c in range(len(self.contacts)):
+                var some = False
+                var every = True
+                for f in fast[c]:
+                    some = some or f == 1
+                    every = every and f == 1
+                if not some:
+                    continue
+                var ct = self.contacts[c]
+                var pa = self._anchor(ct.a, ct.la, ct.ra)
+                var pb = self._anchor(ct.b, ct.lb, ct.rb)
+                var vn = (self._vel(ct.b, pb) - self._vel(ct.a, pa)).dot(ct.n)
+                var want = Self.F.zero() - es[c] * ct.vn0
+                var k = self._k(ct.a, pa, ct.n) + self._k(ct.b, pb, ct.n)
+                var new = relu(acc[c] + (want - vn) * k.recip())
+                var j = ct.n * (new - acc[c])
+                acc[c] = new
+                if every:
+                    self._push(ct, j, pa, pb)
+                    continue
+                var va = self.bodies[ct.a].vel
+                var wa = self.bodies[ct.a].omega
+                var other = ct.b if ct.b >= 0 else ct.a
+                var vb = self.bodies[other].vel
+                var wb = self.bodies[other].omega
+                self._push(ct, j, pa, pb)
+                self.bodies[ct.a].vel = V.pick([va, self.bodies[ct.a].vel], fast[c])
+                self.bodies[ct.a].omega = V.pick([wa, self.bodies[ct.a].omega], fast[c])
+                if ct.b >= 0:
+                    self.bodies[ct.b].vel = V.pick([vb, self.bodies[ct.b].vel], fast[c])
+                    self.bodies[ct.b].omega = V.pick([wb, self.bodies[ct.b].omega], fast[c])
+
     def step(mut self, dt: Real):
         """One frame: collect, then `substeps` soft substeps (the serial,
-        uncoloured `ContactScene6.step` order)."""
+        uncoloured `ContactScene6.step` order), then what bounces."""
+        self._bounces = False
+        for b in self.bodies:
+            for k in range(Self.F.LANES):
+                if not b.restitution.lane(k) <= 0:
+                    self._bounces = True
         var hr = dt / Real(self.substeps)
         var omega = Real(6.283185307179586) * self.hertz
         var cc = hr * omega * (2 * self.zeta + hr * omega)
@@ -865,6 +932,8 @@ struct DiffWorld[F: SolverField](Movable):
             for _ in range(2):
                 for c in range(len(self.contacts)):
                     self._solve_contact(c, h, bias_rate, one, zero, zero)
+        if self._bounces:
+            self._bounce()
 
 
 struct _WorldsTask[W: Int](Task):

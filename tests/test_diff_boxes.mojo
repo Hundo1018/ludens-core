@@ -29,10 +29,11 @@ struct Part(Copyable, ImplicitlyCopyable, Movable):
     var q: Quat
     var vel: Vec3
     var omega: Vec3
+    var bounce: Real  # restitution
 
 
-def _box(half: Vec3, mass: Real, pos: Vec3, q: Quat = Quat.identity(), vel: Vec3 = Vec3(0, 0, 0, 0), w: Vec3 = Vec3(0, 0, 0, 0)) -> Part:
-    return Part(ShapeKind.box, half, mass, pos, q, vel, w)
+def _box(half: Vec3, mass: Real, pos: Vec3, q: Quat = Quat.identity(), vel: Vec3 = Vec3(0, 0, 0, 0), w: Vec3 = Vec3(0, 0, 0, 0), bounce: Real = 0) -> Part:
+    return Part(ShapeKind.box, half, mass, pos, q, vel, w, bounce)
 
 
 def _floor() -> Part:
@@ -60,6 +61,7 @@ def _twin(parts: List[Part]) raises -> ContactScene6[QuatBody6]:
             _ = sc.add_sphere(b, p.half[0], p.mass == 0)
         else:
             _ = sc.add_capsule(b, p.half[0], p.half[1], p.mass == 0)
+        sc.set_restitution(len(sc.bset.bodies) - 1, p.bounce)
     return sc^
 
 
@@ -79,6 +81,7 @@ def _world(parts: List[Part]) -> DiffWorld[RealF]:
             i = w.add_box(V.const(p.pos), V.const(p.vel), V.const(p.half), RealF(p.mass))
         w.bodies[i].q = QF[RealF].const(p.q)
         w.bodies[i].omega = V.const(p.omega)
+        w.bodies[i].restitution = RealF(p.bounce)
     return w^
 
 
@@ -162,13 +165,37 @@ def main() raises:
     ], 30)
 
     _compare(s, "capsule lying down", [
-        _floor(), Part(ShapeKind.capsule, Vec3(0.15, 0.3, 0, 0), 1, Vec3(0, 0.5, 0, 0), Quat.from_axis_angle(Vec3(0, 0, 1, 0), 1.3), zero, zero),
+        _floor(), Part(ShapeKind.capsule, Vec3(0.15, 0.3, 0, 0), 1, Vec3(0, 0.5, 0, 0), Quat.from_axis_angle(Vec3(0, 0, 1, 0), 1.3), zero, zero, 0),
     ], 120)
     _compare(s, "ball and capsule on boxes", [
         _floor(), _box(Vec3(0.5, 0.2, 0.5, 0), 3, Vec3(0, 0.2, 0, 0)),
-        Part(ShapeKind.sphere, Vec3(0.2, 0, 0, 0), 1, Vec3(0.1, 0.8, 0, 0), Quat.identity(), Vec3(0.5, 0, 0, 0), zero),
-        Part(ShapeKind.capsule, Vec3(0.1, 0.2, 0, 0), 1, Vec3(-0.25, 0.6, 0.2, 0), Quat.from_axis_angle(Vec3(1, 0, 0, 0), 1.2), zero, zero),
+        Part(ShapeKind.sphere, Vec3(0.2, 0, 0, 0), 1, Vec3(0.1, 0.8, 0, 0), Quat.identity(), Vec3(0.5, 0, 0, 0), zero, 0),
+        Part(ShapeKind.capsule, Vec3(0.1, 0.2, 0, 0), 1, Vec3(-0.25, 0.6, 0.2, 0), Quat.from_axis_angle(Vec3(1, 0, 0, 0), 1.2), zero, zero, 0),
     ], 60)
     # unequal moments, no contact with the floor for a while: the gyroscopic part alone
     _compare(s, "a thrown plank", [_floor(), _box(Vec3(0.6, 0.05, 0.15, 0), 1, Vec3(0, 4, 0, 0), vel=Vec3(1, 3, 0, 0), w=Vec3(1, 8, 0.5, 0))], 60)
+
+    # Restitution (check 3). No box falls on a box that rests on the floor: which corner of the resting box is solved first is
+    # up to rounding, and two iterations do not make that come out the same. The production solver alone differs by 0.03 m/s
+    # there when the resting box is turned by 1e-5 rad.
+    for e in [Real(0.5), 1]:
+        _compare(s, "bounces, e = " + String(e), [_floor(), _box(h, 2, Vec3(0, 1.2, 0, 0), bounce=e)], 100)
+    _compare(s, "bounces off its edge", [_floor(), _box(h, 2, Vec3(0, 0.8, 0, 0), tilt, bounce=0.6)], 40)
+    _compare(s, "arrives below the threshold", [_floor(), _box(h, 2, Vec3(0, 0.24, 0, 0), bounce=0.9)], 60)
+    _compare(s, "the bouncier of the two decides", [
+        _box(Vec3(0.5, 0.2, 0.5, 0), 0, Vec3(0, 0.2, 0, 0), bounce=0.7), _box(Vec3(0.2, 0.15, 0.2, 0), 1, Vec3(0.02, 1.2, 0.01, 0), bounce=0.2),
+    ], 50)
+    # the bouncy part throws it up faster than the dull one would: that one must not hold it back
+    _compare(s, "lands on two ledges at once", [
+        _box(Vec3(0.3, 0.2, 0.5, 0), 0, Vec3(-0.15, 0.2, 0, 0), bounce=0.9), _box(Vec3(0.15, 0.2, 0.5, 0), 0, Vec3(0.35, 0.2, 0, 0), bounce=0.1),
+        _box(h, 2, Vec3(0, 1.2, 0, 0)),
+    ], 40)
+    _compare(s, "ball and capsule bounce", [
+        _floor(), _box(Vec3(0.8, 0.2, 0.5, 0), 3, Vec3(0, 0.2, 0, 0)),
+        Part(ShapeKind.sphere, Vec3(0.2, 0, 0, 0), 1, Vec3(0.3, 1.2, 0, 0), Quat.identity(), Vec3(0.5, 0, 0, 0), zero, 0.8),
+        Part(ShapeKind.capsule, Vec3(0.1, 0.2, 0, 0), 1, Vec3(-0.4, 1.1, 0.1, 0), Quat.from_axis_angle(Vec3(1, 0, 0, 0), 1.2), zero, zero, 0.5),
+    ], 50)
+    _compare(s, "hit from the side", [
+        _floor(), _box(h, 2, Vec3(0, 0.2, 0, 0), vel=Vec3(4, 0, 0, 0), bounce=0.8), _box(h, 1, Vec3(1.2, 0.2, 0.05, 0)),
+    ], 60)
     s.finish()
