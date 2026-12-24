@@ -7,8 +7,8 @@ would mean re-typing the body representations, the collider set and every
 narrowphase routine. This module instead re-states the SAME per-frame
 algorithm -- speculative contact collection with the warm-start cache rule,
 then per substep: gravity, warm start, soft (Box2D v3 / Solver2D) normal +
-Coulomb friction sweeps, pose integration, a bias-free relax sweep -- for the
-subset of scenes made of dynamic SPHERES and static PLANES, over any
+Coulomb friction sweeps, pose integration, a bias-free relax sweep -- for
+spheres, boxes and capsules, moving or fixed, and static planes, over any
 `SolverField` scalar `F`:
 
   * `RealF`                 one world, the production arithmetic;
@@ -17,17 +17,24 @@ subset of scenes made of dynamic SPHERES and static PLANES, over any
   * `BatchReal[W]`          W worlds stepped together, one per SIMD lane.
 
 Differentiable subset boundary (stated here per testing law v3 §1):
-  - shapes: dynamic spheres (isotropic inertia 2/5 m r^2), static planes;
   - constraints: contacts with Coulomb friction; no joints, no restitution
-    pass (e = 0), no sleep, no CCD, no soft bodies;
-  - orientation integrates to first order (q += h/2 w q, renormalised) where
-    `QuatBody6` uses the exact axis-angle exponential -- the two agree to
-    O(h^2) per substep, and orientation only enters through the rotating
-    contact anchors;
-  - a plane stands in for the top face of a static box: contact point, depth
-    and speculative margin are the ones `sphere_box_manifold` produces for a
-    sphere centre above the face, so a scene of spheres on a large static box
-    in `ContactScene6` is the parity partner (`tests/test_diffsolver.mojo`).
+    pass (e = 0), no sleep, no CCD, no soft bodies, and no scaling by mass
+    ratio (`SolverConfig.max_mass_ratio`);
+  - boxes and capsules: `collision/manifold_field.mojo`. The production
+    narrowphase chooses the features (which face, edge, corner) from the
+    numbers, and the points are computed again from those features over `F`;
+    so a derivative is that of the features in use, and at a change of
+    features it jumps. They turn by the exact exponential and the
+    gyroscopic step of `QuatBody6`;
+  - a sphere's orientation integrates to first order (q += h/2 w q,
+    renormalised): it agrees with `QuatBody6` to O(h^2) per substep and only
+    enters through the rotating contact anchors;
+  - a gap wider than `SPEC_BASE` is a contact only if this step's motion can
+    close it (`contact_gen.shapes_reach`), as in production. Sphere against
+    sphere, and anything against a plane, do not ask: there a body can be
+    stopped one frame before it arrives;
+  - a plane stands in for the top face of a static box (`tests/test_diffsolver.mojo`
+    compares spheres, `tests/test_diff_boxes.mojo` the rest, with `ContactScene6`).
 
 Every branch of the solve is written branch-free with `SolverField.positive`
 (1 where > 0, else 0, zero derivative): a contact's presence, the
@@ -36,168 +43,180 @@ friction cone. So the derivative convention at a contact switch is the
 subgradient that treats the switch as frozen -- the same "one contact
 schedule" caveat `physics/diffrigid.mojo` measures -- and lanes of a batch
 that take different branches still run the same instruction stream.
-Every pair is carried every frame with an activity indicator `on`; an
-inactive pair's impulses are multiplied by 0 and its accumulators reset,
-which is exactly `ContactScene6`'s cache rule (a pair absent last frame
-starts from zero).
+A pair of spheres, or a sphere and a plane, is carried every frame with an
+activity indicator `on`; an inactive pair's impulses are multiplied by 0 and
+its accumulators reset, which is exactly `ContactScene6`'s cache rule (a pair
+absent last frame starts from zero). The other pairs have as many slots as
+the world with the most points needs, and each world matches its own points
+with those of the last frame.
 """
 
 from std.math import sqrt
 from scheduler.dispatch import Dispatch, Task, dispatch_for
-from geometry.vec import Real, Vec3
+from geometry.vec import Real, Vec3, dot
 from geometry.field import SolverField, RealF, BatchReal
-from collision.collider_set import SPEC_BASE
-
-
-# ------------------------------------------------------------- 3-vectors
-
-
-@fieldwise_init
-struct V3[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
-    var x: Self.F
-    var y: Self.F
-    var z: Self.F
-
-    @staticmethod
-    def zero() -> Self:
-        return Self(Self.F.zero(), Self.F.zero(), Self.F.zero())
-
-    @staticmethod
-    def const(v: Vec3) -> Self:
-        return Self(Self.F.const(v[0]), Self.F.const(v[1]), Self.F.const(v[2]))
-
-    def __add__(self, o: Self) -> Self:
-        return Self(self.x + o.x, self.y + o.y, self.z + o.z)
-
-    def __sub__(self, o: Self) -> Self:
-        return Self(self.x - o.x, self.y - o.y, self.z - o.z)
-
-    def __mul__(self, s: Self.F) -> Self:
-        return Self(self.x * s, self.y * s, self.z * s)
-
-    def dot(self, o: Self) -> Self.F:
-        return self.x * o.x + self.y * o.y + self.z * o.z
-
-    def cross(self, o: Self) -> Self:
-        return Self(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
-
-
-def relu[F: SolverField](x: F) -> F:
-    """Branch-free max(x, 0)."""
-    return x * x.positive()
-
-
-def clamp_sym[F: SolverField](x: F, cap: F) -> F:
-    """Clamp `x` to [-cap, cap] (cap >= 0), branch-free."""
-    return x - relu(x - cap) + relu(F.zero() - cap - x)
-
-
-def relu_k[F: SolverField](x: F, k: Real) -> F:
-    """`relu`, or with k > 0 the smooth x / (1 + exp(-k x)) (ROADMAP 17.84):
-    within 1/k of relu, with a derivative that passes through 0."""
-    return relu(x) if k <= 0 else x * x.smooth_positive(k)
-
-
-def clamp_sym_k[F: SolverField](x: F, cap: F, k: Real) -> F:
-    """`clamp_sym` built on `relu_k`."""
-    return x - relu_k(x - cap, k) + relu_k(F.zero() - cap - x, k)
-
-
-def length[F: SolverField](v: V3[F]) -> F:
-    return v.dot(v).root()
-
-
-def tangent_basis_f[F: SolverField](n: V3[F]) -> Tuple[V3[F], V3[F]]:
-    """`geometry.vec.tangent_basis` branch-free: seed (0,1,0) when |n.x| >
-    0.9 else (1,0,0), then t1 = seed x n normalised, t2 = n x t1."""
-    var s = (n.x * n.x - F.const(0.81)).positive()
-    var one = F.const(1)
-    var seed = V3[F](one - s, s, F.zero())
-    var t1 = seed.cross(n)
-    var l2 = t1.dot(t1)
-    var floor = F.const(1e-12)
-    l2 = l2 + relu(floor - l2)
-    t1 = t1 * l2.root().recip()
-    return (t1, n.cross(t1))
-
-
-# ------------------------------------------------------------ quaternion
-
-
-@fieldwise_init
-struct QF[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
-    var x: Self.F
-    var y: Self.F
-    var z: Self.F
-    var w: Self.F
-
-    @staticmethod
-    def identity() -> Self:
-        return Self(Self.F.zero(), Self.F.zero(), Self.F.zero(), Self.F.const(1))
-
-    def conjugate(self) -> Self:
-        var z = Self.F.zero()
-        return Self(z - self.x, z - self.y, z - self.z, self.w)
-
-    def rotate(self, v: V3[Self.F]) -> V3[Self.F]:
-        """Same formula as `geometry.quat.Quat.rotate`."""
-        var qv = V3[Self.F](self.x, self.y, self.z)
-        var t = qv.cross(v) * Self.F.const(2)
-        return v + t * self.w + qv.cross(t)
-
-    def integrate(self, w: V3[Self.F], h: Self.F) -> Self:
-        """First-order exponential: q + (h/2)·(w,0)·q, renormalised."""
-        var hh = h * Self.F.const(0.5)
-        var dx = (w.x * self.w + w.y * self.z - w.z * self.y) * hh
-        var dy = (w.y * self.w + w.z * self.x - w.x * self.z) * hh
-        var dz = (w.z * self.w + w.x * self.y - w.y * self.x) * hh
-        var dw = (Self.F.zero() - w.x * self.x - w.y * self.y - w.z * self.z) * hh
-        var q = Self(self.x + dx, self.y + dy, self.z + dz, self.w + dw)
-        var inv = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).root().recip()
-        return Self(q.x * inv, q.y * inv, q.z * inv, q.w * inv)
+from geometry.field3 import V3, QF, relu, relu_k, clamp_sym, clamp_sym_k, length, tangent_basis_f
+from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeDesc, ShapeKind
+from collision.contact_gen import TOUCH_SHARE, shapes_reach
+from collision.manifold import StepMotion, incident_face
+from collision.manifold_field import (
+    AxesF, FieldManifold, axes_lane, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field,
+    sphere_box_field,
+)
 
 
 # ---------------------------------------------------------------- bodies
 
 
 @fieldwise_init
-struct DiffSphere[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
+struct DiffBody[F: SolverField](Copyable, Movable):
+    """A sphere, a box or a capsule (axis = its y). `half` holds a box's half
+    extents, (radius, half length, 0) of a capsule, (radius, 0, 0) of a sphere.
+    A `fixed` body takes no impulse, has no velocity and never moves."""
+
+    var kind: ShapeKind
+    var fixed: Bool
     var pos: V3[Self.F]
     var vel: V3[Self.F]
     var omega: V3[Self.F]
     var q: QF[Self.F]
     var mass: Self.F
-    var radius: Self.F
+    var half: V3[Self.F]
+    # of the pose, refreshed whenever it moves (not used by a sphere)
+    var ax: AxesF[Self.F]
+    var iw: Array[V3[Self.F], 3]  # rows of the world inverse inertia
 
     def inv_mass(self) -> Self.F:
         return self.mass.recip()
 
-    def inv_inertia(self) -> Self.F:
-        # solid sphere: I = 2/5 m r^2
-        return (Self.F.const(0.4) * self.mass * self.radius * self.radius).recip()
+    def is_sphere(self) -> Bool:
+        return self.kind == ShapeKind.sphere
 
+    def is_round(self) -> Bool:
+        return self.kind != ShapeKind.box
+
+    def moment(self) -> V3[Self.F]:
+        """Principal moments, as `Inertia3.box` / `Inertia3.capsule`."""
+        ref h = self.half
+        if self.kind == ShapeKind.box:
+            var k = self.mass * Self.F.const(1.0 / 3.0)
+            var x = h.x * h.x
+            var y = h.y * h.y
+            var z = h.z * h.z
+            return V3[Self.F](k * (y + z), k * (x + z), k * (x + y))
+        var r2 = h.x * h.x
+        var cyl_h = h.y * Self.F.const(2)
+        var mcyl = self.mass * cyl_h * (cyl_h + h.x * Self.F.const(4.0 / 3.0)).recip()
+        var msph = self.mass - mcyl
+        var iy = r2 * (Self.F.const(0.5) * mcyl + Self.F.const(0.4) * msph)
+        var hl2 = h.y * h.y
+        var across = mcyl * (hl2 * Self.F.const(1.0 / 3.0) + r2 * Self.F.const(0.25)) + msph * (
+            Self.F.const(0.4) * r2 + hl2 + Self.F.const(0.75) * h.y * h.x
+        )
+        return V3[Self.F](across, iy, across)
+
+    def refresh(mut self, inv_moment: V3[Self.F]):
+        """After the pose changed: the axes and R diag(1 / I) Rt."""
+        self.ax = self.q.axes()
+        if self.fixed:
+            return
+        var a = self.ax[0] * inv_moment.x
+        var b = self.ax[1] * inv_moment.y
+        var c = self.ax[2] * inv_moment.z
+        self.iw[0] = self.ax[0] * a.x + self.ax[1] * b.x + self.ax[2] * c.x
+        self.iw[1] = self.ax[0] * a.y + self.ax[1] * b.y + self.ax[2] * c.y
+        self.iw[2] = self.ax[0] * a.z + self.ax[1] * b.z + self.ax[2] * c.z
+
+    @always_inline
+    def spin_response(self, l: V3[Self.F]) -> V3[Self.F]:
+        """The change of the angular velocity by an angular impulse."""
+        if self.is_sphere():
+            # solid sphere: I = 2/5 m r^2
+            return l * (Self.F.const(0.4) * self.mass * self.half.x * self.half.x).recip()
+        return V3[Self.F](self.iw[0].dot(l), self.iw[1].dot(l), self.iw[2].dot(l))
+
+    @always_inline
     def velocity_at(self, p: V3[Self.F]) -> V3[Self.F]:
         return self.vel + self.omega.cross(p - self.pos)
 
+    @always_inline
     def factor(self, r: V3[Self.F], n: V3[Self.F]) -> Self.F:
         """Effective inverse mass inv_mass + n·((I⁻¹ (r×n)) × r) --
-        `Body6.inv_mass() + angular_factor(r, n)` for an isotropic body."""
-        var u = r.cross(n) * self.inv_inertia()
+        `Body6.inv_mass() + angular_factor(r, n)`."""
+        var u = self.spin_response(r.cross(n))
         return self.inv_mass() + n.dot(u.cross(r))
 
+    @always_inline
     def apply_impulse(mut self, j: V3[Self.F], at: V3[Self.F]):
         self.vel = self.vel + j * self.inv_mass()
-        self.omega = self.omega + (at - self.pos).cross(j) * self.inv_inertia()
+        self.omega = self.omega + self.spin_response((at - self.pos).cross(j))
+
+    def gyrate(mut self, moment: V3[Self.F], inv_moment: V3[Self.F], h: Self.F):
+        """The rate after `h` without a torque: `rigid6.lgvci_rate`, whose fixed
+        point runs in each lane until that lane has converged."""
+        comptime V = V3[Self.F]
+        if self.is_sphere():
+            return
+        var half = Self.F.const(0.5)
+        var jd = V(
+            (moment.y + moment.z - moment.x) * half, (moment.x + moment.z - moment.y) * half,
+            (moment.x + moment.y - moment.z) * half,
+        )
+        var wb = self.q.conjugate().rotate(self.omega)
+        var pi = V(wb.x * moment.x, wb.y * moment.y, wb.z * moment.z)
+        var g = pi * h
+        var f = wb * h
+        var open = List[Int](length=Self.F.LANES, fill=1)
+        for _ in range(5):
+            var ab = _rotation_series(f)
+            # the axial vector of F Jd - Jd Ft, F = 1 + a [f] + b [f]^2
+            var a = ab[0]
+            var b = ab[1]
+            var x = a * f.x
+            var y = a * f.y
+            var z = a * f.z
+            var yz = b * f.y * f.z
+            var xz = b * f.x * f.z
+            var xy = b * f.x * f.y
+            var ax = V(
+                (yz + x) * jd.y - (yz - x) * jd.z, (xz + y) * jd.z - (xz - y) * jd.x, (xy + z) * jd.x - (xy - z) * jd.y,
+            )
+            var e = g - ax
+            var df = V(e.x * inv_moment.x, e.y * inv_moment.y, e.z * inv_moment.z)
+            f = V.pick([f, f + df], open)
+            var more = False
+            for k in range(Self.F.LANES):
+                var d = df.lane(k)
+                var v = f.lane(k)
+                if open[k] == 1 and dot(d, d) <= Real(1e-14) * dot(v, v):
+                    open[k] = 0
+                more = more or open[k] == 1
+            if not more:
+                break
+        # the momentum in the turned frame: Ft pi
+        var ab = _rotation_series(f)
+        var c = f.cross(pi)
+        pi = pi - c * ab[0] + f.cross(c) * ab[1]
+        self.omega = self.q.rotate(V(pi.x * inv_moment.x, pi.y * inv_moment.y, pi.z * inv_moment.z))
 
     def act(self, local: V3[Self.F]) -> V3[Self.F]:
         return self.q.rotate(local) + self.pos
 
     def to_local(self, p: V3[Self.F]) -> V3[Self.F]:
         return self.q.conjugate().rotate(p - self.pos)
+
+
+def _rotation_series[F: SolverField](f: V3[F]) -> Tuple[F, F]:
+    """sin|f| / |f| and (1 - cos|f|) / |f|^2, by their series (no root)."""
+    var u = f.dot(f)
+    var a = F.const(1.0 / 6227020800.0)
+    var b = F.const(1.0 / 87178291200.0)
+    var ac: List[Real] = [-1.0 / 39916800.0, 1.0 / 362880.0, -1.0 / 5040.0, 1.0 / 120.0, -1.0 / 6.0, 1.0]
+    var bc: List[Real] = [-1.0 / 479001600.0, 1.0 / 3628800.0, -1.0 / 40320.0, 1.0 / 720.0, -1.0 / 24.0, 0.5]
+    for k in range(len(ac)):
+        a = a * u + F.const(ac[k])
+        b = b * u + F.const(bc[k])
+    return (a, b)
 
 
 @fieldwise_init
@@ -211,17 +230,20 @@ struct DiffPlane(Copyable, ImplicitlyCopyable, Movable):
 
 @fieldwise_init
 struct DiffContact[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
-    """One candidate pair, carried every frame. `b >= 0` is a sphere index;
-    `b < 0` is plane `-b - 1`. Normal points a -> b."""
+    """One contact point. `b >= 0` is a body index; `b < 0` is plane `-b - 1`.
+    Normal points a -> b."""
 
     var a: Int
     var b: Int
     var n: V3[Self.F]
     var t1: V3[Self.F]
     var t2: V3[Self.F]
-    # Anchors as world-frame offsets from the sphere centres (ROADMAP 17.19:
-    # a sphere's contact does not turn with it; `contact6.ContactConstraint`
-    # documents the same scheme). For a plane `rb` is the world point.
+    # Anchors: a part that turns with the body (`la`, `lb`; none on a sphere)
+    # and a world-frame offset (ROADMAP 17.19: a round side's contact does not
+    # turn with it; `contact6.ContactConstraint` documents the same scheme).
+    # For a plane `rb` is the world point.
+    var la: V3[Self.F]
+    var lb: V3[Self.F]
     var ra: V3[Self.F]
     var rb: V3[Self.F]
     var depth: Self.F
@@ -231,16 +253,54 @@ struct DiffContact[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
     var acc_t2: Self.F
 
 
+@fieldwise_init
+struct _Patch(Copyable, Movable):
+    """Where a pair's points are in the contact list, and what the next frame
+    needs to find them again."""
+
+    var first: Int
+    var slots: Int
+    var count: List[Int]
+    """Points per lane."""
+    var key: List[Vec3]
+    """`slots` x lanes: the point in the frame of body a."""
+
+
+def length3(v: Vec3) -> Real:
+    return sqrt(dot(v, v))
+
+
+def _round_box[F: SolverField](r: DiffBody[F], box: DiffBody[F], reach: F) -> FieldManifold[F]:
+    """A sphere or a capsule against a box; the normal points to the box."""
+    if r.is_sphere():
+        return sphere_box_field(r.pos, r.half.x + reach, box.pos, box.ax, box.half)
+    return capsule_box_field(r.pos, r.ax[1], r.half.y, r.half.x + reach, box.pos, box.ax, box.half)
+
+
+def _core[F: SolverField](b: DiffBody[F], p: V3[F]) -> Tuple[V3[F], V3[F]]:
+    """`contact6.round_core`: the point of a sphere's or a capsule's middle
+    nearest to `p`, in the body frame and in the world."""
+    if b.kind != ShapeKind.capsule:
+        return (V3[F].zero(), b.pos)
+    var y = clamp_sym((p - b.pos).dot(b.ax[1]), b.half.y)
+    return (V3[F](F.zero(), y, F.zero()), b.pos + b.ax[1] * y)
+
+
 # ----------------------------------------------------------------- world
 
 
-struct SphereWorld[F: SolverField](Movable):
-    """Spheres + planes under gravity, stepped with the `ContactScene6`
-    soft-step contact solve (module docstring has the subset boundary)."""
+struct DiffWorld[F: SolverField](Movable):
+    """Spheres, boxes, capsules and planes under gravity, stepped with the
+    `ContactScene6` soft-step contact solve (module docstring has the subset
+    boundary)."""
 
-    var bodies: List[DiffSphere[Self.F]]
+    var bodies: List[DiffBody[Self.F]]
     var planes: List[DiffPlane]
     var contacts: List[DiffContact[Self.F]]
+    var patches: List[_Patch]
+    """One per candidate pair, in the visiting order of `_pair`."""
+    var _hulls: ColliderSet
+    """Empty: `shapes_reach` reads hull vertices from it, and there are none."""
     var gravity: V3[Self.F]
     var mu: Self.F
     var substeps: Int
@@ -249,9 +309,11 @@ struct SphereWorld[F: SolverField](Movable):
     var zeta: Real
     var contact_k: Real
     """ROADMAP 17.84: 0 (default) = the sharp contact switch `positive`;
-    > 0 = `smooth_positive(contact_k)` for a pair's presence (depth +
-    margin), so the gradient sees the contact onset. The impulse clamps and
-    the friction cone stay sharp unless `clamp_k` > 0."""
+    > 0 = `smooth_positive(contact_k)` for the presence (depth + margin) of a
+    sphere on a plane or another sphere, so the gradient sees the contact onset.
+    A box or a capsule always has the sharp switch: its points come and go with
+    its features. The impulse clamps and the friction cone stay sharp unless
+    `clamp_k` > 0."""
     var clamp_k: Real
     """ROADMAP 17.84: 0 (default) = sharp; > 0 = the normal-impulse clamp
     (accumulated impulse >= 0) and the friction cone (|tangent| <= mu
@@ -259,9 +321,11 @@ struct SphereWorld[F: SolverField](Movable):
     reaching its bound (`test_smooth_positive` measures the bias)."""
 
     def __init__(out self):
-        self.bodies = List[DiffSphere[Self.F]]()
+        self.bodies = List[DiffBody[Self.F]]()
         self.planes = List[DiffPlane]()
         self.contacts = List[DiffContact[Self.F]]()
+        self.patches = List[_Patch]()
+        self._hulls = ColliderSet()
         self.gravity = V3[Self.F].const(Vec3(0, -9.8, 0, 0))
         self.mu = Self.F.const(0.5)
         self.substeps = 4
@@ -271,122 +335,428 @@ struct SphereWorld[F: SolverField](Movable):
         self.contact_k = 0
         self.clamp_k = 0
 
+    def _add(
+        mut self, kind: ShapeKind, fixed: Bool, pos: V3[Self.F], vel: V3[Self.F], q: QF[Self.F], half: V3[Self.F],
+        mass: Self.F,
+    ) -> Int:
+        var z = V3[Self.F].zero()
+        self.bodies.append(DiffBody[Self.F](
+            kind, fixed, pos, vel, z, q, mass, half, AxesF[Self.F](fill=z), Array[V3[Self.F], 3](fill=z)
+        ))
+        self._forget()
+        return len(self.bodies) - 1
+
     def add_sphere(
         mut self, pos: V3[Self.F], vel: V3[Self.F], radius: Self.F, mass: Self.F
     ) -> Int:
-        self.bodies.append(
-            DiffSphere[Self.F](
-                pos, vel, V3[Self.F].zero(), QF[Self.F].identity(), mass, radius
-            )
-        )
-        self._rebuild_pairs()
-        return len(self.bodies) - 1
+        var half = V3[Self.F](radius, Self.F.zero(), Self.F.zero())
+        return self._add(ShapeKind.sphere, False, pos, vel, QF[Self.F].identity(), half, mass)
+
+    def add_box(mut self, pos: V3[Self.F], vel: V3[Self.F], half: V3[Self.F], mass: Self.F) -> Int:
+        """Turn it by setting `bodies[i].q`."""
+        return self._add(ShapeKind.box, False, pos, vel, QF[Self.F].identity(), half, mass)
+
+    def add_capsule(
+        mut self, pos: V3[Self.F], vel: V3[Self.F], radius: Self.F, half_len: Self.F, mass: Self.F
+    ) -> Int:
+        """Its axis is the body's y; turn it by setting `bodies[i].q`."""
+        var half = V3[Self.F](radius, half_len, Self.F.zero())
+        return self._add(ShapeKind.capsule, False, pos, vel, QF[Self.F].identity(), half, mass)
+
+    def add_fixed_box(mut self, pos: V3[Self.F], q: QF[Self.F], half: V3[Self.F]) -> Int:
+        return self._add(ShapeKind.box, True, pos, V3[Self.F].zero(), q, half, Self.F.const(1))
 
     def add_plane(mut self, n: Vec3, offset: Real) -> Int:
         self.planes.append(DiffPlane(n, offset))
-        self._rebuild_pairs()
+        self._forget()
         return len(self.planes) - 1
+
+    def _forget(mut self):
+        """Another set of pairs: every contact starts from zero."""
+        self.contacts = List[DiffContact[Self.F]]()
+        self.patches = List[_Patch]()
+        for _ in range(self._pairs()):
+            self.patches.append(_Patch(0, 0, List[Int](length=Self.F.LANES, fill=0), List[Vec3]()))
+
+    def _pairs(self) -> Int:
+        var n = len(self.bodies)
+        return n * len(self.planes) + n * (n - 1) // 2
 
     def _blank(self, a: Int, b: Int) -> DiffContact[Self.F]:
         var z = V3[Self.F].zero()
         var f0 = Self.F.zero()
-        return DiffContact[Self.F](a, b, z, z, z, z, z, f0, f0, f0, f0, f0)
-
-    def _rebuild_pairs(mut self):
-        """Every candidate pair in `ContactScene6`'s visiting order for a
-        scene whose static ground is body 0: sphere-vs-plane for each sphere,
-        then sphere pairs (i, j), i < j."""
-        self.contacts = List[DiffContact[Self.F]]()
-        for i in range(len(self.bodies)):
-            for k in range(len(self.planes)):
-                self.contacts.append(self._blank(i, -k - 1))
-        for i in range(len(self.bodies)):
-            for j in range(i + 1, len(self.bodies)):
-                self.contacts.append(self._blank(i, j))
+        return DiffContact[Self.F](a, b, z, z, z, z, z, z, z, f0, f0, f0, f0, f0)
 
     # ------------------------------------------------------------ collect
 
+    def _reach(self, i: Int) -> Self.F:
+        """How fast a point of the body can move (`solver6._reach_vel`; of a
+        sphere, whose surface does not move by turning, the speed)."""
+        ref b = self.bodies[i]
+        if b.is_sphere():
+            return length(b.vel)
+        var half = b.half if b.kind == ShapeKind.box else V3[Self.F](b.half.x, b.half.y, b.half.x)
+        return length(b.vel) + length(b.omega) * length(half)
+
     def _collect(mut self, dt: Real):
-        """Per-frame geometry: normal, depth, anchors, tangents, and the
-        presence indicator `on` (depth > -speculative margin, the margin
-        `collision.contact_gen.speculative_margin` uses with spec_dt = dt).
-        Accumulators survive only for pairs present -- `acc *= on`."""
+        """Every candidate pair in `ContactScene6`'s visiting order for a scene
+        whose static ground comes first: each body against each plane, then
+        body pairs (i, j), i < j."""
+        var old = self.contacts.copy()
+        self.contacts = List[DiffContact[Self.F]]()
+        var p = 0
+        for i in range(len(self.bodies)):
+            for k in range(len(self.planes)):
+                if self.bodies[i].fixed:
+                    pass
+                elif self.bodies[i].is_sphere():
+                    self._spheres(p, i, -k - 1, dt, old)
+                else:
+                    self._on_plane(p, i, k, dt, old)
+                p += 1
+        for i in range(len(self.bodies)):
+            for j in range(i + 1, len(self.bodies)):
+                if self.bodies[i].fixed and self.bodies[j].fixed:
+                    pass
+                elif self.bodies[i].is_sphere() and self.bodies[j].is_sphere():
+                    self._spheres(p, i, j, dt, old)
+                else:
+                    self._shapes(p, i, j, dt, old)
+                p += 1
+
+    def _spheres(mut self, p: Int, a: Int, b: Int, dt: Real, old: List[DiffContact[Self.F]]):
+        """A sphere against a plane or another sphere: normal, depth, anchors,
+        tangents, and the presence indicator `on` (depth > -speculative margin,
+        the margin `collision.contact_gen.speculative_margin` uses with
+        spec_dt = dt). The pair is carried every frame, and its accumulators
+        survive only while it is present -- `acc *= on`."""
         var half = Self.F.const(0.5)
         var dtf = Self.F.const(dt)
-        for c in range(len(self.contacts)):
-            var ct = self.contacts[c]
-            ref A = self.bodies[ct.a]
-            var n: V3[Self.F]
-            var depth: Self.F
-            var point: V3[Self.F]
-            var margin: Self.F
-            if ct.b < 0:
-                var pl = self.planes[-ct.b - 1]
-                var np = V3[Self.F].const(pl.n)
-                margin = Self.F.const(SPEC_BASE) + length(A.vel) * dtf
-                var dist = np.dot(A.pos) - Self.F.const(pl.offset)
-                depth = A.radius - dist
-                n = V3[Self.F].zero() - np
-                # the sphere's own surface point (ROADMAP 17.19: the lever
-                # arm must reach the ball's surface, `contact6.make_contact`)
-                point = A.pos - np * A.radius
-                ct.rb = point
-            else:
-                ref Bb = self.bodies[ct.b]
-                margin = (
-                    Self.F.const(SPEC_BASE) + (length(A.vel) + length(Bb.vel)) * dtf
-                )
-                var d = Bb.pos - A.pos
-                var d2 = d.dot(d)
-                var floor = Self.F.const(1e-12)
-                var dist = (d2 + relu(floor - d2)).root()
-                n = d * dist.recip()
-                var ra_i = A.radius + margin * half
-                var rsum = A.radius + Bb.radius + margin
-                depth = A.radius + Bb.radius - dist
-                point = A.pos + n * (ra_i - (rsum - dist) * half)
-                ct.rb = point - Bb.pos
+        var ct = old[self.patches[p].first] if self.patches[p].slots > 0 else self._blank(a, b)
+        ref A = self.bodies[ct.a]
+        var n: V3[Self.F]
+        var depth: Self.F
+        var point: V3[Self.F]
+        var margin: Self.F
+        if ct.b < 0:
+            var pl = self.planes[-ct.b - 1]
+            var np = V3[Self.F].const(pl.n)
+            margin = Self.F.const(SPEC_BASE) + length(A.vel) * dtf
+            var dist = np.dot(A.pos) - Self.F.const(pl.offset)
+            depth = A.half.x - dist
+            n = V3[Self.F].zero() - np
+            # the sphere's own surface point (ROADMAP 17.19: the lever
+            # arm must reach the ball's surface, `contact6.make_contact`)
+            point = A.pos - np * A.half.x
+            ct.rb = point
+        else:
+            ref Bb = self.bodies[ct.b]
+            margin = (
+                Self.F.const(SPEC_BASE) + (length(A.vel) + length(Bb.vel)) * dtf
+            )
+            var d = Bb.pos - A.pos
+            var d2 = d.dot(d)
+            var floor = Self.F.const(1e-12)
+            var dist = (d2 + relu(floor - d2)).root()
+            n = d * dist.recip()
+            var ra_i = A.half.x + margin * half
+            var rsum = A.half.x + Bb.half.x + margin
+            depth = A.half.x + Bb.half.x - dist
+            point = A.pos + n * (ra_i - (rsum - dist) * half)
+            ct.rb = point - Bb.pos
+        ct.n = n
+        var tb = tangent_basis_f(n)
+        ct.t1 = tb[0]
+        ct.t2 = tb[1]
+        ct.ra = point - A.pos
+        ct.depth = depth
+        ct.on = (depth + margin).positive() if self.contact_k <= 0 else (depth + margin).smooth_positive(self.contact_k)
+        ct.acc = ct.acc * ct.on
+        ct.acc_t1 = ct.acc_t1 * ct.on
+        ct.acc_t2 = ct.acc_t2 * ct.on
+        self.patches[p].first = len(self.contacts)
+        self.patches[p].slots = 1
+        self.contacts.append(ct)
+
+    def _on_plane(mut self, p: Int, a: Int, plane: Int, dt: Real, old: List[DiffContact[Self.F]]):
+        """A box or a capsule on a plane: the corners of the face that looks at
+        it, or both ends."""
+        comptime V = V3[Self.F]
+        ref A = self.bodies[a]
+        var pl = self.planes[plane]
+        var up = V.const(pl.n)
+        var offset = Self.F.const(pl.offset)
+        var margin = Self.F.const(SPEC_BASE) + self._reach(a) * Self.F.const(dt)
+        var m = FieldManifold[Self.F](V.zero() - up)
+        var ends: List[V]
+        if A.kind == ShapeKind.box:
+            var signs = Array[List[Real], 3](fill=List[Real]())
+            var ia = List[Int]()
+            var ib = List[Int]()
+            var ic = List[Int]()
+            for k in range(Self.F.LANES):
+                var inc = incident_face(axes_lane(A.ax, k), pl.n)
+                ia.append(inc[0])
+                ib.append((inc[0] + 1) % 3)
+                ic.append((inc[0] + 2) % 3)
+                signs[0].append(inc[1])
+            var ax: List[V] = [A.ax[0] * A.half.x, A.ax[1] * A.half.y, A.ax[2] * A.half.z]
+            var face = A.pos + V.pick(ax, ia) * Self.F.lanes(signs[0])
+            var eu = V.pick(ax, ib)
+            var ev = V.pick(ax, ic)
+            ends = [face + eu + ev, face - eu + ev, face - eu - ev, face + eu - ev]
+        else:
+            var e = A.ax[1] * A.half.y
+            ends = [A.pos + e - up * A.half.x, A.pos - e - up * A.half.x]
+        # each lane keeps its own points, closed up from slot 0
+        var depth = List[Self.F]()
+        for e in ends:
+            depth.append(offset - up.dot(e))
+        var which = List[List[Int]]()
+        for k in range(Self.F.LANES):
+            var mine = List[Int]()
+            for e in range(len(ends)):
+                if depth[e].lane(k) + margin.lane(k) > 0:
+                    mine.append(e)
+            m.count[k] = len(mine)
+            which.append(mine^)
+        for s in range(m.slots()):
+            var idx = List[Int]()
+            for k in range(Self.F.LANES):
+                idx.append(which[k][s] if s < m.count[k] else 0)
+            m.points[s] = V.pick(ends, idx)
+            m.depths[s] = Self.F.pick(depth, idx)
+        self._add_patch(p, a, -plane - 1, m, old)
+
+    def _shapes(mut self, p: Int, i: Int, j: Int, dt: Real, old: List[DiffContact[Self.F]]):
+        """Two bodies, at least one of them a box or a capsule: the pair
+        dispatch of `ColliderSet.shape_pair`."""
+        ref A = self.bodies[i]
+        ref B = self.bodies[j]
+        var margin = Self.F.const(SPEC_BASE)
+        if not A.fixed:
+            margin = margin + self._reach(i) * Self.F.const(dt)
+        if not B.fixed:
+            margin = margin + self._reach(j) * Self.F.const(dt)
+        # far apart in every lane: nothing to compute, nothing on the tape
+        var near = False
+        for k in range(Self.F.LANES):
+            var ha = A.half.lane(k)
+            var hb = B.half.lane(k)
+            var ra = length3(ha) + (ha[0] if A.is_round() else Real(0))
+            var rb = length3(hb) + (hb[0] if B.is_round() else Real(0))
+            if not length3(B.pos.lane(k) - A.pos.lane(k)) > ra + rb + margin.lane(k):
+                near = True
+        if not near:
+            self.patches[p] = _Patch(0, 0, List[Int](length=Self.F.LANES, fill=0), List[Vec3]())
+            return
+        var half = margin * Self.F.const(0.5)
+        var m: FieldManifold[Self.F]
+        if A.kind == ShapeKind.box and B.kind == ShapeKind.box:
+            m = box_box_field(A.pos, A.ax, A.half, B.pos, B.ax, B.half, half)
+        elif A.kind == ShapeKind.box:
+            m = _round_box(B, A, margin).flipped()
+        elif B.kind == ShapeKind.box:
+            m = _round_box(A, B, margin)
+        elif A.is_sphere():
+            m = capsule_sphere_field(B.pos, B.ax[1], B.half.y, B.half.x + half, A.pos, A.half.x + half).flipped()
+        elif B.is_sphere():
+            m = capsule_sphere_field(A.pos, A.ax[1], A.half.y, A.half.x + half, B.pos, B.half.x + half)
+        else:
+            m = capsule_capsule_field(
+                A.pos, A.ax[1], A.half.y, A.half.x + half, B.pos, B.ax[1], B.half.y, B.half.x + half
+            )
+        for s in range(m.slots()):
+            m.depths[s] = m.depths[s] - margin
+        for k in range(Self.F.LANES):
+            if m.count[k] > 0 and not self._arrives(i, j, k, dt, m):
+                m.count[k] = 0
+        self._add_patch(p, i, j, m, old)
+
+    def _arrives(self, i: Int, j: Int, k: Int, dt: Real, m: FieldManifold[Self.F]) -> Bool:
+        """`contact_gen.try_pair`: a gap wider than the base margin stays a
+        contact only if this step's motion can close it. Without this a ball
+        that arrives in the next frame already hit the box in this one."""
+        var deepest = m.depths[0].lane(k)
+        for s in range(1, m.count[k]):
+            deepest = max(deepest, m.depths[s].lane(k))
+        if deepest >= -SPEC_BASE:
+            return True
+        var di = self._shape(i, k)
+        var dj = self._shape(j, k)
+        return shapes_reach(
+            self._hulls, di, dj, length3(di.half), length3(dj.half), self._pose(i, k), self._pose(j, k),
+            self._motion(i, k, dt), self._motion(j, k, dt), SPEC_BASE * TOUCH_SHARE,
+        )
+
+    def _shape(self, i: Int, k: Int) -> ShapeDesc:
+        """The shape of body `i` in world `k`, as `ColliderSet` stores it."""
+        ref b = self.bodies[i]
+        var h = b.half.lane(k)
+        if b.is_sphere():
+            h = Vec3(h[0], h[0], h[0], 0)
+        elif b.kind == ShapeKind.capsule:
+            h = Vec3(h[0], h[1], h[0], 0)
+        return ShapeDesc(b.kind, h, -1)
+
+    def _pose(self, i: Int, k: Int) -> Pose3:
+        ref b = self.bodies[i]
+        return Pose3(b.pos.lane(k), axes_lane(b.ax, k))
+
+    def _motion(self, i: Int, k: Int, dt: Real) -> StepMotion:
+        ref b = self.bodies[i]
+        if b.fixed:
+            return StepMotion(b.pos.lane(k), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
+        return StepMotion(b.pos.lane(k), b.vel.lane(k) * dt, b.omega.lane(k) * dt)
+
+    def _add_patch(mut self, p: Int, a: Int, b: Int, m: FieldManifold[Self.F], old: List[DiffContact[Self.F]]):
+        """`contact6.make_contact`: anchors, and the impulses of the points of
+        the last frame, each lane matched by itself."""
+        comptime V = V3[Self.F]
+        comptime L = Self.F.LANES
+        var before = self.patches[p].copy()
+        var slots = m.slots()
+        var patch = _Patch(len(self.contacts), slots, m.count.copy(), List[Vec3]())
+        if slots == 0:
+            self.patches[p] = patch^
+            return
+        var n = m.normal
+        var tb = tangent_basis_f(n)
+        for s in range(slots):
+            var ct = self._blank(a, b)
+            var at = m.points[s]
+            # the point of a round side lies on its surface, or between two
+            var core_a = _core(self.bodies[a], at)
+            var core_b = _core(self.bodies[b], at) if b >= 0 else core_a
+            var round_a = self.bodies[a].is_round()
+            var round_b = b >= 0 and self.bodies[b].is_round()
+            if (round_a or round_b) and b >= 0:
+                var target = Self.F.zero()
+                if round_a:
+                    target = core_a[1].dot(n) + self.bodies[a].half.x
+                if round_b:
+                    var sb = core_b[1].dot(n) - self.bodies[b].half.x
+                    target = (target + sb) * Self.F.const(0.5) if round_a else sb
+                at = at + n * (target - at.dot(n))
             ct.n = n
-            var tb = tangent_basis_f(n)
             ct.t1 = tb[0]
             ct.t2 = tb[1]
-            ct.ra = point - A.pos
-            ct.depth = depth
-            ct.on = (depth + margin).positive() if self.contact_k <= 0 else (depth + margin).smooth_positive(self.contact_k)
-            ct.acc = ct.acc * ct.on
-            ct.acc_t1 = ct.acc_t1 * ct.on
-            ct.acc_t2 = ct.acc_t2 * ct.on
-            self.contacts[c] = ct
+            if round_a:
+                ct.la = core_a[0]
+                ct.ra = at - core_a[1]
+            else:
+                ct.la = self.bodies[a].to_local(at)
+            if b < 0:
+                ct.rb = at
+            elif round_b:
+                ct.lb = core_b[0]
+                ct.rb = at - core_b[1]
+            else:
+                ct.lb = self.bodies[b].to_local(at)
+            ct.depth = m.depths[s]
+            ct.on = Self.F.lanes([Real(1) if s < c else Real(0) for c in m.count])
+            var absent = List[Int]()
+            var some = False
+            for c in m.count:
+                absent.append(1 if s >= c else 0)
+                some = some or s >= c
+            if some:
+                # Where a world has no such point, a contact at the centres that
+                # is at rest: 0 times an overflowed number would not be 0.
+                var z = V.zero()
+                ct.n = V.pick([ct.n, V.const(Vec3(0, 1, 0, 0))], absent)
+                ct.t1 = V.pick([ct.t1, V.const(Vec3(1, 0, 0, 0))], absent)
+                ct.t2 = V.pick([ct.t2, V.const(Vec3(0, 0, 1, 0))], absent)
+                ct.la = V.pick([ct.la, z], absent)
+                ct.ra = V.pick([ct.ra, z], absent)
+                ct.lb = V.pick([ct.lb, z], absent)
+                ct.rb = V.pick([ct.rb, z], absent)
+                ct.depth = Self.F.pick([ct.depth, Self.F.zero()], absent)
+            for k in range(L):
+                patch.key.append(ct.la.lane(k))
+            self.contacts.append(ct)
+        # which old point goes on as which new one
+        var src = List[List[Int]](length=slots, fill=List[Int](length=L, fill=before.slots))
+        var any_old = False
+        for k in range(L):
+            var c = m.count[k]
+            if c == 0 or before.count[k] != c:
+                continue
+            any_old = True
+            var used = Array[Bool, 4](fill=False)
+            for s in range(c):
+                var best = -1
+                var bd = Real(2.5e-3)
+                for o in range(c):
+                    var dv = before.key[o * L + k] - patch.key[s * L + k]
+                    if not used[o] and dot(dv, dv) <= bd:
+                        bd = dot(dv, dv)
+                        best = o
+                if best >= 0:
+                    used[best] = True
+                    src[s][k] = best
+            for s in range(c):
+                if src[s][k] == before.slots and not used[s]:
+                    used[s] = True
+                    src[s][k] = s
+        if any_old:
+            var acc = List[Self.F]()
+            var acc1 = List[Self.F]()
+            var acc2 = List[Self.F]()
+            for o in range(before.slots):
+                ref c = old[before.first + o]
+                acc.append(c.acc)
+                acc1.append(c.acc_t1)
+                acc2.append(c.acc_t2)
+            acc.append(Self.F.zero())
+            acc1.append(Self.F.zero())
+            acc2.append(Self.F.zero())
+            for s in range(slots):
+                ref c = self.contacts[patch.first + s]
+                c.acc = Self.F.pick(acc, src[s])
+                c.acc_t1 = Self.F.pick(acc1, src[s])
+                c.acc_t2 = Self.F.pick(acc2, src[s])
+        self.patches[p] = patch^
 
     # -------------------------------------------------------------- solve
 
-    def _anchor_b(self, ct: DiffContact[Self.F]) -> V3[Self.F]:
-        if ct.b < 0:
-            return ct.rb
-        return self.bodies[ct.b].pos + ct.rb
+    @always_inline
+    def _anchor(self, i: Int, local: V3[Self.F], offset: V3[Self.F]) -> V3[Self.F]:
+        if i < 0:
+            return offset
+        ref b = self.bodies[i]
+        if b.is_sphere():
+            return b.pos + offset
+        if b.is_round():
+            return b.act(local) + offset
+        return b.act(local)
 
-    def _vel_b(self, ct: DiffContact[Self.F], p: V3[Self.F]) -> V3[Self.F]:
-        if ct.b < 0:
+    @always_inline
+    def _vel(self, i: Int, p: V3[Self.F]) -> V3[Self.F]:
+        if i < 0 or self.bodies[i].fixed:
             return V3[Self.F].zero()
-        return self.bodies[ct.b].velocity_at(p)
+        return self.bodies[i].velocity_at(p)
 
-    def _k_b(self, ct: DiffContact[Self.F], p: V3[Self.F], d: V3[Self.F]) -> Self.F:
-        if ct.b < 0:
+    @always_inline
+    def _k(self, i: Int, p: V3[Self.F], d: V3[Self.F]) -> Self.F:
+        if i < 0 or self.bodies[i].fixed:
             return Self.F.zero()
-        ref B = self.bodies[ct.b]
-        return B.factor(p - B.pos, d)
+        ref b = self.bodies[i]
+        return b.factor(p - b.pos, d)
 
+    @always_inline
     def _push(mut self, ct: DiffContact[Self.F], j: V3[Self.F], pa: V3[Self.F], pb: V3[Self.F]):
-        self.bodies[ct.a].apply_impulse(V3[Self.F].zero() - j, pa)
-        if ct.b >= 0:
+        if not self.bodies[ct.a].fixed:
+            self.bodies[ct.a].apply_impulse(V3[Self.F].zero() - j, pa)
+        if ct.b >= 0 and not self.bodies[ct.b].fixed:
             self.bodies[ct.b].apply_impulse(j, pb)
 
     def _warm_start(mut self):
         for c in range(len(self.contacts)):
             var ct = self.contacts[c]
             var j = ct.n * ct.acc + ct.t1 * ct.acc_t1 + ct.t2 * ct.acc_t2
-            var pa = self.bodies[ct.a].pos + ct.ra
-            var pb = self._anchor_b(ct)
+            var pa = self._anchor(ct.a, ct.la, ct.ra)
+            var pb = self._anchor(ct.b, ct.lb, ct.rb)
             self._push(ct, j, pa, pb)
 
     def _solve_contact(
@@ -403,13 +773,13 @@ struct SphereWorld[F: SolverField](Movable):
         var one = Self.F.const(1)
         var zero = Self.F.zero()
         var n = ct.n
-        var pwa = self.bodies[ct.a].pos + ct.ra
-        var pwb = self._anchor_b(ct)
+        var pwa = self._anchor(ct.a, ct.la, ct.ra)
+        var pwb = self._anchor(ct.b, ct.lb, ct.rb)
         var d = ct.depth - (pwb - pwa).dot(n)
-        var va = self.bodies[ct.a].velocity_at(pwa)
-        var ka = self.bodies[ct.a].factor(pwa - self.bodies[ct.a].pos, n)
-        var vb = self._vel_b(ct, pwb)
-        var kb = self._k_b(ct, pwb, n)
+        var va = self._vel(ct.a, pwa)
+        var ka = self._k(ct.a, pwa, n)
+        var vb = self._vel(ct.b, pwb)
+        var kb = self._k(ct.b, pwb, n)
         var denom = ka + kb
         var vn = (vb - va).dot(n)
         # d < 0: speculative (bias = -d/h, ms = 1, isc = 0); else soft if
@@ -430,10 +800,10 @@ struct SphereWorld[F: SolverField](Movable):
         var cap = self.mu * ct.acc
         for ti in range(2):
             var t = ct.t1 if ti == 0 else ct.t2
-            var vat = self.bodies[ct.a].velocity_at(pwa)
-            var kat = self.bodies[ct.a].factor(pwa - self.bodies[ct.a].pos, t)
-            var vbt = self._vel_b(ct, pwb)
-            var kbt = self._k_b(ct, pwb, t)
+            var vat = self._vel(ct.a, pwa)
+            var kat = self._k(ct.a, pwa, t)
+            var vbt = self._vel(ct.b, pwb)
+            var kbt = self._k(ct.b, pwb, t)
             var vt = (vbt - vat).dot(t)
             var acc_t = ct.acc_t1 if ti == 0 else ct.acc_t2
             var new_t = clamp_sym_k(acc_t - vt * (kat + kbt).recip(), cap, self.clamp_k)
@@ -458,9 +828,25 @@ struct SphereWorld[F: SolverField](Movable):
         var impulse_scale = Self.F.const(1 / (1 + cc))
         var one = Self.F.const(1)
         var zero = Self.F.zero()
+        var moment = List[V3[Self.F]]()
+        var inv_moment = List[V3[Self.F]]()
+        for i in range(len(self.bodies)):
+            ref b = self.bodies[i]
+            var m = V3[Self.F].zero()
+            var inv = m
+            if not b.is_sphere():
+                if not b.fixed:
+                    m = b.moment()
+                    inv = V3[Self.F](m.x.recip(), m.y.recip(), m.z.recip())
+                b.refresh(inv)
+            moment.append(m)
+            inv_moment.append(inv)
         self._collect(dt)
         for _ in range(self.substeps):
             for i in range(len(self.bodies)):
+                if self.bodies[i].fixed:
+                    continue
+                self.bodies[i].gyrate(moment[i], inv_moment[i], h)
                 self.bodies[i].vel = self.bodies[i].vel + self.gravity * h
             self._warm_start()
             for _ in range(self.iters):
@@ -468,19 +854,25 @@ struct SphereWorld[F: SolverField](Movable):
                     self._solve_contact(c, h, bias_rate, mass_scale, impulse_scale, one)
             for i in range(len(self.bodies)):
                 ref b = self.bodies[i]
+                if b.fixed:
+                    continue
                 b.pos = b.pos + b.vel * h
-                b.q = b.q.integrate(b.omega, h)
+                if b.is_sphere():
+                    b.q = b.q.integrate(b.omega, h)
+                else:
+                    b.q = b.q.turned(b.omega, h)
+                    b.refresh(inv_moment[i])
             for _ in range(2):
                 for c in range(len(self.contacts)):
                     self._solve_contact(c, h, bias_rate, one, zero, zero)
 
 
 struct _WorldsTask[W: Int](Task):
-    var worlds: Pointer[List[SphereWorld[BatchReal[Self.W]]], MutUnsafeUntrackedOrigin]
+    var worlds: Pointer[List[DiffWorld[BatchReal[Self.W]]], MutUnsafeUntrackedOrigin]
     var dt: Real
     var frames: Int
 
-    def __init__(out self, mut worlds: List[SphereWorld[BatchReal[Self.W]]], dt: Real, frames: Int):
+    def __init__(out self, mut worlds: List[DiffWorld[BatchReal[Self.W]]], dt: Real, frames: Int):
         self.worlds = Pointer(to=worlds).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         self.dt = dt
         self.frames = frames
@@ -491,7 +883,7 @@ struct _WorldsTask[W: Int](Task):
 
 
 def step_worlds_parallel[W: Int](
-    mut worlds: List[SphereWorld[BatchReal[W]]], dt: Real, frames: Int, workers: Int = 0,
+    mut worlds: List[DiffWorld[BatchReal[W]]], dt: Real, frames: Int, workers: Int = 0,
     dispatch: Dispatch = Dispatch.parallel(),
 ):
     """Step independent batched worlds (each `W` lanes wide) as tasks run by

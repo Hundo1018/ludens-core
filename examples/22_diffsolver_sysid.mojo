@@ -3,7 +3,7 @@
 The production solver (`ContactScene6`) slides a ball along the floor with an
 unknown friction coefficient and reports where it is after 0.5 s. We recover
 the coefficient from that one number, two ways, both through
-`physics.diffsolver.SphereWorld` -- the differentiable re-statement of the
+`physics.diffsolver.DiffWorld` -- the differentiable re-statement of the
 same contact solve (ROADMAP 17.20 / 17.18):
 
   1. a coarse scan: eight candidate coefficients in ONE rollout, one per SIMD
@@ -21,7 +21,8 @@ from geometry.vec import Real, Vec3
 from geometry.field import SolverField, RealF, DualReal, BatchReal
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 
 comptime DT: Real = 1.0 / 60.0
 comptime FRAMES = 30
@@ -44,7 +45,7 @@ def observed_x(mu: Real) -> Real:
 
 
 def rollout[F: SolverField](mu: F) -> F:
-    var w = SphereWorld[F]()
+    var w = DiffWorld[F]()
     w.mu = mu
     _ = w.add_plane(Vec3(0, 1, 0, 0), 0)
     _ = w.add_sphere(

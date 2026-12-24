@@ -10,6 +10,8 @@
 3. Small world: f32 and f64 builds give the same slow-mover travel (< 10 um)
    and a settling stack's top box within 2 mm after 4 s (stacking contact
    resolution amplifies rounding differences; 0.9 mm measured).
+4. `test_diff_boxes_grad` run again with 64-bit numbers: the gradients of the
+   differentiable solver against differences too small for f32 (17.84).
 """
 
 from std.python import Python, PythonObject
@@ -50,5 +52,9 @@ def main() raises:
     # Printed to the nanometre: the f64 side varies in its last bits between
     # runs (~4e-17 m observed), which is noise, not a behaviour change.
     print("  settling stack, top box |f32 - f64|:", Int(dp * 1e9 + 0.5), "nm")
+    var g = sp.run(Python.list("mojo", "run", "-I", "build64", "tests/test_diff_boxes_grad.mojo"), capture_output=True, text=True)
+    if Int(py=g.returncode) != 0:
+        print(String(g.stdout), String(g.stderr))
+    s.check(Int(py=g.returncode) == 0 and "64 bits" in String(g.stdout), "gradients of box contacts are the derivative to 1e-6 (test_diff_boxes_grad with 64-bit numbers)")
     s.check(dp < 2e-3, "small world: f32 and f64 stacks agree within 2 mm")
     s.finish()
