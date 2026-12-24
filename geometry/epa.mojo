@@ -15,10 +15,10 @@ The 3D path seeds its own tetrahedron from supports (GJK's simplex stores only
 CSO points, not the A/B pair) — GJK is still consulted first for the boolean.
 Each dim-specific helper is only ever instantiated at its own `dim` (guarded by
 `comptime if`), and SIMD points in Lists stay wrapped in structs (width-3
-realloc hazard, see gjk.mojo). Normals are oriented from `a` toward `b`. In
-3D that is the polytope's outward normal as it is; it used to be turned round
-when the mean of b's vertices lay on the other side of a's, which pushed 16 of
-1551 random tetrahedra deeper into each other (#326). The 2D path still does.
+realloc hazard, see gjk.mojo). Normals point from `a` toward `b`: the
+polytope's outward normal as it is. It used to be turned round when the mean of
+b's vertices lay on the other side of a's, which pushed 16 of 1551 random
+tetrahedra (#326) and 66 of 2339 random triangles (#330) deeper into each other.
 """
 
 from .vec import WorldType, Real, Vec2, Vec3, dot, normalize, length, PadW, cross
@@ -49,18 +49,18 @@ def _epa2[dim: Int](
     """2D EPA. Only instantiated at dim == 2, so Vec lists are realloc-safe."""
     var poly = List[SIMD[WorldType, PadW[dim]]]()
     # Seed from the simplex's (up to 3) distinct points.
-    poly.append(simplex.pa)
-    if not _same[dim](simplex.pb, simplex.pa):
-        poly.append(simplex.pb)
-    if not _same[dim](simplex.pc, simplex.pa) and not _same[dim](simplex.pc, simplex.pb):
-        poly.append(simplex.pc)
-
-    var ca = _centroid[dim](a)
-    var cb = _centroid[dim](b)
+    var pa = simplex.pa.cast[WorldType]()
+    var pb = simplex.pb.cast[WorldType]()
+    var pc = simplex.pc.cast[WorldType]()
+    poly.append(pa)
+    if not _same[dim](pb, pa):
+        poly.append(pb)
+    if not _same[dim](pc, pa) and not _same[dim](pc, pb):
+        poly.append(pc)
 
     if len(poly) < 3:
         # Degenerate seed (shapes barely touching): fall back to centroid dir.
-        var n = normalize(cb - ca)
+        var n = normalize(_centroid[dim](b) - _centroid[dim](a))
         return EpaResult[dim](True, n, Real(1e-4))
 
     # Ensure CCW winding so edge right-normals point outward.
@@ -103,9 +103,7 @@ def _epa2[dim: Int](
                 newpoly.append(sp)
         poly = newpoly^
 
-    # Orient from a -> b.
-    if dot(cb - ca, result_n) < 0:
-        result_n = -result_n
+    # The polygon's outward normal is the way out of a - b, from a to b, wherever the two middles are.
     return EpaResult[dim](True, result_n, result_d)
 
 
