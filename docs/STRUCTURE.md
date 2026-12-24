@@ -982,7 +982,7 @@ BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes
 
 ### `collision/bp_dbvh.mojo`
 Persistent (incremental) BVH broadphase: the frame-coherent path.
-- struct `DbvhBroadPhase` : BroadPhase, Defaultable — 4 methods
+- struct `DbvhBroadPhase` : BroadPhase, Defaultable — 5 methods
 - aliases: `dim`
 
 ### `collision/bp_gpu.mojo`
