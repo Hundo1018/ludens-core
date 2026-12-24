@@ -122,7 +122,7 @@ def _land_spinning(mut s: Suite) raises:
 
 def _pass_an_edge(mut s: Suite) raises:
     """Bodies that fly past a block's edge at 45 degrees and clear it by 3 to 39 mm keep going. (Within 2 mm counts as
-    touching: `contact_gen` keeps a contact there.) Not balls and capsules past a hull: they meet it as boxes (#329)."""
+    touching: `contact_gen` keeps a contact there.)"""
     var kinds: List[String] = ["ball", "capsule", "box"]
     var blocks: List[String] = ["a box", "a mesh", "a hull"]
     comptime C: Real = 0.70710678
@@ -131,8 +131,6 @@ def _pass_an_edge(mut s: Suite) raises:
     cfg.ccd = True
     for k in range(3):
         for f in range(3):
-            if f == 2 and k < 2:
-                continue
             var off = 0
             for speed in [Real(20), 60, 200]:
                 for g in range(7):
