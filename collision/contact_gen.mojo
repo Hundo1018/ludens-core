@@ -23,8 +23,9 @@ from diag.arena import ScratchList
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.gjk import ConvexPoly
-from geometry.gjk_distance import convex_distance
+from geometry.gjk_distance import convex_distance, support_distance
 from geometry.aabb import AABB
+from geometry.sdf_grid import SdfGrid
 from .collider_set import ColliderSet, Pose3, SPEC_BASE, support_manifold, ShapeDesc, ShapeKind
 from .broadphase import BroadPhase, BoxProxy, Pair
 from .manifold import Approach, ContactManifold, StepMotion, _seg_seg_closest, spread4
@@ -119,7 +120,7 @@ def pose_after(m: StepMotion, p: Pose3, t: Real) -> Pose3:
     """The pose `p` of the body that moves by `m` after the fraction `t` of
     the step."""
     var out = p.copy()
-    out.position = p.position + m.disp * t
+    out.position = m.after(p.position, t)
     if dot(m.rot, m.rot) > 0:
         for k in range(3):
             out.axes[k] = m.turned(p.axes[k], t)
@@ -160,22 +161,62 @@ def _sweep_reaches(a: List[Vec3], ra: Real, move: Approach, tri: ConvexPoly[3], 
     return True
 
 
+def _ellipsoid_reaches(colliders: ColliderSet, d: ShapeDesc, pose: Pose3, move: Approach, tri: ConvexPoly[3], gap: Real) -> Bool:
+    """`_sweep_reaches` for an ellipsoid, which has no points to move."""
+    ref m = move.own
+    var by = move.other.disp
+    var r = length(pose.position - m.at) + length(d.half)
+    var t = Real(0)
+    var p = pose.copy()
+    for _ in range(24):
+        var cd = support_distance(colliders.support_ellipsoid_d(d, p), 0, tri, 0)
+        if cd.overlap or cd.dist <= gap:
+            return True
+        var close = m.closing(cd.normal, r) - dot(by, cd.normal)
+        if close <= 0:
+            return False
+        t += (cd.dist - gap * 0.5) / close
+        if t >= 1:
+            return False
+        p = pose_after(m, pose, t)
+        p.position -= by * t
+    return True
+
+
+def _field_reaches(g: SdfGrid, p: Vec3, r: Real, move: Approach, gap: Real) -> Bool:
+    """Whether the point `p`, which moves by `move`, comes within `r + gap`
+    of the surface of `g` during the step. A field may bend any way, so the
+    point advances by its distance over its whole speed. True when unsure
+    (iteration cap)."""
+    ref m = move.own
+    var by = move.other.disp
+    var speed = length(m.disp - by) + length(m.rot) * length(p - m.at)
+    var t = Real(0)
+    for _ in range(256):
+        var d = g.distance(m.after(p, t) - by * t) - r
+        if d <= gap:
+            return True
+        if speed <= 0:
+            return False
+        t += (d - gap * 0.5) / speed
+        if t >= 1:
+            return False
+    return True
+
+
 def _pair_reaches(
-    colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
+    colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, pose_i: Pose3, pose_j: Pose3,
     mi: StepMotion, mj: StepMotion, gap: Real,
 ) -> Bool:
-    """`_sweep_reaches` for two convex colliders that both move. A manifold's
+    """`_sweep_reaches` for two convex shapes that both move: colliders' own
+    shapes or children of compounds. A manifold's
     normal is a face axis and its plane goes on past the face: two bodies
     10 m apart whose paths miss each other were given contact points 10 m off
     a 0.1 m body, and the lever arms drove a 100-body pile-up from 600 m/s to
-    9e10 m/s (ROADMAP 17.46). Shapes without an exact distance here count as
-    reaching."""
-    var di = colliders.desc(i)
-    var dj = colliders.desc(j)
-    if not (_has_distance(di.kind) and _has_distance(dj.kind)):
-        return True
-    var ri = length(colliders.half[i])
-    var rj = length(colliders.half[j])
+    9e10 m/s (ROADMAP 17.46)."""
+    # from the centre the body turns about
+    var ri = length(pose_i.position - mi.at) + length(di.half)
+    var rj = length(pose_j.position - mj.at) + length(dj.half)
     var p = pose_i.copy()
     var q = pose_j.copy()
     var t = Real(0)
@@ -194,8 +235,48 @@ def _pair_reaches(
     return True
 
 
-def _has_distance(k: ShapeKind) -> Bool:
-    return k == ShapeKind.box or k == ShapeKind.sphere or k == ShapeKind.capsule or k == ShapeKind.hull
+def _extent(colliders: ColliderSet, d: ShapeDesc, pose: Pose3, n: Vec3) -> Real:
+    """How far convex shape `d` at `pose` goes along `n` (unit), as a world
+    coordinate."""
+    var at = dot(pose.position, n)
+    if d.kind == ShapeKind.sphere:
+        return at + d.half[0]
+    if d.kind == ShapeKind.capsule:
+        return at + d.half[0] + abs(dot(pose.axes[1], n)) * d.half[1]
+    if d.kind == ShapeKind.ellipsoid:
+        return at + colliders.support_ellipsoid_d(d, pose).extent(n)
+    if d.kind == ShapeKind.box:
+        return at + abs(dot(pose.axes[0], n)) * d.half[0] + abs(dot(pose.axes[1], n)) * d.half[1] + abs(dot(pose.axes[2], n)) * d.half[2]
+    return dot(colliders.hull_world_d(d, pose).support(n), n)
+
+
+def _flush(
+    colliders: ColliderSet, d: ShapeDesc, pose: Pose3, out_d: Vec3, e: ShapeDesc, pose_e: Pose3, out_e: Vec3, tol: Real
+) -> Bool:
+    """Whether child `d`, touched on the side `out_d` faces, and its sibling
+    `e`, met on the side `out_e` faces, share a flat surface there: a face
+    of `d` (or the plane of its contact) that looks both ways and that `e`
+    reaches to within `tol`. The contact normals alone do not tell: over the
+    rim of a floor tile the normal leans, and the tile is still floor."""
+
+    def level(n: Vec3) {imm} -> Bool:
+        return dot(n, out_d) > 1e-3 and dot(n, out_e) > 1e-3 and abs(
+            _extent(colliders, d, pose, n) - _extent(colliders, e, pose_e, n)
+        ) <= tol
+
+    if level(out_d):
+        return True
+    if d.kind == ShapeKind.box:
+        for a in range(3):
+            var n = pose.axes[a]
+            if level(n if dot(n, out_d) > 0 else -n):
+                return True
+    elif d.kind == ShapeKind.hull:
+        var f = colliders.hull_faces_d(d, pose)
+        for k in range(len(f) // 3):
+            if level(Vec3(f[3 * k], f[3 * k + 1], f[3 * k + 2], 0)):
+                return True
+    return False
 
 
 def _face_axis_overlap(a: ConvexPoly[3], tri: ConvexPoly[3], face_n: Vec3) -> Real:
@@ -703,6 +784,8 @@ def _mesh_pair_kid(
                 continue
             for k in range(m.count):
                 m.depths[k] -= margin
+            if sweep and m.depths[_deepest(m)] < -keep and not _ellipsoid_reaches(colliders, da, pa, move, tri, keep * _TOUCH_SHARE):
+                continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
                 _fix_inactive_edge_normal(m, colliders, b, t, tris, tri, Vec3(tf[0], tf[1], tf[2], 0), act)
@@ -988,7 +1071,7 @@ def _sdf_samples(colliders: ColliderSet, d: ShapeDesc, pose: Pose3) -> Tuple[Lis
 
 def try_sdf_pair(
     colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
-    margin: Real, mut out: ScratchList[RawContact], move: Approach = Approach(),
+    margin: Real, mut out: ScratchList[RawContact], move: Approach = Approach(), keep: Real = SPEC_BASE,
 ):
     """Convex collider vs static SDF (ROADMAP 17.52): every sample point of
     the convex side (`_sdf_samples`) closer to the grid's surface than its
@@ -997,7 +1080,10 @@ def try_sdf_pair(
     hull path (`manifold.spread4`), and the manifold normal is the depth-weighted
     mean of their grid gradients. So the patch follows the field: a box
     resting on a flat SDF gets four corner contacts whatever the grid's
-    resolution. Two SDFs, or an SDF and a mesh, never pair (both static)."""
+    resolution. Two SDFs, or an SDF and a mesh, never pair (both static).
+    A sample farther than `keep` that does not get there in this step is no
+    candidate, unless it lies over the same plane as one that is: a ball at
+    20 m/s was thrown off by a cube it passed at 5 cm (#294)."""
     var si = i if colliders.shape[i] == ShapeKind.sdf else j
     var di = j if si == i else i
     var dk = colliders.shape[di]
@@ -1006,14 +1092,14 @@ def try_sdf_pair(
     var dpose = pose_j.copy() if di == j else pose_i.copy()
     if dk == ShapeKind.compound:
         for k in range(colliders.kid_count(di)):
-            _sdf_pair_kid(colliders, i, j, si, colliders.kid(di, k), colliders.kid_pose(di, k, dpose), margin, 1 + k, out, move)
+            _sdf_pair_kid(colliders, i, j, si, colliders.kid(di, k), colliders.kid_pose(di, k, dpose), margin, 1 + k, out, move, keep)
         return
-    _sdf_pair_kid(colliders, i, j, si, colliders.desc(di), dpose, margin, 0, out, move)
+    _sdf_pair_kid(colliders, i, j, si, colliders.desc(di), dpose, margin, 0, out, move, keep)
 
 
 def _sdf_pair_kid(
     colliders: ColliderSet, i: Int, j: Int, si: Int, dd: ShapeDesc, dpose: Pose3,
-    margin: Real, feat: Int, mut out: ScratchList[RawContact], move: Approach,
+    margin: Real, feat: Int, mut out: ScratchList[RawContact], move: Approach, keep: Real,
 ):
     """`try_sdf_pair` for one convex shape `dd` at `dpose` (a body's own
     shape or a compound child) against SDF collider `si`."""
@@ -1037,7 +1123,7 @@ def _sdf_pair_kid(
     var r = smp[1]
     var cand = List[Vec3]()
     var cdep = List[Real]()
-    var nsum = Vec3(0, 0, 0, 0)
+    var cnrm = List[Vec3]()
     for k in range(len(pts)):
         var p = pts[k]
         var d = g.distance(p)
@@ -1051,16 +1137,43 @@ def _sdf_pair_kid(
         var depth = r - d
         cand.append(p - n * (r - depth * 0.5))  # midway between the two surfaces
         cdep.append(depth)
-        nsum = nsum + n * max(depth + margin, Real(1e-6))
+        cnrm.append(n)
+    var toward = move.reversed() if si == i else move
+    if margin > keep:
+        var ahead = List[Bool]()
+        for k in range(len(cand)):
+            var centre = cand[k] + cnrm[k] * (r - cdep[k] * 0.5)
+            ahead.append(cdep[k] < -keep and not _field_reaches(g, centre, r, toward, keep * _TOUCH_SHARE))
+        var keepers = List[Int]()
+        for k in range(len(cand)):
+            var kept = not ahead[k]
+            for q in range(len(cand)):
+                if kept:
+                    break
+                # both surface points, half the gap below the candidates
+                var apart = (cand[q] + cnrm[q] * (cdep[q] * 0.5)) - (cand[k] + cnrm[k] * (cdep[k] * 0.5))
+                kept = not ahead[q] and dot(cnrm[q], cnrm[k]) > 0.9995 and abs(dot(apart, cnrm[k])) <= keep * _TOUCH_SHARE
+            if kept:
+                keepers.append(k)
+        for k in range(len(keepers)):
+            cand[k] = cand[keepers[k]]
+            cdep[k] = cdep[keepers[k]]
+            cnrm[k] = cnrm[keepers[k]]
+        cand.shrink(len(keepers))
+        cdep.shrink(len(keepers))
+        cnrm.shrink(len(keepers))
     if len(cand) == 0:
         return
+    var nsum = Vec3(0, 0, 0, 0)
+    for k in range(len(cand)):
+        nsum = nsum + cnrm[k] * max(cdep[k] + margin, Real(1e-6))
     var nl = sqrt(dot(nsum, nsum))
     if nl < 1e-12:
         return
     var n_out = nsum / nl
     # manifold normal points from a to b: toward the SDF when a is the convex side
     var n_ab = n_out if si == i else -n_out
-    var pick = spread4(cand, cdep, -n_out, move.reversed() if si == i else move)
+    var pick = spread4(cand, cdep, -n_out, toward)
     var m = ContactManifold[3].hit_along(n_ab)
     for k in range(len(pick)):
         m.add(cand[pick[k]], cdep[pick[k]])
@@ -1069,14 +1182,23 @@ def _sdf_pair_kid(
 
 def try_compound_pair(
     colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3,
-    margin: Real, mut out: ScratchList[RawContact], move: Approach = Approach(),
+    margin: Real, mut out: ScratchList[RawContact], move: Approach = Approach(), keep: Real = SPEC_BASE,
 ):
     """A compound (ROADMAP 17.44) against a convex collider or another
     compound: every child pair whose child boxes (each grown by half the
     margin) overlap goes through `shape_pair`, the same dispatch a plain
     pair takes, with the same margin handling as `try_pair`. One manifold
     per touching child pair, feat = 1 + child_i * 1024 + child_j (a plain
-    side counts as its own single child 0)."""
+    side counts as its own single child 0).
+
+    A child pair farther apart than `keep` that this step's motion does not
+    bring together has no contact (`_pair_reaches`, #294), unless its child
+    is flush with one that the body runs into (`_flush`): a corner lands
+    and turns the body, and another corner comes down on the next tile of
+    the floor. A body that only slides along the tiles does not turn, and
+    the leaning normals of the tiles ahead would hold it back."""
+    var held = List[RawContact]()
+    var ahead = List[Bool]()
     var ni = colliders.kid_count(i)
     var nj = colliders.kid_count(j)
     for a in range(ni):
@@ -1094,7 +1216,58 @@ def try_compound_pair(
             if margin > 0:
                 for k in range(m.count):
                     m.depths[k] -= margin
-            out.append(RawContact(i, j, 1 + a * 1024 + b, m))
+            var c = RawContact(i, j, 1 + a * 1024 + b, m)
+            if margin <= keep:
+                out.append(c)
+                continue
+            held.append(c)
+            ahead.append(
+                m.depths[_deepest(m)] < -keep
+                and not _pair_reaches(colliders, da, db, pa, pb, move.own, move.other, keep * _TOUCH_SHARE)
+            )
+    var any_ahead = False
+    for k in range(len(held)):
+        any_ahead = any_ahead or ahead[k]
+    # met at speed: the hit changes how the body moves
+    var struck = List[Bool]()
+    if any_ahead:
+        for k in range(len(held)):
+            ref m = held[k].m
+            var closing = Real(0)
+            for c in range(m.count):
+                closing = max(closing, dot(move.own.goes(m.points[c]) - move.other.goes(m.points[c]), m.normal))
+            var a = (held[k].feat - 1) // 1024
+            var b = (held[k].feat - 1) % 1024
+            struck.append(
+                not ahead[k] and closing > keep * _TOUCH_SHARE and _pair_reaches(
+                    colliders, colliders.kid(i, a), colliders.kid(j, b), colliders.kid_pose(i, a, pose_i),
+                    colliders.kid_pose(j, b, pose_j), move.own, move.other, keep * _TOUCH_SHARE,
+                )
+            )
+    for k in range(len(held)):
+        var kept = not ahead[k]
+        for q in range(len(held)):
+            if kept:
+                break
+            if not struck[q]:
+                continue
+            var nq = held[q].m.normal
+            var nk = held[k].m.normal
+            var aq = (held[q].feat - 1) // 1024
+            var ak = (held[k].feat - 1) // 1024
+            var bq = (held[q].feat - 1) % 1024
+            var bk = (held[k].feat - 1) % 1024
+            kept = _flush(
+                colliders, colliders.kid(i, aq), colliders.kid_pose(i, aq, pose_i), nq,
+                colliders.kid(i, ak), colliders.kid_pose(i, ak, pose_i), nk, keep * _TOUCH_SHARE,
+            ) if aq != ak else False
+            if not kept and bq != bk:
+                kept = _flush(
+                    colliders, colliders.kid(j, bq), colliders.kid_pose(j, bq, pose_j), -nq,
+                    colliders.kid(j, bk), colliders.kid_pose(j, bk, pose_j), -nk, keep * _TOUCH_SHARE,
+                )
+        if kept:
+            out.append(held[k])
 
 
 def try_pair(
@@ -1139,7 +1312,7 @@ def try_pair(
             # tumbling cube sends past the slab's kink sank it 0.017 m
             # deeper (`test_ccd_shapes` SDF slab, -0.199 -> -0.181); the
             # pair itself still comes from the light-cone fat AABB (17.100)
-            try_sdf_pair(colliders, i, j, pose_i, pose_j, margin - 2 * spin_infl, out, move)
+            try_sdf_pair(colliders, i, j, pose_i, pose_j, margin - 2 * spin_infl, out, move, margin_base)
         return
 
     if _is_mesh(colliders.shape[i]) or _is_mesh(colliders.shape[j]):
@@ -1157,7 +1330,7 @@ def try_pair(
         if is_sensor_pair:
             try_compound_pair(colliders, i, j, pose_i, pose_j, 0, sensors)
         else:
-            try_compound_pair(colliders, i, j, pose_i, pose_j, margin, out, move)
+            try_compound_pair(colliders, i, j, pose_i, pose_j, margin, out, move, margin_base)
         return
 
     if is_sensor_pair:
@@ -1180,7 +1353,7 @@ def try_pair(
         for k in range(1, m.count):
             deepest = max(deepest, m.depths[k])
         if deepest < -margin_base and not _pair_reaches(
-            colliders, i, j, pose_i, pose_j, step_i, step_j, margin_base * _TOUCH_SHARE,
+            colliders, colliders.desc(i), colliders.desc(j), pose_i, pose_j, step_i, step_j, margin_base * _TOUCH_SHARE,
         ):
             return
     if m.hit:

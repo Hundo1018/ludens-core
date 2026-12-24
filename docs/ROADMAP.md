@@ -1340,7 +1340,8 @@
 > **高速物體只碰到真的碰得到的東西(2026-12-22,#294)**:上面第 1 項把「碰得到」定為 2 cm 以內,從旁邊 1 cm 經過的物體仍被當成正面撞上(20 kg 的球 20 m/s 收到 72.6 N·s);
 > 球與膠囊對三角網格則沒有這項檢查,50 m/s 的球從網格旁 5 cm 經過會被完全擋停(1009 N·s)。現在門檻是基本邊距的 0.1 倍(2 mm,`_TOUCH_SHARE`),球與膠囊對三角形也沿路徑檢查。
 > `tests/test_near_miss.mojo` 40/40:方塊、球、膠囊、凸包兩兩之間與對三角網格,20 / 50 / 100 m/s、間隔 1 / 5 / 20 / 40 cm,衝量 0、速度逐位不變;路徑重疊 5 cm 時全部撞到。
-> 橢球、圓柱等沒有精確距離的形狀與 SDF 尚未涵蓋。
+> **橢球、圓柱、複合形狀與 SDF(2026-12-24,#294)**:原本凡是牽涉橢球、複合形狀或 SDF 的組合都會撞到旁邊的東西(橢球經過方塊 24 種情況中 18 種,最大 814 N·s;橢球經過網格 2000 N·s)。
+> 現在 9 種目標 × 7 種移動物全部衝量 0,重疊 5 cm 時全部撞到(`tests/test_near_miss.mojo` 138/138,x86-64 與 skylake)。做法與落地深度的改前改後見 `docs/design/17.19-contacts.md`「從旁邊經過」。
 
 > **現況**:CCD 是全域開關 `SolverConfig.ccd`(`physics/solver_config.mojo:57`),開啟才跑第二階段 `ccd_advance`(`physics/solver6.mojo:1333-1334`);第一階段的 speculative margin 在 `step` 中恆開(`physics/solver6.mojo:1233` 以 `dt` 當 `spec_dt`,`collision/contact_gen.mojo:72-77`)。
 > `ccd_advance` 只做盒對盒的 swept-SAT:任一方是 hull / trimesh / heightfield 就整對略過(`physics/ccd6.mojo:55-57,75-77`,檔頭 `:33-45` 自述);球與膠囊以保守盒掃,「只會過早夾、不會錯夾」(`:33-37`);旋轉被忽略,只做線性掃掠(`collision/toi.mojo:18-20`);配對迴圈是 i 對全部 j 的 O(n²)(`physics/ccd6.mojo:61`)。
