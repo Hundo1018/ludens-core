@@ -3,7 +3,11 @@ of two `Poly2`, then the radii; a translational cast by conservative
 advancement.
 
 `distance(a, b)` follows Box2D's b2ShapeDistance (simplex of up to three
-Minkowski-difference vertices, barycentric solve, duplicate-support stop).
+Minkowski-difference vertices, barycentric solve), but it ends as van den
+Bergen's GJK does: when the next vertex is not nearer to the origin than the
+simplex by more than rounding. Box2D ends when the next vertex was in the last
+simplex. Parallel sides put more than three vertices on one line, and rounding
+can pick them in turn without end, none of them in the last simplex.
 `cast(a, delta, b)` moves `a` along `delta` (t in [0, 1]) and returns the
 first t at which the rounded shapes are within `CAST_TOLERANCE`: each step
 advances by gap / (delta . n), which cannot pass the contact because the
@@ -17,6 +21,7 @@ from .shape2d import Poly2, dot2, cross2, cross_sv, len2, norm2
 
 comptime CAST_TOLERANCE: Real = 0.001
 comptime _GJK_ITERS = 20
+comptime _NEARER: Real = 1e-6  # a vertex within this angle of the simplex is not nearer
 comptime _CAST_ITERS = 30
 
 
@@ -36,8 +41,6 @@ struct _SV(Copyable, ImplicitlyCopyable, Movable):
     var wb: Vec2
     var w: Vec2
     var a: Real
-    var ia: Int
-    var ib: Int
 
 
 def _support(p: Poly2, d: Vec2) -> Int:
@@ -54,7 +57,7 @@ def _support(p: Poly2, d: Vec2) -> Int:
 def _sv(a: Poly2, b: Poly2, ia: Int, ib: Int) -> _SV:
     var wa = a.vert(ia)
     var wb = b.vert(ib)
-    return _SV(wa, wb, wb - wa, 1, ia, ib)
+    return _SV(wa, wb, wb - wa, 1)
 
 
 def distance(a: Poly2, b: Poly2) -> Distance2:
@@ -62,16 +65,7 @@ def distance(a: Poly2, b: Poly2) -> Distance2:
     var v2 = v1
     var v3 = v1
     var count = 1
-    var save_a = List[Int](length=3, fill=0)
-    var save_b = List[Int](length=3, fill=0)
     for _ in range(_GJK_ITERS):
-        var save_count = count
-        save_a[0] = v1.ia
-        save_b[0] = v1.ib
-        save_a[1] = v2.ia
-        save_b[1] = v2.ib
-        save_a[2] = v3.ia
-        save_b[2] = v3.ib
         if count == 2:
             var e12 = v2.w - v1.w
             var d12_2 = -dot2(v1.w, e12)
@@ -150,11 +144,8 @@ def distance(a: Poly2, b: Poly2) -> Distance2:
         if dot2(d, d) < Real(1e-12):
             break
         var nv = _sv(a, b, _support(a, -d), _support(b, d))
-        var dup = False
-        for k in range(save_count):
-            if nv.ia == save_a[k] and nv.ib == save_b[k]:
-                dup = True
-        if dup:
+        var on = nv.w - v1.w
+        if dot2(on, d) <= _NEARER * (abs(on[0]) + abs(on[1])) * (abs(d[0]) + abs(d[1])):
             break
         if count == 1:
             v2 = nv

@@ -351,10 +351,15 @@ def collide_face(a: Vec2, b: Vec2, body: Poly2, speculative: Real) -> Manifold2:
         if d < min_dot:
             min_dot = d
             edge_b = i
-    var m = _clip(face, body, 0, edge_b, False, speculative)
-    # clipping assumes the edges overlap along the face; drop points beside it
+    # clipping assumes that the edges overlap along the face: it extends an
+    # edge that ends beside it
     var t = b - a
     var tt = dot2(t, t)
+    var u1 = dot2(body.vert(edge_b) - a, t)
+    var u2 = dot2(body.vert((edge_b + 1) % body.count) - a, t)
+    if max(u1, u2) < 0 or min(u1, u2) > tt:
+        return Manifold2.empty()
+    var m = _clip(face, body, 0, edge_b, False, speculative)
     var out = Manifold2.empty()
     out.normal = m.normal
     for i in range(m.count):
