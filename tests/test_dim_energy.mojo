@@ -25,8 +25,17 @@ impacts took: x 4e18 after 120 ticks at restitution 1.
      energy never above the start.
   6. A ball at rest hit by a kinematic wall at 5 m/s, restitution 1, leaves
      at 10 m/s: a driven wall may add energy.
+  7. With `max_mass_ratio = 10`, rows of 5 to 60 light boxes at 5 to 600 m/s
+     into a plate 20 to 5000 times as heavy as one of them, 500 rows for D = 2
+     and for D = 3. The plate free: every velocity is bit for bit that of a
+     world without the option, and the momentum is kept within 1e-4 (a box
+     that flew into one that lay on the plate acted with a tenth of the mass of
+     the plate, and a row left with up to 79 times its momentum). The plate
+     against a static wall: no tick adds more than a quarter of the first
+     energy (3.1 times before).
 """
 
+from std.memory import bitcast
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
@@ -114,6 +123,90 @@ def room3(seed: Int, e: Real, kind: Int) raises -> Tuple[Float64, Int]:
     for k in range(6, len(w.c)):
         out += Int(not (abs(w.c[k][0]) < 5.01 and abs(w.c[k][1]) < 5.01 and abs(w.c[k][2]) < 5.01))
     return (worst, out)
+
+
+struct Row(ImplicitlyCopyable, Movable):
+    """What a row of boxes does to a plate: the most energy one tick added,
+    over the first energy, and the momentum over the first, least and most."""
+
+    var rise: Float64
+    var low: Float64
+    var high: Float64
+    var hash: UInt64  # of every velocity in every tick
+
+    def __init__(out self):
+        self.rise = 0
+        self.low = 1
+        self.high = 1
+        self.hash = 0
+
+    def see(mut self, before: Float64, now: Float64, first: Float64, push: Float64):
+        self.rise = max(self.rise, (now - before) / first)
+        self.low = min(self.low, push)
+        self.high = max(self.high, push)
+
+    def join(mut self, o: Self):
+        self.rise = max(self.rise, o.rise)
+        self.low = min(self.low, o.low)
+        self.high = max(self.high, o.high)
+
+
+def row_into_plate[D: Int](seed: Int, wall: Bool, ratio: Real) raises -> Row:
+    """With `wall` the plate leans on a static body, which takes the momentum.
+    Nothing sleeps: a slow plate that fell asleep would lose its momentum."""
+    var rng = Pcg32.seeded(UInt64(seed))
+    var n = 5 + Int(rng.next_f32() * 56)
+    var gap = Real(rng.next_f32()) * 0.5
+    var speed = Real(5) * Real(120) ** Real(rng.next_f32())
+    var heavy = Real(20) * Real(250) ** Real(rng.next_f32())
+    var off = Real(rng.next_f32()) * 0.4
+    var r = Row()
+    comptime if D == 2:
+        var w = World[2](Vec2(0, 0))
+        w.max_mass_ratio = ratio
+        w.time_to_sleep = 1e9
+        # a box has the mass 0.04, the plate the area 0.2
+        _ = w.add_body(Poly2.box(0.05, 1), Vec2(0, 0), Rot2.identity(), Motion.dynamic, heavy * 0.04 / 0.2)
+        for k in range(n):
+            var i = w.add_body(Poly2.box(0.1, 0.1), Vec2(-0.5 - (gap + 0.2) * Real(k), off), Rot2.identity(), Motion.dynamic, 1).slot
+            w.v[i] = Vec2(speed, 0)
+        if wall:
+            _ = w.add_body(Poly2.box(1, 5), Vec2(1.05, 0), Rot2.identity(), Motion.static)
+        var first = ke2(w)
+        var last = first
+        for _ in range(60):
+            w.step(DT)
+            var push: Float64 = 0
+            for i in range(len(w.v)):
+                push += Float64(w.mass[i] * w.v[i][0])
+                for ax in range(D):
+                    r.hash = r.hash * 1099511628211 + UInt64(bitcast[DType.uint32](w.v[i][ax]))
+            var now = ke2(w)
+            r.see(last, now, first, push / Float64(Real(n) * 0.04 * speed))
+            last = now
+    else:
+        var w = World[3](Vec3(0, 0, 0, 0))
+        w.max_mass_ratio = ratio
+        w.time_to_sleep = 1e9
+        _ = w.add_body(Shape3.box(0.05, 1, 1), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic, heavy * 0.008 / 0.4)
+        for k in range(n):
+            var i = w.add_body(Shape3.box(0.1, 0.1, 0.1), Vec3(-0.5 - (gap + 0.2) * Real(k), off, 0, 0), Quat.identity(), Motion.dynamic, 1).slot
+            w.v[i] = Vec3(speed, 0, 0, 0)
+        if wall:
+            _ = w.add_body(Shape3.box(1, 5, 5), Vec3(1.05, 0, 0, 0), Quat.identity(), Motion.static)
+        var first = ke3(w)
+        var last = first
+        for _ in range(60):
+            w.step(DT)
+            var push: Float64 = 0
+            for i in range(len(w.v)):
+                push += Float64(w.mass[i] * w.v[i][0])
+                for ax in range(D):
+                    r.hash = r.hash * 1099511628211 + UInt64(bitcast[DType.uint32](w.v[i][ax]))
+            var now = ke3(w)
+            r.see(last, now, first, push / Float64(Real(n) * 0.008 * speed))
+            last = now
+    return r
 
 
 def main() raises:
@@ -207,4 +300,22 @@ def main() raises:
     for _ in range(60):
         k6.step(DT)
     s.almost(Float64(k6.v[hitb][0]), 10, "kinematic wall at 5 m/s, restitution 1: the ball leaves at 10 m/s", tol=1e-3)
+
+    # 7. rows of light boxes into a heavy plate
+    for d in range(2, 4):
+        var free = Row()
+        var held = Row()
+        var other = 0
+        for seed in range(500):
+            var r = row_into_plate[2](seed, False, 10) if d == 2 else row_into_plate[3](seed, False, 10)
+            var plain = row_into_plate[2](seed, False, 0) if d == 2 else row_into_plate[3](seed, False, 0)
+            other += Int(r.hash != plain.hash)
+            free.join(r)
+            held.join(row_into_plate[2](seed, True, 10) if d == 2 else row_into_plate[3](seed, True, 10))
+        for seed in [745, 935, 1452, 2056, 2138, 2823, 3100, 3640]:
+            held.join(row_into_plate[2](seed, True, 10) if d == 2 else row_into_plate[3](seed, True, 10))
+        var tag = String(d) + "D, rows of light boxes into a heavy plate: "
+        s.eqi(other, 0, tag + "of 500 free ones differ from a world without max_mass_ratio")
+        s.check(free.low > 0.9999 and free.high < 1.0001, tag + "the momentum over the first: " + String(free.low) + " to " + String(free.high))
+        s.check(held.rise < 0.25, tag + "at a wall, the most energy one tick adds, over the first: " + String(held.rise))
     s.finish()
