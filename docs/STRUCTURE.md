@@ -973,7 +973,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 23 modules, 189 public declarations
+## collision (layer 3) — 23 modules, 190 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1027,9 +1027,10 @@ Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
 - struct `CompoundSpec` : Sized — 6 methods
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
+- struct `ShapeKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Surface` : Defaultable, Equatable — 1 methods
 - `def support_manifold[A: Support3, B: Support3](a: A, b: B, margin: Float32) -> ContactManifold[Int(3)]`
-- aliases: `ACTIVE_ANGLE_DEFAULT`, `COMPOUND_MAX_CHILDREN`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_ELLIPSOID`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_SDF`, `SHAPE_SPHERE`, `SHAPE_TRIMESH`, `SPEC_BASE`
+- aliases: `ACTIVE_ANGLE_DEFAULT`, `COMPOUND_MAX_CHILDREN`, `SPEC_BASE`, `box`, `capsule`, `compound`, `ellipsoid`, `heightfield`, `hull`, `sdf`, `sphere`, `trimesh`
 
 ### `collision/contact_events.mojo`
 Contact events: began/stay/ended diff over two frames' contact sets (audit cluster 2).
@@ -1101,7 +1102,7 @@ Per-body physics materials: combine modes (ROADMAP 17.23).
 ### `collision/narrow_batch.mojo`
 Batched narrowphase on flat arrays (ROADMAP 17.17): the per-thread body of the GPU narrowphase kernel, also run on the host.
 - struct `NarrowBatch` — 4 methods
-- `def is_batchable(kind: Int) -> Bool`
+- `def is_batchable(kind: ShapeKind) -> Bool`
 - `def narrow_pair(inp: FPtr, res: FPtr, k: Int)`
 - aliases: `FPtr`, `OUT_STRIDE`, `O_COUNT`, `O_HIT`, `O_NORMAL`, `O_POINTS`, `PAIR_STRIDE`, `P_AX_A`, `P_AX_B`, `P_HALF_A`, `P_HALF_B`, `P_INFL`, `P_KA`, `P_KB`, `P_MR`, `P_POS_A`, `P_POS_B`
 
@@ -2166,7 +2167,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 12 modules, 221 public declarations
+## physics2d (layer 4) — 12 modules, 220 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2323,7 +2324,7 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 - `def mass_of(p: Poly2, density: Float32) -> MassData2`
 - `def norm2(v: Vec2) -> Vec2`
 - `def right_perp(v: Vec2) -> Vec2`
-- aliases: `MAX_POLY`, `PI`, `SHAPE_CAPSULE`, `SHAPE_CIRCLE`, `SHAPE_POLYGON`
+- aliases: `MAX_POLY`, `PI`
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
@@ -2332,6 +2333,8 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `TileGrid2` — 6 methods
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool) -> Manifold2`
 - `def floor_real(x: Float32) -> Real`
+- `def outer_corner(solid: Int) -> Optional[Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]]`
+- `def solid_around(right_up: Tile, left_up: Tile, left_down: Tile, right_down: Tile) -> Int`
 - `def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Float32, dy: Float32) -> Bool`
 - aliases: `ONE_WAY_TOLERANCE`, `down`, `empty`, `left`, `one_way`, `right`, `slope_up_left`, `slope_up_right`, `solid`, `up`
 
@@ -3033,7 +3036,7 @@ What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at 
 - `def due_of(world: EmbedWorld, e: Entity) -> UInt64`
 - `def entity_row(world: EmbedWorld, e: Entity) -> EntityRow`
 - `def field_of(world: EmbedWorld, h: Int64) -> Int`
-- `def has_part(shape: Int) -> Bool`
+- `def has_part(shape: ShapeKind) -> Bool`
 - `def is_field(world: EmbedWorld, h: Int64, nx: Int, nz: Int) -> Bool`
 - `def joint_at_rest(world: EmbedWorld, c: Int) -> JointRow`
 - `def rule_row(world: EmbedWorld, k: Int) -> RuleRow`
