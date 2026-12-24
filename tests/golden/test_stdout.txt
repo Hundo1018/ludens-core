@@ -2352,7 +2352,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_sweep.mojo ---
 [PASS] dim_sweep - 28 / 28 checks
 --- tests/test_dim_tiles.mojo ---
-[PASS] dim_tiles - 138 / 138 checks
+[PASS] dim_tiles - 139 / 139 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 22

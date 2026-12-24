@@ -3057,6 +3057,7 @@ struct MixedWorld(Movable):
             sunk = self._sunk_side(s, met, touched)
             me.sides |= sunk
             var all_of_them = True
+            var bare = self._hits_bare(s, touched, dt)
             for k in range(len(touched)):
                 ref t = touched[k]
                 ref g = self.w2s[pk].tiles
@@ -3067,7 +3068,7 @@ struct MixedWorld(Movable):
                     var over = List[OverPoint]()
                     side = self._lies_on(me, -1, plate, met if met != 0 else sunk, dt, t.m, over)
                 if side == 0:
-                    self._cross_add(s, -1, t.m, dt, t.cell)
+                    self._cross_add(s, -1, t.m, dt, t.cell, bare)
                 all_of_them = all_of_them and (side == sunk or t.gap() >= 0)
                 sides |= side
                 cells.append(CellMark(t.cell, side))
@@ -3324,16 +3325,52 @@ struct MixedWorld(Movable):
         ref w = self.w2s[s.plane]
         return flies_past(w.world_shape[j], w.c[j], w.v[j], w.w[j], at, s.centre[2], s.v, s.comes, within, dt)
 
-    def _cross_add(mut self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int = -1):
+    def _hits_bare(self, s: _Slice, touched: List[_Touched], dt: Real) -> Bool:
+        """Does a ball come to a one-way cell in this tick, and to none of the
+        cells it has `touched`? The next cell of a row has no contact yet, so
+        the contact with the one before has to stop the ball: without it a
+        ball that came slanting down got more than 2 cm in, and through.
+        Solid cells do not let go, and there the contact slowed balls that
+        were sunk in the tiles."""
+        if self.w3.shape[s.a].kind != SHAPE3_SPHERE or len(touched) == 0:
+            return False
+        ref g = self.w2s[s.plane].tiles
+        var at = Vec2(s.centre[0], s.centre[1])
+        var by = s.v * dt
+        var within = self.w3.shape[s.a].r + SPECULATIVE
+        var near = self._cells_in(
+            s.plane,
+            Vec2(min(at[0], at[0] + by[0]), min(at[1], at[1] + by[1])) - within,
+            Vec2(max(at[0], at[0] + by[0]), max(at[1], at[1] + by[1])) + within,
+        )
+        var low = s.placed.bounds()[0][1]
+        var bare = False
+        for y in range(near[1], near[3] + 1):
+            for x in range(near[0], near[2] + 1):
+                var kind = g.get(x, y)
+                if kind == Tile.empty:
+                    continue
+                if kind == Tile.one_way and (self.w3.drop_ticks[s.a] > 0 or low < g.top(y) - ONE_WAY_TOLERANCE):
+                    continue
+                if flies_past(g.cell_shape(x, y), at, Vec2(0, 0), 0, at, s.centre[2], s.v, s.comes, within, dt):
+                    continue
+                for k in range(len(touched)):
+                    if touched[k].cell == y * g.width + x:
+                        return False
+                bare = bare or kind == Tile.one_way
+        return bare
+
+    def _cross_add(mut self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int = -1, stays: Bool = False):
         """The rows of the 3D body's cross-section against 2D body j, or
-        against a cell of the tile map (-1)."""
+        against a cell of the tile map (-1). One that `stays` is made for a
+        ball that flies past too."""
         var pk = s.plane
         var i = s.a
         var pl = self.planes[pk]
         var centre = Vec2(s.centre[0], s.centre[1])
         var a_dyn = self.w3.motion[i] == Motion.dynamic
         var b_dyn = j >= 0 and self.w2s[pk].motion[j] == Motion.dynamic
-        if self._flies_past(s, j, m, dt, cell):
+        if not stays and self._flies_past(s, j, m, dt, cell):
             return
         var none = Vec3(0, 0, 0, 0)
         var mid2 = Vec2(0, 0)  # a point well inside the cross-section
