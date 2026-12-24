@@ -191,6 +191,7 @@
 "numerics.fft" = { status = "pending", issue = 159 }
 "numerics.gmres" = { status = "pending", issue = 159 }
 "numerics.implicit" = { status = "pending", issue = 159 }
+"numerics.least_squares" = { status = "pending", issue = 159 }
 "numerics.minres" = { status = "pending", issue = 159 }
 "numerics.multigrid" = { status = "pending", issue = 159 }
 "numerics.multigrid3" = { status = "pending", issue = 159 }
