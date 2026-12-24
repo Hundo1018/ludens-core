@@ -33,6 +33,7 @@
 "collision.narrowphase" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.pipeline" = { status = "pending", issue = 159 }
 "collision.queries" = { status = "pending", issue = 159 }
+"collision.round_hull" = { status = "internal", reason = "由 collision.collider_set 呼叫：球與膠囊對凸包的接觸" }
 "collision.toi" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.trimesh" = { status = "exposed" }
 "collision.world_query" = { status = "exposed" }

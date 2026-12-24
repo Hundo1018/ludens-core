@@ -24,6 +24,7 @@ from geometry.gjk_distance import support_distance
 from geometry.epa import epa3
 from geometry.support import SupportEllipsoid, SupportCylinder, SupportCapsule, SupportBox
 from .hull import HullShape, hull_manifold
+from .round_hull import round_hull_manifold
 from geometry.sdf_grid import SdfGrid
 from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, TriMesh
 from .manifold import (
@@ -146,16 +147,6 @@ def support_manifold[A: Support3, B: Support3](a: A, b: B, margin: Real) -> Cont
 # longer drift apart (the fat-AABB/margin parity guarantee at `fat_aabb`'s
 # docstring depends on them staying equal).
 comptime SPEC_BASE: Real = 0.02
-
-
-def _box_of(d: ShapeDesc) -> Vec3:
-    """Half extents of the box a box, sphere or capsule is on the hull path."""
-    var r = d.half[0]
-    if d.kind == ShapeKind.sphere:
-        return Vec3(r, r, r, 0)
-    if d.kind == ShapeKind.capsule:
-        return Vec3(r, d.half[1] + r, r, 0)
-    return d.half
 
 
 @fieldwise_init
@@ -1138,8 +1129,7 @@ struct ColliderSet(Movable, Deinitable):
         )
 
     def hull_faces_d(self, d: ShapeDesc, pose: Pose3) -> List[Real]:
-        """World-frame face normals for a shape under the same substitution
-        `as_hull_d` makes. Needed because EPA's normal is only as good as its
+        """World-frame face normals of a hull or a box. Needed because EPA's normal is only as good as its
         polytope, and the contact patch depends on snapping it to a real face
         (see `collision/hull.mojo`)."""
         ref ax = pose.axes
@@ -1148,17 +1138,13 @@ struct ColliderSet(Movable, Deinitable):
         return HullShape.box_world_normals(ax[0], ax[1], ax[2])
 
     def as_hull_d(self, d: ShapeDesc, pose: Pose3) -> ConvexPoly[3]:
-        """Any supported shape as a convex point cloud, so the hull path can
-        meet box/sphere/capsule without a separate routine per pairing.
-
-        Spheres and capsules are only APPROXIMATED here (a sphere has no
-        vertices), so they keep their own exact routines in `pair_manifold`
-        and this is used solely for hull-vs-* pairs, where an approximation
-        of the round side is still better than no contact at all."""
+        """A hull or a box as a convex point cloud, so a box meets a hull as
+        one. Balls and capsules have no corners: they meet a hull by its
+        nearest point (`round_hull_manifold`)."""
         if d.kind == ShapeKind.hull:
             return self.hull_world_d(d, pose)
         ref ax = pose.axes
-        return HullShape.box_world(_box_of(d), pose.position, ax[0], ax[1], ax[2])
+        return HullShape.box_world(d.half, pose.position, ax[0], ax[1], ax[2])
 
     def desc(self, i: Int) -> ShapeDesc:
         """Collider `i`'s own shape as the pair dispatch sees it."""
@@ -1193,9 +1179,8 @@ struct ColliderSet(Movable, Deinitable):
         `try_mesh_pair`'s triangle-candidate path before either shape can
         reach here (17.0f / F4a). What is left below is exhaustive over the
         remaining kinds {BOX, SPHERE, CAPSULE, HULL}: with ka <= kb, every
-        pair through (0,0)-(2,3) is either an explicit branch or caught by
-        `kb == ShapeKind.hull` (hull is the largest of the four, so that branch
-        alone covers every hull combination), leaving exactly (CAPSULE,
+        pair through (0,0)-(2,3) is either an explicit branch or caught by the
+        two for `kb == ShapeKind.hull` (the largest of the four), leaving exactly (CAPSULE,
         CAPSULE) for the explicit branch below -- an unrecognised pair past
         that point is a broken invariant upstream (a caller that let a mesh
         kind through), not a case this function can make sense of, so it
@@ -1244,12 +1229,13 @@ struct ColliderSet(Movable, Deinitable):
                 pa.position, da.half[0] + half,
             )
             m.normal = -m.normal
+        elif kb == ShapeKind.hull and (ka == ShapeKind.sphere or ka == ShapeKind.capsule):
+            m = round_hull_manifold(
+                pa.position, pa.axes[1], da.half[1] if ka == ShapeKind.capsule else Real(0), da.half[0] + reach,
+                self.hulls[db.hid], pb.position, pb.axes[0], pb.axes[1], pb.axes[2],
+            )
         elif kb == ShapeKind.hull:
-            # any-vs-hull: both sides go through the convex point-cloud path.
-            # Placed before capsule-capsule because the kinds are normalised
-            # (ka <= kb) and hull is the highest kind BELOW the static mesh
-            # kinds, so kb == ShapeKind.hull catches hull-box, hull-sphere,
-            # hull-capsule and hull-hull alike.
+            # a box or a hull against a hull: both as convex point clouds
             m = hull_manifold(
                 self.as_hull_d(da, pa), self.as_hull_d(db, pb),
                 self.hull_faces_d(da, pa), self.hull_faces_d(db, pb),

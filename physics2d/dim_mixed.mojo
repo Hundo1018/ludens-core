@@ -184,7 +184,7 @@ from .dim_world import (
 from .motion import Motion
 
 from .dim_joint import Joint, JointDef, AxisDrive, joint_down, joint_up
-from .dim_over import Above, OverPoint, PlateHit, points_over, plate_cast, plate_gap, FACE_DEPTH, OVER_MAX, STEEPEST
+from .dim_over import Above, OverPoint, PlateHit, outside, points_over, plate_cast, plate_gap, FACE_DEPTH, OVER_MAX, STEEPEST
 
 
 enum DimChange(Equatable, ImplicitlyCopyable, Writable):
@@ -3688,9 +3688,12 @@ struct MixedWorld(Movable):
             var goes = came - by
             # a body that the rim held in this tick did not come down on the plate, however steep its way is: taken for a
             # landing, it lay in the next tick, its cross-section was not swept, and nothing held it in the plane. Where
-            # gravity presses it on the plate it may come down after all, but not with its middle
+            # gravity presses it on the plate it does come down after all when its centre is over the plate at the end of
+            # the tick, but not with its middle: a box that a block pushed at the rim, its centre beside it, lay in the
+            # wall in the next tick
             var held = self._held_beside(key)
-            var comes = above or pressed or (goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1] and not held)
+            var comes = above or ((pressed or goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1]) and not held)
+            var ends = m.at + m.go - by
             # its core, and then its middle: when the core is in the plate already, or meets it from beside while the
             # centre goes through the plane
             for part in range(2):
@@ -3701,7 +3704,8 @@ struct MixedWorld(Movable):
                     continue
                 if h.t <= 0 and (part == 0 or dot(m.go, h.normal) >= least):
                     continue
-                var on_it = comes and abs(h.normal[2]) >= STEEPEST and not (held and part == 1)
+                var over = held and pressed and outside(ps, Vec2(ends[0], ends[1])) <= 0
+                var on_it = (comes or over) and abs(h.normal[2]) >= STEEPEST and not (held and part == 1)
                 # beside it, only a body that goes through the plane there is held
                 if on_it or abs(m.at[2] + m.go[2] * h.t) <= m.past:
                     best = h
