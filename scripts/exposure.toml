@@ -292,6 +292,7 @@
 "physics2d.dim_joint" = { status = "pending", issue = 194 }
 "physics2d.dim_math" = { status = "pending", issue = 194 }
 "physics2d.dim_over" = { status = "pending", issue = 194 }
+"physics2d.dim_tiles" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
