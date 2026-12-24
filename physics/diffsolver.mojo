@@ -44,6 +44,10 @@ friction cone. So the derivative convention at a contact switch is the
 subgradient that treats the switch as frozen -- the same "one contact
 schedule" caveat `physics/diffrigid.mojo` measures -- and lanes of a batch
 that take different branches still run the same instruction stream.
+What moves a landing in time has no derivative that way: a ball that rolls as
+soon as it lands travels mu per metre of drop, not (6/7) / v. `impact_time`
+puts it right (`tests/test_impact_time.mojo`).
+
 A pair of spheres, or a sphere and a plane, is carried every frame with an
 activity indicator `on`; an inactive pair's impulses are multiplied by 0 and
 its accumulators reset, which is exactly `ContactScene6`'s cache rule (a pair
@@ -286,6 +290,10 @@ struct _Patch(Copyable, Movable):
     """`slots` x lanes: the point in the frame of body a."""
 
 
+comptime LANDING_SLOP: Real = 1e-5
+"""`DiffWorld.impact_time`: a gap or an overlap (m) that may be rounding."""
+
+
 def length3(v: Vec3) -> Real:
     return sqrt(dot(v, v))
 
@@ -336,13 +344,25 @@ struct DiffWorld[F: SolverField](Movable):
     its features. The impulse clamps and the friction cone stay sharp unless
     `clamp_k` > 0."""
     var clamp_k: Real
-    # Arrivals faster than this (m/s) bounce (`SolverConfig.restitution_threshold`).
-    var restitution_threshold: Real
-    var _bounces: Bool  # some body has a restitution; without one no step pays for it
     """ROADMAP 17.84: 0 (default) = sharp; > 0 = the normal-impulse clamp
     (accumulated impulse >= 0) and the friction cone (|tangent| <= mu
     lambda_n) use `relu_k(., clamp_k)`, so a gradient sees an impulse
     reaching its bound (`test_smooth_positive` measures the bias)."""
+    # Arrivals faster than this (m/s) bounce (`SolverConfig.restitution_threshold`).
+    var restitution_threshold: Real
+    var _bounces: Bool  # some body has a restitution; without one no step pays for it
+    var impact_time: Bool
+    """ROADMAP 17.84: False (default) = as `ContactScene6`. True = a body that
+    lands inside a substep keeps its old velocity until it lands and has the
+    new one after that, so positions have the derivative by the moment of
+    landing (DiffTaichi, https://arxiv.org/pdf/1910.00935). It moves a landing
+    by less than a substep; a substep with a landing costs a second solve."""
+    var _far: List[Self.F]
+    """Per contact, while `impact_time` solves: 1 = apart when the substep began."""
+    var _lands: List[List[Int]]
+    """Per contact and lane: 1 = it closes in this substep."""
+    var _leave: List[Self.F]
+    """Per contact: the normal speed to leave a landing with."""
 
     def __init__(out self):
         self.bodies = List[DiffBody[Self.F]]()
@@ -361,6 +381,10 @@ struct DiffWorld[F: SolverField](Movable):
         self.clamp_k = 0
         self.restitution_threshold = 1
         self._bounces = False
+        self.impact_time = False
+        self._far = List[Self.F]()
+        self._lands = List[List[Int]]()
+        self._leave = List[Self.F]()
 
     def _add(
         mut self, kind: ShapeKind, fixed: Bool, pos: V3[Self.F], vel: V3[Self.F], q: QF[Self.F], half: V3[Self.F],
@@ -879,7 +903,7 @@ struct DiffWorld[F: SolverField](Movable):
                 self._twist(jt, t * dl)
         self.joints[c] = jt
 
-    def _solve_contact(
+    def _solve_contact[stage: Int = 0](
         mut self,
         c: Int,
         h: Self.F,
@@ -888,9 +912,14 @@ struct DiffWorld[F: SolverField](Movable):
         impulse_scale: Self.F,
         use_bias: Self.F,  # 1 or 0
     ):
-        """`physics.contact6.solve_contact`, one point, branch-free."""
+        """`physics.contact6.solve_contact`, one point, branch-free. Of the two
+        solves of `_substep_with_landings`, stage 1 leaves out what is apart
+        and stage 2 stops, or throws back, what lands."""
         var ct = self.contacts[c]
         var one = Self.F.const(1)
+        var on = ct.on
+        comptime if stage == 1:
+            on = on * (one - self._far[c])
         var zero = Self.F.zero()
         var n = ct.n
         var pwa = self._anchor(ct.a, ct.la, ct.ra)
@@ -911,8 +940,12 @@ struct DiffWorld[F: SolverField](Movable):
         )
         var ms = one + soft * (mass_scale - one)
         var isc = soft * impulse_scale
+        comptime if stage == 2:
+            ms = Self.F.pick([ms, one], self._lands[c])
+            isc = Self.F.pick([isc, zero], self._lands[c])
+            bias = Self.F.pick([bias, zero - self._leave[c]], self._lands[c])
         var raw = zero - ms * (vn + bias) * denom.recip() - isc * ct.acc
-        var new_acc = ct.acc + ct.on * (relu_k(ct.acc + raw, self.clamp_k) - ct.acc)
+        var new_acc = ct.acc + on * (relu_k(ct.acc + raw, self.clamp_k) - ct.acc)
         var dl = new_acc - ct.acc
         ct.acc = new_acc
         self._push(ct, n * dl, pwa, pwb)
@@ -927,7 +960,7 @@ struct DiffWorld[F: SolverField](Movable):
             var vt = (vbt - vat).dot(t)
             var acc_t = ct.acc_t1 if ti == 0 else ct.acc_t2
             var new_t = clamp_sym_k(acc_t - vt * (kat + kbt).recip(), cap, self.clamp_k)
-            new_t = acc_t + ct.on * (new_t - acc_t)
+            new_t = acc_t + on * (new_t - acc_t)
             var dtl = new_t - acc_t
             if ti == 0:
                 ct.acc_t1 = new_t
@@ -936,6 +969,14 @@ struct DiffWorld[F: SolverField](Movable):
             self._push(ct, t * dtl, pwa, pwb)
         self.contacts[c] = ct
 
+    def _restitution(self, ct: DiffContact[Self.F]) -> Self.F:
+        """The larger of the two bodies'; that of a plane is 0."""
+        var e = self.bodies[ct.a].restitution
+        if ct.b >= 0:
+            var eb = self.bodies[ct.b].restitution
+            e = Self.F.pick([e, eb], [1 if eb.lane(k) > e.lane(k) or eb.lane(k) != eb.lane(k) else 0 for k in range(Self.F.LANES)])
+        return e
+
     def _bounce(mut self):
         """`physics.contact6.restitution_pass`: a point that arrived faster than the threshold leaves with `e` times that
         speed. A lane whose point did not is left as it is, bit for bit."""
@@ -943,10 +984,7 @@ struct DiffWorld[F: SolverField](Movable):
         var fast = List[List[Int]]()  # per contact and lane: 1 = it bounces
         var es = List[Self.F]()
         for ct in self.contacts:
-            var e = self.bodies[ct.a].restitution
-            if ct.b >= 0:
-                var eb = self.bodies[ct.b].restitution
-                e = Self.F.pick([e, eb], [1 if eb.lane(k) > e.lane(k) or eb.lane(k) != eb.lane(k) else 0 for k in range(Self.F.LANES)])
+            var e = self._restitution(ct)
             es.append(e)
             var row = List[Int]()
             for k in range(Self.F.LANES):
@@ -987,6 +1025,192 @@ struct DiffWorld[F: SolverField](Movable):
                     self.bodies[ct.b].vel = V.pick([vb, self.bodies[ct.b].vel], fast[c])
                     self.bodies[ct.b].omega = V.pick([wb, self.bodies[ct.b].omega], fast[c])
 
+    def _push_on(mut self, h: Self.F, moment: List[V3[Self.F]], inv_moment: List[V3[Self.F]]):
+        """Gravity, the gyroscopic step, and the impulses of the last substep."""
+        for i in range(len(self.bodies)):
+            if self.bodies[i].fixed:
+                continue
+            self.bodies[i].gyrate(moment[i], inv_moment[i], h)
+            self.bodies[i].vel = self.bodies[i].vel + self.gravity * h
+        self._warm_start()
+        self._warm_start_joints()
+
+    def _solve[stage: Int](mut self, h: Self.F, bias_rate: Self.F, mass_scale: Self.F, impulse_scale: Self.F):
+        var one = Self.F.const(1)
+        for _ in range(self.iters):
+            for c in range(len(self.joints)):
+                self._solve_joint(c, bias_rate, mass_scale, impulse_scale)
+        for _ in range(self.iters):
+            for c in range(len(self.contacts)):
+                self._solve_contact[stage](c, h, bias_rate, mass_scale, impulse_scale, one)
+
+    def _move(mut self, i: Int, h: Self.F, inv_moment: V3[Self.F]):
+        ref b = self.bodies[i]
+        if b.fixed:
+            return
+        b.pos = b.pos + b.vel * h
+        if b.is_sphere() and not b.jointed:
+            b.q = b.q.integrate(b.omega, h)
+        else:
+            b.q = b.q.turned(b.omega, h)
+            if not b.is_sphere():
+                b.refresh(inv_moment)
+
+    def _approach(self, ct: DiffContact[Self.F]) -> Tuple[Self.F, Self.F]:
+        """How deep the contact is (< 0: apart), and its normal speed."""
+        var pa = self._anchor(ct.a, ct.la, ct.ra)
+        var pb = self._anchor(ct.b, ct.lb, ct.rb)
+        return (ct.depth - (pb - pa).dot(ct.n), (self._vel(ct.b, pb) - self._vel(ct.a, pa)).dot(ct.n))
+
+    def _set_apart(mut self, mut depth: List[Self.F], mut speed: List[Self.F]) -> List[List[Int]]:
+        """Per contact and lane, 1 = it is apart; such a contact forgets its
+        impulses and stage 1 leaves it out. Also how deep and how fast."""
+        var zero = Self.F.zero()
+        var far = List[List[Int]]()
+        self._far = List[Self.F]()
+        for c in range(len(self.contacts)):
+            var ct = self.contacts[c]
+            var at = self._approach(ct)
+            var row = List[Int]()
+            for k in range(Self.F.LANES):
+                # What rests on something is off it by rounding: that is not a
+                # landing. What arrives at the end of a substep may be in by as
+                # much: that is one, in the next substep.
+                var d = at[0].lane(k)
+                var rests = d > -LANDING_SLOP and at[1].lane(k) > Real(-0.05)
+                row.append(1 if ct.on.lane(k) > 0 and d < LANDING_SLOP and not rests else 0)
+            if 1 in row:
+                ct.acc = Self.F.pick([ct.acc, zero], row)
+                ct.acc_t1 = Self.F.pick([ct.acc_t1, zero], row)
+                ct.acc_t2 = Self.F.pick([ct.acc_t2, zero], row)
+                self.contacts[c] = ct
+            depth.append(at[0])
+            speed.append(at[1])
+            self._far.append(Self.F.lanes([Real(f) for f in row]))
+            far.append(row^)
+        return far^
+
+    def _substep_with_landings(
+        mut self, h: Self.F, hr: Real, bias_rate: Self.F, mass_scale: Self.F, impulse_scale: Self.F,
+        moment: List[V3[Self.F]], inv_moment: List[V3[Self.F]],
+    ):
+        """A substep up to the new poses with `impact_time`. Solve without the
+        contacts that are apart: that is the motion before a landing. What
+        closes under it lands after the share `s` of the substep; solve again
+        with it, and move `s` of the substep the old way and the rest the new."""
+        comptime V = V3[Self.F]
+        comptime L = Self.F.LANES
+        var zero = Self.F.zero()
+        var one = Self.F.const(1)
+        var n = len(self.contacts)
+        var depth = List[Self.F]()
+        var vn0 = List[Self.F]()
+        var far = self._set_apart(depth, vn0)
+        self._push_on(h, moment, inv_moment)
+        self._solve[1](h, bias_rate, mass_scale, impulse_scale)
+        # what lands, when, and how fast it leaves
+        var world = List[Int](length=L, fill=0)  # 1 = something lands in it
+        var share = List[Self.F](length=len(self.bodies), fill=zero)
+        var has = List[List[Int]](length=len(self.bodies), fill=List[Int](length=L, fill=0))
+        self._lands = List[List[Int]]()
+        self._leave = List[Self.F]()
+        for c in range(n):
+            var ct = self.contacts[c]
+            var row = List[Int](length=L, fill=0)
+            var some = False
+            if 1 in far[c]:
+                var vn = self._approach(ct)[1]
+                for k in range(L):
+                    if far[c][k] == 1 and vn.lane(k) * hr < depth[c].lane(k):
+                        row[k] = 1
+                        world[k] = 1
+                        some = True
+            if not some:
+                self._lands.append(row^)
+                self._leave.append(zero)
+                continue
+            var vn = self._approach(ct)[1]
+            # (a lane without a landing divides by 1, so that its derivative stays a number)
+            var s = Self.F.pick([one, depth[c]], row) * Self.F.pick([one, vn * h], row).recip()
+            var gain = vn - vn0[c]  # by gravity and by what already touches
+            var hit = vn0[c] + gain * s
+            var e = self._restitution(ct)
+            var up = [0 for _ in range(L)]
+            for k in range(L):
+                up[k] = 1 if row[k] == 1 and not e.lane(k) <= 0 and hit.lane(k) < -self.restitution_threshold else 0
+            self._leave.append(Self.F.pick([zero, relu(gain * (one - s) - e * hit)], up))
+            for i in [ct.a, ct.b]:
+                if i < 0 or self.bodies[i].fixed:
+                    continue
+                var first = List[Int]()
+                for k in range(L):
+                    var sooner = row[k] == 1 and (has[i][k] == 0 or s.lane(k) < share[i].lane(k))
+                    first.append(1 if sooner else 0)
+                    if sooner:
+                        has[i][k] = 1
+                share[i] = Self.F.pick([share[i], s], first)
+            self._lands.append(row^)
+        if 1 not in world:
+            for i in range(len(self.bodies)):
+                self._move(i, h, inv_moment[i])
+            return
+        var before = self.bodies.copy()
+        var contacts = self.contacts.copy()
+        var joints = self.joints.copy()
+        self._solve[2](h, bias_rate, mass_scale, impulse_scale)
+        # the blow goes on at once through what touches
+        for _ in range(len(self.bodies)):
+            var more = False
+            for c in range(n + len(self.joints)):
+                var a = self.contacts[c].a if c < n else self.joints[c - n].a
+                var b = self.contacts[c].b if c < n else self.joints[c - n].b
+                if b < 0 or self.bodies[a].fixed or self.bodies[b].fixed:
+                    continue
+                for k in range(L):
+                    if has[a][k] == has[b][k]:
+                        continue
+                    if c < n and (not self.contacts[c].on.lane(k) > 0 or far[c][k] > self._lands[c][k]):
+                        continue
+                    var to = b if has[a][k] == 1 else a
+                    var only = List[Int](length=L, fill=0)
+                    only[k] = 1
+                    share[to] = Self.F.pick([share[to], share[a + b - to]], only)
+                    has[to][k] = 1
+                    more = True
+            if not more:
+                break
+        for i in range(len(self.bodies)):
+            if self.bodies[i].fixed:
+                continue
+            ref b = self.bodies[i]
+            ref old = before[i]
+            b.vel = V.pick([old.vel, b.vel], world)
+            b.omega = V.pick([old.omega, b.omega], world)
+            if 1 not in has[i]:
+                self._move(i, h, inv_moment[i])
+                continue
+            var first = h * share[i]
+            var rest = h * (one - share[i])
+            var pos = b.pos + old.vel * first + b.vel * rest
+            var q = b.q.turned(old.omega, first).turned(b.omega, rest)
+            self._move(i, h, inv_moment[i])
+            ref moved = self.bodies[i]
+            moved.pos = V.pick([moved.pos, pos], has[i])
+            moved.q = QF[Self.F].pick([moved.q, q], has[i])
+            if not moved.is_sphere():
+                moved.refresh(inv_moment[i])
+        for c in range(n):
+            # A blow is over: what carries on into the next substep starts from nothing.
+            var ct = self.contacts[c]
+            ref old = contacts[c]
+            ct.acc = Self.F.pick([old.acc, Self.F.pick([ct.acc, zero], self._lands[c])], world)
+            ct.acc_t1 = Self.F.pick([old.acc_t1, Self.F.pick([ct.acc_t1, zero], self._lands[c])], world)
+            ct.acc_t2 = Self.F.pick([old.acc_t2, Self.F.pick([ct.acc_t2, zero], self._lands[c])], world)
+            self.contacts[c] = ct
+        for c in range(len(self.joints)):
+            self.joints[c].acc = V.pick([joints[c].acc, self.joints[c].acc], world)
+            self.joints[c].acc_ang = V.pick([joints[c].acc_ang, self.joints[c].acc_ang], world)
+
     def step(mut self, dt: Real):
         """One frame: collect, then `substeps` soft substeps (the serial,
         uncoloured `ContactScene6.step` order), then what bounces."""
@@ -1018,37 +1242,34 @@ struct DiffWorld[F: SolverField](Movable):
             moment.append(m)
             inv_moment.append(inv)
         self._collect(dt)
+        if self.impact_time and self._bounces:
+            # what is apart now bounces when it lands, not at the end of the step
+            for c in range(len(self.contacts)):
+                var ct = self.contacts[c]
+                ct.vn0 = Self.F.pick([ct.vn0, zero], [1 if ct.depth.lane(k) < LANDING_SLOP else 0 for k in range(Self.F.LANES)])
+                self.contacts[c] = ct
         for _ in range(self.substeps):
-            for i in range(len(self.bodies)):
-                if self.bodies[i].fixed:
-                    continue
-                self.bodies[i].gyrate(moment[i], inv_moment[i], h)
-                self.bodies[i].vel = self.bodies[i].vel + self.gravity * h
-            self._warm_start()
-            self._warm_start_joints()
-            for _ in range(self.iters):
-                for c in range(len(self.joints)):
-                    self._solve_joint(c, bias_rate, mass_scale, impulse_scale)
-            for _ in range(self.iters):
-                for c in range(len(self.contacts)):
-                    self._solve_contact(c, h, bias_rate, mass_scale, impulse_scale, one)
-            for i in range(len(self.bodies)):
-                ref b = self.bodies[i]
-                if b.fixed:
-                    continue
-                b.pos = b.pos + b.vel * h
-                if b.is_sphere() and not b.jointed:
-                    b.q = b.q.integrate(b.omega, h)
-                else:
-                    b.q = b.q.turned(b.omega, h)
-                    if not b.is_sphere():
-                        b.refresh(inv_moment[i])
+            if self.impact_time:
+                self._substep_with_landings(h, hr, bias_rate, mass_scale, impulse_scale, moment, inv_moment)
+            else:
+                self._push_on(h, moment, inv_moment)
+                self._solve[0](h, bias_rate, mass_scale, impulse_scale)
+                for i in range(len(self.bodies)):
+                    self._move(i, h, inv_moment[i])
+            if self.impact_time:
+                # (what is still apart must not be slowed down before it lands)
+                var depth = List[Self.F]()
+                var speed = List[Self.F]()
+                _ = self._set_apart(depth, speed)
             for _ in range(2):
                 for c in range(len(self.joints)):
                     self._solve_joint(c, zero, one, zero)
             for _ in range(2):
                 for c in range(len(self.contacts)):
-                    self._solve_contact(c, h, bias_rate, one, zero, zero)
+                    if self.impact_time:
+                        self._solve_contact[1](c, h, bias_rate, one, zero, zero)
+                    else:
+                        self._solve_contact(c, h, bias_rate, one, zero, zero)
         if self._bounces:
             self._bounce()
 

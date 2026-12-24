@@ -148,6 +148,17 @@ struct QF[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
         """The quaternion in world `k`, without its derivative."""
         return Quat(self.x.lane(k), self.y.lane(k), self.z.lane(k), self.w.lane(k))
 
+    @staticmethod
+    def pick(xs: List[Self], idx: List[Int]) -> Self:
+        """`xs[idx[k]]` in lane `k`."""
+        var c = Array[List[Self.F], 4](fill=List[Self.F]())
+        for v in xs:
+            c[0].append(v.x)
+            c[1].append(v.y)
+            c[2].append(v.z)
+            c[3].append(v.w)
+        return Self(Self.F.pick(c[0], idx), Self.F.pick(c[1], idx), Self.F.pick(c[2], idx), Self.F.pick(c[3], idx))
+
     def conjugate(self) -> Self:
         var z = Self.F.zero()
         return Self(z - self.x, z - self.y, z - self.z, self.w)
