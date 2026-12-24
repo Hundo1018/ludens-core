@@ -1543,8 +1543,8 @@ released box fell 1.9906697 m in 0.5 s
 --- tests/test_replay.mojo ---
 [PASS] replay - 8 / 8 checks
 --- tests/test_resources.mojo ---
-  bytes per body 302  predicted for 5000 more 1510000  measured 1510000
-  report: bodies 1326000 B, colliders 486000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1812000 B
+  bytes per body 295  predicted for 5000 more 1475000  measured 1475000
+  report: bodies 1326000 B, colliders 444000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1770000 B
   one 2-triangle mesh: shapes 0 -> 314 bytes
   over the cap: check_room: 13 bodies would exceed max_bodies 12
   10 boxes on a floor, cap 3: cache 3  dropped over 60 steps 238

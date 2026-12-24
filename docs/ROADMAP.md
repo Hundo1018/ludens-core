@@ -4965,6 +4965,7 @@
 > - 改寫(`collision` 的形狀種類):9 個 `SHAPE_*` 改成 `ShapeKind`,`ColliderSet.shape`、`ShapeDesc.kind`、`QueryShape` 等不再接受任意整數;快照與 GPU 記錄的數字不變。
 >   `soft_couple` 有一處以 `== 2` 判斷膠囊,改成 `.capsule`。指令數(`icount`,同一台機器):184,779,897 → 184,813,196(+0.02 %,散佈約 0.04 %);
 >   複合形狀 bench +0.02 %、CCD 形狀 bench +0.04 %。三角網格 bench 是多執行緒,同一支程式的指令數就差 18 %,改看時間:32 格的新 / 舊中位數 0.99。`physics2d/shape2d.mojo` 三個沒有人用的 `SHAPE_*` 刪除。
+>   形狀欄位由 8 位元組變 1 位元組,`test_resources` 的每個物體由 302 變 295 位元組;其他 534 個測試檔的 golden 不變。
 > **未做**:`physics2d` 的 `SHAPE3_*`(隨 17.107 的膠囊步驟改)。`embed` 的 `PHASE_*`、`EVENT_*` 是 C-ABI 數字,維持整數。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
