@@ -41,7 +41,7 @@ from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.gjk import Support3
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
-from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
+from .shape2d import Poly2, Rot2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .dim_world import Shape3, SHAPE3_SPHERE
@@ -115,6 +115,11 @@ trait Sheet:
         """A point of its outline than which none beside it is nearer to `p`,
         which is not in it, and which way the outline runs there: 0 at a
         corner, and for one that is in one piece."""
+        ...
+
+    def passed_by(self, look: Above, within: Real) -> Bool:
+        """Does the centre of a ball stay farther than this from it in this
+        tick? False when it does not know."""
         ...
 
     def keeps(self, s: Shape3, look: Above, q: Vec2, height: Real) -> Bool:
@@ -208,6 +213,36 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
     def slanted(self, r: Vec3, sep: Real, normal: Vec3, n2: Vec2) -> OverPoint:
         var closing = dot(self.vel + cross(self.spin, r), normal) - dot2(self.vel2 + cross_sv(self.spin2, self.down(r) - self.at2), n2)
         return OverPoint(r, normal, n2, False, sep, sep + min(closing, Real(0)) * self.dt)
+
+
+def flies_past(shape: Poly2, c: Vec2, vel: Vec2, spin: Real, at: Vec2, height: Real, v: Vec2, comes: Real, within: Real, dt: Real) -> Bool:
+    """Does a point stay farther than `within`, and 1 mm more, from a flat 2D
+    shape for the whole tick? The shape moves at `vel` and turns at `spin` about `c`. The
+    point is over `at` in the plane, at `height` from it, and moves at `v` in
+    the plane and `comes` along the normal."""
+    var arm = at - c
+    var go = v - vel
+    var fast = sqrt(dot2(go, go) + comes * comes)
+    if spin != 0:
+        fast += abs(spin) * (len2(arm) + len2(go) * dt)
+    var t: Real = 0
+    var last = Real.max
+    for _ in range(64):
+        var p = arm + go * t
+        if spin != 0:
+            p = Rot2.from_angle(-spin * t).rotate(p)
+        var off = max(outside(shape, c + p), Real(0))
+        var h = height + comes * t
+        var free = sqrt(off * off + h * h) - within
+        if free <= CAST_TOLERANCE:
+            return False
+        # without a turn the distance to a convex shape falls and then rises along a line
+        if fast * (dt - t) <= free or (spin == 0 and free > last + Real(1e-4)):
+            return True
+        last = free
+        # it cannot be there sooner than this
+        t += free / fast
+    return False
 
 
 @fieldwise_init
@@ -472,6 +507,8 @@ def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPo
 
 def _ball_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real):
     var r = s.r
+    if sheet.passed_by(look, r + SPECULATIVE):
+        return
     if sheet.holds(look.at):
         var p = look.level(look.toward * -r, look.height - r)
         if p.soon <= SPECULATIVE and p.sep > -deep and sheet.keeps(s, look, look.at, p.sep):
@@ -754,6 +791,10 @@ struct Plate[origin: Origin[mut=False]](Copyable, ImplicitlyCopyable, Movable, S
     @always_inline
     def is_round(self) -> Bool:
         return self.s[].radius > 0
+
+    def passed_by(self, look: Above, within: Real) -> Bool:
+        var v = Vec2(dot(look.vel, look.u), dot(look.vel, look.v))
+        return flies_past(self.s[], look.at2, look.vel2, look.spin2, look.at, look.height, v, dot(look.vel, look.toward), within, look.dt)
 
     @always_inline
     def farthest(self, d: Vec2) -> Vec2:
