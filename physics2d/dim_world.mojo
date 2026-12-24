@@ -771,6 +771,7 @@ struct World[D: Int](Movable):
     var _energy: List[Float64]  # its kinetic energy when last booked
     var sweep_hits: Int  # bodies `_sweep` has stopped since the world was made
     var cscale: List[Real]
+    var ext_held: List[Bool]  # per body: it touches a body outside this world (`MixedWorld`), which may hold it
     var ext_mass: List[Real]  # per body: mass of a heavier body outside this world that rests on it (`MixedWorld`), 0 = none
     var lin_sleep_tol: Real
     var ang_sleep_tol: Real
@@ -897,6 +898,7 @@ struct World[D: Int](Movable):
         self._energy = List[Float64]()
         self.sweep_hits = 0
         self.cscale = List[Real]()
+        self.ext_held = List[Bool]()
         self.ext_mass = List[Real]()
         self.lin_sleep_tol = 0.05
         self.ang_sleep_tol = Real(2) * PI / Real(180)
@@ -2470,6 +2472,17 @@ struct World[D: Int](Movable):
         grouped through contacts between two dynamic bodies that touch; a body
         acts with at least (heaviest of its group) / `max_mass_ratio`.
 
+        A scaled body gives away more momentum than it has. That is what
+        carries a load, and it goes into the floor. So only a group that
+        something holds is scaled: one that touches a static or kinematic
+        body or a body of another world, or that a joint may hold. A free
+        group keeps its momentum, bit for bit as without the option.
+
+        In a held group a body that brings momentum of its own is not scaled:
+        one that comes at another faster than `restitution_threshold`, unless
+        it was scaled last step and the other is heavier (a thin plate that
+        the floor throws back at the box landing on it).
+
         A contact closing faster than `restitution_threshold` (an impact)
         groups its bodies only when the lighter one is itself slower than
         that along the normal, or was scaled last step: a heavy box landing
@@ -2484,6 +2497,16 @@ struct World[D: Int](Movable):
         self.cscale = List[Real](length=n, fill=1)
         if not (self.max_mass_ratio > 0):
             return prev^
+        var flies = List[Bool](length=n, fill=False)
+        var held = List[Bool](length=n, fill=False)
+        for i in range(min(n, len(self.ext_held))):
+            held[i] = self.ext_held[i]
+        for k in range(len(self.joints)):
+            if self.joints[k].alive:
+                if self.joints[k].a >= 0:
+                    held[self.joints[k].a] = True
+                if self.joints[k].b >= 0:
+                    held[self.joints[k].b] = True
         var parent = List[Int](length=n, fill=0)
         for k in range(len(self._active)):
             parent[self._active[k]] = self._active[k]
@@ -2492,6 +2515,10 @@ struct World[D: Int](Movable):
             var a = ct.a
             var b = ct.b
             if a < 0 or b < 0 or self.motion[a] != Motion.dynamic or self.motion[b] != Motion.dynamic:
+                if a >= 0:
+                    held[a] = True
+                if b >= 0:
+                    held[b] = True
                 continue
             var light_is_a = self.mass[a] < self.mass[b]
             var va = self._vel(a)
@@ -2508,6 +2535,13 @@ struct World[D: Int](Movable):
                     var was_scaled = light < len(prev) and prev[light] < 1
                     if abs(own) > self.restitution_threshold and not was_scaled:
                         thrown = True
+                    # the normal points from a to b
+                    var a_carried = a < len(prev) and prev[a] < 1 and self.mass[a] < self.mass[b]
+                    var b_carried = b < len(prev) and prev[b] < 1 and self.mass[b] < self.mass[a]
+                    if vdot[Self.D](ct.normal, pa) > self.restitution_threshold and not a_carried:
+                        flies[a] = True
+                    if -vdot[Self.D](ct.normal, pb) > self.restitution_threshold and not b_carried:
+                        flies[b] = True
                 touching = True
             if touching and not thrown:
                 var ra = _root(parent, a)
@@ -2524,7 +2558,11 @@ struct World[D: Int](Movable):
                     gmax[r] = max(gmax[r], self.ext_mass[i])
         for k in range(len(self._active)):
             var i = self._active[k]
-            if self.motion[i] == Motion.dynamic and self.mass[i] > 0:
+            if held[i] and self.motion[i] == Motion.dynamic:
+                held[_root(parent, i)] = True
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            if self.motion[i] == Motion.dynamic and self.mass[i] > 0 and held[_root(parent, i)] and not flies[i]:
                 var mc = max(self.mass[i], gmax[_root(parent, i)] / self.max_mass_ratio)
                 self.cscale[i] = self.mass[i] / mc
         return prev^

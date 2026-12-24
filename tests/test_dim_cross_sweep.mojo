@@ -14,7 +14,7 @@ ends it with half of itself under the plate.
      600.01 m/s: 3D boxes in the plane into a static 2D wall, 2D boxes into a
      static 3D wall, 3D boxes along the normal into a 2D plate (static, dynamic,
      kinematic, from both sides, on a plane of any orientation). No centre is
-     ever behind, no body is faster than the train, everything finite. With the
+     ever behind, the energy never exceeds the start, everything finite. With the
      sweep off the same scenes do cross (the control).
   2. One body at 60 .. 1e6 m/s against a wall 1 mm thick or a plate of the
      other dimension: box, ball / circle, rod, spinning rod; the 3D bodies with
@@ -105,16 +105,32 @@ def hits(w: MixedWorld) -> Int:
 struct Run(Copyable, ImplicitlyCopyable, Movable):
     var past: Int  # bodies whose centre was behind at the end of any tick
     var bad: Int  # positions that are not finite
-    var vmax: Real
+    var energy: Float64  # the most, over the first
 
     def join(mut self, o: Self):
         self.past += o.past
         self.bad += o.bad
-        self.vmax = max(self.vmax, o.vmax)
+        self.energy = max(self.energy, o.energy)
 
 
 def speed3(v: Vec3) -> Real:
     return sqrt(dot(v, v))
+
+
+def energy(w: MixedWorld) -> Float64:
+    """Kinetic energy of all dynamic bodies."""
+    var e: Float64 = 0
+    for i in range(len(w.w3.v)):
+        if w.w3.motion[i] == Motion.dynamic:
+            var turn = w.w3.q[i].conjugate().rotate(w.w3.w[i])
+            e += 0.5 * Float64(w.w3.mass[i] * dot(w.w3.v[i], w.w3.v[i]) + dot(turn * turn, w.w3.inertia[i]))
+    for p in range(len(w.w2s)):
+        for i in range(len(w.w2s[p].v)):
+            if w.w2s[p].motion[i] == Motion.dynamic:
+                var v = w.w2s[p].v[i]
+                var turn = w.w2s[p].w[i]
+                e += 0.5 * Float64(w.w2s[p].mass[i] * (v[0] * v[0] + v[1] * v[1]) + w.w2s[p].inertia[i] * turn * turn)
+    return e
 
 
 @fieldwise_init
@@ -151,12 +167,13 @@ def train_side(n: Int, gap: Real, three: Bool, on: Bool = True, speed: Real = 60
     var past = List[Bool](length=n, fill=False)
     var was = List[Vec3](length=n, fill=Vec3(-1, 0, 0, 0))
     var r = Run(0, 0, 0)
+    var first = energy(w)
     for _ in range(120):
         w.step(DT)
+        r.energy = max(r.energy, energy(w) / first)
         for k in range(n):
             var s = w.body(es[k]).slot
             var c = w.w3.c[s] if three else Vec3(w.w2s[0].c[s][0], w.w2s[0].c[s][1], 0, 0)
-            r.vmax = max(r.vmax, speed3(w.w3.v[s]) if three else abs(w.w2s[0].v[s][0]))
             if not isfinite(c[0]) or not isfinite(c[1]) or not isfinite(c[2]):
                 r.bad += 1
             elif was[k][0] <= 0 and c[0] > 0:
@@ -185,13 +202,14 @@ def train_down(n: Int, gap: Real, motion: Motion, side: Real, q: Quat, on: Bool 
     var past = List[Bool](length=n, fill=False)
     var was = List[Seen](length=n, fill=seen(w, plate, es[0]))
     var r = Run(0, 0, 0)
+    var first = energy(w)
     for _ in range(120):
         for k in range(n):
             was[k] = seen(w, plate, es[k])
         w.step(DT)
+        r.energy = max(r.energy, energy(w) / first)
         for k in range(n):
             var s = w.body(es[k]).slot
-            r.vmax = max(r.vmax, speed3(w.w3.v[s]))
             if not isfinite(w.w3.c[s][0]) or not isfinite(w.w3.c[s][1]) or not isfinite(w.w3.c[s][2]):
                 r.bad += 1
             else:
@@ -937,7 +955,8 @@ def main() raises:
     s.eqi(into_3d.past, 0, "trains: no 2D box is ever behind the face of a 3D wall")
     s.eqi(into_plate.past, 0, "trains: no 3D box goes through a 2D plate, static, dynamic or kinematic")
     s.eqi(into_2d.bad + into_3d.bad + into_plate.bad, 0, "trains: every position finite")
-    s.check(max(into_2d.vmax, max(into_3d.vmax, into_plate.vmax)) < 600.6, "trains: no body gets faster than the train")
+    # one body may get faster than the train: the others give it their energy
+    s.check(max(into_2d.energy, max(into_3d.energy, into_plate.energy)) < 1.001, "trains: the energy never exceeds the start")
     var without = [train_side(100, 0.05, True, False).past, train_side(100, 0.05, False, False).past, train_down(100, 0.05, Motion.static, 1, Quat.identity(), False).past]
     s.check(without[0] > 0 and without[1] > 0 and without[2] > 0, "control: with the sweep off bodies do cross")
 

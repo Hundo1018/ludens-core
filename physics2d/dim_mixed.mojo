@@ -3132,6 +3132,7 @@ struct MixedWorld(Movable):
         `max_mass_ratio` holds across dimensions: a 2D plate under a heavy 3D
         box acts, in every contact row it is in, with at least the box's
         mass / `max_mass_ratio`, and so do the 2D bodies stacked with it.
+        A body with any such contact counts as held there (`World.ext_held`).
         Called before the worlds' `_prepare`, which reads it.
 
         A 3D body on the rim of a plate wedges it aside, and counts as well.
@@ -3144,8 +3145,16 @@ struct MixedWorld(Movable):
         slower than that along the normal or was scaled last step, the rule
         of `World._mass_scales` (a light body in flight is not made heavier)."""
         self.w3.ext_mass = List[Real](length=len(self.w3.alive), fill=0)
+        self.w3.ext_held = List[Bool](length=len(self.w3.alive), fill=False)
         for pk in range(len(self.w2s)):
             self.w2s[pk].ext_mass = List[Real](length=len(self.w2s[pk].alive), fill=0)
+            self.w2s[pk].ext_held = List[Bool](length=len(self.w2s[pk].alive), fill=False)
+        for k in range(len(self.cross)):
+            self.w3.ext_held[self.cross[k].a] = True
+            self.w2s[self.cross[k].plane].ext_held[self.cross[k].b] = True
+        for k in range(len(self.faces)):
+            self.w3.ext_held[self.faces[k].a] = True
+            self.w2s[self.faces[k].plane].ext_held[self.faces[k].b] = True
         for k in range(len(self.cross)):
             var ct = self.cross[k]
             var pk = ct.plane
