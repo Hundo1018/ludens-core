@@ -19,7 +19,7 @@ from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
-from collision.collider_set import ColliderSet, Pose3, SHAPE_BOX, SHAPE_CAPSULE
+from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.manifold import Axes3
 from collision.narrow_batch import PAIR_STRIDE, NarrowBatch, OUT_STRIDE, O_HIT, O_COUNT, O_NORMAL, O_POINTS
 from collision.gpu_narrow import GpuNarrow
@@ -102,7 +102,7 @@ def main() raises:
                 pw = max(pw, abs(Float64(dev.out[o + O_POINTS + 4 * c + 3] - host.out[o + O_POINTS + 4 * c + 3])))
             var ka = Int(host.inp[k * PAIR_STRIDE])
             var kb = Int(host.inp[k * PAIR_STRIDE + 1])
-            if min(ka, kb) == SHAPE_BOX and max(ka, kb) == SHAPE_CAPSULE:
+            if min(ka, kb) == ShapeKind.box.code() and max(ka, kb) == ShapeKind.capsule.code():
                 worst_bc = max(worst_bc, pw)
             else:
                 worst = max(worst, pw)

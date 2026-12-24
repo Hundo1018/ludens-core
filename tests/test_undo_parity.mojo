@@ -7,7 +7,7 @@ on the way back and forth, both worlds are the one that was recorded there (`Vie
 history. There every kind of edit is begun once more and aborted, which must leave nothing, and then both worlds run 120
 ticks beside one that was loaded from the save recorded there."""
 
-from collision.collider_set import CompoundSpec, SHAPE_TRIMESH
+from collision.collider_set import CompoundSpec, ShapeKind
 from embed.entities import NO_ENTITY
 from embed.undo import EditLog, SnapshotUndo, UndoLog
 from embed.undo_rows import due_of
@@ -212,7 +212,7 @@ def body(w: EmbedWorld, mut rng: SplitMix64, motion: BodyMotion, mesh: Bool = Fa
     var found = List[Int64]()
     for h in w.bodies():
         var i = unpack_body(h).index()
-        if w.scene.bset.motion[i] == motion and (w.scene.colliders.shape[i] == SHAPE_TRIMESH) == mesh:
+        if w.scene.bset.motion[i] == motion and (w.scene.colliders.shape[i] == ShapeKind.trimesh) == mesh:
             found.append(h)
     return one(found, rng)
 

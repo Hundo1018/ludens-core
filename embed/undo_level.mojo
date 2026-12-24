@@ -1,7 +1,7 @@
 """An open transaction of `embed.undo.UndoLog` (ROADMAP 17.43): what was named to it, as it was before the edit, and the
 columns of the whole world that an edit of one body can change elsewhere, from when it was opened."""
 
-from collision.collider_set import SHAPE_HEIGHTFIELD
+from collision.collider_set import ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.entity import Entity
 from embed.entities import pack_entity
@@ -98,7 +98,7 @@ struct Level(Movable):
             part = len(self.parts)
             self.parts.append(MeshPart(world, i))
         self.body_at[h] = len(self.bodies)
-        var dug = existed and row.shape.shape == SHAPE_HEIGHTFIELD
+        var dug = existed and row.shape.shape == ShapeKind.heightfield
         self.bodies.append(BodyBefore(h, existed, row^, part))
         if existed:
             self.slot_was[i] = h

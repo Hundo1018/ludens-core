@@ -19,7 +19,7 @@ from geometry.vec import Real, Vec3, dot, cross, tangent_basis
 from collision.manifold import ContactManifold
 from collision.contact_gen import RawContact
 from collision.contact_events import pack_key
-from collision.collider_set import ColliderSet, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_ELLIPSOID, SHAPE_COMPOUND, SHAPE_TRIMESH, SHAPE_HEIGHTFIELD, SHAPE_SDF
+from collision.collider_set import ColliderSet, ShapeKind
 from .rigid6 import Body6, InvInertiaW
 from .body_set import BodySet
 from collision.material import combine
@@ -369,15 +369,15 @@ def round_core[B: Body6](
     `child` names the child that touched: a sphere child's centre or the
     clamped point on a capsule child's axis, in the body frame."""
     var k = colliders.shape[i]
-    if k == SHAPE_COMPOUND:
+    if k == ShapeKind.compound:
         if child < 0 or child >= colliders.kid_count(i):
             return None
         var d = colliders.kid(i, child)
         var r = colliders.comp_first[colliders.mesh_id[i]] + child
         var lp = colliders.kid_pos[r]
-        if d.kind == SHAPE_SPHERE:
+        if d.kind == ShapeKind.sphere:
             return lp
-        if d.kind == SHAPE_CAPSULE:
+        if d.kind == ShapeKind.capsule:
             var ax = colliders.kid_rot[r].rotate(Vec3(0, 1, 0, 0))
             var y = dot(bset.bodies[i].to_local(p) - lp, ax)
             return lp + ax * min(max(y, -d.half[1]), d.half[1])
@@ -391,9 +391,9 @@ def round_core[B: Body6](
         var hl = colliders.half[i][1]
         var y = bset.bodies[i].to_local(p)[1]
         return Vec3(0, min(max(y, -hl), hl), 0, 0)
-    if k == SHAPE_SPHERE or k == SHAPE_ELLIPSOID:
+    if k == ShapeKind.sphere or k == ShapeKind.ellipsoid:
         return Vec3(0, 0, 0, 0)
-    if k == SHAPE_CAPSULE:
+    if k == ShapeKind.capsule:
         var hl = colliders.half[i][1]
         var y = bset.bodies[i].to_local(p)[1]
         return Vec3(0, min(max(y, -hl), hl), 0, 0)
@@ -406,9 +406,9 @@ def round_reach[B: Body6](
     """How far round collider `i`'s surface lies from its core point along
     unit world direction `n`: the radius, or for an ellipsoid (17.52) its
     support function |diag(radii) R^T n|."""
-    if colliders.shape[i] == SHAPE_COMPOUND and child >= 0:
+    if colliders.shape[i] == ShapeKind.compound and child >= 0:
         return colliders.kid(i, child).half[0]  # sphere / capsule child radius
-    if colliders.shape[i] == SHAPE_ELLIPSOID:
+    if colliders.shape[i] == ShapeKind.ellipsoid:
         var o = bset.bodies[i].act(Vec3(0, 0, 0, 0))
         var ln = bset.bodies[i].to_local(o + n)
         var h = colliders.half[i]
@@ -485,9 +485,9 @@ def make_contact[B: Body6](
         Vec3(0, 0, 0, 0),
         -1,
     )
-    if colliders.shape[rc.a] == SHAPE_ELLIPSOID:
+    if colliders.shape[rc.a] == ShapeKind.ellipsoid:
         pr.ea = colliders.half[rc.a]
-    if colliders.shape[rc.b] == SHAPE_ELLIPSOID:
+    if colliders.shape[rc.b] == ShapeKind.ellipsoid:
         pr.eb = colliders.half[rc.b]
     # 17.44: which child of a compound made this contact (the feat encodings
     # of `contact_gen.try_compound_pair` and `try_mesh_pair`)
@@ -495,10 +495,10 @@ def make_contact[B: Body6](
     var kid_b = -1
     var sa = colliders.shape[rc.a]
     var sb0 = colliders.shape[rc.b]
-    if sa == SHAPE_COMPOUND or sb0 == SHAPE_COMPOUND:
-        if sb0 == SHAPE_TRIMESH or sb0 == SHAPE_HEIGHTFIELD:
+    if sa == ShapeKind.compound or sb0 == ShapeKind.compound:
+        if sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield:
             kid_a = rc.feat >> 16
-        elif sa != SHAPE_SDF and sb0 != SHAPE_SDF and rc.feat >= 1:
+        elif sa != ShapeKind.sdf and sb0 != ShapeKind.sdf and rc.feat >= 1:
             kid_a = (rc.feat - 1) // 1024
             kid_b = (rc.feat - 1) % 1024
     for k in range(rc.m.count):
@@ -520,7 +520,7 @@ def make_contact[B: Body6](
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
-        elif rc.m.depths[k] < 0 and (sb0 == SHAPE_TRIMESH or sb0 == SHAPE_HEIGHTFIELD):
+        elif rc.m.depths[k] < 0 and (sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield):
             # A point on a mesh lies on the triangle; the corner that comes
             # down on it is still a gap away, up to 10 cm for a fast body.
             # That corner is the anchor: a body that turns by 0.4 rad in the

@@ -17,7 +17,7 @@ Flat layouts (world scalar `Real`: f32, or f64 under build-f64):
 """
 
 from geometry.vec import Real, Vec3
-from collision.collider_set import ColliderSet, Pose3, SHAPE_BOX, SHAPE_SPHERE, SHAPE_CAPSULE
+from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.manifold import (
     Axes3,
     ContactManifold,
@@ -31,6 +31,10 @@ from collision.manifold import (
 
 comptime FPtr = Pointer[Real, MutAnyOrigin]  # world scalar (f32, or f64 under build-f64)
 
+# the kinds as the records carry them
+comptime _BOX = ShapeKind.box.code()
+comptime _SPHERE = ShapeKind.sphere.code()
+comptime _CAPSULE = ShapeKind.capsule.code()
 comptime PAIR_STRIDE = 33
 comptime P_KA = 0
 comptime P_KB = 1
@@ -92,20 +96,20 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     var reach = inp[unsafe_offset=r + P_REACH]
     var half = reach * 0.5
     var m = ContactManifold[3]()
-    if ka == SHAPE_BOX and kb == SHAPE_BOX:
+    if ka == _BOX and kb == _BOX:
         m = box_box_manifold(pa, axa, ha, pb, axb, hb, half)
-    elif ka == SHAPE_BOX and kb == SHAPE_SPHERE:
+    elif ka == _BOX and kb == _SPHERE:
         m = sphere_box_manifold(pb, hb[0] + reach, pa, axa, ha)
         m.normal = -m.normal
-    elif ka == SHAPE_BOX and kb == SHAPE_CAPSULE:
+    elif ka == _BOX and kb == _CAPSULE:
         m = capsule_box_manifold(pb, axb[1], hb[1], hb[0] + reach, pa, axa, ha)
         m.normal = -m.normal
-    elif ka == SHAPE_SPHERE and kb == SHAPE_SPHERE:
+    elif ka == _SPHERE and kb == _SPHERE:
         m = sphere_sphere_manifold(pa, ha[0] + half, pb, hb[0] + half)
-    elif ka == SHAPE_SPHERE and kb == SHAPE_CAPSULE:
+    elif ka == _SPHERE and kb == _CAPSULE:
         m = capsule_sphere_manifold(pb, axb[1], hb[1], hb[0] + half, pa, ha[0] + half)
         m.normal = -m.normal
-    elif ka == SHAPE_CAPSULE and kb == SHAPE_CAPSULE:
+    elif ka == _CAPSULE and kb == _CAPSULE:
         m = capsule_capsule_manifold(pa, axa[1], ha[1], ha[0] + half, pb, axb[1], hb[1], hb[0] + half)
     if flip and m.hit:
         m.normal = -m.normal
@@ -123,8 +127,8 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
             res[unsafe_offset=po + 3] = 0
 
 
-def is_batchable(kind: Int) -> Bool:
-    return kind == SHAPE_BOX or kind == SHAPE_SPHERE or kind == SHAPE_CAPSULE
+def is_batchable(kind: ShapeKind) -> Bool:
+    return kind == ShapeKind.box or kind == ShapeKind.sphere or kind == ShapeKind.capsule
 
 
 struct NarrowBatch(Movable):
@@ -149,8 +153,8 @@ struct NarrowBatch(Movable):
         hull or static-mesh collider (those stay on the CPU path)."""
         if not is_batchable(cs.shape[i]) or not is_batchable(cs.shape[j]):
             raise Error("NarrowBatch.add_pair: only box, sphere and capsule colliders batch")
-        self.inp.append(Real(cs.shape[i]))
-        self.inp.append(Real(cs.shape[j]))
+        self.inp.append(Real(cs.shape[i].code()))
+        self.inp.append(Real(cs.shape[j].code()))
         self._side(pose_i, cs.half[i])
         self._side(pose_j, cs.half[j])
         self.inp.append(reach)

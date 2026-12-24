@@ -46,20 +46,7 @@ from geometry.distance_field import sphere_trace
 from geometry.support import SupportCapsule, SupportBox
 from geometry.gjk import Support3
 from .manifold import Axes3
-from .collider_set import (
-    ColliderSet,
-    Pose3,
-    SHAPE_BOX,
-    SHAPE_SPHERE,
-    SHAPE_CAPSULE,
-    SHAPE_HULL,
-    SHAPE_TRIMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_SDF,
-    SHAPE_ELLIPSOID,
-    SHAPE_COMPOUND,
-    ShapeDesc,
-)
+from .collider_set import ColliderSet, Pose3, ShapeDesc, ShapeKind
 from .trimesh import closest_point_on_triangle
 from spatial.bvh import BVH
 from .broadphase import BoxProxy
@@ -236,19 +223,19 @@ def point_distance(
     """Signed distance from world point `p` to collider `i` (see module doc
     for which kinds are exact and which are lower bounds)."""
     var k = cs.shape[i]
-    if k == SHAPE_SPHERE:
+    if k == ShapeKind.sphere:
         var v = p - pose.position
         var n = _unit_or_up(v)
         var r = cs.half[i][0]
         return Probe(length(v) - r, pose.position + n * r, n)
-    if k == SHAPE_CAPSULE:
+    if k == ShapeKind.capsule:
         var seg = _capsule_segment(cs, i, pose)
         var c = _segment_closest(p, seg[0], seg[1])
         var v = p - c
         var n = _unit_or_up(v)
         var r = cs.half[i][0]
         return Probe(length(v) - r, c + n * r, n)
-    if k == SHAPE_BOX:
+    if k == ShapeKind.box:
         var lp = _local(pose, p)
         var h = cs.half[i]
         var q = Vec3(abs(lp[0]) - h[0], abs(lp[1]) - h[1], abs(lp[2]) - h[2], 0)
@@ -273,7 +260,7 @@ def point_distance(
         var ln = Vec3(0, 0, 0, 0)
         ln[ax] = sgn
         return Probe(q[ax], _world(pose, cp), _world_dir(pose, ln))
-    if k == SHAPE_HULL:
+    if k == ShapeKind.hull:
         ref hs = cs.hulls[cs.hull_id[i]]
         var lp = _local(pose, p)
         var best = Real(-1e30)
@@ -286,10 +273,10 @@ def point_distance(
                 best_n = n
         var cp = lp - best_n * best
         return Probe(best, _world(pose, cp), _world_dir(pose, best_n))
-    if k == SHAPE_COMPOUND:  # ROADMAP 17.44: the nearest child, exact per child
+    if k == ShapeKind.compound:  # ROADMAP 17.44: the nearest child, exact per child
         var pr = cs.compound_probe(i, pose, p)
         return Probe(pr[0], pr[1], pr[2])
-    if k == SHAPE_ELLIPSOID:  # ROADMAP 17.52: GJK on the exact support; EPA inside
+    if k == ShapeKind.ellipsoid:  # ROADMAP 17.52: GJK on the exact support; EPA inside
         var se = cs.support_ellipsoid(i, pose)
         var pt = SupportCapsule(p, Vec3(0, 1, 0, 0), 0, 0)
         var dd = support_distance(pt, 0, se, 0)
@@ -297,7 +284,7 @@ def point_distance(
             return Probe(dd.dist, dd.pb, -dd.normal)
         var w = epa3(pt, se)
         return Probe(-w.depth, w.point_b, -w.normal)
-    if k == SHAPE_SDF:  # ROADMAP 17.52: the grid's own trilinear distance
+    if k == ShapeKind.sdf:  # ROADMAP 17.52: the grid's own trilinear distance
         ref g = cs.sdfs[cs.mesh_id[i]]
         var d = g.distance(p)
         var gr = g.gradient(p)
@@ -609,7 +596,7 @@ def _ray_one(
     backfaces: Bool = True,
 ) -> Hit:
     var k = cs.shape[i]
-    if k == SHAPE_SPHERE:
+    if k == ShapeKind.sphere:
         var r = cs.half[i][0]
         var m = o - pose.position
         var bq = dot(m, d)
@@ -624,7 +611,7 @@ def _ray_one(
             return Hit.miss()
         var p = o + d * t
         return Hit(True, i, t, p, _unit_or_up(p - pose.position), cq <= 0)
-    if k == SHAPE_COMPOUND:
+    if k == ShapeKind.compound:
         # ROADMAP 17.44: sphere tracing on the union's exact distance
         # (1-Lipschitz, so full steps)
         var t = Real(0)
@@ -636,7 +623,7 @@ def _ray_one(
             if t > max_t:
                 break
         return Hit.miss()
-    if k == SHAPE_ELLIPSOID:
+    if k == ShapeKind.ellipsoid:
         # ROADMAP 17.52: the unit-sphere test in the frame scaled by 1/radii
         var h = cs.half[i]
         var lo = _local(pose, o)
@@ -657,7 +644,7 @@ def _ray_one(
         var lp = lo + ld * t
         var gn = Vec3(lp[0] / (h[0] * h[0]), lp[1] / (h[1] * h[1]), lp[2] / (h[2] * h[2]), 0)
         return Hit(True, i, t, o + d * t, _world_dir(pose, _unit_or_up(gn)), cq <= 0)
-    if k == SHAPE_BOX:
+    if k == ShapeKind.box:
         var lo = _local(pose, o)
         var ld = Vec3(dot(d, pose.axes[0]), dot(d, pose.axes[1]), dot(d, pose.axes[2]), 0)
         var h = cs.half[i]
@@ -669,7 +656,7 @@ def _ray_one(
         var ln = Vec3(0, 0, 0, 0)
         ln[res[1]] = res[2]
         return Hit(True, i, res[0], o + d * res[0], _world_dir(pose, ln), False)
-    if k == SHAPE_HULL:
+    if k == ShapeKind.hull:
         ref hs = cs.hulls[cs.hull_id[i]]
         var lo = _local(pose, o)
         var ld = Vec3(dot(d, pose.axes[0]), dot(d, pose.axes[1]), dot(d, pose.axes[2]), 0)
@@ -696,10 +683,10 @@ def _ray_one(
             if t0 > t1:
                 return Hit.miss()
         return Hit(True, i, t0, o + d * t0, _world_dir(pose, n_enter), not entered)
-    if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD:
+    if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
         var none = List[Hit]()
         return _ray_mesh(cs, i, o, d, max_t, backfaces, none, False)
-    if k == SHAPE_SDF:
+    if k == ShapeKind.sdf:
         # the shared sphere tracer (17.52, `geometry.distance_field`); the
         # trilinear grid is not exactly 1-Lipschitz, so its 0.9 step scale
         var tr = sphere_trace(cs.sdfs[cs.mesh_id[i]], o, d, max_t, _SKIN, 0.9, _MAX_ITERS * 4)
@@ -798,7 +785,7 @@ def ray_cast_all(
     var all = List[Hit]()
     for i in _candidates(cs, poses, _box_around(origin, origin + d * max_t, 0), f):
         var k = cs.shape[i]
-        if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD:
+        if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
             _ = _ray_mesh(cs, i, origin, d, max_t, f.backfaces, all, True)
         else:
             var h = _ray_one(cs, i, poses[i], origin, d, max_t, f.backfaces)
@@ -852,12 +839,12 @@ struct QueryShape(Copyable, Movable):
     capsule (local-y axis) or hull (vertices). Same conventions as the
     collider kinds."""
 
-    var kind: Int
+    var kind: ShapeKind
     var half: Vec3  # box half extents; sphere / capsule: (r, half length, r)
     var verts: List[Vec3]  # hull vertices (local)
     var rounding: Real  # box only: corner / edge radius (0 = sharp)
 
-    def __init__(out self, kind: Int, half: Vec3, var verts: List[Vec3], rounding: Real = 0):
+    def __init__(out self, kind: ShapeKind, half: Vec3, var verts: List[Vec3], rounding: Real = 0):
         self.kind = kind
         self.half = half
         self.verts = verts^
@@ -865,38 +852,38 @@ struct QueryShape(Copyable, Movable):
 
     @staticmethod
     def box(half: Vec3) -> Self:
-        return Self(SHAPE_BOX, half, List[Vec3]())
+        return Self(ShapeKind.box, half, List[Vec3]())
 
     @staticmethod
     def rounded_box(half: Vec3, r: Real) -> Self:
         """A box of the same outer half extents with edges and corners
         rounded by `r`: its core is the box shrunk by `r`, so overlaps up to
         `r` deep still have a defined push-out direction (`shape_penetrations`)."""
-        return Self(SHAPE_BOX, half, List[Vec3](), max(Real(0), min(r, min(half[0], min(half[1], half[2])))))
+        return Self(ShapeKind.box, half, List[Vec3](), max(Real(0), min(r, min(half[0], min(half[1], half[2])))))
 
     @staticmethod
     def sphere(r: Real) -> Self:
-        return Self(SHAPE_SPHERE, Vec3(r, 0, r, 0), List[Vec3]())
+        return Self(ShapeKind.sphere, Vec3(r, 0, r, 0), List[Vec3]())
 
     @staticmethod
     def capsule(r: Real, half_len: Real) -> Self:
-        return Self(SHAPE_CAPSULE, Vec3(r, half_len, r, 0), List[Vec3]())
+        return Self(ShapeKind.capsule, Vec3(r, half_len, r, 0), List[Vec3]())
 
     @staticmethod
     def hull(var verts: List[Vec3]) -> Self:
-        return Self(SHAPE_HULL, Vec3(0, 0, 0, 0), verts^)
+        return Self(ShapeKind.hull, Vec3(0, 0, 0, 0), verts^)
 
     def core(self, pose: Pose3) -> Tuple[List[Vec3], Real]:
         """World core points and radius (see `geometry.gjk_distance`)."""
         var pts = List[Vec3]()
-        if self.kind == SHAPE_SPHERE:
+        if self.kind == ShapeKind.sphere:
             pts.append(pose.position)
             return (pts^, self.half[0])
-        if self.kind == SHAPE_CAPSULE:
+        if self.kind == ShapeKind.capsule:
             pts.append(pose.position - pose.axes[1] * self.half[1])
             pts.append(pose.position + pose.axes[1] * self.half[1])
             return (pts^, self.half[0])
-        if self.kind == SHAPE_BOX:
+        if self.kind == ShapeKind.box:
             var rr = self.rounding
             var h = Vec3(self.half[0] - rr, self.half[1] - rr, self.half[2] - rr, 0)
             for c in range(8):
@@ -913,7 +900,7 @@ struct QueryShape(Copyable, Movable):
 def _collider_core(cs: ColliderSet, i: Int, pose: Pose3) -> Tuple[List[Vec3], Real]:
     """Core points + radius of a CONVEX collider (box, sphere, capsule, hull)."""
     var k = cs.shape[i]
-    if k == SHAPE_HULL:
+    if k == ShapeKind.hull:
         ref hs = cs.hulls[cs.hull_id[i]]
         var pts = List[Vec3](capacity=hs.nv())
         for v in range(hs.nv()):
@@ -957,7 +944,7 @@ def shape_distance(
     nearest candidate triangle within `search` for meshes (then also the
     triangle index; -1 otherwise)."""
     var k = cs.shape[i]
-    if k == SHAPE_COMPOUND:  # ROADMAP 17.44: the nearest child
+    if k == ShapeKind.compound:  # ROADMAP 17.44: the nearest child
         var cloud = ConvexPoly[3]()
         for q in range(len(pts)):
             cloud.add(pts[q])
@@ -967,12 +954,12 @@ def shape_distance(
             if dd.dist < best.dist:
                 best = dd
         return (best, -1)
-    if k == SHAPE_ELLIPSOID:  # ROADMAP 17.52: exact, through its support mapping
+    if k == ShapeKind.ellipsoid:  # ROADMAP 17.52: exact, through its support mapping
         var cloud = ConvexPoly[3]()
         for q in range(len(pts)):
             cloud.add(pts[q])
         return (support_distance(cloud, r, cs.support_ellipsoid(i, pose), 0), -1)
-    if k == SHAPE_SDF:
+    if k == ShapeKind.sdf:
         # the query's core points against the grid: a lower bound for a
         # sphere / capsule core, the vertex distance for a box or hull
         var best = ConvexDistance(Real(1e30), pts[0], pts[0], Vec3(0, 1, 0, 0), False)
@@ -982,7 +969,7 @@ def shape_distance(
             if dd < best.dist:
                 best = ConvexDistance(dd, pts[q] - pr.normal * r, pr.point, -pr.normal, dd <= 0)
         return (best, -1)
-    if k != SHAPE_TRIMESH and k != SHAPE_HEIGHTFIELD:
+    if k != ShapeKind.trimesh and k != ShapeKind.heightfield:
         var c = _collider_core(cs, i, pose)
         return (convex_distance(pts, r, c[0], c[1]), -1)
     var rr = min(search, Real(1e6))
@@ -1009,17 +996,17 @@ def closest_points(
     (GJK); one side a mesh uses its nearest candidate triangle within
     `search`. Two meshes are not supported: distance 1e30."""
     var ki = cs.shape[i]
-    if ki == SHAPE_TRIMESH or ki == SHAPE_HEIGHTFIELD or ki == SHAPE_SDF:
+    if ki == ShapeKind.trimesh or ki == ShapeKind.heightfield or ki == ShapeKind.sdf:
         var kj = cs.shape[j]
-        if kj == SHAPE_TRIMESH or kj == SHAPE_HEIGHTFIELD or kj == SHAPE_SDF:
+        if kj == ShapeKind.trimesh or kj == ShapeKind.heightfield or kj == ShapeKind.sdf:
             return ConvexDistance(Real(1e30), poses[i].position, poses[j].position, Vec3(0, 1, 0, 0), False)
         var rev = closest_points(cs, poses, j, i, search)
         return ConvexDistance(rev.dist, rev.pb, rev.pa, -rev.normal, rev.overlap)
-    if ki == SHAPE_COMPOUND or cs.shape[j] == SHAPE_COMPOUND:
+    if ki == ShapeKind.compound or cs.shape[j] == ShapeKind.compound:
         # ROADMAP 17.44: the nearest child pair; a mesh / SDF side is not
         # supported (no core cloud for a child)
         var kj = cs.shape[j]
-        if kj == SHAPE_TRIMESH or kj == SHAPE_HEIGHTFIELD or kj == SHAPE_SDF:
+        if kj == ShapeKind.trimesh or kj == ShapeKind.heightfield or kj == ShapeKind.sdf:
             return ConvexDistance(Real(1e30), poses[i].position, poses[j].position, Vec3(0, 1, 0, 0), False)
         var best = ConvexDistance(Real(1e30), poses[i].position, poses[j].position, Vec3(0, 1, 0, 0), False)
         for a in range(cs.kid_count(i)):
@@ -1028,11 +1015,11 @@ def closest_points(
                 if dd.dist < best.dist:
                     best = dd
         return best
-    if ki == SHAPE_ELLIPSOID:
+    if ki == ShapeKind.ellipsoid:
         var kj = cs.shape[j]
-        if kj == SHAPE_ELLIPSOID:
+        if kj == ShapeKind.ellipsoid:
             return support_distance(cs.support_ellipsoid(i, poses[i]), 0, cs.support_ellipsoid(j, poses[j]), 0)
-        if kj == SHAPE_TRIMESH or kj == SHAPE_HEIGHTFIELD or kj == SHAPE_SDF:
+        if kj == ShapeKind.trimesh or kj == ShapeKind.heightfield or kj == ShapeKind.sdf:
             # not supported (17.52): no core cloud for the ellipsoid side
             return ConvexDistance(Real(1e30), poses[i].position, poses[j].position, Vec3(0, 1, 0, 0), False)
         var rev = closest_points(cs, poses, j, i, search)
@@ -1123,7 +1110,7 @@ def shape_cast(
     best.t = max_t
     for i in _candidates(cs, poses, sweep, f):
         var k = cs.shape[i]
-        if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD:
+        if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
             var tris = List[Int]()
             cs.mesh_candidates(i, sweep, tris)
             for c in range(len(tris)):
@@ -1132,7 +1119,7 @@ def shape_cast(
                 var r = _cast_convex(core[0], core[1], _tri_core(cs, i, tris[c]), 0, u, best.t)
                 if r[0] >= 0 and (r[0] < best.t or not best.hit):
                     best = Hit(True, i, r[0], r[1].pb, -r[1].normal, r[0] == 0, tris[c])
-        elif k == SHAPE_SDF or k == SHAPE_ELLIPSOID or k == SHAPE_COMPOUND:
+        elif k == ShapeKind.sdf or k == ShapeKind.ellipsoid or k == ShapeKind.compound:
             # SDF: not convex; ellipsoid: no core cloud (17.52) --
             # conservative advancement by the distance
             var t = Real(0)
@@ -1254,25 +1241,25 @@ def ray_cast_indexed[S: SceneQuery](
 def kid_distance[A: Support3](cs: ColliderSet, a: A, ra: Real, d: ShapeDesc, pose: Pose3) -> ConvexDistance:
     """Distance from support shape `a` (+ radius `ra`) to convex child `d`
     at `pose`, exact through the child's support mapping."""
-    if d.kind == SHAPE_BOX:
+    if d.kind == ShapeKind.box:
         return support_distance(a, ra, SupportBox(pose.position, pose.axes[0], pose.axes[1], pose.axes[2], d.half), 0)
-    if d.kind == SHAPE_SPHERE:
+    if d.kind == ShapeKind.sphere:
         return support_distance(a, ra, SupportCapsule(pose.position, pose.axes[1], 0, 0), d.half[0])
-    if d.kind == SHAPE_CAPSULE:
+    if d.kind == ShapeKind.capsule:
         return support_distance(a, ra, SupportCapsule(pose.position, pose.axes[1], 0, d.half[1]), d.half[0])
-    if d.kind == SHAPE_ELLIPSOID:
+    if d.kind == ShapeKind.ellipsoid:
         return support_distance(a, ra, cs.support_ellipsoid_d(d, pose), 0)
     return support_distance(a, ra, cs.hull_world_d(d, pose), 0)
 
 
 def desc_distance(cs: ColliderSet, da: ShapeDesc, pa: Pose3, db: ShapeDesc, pb: Pose3) -> ConvexDistance:
     """Distance between two convex shapes given as descriptors."""
-    if da.kind == SHAPE_BOX:
+    if da.kind == ShapeKind.box:
         return kid_distance(cs, SupportBox(pa.position, pa.axes[0], pa.axes[1], pa.axes[2], da.half), 0, db, pb)
-    if da.kind == SHAPE_SPHERE:
+    if da.kind == ShapeKind.sphere:
         return kid_distance(cs, SupportCapsule(pa.position, pa.axes[1], 0, 0), da.half[0], db, pb)
-    if da.kind == SHAPE_CAPSULE:
+    if da.kind == ShapeKind.capsule:
         return kid_distance(cs, SupportCapsule(pa.position, pa.axes[1], 0, da.half[1]), da.half[0], db, pb)
-    if da.kind == SHAPE_ELLIPSOID:
+    if da.kind == ShapeKind.ellipsoid:
         return kid_distance(cs, cs.support_ellipsoid_d(da, pa), 0, db, pb)
     return kid_distance(cs, cs.hull_world_d(da, pa), 0, db, pb)
