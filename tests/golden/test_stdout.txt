@@ -479,7 +479,7 @@ state_io snapshot of the pair: 16744 bytes
 [PASS] cylinder - 11 / 11 checks
 --- tests/test_dbvh.mojo ---
   1e4 boxes, 5 frames: brute-force pairs 2306
-[PASS] dbvh - 5 / 5 checks
+[PASS] dbvh - 17 / 17 checks
 --- tests/test_dcga.mojo ---
   worst |incidence| on the torus surface: 1.5258789e-05
   worst sphere discrepancy: 7.6293945e-06
