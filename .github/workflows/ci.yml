@@ -91,13 +91,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pixi-install
       # each file's time in the last merged run on this branch or on main (the
-      # gate job saves it): shards are balanced by it (scripts/shard_plan.py)
+      # gate job saves it): shards are balanced by it (scripts/shard_plan.py).
+      # `fresh` picks it once: a shard that waits for a runner while another
+      # run saves new times would otherwise split the files another way
       - name: file times from an earlier run
         uses: actions/cache/restore@v4
         with:
           path: build/test_times.txt
-          key: gate-times-${{ github.run_id }}
-          restore-keys: gate-times-
+          key: ${{ needs.fresh.outputs.times || 'gate-times-none' }}
       # outputs of files whose inputs have not changed (scripts/test_cache.py);
       # the nightly reuses none and runs every file
       - name: reusable test outputs from an earlier run
@@ -105,8 +106,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/test_cache
-          key: test-outputs-${{ github.run_id }}
-          restore-keys: test-outputs-
+          key: ${{ needs.fresh.outputs.outputs || 'test-outputs-none' }}
       - name: build, then shard ${{ matrix.shard }} of 6 (balanced by file time)
         env:
           LUDENS_TEST_JOBS: 4
@@ -157,13 +157,11 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: build/test_times.txt
-          key: gate-times-${{ github.run_id }}
-          restore-keys: gate-times-
+          key: ${{ needs.fresh.outputs.times || 'gate-times-none' }}
       - uses: actions/cache/restore@v4
         with:
           path: build/test_cache
-          key: test-outputs-${{ github.run_id }}
-          restore-keys: test-outputs-
+          key: ${{ needs.fresh.outputs.outputs || 'test-outputs-none' }}
       - name: gate (every file once, summary, golden compare)
         env:
           LUDENS_TEST_CACHE: build/test_cache
@@ -313,7 +311,24 @@ jobs:
       actions: read
     outputs:
       run: ${{ steps.f.outputs.run }}
+      times: ${{ steps.times.outputs.cache-matched-key }}
+      outputs: ${{ steps.outputs.outputs.cache-matched-key }}
     steps:
+      # the caches that every shard and the gate job of this run restore
+      - id: times
+        uses: actions/cache/restore@v4
+        with:
+          path: build/test_times.txt
+          key: gate-times-${{ github.run_id }}
+          restore-keys: gate-times-
+          lookup-only: true
+      - id: outputs
+        uses: actions/cache/restore@v4
+        with:
+          path: build/test_cache
+          key: test-outputs-${{ github.run_id }}
+          restore-keys: test-outputs-
+          lookup-only: true
       - id: f
         env:
           GH_TOKEN: ${{ github.token }}
