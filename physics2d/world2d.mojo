@@ -43,6 +43,7 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
+from .flyby import circle_passes, circle_passes_tile
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, ONE_WAY_TOLERANCE
 
@@ -634,6 +635,17 @@ struct World2(Movable):
         var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
         return SPECULATIVE + len2(dv) * dt
 
+    def _on_the_way(self, i: Int, dt: Real) -> Vec2:
+        """The mean velocity of body i in the tick when nothing touches it."""
+        if self.motion[i] != Motion.dynamic:
+            return self.v[i]
+        var g = self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]
+        return self.v[i] + g * (dt * Real(self.substeps + 1) / Real(2 * self.substeps))
+
+    def _passes(self, i: Int, j: Int, m: Manifold2, dt: Real) -> Bool:
+        """Is body i a circle that goes by body j in this tick?"""
+        return circle_passes(self.world_shape[i], self.c[i], self._on_the_way(i, dt), m, self.world_shape[j], self.c[j], self._on_the_way(j, dt), self.w[j], dt)
+
     def _one_way_ok(self, a: Int, b: Int, m: Manifold2) -> Bool:
         """A contact with a one-way platform holds only when it pushes the
         other body up and that body was above the platform at the step start."""
@@ -697,7 +709,9 @@ struct World2(Movable):
                         if self.tiles.kinds[y * self.tiles.width + x] == Tile.empty:
                             continue
                         var m = collide_tile(self.tiles, x, y, self.world_shape[i], spec, one_way)
-                        if m.count > 0:
+                        if m.count > 0 and not circle_passes_tile(
+                            self.tiles, x, y, self.world_shape[i], self.c[i], self._on_the_way(i, dt), m, self.lo[i], self.hi[i], spec, one_way, dt
+                        ):
                             var cell = y * self.tiles.width + x
                             self._add_contact(-1, i, cell, (i << 32) | _TILE_BIT | cell, m)
             # bodies after i in x order
@@ -715,7 +729,7 @@ struct World2(Movable):
                 var a = min(i, j)
                 var b = max(i, j)
                 var m = collide(self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
-                if m.count == 0:
+                if m.count == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
                     continue
                 if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
                     continue

@@ -200,8 +200,6 @@ from .dim_over import (
     OverPoint,
     Plate,
     PlateHit,
-    outside,
-    flies_past,
     points_over,
     plate_cast,
     plate_gap,
@@ -209,6 +207,7 @@ from .dim_over import (
     OVER_MAX,
     STEEPEST,
 )
+from .flyby import flies_past, outside
 from .dim_tiles import CellMark, TileSheet, fewest, near_cell
 from .tile2d import ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, holds, solid_for_cast
 

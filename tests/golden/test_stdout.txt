@@ -2325,6 +2325,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_extreme - 59 / 59 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
+--- tests/test_dim_flyby.mojo ---
+[PASS] dim_flyby - 27 / 27 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 141 / 141 checks
 --- tests/test_dim_joint_group.mojo ---
@@ -2340,7 +2342,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_sleep.mojo ---
-[PASS] dim_sleep - 413 / 413 checks
+[PASS] dim_sleep - 409 / 409 checks
 --- tests/test_dim_sleep_mixed.mojo ---
 [PASS] dim_sleep_mixed - 276 / 276 checks
 --- tests/test_dim_planes.mojo ---

@@ -41,10 +41,11 @@ from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.gjk import Support3
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
-from .shape2d import Poly2, Rot2, cross_sv, dot2, left_perp, len2, norm2
+from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .dim_world import Shape3, SHAPE3_SPHERE
+from .flyby import flies_past, outside
 
 comptime FACE_DEPTH: Real = 0.02
 """A 3D body reaches at most this far past the plane where it lies on a 2D
@@ -215,36 +216,6 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         return OverPoint(r, normal, n2, False, sep, sep + min(closing, Real(0)) * self.dt)
 
 
-def flies_past(shape: Poly2, c: Vec2, vel: Vec2, spin: Real, at: Vec2, height: Real, v: Vec2, comes: Real, within: Real, dt: Real) -> Bool:
-    """Does a point stay farther than `within`, and 1 mm more, from a flat 2D
-    shape for the whole tick? The shape moves at `vel` and turns at `spin` about `c`. The
-    point is over `at` in the plane, at `height` from it, and moves at `v` in
-    the plane and `comes` along the normal."""
-    var arm = at - c
-    var go = v - vel
-    var fast = sqrt(dot2(go, go) + comes * comes)
-    if spin != 0:
-        fast += abs(spin) * (len2(arm) + len2(go) * dt)
-    var t: Real = 0
-    var last = Real.max
-    for _ in range(64):
-        var p = arm + go * t
-        if spin != 0:
-            p = Rot2.from_angle(-spin * t).rotate(p)
-        var off = max(outside(shape, c + p), Real(0))
-        var h = height + comes * t
-        var free = sqrt(off * off + h * h) - within
-        if free <= CAST_TOLERANCE:
-            return False
-        # without a turn the distance to a convex shape falls and then rises along a line
-        if fast * (dt - t) <= free or (spin == 0 and free > last + Real(1e-4)):
-            return True
-        last = free
-        # it cannot be there sooner than this
-        t += free / fast
-    return False
-
-
 @fieldwise_init
 struct OverPoint(Copyable, ImplicitlyCopyable, Movable):
     var r: Vec3  # from the 3D body's centre, world axes
@@ -253,27 +224,6 @@ struct OverPoint(Copyable, ImplicitlyCopyable, Movable):
     var level: Bool  # `normal` is the plane's, and n2 is 0
     var sep: Real  # distance along the normal, below 0 inside
     var soon: Real  # at the end of the tick, if they come nearer; else `sep`
-
-
-def outside(s: Poly2, p: Vec2) -> Real:
-    """How far the point is outside the outline of a placed 2D shape; not
-    above 0 inside."""
-    if s.count == 1:
-        return len2(p - s.vert(0)) - s.radius
-    if s.count > 2:
-        var out: Real = -1e30
-        for k in range(s.count):
-            out = max(out, dot2(s.norm(k), p - s.vert(k)))
-        if out <= 0:
-            return out - s.radius
-    var near: Real = 1e30
-    for k in range(s.count):
-        var a = s.vert(k)
-        var e = s.vert(k + 1 if k + 1 < s.count else 0) - a
-        var l = dot2(e, e)
-        var t = min(max(dot2(p - a, e) / l, Real(0)), Real(1)) if l > 0 else Real(0)
-        near = min(near, len2(p - a - e * t))
-    return near - s.radius
 
 
 def nearest_on(s: Poly2, p: Vec2) -> Vec2:
