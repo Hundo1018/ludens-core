@@ -230,7 +230,7 @@ struct HullShape(Copyable, Movable, Deinitable):
                 plane.swap_elements(k, k - 1)
                 k -= 1
         for t in plane:
-            self._add_face(normal[t].cast[DType.float32]())
+            self._add_face(normal[t].cast[WorldType]())
 
     def _add_face(mut self, n: Vec3):
         var d = dot(n, self.vert(0))
