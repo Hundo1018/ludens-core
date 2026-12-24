@@ -10,7 +10,9 @@ a box sliding across a floor of tiles does not catch on the seams between
 them (the "ghost collision" of per-tile boxes). A contact whose SAT normal
 would point through a covered edge is replaced by a contact against the
 exposed edge the body penetrates least. A slope's diagonal is always
-exposed.
+exposed. What a cell's corner does is decided by all four cells around it
+(`_holds`): the top of a roof of two slopes holds a body, although neither
+slope has both of its edges exposed there.
 
 One-way cells expose only their top edge and only to a body whose lowest
 point was above it (within `ONE_WAY_TOLERANCE`) at the start of the step;
@@ -20,7 +22,7 @@ a body jumping up through one, or one told to drop through
 
 from geometry.vec import Real, Vec2
 from .shape2d import Poly2, dot2
-from .collide2d import Manifold2, collide, collide_face
+from .collide2d import LINEAR_SLOP, Manifold2, collide, collide_face
 
 
 enum Tile(Equatable, ImplicitlyCopyable, Writable):
@@ -73,6 +75,8 @@ enum Side(Equatable, ImplicitlyCopyable, Writable):
 
 
 comptime ONE_WAY_TOLERANCE: Real = 0.02
+comptime _ROOT_HALF: Real = 0.70710678
+comptime _CORNER_SLACK: Real = 0.01  # sine of how far a normal may lean over the ground at a corner
 
 
 @always_inline
@@ -197,34 +201,90 @@ struct TileGrid2(Copyable, Movable):
         return not _covers(self.get(x, y + 1), Side.down)
 
 
-def _allows(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool:
-    """True when normal `n` (tile -> body) is at least 60 degrees away from
-    every covered edge's normal."""
-    for i in range(tile.count):
-        if not grid.edge_exposed(x, y, tile, i) and dot2(n, tile.norm(i)) > Real(0.5):
-            return False
-    return True
+def solid_around(right_up: Tile, left_up: Tile, left_down: Tile, right_down: Tile) -> Int:
+    """What is solid around a grid point, from its four cells: bit k for the
+    45 degrees that begin at 45 k."""
+    var out = 0
+    if right_up == Tile.solid or right_up == Tile.slope_up_left:
+        out |= 0b11
+    elif right_up == Tile.slope_up_right:
+        out |= 0b01
+    if left_up == Tile.solid or left_up == Tile.slope_up_right:
+        out |= 0b11 << 2
+    elif left_up == Tile.slope_up_left:
+        out |= 0b10 << 2
+    if left_down == Tile.solid:
+        out |= 0b11 << 4
+    elif left_down == Tile.slope_up_right:
+        out |= 0b10 << 4
+    if right_down == Tile.solid:
+        out |= 0b11 << 6
+    elif right_down == Tile.slope_up_left:
+        out |= 0b01 << 6
+    return out
 
 
-def _corner_ok(grid: TileGrid2, x: Int, y: Int, tile: Poly2, m: Manifold2) -> Bool:
-    """A normal that is no edge's normal came from a tile corner (a circle or
-    a rounded shape over the corner). Keep it only when both edges at that
-    corner are exposed (a real outer corner); at a corner where a
-    neighbour continues the surface it is the seam between two tiles."""
-    for i in range(tile.count):
-        if dot2(m.normal, tile.norm(i)) > Real(0.9999):
-            return True
-    var p = m.p0.point
+def outer_corner(solid: Int) -> Optional[Tuple[Vec2, Vec2]]:
+    """The two directions between which all of `solid_around` is, counter-clockwise
+    from the first to the second, when that is at most half a turn."""
+    for k in range(8):
+        # the first solid part after four empty ones
+        var turned = ((solid << 8) | solid) >> k
+        if turned & 1 != 0 and (turned >> 4) & 0b1111 == 0:
+            var last = 3
+            while (turned >> last) & 1 == 0:
+                last -= 1
+            return (_way(k), _way(k + last + 1))
+    return None
+
+
+def _way(k: Int) -> Vec2:
+    """The unit vector at 45 k degrees."""
+    var m = k % 8
+    var x: Real = 0 if m % 4 == 2 else (1 if m % 4 == 0 else _ROOT_HALF)
+    var y: Real = 0 if m % 4 == 0 else (1 if m % 4 == 2 else _ROOT_HALF)
+    return Vec2(-x if 2 < m < 6 else x, -y if m > 4 else y)
+
+
+def _corner_at(grid: TileGrid2, x: Int, y: Int, p: Vec2) -> Optional[Tuple[Vec2, Vec2]]:
+    """`outer_corner` of the ground around the corner `p` of cell (x, y)."""
+    var off = (p - grid.origin) / grid.cell
+    var gx = x + Int(off[0] - Real(x) > Real(0.5))
+    var gy = y + Int(off[1] - Real(y) > Real(0.5))
+    return outer_corner(solid_around(grid.get(gx, gy), grid.get(gx - 1, gy), grid.get(gx - 1, gy - 1), grid.get(gx, gy - 1)))
+
+
+def _holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool:
+    """Can cell (x, y) push a body along `n`? Along the normal of an exposed
+    edge, and from a corner of the ground along the normals between those of
+    the two surfaces that meet there."""
     var j = 0
-    var best = Real.max
     for i in range(tile.count):
-        var dd = tile.vert(i) - p
-        var d2 = dot2(dd, dd)
-        if d2 < best:
-            best = d2
+        if dot2(n, tile.norm(i)) > Real(0.9999):
+            return grid.edge_exposed(x, y, tile, i)
+        if dot2(tile.vert(i) - tile.vert(j), n) > 0:
             j = i
-    var prev = (j + tile.count - 1) % tile.count
-    return grid.edge_exposed(x, y, tile, prev) and grid.edge_exposed(x, y, tile, j)
+    var ways = _corner_at(grid, x, y, tile.vert(j))
+    return Bool(ways) and max(dot2(ways.value()[0], n), dot2(ways.value()[1], n)) < _CORNER_SLACK
+
+
+def _separation(body: Poly2, p: Vec2, n: Vec2) -> Real:
+    """Of the body from the line through `p` with normal `n`."""
+    var out = Real.max
+    for i in range(body.count):
+        out = min(out, dot2(body.vert(i) - p, n))
+    return out - body.radius
+
+
+def _other_side(grid: TileGrid2, x: Int, y: Int, p: Vec2, body: Poly2) -> Real:
+    """The separation of the body from the surfaces that meet at the corner `p`
+    of cell (x, y): the larger one."""
+    var ways = _corner_at(grid, x, y, p)
+    if not ways:
+        return -Real.max
+    var a = ways.value()[0]
+    var b = ways.value()[1]
+    return max(_separation(body, p, Vec2(a[1], -a[0])), _separation(body, p, Vec2(-b[1], b[0])))
 
 
 def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real, allow_one_way: Bool) -> Manifold2:
@@ -251,10 +311,11 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
     var m = collide(tile, body, speculative)
     if m.count == 0:
         return m
-    if _allows(grid, x, y, tile, m.normal) and _corner_ok(grid, x, y, tile, m):
+    if _holds(grid, x, y, tile, m.normal):
         return m
     # the exposed edge the body penetrates least, among the edges the
-    # body's centre is outside of
+    # body's centre is outside of. If it penetrates another surface at one of
+    # the edge's ends less, that surface holds it
     var centre = Vec2(0, 0)
     for j in range(body.count):
         centre = centre + body.vert(j)
@@ -264,15 +325,12 @@ def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Real
     for i in range(tile.count):
         if not grid.edge_exposed(x, y, tile, i):
             continue
-        var n = tile.norm(i)
-        var plane = dot2(tile.vert(i), n)
-        if dot2(centre, n) < plane:
+        var a = tile.vert(i)
+        if dot2(centre - a, tile.norm(i)) < 0:
             continue
-        var deepest = Real.max
-        for j in range(body.count):
-            deepest = min(deepest, dot2(body.vert(j), n) - body.radius - plane)
-        if deepest > best_sep:
-            best_sep = deepest
+        var sep = _separation(body, a, tile.norm(i))
+        if sep > best_sep and max(_other_side(grid, x, y, a, body), _other_side(grid, x, y, tile.vert((i + 1) % tile.count), body)) < sep + 0.1 * LINEAR_SLOP:
+            best_sep = sep
             best = i
     if best < 0:
         return Manifold2.empty()

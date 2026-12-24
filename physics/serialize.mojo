@@ -36,7 +36,7 @@ from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
-from collision.collider_set import SHAPE_HULL
+from collision.collider_set import ShapeKind
 from physics.state_io import StateWriter, StateReader
 
 comptime _VERSION = 7
@@ -311,7 +311,7 @@ def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6
     for _ in range(n):
         var i = r.ri()
         var x = r.rf()
-        if i <= last or i >= len(sc.bset.bodies) or sc.colliders.shape[i] != SHAPE_HULL or not (x > 0 and x < Real.max):
+        if i <= last or i >= len(sc.bset.bodies) or sc.colliders.shape[i] != ShapeKind.hull or not (x > 0 and x < Real.max):
             raise Error("physics.serialize: corrupt snapshot (cylinder)")
         sc.colliders.set_round_radius(i, x)
         last = i

@@ -40,7 +40,7 @@ from physics.flip_diffuse import DiffuseParticles
 from geometry.polytope import Polytope
 from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
 from collision.world_query import QueryFilter, QueryShape, pose3_of
-from collision.collider_set import CompoundSpec, SHAPE_HEIGHTFIELD, SHAPE_SDF, SHAPE_TRIMESH
+from collision.collider_set import CompoundSpec, ShapeKind
 from physics.joint_ext import MotorMode
 from physics.mass_props import hull_mass
 from collision.contact_events import ContactEvent
@@ -1090,7 +1090,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Heightfields and distance fields are in world coordinates and cannot follow anything; the world's error says
         so. A triangle mesh can once it is kinematic."""
         var k = self.scene.colliders.shape[slot]
-        if k == SHAPE_HEIGHTFIELD or k == SHAPE_SDF:
+        if k == ShapeKind.heightfield or k == ShapeKind.sdf:
             self.error = "a heightfield or distance field cannot follow its parent: body slot " + String(slot) + " stays where it is"
             return False
         if self.scene.bset.is_static(slot):
@@ -1122,7 +1122,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     q = p.then(b.local)
                     if not q.same(b.at):
                         var k = self.scene.colliders.shape[id.index()]
-                        if k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD or k == SHAPE_SDF:
+                        if k == ShapeKind.trimesh or k == ShapeKind.heightfield or k == ShapeKind.sdf:
                             if not self._can_move(id.index()):
                                 continue
                             mesh = True
@@ -1193,7 +1193,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             ref b = self.scene.bset.bodies[i]
             if not EntityPose(b.position(), b.rotation()).same(q):
                 var s = self.scene.colliders.shape[i]
-                if not q.finite() or ((s == SHAPE_TRIMESH or s == SHAPE_HEIGHTFIELD or s == SHAPE_SDF) and not self._can_move(i)):
+                if not q.finite() or ((s == ShapeKind.trimesh or s == ShapeKind.heightfield or s == ShapeKind.sdf) and not self._can_move(i)):
                     continue
                 ids.append(self.scene.bset.id_of(i))
                 to.append(Pose6(q.pos, q.rot))
@@ -1277,7 +1277,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             h.at = to
             self.ents.ecs.set(self.ents.plan.ent[k], h)
             self.ents.plan.at[k] = to
-            mesh = mesh or self.scene.colliders.shape[i] == SHAPE_TRIMESH
+            mesh = mesh or self.scene.colliders.shape[i] == ShapeKind.trimesh
         self.ents.plan.quiet = quiet
         if mesh:
             self.scene._refresh_kinematic_meshes()

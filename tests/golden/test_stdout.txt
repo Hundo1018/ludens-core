@@ -549,6 +549,8 @@ lattice: 50 / 50  ring: 12
 [PASS] diffsolver - 26 / 26 checks
 --- tests/test_dispatch.mojo ---
 [PASS] dispatch - 10 / 10 checks
+--- tests/test_distance2d.mojo ---
+[PASS] distance2d - 42 / 42 checks
 --- tests/test_distance_field.mojo ---
   unit sphere from 5 m: analytic t 4.0 ( 1 steps )  41^3 grid t 3.999996 ( 9 steps )
   300 points: worst |grid - analytic| 0.0061154366  cell 0.1
@@ -1543,8 +1545,8 @@ released box fell 1.9906697 m in 0.5 s
 --- tests/test_replay.mojo ---
 [PASS] replay - 8 / 8 checks
 --- tests/test_resources.mojo ---
-  bytes per body 302  predicted for 5000 more 1510000  measured 1510000
-  report: bodies 1326000 B, colliders 486000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1812000 B
+  bytes per body 295  predicted for 5000 more 1475000  measured 1475000
+  report: bodies 1326000 B, colliders 444000 B, shapes 0 B, contacts 0 B, joints 0 B, soft 0 B, total 1770000 B
   one 2-triangle mesh: shapes 0 -> 314 bytes
   over the cap: check_room: 13 bodies would exceed max_bodies 12
   10 boxes on a floor, cap 3: cache 3  dropped over 60 steps 238
@@ -2142,6 +2144,8 @@ observer at x = 100: proxies 13
 [PASS] tiers_parity - 11 / 11 checks
 --- tests/test_timers.mojo ---
 [PASS] timers - 46 / 46 checks
+--- tests/test_tile_corners.mojo ---
+[PASS] tile_corners - 80 / 80 checks
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trace_runtime.mojo ---
@@ -2288,11 +2292,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_world2d.mojo ---
   box y 0.4999122 circle y 0.4999298
   stack top 0.004224967 9.468384 awake 0
-  slide max |vy| 5.2283052e-05 min vx 5.0
+  slide max |vy| 2.987776e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.32910872
-  scene hash 0x4337b44f4a728cad
+  scene hash 0x4aeaea492ac39d18
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2300,7 +2304,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   wall x 1.3105 head top under ceiling 3.9895
   ramp: airborne up 0 down 0 max feet error 0.0034358501
   platform drift 5.1498413e-05
-  crate moved 6.655398
+  crate moved 6.652962
   final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---
@@ -2349,7 +2353,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_sweep - 28 / 28 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
-  box over the step: max x 9.355608 max y 2.7642245
+  box over the step: max x 9.355607 max y 2.7642236
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 577593 nm

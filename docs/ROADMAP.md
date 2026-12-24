@@ -1041,6 +1041,11 @@
 > 斜坡 tile(45°,格縫與斜坡接平地不彈起)、`World2.set_one_way`(單向運動學平台)、`gameplay.jump_feel.JumpFeel`(coyote / buffer / jump cut,
 > 規則同 `Mover`)、`gameplay.character2d.Character2`(運動學膠囊 move-and-slide、地面探測、斜坡、單向與移動平台、推箱)。
 > `test_query2d` 26/26、`test_character2d` 27/27,數字見設計筆記。tile 接觸回退規則改了,`test_world2d` 數值不變、場景雜湊改為 0x4337b44f4a728cad。
+> **進度(2026-12-24,#345)**:兩格合成的轉角(屋頂尖端、坡頂、斜坡接牆)撐得住物體,格子交界旁的接觸不再報出另一面牆的深度
+> (5 mm 曾報成 1683 mm)。由轉角四周的四格決定,做法同 Box2D v3 的鏈形地形。`test_tile_corners` 80/80(之前的程式 57 項失敗);
+> 6000 次高速飛行停在半空 6 → 0;每 tick 指令數 +0.2 到 +1.0 %;`test_world2d` 場景雜湊改為 0x4aeaea492ac39d18。
+> 同時修 `distance`:邊互相平行的兩個形狀不再被說成重疊(200 萬對中 x86-64 有 3 對、FMA 建置有 51 對 → 0;`test_distance2d` 42/42)。
+> 單向格接同高的實心格仍會撞到側邊(#346)。
 > **待辦**:
 > - 關節、感測器與接觸事件、C-ABI 匯出。
 > - 角色控制器與查詢的 bench。
@@ -4929,7 +4934,7 @@
 | 17.88 | [工具鏈升級:Mojo 1.2.0 / modular 26.7.0 與新語言特性](#1788-工具鏈升級mojo-120--modular-267-與新語言特性--wave-a工程) | ✅ | A | 精確鎖定 1.2.0 / 26.7.0、`match` / `if case` / `Defaultable` 採用、golden 逐段歸因、函式型參數結構體的編譯器問題與 `Tween` 改寫 |
 | 17.98 | [編譯期參數化(位元不變)](#1798-編譯期參數化位元不變) | ✅ | B | 執行期旗標每步分派一次到編譯期特化的核心;求解器 seam 改為 policy trait;`QuatBody6[I]`、`EmbedWorld[B, BP]`;固定大小值;每項 golden 逐段不變 |
 | 17.102 | [靜態檢查:過時文件與可機器檢查的程式規則](#17102-靜態檢查過時文件與可機器檢查的程式規則) | ✅ | B | `pixi run lint`:不存在的程式名稱引用、CLAUDE.md 程式規則、ruff、shellcheck;pre-commit 依檔案類型挑選,pre-push 與 CI 全跑 |
-| 17.110 | [工具鏈升級:Mojo 1.3.0 / modular 26.8.0 與新語言特性](#17110-工具鏈升級mojo-130--modular-268-與新語言特性) | 🔶 | A | 精確鎖定 1.3.0 / 26.8.0;種類與狀態改用 `enum`、帶資料的種類改用 `union`、「沒有」改用 `Optional`;未改:`collision` 的 `SHAPE_*` |
+| 17.110 | [工具鏈升級:Mojo 1.3.0 / modular 26.8.0 與新語言特性](#17110-工具鏈升級mojo-130--modular-268-與新語言特性) | 🔶 | A | 精確鎖定 1.3.0 / 26.8.0;種類與狀態改用 `enum`、帶資料的種類改用 `union`、「沒有」改用 `Optional`;未改:`physics2d` 的 `SHAPE3_*`(隨 17.107 的膠囊步驟改) |
 
 ### 已完成條目的遺留待辦
 
@@ -4962,7 +4967,11 @@
 > - 改寫(`physics`、`collision`):24 個 `enum`、3 個 `union`:關節與馬達、接觸階段與接觸修改、CCD 與施力模式、致動器、約束、力場、碎裂、耦合、
 >   物體運動種類、求解器選項、材質合併方式、元件事件、復原紀錄。快照與 C-ABI 的數字不變;讀到沒有定義的數字會拒絕整份快照(原本會接受其中一部分)。
 > - 改寫(`physics2d`):6 個 `enum`(`DimChange`、`Motion`、`Meets`、`Place`、`Tile`、`Side`)。10000 個實體的每步時間(5 次交替,中位數,新 / 舊):柱狀場景 0.99、板與箱 0.96。
-> **未做**:`collision` 的 `SHAPE_*`(等 17.43 的復原功能)與 `physics2d` 的 `SHAPE3_*`(17.107 的後續步驟會改)。`embed` 的 `PHASE_*`、`EVENT_*` 是 C-ABI 數字,維持整數。
+> - 改寫(`collision` 的形狀種類):9 個 `SHAPE_*` 改成 `ShapeKind`,`ColliderSet.shape`、`ShapeDesc.kind`、`QueryShape` 等不再接受任意整數;快照與 GPU 記錄的數字不變。
+>   `soft_couple` 有一處以 `== 2` 判斷膠囊,改成 `.capsule`。指令數(`icount`,同一台機器):184,779,897 → 184,813,196(+0.02 %,散佈約 0.04 %);
+>   複合形狀 bench +0.02 %、CCD 形狀 bench +0.04 %。三角網格 bench 是多執行緒,同一支程式的指令數就差 18 %,改看時間:32 格的新 / 舊中位數 0.99。`physics2d/shape2d.mojo` 三個沒有人用的 `SHAPE_*` 刪除。
+>   形狀欄位由 8 位元組變 1 位元組,`test_resources` 的每個物體由 302 變 295 位元組;其他 534 個測試檔的 golden 不變。
+> **未做**:`physics2d` 的 `SHAPE3_*`(隨 17.107 的膠囊步驟改)。`embed` 的 `PHASE_*`、`EVENT_*` 是 C-ABI 數字,維持整數。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
 > **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;選配的工具鏈升版金絲雀未做)。

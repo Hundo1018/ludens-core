@@ -260,7 +260,7 @@ mesh in between.
 Scope: the rows above time `geometry.sdf3.sdf_contact` on analytic and CSG
 `Sdf3` fields directly; `solver6` does not call that path. A field reaches the
 solver only as a sampled grid: `SdfGrid.from_field` bakes it, and
-`ContactScene6.add_sdf` (ROADMAP 17.52) adds it as a static `SHAPE_SDF` body
+`ContactScene6.add_sdf` (ROADMAP 17.52) adds it as a static `ShapeKind.sdf` body
 whose contacts with boxes, spheres, capsules and hulls are a multi-point
 manifold sampled from the other shape (`contact_gen.try_sdf_pair`). A moving
 analytic or CSG `Sdf3` body is not a solver shape kind.

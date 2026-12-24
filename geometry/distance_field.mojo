@@ -4,7 +4,7 @@
 SdfGrid` is sampled (a lattice with trilinear interpolation, baked from a
 mesh or from any field). Both implement `DistanceField3`, so a query written
 once runs on either: `sphere_trace` here, `SdfGrid.from_field` to sample an
-analytic field into the grid the solver's `SHAPE_SDF` stores.
+analytic field into the grid the solver's `ShapeKind.sdf` stores.
 
 Sphere tracing (Hart 1996) steps along the ray by the field value: a
 1-Lipschitz field guarantees no surface lies closer than that. An exact SDF

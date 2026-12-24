@@ -25,7 +25,7 @@ Real numbers are written as `Float64` text, which round-trips every `Real` bit f
 document -> text -> document changes nothing.
 """
 from std.math import isfinite
-from collision.collider_set import SHAPE_BOX, SHAPE_CAPSULE, SHAPE_SPHERE
+from collision.collider_set import ShapeKind
 from ecs.entity import Entity
 from ecs.relations import CHILD_OF, MEMBER_OF
 from ecs.transform import Transform
@@ -260,15 +260,15 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     """The scene record of live slot `i`. Raises, naming the feature, if the body is something scene v1 cannot represent."""
     var kin = world.scene.bset.is_kinematic(i)
     var shape = world.scene.colliders.shape[i]
-    if shape != SHAPE_BOX and shape != SHAPE_SPHERE and shape != SHAPE_CAPSULE:
-        raise Error("export_scene: body " + String(i) + " has shape kind " + String(shape) + " (scene v1 has box, sphere and capsule)")
+    if shape != ShapeKind.box and shape != ShapeKind.sphere and shape != ShapeKind.capsule:
+        raise Error("export_scene: body " + String(i) + " has shape kind " + String(shape.code()) + " (scene v1 has box, sphere and capsule)")
     ref b = world.scene.bset.bodies[i]
     var half = world.scene.colliders.half[i]
     var is_static = world.scene.bset.is_static(i)
     var kind = BODY_BOX
-    if shape == SHAPE_SPHERE:
+    if shape == ShapeKind.sphere:
         kind = BODY_SPHERE
-    elif shape == SHAPE_CAPSULE:
+    elif shape == ShapeKind.capsule:
         kind = BODY_CAPSULE
     var mass = Real(0)
     if not is_static:

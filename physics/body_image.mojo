@@ -13,7 +13,7 @@ these columns for every body), contact rules, and the scene-wide switches (`any_
 """
 
 from collision.broadphase import BroadPhase
-from collision.collider_set import ColliderRow, SHAPE_TRIMESH
+from collision.collider_set import ColliderRow, ShapeKind
 from geometry.vec import Real, Vec3
 from .body_set import BodyId, BodyRow
 from .contact6 import ContactConstraint
@@ -49,7 +49,7 @@ def read_image[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int, verti
     if k >= 0:
         out.kin = sc.kin_local[k].copy()
         out.kin_at = sc.kin_at[k]
-    if k >= 0 or (vertices and out.shape.shape == SHAPE_TRIMESH):
+    if k >= 0 or (vertices and out.shape.shape == ShapeKind.trimesh):
         out.placed = sc.colliders.meshes[out.shape.mesh_id].v.copy()
     return out^
 

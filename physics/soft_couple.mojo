@@ -7,16 +7,7 @@ opposite impulse into dynamic bodies. Free functions over the soft bodies, a
 
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
-from collision.collider_set import (
-    ColliderSet,
-    SHAPE_BOX,
-    SHAPE_HULL,
-    SHAPE_TRIMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_SDF,
-    SHAPE_ELLIPSOID,
-    SHAPE_COMPOUND,
-)
+from collision.collider_set import ColliderSet, ShapeKind
 from collision.world_query import ray_collider
 from .rigid6 import Body6, Pose6
 from .body_set import BodySet
@@ -102,12 +93,12 @@ def softbody_pass[B: Body6](
             for b in range(len(bset.bodies)):
                 var kind = colliders.shape[b]
                 if (
-                    kind == SHAPE_HULL
-                    or kind == SHAPE_TRIMESH
-                    or kind == SHAPE_HEIGHTFIELD
-                    or kind == SHAPE_SDF
-                    or kind == SHAPE_ELLIPSOID
-                    or kind == SHAPE_COMPOUND
+                    kind == ShapeKind.hull
+                    or kind == ShapeKind.trimesh
+                    or kind == ShapeKind.heightfield
+                    or kind == ShapeKind.sdf
+                    or kind == ShapeKind.ellipsoid
+                    or kind == ShapeKind.compound
                 ):
                     # Point-vs-shape closest point through the collider
                     # registry (17.0f / F4b): a hull's SAT over its own
@@ -123,7 +114,7 @@ def softbody_pass[B: Body6](
                     var pv = Vec3(prev[i * 3], prev[i * 3 + 1], prev[i * 3 + 2], 0)
                     var px = p.x
                     var placed = -1
-                    if kind == SHAPE_TRIMESH and len(kin_mesh) > 0 and bset.is_kinematic(b):
+                    if kind == ShapeKind.trimesh and len(kin_mesh) > 0 and bset.is_kinematic(b):
                         for k in range(len(kin_mesh)):
                             if kin_mesh[k] == b:
                                 placed = k
@@ -176,7 +167,7 @@ def softbody_pass[B: Body6](
                                 bset.sleep_mixed = True  # #180: one body's sleep state set
                                 bset.sleep_timer[b] = 0
                     continue
-                if kind != SHAPE_BOX:
+                if kind != ShapeKind.box:
                     # sphere / capsule: radial pushout from the closest
                     # interior point (capsule = sphere at the closest
                     # point of its world axis segment); same impulse
@@ -184,7 +175,7 @@ def softbody_pass[B: Body6](
                     var hh2 = colliders.half[b]
                     var rad = hh2[0]
                     var cen = bset.bodies[b].position()
-                    if colliders.shape[b] == 2:
+                    if colliders.shape[b] == .capsule:
                         var axw = bset.bodies[b].act(
                             Vec3(0, hh2[1], 0, 0)
                         ) - cen

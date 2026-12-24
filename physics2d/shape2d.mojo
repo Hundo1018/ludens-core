@@ -15,9 +15,6 @@ from std.math import sqrt
 from geometry.vec import WorldType, Real, Vec2
 from geometry.trig import sin, cos
 
-comptime SHAPE_CIRCLE = 0
-comptime SHAPE_CAPSULE = 1
-comptime SHAPE_POLYGON = 2
 comptime MAX_POLY = 8
 comptime PI: Real = 3.14159265358979323846
 

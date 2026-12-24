@@ -26,10 +26,7 @@ from geometry.gjk import ConvexPoly
 from geometry.quat import Quat
 from geometry.gjk_distance import convex_distance
 from geometry.aabb import AABB
-from .collider_set import (
-    ColliderSet, Pose3, SHAPE_TRIMESH, SHAPE_HEIGHTFIELD, SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_HULL,
-    SHAPE_SDF, SHAPE_ELLIPSOID, SHAPE_COMPOUND, SPEC_BASE, support_manifold, ShapeDesc,
-)
+from .collider_set import ColliderSet, Pose3, SPEC_BASE, support_manifold, ShapeDesc, ShapeKind
 from .broadphase import BroadPhase, BoxProxy, Pair
 from .manifold import ContactManifold, _seg_seg_closest, spread4
 from .trimesh import closest_point_on_triangle
@@ -38,9 +35,9 @@ from .world_query import desc_distance
 
 
 @always_inline
-def _is_mesh(k: Int) -> Bool:
+def _is_mesh(k: ShapeKind) -> Bool:
     """Static triangle geometry (the `try_mesh_pair` kinds)."""
-    return k == SHAPE_TRIMESH or k == SHAPE_HEIGHTFIELD
+    return k == ShapeKind.trimesh or k == ShapeKind.heightfield
 
 
 @fieldwise_init
@@ -218,8 +215,8 @@ def _pair_reaches(
     return True
 
 
-def _has_distance(k: Int) -> Bool:
-    return k == SHAPE_BOX or k == SHAPE_SPHERE or k == SHAPE_CAPSULE or k == SHAPE_HULL
+def _has_distance(k: ShapeKind) -> Bool:
+    return k == ShapeKind.box or k == ShapeKind.sphere or k == ShapeKind.capsule or k == ShapeKind.hull
 
 
 def _face_axis_overlap(a: ConvexPoly[3], tri: ConvexPoly[3], face_n: Vec3) -> Real:
@@ -433,7 +430,7 @@ def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_
     point on that wall is then the convex edge the wall shares with the top,
     so the top is what it meets (`_MeshSide.edge`). A heightfield is solid below:
     always the front."""
-    if colliders.shape[b] != SHAPE_TRIMESH:
+    if colliders.shape[b] != ShapeKind.trimesh:
         return _MeshSide.front
     var v0 = tri.points[0]
     var v1 = tri.points[1]
@@ -510,9 +507,9 @@ def try_mesh_pair(
         a = j
         b = i
         pa = pose_j.copy()
-    if _is_mesh(colliders.shape[a]) or colliders.shape[a] == SHAPE_SDF:
+    if _is_mesh(colliders.shape[a]) or colliders.shape[a] == ShapeKind.sdf:
         return  # mesh vs mesh / SDF: two static bodies, nothing to resolve
-    if colliders.shape[a] == SHAPE_COMPOUND:
+    if colliders.shape[a] == ShapeKind.compound:
         # 17.44: each child meets the triangles on its own; the child index
         # rides in feat's high bits (triangle index < 2^16 then)
         for k in range(colliders.kid_count(a)):
@@ -550,7 +547,7 @@ def _mesh_pair_kid(
     # ROADMAP 17.52: an ellipsoid meets each triangle through its exact
     # support mapping (one point per triangle, like the sphere)
     var ka = da.kind
-    if ka == SHAPE_ELLIPSOID:
+    if ka == ShapeKind.ellipsoid:
         var se = colliders.support_ellipsoid_d(da, pa)
         for c in range(len(tris)):
             var t = tris[c]
@@ -573,12 +570,12 @@ def _mesh_pair_kid(
     # ROADMAP 17.45: spheres and capsules meet triangles analytically (they
     # used to go through `as_hull` as a box, so a ball sat on a slope like a
     # cube instead of rolling down it).
-    if ka == SHAPE_SPHERE or ka == SHAPE_CAPSULE:
+    if ka == ShapeKind.sphere or ka == ShapeKind.capsule:
         var r = da.half[0]
         var hl = da.half[1]
         var axis = pa.axes[1]
         var core: List[Vec3] = [pa.position]
-        if ka == SHAPE_CAPSULE:
+        if ka == ShapeKind.capsule:
             core = [pa.position - axis * hl, pa.position + axis * hl]
         for c in range(len(tris)):
             var t = tris[c]
@@ -589,7 +586,7 @@ def _mesh_pair_kid(
             var side = _facing(colliders, b, t, pa.position, tri, tf)
             var fnrm = Vec3(tf[0], tf[1], tf[2], 0)
             var m: ContactManifold[3]
-            if ka == SHAPE_SPHERE:
+            if ka == ShapeKind.sphere:
                 m = sphere_triangle_manifold(pa.position, r, margin, tri.points[0], tri.points[1], tri.points[2], fnrm)
             else:
                 m = capsule_triangle_manifold(
@@ -610,7 +607,7 @@ def _mesh_pair_kid(
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
-                if ka == SHAPE_SPHERE:
+                if ka == ShapeKind.sphere:
                     _round_on_flat_seam(m, tri, fnrm, act, pa.position, r)
                 else:
                     _fix_inactive_edge_normal(m, tri, fnrm, act)
@@ -851,15 +848,15 @@ def _sdf_samples(colliders: ColliderSet, d: ShapeDesc, pose: Pose3) -> Tuple[Lis
     var k = d.kind
     var out = List[Vec3]()
     var h = d.half
-    if k == SHAPE_SPHERE:
+    if k == ShapeKind.sphere:
         out.append(pose.position)
         return (out^, h[0])
-    if k == SHAPE_CAPSULE:
+    if k == ShapeKind.capsule:
         for s in range(5):
             var t = Real(s) / 4 * 2 - 1
             out.append(pose.position + pose.axes[1] * (h[1] * t))
         return (out^, h[0])
-    if k == SHAPE_BOX:
+    if k == ShapeKind.box:
         for x in range(3):
             for y in range(3):
                 for z in range(3):
@@ -871,7 +868,7 @@ def _sdf_samples(colliders: ColliderSet, d: ShapeDesc, pose: Pose3) -> Tuple[Lis
                     var l = Vec3(Real(x - 1) * h[0], Real(y - 1) * h[1], Real(z - 1) * h[2], 0)
                     out.append(pose.position + pose.axes[0] * l[0] + pose.axes[1] * l[1] + pose.axes[2] * l[2])
         return (out^, Real(0))
-    if k == SHAPE_HULL:
+    if k == ShapeKind.hull:
         ref hs = colliders.hulls[d.hid]
         for v in range(hs.nv()):
             var l = hs.vert(v)
@@ -892,13 +889,13 @@ def try_sdf_pair(
     mean of their grid gradients. So the patch follows the field: a box
     resting on a flat SDF gets four corner contacts whatever the grid's
     resolution. Two SDFs, or an SDF and a mesh, never pair (both static)."""
-    var si = i if colliders.shape[i] == SHAPE_SDF else j
+    var si = i if colliders.shape[i] == ShapeKind.sdf else j
     var di = j if si == i else i
     var dk = colliders.shape[di]
-    if _is_mesh(dk) or dk == SHAPE_SDF:
+    if _is_mesh(dk) or dk == ShapeKind.sdf:
         return
     var dpose = pose_j.copy() if di == j else pose_i.copy()
-    if dk == SHAPE_COMPOUND:
+    if dk == ShapeKind.compound:
         for k in range(colliders.kid_count(di)):
             _sdf_pair_kid(colliders, i, j, si, colliders.kid(di, k), colliders.kid_pose(di, k, dpose), margin, 1 + k, out)
         return
@@ -915,7 +912,7 @@ def _sdf_pair_kid(
     var dk = dd.kind
     var smp = _sdf_samples(colliders, dd, dpose)
     var pts = smp[0].copy()
-    if dk == SHAPE_ELLIPSOID:
+    if dk == ShapeKind.ellipsoid:
         # one point: the ellipsoid's support against the field gradient,
         # refined once at the point it lands on (17.52)
         var se = colliders.support_ellipsoid_d(dd, dpose)
@@ -1025,7 +1022,7 @@ def try_pair(
         spin_infl = (spin_i + spin_j) * spec_dt * 0.5
     var is_sensor_pair = colliders.is_sensor(i) or colliders.is_sensor(j)
 
-    if colliders.shape[i] == SHAPE_SDF or colliders.shape[j] == SHAPE_SDF:
+    if colliders.shape[i] == ShapeKind.sdf or colliders.shape[j] == ShapeKind.sdf:
         if is_sensor_pair:
             try_sdf_pair(colliders, i, j, pose_i, pose_j, 0, sensors)
         else:
@@ -1052,7 +1049,7 @@ def try_pair(
             )
         return
 
-    if colliders.shape[i] == SHAPE_COMPOUND or colliders.shape[j] == SHAPE_COMPOUND:
+    if colliders.shape[i] == ShapeKind.compound or colliders.shape[j] == ShapeKind.compound:
         if is_sensor_pair:
             try_compound_pair(colliders, i, j, pose_i, pose_j, 0, sensors)
         else:
