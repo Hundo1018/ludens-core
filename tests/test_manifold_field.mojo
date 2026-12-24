@@ -6,6 +6,7 @@ the margin -- `collision.manifold_field` must give the production numbers, lane 
 touches with other features, and its derivatives must be those of the production numbers."""
 
 from harness.runner import Suite
+from harness.target import FUSED_PRODUCTS
 from geometry.vec import Real, Vec3, WorldType, cross, dot, length, normalize
 from geometry.quat import Quat
 from geometry.field import (
@@ -261,7 +262,9 @@ def main() raises:
         if kind == BOX_BOX:
             s.check(edges > 20 and many > 100, "box, box: faces and edges both occur")
 
-        # 2. eight worlds at once, each with its own features
+        # 2. eight worlds at once, each with its own features. Where products are fused, a * b - c * d may round the one
+        # product in a lane and the other in a scalar (arm does): there the two are only close.
+        comptime CLOSE = Real(1e-5) if FUSED_PRODUCTS else Real(0)
         var differ = 0
         var i = 0
         while i + 8 <= len(cases):
@@ -274,13 +277,13 @@ def main() raises:
                     continue
                 if one.count[0] == 0:
                     continue
-                if length(one.normal.value() - b.normal.lane(k)) != 0:
+                if not length(one.normal.value() - b.normal.lane(k)) <= CLOSE:
                     differ += 1
                 for p in range(one.count[0]):
-                    if length(one.points[p].value() - b.points[p].lane(k)) != 0 or one.depths[p].v != b.depths[p].lane(k):
+                    if not length(one.points[p].value() - b.points[p].lane(k)) <= CLOSE or not abs(one.depths[p].v - b.depths[p].lane(k)) <= CLOSE:
                         differ += 1
             i += 8
-        s.eqi(differ, 0, tag + "each lane of a batch is its world, bit for bit")
+        s.eqi(differ, 0, tag + "each lane of a batch is its world, bit for bit without fused products")
 
         # 3. derivatives against central differences of the production function
         var compared = 0
