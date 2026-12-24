@@ -520,6 +520,13 @@ def make_contact[B: Body6](
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
+        elif rc.m.depths[k] < 0 and (sb0 == SHAPE_TRIMESH or sb0 == SHAPE_HEIGHTFIELD):
+            # A point on a mesh lies on the triangle; the corner that comes
+            # down on it is still a gap away, up to 10 cm for a fast body.
+            # That corner is the anchor: a body that turns by 0.4 rad in the
+            # step brings it 9 mm lower than the turn of the point below it
+            # would say, and that is how deep it ended up in the floor.
+            p = p + rc.m.normal * rc.m.depths[k]
         if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)

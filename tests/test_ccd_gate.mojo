@@ -9,7 +9,7 @@ Integration:
      0.35 m chassis half height; a heightfield has no thickness to stop it
      late): the chassis never goes below the surface.
   2. Voronoi debris (17.5) of a 0.4 m cube fired at 200 m/s, spinning at
-     134 rad/s, at a 0.05 m wall:
+     134 and at 268 rad/s, at a 0.05 m wall:
      no fragment crosses it with CCD; with CCD off some do.
 Extreme:
   3. A NaN velocity: the step goes on, the body is quarantined (counter),
@@ -126,18 +126,18 @@ def _drive(ccd: Bool, drop: Bool, crack: Bool = True) raises -> Tuple[Real, Real
 # ------------------------------------------------------------- 2. debris
 
 
-def _debris(ccd: Bool) raises -> Tuple[Int, Int]:
+def _debris(ccd: Bool, spin: Real, pattern: Int) raises -> Tuple[Int, Int]:
     """Fragments of a 0.4 m cube fired at 200 m/s, spinning at
-    (0, 60, 120) rad/s, at a 0.05 m wall at x = 0 (100 m wide):
+    (0, 60, 120) rad/s times `spin`, at a 0.05 m wall at x = 0 (100 m wide):
     (count, how many ever had their centre past x = 0.05)."""
     var sc = SCENE()
     _ = sc.add(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 0.025, 50, 50)), Vec3(0.025, 50, 50, 0), True)
     var cube = Polytope.box(0, 0, 0, 0.2, 0.2, 0.2)
-    var seeds = scatter_seeds(cube.bounds(), 12, 7, 0.0, 0.0, 0.0, 0.0)
+    var seeds = scatter_seeds(cube.bounds(), 12, pattern, 0.0, 0.0, 0.0, 0.0)
     var fs = FragmentSet(List[Polytope](), List[Int](), List[Int]())
     voronoi_fracture(cube, seeds, 0, 1e-6, fs)
     var set = FractureSet(2000, 0)
-    var first = set.spawn(sc, fs, Vec3(-2.5, 0, 0, 0), Quat.identity(), Vec3(200, 0, 0, 0), Vec3(0, 60, 120, 0))
+    var first = set.spawn(sc, fs, Vec3(-2.5, 0, 0, 0), Quat.identity(), Vec3(200, 0, 0, 0), Vec3(0, 60, 120, 0) * spin)
     var n = len(sc.bset.bodies) - 1
     _ = first
     var crossed = List[Bool](length=len(sc.bset.bodies), fill=False)
@@ -264,12 +264,18 @@ def main() raises:
     s.check(dr[0] > -0.05, "car dropped at 80 m/s onto the heightfield: stops on it (" + _fmt(dr[0]) + ")")
 
     # 2. debris
-    var db = _debris(True)
-    var db0 = _debris(False)
-    print("  debris:", db[0], "fragments; crossed the wall with CCD", db[1], ", without", db0[1])
-    s.check(db[0] >= 8, "the cube broke into fragments (" + String(db[0]) + ")")
-    s.eqi(db[1], 0, "no fragment crosses the wall with CCD")
-    s.check(db0[1] > 0, "control: fragments cross it without CCD (" + String(db0[1]) + ")")
+    var fewest = 1000
+    var crossed = [0, 0]
+    for pattern in [7, 8, 9]:
+        for spin in [Real(1), 2]:
+            var db = _debris(True, spin, pattern)
+            fewest = min(fewest, db[0])
+            crossed[0] += db[1]
+            crossed[1] += _debris(False, spin, pattern)[1]
+    print("  debris of six cubes: at least", fewest, "fragments each; crossed the wall with CCD", crossed[0], ", without", crossed[1])
+    s.check(fewest >= 8, "the cubes broke into fragments (at least " + String(fewest) + " each)")
+    s.eqi(crossed[0], 0, "no fragment crosses the wall with CCD")
+    s.check(crossed[1] > 0, "control: fragments cross it without CCD (" + String(crossed[1]) + ")")
 
     # 3. NaN velocity
     var sn = SCENE()

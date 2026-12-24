@@ -27,6 +27,7 @@ from .hull import HullShape, hull_manifold
 from geometry.sdf_grid import SdfGrid
 from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, TriMesh
 from .manifold import (
+    Approach,
     ContactManifold,
     Axes3,
     box_box_manifold,
@@ -658,6 +659,7 @@ struct ColliderSet(Movable, Deinitable):
         m.set_active_edges(self.meshes[row].active)
         m.default_active = self.meshes[row].default_active
         m.convex = self.meshes[row].convex.copy()
+        m.flat = self.meshes[row].flat.copy()
         m.material = self.meshes[row].material.copy()
         var bb = m.bounds()
         self.meshes[row] = m^
@@ -719,6 +721,7 @@ struct ColliderSet(Movable, Deinitable):
                     m.set_active_edges(self.meshes[mi].active)
                     m.default_active = self.meshes[mi].default_active
                     m.convex = self.meshes[mi].convex.copy()
+                    m.flat = self.meshes[mi].flat.copy()
                     m.material = self.meshes[mi].material.copy()
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
@@ -940,7 +943,7 @@ struct ColliderSet(Movable, Deinitable):
             n += size_of[HullShape]() + R * (len(h.v) + len(h.f) + len(h.fo))
         for m in self.meshes:
             n += size_of[TriMesh]() + R * (len(m.v) + len(m.nrm)) + size_of[Int]() * len(m.idx)
-            n += len(m.active) + 2 * len(m.material) + m.bvh.bytes()
+            n += len(m.active) + len(m.convex) + len(m.flat) + 2 * len(m.material) + m.bvh.bytes()
         for f in self.fields:
             n += size_of[HeightField]() + R * (len(f.h) + len(f.bmin) + len(f.bmax)) + 2 * len(f.material)
         for g in self.sdfs:
@@ -975,7 +978,8 @@ struct ColliderSet(Movable, Deinitable):
             ref m = self.meshes[r.mesh_id]
             m.active = s.active.copy()
             m.default_active = s.default_active
-            m.material = s.material.copy()
+            if m.material != s.material:
+                m.put_materials(s.material.copy())
         elif r.shape == SHAPE_HEIGHTFIELD:
             ref f = self.fields[r.mesh_id]
             f.active_cos = s.active_cos
@@ -1026,6 +1030,16 @@ struct ColliderSet(Movable, Deinitable):
         if self.shape[i] == SHAPE_TRIMESH:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
+
+    def mesh_flat(self, i: Int, t: Int) -> UInt8:
+        """Which edges of triangle `t` lie within a flat surface, where no body
+        feels them (`TriMesh.flat`); an active edge never does."""
+        if self.shape[i] == SHAPE_TRIMESH:
+            ref m = self.meshes[self.mesh_id[i]]
+            return m.flat[t] & ~m.active[t]
+        ref f = self.fields[self.mesh_id[i]]
+        var flat = f.flat(t)
+        return flat & ~f.active(t) if flat != 0 else 0
 
     def mesh_convex(self, i: Int, t: Int) -> UInt8:
         """Convex-edge flags of trimesh triangle `t` (`TriMesh.convex`)."""
@@ -1094,7 +1108,7 @@ struct ColliderSet(Movable, Deinitable):
         ref ax = pose.axes
         if d.kind == SHAPE_HULL:
             return self.hulls[d.hid].world_normals(ax[0], ax[1], ax[2])
-        return HullShape.box_world_normals(_box_of(d), ax[0], ax[1], ax[2])
+        return HullShape.box_world_normals(ax[0], ax[1], ax[2])
 
     def as_hull_d(self, d: ShapeDesc, pose: Pose3) -> ConvexPoly[3]:
         """Any supported shape as a convex point cloud, so the hull path can
@@ -1113,13 +1127,18 @@ struct ColliderSet(Movable, Deinitable):
         """Collider `i`'s own shape as the pair dispatch sees it."""
         return ShapeDesc(self.shape[i], self.half[i], self.hull_id[i])
 
-    def pair_manifold(self, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, reach: Real) -> ContactManifold[3]:
+    def pair_manifold(
+        self, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, reach: Real, move: Approach = Approach()
+    ) -> ContactManifold[3]:
         """`shape_pair` on colliders `i` and `j`'s own shapes."""
-        return self.shape_pair(self.desc(i), pose_i, self.desc(j), pose_j, reach)
+        return self.shape_pair(self.desc(i), pose_i, self.desc(j), pose_j, reach, move)
 
-    def shape_pair(self, di: ShapeDesc, pose_i: Pose3, dj: ShapeDesc, pose_j: Pose3, reach: Real) -> ContactManifold[3]:
+    def shape_pair(
+        self, di: ShapeDesc, pose_i: Pose3, dj: ShapeDesc, pose_j: Pose3, reach: Real, move: Approach = Approach()
+    ) -> ContactManifold[3]:
         """Shape-pair dispatch (kinds normalised so a-kind <= b-kind; the
         manifold normal is flipped back when the pair had to be swapped).
+        `move` is how i moves relative to j in the step.
 
         Shapes up to `reach` apart are in contact (the speculative margin of
         `contact_gen.try_pair`, which subtracts it from the depths again):
@@ -1197,7 +1216,7 @@ struct ColliderSet(Movable, Deinitable):
             m = hull_manifold(
                 self.as_hull_d(da, pa), self.as_hull_d(db, pb),
                 self.hull_faces_d(da, pa), self.hull_faces_d(db, pb),
-                reach,
+                reach, move.reversed() if flip else move,
             )
             for kk in range(m.count):
                 m.depths[kk] += reach

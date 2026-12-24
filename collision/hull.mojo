@@ -5,9 +5,10 @@ arbitrary convex shape had no way into the solver at all. This is that path.
 
 It is not `geometry/quickhull.mojo` — that one is 2D, and it was the engine's
 own example of an unwired capability. It now has a production entry point of
-its own (`SATNarrowPhase.add_cloud`), and `_prune_interior` below is the
-equivalent service on this 3D path: both let a caller hand over an unordered
-point cloud instead of an already-correct convex shape.
+its own (`SATNarrowPhase.add_cloud`), and `HullShape` below is the equivalent
+service on this 3D path (from `geometry.polytope.hull_triangles`): both let a
+caller hand over an unordered point cloud instead of an already-correct convex
+shape.
 
 A contact is a normal, a depth and a PATCH: a single-point manifold makes a
 resting box jitter and topple, because there is no torque resisting rotation
@@ -37,15 +38,18 @@ collinear, single point) that `test_hull` exercises.
 
 from std.math import sqrt
 from geometry.vec import WorldType, Real, Vec3, dot, length, normalize, cross
-from geometry.gjk import ConvexPoly, gjk_query
+from geometry.gjk import ConvexPoly
 from geometry.gjk_distance import convex_distance
 from geometry.epa import epa3
-from .manifold import ContactManifold, spread4
+from geometry.polytope import hull_triangles
+from .manifold import Approach, ContactManifold, spread4
+from .trimesh import closest_point_on_triangle
 
-comptime _FACE_EPS: Real = 1e-3  # support-face membership tolerance
-comptime _MAX_FACE = 16  # vertices kept per support face
+comptime _COPLANAR = 1e-4  # triangles of a hull whose corners are this close to one plane are one face
+comptime _ON_FACE: Real = 2e-4  # and so are corners found again on that plane after a turn
 comptime _SAME_DEPTH: Real = 1e-4  # depths this close are equal (EPA stops within it) ...
 comptime _SAME_SHARE: Real = 0.05  # ... or this close as a share: a face beats an edge that is no better (more points)
+comptime _ALONG: Real = 0.9962  # faces within 5 degrees of the touch's normal lie on each other there
 
 
 struct HullShape(Copyable, Movable, Deinitable):
@@ -78,19 +82,21 @@ struct HullShape(Copyable, Movable, Deinitable):
     the extreme, no tolerance recovers the face, and the patch collapses to one
     point — under a resting box, that is what makes it sink and topple.
 
-    Faces are therefore enumerated ONCE, at construction: every vertex triple
-    whose plane has all other vertices on one side. O(V^3), which is why it
-    lives here and not in `hull_manifold`."""
+    Faces are therefore found ONCE, at construction. EVERY face, with every
+    corner of the hull on one of them: a corner that is on no face of the list
+    gets no contact, sinks into the floor and rocks the body (until 2026-12-23
+    a face within 2.6 degrees of an earlier one and every face after the 30th
+    were left out: of 64 cubes with their corners moved by 3 mm, 26 were still
+    moving after 20 s, up to 1.75 m/s)."""
 
     var v: List[Real]  # vertices, stride 3
     var f: List[Real]  # outward face normals, stride 3
     # Per-face plane offset (max vertex projection along that face's own
     # normal), aligned 1:1 with `f`/`face(i)` -- the exact local-frame plane
     # equation `dot(p, face(i)) <= face_offset(i)` for a point inside the
-    # hull. Captured for free in `_build_faces` (it already computes this
-    # value to test face membership); used by 17.0f's soft-particle-vs-hull
-    # SAT query (`ColliderSet.soft_particle_contact`, F4b) so that query
-    # never has to re-scan every vertex per face per particle per step.
+    # hull. Used by 17.0f's soft-particle-vs-hull SAT query
+    # (`ColliderSet.soft_particle_contact`, F4b) so that query never has to
+    # re-scan every vertex per face per particle per step.
     var fo: List[Real]
     # ROADMAP 17.52: > 0 marks a tessellated cylinder of this radius about
     # local Y (half length = the hull's half extent in y). Its side contacts
@@ -108,7 +114,6 @@ struct HullShape(Copyable, Movable, Deinitable):
         self.fo = List[Real](capacity=32)
         self.round_r = 0
         self._build_faces()
-        self._prune_interior()
 
     def nv(self) -> Int:
         return len(self.v) // 3
@@ -126,83 +131,133 @@ struct HullShape(Copyable, Movable, Deinitable):
         """`d` in the plane equation `dot(p, face(i)) <= d` (local frame)."""
         return self.fo[i]
 
+    def depth_of(self, p: Vec3) -> Real:
+        """How far the local point `p` is behind the nearest face: the radius of the largest ball round it inside the
+        hull, negative for a point outside."""
+        var d = Real(1e30)
+        for i in range(self.nf()):
+            d = min(d, self.fo[i] - dot(p, self.face(i)))
+        return d
+
+    def half_thickness(self) -> Real:
+        """Half the thickness where the hull is thinnest, or less: the depth of the corners' mean. The box round a
+        slanted plate is much thicker than the plate."""
+        var mid = Vec3(0, 0, 0, 0)
+        for i in range(self.nv()):
+            mid += self.vert(i)
+        return max(self.depth_of(mid / Real(max(self.nv(), 1))), 0)
+
     def _build_faces(mut self):
-        var n = self.nv()
-        if n < 4:
-            return  # degenerate hull: no faces, the cloud path handles it
-        var cen = Vec3(0, 0, 0, 0)
-        for i in range(n):
-            cen = cen + self.vert(i)
-        cen = cen / Real(n)
-        for i in range(n):
-            for j in range(i + 1, n):
-                for k in range(j + 1, n):
-                    var e1 = self.vert(j) - self.vert(i)
-                    var e2 = self.vert(k) - self.vert(i)
-                    var c = Vec3(
-                        e1[1] * e2[2] - e1[2] * e2[1],
-                        e1[2] * e2[0] - e1[0] * e2[2],
-                        e1[0] * e2[1] - e1[1] * e2[0],
-                        0,
-                    )
-                    var cl = length(c)
-                    if cl < 1e-9:
-                        continue  # collinear triple
-                    var nrm = c / cl
-                    if dot(nrm, self.vert(i) - cen) < 0:
-                        nrm = -nrm  # orient outward
-                    var d = dot(nrm, self.vert(i))
-                    var is_face = True
-                    for m2 in range(n):
-                        if dot(nrm, self.vert(m2)) > d + 1e-5:
-                            is_face = False
-                            break
-                    if not is_face:
-                        continue
-                    var seen = False
-                    for q in range(self.nf()):
-                        if dot(self.face(q), nrm) > 0.999:
-                            seen = True
-                            break
-                    if not seen and len(self.f) < 90:
-                        self.f.append(nrm[0])
-                        self.f.append(nrm[1])
-                        self.f.append(nrm[2])
-                        self.fo.append(d)
+        """Keep the corners of the vertices' convex hull, in their order, and
+        list its faces.
 
-    def _prune_interior(mut self):
-        """Drop vertices that lie strictly inside the hull.
+        The input may be a raw point cloud: sampled, scanned, or a mesh's
+        whole vertex list. Points inside would cost time in every support
+        query and along every SAT axis, for ever. A hull built from the
+        corners that are kept is the same one to the bit: a snapshot stores
+        only the vertices.
 
-        The input is allowed to be a raw point cloud — sampled, scanned, or a
-        mesh's whole vertex list — and interior points cost real time later:
-        every support query and every SAT axis scans all of them, once per pair
-        per step, forever. They are found for free here, since a vertex is on
-        the surface exactly when it touches at least one of the faces already
-        enumerated. This is the 3D counterpart of what `convex_hull_2d` does
-        for the 2D SAT path, done from the faces instead of by divide and
-        conquer, because the faces are already in hand."""
-        var nf = self.nf()
-        var n = self.nv()
-        if nf == 0 or n == 0:
-            return  # degenerate: no surface to be inside of
-        var kept = List[Real](capacity=len(self.v))
-        for i in range(n):
-            var on_surface = False
-            for q in range(nf):
-                var nq = self.face(q)
-                var d = dot(nq, self.vert(0))
-                for k in range(1, n):
-                    var t = dot(nq, self.vert(k))
-                    if t > d:
-                        d = t
-                if dot(nq, self.vert(i)) >= d - 1e-5:
-                    on_surface = True
-                    break
-            if on_surface:
-                kept.append(self.v[3 * i])
-                kept.append(self.v[3 * i + 1])
-                kept.append(self.v[3 * i + 2])
-        self.v = kept^
+        Triangles whose normals are within 2.6 degrees and whose corners are
+        within `_COPLANAR` of one plane are one face. The largest triangle
+        gives the plane (the normal of a sliver is mostly rounding). The faces
+        are in the order of their lowest corner numbers."""
+        var tri: List[Int]
+        while True:
+            var pts = List[Float64](capacity=len(self.v))
+            for x in self.v:
+                pts.append(Float64(x))
+            tri = hull_triangles(pts)
+            if len(tri) == 0:
+                self._flat_faces()
+                return
+            var corner = List[Bool](length=self.nv(), fill=False)
+            for i in tri:
+                corner[i] = True
+            var kept = List[Real](capacity=len(self.v))
+            for i in range(self.nv()):
+                if corner[i]:
+                    _push(kept, self.vert(i))
+            if len(kept) == len(self.v):
+                break
+            self.v = kept^
+
+        var nt = len(tri) // 3
+        var normal = List[SIMD[DType.float64, 4]](capacity=nt)
+        var size = List[Float64](capacity=nt)  # twice the area; 0 once the triangle is on a face
+        for t in range(nt):
+            var a = self.vert(tri[3 * t]).cast[DType.float64]()
+            var u = self.vert(tri[3 * t + 1]).cast[DType.float64]() - a
+            var w = self.vert(tri[3 * t + 2]).cast[DType.float64]() - a
+            var c = SIMD[DType.float64, 4](u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0], 0)
+            var l = sqrt((c * c).reduce_add())
+            normal.append(c / l if l > 0 else c)
+            size.append(l)
+        var plane = List[Int]()  # per face: the triangle that gives its plane ...
+        var lowest = List[List[Int]]()  # ... and its three lowest corner numbers
+        while True:
+            var big = 0
+            for t in range(1, nt):
+                if size[t] > size[big]:
+                    big = t
+            if not (size[big] > 0):
+                break
+            var n = normal[big]
+            var d = (n * self.vert(tri[3 * big]).cast[DType.float64]()).reduce_add()
+            var low: List[Int] = [self.nv(), self.nv(), self.nv()]
+            for t in range(nt):
+                if not (size[t] > 0) or (normal[t] * n).reduce_add() <= 0.999:
+                    continue
+                var on = True
+                for k in range(3):
+                    on = on and abs((n * self.vert(tri[3 * t + k]).cast[DType.float64]()).reduce_add() - d) <= _COPLANAR
+                if not on:
+                    continue
+                size[t] = 0
+                for k in range(3):
+                    var c = tri[3 * t + k]
+                    for q in range(3):
+                        if c == low[q]:
+                            break
+                        if c < low[q]:
+                            swap(c, low[q])
+            size[big] = 0
+            plane.append(big)
+            lowest.append(low^)
+        for f in range(1, len(plane)):  # insertion sort
+            var k = f
+            while k > 0 and _before(lowest[k], lowest[k - 1]):
+                lowest.swap_elements(k, k - 1)
+                plane.swap_elements(k, k - 1)
+                k -= 1
+        for t in plane:
+            self._add_face(normal[t].cast[DType.float32]())
+
+    def _add_face(mut self, n: Vec3):
+        var d = dot(n, self.vert(0))
+        for i in range(1, self.nv()):
+            d = max(d, dot(n, self.vert(i)))
+        for k in range(3):
+            self.f.append(n[k] if n[k] != 0 else Real(0))  # no -0: `box_world_normals` has none
+        self.fo.append(d)
+
+    def _flat_faces(mut self):
+        """A cloud without volume keeps all its points. A flat one has two
+        faces, one on either side; points along a line have none."""
+        if self.nv() < 3:
+            return
+        var a = self.vert(0)
+        var b = a
+        for i in range(self.nv()):
+            if length(self.vert(i) - a) > length(b - a):
+                b = self.vert(i)
+        var n = Vec3(0, 0, 0, 0)
+        for i in range(self.nv()):
+            var c = cross(b - a, self.vert(i) - a)
+            if length(c) > length(n):
+                n = c
+        if length(n) > 1e-6 * dot(b - a, b - a):
+            self._add_face(n / length(n))
+            self._add_face(-n / length(n))
 
     @staticmethod
     def box(half: Vec3) -> Self:
@@ -234,48 +289,16 @@ struct HullShape(Copyable, Movable, Deinitable):
         return p^
 
     @staticmethod
-    def box_world_normals(half: Vec3, ax0: Vec3, ax1: Vec3, ax2: Vec3) -> List[Real]:
-        """`HullShape.box(half).world_normals(ax0, ax1, ax2)` without the O(n^3) face search. For a box whose half
-        extents are all >= 1e-3, `_build_faces` accepts exactly the six face planes, first from the vertex
-        triples (0,1,2) -x, (0,1,4) -y, (0,2,4) -z, (1,3,5) +z, (2,3,6) +y, (4,5,6) +x (vertex index
-        4 sx + 2 sy + sz); each normal is computed here from that triple with the same expressions. Smaller
-        boxes take the hull path: there the absolute tolerances (1e-9, 1e-5) are within reach of the
-        geometry. `test_hull` checks the two against each other."""
-        if half[0] < 1e-3 or half[1] < 1e-3 or half[2] < 1e-3:
-            return HullShape.box(half).world_normals(ax0, ax1, ax2)
-        var v = List[Vec3](capacity=8)
-        var cen = Vec3(0, 0, 0, 0)
-        for sx in range(2):
-            for sy in range(2):
-                for sz in range(2):
-                    var w = Vec3(
-                        half[0] * (Real(1) if sx == 1 else Real(-1)),
-                        half[1] * (Real(1) if sy == 1 else Real(-1)),
-                        half[2] * (Real(1) if sz == 1 else Real(-1)),
-                        0,
-                    )
-                    v.append(w)
-                    cen = cen + w
-        cen = cen / Real(8)
+    def box_world_normals(ax0: Vec3, ax1: Vec3, ax2: Vec3) -> List[Real]:
+        """`HullShape.box(half).world_normals(ax0, ax1, ax2)`, the same for every `half`, without building the hull:
+        its faces are -x, -y, -z, +z, +y, +x, in the order of their lowest corners in `box`. Same arithmetic, so the
+        same bits; `test_hull` checks the two against each other."""
         var out = List[Real](capacity=18)
-        comptime TRIPLES = (0, 1, 2, 0, 1, 4, 0, 2, 4, 1, 3, 5, 2, 3, 6, 4, 5, 6)
+        comptime AXIS = (0, 1, 2, 2, 1, 0)
         comptime for f in range(6):
-            var vi = v[TRIPLES[3 * f]]
-            var e1 = v[TRIPLES[3 * f + 1]] - vi
-            var e2 = v[TRIPLES[3 * f + 2]] - vi
-            var c = Vec3(
-                e1[1] * e2[2] - e1[2] * e2[1],
-                e1[2] * e2[0] - e1[0] * e2[2],
-                e1[0] * e2[1] - e1[1] * e2[0],
-                0,
-            )
-            var nrm = c / length(c)
-            if dot(nrm, vi - cen) < 0:
-                nrm = -nrm
-            var r = ax0 * nrm[0] + ax1 * nrm[1] + ax2 * nrm[2]
-            out.append(r[0])
-            out.append(r[1])
-            out.append(r[2])
+            var n = Vec3(0, 0, 0, 0)
+            n[AXIS[f]] = Real(-1) if f < 3 else Real(1)
+            _push(out, ax0 * n[0] + ax1 * n[1] + ax2 * n[2])
         return out^
 
     def world(self, pos: Vec3, ax0: Vec3, ax1: Vec3, ax2: Vec3) -> ConvexPoly[3]:
@@ -295,6 +318,14 @@ struct HullShape(Copyable, Movable, Deinitable):
             out.append(r[1])
             out.append(r[2])
         return out^
+
+
+def _before(a: List[Int], b: List[Int]) -> Bool:
+    """Whether `a` comes before `b`, number by number."""
+    for k in range(len(a)):
+        if a[k] != b[k]:
+            return a[k] < b[k]
+    return False
 
 
 def _at(v: List[Real], i: Int) -> Vec3:
@@ -346,41 +377,53 @@ def _best_normal(faces: List[Real], n: Vec3) -> Vec3:
     return f / fl
 
 
-def _face_by_normal(p: ConvexPoly[3], faces: List[Real], n: Vec3) -> List[Real]:
-    """Vertices of the face whose normal is closest to `n`, flat.
+struct _Face(Copyable, Movable):
+    """A face of a hull: its normal, how far along it the face lies, its
+    corners (flat, in order round the normal)."""
 
-    Membership is measured along THAT FACE's own normal, not along `n`, which
-    makes it independent of how far the body has tilted. Measuring along `n`
-    with an absolute tolerance was an earlier bug: a resting box settles a
-    fraction of a degree off axis, only its lowest vertex then falls inside the
-    tolerance, and the patch collapses to a single point."""
-    var out = List[Real](capacity=3 * _MAX_FACE)
-    var np = len(p.points)
-    if np == 0:
+    var normal: Vec3
+    var level: Real
+    var uneven: Real  # how far behind `level` its last corner lies
+    var corners: List[Real]
+
+    def __init__(out self, p: ConvexPoly[3], normal: Vec3, t1: Vec3, t2: Vec3):
+        """The corners of `p` on the face that looks along `normal`, seen in the
+        plane of (`t1`, `t2`). Membership is measured along the face's own normal, which
+        makes it independent of how far the body has tilted. (Along the contact's
+        normal only the lowest corner of a box that rested a fraction of a degree
+        off was on the face, and the patch was a single point.)"""
+        self.normal = normal
+        self.level = dot(p.points[0], normal)
+        self.uneven = 0
+        self.corners = List[Real](capacity=48)
+        var far = Real(0)
+        for q in p.points:
+            self.level = max(self.level, dot(q, normal))
+            far = max(far, max(abs(q[0]), max(abs(q[1]), abs(q[2]))))
+        for q in p.points:
+            # (3e-7: what Float32 leaves of a place far from the origin)
+            var behind = self.level - dot(q, normal)
+            if behind <= _ON_FACE + Real(3e-7) * far:
+                self.uneven = max(self.uneven, behind)
+                _push(self.corners, q)
+        _order_ccw(self.corners, t1, t2)
+
+
+def _faces_along(p: ConvexPoly[3], faces: List[Real], n: Vec3, t1: Vec3, t2: Vec3) -> List[_Face]:
+    """The faces of `p` (normals `faces`) that look along `n`: all those within
+    5 degrees of it, or the closest one. The corners of the lower side of an
+    irregular hull are seldom in one plane: a cube whose corners were moved by
+    a millimetre stands on two triangles."""
+    var out = List[_Face]()
+    var best = _best_normal(faces, n)
+    if dot(best, n) < _ALONG:
+        out.append(_Face(p, best, t1, t2))
         return out^
-    var nf = len(faces) // 3
-    var f = n
-    if nf > 0:
-        var bi = 0
-        var bd = dot(_at(faces, 0), n)
-        for i in range(1, nf):
-            var d = dot(_at(faces, i), n)
-            if d > bd:
-                bd = d
-                bi = i
-        f = _at(faces, bi)
-    var fl = length(f)
-    if fl < 1e-9:
-        return out^
-    f = f / fl
-    var hi = dot(p.points[0], f)
-    for i in range(1, np):
-        var d = dot(p.points[i], f)
-        if d > hi:
-            hi = d
-    for i in range(np):
-        if dot(p.points[i], f) >= hi - _FACE_EPS and len(out) < 3 * _MAX_FACE:
-            _push(out, p.points[i])
+    for i in range(len(faces) // 3):
+        var f = _at(faces, i)
+        var l = length(f)
+        if l > 1e-9 and dot(f, n) >= _ALONG * l:
+            out.append(_Face(p, f / l, t1, t2))
     return out^
 
 
@@ -430,7 +473,7 @@ def _clip_poly(
 ) -> List[Real]:
     """Sutherland-Hodgman clip of `subject` against `clipper`, both projected
     into the (t1, t2) plane."""
-    var out = List[Real](capacity=6 * _MAX_FACE)
+    var out = List[Real](capacity=96)
     for i in range(len(subject)):
         out.append(subject[i])
     var m = len(clipper) // 3
@@ -458,7 +501,7 @@ def _clip_poly(
             nu = -nu
             nv = -nv
             off = -off
-        var kept = List[Real](capacity=6 * _MAX_FACE)
+        var kept = List[Real](capacity=96)
         for i in range(k):
             var cur = _at(out, i)
             var nxt = _at(out, (i + 1) % k)
@@ -492,14 +535,113 @@ def _dedup(p: ConvexPoly[3]) -> ConvexPoly[3]:
     return out^
 
 
+struct HullCorners(Movable):
+    """The corners of a hull, also by coordinate, eight at a time, to find how
+    far they reach along an axis. Asked corner by corner for every face normal of
+    both hulls, that was half of a step of 300 hulls of 32 corners."""
+
+    var poly: ConvexPoly[3]
+    var blocks: List[SIMD[WorldType, 8]]  # x, y, z of corners 0-7, then of 8-15, ...; the last corner fills up the rest
+
+    def __init__(out self, var poly: ConvexPoly[3]):
+        self.blocks = Self._blocks(poly)
+        self.poly = poly^
+
+    @staticmethod
+    def _blocks(poly: ConvexPoly[3]) -> List[SIMD[WorldType, 8]]:
+        var n = len(poly.points)
+        var out = List[SIMD[WorldType, 8]](capacity=3 * ((n + 7) // 8))
+        for at in range(0, n, 8):
+            var x = SIMD[WorldType, 8]()
+            var y = SIMD[WorldType, 8]()
+            var z = SIMD[WorldType, 8]()
+            comptime for k in range(8):
+                var v = poly.points[min(at + k, n - 1)]
+                x[k] = v[0]
+                y[k] = v[1]
+                z[k] = v[2]
+            out.append(x)
+            out.append(y)
+            out.append(z)
+        return out^
+
+    def drop_twins(mut self):
+        """Keep each corner once (`_dedup`)."""
+        var n = len(self.poly.points)
+        var near = 0
+        for i in range(n):
+            var v = self.poly.points[i]
+            for k in range(0, len(self.blocks), 3):
+                var x = abs(self.blocks[k] - v[0])
+                var y = abs(self.blocks[k + 1] - v[1])
+                var z = abs(self.blocks[k + 2] - v[2])
+                near += Int(max(max(x, y), z).lt(1e-6).cast[DType.int32]().reduce_add())
+        if near > n + (-n) % 8:  # each finds itself, and the last its copies
+            self.poly = _dedup(self.poly)
+            self.blocks = Self._blocks(self.poly)
+
+    def middle(self) -> Vec3:
+        """The mean of the corners."""
+        var sum = Vec3(0, 0, 0, 0)
+        for v in self.poly.points:
+            sum += v
+        return sum / Real(len(self.poly.points))
+
+    def most(self, n: Vec3) -> Real:
+        """The largest dot(p, `n`) of a corner p, added up in the order of `dot`."""
+        var most = SIMD[WorldType, 8](Real.min)
+        for k in range(0, len(self.blocks), 3):
+            var d = (self.blocks[k] * n[0] + self.blocks[k + 2] * n[2]) + self.blocks[k + 1] * n[1]
+            most = d.gt(most).select(d, most)
+        return most.reduce_max()
+
+
 @fieldwise_init
-struct _Touch(Copyable, ImplicitlyCopyable, Movable):
-    """Where two hulls meet, with whatever features they do: `normal` from a
-    to b, `depth` along it (< 0: the gap) and the point, on b's surface."""
+struct HullTouch(Copyable, ImplicitlyCopyable, Movable):
+    """Where two hulls meet or come closest, with whatever features they do
+    (`hull_touch`): `normal` from a to b, `depth` along it (< 0: the gap) and the
+    point, on b's surface. And the face normal of either along which they
+    overlap least, which may do as well."""
 
     var normal: Vec3
     var depth: Real
     var point: Vec3
+    var face: Vec3
+    var face_depth: Real
+
+    def same(self) -> Real:
+        """Depths this close to each other are equal here."""
+        return max(_SAME_DEPTH, _SAME_SHARE * abs(self.depth))
+
+    def across(self, tri: ConvexPoly[3], seams: UInt8) -> Bool:
+        """Whether this touch with triangle `tri` leads across one of its
+        `seams`: the point is on one, and if it is on other sides of the triangle
+        too, the normal leans over the seam more than over any of them. Another
+        triangle at that point is then as close to the body or closer: the one
+        across the cut or, at a corner, one of those around it. (Of the two
+        between which the surface ends there, one leans over its end more than
+        over its cut whatever the direction.) A cube pressed 30 cm into the
+        border of a sheet was pushed along it as well, away from the last
+        triangle under its end.
+
+        That holds for the point itself and not for the deepest one of a patch: a
+        box 0.16 mm beside the corner of a sheet had the patch of a side that was
+        no farther by 0.1 mm, its outline cut the sheet's corner off, and both
+        triangles there left the contact, now on the cut between them, to each
+        other."""
+        if seams == 0:
+            return False
+        var s = _Seams(tri, seams, _size(tri) * Real(1e-4))
+        var over_cut = Real.min
+        var over_end = Real.min
+        for k in range(3):
+            if s.on(self.point, k):
+                var lean = -dot(self.normal, s.past[k])
+                if (seams >> UInt8(k)) & 1 == 1:
+                    over_cut = max(over_cut, lean)
+                else:
+                    over_end = max(over_end, lean)
+        return over_cut > over_end
 
 
 def _support(p: ConvexPoly[3], n: Vec3) -> Vec3:
@@ -511,24 +653,6 @@ def _support(p: ConvexPoly[3], n: Vec3) -> Vec3:
             hi = d
             out = p.points[i]
     return out
-
-
-def _touch(a: ConvexPoly[3], b: ConvexPoly[3], margin: Real, apart: Bool) -> Optional[_Touch]:
-    """The shortest way out of each other, or across the gap between them,
-    over all directions; None when they are farther than `margin` apart.
-    `apart`: a face is known to separate them. The depth of an overlap is
-    measured along EPA's normal, not taken from EPA: after its 64 iterations
-    a polytope with many small faces may still be short of the surface."""
-    if apart or not gjk_query[3](a, b).hit:
-        if margin <= 0:
-            return None
-        var d = convex_distance(a.points, 0, b.points, 0)
-        if not d.overlap:
-            if d.dist > margin:
-                return None
-            return _Touch(d.normal, -d.dist, d.pb)
-    var w = epa3(a, b)
-    return _Touch(w.normal, dot(_support(a, w.normal) - _support(b, -w.normal), w.normal), w.point_b)
 
 
 def _support_edge(p: ConvexPoly[3], n: Vec3) -> Optional[Tuple[Vec3, Vec3]]:
@@ -548,7 +672,7 @@ def _support_edge(p: ConvexPoly[3], n: Vec3) -> Optional[Tuple[Vec3, Vec3]]:
     return (v, other)
 
 
-def _touch_manifold(a: ConvexPoly[3], b: ConvexPoly[3], t: _Touch) -> ContactManifold[3]:
+def _touch_manifold(a: ConvexPoly[3], b: ConvexPoly[3], t: HullTouch) -> ContactManifold[3]:
     """`t` as a manifold: one point, or two where parallel edges face each
     other across a gap, at the ends of the stretch they share (one point
     somewhere along it would turn the bodies). Edges that overlap never need
@@ -576,67 +700,372 @@ def _touch_manifold(a: ConvexPoly[3], b: ConvexPoly[3], t: _Touch) -> ContactMan
     return m
 
 
+def _inside(q: Vec3, corners: List[Real], t1: Vec3, t2: Vec3) -> Bool:
+    """Whether `q`, seen in the plane of (`t1`, `t2`), is inside the convex
+    polygon `corners` (in order)."""
+    var k = len(corners) // 3
+    var turn = Real(0)
+    for i in range(k):
+        var a = _at(corners, i)
+        var e = _at(corners, (i + 1) % k) - a
+        var s = dot(e, t1) * dot(q - a, t2) - dot(e, t2) * dot(q - a, t1)
+        if s * turn < 0:
+            return False
+        if s != 0:
+            turn = s
+    return True
+
+
+def _corner_near(corners: List[Real], q: Vec3, near: Real) -> Bool:
+    """Whether one of `corners` is within `near` of `q`."""
+    for i in range(len(corners) // 3):
+        if length(_at(corners, i) - q) <= near:
+            return True
+    return False
+
+
+struct _Patch(Movable):
+    """The points two hulls may rest on, gathered face by face."""
+
+    var points: List[Vec3]
+    var depths: List[Real]
+    var deepest: Real  # of all that were found, on a cut or not (`Real.min`: none)
+    var uneven: Real  # how much less that may be than the hulls' depth, for faces that are not quite flat
+    var same: Real  # points closer than this are one
+
+    def __init__(out self, same: Real):
+        self.points = List[Vec3]()
+        self.depths = List[Real]()
+        self.deepest = Real.min
+        self.uneven = 0
+        self.same = same
+
+    def contact(self, n: Vec3, move: Approach) -> ContactManifold[3]:
+        """The contact along `n` with up to four of the points."""
+        if len(self.points) == 0:
+            return ContactManifold[3].miss()
+        var m = ContactManifold[3].hit_along(n)
+        for k in spread4(self.points, self.depths, n, move):
+            m.add(self.points[k], self.depths[k])
+        return m^
+
+    def add(mut self, p: Vec3, depth: Real):
+        for k in range(len(self.points)):
+            if length(self.points[k] - p) < self.same:  # faces share corners
+                self.depths[k] = max(self.depths[k], depth)
+                return
+        self.points.append(p)
+        self.depths.append(depth)
+
+    def add_corners(
+        mut self, corners: List[Vec3], face: _Face, way: Approach, n: Vec3, margin: Real, of_b: Bool,
+        t1: Vec3, t2: Vec3, seams: Optional[_Seams],
+    ):
+        """Add those `corners` of one hull that meet `face` of the other, now or
+        before the step ends (`way`: how they move relative to it), whatever
+        angle their own faces have to it, and the lowest one over it in any case.
+
+        A corner belongs to the piece of a cut surface on which it lands, not to
+        the one it is over now: a hull that turns at 25 rad/s puts its far end
+        down 20 cm to the side, and the pieces of a grid it leaves are dropped
+        because its way does not reach them (`contact_gen._sweep_reaches`).
+
+        A corner behind another one of the same hull does not land, however far
+        the hull flies in the step (`_ahead`)."""
+        var cosn = abs(dot(n, face.normal))
+        var when = _first_down(corners, way, face.normal, face.level)
+        var low = -1
+        var lowest = Real.min
+        for i in range(len(corners)):
+            var q = corners[i]
+            var depth = (face.level - dot(q, face.normal)) / cosn
+            if depth < -margin:
+                continue
+            var there = way.lands(q, face.normal, face.level)
+            var lands = Bool(there) and _over(there.value(), n, face, t1, t2, seams, of_b)
+            var above = depth > lowest and _over(q, n, face, t1, t2, seams, of_b)
+            if not (lands or above) or not _ahead(corners, q, way, face.normal, self.same, when):
+                continue
+            if above:
+                lowest = depth
+                low = i
+            if lands:
+                self._add_corner(q, depth, n, of_b, seams)
+        if low >= 0:
+            var seen = False
+            for d in self.depths:
+                seen = seen or d >= lowest - Real(1e-6)
+            if not seen:
+                self._add_corner(corners[low], lowest, n, of_b, seams)
+        self.deepest = max(self.deepest, lowest)
+
+    def _add_corner(mut self, q: Vec3, depth: Real, n: Vec3, of_b: Bool, seams: Optional[_Seams]):
+        if not of_b:
+            self.add(q - n * depth, depth)
+        elif not seams or not seams.value().cut(q):
+            self.add(q, depth)
+
+
+def _ahead(corners: List[Vec3], place: Vec3, way: Approach, up: Vec3, near: Real, t: Real) -> Bool:
+    """Whether the point at `place` of a hull with `corners`, which comes down
+    against `up` by `way`, can be one that touches: no corner is more below it
+    than beside it (and than `near`: it may be a corner itself, but for the
+    rounding) after the fraction `t` of the step, when the first of them lands
+    (`_first_down`). A cube that hit a wall at 60 m/s, 1 m in the step, had one
+    of its four contact points at a corner of its back, which `way` alone takes
+    to the wall as well, and left it with 90 rad/s (`test_hull`, FAST)."""
+    var p = way.after(place, t)
+    for q in corners:
+        var e = way.after(q, t) - p
+        var below = -dot(e, up)
+        if below > near and 2 * below * below > dot(e, e):
+            return False
+    return True
+
+
+def _first_down(corners: List[Vec3], way: Approach, up: Vec3, level: Real) -> Real:
+    """The part of the step after which the first of `corners` meets the plane
+    dot(x, `up`) = `level`: 0 if one has met it or they hardly turn (less than
+    6 degrees in the step), 1 if none does. What lies behind another corner
+    then does not land, for the first one holds it up; before, it may still
+    turn past it. (A plate that turned at 65 rad/s had two contacts at the
+    upper side of the end that came down, which lands only once the plate
+    has turned by 90 degrees, and none at its other end, 3 mm above the floor:
+    that went through.)"""
+    if way.turn() < Real(0.1):
+        return 0
+    var last = Real(0)
+    for k in range(9):
+        var t = Real(k) / 8
+        var gap = Real.max
+        for q in corners:
+            gap = min(gap, dot(way.after(q, t), up) - level)
+        if gap <= 0:
+            return t if k == 0 else t - Real(0.125) * gap / (gap - last)
+        last = gap
+    return 1
+
+
+def _over(q: Vec3, n: Vec3, face: _Face, t1: Vec3, t2: Vec3, seams: Optional[_Seams], of_b: Bool) -> Bool:
+    """Whether `q`, seen along `n`, is on `face` or just past a cut of it."""
+    if _inside(q, face.corners, t1, t2):
+        return True
+    if of_b or not seams:
+        return False
+    var depth = (dot(q, face.normal) - face.level) / dot(n, face.normal)
+    return seams.value().under(q - n * depth, depth)
+
+
+struct _Seams(Copyable, Movable):
+    """The sides of a mesh triangle that are cuts through a flat surface
+    (`TriMesh.flat`). For a body the surface goes on there: where a cut crosses
+    its outline is no corner of what the two share, and a corner of the body
+    that has just passed the cut is still over the surface."""
+
+    var corners: Array[Vec3, 3]
+    var past: Array[Vec3, 3]  # per side the way out of the triangle, in its plane
+    var bits: UInt8  # bit k: the side from corner k to k + 1
+    var near: Real  # points closer than this to a line are on it
+
+    def __init__(out self, tri: ConvexPoly[3], bits: UInt8, same: Real):
+        self.corners = [tri.points[0], tri.points[1], tri.points[2]]
+        self.past = Array[Vec3, 3](fill=Vec3(0, 0, 0, 0))
+        self.bits = bits
+        self.near = same
+        var n = cross(self.corners[1] - self.corners[0], self.corners[2] - self.corners[0])
+        var far = Real(0)
+        for k in range(3):
+            var out = cross(self.corners[(k + 1) % 3] - self.corners[k], n)
+            self.past[k] = out / max(length(out), Real(1e-30))
+            for c in range(3):
+                far = max(far, abs(self.corners[k][c]))
+        self.near += Real(3e-7) * far
+
+    def sides(self, p: Vec3) -> Tuple[Int, Int]:
+        """On how many cuts and on how many other sides `p` lies, a point of
+        the triangle."""
+        var cuts = 0
+        var ends = 0
+        for k in range(3):
+            if self.on(p, k):
+                if (self.bits >> UInt8(k)) & 1 == 1:
+                    cuts += 1
+                else:
+                    ends += 1
+        return (cuts, ends)
+
+    def on(self, p: Vec3, k: Int) -> Bool:
+        """Whether `p`, a point of the triangle, is on side `k`."""
+        return abs(dot(p - self.corners[k], self.past[k])) <= self.near
+
+    def cut(self, p: Vec3) -> Bool:
+        """Whether `p`, a point of the triangle, is on a cut and not where the
+        surface ends or bends."""
+        var on = self.sides(p)
+        return on[0] > 0 and on[1] == 0
+
+    def under(self, p: Vec3, gap: Real) -> Bool:
+        """Whether `p`, the place under a corner of the body, is on the triangle
+        or just past a side. How far past depends on the `gap`: the triangles
+        beside a cut may look at the body along normals that differ by a degree,
+        and one of them has to have the corner."""
+        var q = closest_point_on_triangle(p, self.corners[0], self.corners[1], self.corners[2])
+        return length(p - q) <= self.near + Real(0.02) * abs(gap)
+
+
+def _size(p: ConvexPoly[3]) -> Real:
+    """The distance from the first corner of `p` to the farthest."""
+    var out = Real(0)
+    for q in p.points:
+        out = max(out, length(q - p.points[0]))
+    return out
+
+
 def _face_patch(
-    a: ConvexPoly[3], b: ConvexPoly[3], faces_a: List[Real], faces_b: List[Real],
-    n: Vec3, axis_from_a: Bool, margin: Real,
-) -> ContactManifold[3]:
-    """The two faces along `n`, clipped against each other: up to four points
-    on b's face, none of them farther than `margin` from a's. A miss when
-    nothing is left."""
-    var m = ContactManifold[3].miss()
-    var fa = _face_by_normal(a, faces_a, n)
-    var fb = _face_by_normal(b, faces_b, -n)
-    if len(fa) < 9 or len(fb) < 9:
-        return m
+    a: ConvexPoly[3], b: ConvexPoly[3], faces_a: List[Real], faces_b: List[Real], n: Vec3, margin: Real,
+    move: Approach, seams: UInt8 = 0,
+) -> _Patch:
+    """What two hulls that meet along `n` rest on: their faces along it, cut by
+    each other, and the corners of one that touch such a face of the other or
+    will by the end of the step (`move`). A hull that lands turning at 30 rad/s
+    puts down another side within the step; without those corners it went up to
+    10 cm through the floor (`test_hull_irregular`, TURNING). The points are on
+    b's surface, none of them farther than `margin` from a's, each with its
+    distance along `n` to a's surface. With `seams`, sides of `b` that are cuts
+    through a flat surface (`hull_manifold`), none of them is on such a cut but
+    the corners of a."""
+    if len(faces_a) < 3 or len(faces_b) < 3:
+        return _Patch(0)
     var tb = _basis(n)
     var t1 = tb[0]
     var t2 = tb[1]
-    _order_ccw(fa, t1, t2)
-    _order_ccw(fb, t1, t2)
-    var clipped = _clip_poly(fb, fa, t1, t2)
-    if len(clipped) == 0:
-        return m
+    var over = _faces_along(a, faces_a, n, t1, t2)
+    var under = _faces_along(b, faces_b, -n, t1, t2)
+    var patch = _Patch(min(_size(a), _size(b)) * Real(1e-3))
+    var cuts = Optional[_Seams]()
+    if seams != 0 and len(b.points) == 3:
+        cuts = _Seams(b, seams, patch.same * Real(0.1))
+    for fb in under:
+        patch.uneven = max(patch.uneven, fb.uneven)
+    var uneven = Real(0)
+    for fa in over:
+        uneven = max(uneven, fa.uneven)
+    patch.uneven += uneven
+    for fa in over:
+        var cosn = dot(n, fa.normal)
+        if len(fa.corners) < 9 or cosn < Real(0.05):
+            continue
+        for fb in under:
+            if len(fb.corners) < 9:
+                continue
+            var steep = -dot(n, fb.normal) < _ALONG
+            var when_a = _first_down(a.points, move, fb.normal, fb.level) if cosn < _ALONG else 0
+            var when_b = _first_down(b.points, move.reversed(), fa.normal, fa.level) if steep else 0
+            var cut = _clip_poly(fb.corners, fa.corners, t1, t2)
+            for i in range(len(cut) // 3):
+                var p = _at(cut, i)
+                # one level for all the points would hide a tilt: a box resting
+                # across two triangles tipped off the one it was leaving with
+                # every contact there reading "separated" (ROADMAP 17.45)
+                var depth = (fa.level - dot(p, fa.normal)) / cosn
+                if cosn < _ALONG and not _ahead(a.points, p + n * depth, move, -n, patch.same, when_a):
+                    continue
+                if steep and not _ahead(b.points, p, move.reversed(), n, patch.same, when_b):
+                    continue
+                if depth >= -margin:
+                    patch.deepest = max(patch.deepest, depth)
+                    # (where a cut runs through a corner of a's face, that is still a corner)
+                    if not cuts or not cuts.value().cut(p) or _corner_near(fa.corners, p + n * depth, cuts.value().near):
+                        patch.add(p, depth)
+        patch.add_corners(b.points, fa, move.reversed(), n, margin, True, t1, t2, cuts)
+    for fb in under:
+        var cosn = -dot(n, fb.normal)
+        if len(fb.corners) < 9 or cosn < Real(0.05):
+            continue
+        patch.add_corners(a.points, fb, move, n, margin, False, t1, t2, cuts)
+    return patch^
 
-    # The clipped points lie on b's face; each one's depth is its distance to
-    # a's face plane. Along `n` that is `plane_d - dot(p, n)` only when `n` IS
-    # a's face normal. When the axis came from b (a tilted box on a mesh
-    # triangle), measure along a's own face normal `fna` and convert to `n`:
-    # one level for every point (the old formula) hid the tilt, and a box
-    # resting across two triangles tipped off the one it was leaving with
-    # every contact there reading "separated" (ROADMAP 17.45).
-    var fna = n
-    if not axis_from_a:
-        fna = _best_normal(faces_a, n)
-    var cosn = dot(n, fna)
-    if cosn < Real(0.5):
-        fna = n
-        cosn = 1
-    var plane_d = dot(_at(fa, 0), fna)
-    var cand = List[Vec3]()
-    var cdep = List[Real]()
-    for i in range(len(clipped) // 3):
-        var p = _at(clipped, i)
-        var sep = plane_d - dot(p, n) if axis_from_a else (plane_d - dot(p, fna)) / cosn
-        if sep < -(_FACE_EPS + margin):
-            continue  # above the reference face: not in contact
-        cand.append(p)
-        cdep.append(sep if sep > -margin else -margin)
-    var pick = spread4(cand, cdep, n)
-    if len(pick) == 0:
-        return m
-    m.hit = True
-    m.normal = n
-    m.count = len(pick)
-    for k in range(m.count):
-        m.points[k] = cand[pick[k]]
-        m.depths[k] = cdep[pick[k]]
-    return m
+
+def hull_touch(
+    a: HullCorners, b: HullCorners, faces_a: List[Real], faces_b: List[Real], margin: Real,
+) -> Optional[HullTouch]:
+    """The shortest way out of each other, or across the gap between them, over
+    all directions; None when they are farther than `margin` apart (steps 1 and 2
+    of `hull_manifold`). The depth of an overlap is measured along EPA's normal,
+    not taken from EPA: after its 64 iterations a polytope with many small faces
+    may still be short of the surface.
+
+    Whether they overlap is a question for the Float64 distance. The Float32
+    `gjk_query` took 3319 of 4000 boxes 1 mm from the edge of a triangle of
+    34 m for overlapping it (#330), and EPA then gave the pair a normal that
+    was off by 50 degrees."""
+    # most hulls whose boxes overlap are apart along the line between their middles
+    var line = b.middle() - a.middle()
+    var way = length(line)
+    if way > 1e-9 and a.most(line / way) + b.most(-line / way) < -margin:
+        return None
+
+    # The best of the FACE NORMALS. EPA's own normal carries its polytope's
+    # resolution and is worst at shallow penetration -- exactly the resting
+    # case; the hulls' face normals are exact.
+    var na = len(faces_a) // 3
+    var nb = len(faces_b) // 3
+    var best_d = Real(1e30)
+    var n = Vec3(0, 1, 0, 0)
+    for fi in range(na + nb):
+        var ax = _at(faces_a, fi) if fi < na else -_at(faces_b, fi - na)
+        var la = length(ax)
+        if la < 1e-9:
+            continue
+        ax = ax / la
+        var overlap = a.most(ax) + b.most(-ax)
+        if overlap < -margin:
+            return None
+        if overlap < best_d:
+            best_d = overlap
+            n = ax
+
+    var gap = convex_distance(a.poly.points, 0, b.poly.points, 0)
+    if not gap.overlap:
+        if margin <= 0 or gap.dist > margin:
+            return None
+        return HullTouch(gap.normal, -gap.dist, gap.pb, n, best_d)
+    var w = epa3(a.poly, b.poly)
+    var deep = dot(_support(a.poly, w.normal) - _support(b.poly, -w.normal), w.normal)
+    return HullTouch(w.normal, deep, w.point_b, n, best_d)
+
+
+def hull_patch(
+    a: ConvexPoly[3], b: ConvexPoly[3], faces_a: List[Real], faces_b: List[Real], t: HullTouch,
+    margin: Real, move: Approach = Approach(), seams: UInt8 = 0,
+) -> ContactManifold[3]:
+    """The contact of two hulls that meet at `t` (step 3 of `hull_manifold`)."""
+    var same = t.same()
+    var n = t.face
+    if t.face_depth > t.depth + same:
+        # An edge is a shorter way out than any face. Hulls whose faces lie on each other can still meet so: a plate
+        # across the end of a floor, its lowest corner beside it, is as deep as that corner along the floor's normal,
+        # and the way out past the floor's end is shorter. One point there lets the other corners sink.
+        var of_a = _best_normal(faces_a, t.normal)
+        var of_b = -_best_normal(faces_b, -t.normal)
+        var along_a = dot(of_a, t.normal)
+        var along_b = dot(of_b, t.normal)
+        if len(faces_a) < 3 or len(faces_b) < 3 or min(along_a, along_b) < _ALONG:
+            return _touch_manifold(a, b, t)
+        n = of_a if along_a > along_b else of_b
+    if seams != 0:
+        if _Seams(b, seams, _size(b) * Real(1e-4)).sides(t.point)[1] == 0:
+            n = -_best_normal(faces_b, -n)  # it meets the surface, not its end
+    var patch = _face_patch(a, b, faces_a, faces_b, n, margin, move, seams)
+    if abs(patch.deepest - t.depth) <= same + patch.uneven:
+        return patch.contact(n, move)
+    return _touch_manifold(a, b, t)
 
 
 def hull_manifold(
     a_in: ConvexPoly[3], b_in: ConvexPoly[3],
     faces_a: List[Real], faces_b: List[Real],
-    margin: Real = 0,
+    margin: Real = 0, move: Approach = Approach(), seams: UInt8 = 0,
 ) -> ContactManifold[3]:
     """Contact patch between two convex hulls. Normal points a -> b, matching
     every other manifold in `collision/manifold.mojo`; the points are on b.
@@ -655,60 +1084,32 @@ def hull_manifold(
     point that hopped from frame to frame, and an irregular hull -- a fracture
     fragment -- rocked with growing amplitude and sank through the floor.)
 
+    `move` is how a moves relative to b in the step; it decides which points
+    are kept when there are more than four (`spread4`).
+
+    `seams`: the sides of b, a triangle of a mesh, that are cuts through a flat
+    surface (`TriMesh.flat`; bit k for the side from corner k to k + 1). A
+    contact of faces then has no points on a cut, and the triangle's normal
+    unless it is with the end of the surface, so that a body has the same
+    contact with a flat floor however it is cut: a triangle in which it has no
+    corner gives a miss. (The points where cuts cross the body's
+    outline could fill all four places while the corner that carried the load
+    had none, and the body rocked for ever: `test_hull_irregular`.)
+
     The deepest point is as deep as the shortest way out of each other, or
     minus the distance between them, within 5 % and 0.1 mm (`test_hull`,
     EDGES)."""
-    var a = _dedup(a_in)
-    var b = _dedup(b_in)
+    var a = HullCorners(a_in.copy())
+    var b = HullCorners(b_in.copy())
     var miss = ContactManifold[3].miss()
-    if len(a.points) == 0 or len(b.points) == 0:
+    if len(a.poly.points) == 0 or len(b.poly.points) == 0:
         return miss
-
-    # The best of the FACE NORMALS. EPA's own normal carries its polytope's
-    # resolution and is worst at shallow penetration -- exactly the resting
-    # case; the hulls' face normals are exact.
-    var na = len(faces_a) // 3
-    var nb = len(faces_b) // 3
-    var best_d = Real(1e30)
-    var n = Vec3(0, 1, 0, 0)
-    var axis_from_a = True
-    for fi in range(na + nb):
-        var ax = _at(faces_a, fi) if fi < na else -_at(faces_b, fi - na)
-        var la = length(ax)
-        if la < 1e-9:
-            continue
-        ax = ax / la
-        var amax = dot(a.points[0], ax)
-        for i in range(1, len(a.points)):
-            var d = dot(a.points[i], ax)
-            if d > amax:
-                amax = d
-        var bmin = dot(b.points[0], ax)
-        for i in range(1, len(b.points)):
-            var d = dot(b.points[i], ax)
-            if d < bmin:
-                bmin = d
-        var overlap = amax - bmin
-        if overlap < best_d:
-            best_d = overlap
-            n = ax
-            axis_from_a = fi < na
-    if best_d < -margin:
+    a.drop_twins()
+    b.drop_twins()
+    var t = hull_touch(a, b, faces_a, faces_b, margin)
+    if not t:
         return miss
-
-    var found = _touch(a, b, margin, best_d < 0)
-    if not found:
-        return miss
-    var t = found.value()
-    if best_d >= 0 and best_d < t.depth:  # EPA stopped short of the face
-        t = _Touch(n, best_d, _support(b, -n) if axis_from_a else _support(a, n) - n * best_d)
-    var same = max(_SAME_DEPTH, _SAME_SHARE * abs(t.depth))
-    if best_d <= t.depth + same:
-        var m = _face_patch(a, b, faces_a, faces_b, n, axis_from_a, margin)
-        for k in range(m.count if m.hit else 0):
-            if m.depths[k] >= t.depth - same:
-                return m
-    return _touch_manifold(a, b, t)
+    return hull_patch(a.poly, b.poly, faces_a, faces_b, t.value(), margin, move, seams)
 
 
 # NOTE: a `hull_manifold_cloud(a, b)` convenience that rebuilt the hulls from

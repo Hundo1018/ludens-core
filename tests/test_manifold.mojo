@@ -1,6 +1,6 @@
 # tier: component
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3, dot, cross
+from geometry.vec import Real, Vec2, Vec3, dot, cross, length
 from geometry.aabb import AABB2, AABB3
 from geometry.shape import Polygon
 from geometry.sat import sat_collide
@@ -16,9 +16,12 @@ from collision.manifold import (
     AABBManifoldNarrowPhase,
     SATManifoldNarrowPhase,
     OBBManifoldNarrowPhase,
+    Approach,
     Axes3,
     box_box_manifold,
     GjkManifoldNarrowPhase,
+    StepMotion,
+    spread4,
 )
 
 
@@ -43,28 +46,32 @@ def _axes(q: Quat) -> Axes3:
     return out^
 
 
-def _closest_by_search(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> Tuple[Vec3, Vec3]:
-    """Closest points of two segments by scanning the first one three times,
-    each scan ten steps around the best point of the last one."""
+def _closest_by_search(a: Tuple[Vec3, Vec3], b: Tuple[Vec3, Vec3]) -> Vec3:
+    """The middle between the closest points of two segments, by scanning the
+    first one four times, each scan ten steps around the best point of the
+    last one. In Float64: the distance hardly changes near its minimum."""
+    var a0 = a[0].cast[DType.float64]()
+    var a1 = a[1].cast[DType.float64]()
+    var b0 = b[0].cast[DType.float64]()
+    var e = b[1].cast[DType.float64]() - b0
     var best_s = Float64(0.5)
     var span = Float64(0.5)
-    var out = (a0, b0)
+    var out = a0
     for _ in range(4):
         var best = Float64(1e30)
         var mid = best_s
         for k in range(-200, 201):
             var s = min(max(mid + span * Float64(k) / 200, 0), 1)
-            var p = a0 + (a1 - a0) * Real(s)
-            var e = b1 - b0
-            var t = min(max(dot(p - b0, e) / dot(e, e), 0), 1)
+            var p = a0 + (a1 - a0) * s
+            var t = min(max(((p - b0) * e).reduce_add() / (e * e).reduce_add(), 0), 1)
             var q = b0 + e * t
-            var d = Float64(dot(p - q, p - q))
+            var d = ((p - q) * (p - q)).reduce_add()
             if d < best:
                 best = d
                 best_s = s
-                out = (p, q)
+                out = (p + q) * 0.5
         span = span / 20
-    return out
+    return out.cast[DType.float32]()
 
 
 def _edge_along(c: Vec3, ax: Axes3, h: Vec3, j: Int, n: Vec3) -> Tuple[Vec3, Vec3]:
@@ -74,6 +81,390 @@ def _edge_along(c: Vec3, ax: Axes3, h: Vec3, j: Int, n: Vec3) -> Tuple[Vec3, Vec
         if k != j:
             p = p + ax[k] * (h[k] if dot(ax[k], n) > 0 else -h[k])
     return (p - ax[j] * h[j], p + ax[j] * h[j])
+
+
+def _between_takes_no_place(mut s: Suite):
+    """A hull lies on the corners of its lower side. Where it lies across the
+    seams of a mesh it also has a point at every crossing of a seam with the
+    side's outline, one from each triangle there. Such a point supports
+    nothing that the corners at both ends do not: none of the four places is
+    for it as long as a corner is without one, also when that corner is still
+    a fraction of a millimetre above the floor. With a crossing in its place
+    the hull turned towards the missing corner, was thrown back when it came
+    in, and never came to rest (`test_hull_irregular`, ROADMAP 17.19)."""
+    var short = 0
+    for k in range(600):
+        var touch = 2 + k % 3  # this many corners lie on the floor, the others hang above it
+        var by = Real(random_float64(0.05, 1))
+        var corners = List[Vec3]()
+        var depths = List[Real]()
+        for q in range(4):  # one in each quarter of a stretched circle
+            var t = (Float64(q) + random_float64(0.25, 0.75)) * 1.5707963
+            corners.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * by, 0))
+            depths.append(Real(random_float64(1e-4, 5e-4) if q < touch else random_float64(-5e-4, -1e-5)))
+        var pts = corners.copy()
+        var dep = depths.copy()
+        for q in range(touch if touch == 4 else touch - 1):  # the sides with both ends on the floor
+            for _ in range(Int(random_float64(1, 4))):
+                var t = Real(random_float64(0.05, 0.95))
+                var at = corners[q] + (corners[(q + 1) % 4] - corners[q]) * t
+                for _ in range(2):  # from the triangles on both sides of the seam, rounded differently
+                    pts.append(at + Vec3(Real(random_float64(-1e-6, 1e-6)), 0, Real(random_float64(-1e-6, 1e-6)), 0))
+                    dep.append(depths[q] + (depths[(q + 1) % 4] - depths[q]) * t)
+        for i in range(len(pts) - 1, 0, -1):  # in any order
+            var j = Int(random_float64(0, Float64(i + 1)))
+            if j != i:
+                pts.swap_elements(i, j)
+                dep.swap_elements(i, j)
+        var found = 0
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            for q in range(4):
+                found += Int(length(pts[i] - corners[q]) == 0)
+        short += Int(found < 4)
+    s.eqi(short, 0, "600 patches of four corners with points between them: the four corners are picked")
+
+
+def _the_deepest_stays(mut s: Suite):
+    """The lower side of a hull need not be flat. Where its lowest corner is
+    in the middle and a ring of others touches too, or will before the step
+    ends, the four places go round the ring as far as area goes; without a
+    point the corner in the middle sinks (a plate went 39 mm into a floor of
+    10 cm squares)."""
+    var lost = 0
+    for k in range(300):
+        var ring = 4 + k % 9
+        var at = Int(random_float64(0, Float64(ring + 1)))
+        var pts = List[Vec3]()
+        var dep = List[Real]()
+        for q in range(ring):
+            if q == at:
+                pts.append(Vec3(Real(random_float64(-0.3, 0.3)), 0, Real(random_float64(-0.1, 0.1)), 0))
+                dep.append(Real(random_float64(5e-4, 1e-3)))
+            var t = (Float64(q) + random_float64(0, 0.8)) * 6.2831853 / Float64(ring)
+            pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.4, 0))
+            dep.append(Real(random_float64(0, 4e-4)))
+        if at == ring:
+            pts.append(Vec3(0.05, 0, -0.02, 0))
+            dep.append(Real(1e-3))
+        var found = False
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            found = found or i == at
+        lost += Int(not found)
+    s.eqi(lost, 0, "300 rings of corners around a deeper one: the deeper one is picked")
+
+
+def _those_that_touch_come_first(mut s: Suite):
+    """Two or three corners touch, some of them equally deep, inside a ring of
+    corners that are 4 to 10 mm above the floor. All that touch are picked: a
+    plate of 32 corners tilted by 1.4 degrees lay on three of them, and each
+    time two were equally deep one of these lost its place to a corner of the
+    ring, for it lies between the other and the ring; so the plate rocked for
+    ever, with a period of 8 steps (`test_hull_irregular`)."""
+    var lost = 0
+    for k in range(600):
+        var ring = 4 + k % 9
+        var low = 2 + k % 2
+        var pts = List[Vec3]()
+        var dep = List[Real]()
+        var ties = 1 + k // 2 % low
+        var turn = random_float64(0, 6.28)
+        for q in range(low):
+            var t = turn + (Float64(q) + random_float64(0, 0.6)) * 6.2831853 / Float64(low)
+            var r = random_float64(0.05, 0.3)
+            pts.append(Vec3(Real(cos(t) * r), 0, Real(sin(t) * r), 0))
+            dep.append(Real(2e-4) if q <= ties else Real(random_float64(0, 1.5e-4)))
+        for q in range(ring):
+            var t = (Float64(q) + random_float64(0, 0.8)) * 6.2831853 / Float64(ring)
+            pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
+            dep.append(-Real(random_float64(4e-3, 1e-2)))
+        var got = 0
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            got += Int(i < low)
+        lost += Int(got < low)
+    s.eqi(lost, 0, "600 rings of corners that do not touch around two or three that do: those are all picked")
+
+    # one of the three on the line between the others, and lower than that line
+    lost = 0
+    for k in range(300):
+        var ring = 4 + k % 9
+        var turn = random_float64(0, 6.28)
+        var out = Vec3(Real(cos(turn)), 0, Real(sin(turn)), 0) * 0.3
+        var d0 = random_float64(0.02, 0.06)
+        var d1 = random_float64(0, 0.01)
+        var at = random_float64(0.2, 0.8)
+        var pts: List[Vec3] = [-out, out, out * Real(2 * at - 1)]
+        var dep: List[Real] = [Real(d0), Real(d1), Real(d0 + (d1 - d0) * at + random_float64(0.2, 0.9) * (d0 - d1) * at)]
+        for q in range(ring):
+            var t = (Float64(q) + random_float64(0, 0.8)) * 6.2831853 / Float64(ring)
+            pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
+            dep.append(-Real(random_float64(4e-3, 1e-2)))
+        var got = 0
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            got += Int(i < 3)
+        lost += Int(got < 3)
+    s.eqi(lost, 0, "300 of them around three that do, one of these below the line between the others: all three are picked")
+
+    # one of the three hangs a little above the floor, by up to 5e-5 of the ring's radius
+    lost = 0
+    for k in range(600):
+        var ring = 4 + k % 9
+        var turn = random_float64(0, 6.28)
+        var pts = List[Vec3]()
+        var dep = List[Real]()
+        for q in range(3):
+            var t = turn + (Float64(q) + random_float64(0, 0.6)) * 2.0943951
+            var r = random_float64(0.05, 0.3)
+            pts.append(Vec3(Real(cos(t) * r), 0, Real(sin(t) * r), 0))
+            dep.append(Real(random_float64(0, 2e-4)) if q < 2 else -Real(random_float64(1e-7, 5e-5)))
+        for q in range(ring):
+            var t = (Float64(q) + random_float64(0, 0.8)) * 6.2831853 / Float64(ring)
+            pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
+            dep.append(-Real(random_float64(4e-3, 1e-2)))
+        var got = 0
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            got += Int(i < 3)
+        lost += Int(got < 3)
+    s.eqi(lost, 0, "600 of them around three, one of these up to 0.05 mm above the floor: all three are picked")
+
+
+def _all_in_a_line(mut s: Suite):
+    """Points in a line, as on the edge of a hull across many seams, up to 0.1 um beside it. Four of them hold the
+    others up: the depths at the rest lie above the lines between these. The four are picked, whichever of the lines
+    between the points picked so far a point is measured from."""
+    var lost = 0
+    for k in range(3000):
+        var turn = random_float64(0, 6.28)
+        var along = Vec3(Real(cos(turn)), 0, Real(sin(turn)), 0)
+        var beside = Vec3(-along[2], 0, along[0], 0) * [Real(0), Real(1e-8), Real(1e-7)][k % 3]
+        var x: List[Float64] = [-1, random_float64(-0.7, -0.15), random_float64(0.15, 0.7), 1]
+        var bend = random_float64(0.01, 0.05)
+        var lean = random_float64(-0.03, 0.03)
+        var pts = List[Vec3]()
+        var dep = List[Real]()
+        for q in range(4):
+            pts.append(along * Real(x[q]) + beside * Real(random_float64(-1, 1)))
+            dep.append(Real(0.1 + lean * x[q] - bend * x[q] * x[q]))
+        for _ in range(1 + k % 5):  # above the lines between them
+            var q = k // 3 % 3
+            var t = random_float64(0.1, 0.9)
+            pts.append(along * Real(x[q] + (x[q + 1] - x[q]) * t) + beside * Real(random_float64(-1, 1)))
+            dep.append(dep[q] + (dep[q + 1] - dep[q]) * Real(t) - Real(random_float64(1e-3, 5e-3)))
+        var got = 0
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+            got += Int(i < 4)
+        lost += Int(got < 4)
+    s.eqi(lost, 0, "3000 rows of points in a line: the four that hold up the others are picked")
+
+
+def _the_lower_edge_lands(mut s: Suite):
+    """A box leaning by 10 to 45 degrees comes down so fast that all six
+    corners on its under side would be below the floor at the end of the step.
+    It lands on its lower edge, so both ends of that have a contact. The area
+    alone took the four outer corners, up to 14 cm higher, and one end: a 0.2 m
+    cube at 50 m/s went 57 to 76 mm into the floor with the other."""
+    var lost = 0
+    for _ in range(600):
+        var h = Vec3(Real(random_float64(0.05, 0.3)), Real(random_float64(0.05, 0.3)), Real(random_float64(0.05, 0.3)), 0)
+        var lean = Quat.from_axis_angle(Vec3(0, 0, 1, 0), Real(random_float64(0.17453293, 0.78539816)))
+        var q = (Quat.from_axis_angle(Vec3(1, 0, 0, 0), Real(random_float64(-0.05, 0.05))) * lean).normalized()
+        var pts = List[Vec3]()
+        for k in range(8):
+            pts.append(q.rotate(Vec3(h[0] if k & 1 else -h[0], h[1] if k & 2 else -h[1], h[2] if k & 4 else -h[2], 0)))
+        var low = Real.max
+        var high = Real.min
+        for p in pts:
+            low = min(low, p[1])
+            high = max(high, p[1])
+        var n = Vec3(0, -1, 0, 0)
+        var fall = (high - low) * Real(random_float64(1, 5))
+        var under = List[Vec3]()
+        var dep = List[Real]()
+        var edge = List[Vec3]()
+        for k in range(8):
+            if k & 3 == 1 or k & 3 == 2 or k & 3 == 0:  # all but the upper edge
+                under.append(pts[k])
+                dep.append(low - pts[k][1] - Real(0.01))
+            if k & 3 == 0:
+                edge.append(pts[k])
+        var move = Approach(StepMotion(Vec3(0, 0, 0, 0), Vec3(0, -fall, 0, 0), Vec3(0, 0, 0, 0)))
+        var got = 0
+        for i in spread4(under, dep, n, move):
+            got += Int(length(under[i] - edge[0]) == 0 or length(under[i] - edge[1]) == 0)
+        lost += Int(got < 2)
+    s.eqi(lost, 0, "600 boxes that come down on an edge, all of their under side within the step: both ends of the edge are picked")
+
+    # The edge is level, and its ends are as deep but for rounding. Each end
+    # adds as much area to three points at the other end as the corners beside
+    # it, 14 cm higher, which took its place in one order of the points out of
+    # fourteen: a cube at 50 m/s went 15 mm into a height field on that side.
+    # With FMA one in 900 lost it another way: the corners at one end are in a
+    # line, and by rounding the other end was within that "triangle".
+    lost = 0
+    for k in range(20000):
+        var h = Vec3(Real(random_float64(0.05, 0.3)), Real(random_float64(0.05, 0.3)), Real(random_float64(0.05, 0.3)), 0)
+        if k % 2 == 0:
+            h[1] = h[0]
+        var lean = 0.78539816 if k % 4 < 2 else random_float64(0.17453293, 1.3962634)
+        var turn = random_float64(0, 6.2831853) if k % 8 < 4 else 0.0
+        var c = Vec3(Real(cos(lean)), Real(sin(lean)), 0, 0)
+        var along = Vec3(Real(cos(turn)), 0, Real(sin(turn)), 0)
+        var pts = List[Vec3]()
+        var up = List[Real]()
+        for q in range(8):
+            var x = h[0] if q & 1 else -h[0]
+            var y = h[1] if q & 2 else -h[1]
+            var z = h[2] if q & 4 else -h[2]
+            var side = x * c[0] - y * c[1]
+            pts.append(Vec3(side * along[0] - z * along[2], 0, side * along[2] + z * along[0], 0))
+            up.append(x * c[1] + y * c[0] + Real(random_float64(-3e-8, 3e-8)))
+        var under = List[Vec3]()
+        var dep = List[Real]()
+        for q in range(8):
+            if q & 3 != 3:  # all but the upper edge
+                under.append(pts[q])
+                dep.append(up[0] - up[q] - Real(0.01))
+        for i in range(len(under) - 1, 0, -1):  # in any order
+            var j = Int(random_float64(0, Float64(i + 1)))
+            if j != i:
+                under.swap_elements(i, j)
+                dep.swap_elements(i, j)
+        var move = Approach(StepMotion(Vec3(0, 0, 0, 0), Vec3(0, -1.5, 0, 0), Vec3(0, 0, 0, 0)))
+        var got = 0
+        for i in spread4(under, dep, Vec3(0, -1, 0, 0), move):
+            got += Int(length(under[i] - pts[0]) == 0 or length(under[i] - pts[4]) == 0)
+        lost += Int(got < 2)
+    s.eqi(lost, 0, "20000 of them on a level edge, their corners in any order: both ends of the edge are picked")
+
+
+def _as64(v: Vec3) -> SIMD[DType.float64, 4]:
+    return v.cast[DType.float64]()
+
+
+def _cross64(a: SIMD[DType.float64, 4], b: SIMD[DType.float64, 4]) -> SIMD[DType.float64, 4]:
+    return SIMD[DType.float64, 4](a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], 0)
+
+
+def _turned64(rot: Vec3, t: Float64, d: SIMD[DType.float64, 4]) -> SIMD[DType.float64, 4]:
+    """`d` turned by `t` times the rotation vector `rot`, with a quaternion."""
+    var r = _as64(rot)
+    var a = sqrt((r * r).reduce_add())
+    if a == 0:
+        return d
+    var u = r / a * sin(a * t / 2)
+    return d + 2 * cos(a * t / 2) * _cross64(u, d) + 2 * _cross64(u, _cross64(u, d))
+
+
+def _seen64(own: StepMotion, other: StepMotion, p: Vec3, t: Float64) -> SIMD[DType.float64, 4]:
+    """Where the point `p` of the body that moves by `own` is after `t` of the
+    step, for one who moves with the body of `other`."""
+    var at = _as64(own.at)
+    var from_ = _as64(other.at)
+    var world = at + _as64(own.disp) * t + _turned64(own.rot, t, _as64(p) - at)
+    return from_ + _turned64(other.rot, -t, world - from_ - _as64(other.disp) * t)
+
+
+def _each_about_its_own_centre(mut s: Suite):
+    """How one body moves for another when both move and turn, wherever their
+    centres are: against the same worked out in Float64 with quaternions."""
+
+    def u() -> Real:
+        return Real(random_float64(-1, 1))
+
+    seed(84)
+    var place = 0.0
+    var back = 0.0
+    var rate = 0.0
+    var bound = 0.0
+    var lands = 0
+    var wrong = 0
+    for k in range(3000):
+        var own = StepMotion(Vec3(u(), u(), u(), 0) * 30, Vec3(u(), u(), u(), 0), Vec3(u(), u(), u(), 0) * 1.5)
+        var other = StepMotion(Vec3(u(), u(), u(), 0) * 30, Vec3(u(), u(), u(), 0), Vec3(u(), u(), u(), 0) * 1.5)
+        if k % 3 == 0:
+            other.rot = Vec3(0, 0, 0, 0)  # a floor
+        elif k % 3 == 1:
+            own.rot = Vec3(0, 0, 0, 0)
+        var way = Approach(own, other)
+        var p = own.at + Vec3(u(), u(), u(), 0)
+        var t = Real(random_float64(0, 1))
+        var got = way.after(p, t)
+        place = max(place, Float64(abs(_as64(got) - _seen64(own, other, p, Float64(t))).reduce_max()))
+        back = max(back, Float64(length(way.reversed().after(got, t) - p)))
+        var n = Vec3(u(), u(), u(), 0)
+        n = n / length(n)
+        var speed = ((_seen64(own, other, p, 1e-4) - _seen64(own, other, p, -1e-4)) * _as64(n)).reduce_add() / 2e-4
+        rate = max(rate, abs(Float64(way.depth(p, 0.25, n)) - 0.25 - max(speed, 0)))
+        # no point within 1.5 m of the centre goes faster along `n`, one goes as fast
+        var c = cross(n, own.rot)
+        if length(c) > 0:
+            c = c / length(c)
+        var most = own.closing(n, 1.5)
+        bound = max(bound, Float64(abs(most - dot(own.goes(own.at + c * 1.5), n))))
+        wrong += Int(dot(own.goes(own.at + Vec3(u(), u(), u(), 0) * 0.8), n) > most)
+        # it lands on a plane if it is past it when the step ends
+        var gap = Real(random_float64(-0.2, 2))
+        var level = dot(p, n) - gap
+        var end = (_seen64(own, other, p, 1) * _as64(n)).reduce_add() - Float64(level)
+        var there = way.lands(p, n, level)
+        if abs(end) > 1e-4:
+            wrong += Int(Bool(there) != (end < 0 or gap <= 0))
+        if there and gap > 0:
+            lands += 1
+            var off = Float64(abs(dot(there.value(), n) - level))
+            wrong += Int(off > 1.1e-3 * (Float64(gap) - end) + 2e-5)
+    print("  two that move and turn: place off by", place, "| and back", back, "| speed", rate, "| bound", bound, "| landings", lands, "wrong", wrong)
+    s.check(place < 5e-5 and back < 5e-5, "a point of one is where the other sees it, 30 m from the origin (0.05 mm)")
+    s.check(rate < 1e-4 and bound < 1e-5, "...it moves as fast as they do together, and no point faster than the bound")
+    s.check(lands > 300 and wrong == 0, "...and lands on the planes that it reaches, to a thousandth of its way")
+
+
+def _flat_on_a_larger_one(mut s: Suite):
+    """Two boxes face to face: the contact points are the corners of the
+    smaller face, whichever of the two comes first. With the smaller one as
+    the first body they were points of the larger face up to half the margin
+    beside it, and a 0.2 m cube that landed flat at 50 m/s went 12 cm through
+    the floor when it had been added before it. On a floor of 1000 m the axes
+    that should be level are off by a millimetre at its end, and a crossing of
+    two edges, up to 500 m away, could look like the shorter way out."""
+    for size in [Float64(20), 200, 2000]:
+        _flat_on(s, size)
+
+
+def _flat_on(mut s: Suite, size: Float64):
+    var far = Real(0)
+    var few = 0
+    for _ in range(4000):
+        var a = Vec3(Real(random_float64(0.05, 0.5)), Real(random_float64(0.02, 0.5)), Real(random_float64(0.05, 0.5)), 0)
+        var round = sqrt(a[0] * a[0] + a[2] * a[2])  # it fits on the larger one turned by any angle
+        var b = Vec3(
+            round * Real(random_float64(size / 20, size)), Real(random_float64(0.02, 5)), round * Real(random_float64(size / 20, size)), 0
+        )
+        var turn = Quat.from_axis_angle(Vec3(0, 1, 0, 0), Real(random_float64(0, 6.28)))
+        var all = Quat.from_axis_angle(
+            Vec3(Real(random_float64(-1, 1)), Real(random_float64(-1, 1)), Real(random_float64(-1, 1)), 0), Real(random_float64(0, 3))
+        ).normalized()
+        # the thinnest margin still holds points: less than 4e-6 of the larger one's thickness counts as none
+        var spec = Real(random_float64(1e-3, 0.5))
+        var gap = spec * Real(random_float64(-0.1, 1.9))
+        var away = all.rotate(Vec3(0, a[1] + b[1] + gap, 0, 0))
+        var qa = (all * turn).normalized()
+        for first in [False, True]:
+            var none = Vec3(0, 0, 0, 0)
+            var m = box_box_manifold(away, _axes(qa), a, none, _axes(all), b, spec) if first else box_box_manifold(
+                none, _axes(all), b, away, _axes(qa), a, spec
+            )
+            few += Int(m.count != 4)
+            for k in range(m.count):
+                var near = Real.max
+                for sx in [Real(-1), 1]:
+                    for sz in [Real(-1), 1]:
+                        var c = away + qa.rotate(Vec3(sx * a[0], -a[1], sz * a[2], 0))
+                        near = min(near, length(c - m.points[k]))
+                far = max(far, near / length(a))
+    var what = " up to " + String(Int(size)) + " times its size"
+    s.eqi(few, 0, "4000 boxes flat on one" + what + ", either of them first: 4 points")
+    s.check(far < 1e-2, "each of them a corner of the smaller box, on one" + what)
+    print("   flat on a box", what, ": the farthest point from a corner", far, "of the smaller one's size")
 
 
 def main() raises:
@@ -384,13 +775,20 @@ def main() raises:
             continue
         var e1 = _edge_along(Vec3(0, 0, 0, 0), a1, h1, ja, m.normal)
         var e2 = _edge_along(c2, a2, h2, jb, -m.normal)
-        var w = _closest_by_search(e1[0], e1[1], e2[0], e2[1])
-        var off = m.points[0] - (w[0] + w[1]) * 0.5
+        var off = m.points[0] - _closest_by_search(e1, e2)
         worst = max(worst, sqrt(Float64(dot(off, off))))
         pairs += 1
     s.eqi(pairs, 1000, "random boxes: 1000 edge contacts found")
-    s.check(worst < 1e-3, "random boxes: every edge contact is halfway between the two edges' closest points")
-    if worst >= 1e-3:
+    s.check(worst < 1e-4, "random boxes: every edge contact is halfway between the two edges' closest points")
+    if worst >= 1e-4:
         print("  worst distance of an edge contact from the closest points:", worst, "m")
+
+    _between_takes_no_place(s)
+    _the_deepest_stays(s)
+    _those_that_touch_come_first(s)
+    _all_in_a_line(s)
+    _the_lower_edge_lands(s)
+    _each_about_its_own_centre(s)
+    _flat_on_a_larger_one(s)
 
     s.finish()

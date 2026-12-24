@@ -1,14 +1,18 @@
 # tier: integration
-from std.math import sqrt
+from std.math import asin, atan2, sqrt
 from harness.runner import Suite
 from geometry.quat import Quat
-from geometry.vec import Real, Vec3, length
-from collision.manifold import Axes3
+from geometry.vec import Real, Vec3, dot, length, normalize
+from collision.collider_set import CompoundSpec
+from collision.manifold import Axes3, box_box_manifold
 from collision.toi import swept_box_toi
+from collision.world_query import desc_distance
+from physics.ccd6 import TickStart, ca_fraction, ccd_advance
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from physics.body_set import BodyId, CcdMode
+from scheduler.rng import SplitMix64, unit_vec3
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -66,7 +70,7 @@ def _obstacle(mut sc: ContactScene6[QuatBody6], kind: Int, half: Vec3, y: Real =
             var a = 8 + j * (N + 1) + i
             var c = a + N + 1
             ix.append(a); ix.append(c); ix.append(a + 1); ix.append(a + 1); ix.append(c); ix.append(c + 1)
-    _ = sc.add_trimesh(at^, v^, ix^, local=True)
+    _ = sc.add_trimesh(at^, v, ix, local=True)
 
 
 def _land_spinning(mut s: Suite) raises:
@@ -190,6 +194,213 @@ def _deflected(mut s: Suite) raises:
                     nearest = min(nearest, top)
             s.check(worst < 1, "a " + kinds[k] + " sent up by a slope stops below " + sheets[f])
             s.check(nearest > 0.5, "and gets there")
+
+
+def _slanted(half: Vec3, turn: Quat) -> List[Real]:
+    """The corners of a block that is turned in its body's frame: a box round them is larger than the block."""
+    var v = _block(half)
+    var out = List[Real]()
+    for k in range(8):
+        var p = turn.rotate(Vec3(v[3 * k], v[3 * k + 1], v[3 * k + 2], 0))
+        for q in range(3):
+            out.append(p[q])
+    return out^
+
+
+def _thin(mut s: Suite) raises:
+    """A plate 4 cm thick, whichever way it lies in its body's frame, reaches the floor and rests on it. The size that
+    the sweep takes for the thickness was that of the box round the corners: up to 38 cm here."""
+    var half = Vec3(0.25, 0.02, 0.2, 0)
+    var floors: List[String] = ["a box", "a mesh", "a hull"]
+    var cfg = SolverConfig()
+    cfg.ccd = True
+    for f in range(3):
+        var high = Real(-1e30)
+        var low = Real(1e30)
+        var awake = 0
+        var gained = Real(0)
+        for run in range(12):
+            var axis = [Vec3(0, 0, 1, 0), Vec3(1, 0, 0, 0), normalize(Vec3(1, 1, 1, 0))][run // 4]
+            var turn = Quat.from_axis_angle(axis, 0.2617994 * Real(run % 4))
+            var sc = ContactScene6[QuatBody6]()
+            _obstacle(sc, f, Vec3(2, 0.5, 2, 0))
+            var b = QuatBody6.at_rest(Vec3(0, 1, 0, 0), Inertia3.box(1, 0.25, 0.1, 0.2))
+            b.q = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.05 * Real(run % 3)) * turn.conjugate()
+            var id = sc.add_hull(b^, _slanted(half, turn), False)
+            var i = id.index()
+            var most = 9.8 * sc.pose(id).pos[1]
+            for _ in range(240):
+                sc.step(DT, Vec3(0, -9.8, 0, 0), cfg)
+                ref o = sc.bset.bodies[i]
+                var w = o.omega
+                var spin = w[0] * w[0] * (0.1 * 0.1 + 0.2 * 0.2) + w[1] * w[1] * (0.25 * 0.25 + 0.2 * 0.2) + w[2] * w[2] * (0.25 * 0.25 + 0.1 * 0.1)
+                gained = max(gained, 9.8 * o.pos[1] + 0.5 * dot(o.vel, o.vel) + spin / 6 - most)
+            var y = sc.pose(id).pos[1]
+            high = max(high, y)
+            low = min(low, y)
+            awake += Int(not sc.bset.sleeping[i])
+        print("  a plate on", floors[f], ": centre at", low, "to", high, "| awake", awake, "of 12 | energy gained", gained)
+        s.check(low > 0.019 and high < 0.0205, "a plate lies flat on " + floors[f])
+        s.eqi(awake, 0, "and sleeps on " + floors[f])
+        s.check(gained < 0.02, "and gains no energy on the way down to " + floors[f])
+
+
+def _sunk(mut s: Suite) raises:
+    """A plate 4 cm thick, pressed 1.7 cm into the floor, tilted and still going down at 1 m/s: its contacts push it
+    out and it comes to rest. The bound on the centre held the whole pose there, for good, while the speed grew."""
+    var floors: List[String] = ["a box", "a mesh", "a hull"]
+    var kinds: List[String] = ["box", "hull"]
+    var half = Vec3(0.25, 0.02, 0.2, 0)
+    var cfg = SolverConfig()
+    cfg.ccd = True
+    for k in range(2):
+        for f in range(3):
+            var rng = SplitMix64.seeded(84)
+            var awake = 0
+            var fast = Real(0)
+            var low = Real(1e30)
+            var high = Real(-1e30)
+            for _ in range(24):
+                var sc = ContactScene6[QuatBody6]()
+                _obstacle(sc, f, Vec3(2, 0.5, 2, 0))
+                var b = QuatBody6.at_rest(Vec3(0, 0.003, 0, 0), Inertia3.box(1, 0.25, 0.02, 0.2))
+                var axis = unit_vec3(rng)
+                axis[1] = 0
+                b.q = Quat.from_axis_angle(normalize(axis), 0.2 * rng.next_f32())
+                b.vel = Vec3(0, -1, 0, 0)
+                var id = sc.add(b^, half, False) if k == 0 else sc.add_hull(b^, _block(half), False)
+                for _ in range(240):
+                    sc.step(DT, Vec3(0, -9.8, 0, 0), cfg)
+                    fast = max(fast, length(sc.bset.bodies[id.index()].vel))
+                    low = min(low, sc.pose(id).pos[1])
+                high = max(high, sc.pose(id).pos[1])
+                awake += Int(not sc.bset.sleeping[id.index()])
+            print("  a", kinds[k], "sunk into", floors[f], ": awake", awake, "of 24 | fastest", fast, "| lowest centre", low, "| rests at", high)
+            s.check(awake == 0 and high < 0.0205, "a " + kinds[k] + " sunk into " + floors[f] + " gets out and rests")
+            s.check(low > 0 and fast < 5, "its centre stays outside, and it is not thrown out")
+
+
+def _thin_is_swept(mut s: Suite) raises:
+    """What moves less than the thinnest part of a pair is not swept. A plate 4 cm thick is not as thick as the box
+    round it, nor is a table as thick as it is high: at 30 m/s (12.5 cm in a substep) both stop on a mesh."""
+    comptime H: Real = 1.0 / 240.0
+    var sc = ContactScene6[QuatBody6]()
+    _obstacle(sc, 1, Vec3(4, 0.5, 4, 0))
+    var turn = Quat.from_axis_angle(Vec3(0, 0, 1, 0), 0.78539816)
+    var plate = QuatBody6.at_rest(Vec3(-2, 0.05, 0, 0), Inertia3.box(1, 0.25, 0.1, 0.2))
+    plate.q = turn.conjugate()
+    var ids: List[BodyId] = [sc.add_hull(plate^, _slanted(Vec3(0.25, 0.02, 0.2, 0), turn), False)]
+    var spec = CompoundSpec()
+    spec.box(Vec3(0.5, 0.02, 0.5, 0), Vec3(0, 0, 0, 0))
+    spec.box(Vec3(0.03, 0.4, 0.03, 0), Vec3(0, 0.42, 0, 0))
+    ids.append(sc.add_compound(QuatBody6.at_rest(Vec3(2, 0.05, 0, 0), Inertia3.box(1, 1, 1, 1)), spec, 1000, False))
+    var from_ = List[Real]()
+    for id in ids:
+        from_.append(sc.pose(id).pos[1])
+        sc.bset.bodies[id.index()].vel = Vec3(0, -30, 0, 0)
+    var start = TickStart()
+    start.take(sc.bset, 0.02)
+    ccd_advance(sc.bset, sc.colliders, start, H)
+    var what: List[String] = ["a slanted plate", "a table on its top"]
+    for k in range(2):
+        var down = from_[k] - sc.pose(ids[k]).pos[1]
+        print("  ", what[k], "3 cm above a mesh goes down by", down)
+        s.check(down > 0.028 and down < 0.0301, what[k] + " stops at the mesh")
+
+
+def _like_the_exact_sweep(mut s: Suite) raises:
+    """2000 pairs of boxes that do not turn, up to 3 m of travel in the substep: `swept_box_toi` has the exact time at
+    which they first touch. `ca_fraction` stops a pair before that time and within a millimetre of touching, and lets a
+    pair go on only if it gets no more than 5 mm into each other."""
+    comptime N = 2000
+    comptime H: Real = 1.0 / 240.0
+    var rng = SplitMix64.seeded(1746)
+    var sc = ContactScene6[QuatBody6]()
+    for _ in range(N):
+        var ha = Vec3(rng.next_f32(), rng.next_f32(), rng.next_f32(), 0) * 0.45 + Vec3(0.05, 0.05, 0.05, 0)
+        var hb = Vec3(rng.next_f32(), rng.next_f32(), rng.next_f32(), 0) * 0.45 + Vec3(0.05, 0.05, 0.05, 0)
+        var way = unit_vec3(rng)
+        var both = unit_vec3(rng) * rng.next_f32()
+        var meet = (way + unit_vec3(rng) * (0.7 * rng.next_f32())) * (3 * rng.next_f32())
+        var a = QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, ha[0], ha[1], ha[2]))
+        a.q = Quat.from_axis_angle(unit_vec3(rng), 3 * rng.next_f32())
+        a.vel = (both + meet * 0.3) * (1 / H)
+        _ = sc.add(a^, ha, False)
+        var b = QuatBody6.at_rest(way * (length(ha) + length(hb) + 0.02), Inertia3.box(1, hb[0], hb[1], hb[2]))
+        b.q = Quat.from_axis_angle(unit_vec3(rng), 3 * rng.next_f32())
+        b.vel = (both - meet * 0.7) * (1 / H)
+        _ = sc.add(b^, hb, False)
+    var start = TickStart()
+    start.take(sc.bset, 0.02)
+    var stops = 0
+    var late = 0
+    var gap = Real(0)
+    var hits = 0
+    var deepest = Real(0)
+    for k in range(N):
+        ref a = sc.bset.bodies[2 * k]
+        ref b = sc.bset.bodies[2 * k + 1]
+        var ha = sc.colliders.half[2 * k]
+        var hb = sc.colliders.half[2 * k + 1]
+        var pa = sc.bset.pose3(2 * k)
+        var pb = sc.bset.pose3(2 * k + 1)
+        var exact = swept_box_toi(pa.position, pa.axes, ha, pb.position, pb.axes, hb, (b.vel - a.vel) * H)
+        hits += Int(exact.hit)
+        var t = ca_fraction(sc.bset, sc.colliders, start, 2 * k, 2 * k + 1, H)
+        if t < 1:
+            stops += 1
+            late += Int(not exact.hit or t > exact.t + 1e-5)
+            pa.position += a.vel * (H * t)
+            pb.position += b.vel * (H * t)
+            var d = desc_distance(sc.colliders, sc.colliders.kid(2 * k, 0), pa, sc.colliders.kid(2 * k + 1, 0), pb)
+            gap = max(gap, 1 if d.overlap else d.dist)
+        elif exact.hit:
+            for q in range(65):
+                var u = H * (exact.t + (1 - exact.t) * Real(q) / 64)
+                var m = box_box_manifold(pa.position + a.vel * u, pa.axes, ha, pb.position + b.vel * u, pb.axes, hb)
+                for p in range(m.count):
+                    deepest = max(deepest, m.depths[p])
+    print("  boxes that do not turn:", hits, "of", N, "meet,", stops, "are stopped")
+    s.check(stops > 900 and hits > stops, "the exact sweep and the advancement both find the pairs that meet")
+    s.eqi(late, 0, "none is stopped later than the first touch, or without one")
+    s.check(gap < 0.00101, "each stops within a millimetre of touching")
+    s.check(deepest < 0.0061, "a pair that goes on gets at most 5 mm into each other")
+
+
+# --------------------------------------------------------------- TURNING ONLY
+def _turned_into(mut s: Suite) raises:
+    """A rod that only turns: its end comes to a plate of 2 mm across which it would swing in one substep. The time is
+    exact: the corner at (l, r) is `gap` high when sin(angle + atan(r / l)) = gap / |(l, r)|."""
+    comptime H: Real = 1.0 / 240.0
+    var worst = Real(0)
+    var past = 0
+    var highest = Real(-1)
+    for k in range(24):
+        var l = Real([0.2, 0.5, 1.0][k % 3])
+        var r = l * 0.02
+        var gap = l * Real([0.1, 0.25, 0.4, 0.6][(k // 3) % 4])
+        var both = k >= 12  # the plate comes too, so the rod is not alone in the pair
+        var angle = asin(gap / sqrt(l * l + r * r)) - atan2(r, l)
+        var turn = angle * 1.25 + 0.01 / l  # the whole substep: more than the 5 mm by which a pair may close
+        var sc = ContactScene6[QuatBody6]()
+        var plate = QuatBody6.at_rest(Vec3(0, gap + 0.001, 0, 0), Inertia3.box(1, 2, 0.001, 2))
+        if both:
+            plate.vel = Vec3(3, 0, 0, 0)  # along itself: the time stays the same
+        _ = sc.add(plate^, Vec3(2, 0.001, 2, 0), not both)
+        var rod = QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, l, r, r))
+        rod.set_velocity(Vec3(0, 0, 0, 0), Vec3(0, 0, turn / H, 0))
+        _ = sc.add(rod^, Vec3(l, r, r, 0), False)
+        var start = TickStart()
+        start.take(sc.bset, 0.02)
+        var t = ca_fraction(sc.bset, sc.colliders, start, 1, 0, H)
+        past += Int(t * turn > angle + 1e-5)
+        worst = max(worst, (angle - t * turn) * l)
+        ccd_advance(sc.bset, sc.colliders, start, H)
+        var ax = sc.bset.axes(1)
+        highest = max(highest, abs(ax[0][1]) * l + abs(ax[1][1]) * r - gap)
+    s.eqi(past, 0, "a rod that turns stops before its end is in the plate")
+    s.check(worst < Real(2e-3), "and within 2 mm of it")
+    s.check(highest < Real(1e-5), "the substep leaves it there")
 
 
 def main() raises:
@@ -400,9 +611,8 @@ def main() raises:
         wall.step(DT, Vec3(0, -9.8, 0, 0), wcfg)
     print("bullet released touching a wall, after 1 s: y", wall.pose(bl).pos[1])
     s.check(abs(wall.pose(bl).pos[1] - 0.05) < 0.01, "a CCD bullet touching a wall falls to the floor (was frozen at y 1.5)")
-    # A spinning CCD bullet landing: the swept box sees only the linear
-    # travel, so clamping it would also freeze the rotation that the
-    # contact uses to settle; it must come to rest (17.19).
+    # A spinning CCD bullet landing: a clamp stops its rotation too, by
+    # which the contact lets it settle; it must come to rest (17.19).
     var spin = ContactScene6[QuatBody6]()
     _ = spin.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 50, 0.5, 50)), Vec3(50, 0.5, 50, 0), True)
     var sb = QuatBody6.at_rest(Vec3(0, 0.3, 0, 0), Inertia3.box(0.2, 0.05, 0.05, 0.05))
@@ -418,6 +628,11 @@ def main() raises:
             slept_at = k
     print("spinning CCD bullet dropped on the floor: asleep at step", slept_at, " y", spin.pose(sbi).pos[1])
     s.check(slept_at >= 0 and abs(spin.pose(sbi).pos[1] - 0.05) < 0.005, "a spinning CCD bullet settles on the floor (was stuck above it)")
+    _like_the_exact_sweep(s)
+    _turned_into(s)
+    _thin(s)
+    _sunk(s)
+    _thin_is_swept(s)
     _land_spinning(s)
     _pass_an_edge(s)
     _deflected(s)

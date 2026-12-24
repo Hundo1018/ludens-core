@@ -46,7 +46,6 @@ def hull_words(cs: ColliderSet, k: Int, mut out: List[UInt64]):
     put_all(out, h.v)
     put_all(out, h.f)
     put_all(out, h.fo)
-    out.append(UInt64(h.box_like))
     out.append(word(h.round_r))
 
 
@@ -69,6 +68,10 @@ def words(cs: ColliderSet, r: ColliderRow) -> List[UInt64]:
             out.append(UInt64(i))
         put_all(out, m.nrm)
         for a in m.active:
+            out.append(UInt64(a))
+        for a in m.convex:
+            out.append(UInt64(a))
+        for a in m.flat:
             out.append(UInt64(a))
         for a in m.material:
             out.append(UInt64(a))

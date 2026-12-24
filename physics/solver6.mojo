@@ -822,9 +822,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         `segments`-gon prism (end caps, queries); lying on a box its side
         contact is the exact capsule manifold with the round anchors of
         17.19, so it rolls as a cylinder. `segments` is clamped to [3, 16]:
-        `HullShape` keeps at most 16 vertices per face and 30 faces, and a
-        32-gon cap truncated to half its rim stood on one side and tipped
-        over. Pair with `Inertia3.cylinder`."""
+        more of them only make the end caps rounder, and each is one more face
+        to test against every hull it meets. Pair with `Inertia3.cylinder`."""
         var n = min(max(segments, 3), 16)
         var v = List[Real](capacity=6 * n)
         for k in range(n):
