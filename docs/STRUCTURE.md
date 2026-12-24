@@ -2167,7 +2167,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 12 modules, 220 public declarations
+## physics2d (layer 4) — 13 modules, 230 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2245,19 +2245,30 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
-- struct `Above` — 6 methods
+- trait `Sheet` — 0 methods
+- struct `Above` — 7 methods
 - struct `OverPoint` — 0 methods
+- struct `Plate` : Sheet, Support3 — 14 methods
 - struct `PlateHit` — 1 methods
 - `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
 - `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
 - `def outside(s: Poly2, p: Vec2) -> Real`
 - `def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit`
 - `def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Float32, SIMD[.float32, 4]]`
-- `def points_over(s: Shape3, look: Above, ws: Poly2, mut out: List[OverPoint], deep: Float32 = 0.02) -> Bool`
+- `def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Float32 = 0.02) -> Bool`
 - `def rim_count(s: Poly2) -> Int`
 - `def rim_point(s: Poly2, k: Int) -> Vec2`
 - `def rim_ways(s: Poly2, k: Int) -> Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]`
-- aliases: `FACE_DEPTH`, `OVER_MAX`, `RIM_SLACK`, `STEEPEST`
+- `def top_over(s: Shape3, look: Above, q: Vec2, height: Float32) -> Real`
+- aliases: `FACE_DEPTH`, `OVER_MAX`, `RIM_SLACK`, `STEEPEST`, `one_piece`
+
+### `physics2d/dim_tiles.mojo`
+The tile map of a plane under a 3D body, as one sheet (ROADMAP 17.107).
+- struct `CellMark` — 0 methods
+- struct `TileSheet` : Sheet — 14 methods
+- `def fewest(pts: List[OverPoint], look: Above, most: Int) -> List[Int]`
+- `def near_cell(grid: TileGrid2, cell: Int, p: Vec2) -> Bool`
+- aliases: `one_piece`
 
 ### `physics2d/dim_world.mojo`
 One rigid-body world written over the dimension `D` (ROADMAP 17.107).
@@ -2331,8 +2342,9 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `Side` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Tile` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `TileGrid2` — 6 methods
-- `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool) -> Manifold2`
+- `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None) -> Manifold2`
 - `def floor_real(x: Float32) -> Real`
+- `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool`
 - `def outer_corner(solid: Int) -> Optional[Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]]`
 - `def solid_around(right_up: Tile, left_up: Tile, left_down: Tile, right_down: Tile) -> Int`
 - `def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Float32, dy: Float32) -> Bool`

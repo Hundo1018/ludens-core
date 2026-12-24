@@ -14,7 +14,7 @@ ends it with half of itself under the plate.
      600.01 m/s: 3D boxes in the plane into a static 2D wall, 2D boxes into a
      static 3D wall, 3D boxes along the normal into a 2D plate (static, dynamic,
      kinematic, from both sides, on a plane of any orientation). No centre is
-     ever behind, no body is faster than the train, everything finite. With the
+     ever behind, the energy never exceeds the start, everything finite. With the
      sweep off the same scenes do cross (the control).
   2. One body at 60 .. 1e6 m/s against a wall 1 mm thick or a plate of the
      other dimension: box, ball / circle, rod, spinning rod; the 3D bodies with
@@ -105,16 +105,32 @@ def hits(w: MixedWorld) -> Int:
 struct Run(Copyable, ImplicitlyCopyable, Movable):
     var past: Int  # bodies whose centre was behind at the end of any tick
     var bad: Int  # positions that are not finite
-    var vmax: Real
+    var energy: Float64  # the most, over the first
 
     def join(mut self, o: Self):
         self.past += o.past
         self.bad += o.bad
-        self.vmax = max(self.vmax, o.vmax)
+        self.energy = max(self.energy, o.energy)
 
 
 def speed3(v: Vec3) -> Real:
     return sqrt(dot(v, v))
+
+
+def energy(w: MixedWorld) -> Float64:
+    """Kinetic energy of all dynamic bodies."""
+    var e: Float64 = 0
+    for i in range(len(w.w3.v)):
+        if w.w3.motion[i] == Motion.dynamic:
+            var turn = w.w3.q[i].conjugate().rotate(w.w3.w[i])
+            e += 0.5 * Float64(w.w3.mass[i] * dot(w.w3.v[i], w.w3.v[i]) + dot(turn * turn, w.w3.inertia[i]))
+    for p in range(len(w.w2s)):
+        for i in range(len(w.w2s[p].v)):
+            if w.w2s[p].motion[i] == Motion.dynamic:
+                var v = w.w2s[p].v[i]
+                var turn = w.w2s[p].w[i]
+                e += 0.5 * Float64(w.w2s[p].mass[i] * (v[0] * v[0] + v[1] * v[1]) + w.w2s[p].inertia[i] * turn * turn)
+    return e
 
 
 @fieldwise_init
@@ -151,12 +167,13 @@ def train_side(n: Int, gap: Real, three: Bool, on: Bool = True, speed: Real = 60
     var past = List[Bool](length=n, fill=False)
     var was = List[Vec3](length=n, fill=Vec3(-1, 0, 0, 0))
     var r = Run(0, 0, 0)
+    var first = energy(w)
     for _ in range(120):
         w.step(DT)
+        r.energy = max(r.energy, energy(w) / first)
         for k in range(n):
             var s = w.body(es[k]).slot
             var c = w.w3.c[s] if three else Vec3(w.w2s[0].c[s][0], w.w2s[0].c[s][1], 0, 0)
-            r.vmax = max(r.vmax, speed3(w.w3.v[s]) if three else abs(w.w2s[0].v[s][0]))
             if not isfinite(c[0]) or not isfinite(c[1]) or not isfinite(c[2]):
                 r.bad += 1
             elif was[k][0] <= 0 and c[0] > 0:
@@ -185,13 +202,14 @@ def train_down(n: Int, gap: Real, motion: Motion, side: Real, q: Quat, on: Bool 
     var past = List[Bool](length=n, fill=False)
     var was = List[Seen](length=n, fill=seen(w, plate, es[0]))
     var r = Run(0, 0, 0)
+    var first = energy(w)
     for _ in range(120):
         for k in range(n):
             was[k] = seen(w, plate, es[k])
         w.step(DT)
+        r.energy = max(r.energy, energy(w) / first)
         for k in range(n):
             var s = w.body(es[k]).slot
-            r.vmax = max(r.vmax, speed3(w.w3.v[s]))
             if not isfinite(w.w3.c[s][0]) or not isfinite(w.w3.c[s][1]) or not isfinite(w.w3.c[s][2]):
                 r.bad += 1
             else:
@@ -623,6 +641,93 @@ def rammed_at_rim(pull: Vec3, x: Real, z: Real, along: Real, down: Real, turn: R
     return False
 
 
+def over_gap(mut dice: Dice, plates: Int, pull: Real, from_above: Bool, spin: Real) raises -> Tuple[Int, Bool]:
+    """A spinning 3D box over a gap that is narrower than it, between two static
+    plates, three around a triangle, or four around a square. It comes from
+    above at 5 to 100 m/s, or is in the gap from the beginning. For how many
+    ticks in a row does it stand still while it has a speed, and does its centre
+    go through the plane between them?"""
+    var w = MixedWorld(Vec3(0, 0, pull, 0))
+    var gap = dice.next(0.1, 0.35)
+    if plates == 3:
+        for k in range(3):
+            var turn = Rot2.from_angle(Real(k) * 120 * DEG)
+            _ = w.add_2d(Poly2.box(4, 2), turn.rotate(Vec2(0, 2 + gap * 0.5)), turn, Motion.static, 1)
+    else:
+        for side in [Real(-1), Real(1)]:
+            _ = w.add_2d(Poly2.box(2, 4), Vec2(side * (2 + gap * 0.5), 0), Rot2.identity(), Motion.static, 1)
+            if plates == 4:
+                _ = w.add_2d(Poly2.box(gap * 0.5 + 0.1, 2), Vec2(0, side * (2 + gap * 0.5)), Rot2.identity(), Motion.static, 1)
+    var shape = Shape3.box(dice.next(0.3, 0.6), dice.next(0.3, 0.6), dice.next(0.3, 0.6))
+    var at = Vec3(dice.next(-0.3, 0.3) * gap, dice.next(-0.3, 0.3) * gap, dice.next(0.02, 0.4), 0)
+    var v = Vec3(dice.next(-2, 2), dice.next(-2, 2), -dice.next(2, 40), 0)
+    if from_above:
+        var way = Vec3(dice.next(-1, 1), dice.next(-1, 1), dice.next(0.5, 1), 0)
+        way = way * (Real(1) / speed3(way))
+        at = way * dice.next(1.2, 3)
+        v = way * -exp(dice.next(log(Real(5)), log(Real(100))))
+    var i = w.body(w.add_3d(shape, at, dice.turn(), Motion.dynamic, 1)).slot
+    w.w3.v[i] = v
+    var axis = dice.turn()
+    w.w3.w[i] = Vec3(axis.x, axis.y, axis.z, 0) * dice.next(0, spin)
+    var held = Held(0, 0)
+    var goes = False
+    for _ in range(40):
+        var was = w.w3.c[i]
+        w.step(DT)
+        var now = w.w3.c[i]
+        held.see(now - was, w.w3.v[i])
+        if was[2] >= 0 and now[2] < 0:
+            var cut = was + (now - was) * (was[2] / (was[2] - now[2]))
+            goes = goes or (abs(cut[0]) < 3.5 and abs(cut[1]) < 3.5)
+    return (held.most, goes)
+
+
+def in_corridor(n: Int, over: Real, fast: Real) raises -> Real:
+    """A 3D box slides in the plane, without gravity or friction, through a
+    corridor of 1 m between two static plates to a third one at its end. It is
+    `over` wider than the corridor on each side. How far does it leave the
+    plane?"""
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    for side in [Real(-1), Real(1)]:
+        var j = w.add_2d(Poly2.box(6, 1), Vec2(0, side * 1.5), Rot2.identity(), Motion.static, 1)
+        w.w2s[0].set_material(w.body(j), Material(friction=0))
+    _ = w.add_2d(Poly2.box(1, 3), Vec2(6, 0), Rot2.identity(), Motion.static, 1)
+    var thick = 0.2 + 0.05 * Real(n % 7)
+    var up = 0.1 * thick * Real(n % 5 - 2)
+    var box = w.body(w.add_3d(Shape3.box(0.3 + 0.01 * Real(n), 0.5 + over, thick), Vec3(-3, 0, up, 0), Quat.identity(), Motion.dynamic, 1))
+    w.w3.set_material(box, Material(friction=0))
+    w.w3.v[box.slot] = Vec3(fast, 0, 0, 0)
+    var off: Real = 0
+    for _ in range(200):
+        w.step(DT)
+        off = max(off, abs(w.w3.c[box.slot][2] - up))
+    return off
+
+
+def pressed_on_wall(p: List[Real]) raises -> Real:
+    """A 3D box falls through a plane along a static wall, and a 2D crate runs
+    into it from the other side and presses it on the wall. Nothing has
+    friction. How much of its speed along the normal does it lose? `p`: half
+    sizes, axis of its lean (x, y) and angle, turn about the normal, distance
+    from the wall, height, speed, the crate's place and speed."""
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    var wall = w.add_2d(Poly2.box(2, 4), Vec2(-2, 0), Rot2.identity(), Motion.static, 1)
+    var q = Quat.from_axis_angle(Vec3(p[3], p[4], 0, 0), p[5]) * Quat.from_axis_angle(Vec3(0, 0, 1, 0), p[6])
+    var box = w.body(w.add_3d(Shape3.box(p[0], p[1], p[2]), Vec3(p[7], 0, p[8], 0), q, Motion.dynamic, 1))
+    var crate = w.body(w.add_2d(Poly2.box(0.5, 1), Vec2(p[10], p[11]), Rot2.identity(), Motion.dynamic, 20))
+    w.w2s[0].set_material(w.body(wall), Material(friction=0))
+    w.w2s[0].set_material(crate, Material(friction=0))
+    w.w3.set_material(box, Material(friction=0))
+    w.w3.v[box.slot] = Vec3(0, 0, -p[9], 0)
+    w.w2s[0].v[crate.slot] = Vec2(-p[12], 0)
+    var least = p[9]
+    for _ in range(30):
+        w.step(DT)
+        least = min(least, -w.w3.v[box.slot][2])
+    return (p[9] - least) / p[9]
+
+
 def into_running_crate(mut dice: Dice) raises -> Bool:
     """A 3D box in the plane, any way up, at 20 to 1000 m/s into a 2D crate that
     runs at up to 20 m/s. Does its centre go through the crate's?"""
@@ -944,7 +1049,8 @@ def main() raises:
     s.eqi(into_3d.past, 0, "trains: no 2D box is ever behind the face of a 3D wall")
     s.eqi(into_plate.past, 0, "trains: no 3D box goes through a 2D plate, static, dynamic or kinematic")
     s.eqi(into_2d.bad + into_3d.bad + into_plate.bad, 0, "trains: every position finite")
-    s.check(max(into_2d.vmax, max(into_3d.vmax, into_plate.vmax)) < 600.6, "trains: no body gets faster than the train")
+    # one body may get faster than the train: the others give it their energy
+    s.check(max(into_2d.energy, max(into_3d.energy, into_plate.energy)) < 1.001, "trains: the energy never exceeds the start")
     var without = [train_side(100, 0.05, True, False).past, train_side(100, 0.05, False, False).past, train_down(100, 0.05, Motion.static, 1, Quat.identity(), False).past]
     s.check(without[0] > 0 and without[1] > 0 and without[2] > 0, "control: with the sweep off bodies do cross")
 
@@ -1161,7 +1267,57 @@ def main() raises:
     most = max(most, falls_past(10, 20, 20, Vec3(0, 0, -30, 0), 0.15, 0.2, 0.05))
     s.check(most <= 1, "1730 leaning boards that fall past a rim: none is held in the air")
 
-    # 9. the cast alone
+    # 9. gaps that are narrower than the body
+    for plates in range(2, 5):
+        n8 = 0
+        for pull in [Real(0), Real(-10)]:
+            var dice10 = Dice(7)
+            for _ in range(150):
+                n8 += Int(over_gap(dice10, plates, pull, False, 200)[0] > 3)
+        s.eqi(n8, 0, "300 spinning boxes in a gap between " + String(plates) + " plates from the beginning: none hangs there while it has a speed")
+    var fell = 0
+    n8 = 0
+    for spin in [Real(20), Real(200)]:
+        var dice11 = Dice(7)
+        for k in range(400):
+            var got = over_gap(dice11, 2, Real(-10) if k % 2 == 1 else Real(0), True, spin)
+            n8 += Int(got[0] > 3)
+            fell += Int(got[1])
+    s.eqi(fell, 0, "800 boxes shot from above at a gap between two plates: none goes through")
+    s.eqi(n8, 0, "and none hangs over it")
+    var left: Real = 0
+    for n in range(72):
+        left = max(left, in_corridor(n % 24, Real(0.03) if n % 2 == 0 else Real(0.06), [Real(3), Real(12), Real(60)][n // 24]))
+    s.check(left < 1e-3, "72 boxes that slide through a corridor 6 to 12 cm narrower than they are, into its end, stay in the plane: " + String(left) + " m off")
+    # a crate that can move does not make a gap. Each scene with others that are up to 0.5 % off
+    var beside_wall: List[List[Real]] = [
+        [0.248, 0.363, 1.248, -0.0823, 0.538, 0.0696, 3.099, 0.685, 2.146, 17.56, 3.985, -0.414, 28.94],
+        [0.263, 0.275, 0.912, -0.476, -0.421, -0.0004, 2.658, 0.565, 2.692, 26.58, 3.783, -0.263, 29.43],
+        [0.213, 0.327, 0.402, 0.501, -0.885, -0.1174, 3.846, 0.483, 0.981, 15.85, 2.581, 0.352, 29.46],
+    ]
+    var dice12 = Dice(99)
+    n8 = 0
+    for k in range(60):
+        var p = beside_wall[k % 3].copy()
+        for m in range(len(p)):
+            p[m] *= dice12.next(0.995, 1.005)
+        n8 += Int(pressed_on_wall(p) > 0.05)
+    s.eqi(n8, 0, "a box that falls along a wall and is pressed on it by a crate: none of 60 is stopped")
+    n8 = 0
+    for _ in range(600):
+        var h = Vec3(dice12.next(0.2, 0.5), dice12.next(0.2, 0.5), dice12.next(0.3, 1.5), 0)
+        var off = sqrt(h[0] * h[0] + h[1] * h[1]) + 0.02 + h[2] * 0.18
+        var fast = dice12.next(5, 40)
+        var when = dice12.next(2, 6) * DT
+        var push = dice12.next(3, 30)
+        # it gets there while the box is in the plane
+        var far = 2 * off + 0.5 + push * (when + 2 * h[2] / fast * dice12.next(0, 0.5))
+        var p: List[Real] = [h[0], h[1], h[2], dice12.next(-1, 1), dice12.next(-1, 1), dice12.next(-8, 8) * DEG, dice12.next(0, 6.28)]
+        p += [off, h[2] + fast * when, fast, far, dice12.next(-0.5, 0.5), push]
+        n8 += Int(pressed_on_wall(p) > 0.05)
+    s.check(n8 <= 15, "random ones: at most 15 of 600, where the crate comes in under a corner")
+
+    # 10. the cast alone
     var r = casts(2000)
     s.check(r[0] > 300, "random casts: hits and misses")
     s.check(r[1] < 0.0011, "the body is within 1 mm of the plate at a hit")
