@@ -549,6 +549,8 @@ lattice: 50 / 50  ring: 12
 [PASS] diffsolver - 26 / 26 checks
 --- tests/test_dispatch.mojo ---
 [PASS] dispatch - 10 / 10 checks
+--- tests/test_distance2d.mojo ---
+[PASS] distance2d - 42 / 42 checks
 --- tests/test_distance_field.mojo ---
   unit sphere from 5 m: analytic t 4.0 ( 1 steps )  41^3 grid t 3.999996 ( 9 steps )
   300 points: worst |grid - analytic| 0.0061154366  cell 0.1
