@@ -19,18 +19,21 @@ frames), as 8 `RevReal` rollouts + sweeps vs ONE `RevBatch[8]` rollout and
 sweep (lane k = world k, bit for bit; `test_rev_batch`).
 
 Shapes (17.84): four bodies stacked on a fixed box as balls, boxes or
-capsules lying crosswise, 10 frames in contact: forward, four derivatives,
-reverse, and eight worlds in reverse. The tape's nodes are printed too.
+capsules lying crosswise, four boxes hanging on each other by ball joints and
+by hinges, and the four boxes landing with `impact_time`, 10 frames: forward,
+four derivatives, reverse, and eight worlds in reverse. The tape's nodes and
+its memory for the 10 frames are printed too.
 """
 
 from std.benchmark import keep
 from std.math import pi
+from std.sys import size_of
 from std.time import perf_counter_ns
 from harness.bench import BenchTable
 from geometry.vec import Real, Vec3
 from geometry.field import (
     SolverField, RealF, DualReal, DualBatch, RevReal, BatchReal, Tape, rev_seed,
-    RevBatch, BatchTape, rev_batch_seed,
+    RevBatch, BatchTape, rev_batch_seed, TapeNode, BatchTapeNode,
 )
 from geometry.vec import WorldType
 from geometry.field3 import QF, V3
@@ -218,6 +221,44 @@ def _rev_batch_rows(mut t: BenchTable):
     t.add("RevBatch[8] (1 rollout + 1 sweep)", 8, "world-gradient", b2, 8)
 
 
+comptime SHAPES = 6
+
+
+def _shape_name(shape: Int) -> String:
+    var names: List[String] = [
+        "balls", "boxes", "capsules", "boxes on ball joints", "boxes on hinges", "boxes landing, impact_time",
+    ]
+    return names[shape]
+
+
+def _hanging[F: SolverField](hinges: Bool, vx: F) raises -> DiffWorld[F]:
+    """Four boxes under a fixed one, each held at its top by the one above."""
+    comptime V = V3[F]
+    var w = DiffWorld[F]()
+    var above = w.add_fixed_box(V.const(Vec3(0, 0, 0, 0)), QF[F].identity(), V.const(Vec3(0.2, 0.1, 0.2, 0)))
+    for i in range(4):
+        var b = w.add_box(V.const(Vec3(0, -0.3 * Real(i + 1), 0, 0)), V(vx, F.zero(), F.zero()), V.const(Vec3(0.2, 0.1, 0.2, 0)), F.const(1))
+        var la = V.const(Vec3(0, -0.15, 0, 0))
+        var lb = V.const(Vec3(0, 0.15, 0, 0))
+        if hinges:
+            w.add_hinge(above, b, la, lb, Vec3(0, 0, 1, 0))
+        else:
+            w.add_ball_joint(above, b, la, lb)
+        above = b
+    return w^
+
+
+def _scene[F: SolverField](shape: Int, vx: F) raises -> DiffWorld[F]:
+    if shape == 3 or shape == 4:
+        return _hanging[F](shape == 4, vx)
+    var w = _stack[F](1 if shape == 5 else shape, vx)
+    if shape == 5:
+        w.impact_time = True
+        for i in range(4):  # all four land, one after another
+            w.bodies[i + 1].pos.y = w.bodies[i + 1].pos.y + F.const(0.01 * Real(i + 1))
+    return w^
+
+
 def _stack[F: SolverField](shape: Int, vx: F) -> DiffWorld[F]:
     """Four bodies on each other on a fixed box: 0 balls, 1 boxes, 2 capsules."""
     comptime V = V3[F]
@@ -237,8 +278,8 @@ def _stack[F: SolverField](shape: Int, vx: F) -> DiffWorld[F]:
     return w^
 
 
-def _ns[F: SolverField](shape: Int, vx: F) -> Int:
-    var w = _stack[F](shape, vx)
+def _ns[F: SolverField](shape: Int, vx: F) raises -> Int:
+    var w = _scene[F](shape, vx)
     var t0 = Int(perf_counter_ns())
     for _ in range(GFRAMES):
         w.step(DT)
@@ -247,18 +288,23 @@ def _ns[F: SolverField](shape: Int, vx: F) -> Int:
     return d
 
 
+def _mb(bytes: Int) -> String:
+    return String(bytes // 1000000) + " MB"
+
+
 def _shape_rows(mut t: BenchTable) raises:
-    for shape in range(3):
-        var name = "balls" if shape == 0 else ("boxes" if shape == 1 else "capsules")
+    for shape in range(SHAPES):
+        var name = _shape_name(shape)
         var best = Array[Int, 4](fill=Int.max)
         var nodes = 0
+        var bnodes = 0
         for _ in range(REPS):
             best[0] = min(best[0], _ns(shape, RealF(0.5)))
             best[1] = min(best[1], _ns(shape, DualBatch.seed(0.5, 0)))
             var t0 = Int(perf_counter_ns())
             var tape = Tape()
             var v = rev_seed(tape, Real(0.5))
-            var w = _stack[RevReal](shape, v)
+            var w = _scene[RevReal](shape, v)
             for _ in range(GFRAMES):
                 w.step(DT)
             keep(tape.grad(_loss(w).idx)[v.idx])
@@ -267,15 +313,16 @@ def _shape_rows(mut t: BenchTable) raises:
             t0 = Int(perf_counter_ns())
             var bt = BatchTape[8]()
             var bv = rev_batch_seed(bt, SIMD[WorldType, 8](0.5))
-            var bw = _stack[RevBatch[8]](shape, bv)
+            var bw = _scene[RevBatch[8]](shape, bv)
             for _ in range(GFRAMES):
                 bw.step(DT)
             keep(bt.grad(_loss(bw).idx)[bv.idx][7])
+            bnodes = len(bt.nodes)
             best[3] = min(best[3], Int(perf_counter_ns()) - t0)
         t.add("4 " + name + ": forward RealF", 4, "world-step", best[0], GFRAMES)
         t.add("4 " + name + ": DualBatch (4 derivatives)", 4, "world-step", best[1], GFRAMES)
-        t.add("4 " + name + ": RevReal, rollout + sweep, " + String(nodes // GFRAMES) + " nodes/step", 4, "world-step", best[2], GFRAMES)
-        t.add("4 " + name + ": RevBatch[8], rollout + sweep", 4, "world-step", best[3], GFRAMES * 8)
+        t.add("4 " + name + ": RevReal, rollout + sweep, " + String(nodes // GFRAMES) + " nodes/step, " + _mb(nodes * size_of[TapeNode]()), 4, "world-step", best[2], GFRAMES)
+        t.add("4 " + name + ": RevBatch[8], rollout + sweep, " + _mb(bnodes * size_of[BatchTapeNode[8]]()), 4, "world-step", best[3], GFRAMES * 8)
 
 
 def main() raises:
@@ -293,6 +340,6 @@ def main() raises:
     _rev_batch_rows(rb)
     rb.print_report()
     print("")
-    var sh = BenchTable("What a kind of body costs: 4 stacked bodies, 10 frames in contact (17.84)")
+    var sh = BenchTable("What a kind of body costs: 4 bodies, 10 frames (17.84)")
     _shape_rows(sh)
     sh.print_report()
