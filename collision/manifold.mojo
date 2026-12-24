@@ -28,7 +28,8 @@ registry, `test_manifold(a, b)`). First implementation:
     manifold cannot (see ROADMAP 2.1 diagnosis).
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from geometry.vec import WorldType, Real, Vec2, Vec3, dot, length, PadW, cross
 from geometry.aabb import AABB
 from geometry.shape import Polygon
