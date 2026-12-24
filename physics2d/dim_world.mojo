@@ -293,11 +293,11 @@ comptime ISLAND_GAP: Real = 2 * LINEAR_SLOP
 struct _SweepHit(Copyable, ImplicitlyCopyable, Movable):
     var hit: Bool
     var t: Real  # fraction of the displacement
-    var up: Real  # 2D: y of the surface normal toward the moving shape (one-way platforms)
+    var normal: Vec2  # 2D: of the surface, toward the moving shape
 
     @staticmethod
     def miss() -> Self:
-        return Self(False, 1, 0)
+        return Self(False, 1, Vec2(0, 0))
 
 
 def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
@@ -382,13 +382,13 @@ def _cast_ball(p0: Vec3, r: Real, d: Vec3, b: Shape3) -> _SweepHit:
         var off = at - min(max(at, -h), h)
         var core = sqrt(dot(off, off))
         if core == 0:
-            return _SweepHit(True, t, 0)
+            return _SweepHit(True, t, Vec2(0, 0))
         var vn = -dot(v, off) / core
         var dist = core - rr
         if dist <= CAST_TOLERANCE:
             if vn <= 0 and it == 0:
                 return _SweepHit.miss()
-            return _SweepHit(True, t, 0)
+            return _SweepHit(True, t, Vec2(0, 0))
         if vn <= 0:
             return _SweepHit.miss()
         t += (dist - Real(0.5) * CAST_TOLERANCE) / vn
@@ -401,7 +401,7 @@ def shape_cast[D: Int](a: ShapeT[D], d: VT[D], b: ShapeT[D]) -> _SweepHit:
     """First fraction of `d` at which `a` touches `b`; no rotation."""
     comptime if D == 2:
         var c = cast(rebind[Poly2](a), rebind[Vec2](d), rebind[Poly2](b))
-        return _SweepHit(c.hit, c.fraction, c.normal[1])
+        return _SweepHit(c.hit, c.fraction, c.normal)
     else:
         var sa = rebind[Shape3](a)
         var sb = rebind[Shape3](b)
@@ -411,7 +411,7 @@ def shape_cast[D: Int](a: ShapeT[D], d: VT[D], b: ShapeT[D]) -> _SweepHit:
         if sb.kind == SHAPE3_SPHERE:
             return _cast_ball(sb.c, sb.r, -dd, sa)
         var r = swept_box_toi(sb.c, sb.axes(), sb.h, sa.c, sa.axes(), sa.h, dd)
-        return _SweepHit(r.hit, r.t, 0)
+        return _SweepHit(r.hit, r.t, Vec2(0, 0))
 
 
 @always_inline
@@ -825,6 +825,8 @@ struct World[D: Int](Movable):
     var _rich: Bool  # a body has a `set_material` or a surface velocity
     var _locks: Bool  # a body has an axis lock
     var _stirred: List[Int]  # bodies whose surface or locks changed since the last step
+    var _new_squares: List[AABB[2]]  # of the tile map: they changed since the last step
+    var _new_map: Bool  # all of it did
     var _surface: List[Material]  # friction and restitution are read from their lists
     var surface: List[Self.V]  # velocity of the body's surface over the body, body frame
     var locked: List[Bool]
@@ -946,6 +948,8 @@ struct World[D: Int](Movable):
         self._rich = False
         self._locks = False
         self._stirred = List[Int]()
+        self._new_squares = List[AABB[2]]()
+        self._new_map = False
         self._surface = List[Material]()
         self.surface = List[Self.V]()
         self.locked = List[Bool]()
@@ -1764,6 +1768,7 @@ struct World[D: Int](Movable):
         """The tiles bodies meet from now on; everything wakes."""
         comptime assert Self.D == 2, "the tile grid is 2D only so far"
         self.tiles = grid^
+        self._new_map = True
         self._wake_all()
 
     def set_tile(mut self, x: Int, y: Int, kind: Tile) raises:
@@ -1775,6 +1780,7 @@ struct World[D: Int](Movable):
         self.tiles.set(x, y, kind)
         var h = self.tiles.cell * Real(0.5)
         var middle = self.tiles.origin + Vec2(Real(x) + Real(0.5), Real(y) + Real(0.5)) * self.tiles.cell
+        self._new_squares.append(AABB[2](middle - h, middle + h))
         var square = shape_place[2](Poly2.box(h, h), middle, Rot2.identity())
         var near = List[Int]()
         self._sleepers_at(rebind[Self.S](square), -1, False, near)
@@ -3057,7 +3063,7 @@ struct World[D: Int](Movable):
             var h = self._cast_core(core, ball, d, self.world_shape[j])
             if h.hit and h.t < best:
                 if self.one_way[j]:
-                    if h.up < Real(0.7) or self.drop_ticks[i] > 0:
+                    if h.normal[1] < Real(0.7) or self.drop_ticks[i] > 0:
                         continue
                     var m = shape_collide[Self.D](start, self.world_shape[j], Real(0))
                     var inside = False
@@ -3103,6 +3109,8 @@ struct World[D: Int](Movable):
         """After the substeps: poses that are not finite, the sweep, forces,
         the time each body has been quiet, and the islands."""
         self._stirred.clear()
+        self._new_squares.clear()
+        self._new_map = False
         var n = len(self.alive)
         # NaN guard: put the body back where the step started, at rest
         for k in range(len(self._active)):
