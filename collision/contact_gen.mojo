@@ -29,6 +29,7 @@ from geometry.aabb import AABB
 from geometry.sdf_grid import SdfGrid
 from .collider_set import ColliderSet, Pose3, SPEC_BASE, support_manifold, ShapeDesc, ShapeKind
 from .broadphase import BroadPhase, BoxProxy, Pair
+from .key_sort import sort_keys
 from .manifold import Approach, ContactManifold, StepMotion, _seg_seg_closest, spread4
 from .trimesh import closest_point_on_triangle, Triangles
 from .hull import hull_patch, HullCorners, HullTouch, hull_touch, _face_patch, _support
@@ -53,41 +54,74 @@ struct RawContact(Copyable, ImplicitlyCopyable, Movable):
     var m: ContactManifold[3]
 
 
-def collect_bp_pairs[BP: BroadPhase](
-    mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair],
-    skip: List[Bool] = List[Bool](),
-) raises:
-    """Rebuild `bp` from `boxes` (proxy == index into `boxes`, i.e. the body
+struct PairWork[dim: Int](Movable):
+    """The lists of a candidate search, kept by the caller so that a steady scene allocates nothing (#308): fill
+    `boxes`, `statics` and `skip` (one entry per proxy), read `pairs`."""
+
+    var boxes: List[AABB[Self.dim]]
+    var statics: List[Bool]
+    var skip: List[Bool]
+    var pairs: List[Pair]
+    var _items: List[BoxProxy[Self.dim]]
+    var _raw: List[Pair]
+    var _keys: List[Int]
+    var _tmp: List[Int]
+
+    def __init__(out self):
+        self.boxes = List[AABB[Self.dim]]()
+        self.statics = List[Bool]()
+        self.skip = List[Bool]()
+        self.pairs = List[Pair]()
+        self._items = List[BoxProxy[Self.dim]]()
+        self._raw = List[Pair]()
+        self._keys = List[Int]()
+        self._tmp = List[Int]()
+
+    def clear(mut self):
+        self.boxes.clear()
+        self.statics.clear()
+        self.skip.clear()
+        self.pairs.clear()
+
+    def proxies(mut self) -> ref[self._items] List[BoxProxy[Self.dim]]:
+        """The boxes not skipped, each with its index as the proxy id."""
+        self._items.clear()
+        for i in range(len(self.boxes)):
+            if not self.skip[i]:
+                self._items.append(BoxProxy[Self.dim](i, self.boxes[i]))
+        return self._items
+
+
+def collect_bp_pairs[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim]) raises:
+    """Rebuild `bp` from `w.boxes` (proxy == index into `boxes`, i.e. the body
     index), read its candidate pairs, and reduce them to the canonical order
-    the nested double loop below would visit: each pair canonicalised to
+    the nested double loop below would visit, in `w.pairs`: each pair canonicalised to
     `a < b` (a `BroadPhase` backend is free to emit either order -- see
     `bp_sap.mojo`'s docstring), static-static pairs dropped, sorted ascending
     by `(a, b)`. This is the ONLY thing that makes swapping in any backend
     bit-identical to the brute reference: the Gauss-Seidel solve is order-
     dependent, so the pair sequence has to match exactly, not just the set.
 
-    `skip[i]` (when given) leaves box i out of the broadphase entirely: a
+    `w.skip[i]` leaves box i out of the broadphase entirely: a
     removed body's slot keeps its last pose, and 10000 removed boxes still
     stacked where they were cost 12.5 ms a step in the tree and its
     candidate pairs (ROADMAP 17.79)."""
-    var items = List[BoxProxy[BP.dim]](capacity=len(boxes))
-    for i in range(len(boxes)):
-        if i < len(skip) and skip[i]:
+    bp.rebuild(w.proxies())
+    w._raw.clear()
+    bp.pairs(w._raw)
+    w._keys.clear()
+    for c in range(len(w._raw)):
+        var lo = min(w._raw[c].a, w._raw[c].b)
+        var hi = max(w._raw[c].a, w._raw[c].b)
+        if w.statics[lo] and w.statics[hi]:
             continue
-        items.append(BoxProxy[BP.dim](i, boxes[i]))
-    bp.rebuild(items)
-    var raw = List[Pair]()
-    bp.pairs(raw)
-    var keys = List[Int]()
-    for c in range(len(raw)):
-        var lo = min(raw[c].a, raw[c].b)
-        var hi = max(raw[c].a, raw[c].b)
-        if statics[lo] and statics[hi]:
-            continue
-        keys.append((lo << 32) | hi)
-    sort(keys)
-    for c in range(len(keys)):
-        out.append(Pair(keys[c] >> 32, keys[c] & 0xFFFFFFFF))
+        w._keys.append((lo << 32) | hi)
+    while len(w._tmp) < len(w._keys):
+        w._tmp.append(0)
+    sort_keys(w._keys, Span(w._tmp).unsafe_origin_cast[MutUnsafeUntrackedOrigin]())
+    w.pairs.clear()
+    for c in range(len(w._keys)):
+        w.pairs.append(Pair(w._keys[c] >> 32, w._keys[c] & 0xFFFFFFFF))
 
 
 def speculative_margin(

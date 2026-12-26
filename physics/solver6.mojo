@@ -74,7 +74,8 @@ from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeKind
 from geometry.sdf_grid import SdfGrid
 from collision.collider_set import CompoundSpec, ShapeDesc, COMPOUND_MAX_CHILDREN, ACTIVE_ANGLE_DEFAULT, ShapeKind
 from .mass_props import compound_mass
-from collision.contact_gen import RawContact, collect_bp_pairs, try_pair
+from collision.contact_gen import PairWork, RawContact, collect_bp_pairs, try_pair
+from collision.key_sort import sort_keys
 from collision.contact_events import ContactEvent, pack_key, diff_events, ContactPhase
 from collision.broadphase import BroadPhase, Pair
 from collision.bp_dbvh import DbvhBroadPhase
@@ -99,7 +100,6 @@ from .contact6 import (
     island_color,
     ContactConstraint,
     KeyIndex,
-    sort_keys,
     contact_island,
     make_contact,
     cache_index,
@@ -125,6 +125,7 @@ from .joint_ext import (
     JointExt, JointRow, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
     joint_coordinate,
 )
+from .island_work import IslandWork
 from .islands import (
     island_count as count_islands,
     island_labels,
@@ -288,6 +289,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var _at: KeyIndex
     var _peaks: KeyIndex
     var _weld: KeyIndex
+    var _bpw: PairWork[Self.BP.dim]
+    var _islands: IslandWork
+    var _spare2: List[ContactConstraint]  # the coloured order is built here, then swapped with the pairs
+    var _clo: List[Int]  # the colour ranges of the step
+    var _chi: List[Int]
     var _cur_keys: List[Int]
     var _cur_peak: List[Real]
     # ROADMAP 17.85: tiered simulation. A tier table (per tier: iters,
@@ -369,6 +375,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._at = KeyIndex()
         self._peaks = KeyIndex()
         self._weld = KeyIndex()
+        self._bpw = PairWork[Self.BP.dim]()
+        self._islands = IslandWork()
+        self._spare2 = List[ContactConstraint]()
+        self._clo = List[Int]()
+        self._chi = List[Int]()
         self._cur_keys = List[Int]()
         self._cur_peak = List[Real]()
         self.tier_iters = List[Int]()
@@ -2225,42 +2236,34 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # though the `__init__` comptime assert guarantees they are
             # equal (mojo_1.1_migration.md Gotcha #2) -- `rebind` bridges
             # the two syntactically-distinct, semantically-equal types.
-            var boxes = List[AABB[Self.BP.dim]](capacity=n)
+            self._bpw.clear()
             var any_removed = len(self.bset.free) > 0
             # #216: a body whose fat box is not finite (NaN / Inf pose or
             # velocity, quarantined at the end of this step) stays out of the
             # broadphase like a removed slot; a NaN box would otherwise
             # overlap everything a backend compares it with.
-            var bad = List[Int]()
+            # Both kinds of slot are marked in `skip` (ROADMAP 17.79).
             for i in range(n):
+                self._bpw.statics.append(not self.bset.is_dynamic(i))
                 if any_removed and self.bset.is_removed(i):
                     # never inserted (`removed` below); no box to compute
                     var z = Vec3(0, 0, 0, 0)
-                    boxes.append(rebind[AABB[Self.BP.dim]](AABB[3](z, z)))
+                    self._bpw.boxes.append(rebind[AABB[Self.BP.dim]](AABB[3](z, z)))
+                    self._bpw.skip.append(True)
                     continue
                 var fb = self.colliders.fat_aabb(
                     i, self._pose(i), self._reach_vel(i), spec_dt, margin_base
                 )
-                if not _box_finite(fb):
-                    bad.append(i)
+                var bad = not _box_finite(fb)
+                if bad:
                     var z = Vec3(0, 0, 0, 0)
                     fb = AABB[3](z, z)
-                boxes.append(rebind[AABB[Self.BP.dim]](fb))
-            var bp_pairs = List[Pair](capacity=2 * est)
-            # removed slots stay out of the broadphase (ROADMAP 17.79); only
-            # built when a slot has been removed or a box is not finite, so
-            # other scenes are untouched
-            var removed = List[Bool]()
-            if len(self.bset.free) > 0 or len(bad) > 0:
-                removed = List[Bool](length=n, fill=False)
-                for i in range(n):
-                    removed[i] = self.bset.is_removed(i)
-                for k in range(len(bad)):
-                    removed[bad[k]] = True
+                self._bpw.boxes.append(rebind[AABB[Self.BP.dim]](fb))
+                self._bpw.skip.append(bad)
             # `collect_bp_pairs` still wants a plain `List[Bool]` of which
-            # bodies are static (it lives in `collision`, which cannot
+            # bodies are static (`_bpw.statics`; it lives in `collision`, which cannot
             # import `physics.body_set.BodyMotion` -- physics is
-            # a higher layer); build it from `self.bset.motion` once here
+            # a higher layer); it is built from `self.bset.motion` above
             # rather than widen that seam's parameter type for one caller.
             # `collect_bp_pairs` drops a pair when BOTH entries read `True`
             # here -- passing "is dynamic? no" (rather than literally
@@ -2268,9 +2271,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # kinematic-kinematic pairs too (ROADMAP 17.24: neither produces
             # a contact), with no change needed in `collision.contact_gen`
             # itself, which only ever sees this bool, never a motion type.
-            var is_static_bool = List[Bool](capacity=n)
-            for i in range(n):
-                is_static_bool.append(not self.bset.is_dynamic(i))
             # `collect_bp_pairs` is `raises` only because `SpatialHashBroadPhase`
             # (one of the dim-3 backends `Self.BP` can be) wraps
             # `SpatialHashGrid`, whose own methods raise. That is a broken-
@@ -2283,21 +2283,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # should never actually raise.
             try:
                 if par and n >= BP_PAR_MIN:
-                    pairs_parallel[Self.BP](self.bp, boxes, is_static_bool, bp_pairs, workers, dispatch, removed)
+                    pairs_parallel[Self.BP](self.bp, self._bpw, workers, dispatch)
                 else:
-                    collect_bp_pairs[Self.BP](self.bp, boxes, is_static_bool, bp_pairs, removed)
+                    collect_bp_pairs[Self.BP](self.bp, self._bpw)
             except e:
                 abort("BroadPhase raised inside ContactScene6: " + String(e))
-            for c in range(len(bp_pairs)):
-                var i = bp_pairs[c].a
-                var j = bp_pairs[c].b
+            for c in range(len(self._bpw.pairs)):
+                var i = self._bpw.pairs[c].a
+                var j = self._bpw.pairs[c].b
                 # ROADMAP 17.0i: a removed body keeps its stale collider row
                 # in place (`ColliderSet` has no free list of its own -- see
                 # `remove_body`'s docstring), so it must be excluded here,
                 # not just from the `is_dynamic` gate above (a removed body
                 # reads `is_dynamic == False`, same as static, so a pair
                 # against a still-dynamic neighbor is NOT dropped by
-                # `is_static_bool` alone).
+                # `statics` alone).
                 if self.bset.is_removed(i) or self.bset.is_removed(j):
                     continue
                 if has_weld and self._weld.get(min(i, j) * n + max(i, j), 0) == 1:
@@ -2710,10 +2710,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         left in its original order, `COLOR_OVERFLOW` counted, and False
         returned (the caller falls back to the uncoloured sweep)."""
         var n_colors = 0
-        var mask = List[Int]()
-        for _ in range(len(self.bset.bodies)):
-            mask.append(0)
-        var pcol = List[Int]()
+        var mask = self._scratch.scratch[Int](len(self.bset.bodies), 0)
+        var pcol = self._scratch.scratch[Int](len(pairs), 0)
         var overflow = False
         for pc in range(len(pairs)):
             var used = 0
@@ -2760,7 +2758,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 # order, so this is "fall back to serial", not a crash.
                 overflow = True
                 break
-            pcol.append(col)
+            pcol[pc] = col
             if col + 1 > n_colors:
                 n_colors = col + 1
             if self.bset.is_dynamic(pairs[pc].a):
@@ -2772,13 +2770,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             return False
         else:
             var pairs3 = List[ContactConstraint]()
+            swap(pairs3, self._spare2)
+            pairs3.clear()
             for col in range(n_colors):
                 clo.append(len(pairs3))
                 for pc in range(len(pairs)):
                     if pcol[pc] == col:
                         pairs3.append(pairs[pc])
                 chi.append(len(pairs3))
-            pairs = pairs3^
+            swap(pairs, pairs3)
+            self._spare2 = pairs3^
         return True
 
     def set_track_joint_loads(mut self, on: Bool):
@@ -3294,6 +3295,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         # contiguous per-color ranges. <= 64 colors (bit masks).
         var clo = List[Int]()
         var chi = List[Int]()
+        swap(clo, self._clo)
+        swap(chi, self._chi)
+        clo.clear()
+        chi.clear()
         if colored:
             colored = self._color_pairs(pairs, clo, chi)
         var tiered = len(self.tier_period) > 0
@@ -3314,28 +3319,21 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             self.counters.incr(PARALLEL_FALLBACK_SERIAL)
         if parallel and not colored and len(self.softs) == 0 and len(self.drives) == 0 and not self.any_break and not self.track_loads:
             # partition: pairs reordered so each island is a contiguous range
-            var labels = List[Int]()
-            var first = List[Int]()
-            var pairs2 = List[ContactConstraint]()
-            var plo = List[Int]()
-            var members = List[Int]()
-            var mstart = List[Int]()
-            var order = List[Int]()
-            self._island_partition(pairs, labels, first, pairs2, plo, members, mstart, order)
-            var phi = List[Int]()
-            for k in range(len(labels)):
-                phi.append(plo[k + 1])
-            self._size_island_sweeps(len(labels))
+            var isl = IslandWork()
+            swap(isl, self._islands)  # out of `self`, which the tasks also write
+            isl.partition(self.bset, pairs)
+            self._size_island_sweeps(len(isl.labels))
             self.trace.begin("solve")
             _solve_islands_parallel(
-                self, pairs2, plo, phi, labels, gravity, h,
+                self, isl.pairs, isl.plo, isl.phi, isl.labels, gravity, h,
                 substeps, iters, bias_rate, mass_scale, impulse_scale, mu,
-                members, mstart, workers, cfg.restitution_threshold, cfg.dispatch, ccd, cfg.ccd,
+                isl.members, isl.mstart, workers, cfg.restitution_threshold, cfg.dispatch, ccd, cfg.ccd,
             )
             self.trace.end()
             # ROADMAP 17.100 item 6: back into the serial order; a pair in no
             # island (both ends inert) stays as it was, as on the serial path
-            _scatter_pairs(pairs, pairs2, order)
+            _scatter_pairs(pairs, isl.pairs, isl.order)
+            swap(isl, self._islands)
             self._finish_step(pairs^, own, dt, gravity, cfg)
             return
         # ROADMAP 17.0i: ONE "solve" span for the WHOLE substep loop, not one
@@ -3393,7 +3391,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 drive_sweep(self.bset, self.drives, h, iters)
             if colored:
                 sweep_colored(
-                    self.bset, pairs, clo, chi, h, bias_rate, mass_scale,
+                    self.bset, pairs, self.sweep, clo, chi, h, bias_rate, mass_scale,
                     impulse_scale, True, iters, mu, parallel, workers, cfg.dispatch, cfg.max_push_speed,
                 )
             else:
@@ -3420,7 +3418,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, -2)
             if colored:
                 sweep_colored(
-                    self.bset, pairs, clo, chi, h, bias_rate, 1, 0, False, 2, mu,
+                    self.bset, pairs, self.sweep, clo, chi, h, bias_rate, 1, 0, False, 2, mu,
                     parallel, workers, cfg.dispatch,
                 )
             else:
@@ -3431,6 +3429,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     sample_ext_loads(self.bset, self.joints, self.jext, h, self.peak_force, self.peak_torque)
             self._report_substep(pairs, 0, len(pairs), -2, sub, substeps, h)
         self.trace.end()
+        swap(clo, self._clo)
+        swap(chi, self._chi)
         restitution_pass(self.bset, pairs, 0, len(pairs), 4, cfg.restitution_threshold)
         add_restitution_impulse(self.bset, pairs, 0, len(pairs))
         self._finish_step(pairs^, own, dt, gravity, cfg)
@@ -3486,66 +3486,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         while len(self.island_sweeps) < k:
             self.island_sweeps.append(SweepCache(0, 0))
 
-    def _island_partition(
-        self,
-        pairs: List[ContactConstraint],
-        mut labels: List[Int],
-        mut first: List[Int],
-        mut pairs2: List[ContactConstraint],
-        mut plo: List[Int],
-        mut members: List[Int],
-        mut mstart: List[Int],
-        mut order: List[Int],
-    ):
-        """Islands in first-seen slot order (`labels`, each island's first
-        slot in `first`); pairs regrouped per island into contiguous ranges
-        `plo[k]..plo[k+1]` keeping their order (stable counting sort); island
-        members per island in ascending slot order (`mstart`). O(bodies +
-        pairs) -- replaced the O(pairs x islands) filter loop and the
-        O(bodies x islands) `island_labels` the island-parallel path used;
-        the result (order included) is the same."""
-        var n = len(self.bset.bodies)
-        var ordinal = List[Int](length=n, fill=-1)
-        for i in range(n):
-            var l = self.bset.island[i] if i < len(self.bset.island) else -1
-            if l >= 0 and ordinal[l] < 0:
-                ordinal[l] = len(labels)
-                labels.append(l)
-                first.append(i)
-        var k = len(labels)
-        mstart = List[Int](length=k + 1, fill=0)
-        for i in range(n):
-            var l = self.bset.island[i] if i < len(self.bset.island) else -1
-            if l >= 0:
-                mstart[ordinal[l] + 1] += 1
-        for o in range(k):
-            mstart[o + 1] += mstart[o]
-        var mfill = mstart.copy()
-        members = List[Int](length=mstart[k], fill=-1)
-        for i in range(n):
-            var l = self.bset.island[i] if i < len(self.bset.island) else -1
-            if l >= 0:
-                members[mfill[ordinal[l]]] = i
-                mfill[ordinal[l]] += 1
-        plo = List[Int](length=k + 1, fill=0)
-        var pl = List[Int](length=len(pairs), fill=-1)
-        for pc in range(len(pairs)):
-            var l = contact_island(self.bset, pairs[pc])
-            if l >= 0 and ordinal[l] >= 0:
-                pl[pc] = ordinal[l]
-                plo[ordinal[l] + 1] += 1
-        for o in range(k):
-            plo[o + 1] += plo[o]
-        var fill = plo.copy()
-        order = List[Int](length=plo[k], fill=-1)
-        for pc in range(len(pairs)):
-            if pl[pc] >= 0:
-                order[fill[pl[pc]]] = pc
-                fill[pl[pc]] += 1
-        pairs2 = List[ContactConstraint](capacity=plo[k])
-        for j in range(len(order)):
-            pairs2.append(pairs[order[j]])
-
     def _step_tiered(
         mut self, mut pairs: List[ContactConstraint], dt: Real, gravity: Vec3, cfg: SolverConfig
     ):
@@ -3567,54 +3507,43 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         serial path sees). With every body at tier 0 and tier 0 = the
         step's config, this is exactly the island-parallel path run serially,
         which `test_islands_par` pins bit-identical to the serial step."""
-        var labels = List[Int]()
-        var first = List[Int]()
-        var pairs2 = List[ContactConstraint]()
-        var plo = List[Int]()
-        var members = List[Int]()
-        var mcnt = List[Int]()
-        var order = List[Int]()
-        self._island_partition(pairs, labels, first, pairs2, plo, members, mcnt, order)
-        self._size_island_sweeps(len(labels))
-        var k = len(labels)
-        var itier = List[Int](length=k, fill=0)
+        var isl = IslandWork()
+        swap(isl, self._islands)  # out of `self`, which the tasks also write
+        isl.partition(self.bset, pairs)
+        var k = len(isl.labels)
+        self._size_island_sweeps(k)
+        isl.tier.clear()
         for o in range(k):
-            var t = self.body_tier(members[mcnt[o]])
-            for m in range(mcnt[o] + 1, mcnt[o + 1]):
-                t = min(t, self.body_tier(members[m]))
-            itier[o] = t
+            var t = self.body_tier(isl.members[isl.mstart[o]])
+            for m in range(isl.mstart[o] + 1, isl.mstart[o + 1]):
+                t = min(t, self.body_tier(isl.members[m]))
+            isl.tier.append(t)
         self.islands_solved = 0
         self.islands_skipped = 0
-        var todo = List[Int]()
+        isl.todo.clear()
         for o in range(k):
-            var t = itier[o]
+            var t = isl.tier[o]
             var period = self.tier_period[t]
-            if period == 0 or (self.step_index + first[o]) % period != 0:
+            if period == 0 or (self.step_index + isl.first[o]) % period != 0:
                 self.islands_skipped += 1
                 continue
             self.islands_solved += 1
-            todo.append(o)
+            isl.todo.append(o)
         # ROADMAP 17.100 item 6: the islands due this step write disjoint bodies
         # and pairs, so with `cfg.parallel` they go to `cfg.dispatch` like the
         # untiered island path; any dispatcher gives the serial loop's bits.
         var task = _TierTask[Self.B, Self.BP](
-            self, pairs2, plo, labels, members, mcnt, itier, todo, dt, gravity, cfg.hertz, cfg.zeta,
+            self, isl.pairs, isl.plo, isl.labels, isl.members, isl.mstart, isl.tier, isl.todo, dt, gravity, cfg.hertz, cfg.zeta,
             cfg.default_friction, cfg.restitution_threshold,
         )
         if cfg.parallel:
-            dispatch_for(cfg.dispatch, task, len(todo), cfg.workers)
+            dispatch_for(cfg.dispatch, task, len(isl.todo), cfg.workers)
         else:
-            for j in range(len(todo)):
+            for j in range(len(isl.todo)):
                 task.run(j)
-        # the task holds untracked pointers: keep every list it reads alive
-        # past the fan-out (ASAP destruction would end them at their last use)
-        _ = len(plo)
-        _ = len(labels)
-        _ = len(members)
-        _ = len(mcnt)
-        _ = len(itier)
-        _ = len(todo)
-        _scatter_pairs(pairs, pairs2, order)
+        # the task holds untracked pointers into `isl`, which lives until here
+        _scatter_pairs(pairs, isl.pairs, isl.order)
+        swap(isl, self._islands)
 
 
 comptime _RAY_CHUNK = 64
@@ -3659,7 +3588,7 @@ def _scatter_pairs(
     mut pairs: List[ContactConstraint], mut pairs2: List[ContactConstraint], order: List[Int]
 ):
     """Write an island-grouped copy back into the original order: `pairs2[j]`
-    came from `pairs[order[j]]` (`_island_partition`). Pairs no island owns are
+    came from `pairs[order[j]]` (`IslandWork.partition`). Pairs no island owns are
     not in `pairs2` and keep their values (ROADMAP 17.100 item 6)."""
     for j in range(len(order)):
         pairs[order[j]] = pairs2[j].copy()

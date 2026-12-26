@@ -4137,7 +4137,10 @@
 > `diag/local_list.mojo` 的 `LocalList[T, N]`:前 N 個放在清單本身,超過才配置,不需要傳入區塊,worker 也能用。
 > 每步配置:40 個凸包在方塊地板 1833.9 → 0,在網格地板 2781.2 → 0,兩者加入 `alloc-probe --check`。結果逐位元組相同
 > (18 個測試檔的輸出,x86-64 與 skylake);`hull_probe`(40 個凸包、60 步)352.6 M → 314.0 M 指令(−10.9 %)。
-> 角超過 32 個的凸包、附近超過 64 個三角形的物體仍會配置。寬相(23)、island 平行(126)、著色平行(238)未處理。
+> 角超過 32 個的凸包、附近超過 64 個三角形的物體仍會配置。
+> 其餘步進路徑(200 箱)每步:寬相 23 → 0(`collision.contact_gen.PairWork`)、著色 238 → 0、island 分組 126 → 0
+> (`physics/island_work.mojo`,以 `Dispatch.serial()` 量;用 `Dispatch.parallel` 時另有約 70 次是標準庫 `parallelize` 自己的)。
+> 1000 箱 20 步的指令數:寬相 1832.1 M → 1834.4 M(+0.1 %)、island 1858.5 M → 1862.4 M(+0.2 %)、著色 2454.5 M → 2266.0 M(−7.7 %)。
 
 > **進度(2026-10-18,穩態配置)**:`scripts/alloc_probe.py`(`pixi run alloc-probe`,selftest 1/1)以 LD_PRELOAD 的 C 計數器量每步配置次數:
 > Mojo 的 `List` 不經 libc malloc,而是 `KGEN_CompilerRT_AlignedAlloc` → 執行期 tcmalloc,所以只攔 malloc 時量到 0.1 次 / 步(對照組也 0.1,證明沒攔到)——

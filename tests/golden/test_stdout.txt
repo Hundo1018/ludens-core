@@ -386,7 +386,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   SAP: 1500 boxes, candidate pairs serial 1889  parallel 1889
   hash grid: 1500 boxes, candidate pairs serial 72826  parallel 72826
   octree: 1500 boxes, candidate pairs serial 1889  parallel 1889
-[PASS] collide_par - 25 / 25 checks
+[PASS] collide_par - 31 / 31 checks
 --- tests/test_colored.mojo ---
   colored vs serial GS worst position delta: 0.001965045928955078
   pyramid top y: 2.746514081954956 expected settled: 2.75
