@@ -211,8 +211,8 @@ def _copy_str(s: String, buf: Optional[U8Ptr], cap: Int64) -> Int64:
         var d = buf.value()
         var m = min(n, Int(cap) - 1)
         for i in range(m):
-            d[unsafe_offset=i] = b[i]
-        d[unsafe_offset=m] = 0
+            d.unsafe_offset(i)[] = b[i]
+        d.unsafe_offset(m)[] = 0
     return Int64(n)
 
 
@@ -427,13 +427,13 @@ def ld_body_get_state(h: Optional[Handle], b: Int64, out13: Optional[F32Ptr]) ab
     try:
         var s = p[].w.state(b)
         for k in range(3):
-            out13.value()[unsafe_offset=k] = Float32(s.pos[k])
-            out13.value()[unsafe_offset=7 + k] = Float32(s.vel[k])
-            out13.value()[unsafe_offset=10 + k] = Float32(s.omega[k])
-        out13.value()[unsafe_offset=3] = Float32(s.rot.x)
-        out13.value()[unsafe_offset=4] = Float32(s.rot.y)
-        out13.value()[unsafe_offset=5] = Float32(s.rot.z)
-        out13.value()[unsafe_offset=6] = Float32(s.rot.w)
+            out13.value().unsafe_offset(k)[] = Float32(s.pos[k])
+            out13.value().unsafe_offset(7 + k)[] = Float32(s.vel[k])
+            out13.value().unsafe_offset(10 + k)[] = Float32(s.omega[k])
+        out13.value().unsafe_offset(3)[] = Float32(s.rot.x)
+        out13.value().unsafe_offset(4)[] = Float32(s.rot.y)
+        out13.value().unsafe_offset(5)[] = Float32(s.rot.z)
+        out13.value().unsafe_offset(6)[] = Float32(s.rot.w)
         return Int32(LD_OK)
     except e:
         return Int32(_body_err(p, b, e))
@@ -465,17 +465,17 @@ def ld_world_get_bodies(h: Optional[Handle], handles: Optional[I64Ptr], poses7: 
         if bset.is_removed(i):
             continue
         if case .some(hp) = handles:
-            hp[unsafe_offset=j] = pack_body(bset.id_of(i))
+            hp.unsafe_offset(j)[] = pack_body(bset.id_of(i))
         if case .some(d) = poses7:
             var pos = bset.bodies[i].position()
             var q = bset.bodies[i].rotation()
-            d[unsafe_offset=7 * j] = Float32(pos[0])
-            d[unsafe_offset=7 * j + 1] = Float32(pos[1])
-            d[unsafe_offset=7 * j + 2] = Float32(pos[2])
-            d[unsafe_offset=7 * j + 3] = Float32(q.x)
-            d[unsafe_offset=7 * j + 4] = Float32(q.y)
-            d[unsafe_offset=7 * j + 5] = Float32(q.z)
-            d[unsafe_offset=7 * j + 6] = Float32(q.w)
+            d.unsafe_offset(7 * j)[] = Float32(pos[0])
+            d.unsafe_offset(7 * j + 1)[] = Float32(pos[1])
+            d.unsafe_offset(7 * j + 2)[] = Float32(pos[2])
+            d.unsafe_offset(7 * j + 3)[] = Float32(q.x)
+            d.unsafe_offset(7 * j + 4)[] = Float32(q.y)
+            d.unsafe_offset(7 * j + 5)[] = Float32(q.z)
+            d.unsafe_offset(7 * j + 6)[] = Float32(q.w)
         j += 1
     return Int64(n)
 
@@ -515,10 +515,10 @@ def ld_world_export_frame(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
     var w64 = buf.value().unsafe_bitcast[Int64]()
     var w32 = buf.value().unsafe_bitcast[UInt32]()
     var f32 = buf.value().unsafe_bitcast[Float32]()
-    w32[unsafe_offset=0] = UInt32(_FRAME_MAGIC)
-    w32[unsafe_offset=1] = 1
-    w64[unsafe_offset=1] = Int64(n)
-    w64[unsafe_offset=2] = Int64(p[].w.tick)
+    w32.unsafe_offset(0)[] = UInt32(_FRAME_MAGIC)
+    w32.unsafe_offset(1)[] = 1
+    w64.unsafe_offset(1)[] = Int64(n)
+    w64.unsafe_offset(2)[] = Int64(p[].w.tick)
     ref bset = p[].w.scene.bset
     var j = 0
     for i in range(len(bset.bodies)):
@@ -526,32 +526,32 @@ def ld_world_export_frame(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
             continue
         var base = _FRAME_HEADER // 4 + (_FRAME_RECORD // 4) * j  # in 4-byte words
         var id = bset.id_of(i)
-        w64[unsafe_offset=(_FRAME_HEADER + _FRAME_RECORD * j) // 8] = pack_body(id)
+        w64.unsafe_offset((_FRAME_HEADER + _FRAME_RECORD * j) // 8)[] = pack_body(id)
         var pos = bset.bodies[i].position()
         var q = bset.bodies[i].rotation()
         var v = bset.bodies[i].linear_velocity()
         var om = bset.bodies[i].omega_world()
         for k in range(3):
-            f32[unsafe_offset=base + 2 + k] = Float32(pos[k])
-            f32[unsafe_offset=base + 9 + k] = Float32(v[k])
-            f32[unsafe_offset=base + 12 + k] = Float32(om[k])
-        f32[unsafe_offset=base + 5] = Float32(q.x)
-        f32[unsafe_offset=base + 6] = Float32(q.y)
-        f32[unsafe_offset=base + 7] = Float32(q.z)
-        f32[unsafe_offset=base + 8] = Float32(q.w)
+            f32.unsafe_offset(base + 2 + k)[] = Float32(pos[k])
+            f32.unsafe_offset(base + 9 + k)[] = Float32(v[k])
+            f32.unsafe_offset(base + 12 + k)[] = Float32(om[k])
+        f32.unsafe_offset(base + 5)[] = Float32(q.x)
+        f32.unsafe_offset(base + 6)[] = Float32(q.y)
+        f32.unsafe_offset(base + 7)[] = Float32(q.z)
+        f32.unsafe_offset(base + 8)[] = Float32(q.w)
         var flags = UInt32(0)
         if bset.sleeping[i]:
             flags |= 1
         if bset.is_static(i):
             flags |= 2
-        w32[unsafe_offset=base + 15] = flags
-        w32[unsafe_offset=base + 16] = p[].w._material_of(i)
+        w32.unsafe_offset(base + 15)[] = flags
+        w32.unsafe_offset(base + 16)[] = p[].w._material_of(i)
         var user = UInt64(0)
         try:
             user = p[].w.get_user(pack_body(id))
         except:
             pass
-        w32[unsafe_offset=base + 17] = UInt32(user & 0xFFFFFFFF)
+        w32.unsafe_offset(base + 17)[] = UInt32(user & 0xFFFFFFFF)
         j += 1
     return Int64(need)
 
@@ -580,10 +580,10 @@ def ld_world_raycast(
         if case .some(ob) = out_body:
             ob[] = r.body
         if case .some(oh) = out_hit7:
-            oh[unsafe_offset=0] = Float32(r.t)
+            oh.unsafe_offset(0)[] = Float32(r.t)
             for k in range(3):
-                oh[unsafe_offset=1 + k] = Float32(r.point[k])
-                oh[unsafe_offset=4 + k] = Float32(r.normal[k])
+                oh.unsafe_offset(1 + k)[] = Float32(r.point[k])
+                oh.unsafe_offset(4 + k)[] = Float32(r.normal[k])
         return Int32(1)
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))
@@ -781,11 +781,11 @@ def ld_world_get_events(h: Optional[Handle], dst: Optional[I64Ptr], cap: Int64) 
         return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_get_events: capacity below ld_world_event_count"))
     for i in range(n):
         var e = p[].w.frame_events[i]
-        dst.value()[unsafe_offset=_EVENT_WORDS * i] = e.tick
-        dst.value()[unsafe_offset=_EVENT_WORDS * i + 1] = e.a
-        dst.value()[unsafe_offset=_EVENT_WORDS * i + 2] = e.b
-        dst.value()[unsafe_offset=_EVENT_WORDS * i + 3] = e.kind
-        dst.value()[unsafe_offset=_EVENT_WORDS * i + 4] = e.feat
+        dst.value().unsafe_offset(_EVENT_WORDS * i)[] = e.tick
+        dst.value().unsafe_offset(_EVENT_WORDS * i + 1)[] = e.a
+        dst.value().unsafe_offset(_EVENT_WORDS * i + 2)[] = e.b
+        dst.value().unsafe_offset(_EVENT_WORDS * i + 3)[] = e.kind
+        dst.value().unsafe_offset(_EVENT_WORDS * i + 4)[] = e.feat
     return Int64(n)
 
 
@@ -811,25 +811,25 @@ def ld_world_get_events_ex(h: Optional[Handle], dst: Optional[I64Ptr], cap: Int6
     for i in range(n):
         var e = p[].w.frame_events[i]
         var base = _EVENT_EX_WORDS * i
-        dst.value()[unsafe_offset=base] = e.tick
-        dst.value()[unsafe_offset=base + 1] = e.a
-        dst.value()[unsafe_offset=base + 2] = e.b
-        dst.value()[unsafe_offset=base + 3] = e.kind
-        dst.value()[unsafe_offset=base + 4] = e.feat
+        dst.value().unsafe_offset(base)[] = e.tick
+        dst.value().unsafe_offset(base + 1)[] = e.a
+        dst.value().unsafe_offset(base + 2)[] = e.b
+        dst.value().unsafe_offset(base + 3)[] = e.kind
+        dst.value().unsafe_offset(base + 4)[] = e.feat
         var f = dst.value().unsafe_bitcast[Float32]()
         var u = dst.value().unsafe_bitcast[UInt32]()
         var t = 2 * base + _EVENT_EX_TAIL
-        f[unsafe_offset=t] = e.impulse
-        f[unsafe_offset=t + 1] = e.force
-        f[unsafe_offset=t + 2] = e.approach
-        f[unsafe_offset=t + 3] = e.peak
+        f.unsafe_offset(t)[] = e.impulse
+        f.unsafe_offset(t + 1)[] = e.force
+        f.unsafe_offset(t + 2)[] = e.approach
+        f.unsafe_offset(t + 3)[] = e.peak
         for k in range(3):
-            f[unsafe_offset=t + 4 + k] = Float32(e.point[k])
-            f[unsafe_offset=t + 7 + k] = Float32(e.normal[k])
-            f[unsafe_offset=t + 10 + k] = Float32(e.tvel[k])
-        u[unsafe_offset=t + 13] = e.mat_a
-        u[unsafe_offset=t + 14] = e.mat_b
-        u[unsafe_offset=t + 15] = UInt32(LD_EVENT_FLAG_PERSISTENT) if e.kind == 1 else UInt32(0)
+            f.unsafe_offset(t + 4 + k)[] = Float32(e.point[k])
+            f.unsafe_offset(t + 7 + k)[] = Float32(e.normal[k])
+            f.unsafe_offset(t + 10 + k)[] = Float32(e.tvel[k])
+        u.unsafe_offset(t + 13)[] = e.mat_a
+        u.unsafe_offset(t + 14)[] = e.mat_b
+        u.unsafe_offset(t + 15)[] = UInt32(LD_EVENT_FLAG_PERSISTENT) if e.kind == 1 else UInt32(0)
     return Int64(n)
 
 
@@ -919,7 +919,7 @@ def ld_world_get_fragments(h: Optional[Handle], dst: Optional[I64Ptr], cap: Int6
     if Int(cap) < n or (n > 0 and not dst):
         return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_get_fragments: capacity below the fragment count"))
     for i in range(n):
-        dst.value()[unsafe_offset=i] = p[].w.fragment_handle(i)
+        dst.value().unsafe_offset(i)[] = p[].w.fragment_handle(i)
     return Int64(n)
 
 
@@ -944,11 +944,11 @@ def ld_world_get_fracture_events(h: Optional[Handle], dst: Optional[I64Ptr], cap
     for i in range(n):
         var e = p[].w.frame_fracture[i]
         var base = _FRACTURE_WORDS * i
-        dst.value()[unsafe_offset=base] = e.tick
-        dst.value()[unsafe_offset=base + 1] = e.kind
-        dst.value()[unsafe_offset=base + 2] = e.bond
-        dst.value()[unsafe_offset=base + 3] = e.a
-        dst.value()[unsafe_offset=base + 4] = e.b
+        dst.value().unsafe_offset(base)[] = e.tick
+        dst.value().unsafe_offset(base + 1)[] = e.kind
+        dst.value().unsafe_offset(base + 2)[] = e.bond
+        dst.value().unsafe_offset(base + 3)[] = e.a
+        dst.value().unsafe_offset(base + 4)[] = e.b
     return Int64(n)
 
 
@@ -1005,13 +1005,13 @@ def ld_world_get_bubble_events(h: Optional[Handle], dst: Optional[I64Ptr], cap: 
     for i in range(n):
         var e = p[].w.frame_bubbles[i]
         var base = _BUBBLE_WORDS * i
-        dst.value()[unsafe_offset=base] = e.tick
+        dst.value().unsafe_offset(base)[] = e.tick
         var f = dst.value().unsafe_bitcast[Float32]()
-        f[unsafe_offset=2 * base + 2] = e.x
-        f[unsafe_offset=2 * base + 3] = e.y
-        f[unsafe_offset=2 * base + 4] = e.u
-        f[unsafe_offset=2 * base + 5] = e.v
-        dst.value()[unsafe_offset=base + 3] = 0
+        f.unsafe_offset(2 * base + 2)[] = e.x
+        f.unsafe_offset(2 * base + 3)[] = e.y
+        f.unsafe_offset(2 * base + 4)[] = e.u
+        f.unsafe_offset(2 * base + 5)[] = e.v
+        dst.value().unsafe_offset(base + 3)[] = 0
     return Int64(n)
 
 
@@ -1043,7 +1043,7 @@ def ld_world_save(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64) abi("C"
     var d = buf.value()
     var src = blob.unsafe_ptr()
     for i in range(len(blob)):
-        d[unsafe_offset=i] = src[unsafe_offset=i]
+        d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
     return Int64(len(blob))
 
 
@@ -1062,7 +1062,7 @@ def ld_world_load(h: Optional[Handle], data: Optional[U8Ptr], n: Int64) abi("C")
         var src = data.value()
         var d = blob.unsafe_ptr()
         for i in range(Int(n)):
-            d[unsafe_offset=i] = src[unsafe_offset=i]
+            d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
     try:
         p[].w.load(blob)
         p[].kept = LevelMap()
@@ -1079,8 +1079,8 @@ def _names(p: Optional[U8Ptr]) -> List[String]:
     var src = p.value()
     var cur = List[UInt8]()
     var i = 0
-    while src[unsafe_offset=i] != 0:
-        var c = src[unsafe_offset=i]
+    while src.unsafe_offset(i)[] != 0:
+        var c = src.unsafe_offset(i)[]
         if c == 10:
             if len(cur) > 0:
                 out.append(String(unsafe_from_utf8=cur))
@@ -1118,7 +1118,7 @@ def ld_world_transfer_save(h: Optional[Handle], registered: Optional[U8Ptr], buf
         var d = buf.value()
         var src = blob.unsafe_ptr()
         for i in range(len(blob)):
-            d[unsafe_offset=i] = src[unsafe_offset=i]
+            d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
         return Int64(len(blob))
     except e:
         return Int64(_fail(p, LD_ERR_STATE, String(e)))
@@ -1141,7 +1141,7 @@ def ld_world_transfer_load(h: Optional[Handle], registered: Optional[U8Ptr], dat
         var src = data.value()
         var d = blob.unsafe_ptr()
         for i in range(Int(n)):
-            d[unsafe_offset=i] = src[unsafe_offset=i]
+            d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
     var names = _names(registered)
     var status = transfer_check(p[].w, blob, names)
     if status != XFER_OK:
@@ -1213,7 +1213,7 @@ def ld_world_capture_read(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
     var d = buf.value()
     var src = blob.unsafe_ptr()
     for i in range(len(blob)):
-        d[unsafe_offset=i] = src[unsafe_offset=i]
+        d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
     return Int64(len(blob))
 
 
@@ -1228,13 +1228,13 @@ def ld_nav_bake(verts_xyz: Optional[F32Ptr], nverts: Int64, tris: Optional[I32Pt
         return Int32(LD_ERR_ARG)
     var vs = List[Vec3](capacity=Int(nverts))
     for i in range(Int(nverts)):
-        vs.append(_v(verts_xyz.value()[unsafe_offset=3 * i], verts_xyz.value()[unsafe_offset=3 * i + 1], verts_xyz.value()[unsafe_offset=3 * i + 2]))
+        vs.append(_v(verts_xyz.value().unsafe_offset(3 * i)[], verts_xyz.value().unsafe_offset(3 * i + 1)[], verts_xyz.value().unsafe_offset(3 * i + 2)[]))
     var ts = List[Int](capacity=Int(nidx))
     for i in range(Int(nidx)):
-        ts.append(Int(tris.value()[unsafe_offset=i]))
+        ts.append(Int(tris.value().unsafe_offset(i)[]))
     var cfg = NavBakeConfig.default()
     if case .some(c7) = cfg7:
-        cfg = NavBakeConfig(Real(c7[unsafe_offset=0]), Real(c7[unsafe_offset=1]), Real(c7[unsafe_offset=2]), Real(c7[unsafe_offset=3]), Real(c7[unsafe_offset=4]), Real(c7[unsafe_offset=5]), Int(c7[unsafe_offset=6]))
+        cfg = NavBakeConfig(Real(c7.unsafe_offset(0)[]), Real(c7.unsafe_offset(1)[]), Real(c7.unsafe_offset(2)[]), Real(c7.unsafe_offset(3)[]), Real(c7.unsafe_offset(4)[]), Real(c7.unsafe_offset(5)[]), Int(c7.unsafe_offset(6)[]))
     try:
         var nav = EmbedNav(vs, ts, cfg)
         var p = alloc[_CNav](Layout[_CNav](length=1)).unsafe_leak()
@@ -1285,7 +1285,7 @@ def ld_nav_find_path(
             return Int64(LD_ERR_BUFFER)
         for i in range(n):
             for k in range(3):
-                out_xyz.value()[unsafe_offset=3 * i + k] = Float32(path.points[i][k])
+                out_xyz.value().unsafe_offset(3 * i + k)[] = Float32(path.points[i][k])
         return Int64(n)
     except e:
         p[].error = String(e)
@@ -1324,9 +1324,9 @@ def ld_world_set_poses(h: Optional[Handle], handles: Optional[I64Ptr], poses7: O
         return 0
     var d = poses7.value()
     for i in range(Int(n)):
-        hs.append(handles.value()[unsafe_offset=i])
-        ps.append(_v(d[unsafe_offset=7 * i], d[unsafe_offset=7 * i + 1], d[unsafe_offset=7 * i + 2]))
-        rs.append(Quat(Real(d[unsafe_offset=7 * i + 3]), Real(d[unsafe_offset=7 * i + 4]), Real(d[unsafe_offset=7 * i + 5]), Real(d[unsafe_offset=7 * i + 6])))
+        hs.append(handles.value().unsafe_offset(i)[])
+        ps.append(_v(d.unsafe_offset(7 * i)[], d.unsafe_offset(7 * i + 1)[], d.unsafe_offset(7 * i + 2)[]))
+        rs.append(Quat(Real(d.unsafe_offset(7 * i + 3)[]), Real(d.unsafe_offset(7 * i + 4)[]), Real(d.unsafe_offset(7 * i + 5)[]), Real(d.unsafe_offset(7 * i + 6)[])))
     try:
         p[].w.teleport_many(hs, ps, rs)
     except e:
@@ -1359,7 +1359,7 @@ def ld_world_get_counters(h: Optional[Handle], values: Optional[I64Ptr], cap: In
     if Int(cap) < COUNTER_COUNT or not values:
         return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_get_counters: capacity below ld_counter_count"))
     for i in range(COUNTER_COUNT):
-        values.value()[unsafe_offset=i] = p[].w.scene.counters.get(i)
+        values.value().unsafe_offset(i)[] = p[].w.scene.counters.get(i)
     return Int64(COUNTER_COUNT)
 
 
@@ -1420,10 +1420,10 @@ def ld_world_raycast_mask(
         if case .some(ob) = out_body:
             ob[] = r.body
         if case .some(oh) = out_hit7:
-            oh[unsafe_offset=0] = Float32(r.t)
+            oh.unsafe_offset(0)[] = Float32(r.t)
             for k in range(3):
-                oh[unsafe_offset=1 + k] = Float32(r.point[k])
-                oh[unsafe_offset=4 + k] = Float32(r.normal[k])
+                oh.unsafe_offset(1 + k)[] = Float32(r.point[k])
+                oh.unsafe_offset(4 + k)[] = Float32(r.normal[k])
         return Int32(1)
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))
@@ -1633,7 +1633,7 @@ def _write_handles(p: WPtr, hs: List[Int64], dst: Optional[I64Ptr], cap: Int64, 
     if Int(cap) < len(hs):
         return Int64(_fail(p, LD_ERR_BUFFER, what + ": capacity below the number of handles found"))
     for i in range(len(hs)):
-        dst.value()[unsafe_offset=i] = hs[i]
+        dst.value().unsafe_offset(i)[] = hs[i]
     return Int64(len(hs))
 
 
@@ -1677,11 +1677,11 @@ def _write_sweep(r: SweepResult, out_body: Optional[I64Ptr], out_hit8: Optional[
     if case .some(ob) = out_body:
         ob[] = r.body
     if case .some(oh) = out_hit8:
-        oh[unsafe_offset=0] = Float32(r.t)
+        oh.unsafe_offset(0)[] = Float32(r.t)
         for k in range(3):
-            oh[unsafe_offset=1 + k] = Float32(r.point[k])
-            oh[unsafe_offset=4 + k] = Float32(r.normal[k])
-        oh[unsafe_offset=7] = Float32(1) if r.start_solid else Float32(0)
+            oh.unsafe_offset(1 + k)[] = Float32(r.point[k])
+            oh.unsafe_offset(4 + k)[] = Float32(r.normal[k])
+        oh.unsafe_offset(7)[] = Float32(1) if r.start_solid else Float32(0)
     return Int32(1)
 
 
@@ -1721,7 +1721,7 @@ def _vec_list(xyz: Optional[F32Ptr], n: Int64) -> List[Vec3]:
     var out = List[Vec3](capacity=Int(n))
     if case .some(a) = xyz:
         for i in range(Int(n)):
-            out.append(_v(a[unsafe_offset=3 * i], a[unsafe_offset=3 * i + 1], a[unsafe_offset=3 * i + 2]))
+            out.append(_v(a.unsafe_offset(3 * i)[], a.unsafe_offset(3 * i + 1)[], a.unsafe_offset(3 * i + 2)[]))
     return out^
 
 
@@ -1755,7 +1755,7 @@ def ld_body_add_trimesh(
         return Int64(_fail(p, LD_ERR_ARG, "ld_body_add_trimesh: vertices or indices are null"))
     var ts = List[Int](capacity=Int(nidx))
     for i in range(Int(nidx)):
-        ts.append(Int(tris.value()[unsafe_offset=i]))
+        ts.append(Int(tris.value().unsafe_offset(i)[]))
     try:
         return p[].w.add_trimesh(_v(px, py, pz), _vec_list(verts_xyz, nverts), ts)
     except e:
@@ -1774,7 +1774,7 @@ def ld_body_add_heightfield(
         return Int64(_fail(p, LD_ERR_ARG, "ld_body_add_heightfield: need heights and nx, nz >= 2"))
     var hs = List[Real](capacity=Int(nx) * Int(nz))
     for i in range(Int(nx) * Int(nz)):
-        hs.append(Real(heights.value()[unsafe_offset=i]))
+        hs.append(Real(heights.value().unsafe_offset(i)[]))
     try:
         return p[].w.add_heightfield(hs, Int(nx), Int(nz), Real(cell), Real(ox), Real(oz))
     except e:
@@ -1961,11 +1961,11 @@ def ld_entity_get_pose(h: Optional[Handle], e: Int64, space: Int32, dst: Optiona
         var t = p[].w.entity_pose(e) if space == 0 else p[].w.entity_local_pose(e)
         var d = dst.value()
         for k in range(3):
-            d[unsafe_offset=k] = Float32(t.pos[k])
-        d[unsafe_offset=3] = Float32(t.rot.x)
-        d[unsafe_offset=4] = Float32(t.rot.y)
-        d[unsafe_offset=5] = Float32(t.rot.z)
-        d[unsafe_offset=6] = Float32(t.rot.w)
+            d.unsafe_offset(k)[] = Float32(t.pos[k])
+        d.unsafe_offset(3)[] = Float32(t.rot.x)
+        d.unsafe_offset(4)[] = Float32(t.rot.y)
+        d.unsafe_offset(5)[] = Float32(t.rot.z)
+        d.unsafe_offset(6)[] = Float32(t.rot.w)
         return Int32(LD_OK)
     except err:
         return Int32(_ent_err(p, e, err))
@@ -2250,7 +2250,7 @@ def _scene_doc(rows: Optional[U8Ptr], n: Int64) raises -> SceneDoc:
     var parts = List[String]()
     var cur = List[UInt8]()
     for i in range(Int(n)):
-        var c = rows.value()[unsafe_offset=i]
+        var c = rows.value().unsafe_offset(i)[]
         if c == 0:
             parts.append(String(unsafe_from_utf8=cur))
             cur = List[UInt8]()
@@ -2269,7 +2269,7 @@ def _scene_doc(rows: Optional[U8Ptr], n: Int64) raises -> SceneDoc:
 def _put_spawned(hs: List[Int64], dst: Optional[I64Ptr]) -> Int64:
     if dst:
         for i in range(len(hs)):
-            dst.value()[unsafe_offset=i] = hs[i]
+            dst.value().unsafe_offset(i)[] = hs[i]
     return Int64(len(hs))
 
 
@@ -2317,7 +2317,7 @@ def ld_world_export_scene(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
         if not buf or Int(cap) < len(b):
             return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_export_scene: capacity below ld_world_scene_size"))
         for i in range(len(b)):
-            buf.value()[unsafe_offset=i] = b[i]
+            buf.value().unsafe_offset(i)[] = b[i]
         return Int64(len(b))
     except e:
         return Int64(_fail(p, LD_ERR_STATE, String(e)))

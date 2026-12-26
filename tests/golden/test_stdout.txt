@@ -626,6 +626,8 @@ lattice: 50 / 50  ring: 12
   chunked: empty 0  1000 entities 49960 bytes ( 49 per entity )  2000: 99920  ratio 2.0
   sparse-set, all 1000 despawned: 80576 -> 40576 bytes
 [PASS] ecs_bytes - 13 / 13 checks
+--- tests/test_ecs_heap.mojo ---
+[PASS] ecs_heap - 4 / 4 checks
 --- tests/test_ecs_pack_guard.mojo ---
 [PASS] ecs_pack_guard - 3 / 3 checks
 --- tests/test_ecs_query.mojo ---
@@ -1241,6 +1243,8 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   zero free stream — Fx 0.0  Cd 0.0
   blockage ~55% — Cd 42.35231
 [PASS] lbm_force - 11 / 11 checks
+--- tests/test_lbm_lanes.mojo ---
+[PASS] lbm_lanes - 8 / 8 checks
 --- tests/test_lbm_gpu.mojo ---
 [PASS] lbm_gpu - 0 / 0 checks
 --- tests/test_lbm_les.mojo ---

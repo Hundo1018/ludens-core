@@ -21,7 +21,7 @@ per-decision cost of each.
 """
 
 from geometry.vec import Real
-from procedural.fsm import StateMachine
+from procedural.fsm import EventId, StateId, StateMachine
 from ai.blackboard import Blackboard, Cmp
 from ai.bt import BehaviorTree, BtState, BtHost, bt_tick, BtStatus
 from ai.utility import UtilityAI
@@ -85,41 +85,41 @@ struct Cond(Copyable, ImplicitlyCopyable, Movable):
 
 struct FsmDecider(Decider):
     var proto: StateMachine
-    var machines: List[Int]  # per agent: current state (the machine is shared)
-    var action_of: List[Int]
-    var t_from: List[Int]  # -1 = any state
-    var t_to: List[Int]
+    var machines: List[StateId]  # per agent: current state (the machine is shared)
+    var action_of: List[Int]  # by state
+    var t_from: List[Optional[StateId]]  # None = any state
+    var t_to: List[StateId]
     var t_conds: List[List[Cond]]
-    var initial: Int
+    var initial: StateId
     var max_chain: Int
 
-    def __init__(out self, initial: Int):
+    def __init__(out self, initial: StateId = StateId(0)):
         self.proto = StateMachine()
-        self.machines = List[Int]()
+        self.machines = List[StateId]()
         self.action_of = List[Int]()
-        self.t_from = List[Int]()
-        self.t_to = List[Int]()
+        self.t_from = List[Optional[StateId]]()
+        self.t_to = List[StateId]()
         self.t_conds = List[List[Cond]]()
         self.initial = initial
         self.max_chain = 8
 
-    def add_state(mut self, action: Int) -> Int:
+    def add_state(mut self, action: Int) -> StateId:
         self.action_of.append(action)
         return self.proto.add_state()
 
-    def add_transition(mut self, frm: Int, to: Int, var conds: List[Cond]):
+    def add_transition(mut self, frm: Optional[StateId], to: StateId, var conds: List[Cond]):
         """Event id = transition index; registered on the shared machine for
-        `frm` (or every state when frm == -1)."""
-        var ev = len(self.t_from)
+        `frm` (or every state when `frm` is None)."""
+        var ev = EventId(len(self.t_from))
         self.t_from.append(frm)
         self.t_to.append(to)
         self.t_conds.append(conds^)
-        if frm >= 0:
-            self.proto.add_transition(frm, ev, to)
+        if case .some(f) = frm:
+            self.proto.add_transition(f, ev, to)
         else:
             for s in range(len(self.action_of)):
-                if s != to:
-                    self.proto.add_transition(s, ev, to)
+                if s != to.index:
+                    self.proto.add_transition(StateId(s), ev, to)
 
     def _holds(self, t: Int, bb: Blackboard) -> Bool:
         for c in self.t_conds[t]:
@@ -131,18 +131,20 @@ struct FsmDecider(Decider):
         while len(self.machines) <= agent:
             self.machines.append(self.initial)
         self.proto.start(self.machines[agent])
+        var at = self.machines[agent]
         for _ in range(self.max_chain):
             var fired = False
             for t in range(len(self.t_from)):
                 var f = self.t_from[t]
-                if (f == self.proto.current or f < 0) and self.t_to[t] != self.proto.current and self._holds(t, bb):
-                    fired = self.proto.fire(t)
+                if (not f or f.value() == at) and self.t_to[t] != at and self._holds(t, bb):
+                    fired = self.proto.fire(EventId(t))
                     if fired:
+                        at = self.t_to[t]  # the machine is flat: the target is the new leaf
                         break
             if not fired:
                 break
-        self.machines[agent] = self.proto.current
-        return self.action_of[self.proto.current]
+        self.machines[agent] = at
+        return self.action_of[at.index]
 
 
 struct UtilityDecider(Decider):

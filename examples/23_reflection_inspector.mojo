@@ -19,7 +19,8 @@ from physics.solver_config import SolverConfig
 
 
 def show(reg: TypeRegistry, addr: Int, type_name: String) raises:
-    var t = reg.find(type_name)
+    guard case .some(t) = reg.find(type_name) else:
+        raise Error("unknown type " + type_name)
     print(type_name, "(", reg.schemas[t].size, "bytes )")
     for i in range(len(reg.schemas[t].fields)):
         ref f = reg.schemas[t].fields[i]

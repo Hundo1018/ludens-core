@@ -13,7 +13,7 @@
 from harness.runner import Suite
 from embed.world import EmbedWorld
 from embed.scene_io import (
-    BODY_BOX, BODY_SPHERE, BodyProps, ChangeKind, SceneBody, SceneDoc, SceneField, export_scene, import_scene,
+    BodyKind, BodyProps, ChangeKind, SceneBody, SceneDoc, SceneField, export_scene, import_scene,
     scene_apply, scene_diff, scene_from_fields, scene_to_fields,
 )
 from geometry.quat import Quat
@@ -105,7 +105,7 @@ def main() raises:
     awk.substeps = 3
     awk.bodies.append(
         SceneBody(
-            BODY_BOX, Vec3(Real(1.0 / 3.0), Real(2.0 / 7.0), 0.1, 0.0), 1.1, False,
+            BodyKind.box, Vec3(Real(1.0 / 3.0), Real(2.0 / 7.0), 0.1, 0.0), 1.1, False,
             Vec3(Real(1.0 / 3.0), Real(10.0 / 3.0), Real(-0.1), 0.0),
             Quat(Real(0.1), Real(0.2), Real(0.3), Real(0.9273618495495704)),
             Vec3(Real(0.1), 0.0, Real(-1.0 / 7.0), 0.0), Vec3(0.0, Real(1.0 / 9.0), 0.0, 0.0),
@@ -124,7 +124,7 @@ def main() raises:
     var edited = scene_from_fields(base)
     edited.bodies[2].pos = Vec3(edited.bodies[2].pos[0] + 1.0, edited.bodies[2].pos[1], edited.bodies[2].pos[2], 0.0)
     edited.gravity = Vec3(0.0, -3.0, 0.0, 0.0)
-    edited.bodies.append(SceneBody(BODY_SPHERE, Vec3(0.5, 0.0, 0.0, 0.0), 1.0, False, Vec3(0.0, 20.0, 0.0, 0.0), Quat.identity(),
+    edited.bodies.append(SceneBody(BodyKind.sphere, Vec3(0.5, 0.0, 0.0, 0.0), 1.0, False, Vec3(0.0, 20.0, 0.0, 0.0), Quat.identity(),
                                    Vec3(0.0, 0.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.0, 0.0), 1, 0xFFFFFFFF, 0, 0, BodyProps.defaults(), False))
     var target = scene_to_fields(edited)
     var changes = scene_diff(base, target)

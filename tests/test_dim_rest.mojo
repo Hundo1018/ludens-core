@@ -187,13 +187,17 @@ struct Room[D: Int](Movable):
         elif k == 1:
             var at = self.w.c[f]
             self.w.remove_body(still)
-            self.fixed[fi] = self.w.add_body(self.some_shape(1), at, turn[Self.D](self.r() * 3), Motion.static)
+            var put = self.w.add_body(self.some_shape(1), at, turn[Self.D](self.r() * 3), Motion.static)
+            self.fixed[fi] = put  # through a local: the right side takes all of self
         elif k == 2:
-            self.w.c[f] = self.place(0, 8)
+            var to = self.place(0, 8)
+            self.w.c[f] = to
         elif k == 3:
-            self.w.q[f] = turn[Self.D](self.r() * 3)
+            var way = turn[Self.D](self.r() * 3)
+            self.w.q[f] = way
         elif k == 4:
-            self.w.c[a] = self.place(2, 12)
+            var to = self.place(2, 12)
+            self.w.c[a] = to
         elif k == 5:
             self.w.set_velocity(body, vec[Self.D](self.r() * 60 - 30, self.r() * 20, self.r() * 10 - 5), spin[Self.D](self.r() * 20 - 10))
         elif k == 6 and self.w.awake[a]:
@@ -220,7 +224,8 @@ struct Room[D: Int](Movable):
         elif k == 14:
             self.w.set_sensor(body if self.rng.next_u32() % 2 == 0 else still, self.rng.next_u32() % 4 == 0)
         else:
-            self.w.force[a] = vec[Self.D](self.r() * 400 - 200, 300)
+            var push = vec[Self.D](self.r() * 400 - 200, 300)
+            self.w.force[a] = push
 
     def step(mut self) raises:
         """Four seconds each time: one with things happening, three quiet."""

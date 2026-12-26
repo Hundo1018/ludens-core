@@ -392,15 +392,19 @@ roughly flat from 16^3 to 64^3, declining slightly as the working set outgrows
 cache — which is what a method with no arithmetic intensity to hide behind looks
 like when it becomes bandwidth bound.
 
-3.7 MLUPS is defensible for a straightforward scalar implementation and is NOT
-close to the best published CPU numbers, which reach tens of MLUPS with SIMD
-across cells, a fused collide-stream, and an in-place pattern that drops the
-second buffer. None of those are done here. Two things that were done are worth
-recording because they were worth 20x between them: the velocity set is
-materialised once into the solver rather than rebuilt by a function call 19 times
-per cell per step — the first run of this benchmark read 0.18 MLUPS and all of
-the difference was allocation — and streaming swaps its buffers instead of
-copying one into the other.
+The BGK collision takes one SIMD vector of cells at a time and streaming copies
+whole x rows where no solid cell is near (issue #376). On one container, the same
+program built from both versions and run twice in turn: periodic 32^3 went from
+244 and 239 ns per cell-step to 46 and 43, the tunnel with a sphere from 242 and
+232 to 61 and 59, with the same bits in every distribution (`test_lbm_lanes`).
+The other collision operators still take one cell at a time and gain only the
+streaming part. Published CPU codes also fuse collide with stream, stream in
+place to drop the second buffer, and use every core; none of those are done here.
+Two older changes are worth recording because they were worth 20x between them:
+the velocity set is materialised once into the solver rather than rebuilt by a
+function call 19 times per cell per step — the first run of this benchmark read
+0.18 MLUPS and all of the difference was allocation — and streaming swaps its
+buffers instead of copying one into the other.
 
 Correctness is gated on physics rather than on regression: `test_lbm` checks the
 velocity set's moment conditions, reproduces the analytic Poiseuille parabola to

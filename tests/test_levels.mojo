@@ -14,7 +14,7 @@
 from embed.entities import NO_ENTITY
 from embed.levels import change_level, instantiate, load_level
 from embed.scene_io import (
-    BODY_BOX, SceneBody, SceneDoc, SceneEntity, SceneMember, export_scene, import_scene, scene_diff, scene_from_fields,
+    BodyKind, SceneBody, SceneDoc, SceneEntity, SceneMember, export_scene, import_scene, scene_diff, scene_from_fields,
     scene_to_fields,
 )
 from embed.world import EmbedWorld, unpack_body
@@ -550,8 +550,8 @@ def test_random_run(mut s: Suite) raises:
         var doc = SceneDoc()
         for k in range(range_i(r, 0, 25)):
             var b = SceneBody.empty()
-            b.kind = BODY_BOX + range_i(r, 0, 3)
-            b.size = Vec3(range_f(r, 0.2, 0.7), range_f(r, 0.2, 0.7), range_f(r, 0.2, 0.7) if b.kind == BODY_BOX else 0, 0)
+            b.kind = [BodyKind.box, BodyKind.sphere, BodyKind.capsule][range_i(r, 0, 3)]
+            b.size = Vec3(range_f(r, 0.2, 0.7), range_f(r, 0.2, 0.7), range_f(r, 0.2, 0.7) if b.kind == .box else 0, 0)
             b.pos = Vec3(range_f(r, -4, 4), range_f(r, 0, 8), range_f(r, -4, 4), 0)
             b.is_static = range_i(r, 0, 5) == 0
             b.mass = 0 if b.is_static else 1

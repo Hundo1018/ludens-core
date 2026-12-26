@@ -66,7 +66,7 @@ def pp_body_pos(w: Optional[Handle], b: Int64, axis: Int32) abi("C") -> Float32:
     """One coordinate of a body's position (axis 0..2): the scalar read a second module can use."""
     var buf = stack_allocation[13, Float32]()
     _ = ld_body_get_state(w, b, rebind[F32Ptr](buf))
-    return buf[unsafe_offset=Int(axis)]
+    return buf.unsafe_offset(Int(axis))[]
 
 
 @no_inline
