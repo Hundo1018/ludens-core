@@ -46,6 +46,8 @@ from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .capsule3 import capsule_chord
+from .collide_hull import hull_support
+from .hull_plane import hull_chord
 from .dim_world import Shape3
 from .flyby import flies_past, outside
 
@@ -445,6 +447,9 @@ def top_over(s: Shape3, look: Above, q: Vec2, height: Real) -> Real:
     if s.kind == ShapeKind.capsule:
         var inside = capsule_chord(s, s.c + start, look.toward)
         return inside.value()[1] if inside else height
+    if s.kind == ShapeKind.hull:
+        var c = hull_chord(s, start, look.toward)
+        return c.t1 if c.t0 <= c.t1 else height
     var down = _entry(s, start, -look.toward)[0]
     return -down if down != Real.max else height
 
@@ -459,6 +464,9 @@ def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPo
         _ball_over(s, look, sheet, out, deep)
     elif s.kind == ShapeKind.capsule:
         if not _capsule_over(s, look, sheet, out, deep):
+            return False
+    elif s.kind == ShapeKind.hull:
+        if not _hull_over(s, look, sheet, out, deep):
             return False
     elif not _box_over(s, look, sheet, out, deep):
         return False
@@ -814,6 +822,138 @@ def _box_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoin
     return lowest > -deep
 
 
+def _hull_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real) -> Bool:
+    """`_box_over` for any convex polyhedron: its corners, its edges over the
+    outline, the sheet's corners under its faces."""
+    ref hull = s.poly()
+    var nv = len(hull.v)
+    var nf = len(hull.normal)
+    var lowest = Real.max
+    var low = (SPECULATIVE + look.reach) / STEEPEST
+    var r = List[Vec3](capacity=nv)
+    var h = List[Real](capacity=nv)
+    var any_near = False
+    for v in hull.v:
+        r.append(s.turned(v))
+        h.append(look.height + dot(r[len(r) - 1], look.toward))
+        any_near = any_near or h[len(h) - 1] <= low
+    if not any_near:
+        return False
+    # the faces that look down on the plane, their normals into the hull, and which corners they have
+    var up = List[Vec3](capacity=nf)
+    var cosine = List[Real](capacity=nf)
+    var lower = List[Bool](length=nv, fill=False)
+    for f in range(nf):
+        up.append(-s.turned(hull.normal[f]))
+        cosine.append(dot(up[f], look.toward))
+        if cosine[f] > _WALL:
+            for k in range(hull.start[f], hull.start[f + 1]):
+                lower[hull.loop[k]] = True
+    var under = _Under()
+    var down = List[_Held]()  # points from which the surface goes down over the sheet
+    var p = List[Vec2](capacity=nv)
+    var over = List[Bool](length=nv, fill=False)
+    for k in range(nv):
+        p.append(look.down(r[k]))
+        var near = h[k] <= low
+        if not near and not lower[k]:
+            continue
+        over[k] = sheet.over(p[k])
+        if over[k]:
+            if not sheet.keeps(s, look, p[k], h[k]):
+                continue
+            if lower[k]:
+                under.add(p[k], h[k])
+        if not near:
+            continue
+        if over[k]:
+            lowest = min(lowest, h[k])
+        var held = look.level(r[k], h[k])
+        if held.soon <= SPECULATIVE and look.lands(s, r[k], h[k], sheet, over[k]):
+            out.append(held)
+    for e in hull.edges:
+        var on_l = cosine[e.left] > _WALL
+        var on_r = cosine[e.right] > _WALL
+        if (S.one_piece and over[e.a] and over[e.b]) or not (on_l or on_r):
+            continue
+        for rim in range(sheet.rims()):
+            var in_ = sheet.cut(rim, p[e.a], p[e.b] - p[e.a])
+            if in_.t0 > in_.t1:
+                continue
+            for end in range(2):
+                var t = in_.t0 if end == 0 else in_.t1
+                if t <= 0 or t >= 1:
+                    continue
+                var q = p[e.a] + (p[e.b] - p[e.a]) * t
+                var next = e.a if end == 0 else e.b
+                if over[next] and (S.one_piece or len2(q - p[next]) <= Real(2) * RIM_SLACK):
+                    continue  # the corner says it
+                var at = r[e.a] + (r[e.b] - r[e.a]) * t
+                var height = h[e.a] + (h[e.b] - h[e.a]) * t
+                var out2 = in_.n0 if end == 0 else in_.n1
+                if not sheet.keeps(s, look, q, height):
+                    continue
+                under.add(q, height)
+                if height > low:
+                    continue
+                var normal = up[e.left] if on_l else up[e.right]
+                if on_l and on_r:
+                    var edge = r[e.b] - r[e.a]
+                    normal = _ridge(edge * (Real(1) / sqrt(dot(edge, edge))), look.u * -out2[1] + look.v * out2[0], up[e.left], up[e.right], look.toward)
+                var held = look.rim(at, height, normal)
+                if held.soon > SPECULATIVE:
+                    continue
+                lowest = min(lowest, held.sep)
+                if dot(normal, look.toward) < STEEPEST:
+                    continue
+                if look.sinks(normal, -out2):
+                    down.append(_Held(at, height, normal))
+                else:
+                    out.append(held)
+    # the sheet's own corners under a face; of a round one also the point farthest down each face's slope
+    var far = hull.outer * hull.outer
+    var corners = sheet.corners()
+    for k in range(corners + (nf if sheet.is_round() else 0)):
+        var q: Vec2
+        if k < corners:
+            q = sheet.corner(k)
+        else:
+            var slope = Vec2(dot(up[k - corners], look.u), dot(up[k - corners], look.v))
+            var l = len2(slope)
+            if cosine[k - corners] < STEEPEST or l < _WALL:
+                continue
+            q = sheet.farthest(slope * (Real(1) / l))
+        var off = q - look.at
+        if dot2(off, off) > far:
+            continue
+        var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
+        var hit = hull_chord(s, start, look.toward)
+        if hit.t0 > hit.t1 or cosine[hit.f0] <= _WALL:
+            continue
+        if not sheet.keeps(s, look, q, hit.t0):
+            continue
+        under.add(q, hit.t0)
+        if hit.t0 > low:
+            continue
+        var normal = up[hit.f0]
+        var at = start + look.toward * hit.t0
+        var held = look.rim(at, hit.t0, normal)
+        if held.soon > SPECULATIVE:
+            continue
+        lowest = min(lowest, held.sep)
+        if cosine[hit.f0] < STEEPEST:
+            continue
+        var into = sheet.ways(k) if k < corners else (Vec2(0, 0), Vec2(0, 0))
+        if look.sinks(normal, into[0]) or look.sinks(normal, into[1]):
+            down.append(_Held(at, hit.t0, normal))
+        else:
+            out.append(held)
+    for held in down:
+        if under.parted(look, held):
+            out.append(look.rim(held.r, held.height, held.normal))
+    return lowest > -deep
+
+
 def _ridge(edge: Vec3, rim: Vec3, up_b: Vec3, up_c: Vec3, toward: Vec3) -> Vec3:
     """The normal where an edge between two faces that look down crosses the
     rim, all unit vectors: at right angles to both lines, or that of a face
@@ -939,6 +1079,11 @@ def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Real, Vec3]:
         var n = Vec3(p[0] - q[0], p[1] - q[1], at[2], 0)
         var l = sqrt(dot(n, n))
         return (l - s.r, n * (Real(1) / l) if l > 0 else n)
+    if s.kind == ShapeKind.hull:
+        var there = s
+        there.c = at
+        var to = support_distance(Plate(ws), 0, hull_support(there), 0)
+        return (to.dist, to.normal if to.dist > 0 else Vec3(0, 0, 0, 0))
     var g = support_distance(Plate(ws), 0, SupportBox(at, s.a0, s.a1, s.a2, s.h), s.round())
     return (g.dist, g.normal if g.dist + s.round() > 0 else Vec3(0, 0, 0, 0))
 
@@ -957,7 +1102,9 @@ def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit:
     var up: Real = 1 if s.c[2] >= 0 else -1
     # from the centre to its lowest point (one of them)
     var low = Vec3(0, 0, -up * s.r, 0)
-    if s.kind != ShapeKind.sphere:
+    if s.kind == ShapeKind.hull:
+        low = hull_support(s).support_point(Vec3(0, 0, -up, 0)) - s.c
+    elif s.kind != ShapeKind.sphere:
         low = (
             s.a0 * (-s.h[0] if s.a0[2] * up > 0 else s.h[0])
             + s.a1 * (-s.h[1] if s.a1[2] * up > 0 else s.h[1])

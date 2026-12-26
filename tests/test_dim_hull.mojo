@@ -18,7 +18,7 @@
   6. A tower of 10 bricks and one of 10 drums stand for 10 s. 200 shards fall
      into a box: none gets out, none is 3 cm in the floor.
   7. Shot at a 5 cm wall at 100 .. 600 m/s: none gets through.
-  8. A hull of another world is refused, and any by a `MixedWorld`. Two runs of a heap give one hash.
+  8. A hull of another world is refused, by a `MixedWorld` too. Two runs of a heap give one hash.
 """
 
 from std.math import cos, sin, sqrt
@@ -470,10 +470,10 @@ def strangers(mut s: Suite) raises:
     var m = MixedWorld(Vec3(0, -10, 0, 0))
     var told = False
     try:
-        _ = m.add_3d(m.w3.hull(Hull3(brick(0.5, 0.5, 0.5))), Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
+        _ = m.add_3d(shape, Vec3(0, 0, 0, 0), Quat.identity(), Motion.dynamic)
     except:
         told = True
-    s.check(told, "a MixedWorld refuses a hull: it has no shadow and no section of one yet")
+    s.check(told, "and by a MixedWorld")
     _ = a^
     _ = m^
 

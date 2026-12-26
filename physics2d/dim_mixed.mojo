@@ -16,7 +16,8 @@ back:
 
 Lowering takes the shadow: the shape projected along the normal (a sphere
 gives a circle of the same radius, a box the convex hull of its 8 projected
-corners, a hexagon when it is tilted). The shadow keeps the body's mass; its
+corners, a hexagon when it is tilted, a convex polyhedron that of its corners
+with at most 8 of them left, `few_corners`). The shadow keeps the body's mass; its
 inertia is the 3D inertia tensor's component about the normal. The in-plane
 position, velocity and the spin about the normal go on in 2D. What leaves
 the plane is stored: the original shape, the z position, the orientation,
@@ -161,6 +162,8 @@ from diag.counters import DIM_REQUEST_REFUSED
 from collision.collider_set import ShapeKind
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, left_perp, len2, right_perp
 from .capsule3 import capsule_chord, capsule_section, capsule_shadow
+from .hull3 import Hull3
+from .hull_plane import few_corners, hull_chord, hull_extent, hull_section_points, hull_shadow_points
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
 from .dim_world import (
@@ -209,7 +212,7 @@ from .dim_over import (
     STEEPEST,
 )
 from .flyby import flies_past, outside
-from .dim_tiles import CellMark, TileSheet, fewest, near_cell
+from .dim_tiles import CellMark, TileSheet, fewest, fewest_low, near_cell
 from .tile2d import ALL_AROUND, ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, holds, solid_for_cast
 
 
@@ -252,6 +255,7 @@ enum DimChange(Equatable, ImplicitlyCopyable, Writable):
 comptime _HULL_EPS: Real = 1e-6
 comptime _TURN: Real = 6.283185307179586
 comptime _WALL_PART: Real = 0.25  # a wall holds this much of a capsule's radius to both sides of the place where they touch
+comptime _HOLD = 8  # points that hold a hull on a 2D body
 comptime _ALONG: Real = 1e-5  # the part of a motion along a surface that rounding may turn into it
 comptime _APART: Real = -0.48  # cos 118.7 degrees: rims that push a body from directions this far apart, as three around it do, wedge it
 
@@ -260,13 +264,16 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
     """The shadow on z = 0 of a shape with orientation `q`, relative to the
     projection of its centre: a circle for a sphere, a 2D capsule for a
     capsule, the convex hull of the
-    projected corners for a box (counter-clockwise, 4 or 6 vertices). A box
+    projected corners for a box (counter-clockwise, 4 or 6 vertices) and for a
+    convex polyhedron (`few_corners`: at most 8). One
     seen edge-on, whose shadow is thinner than `LINEAR_SLOP`, gives a capsule
     of that radius about the line (row 10)."""
     if s.kind == ShapeKind.sphere:
         return Poly2.circle(Vec2(0, 0), s.r)
     if s.kind == ShapeKind.capsule:
         return capsule_shadow(s, q.rotate(Vec3(0, 1, 0, 0)))
+    if s.kind == ShapeKind.hull:
+        return _convex_or_capsule(hull_shadow_points(s.poly(), q), True, True)
     var pts = List[Vec2]()
     for k in range(8):
         var sx = Real(1) if (k & 1) != 0 else Real(-1)
@@ -277,11 +284,12 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
     return _convex_or_capsule(pts, True)
 
 
-def _convex_or_capsule(pts: List[Vec2], point_ok: Bool) raises -> Poly2:
+def _convex_or_capsule(pts: List[Vec2], point_ok: Bool, many: Bool = False) raises -> Poly2:
     """The convex hull of `pts` as a polygon. When the hull is thinner than
     `LINEAR_SLOP` (a line): a capsule of that radius about the two points
     farthest apart (row 10). When even those are closer than `LINEAR_SLOP`:
-    a circle of that radius if `point_ok`, else nothing (count 0)."""
+    a circle of that radius if `point_ok`, else nothing (count 0). `many`: it
+    may have more corners than a polygon can (`few_corners`)."""
     var hull = _hull(pts)
     var thin = len(hull) < 3
     if not thin:
@@ -310,7 +318,7 @@ def _convex_or_capsule(pts: List[Vec2], point_ok: Bool) raises -> Poly2:
         if best < LINEAR_SLOP:
             return Poly2.circle(Vec2(0, 0), LINEAR_SLOP) if point_ok else Poly2()
         return Poly2.capsule(a, b, LINEAR_SLOP)
-    return Poly2.polygon(hull)
+    return few_corners(hull) if many else Poly2.polygon(hull)
 
 
 def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
@@ -327,6 +335,9 @@ def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
         return Poly2.circle(Vec2(0, 0), sqrt(r2))
     if s.kind == ShapeKind.capsule:
         return capsule_section(s, q.rotate(Vec3(0, 1, 0, 0)), z)
+    if s.kind == ShapeKind.hull:
+        var cut = hull_section_points(s.poly(), q, z)
+        return _convex_or_capsule(cut, False, True) if len(cut) > 1 else Poly2()
     var corner = List[Vec3]()
     var below = 0
     var above = 0
@@ -886,6 +897,9 @@ def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
         return Vec2(0, 0)
     if s.kind == ShapeKind.capsule:
         return capsule_chord(s, x, n).or_else(Vec2(0, 0))
+    if s.kind == ShapeKind.hull:
+        var c = hull_chord(s, x - s.c, n)
+        return Vec2(c.t0, c.t1) if c.t0 < c.t1 else Vec2(0, 0)
     var t0: Real = -1e30
     var t1: Real = 1e30
     var d = x - s.c
@@ -907,10 +921,24 @@ def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
 
 
 def _extent(s: Shape3, n: Vec3) -> Real:
-    """Half the placed shape's width along the unit vector n."""
+    """How far the placed shape reaches from its centre along the unit vector n."""
     if s.kind == ShapeKind.sphere:
         return s.r
+    if s.kind == ShapeKind.hull:
+        return hull_extent(s, n)
     return abs(dot(s.a0, n)) * s.h[0] + abs(dot(s.a1, n)) * s.h[1] + abs(dot(s.a2, n)) * s.h[2] + s.round()
+
+
+@always_inline
+def _toward(n: Vec3, z: Real) -> Vec3:
+    """From height z back to the plane with the normal n."""
+    return -n if z > 0 else n
+
+
+def _either(s: Shape3, n: Vec3) -> Real:
+    """The farther of the two sides along n."""
+    var e = _extent(s, n)
+    return max(e, _extent(s, -n)) if s.kind == ShapeKind.hull else e
 
 
 def _straight(s: Shape3, z: Real, at: Vec2, pl: Plane3, normal: Vec2, chord: Vec2) -> Vec2:
@@ -1347,9 +1375,11 @@ struct MixedWorld(Movable):
         self.default = plane
         return True
 
+    def hull(mut self, var h: Hull3) -> Shape3:
+        """A shape for `add_3d`, for as many bodies as wanted (`World.hull`)."""
+        return self.w3.hull(h^)
+
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Motion, density: Real = 1) raises -> EntityId:
-        if shape.kind == ShapeKind.hull:
-            raise Error("MixedWorld.add_3d: a hull has no shadow and no section yet")
         var b = self.w3.add_body(shape, pos, rot, motion, density)
         var e = _Entity(3, b)
         e.shape = shape
@@ -2243,7 +2273,7 @@ struct MixedWorld(Movable):
         var far = abs(pc[2])
         var reach = _reach(self.w3.shape[i])
         ref ws = self.w3.world_shape[i]
-        var ext = _extent(ws, pl.n)
+        var ext = _extent(ws, _toward(pl.n, pc[2]))
         if far < reach and (zone or ext - far >= FACE_DEPTH):
             var section: Poly2
             try:
@@ -2268,9 +2298,10 @@ struct MixedWorld(Movable):
             var w = self.w3.w[i]
             var down = dot(self.w3.v[i], pl.n) * (Real(1) if side == ABOVE else Real(-1)) - sqrt(dot(w, w)) * reach
             if far - ext + min(down, Real(0)) * dt <= SPECULATIVE + Real(1e-3):
-                out.sides = side
+                # the centre of a thin one that is pressed in passes the plane first: it still lies where it lay
+                out.sides = ABOVE | BELOW if i < len(self._lay3) and self._lay3[i] else side
         if out.sides != 0:
-            out.half = Vec2(_extent(ws, pl.u), _extent(ws, pl.v)) + LINEAR_SLOP
+            out.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
         return out
 
     def _footprint(self, s: _Slice, fast: Real, dt: Real) -> AABB[2]:
@@ -2348,6 +2379,11 @@ struct MixedWorld(Movable):
         if over:
             side = self._lies_on(s, j, Plate(ws), met, dt, m, pts)
             if side != 0:
+                if len(pts) > _HOLD and self.w3.shape[s.a].kind == ShapeKind.hull:
+                    var kept = List[OverPoint](capacity=_HOLD)
+                    for k in fewest_low(pts, self._above(s, j, side, dt), _HOLD):
+                        kept.append(pts[k])
+                    pts = kept^
                 return Meets.face
         return Meets.across if m.count > 0 else Meets.apart
 
@@ -2494,7 +2530,7 @@ struct MixedWorld(Movable):
         75 degrees where its cross-section touches: `FACE_DEPTH` farther in, it
         is less than `_RISE` away from the plane. (`points_over` finds out for
         a ball and a capsule.)"""
-        if self.w3.world_shape[s.a].kind != ShapeKind.box:
+        if self.w3.world_shape[s.a].kind == ShapeKind.sphere or self.w3.world_shape[s.a].kind == ShapeKind.capsule:
             return ABOVE | BELOW
         var mid = Vec2(0, 0)
         for k in range(s.placed.count):
@@ -3085,7 +3121,7 @@ struct MixedWorld(Movable):
         if s.across:
             var pl = self.planes[pk]
             ref ws = self.w3.world_shape[i]
-            me.half = Vec2(_extent(ws, pl.u), _extent(ws, pl.v)) + LINEAR_SLOP
+            me.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
             var touched = self._touched_cells(s, sides != 0 and self._pressed(pk), dt)
             sunk = self._sunk_side(s, met, touched)
             me.sides |= sunk
@@ -3127,7 +3163,8 @@ struct MixedWorld(Movable):
             for k in range(len(pts)):
                 self._face_add(s, -1, on[k].side, pts[k], on[k].cell)
             return
-        var kept = fewest(pts, self._above(s, -1, ABOVE, dt), OVER_MAX)
+        var look = self._above(s, -1, ABOVE, dt)
+        var kept = fewest_low(pts, look, OVER_MAX) if self.w3.shape[s.a].kind == ShapeKind.hull else fewest(pts, look, OVER_MAX)
         for k in range(len(kept)):
             self._face_add(s, -1, on[kept[k]].side, pts[kept[k]], on[kept[k]].cell)
 
@@ -3171,7 +3208,7 @@ struct MixedWorld(Movable):
         var tight = _squeezed(touched)
         if tight <= 0:
             return 0
-        var sunk_in = _extent(self.w3.world_shape[s.a], self.planes[s.plane].n) - abs(s.centre[2])
+        var sunk_in = _extent(self.w3.world_shape[s.a], _toward(self.planes[s.plane].n, s.centre[2])) - abs(s.centre[2])
         if not s.aside or abs(s.comes) > len2(s.v) or (abs(s.centre[2]) > FACE_DEPTH and sunk_in < tight):
             return s.side
         return 0
@@ -4268,7 +4305,7 @@ struct MixedWorld(Movable):
         var q = pl.rel(self.w3.q[i])
         var body = shape.placed(at - q.rotate(self.w3.local_center[i]), q)
         var inner = shape_inner_radius[3](shape, self.w3.local_center[i])
-        var past = _extent(body, Vec3(0, 0, 1, 0)) - FACE_DEPTH
+        var past = _extent(body, _toward(Vec3(0, 0, 1, 0), at[2])) - FACE_DEPTH
         return _Move(pk, i, at, go, z, q, body, inner, past, deep)
 
     def _sweep_plates(mut self, m: _Move, came: Vec3, spread: Vec2, dt: Real) -> PlateHit:
@@ -4280,10 +4317,10 @@ struct MixedWorld(Movable):
         var i = m.a
         var up = Vec3(0, 0, 1, 0)
         # above the plane when the tick began, it comes down on what it meets
-        var above = abs(m.at[2]) > _extent(self.w3.world_shape[i], self.planes[pk].n) - FACE_DEPTH
+        var above = abs(m.at[2]) > _extent(self.w3.world_shape[i], _toward(self.planes[pk].n, m.at[2])) - FACE_DEPTH
         var enters = above and (abs(m.z) < m.past or m.at[2] * m.z < 0)
         var core = shape_inset[3](m.body, SWEEP_INSET * m.inner)
-        var ext = _extent(core, up) + CAST_TOLERANCE
+        var ext = _either(core, up) + CAST_TOLERANCE
         var crosses = min(m.at[2], m.z) <= ext and max(m.at[2], m.z) >= -ext
         crosses = crosses and (m.deep or dot(came, came) > (SWEEP_MIN_MOVE * m.inner) * (SWEEP_MIN_MOVE * m.inner))
         if not enters and not crosses:
@@ -4865,6 +4902,20 @@ def _shallow_sides(s: Shape3, n: Vec3, z: Real, lay: Bool) -> Int:
             found |= ABOVE if lay or z + up - side * s.r > -FACE_DEPTH else 0
             found |= BELOW if lay or z - up + side * s.r < FACE_DEPTH else 0
         return found
+    if s.kind == ShapeKind.hull:
+        ref h = s.poly()
+        var u = Vec3(dot(n, s.a0), dot(n, s.a1), dot(n, s.a2), 0)
+        var found = 0
+        for f in range(len(h.normal)):
+            var c = dot(h.normal[f], u)
+            if abs(c) < STEEPEST:
+                continue
+            var far = -Real.max  # the face's corner farthest from what it looks at
+            for k in range(h.start[f], h.start[f + 1]):
+                far = max(far, dot(h.v[h.loop[k]], u) * (Real(-1) if c > 0 else Real(1)))
+            if lay or (z if c < 0 else -z) + far > -FACE_DEPTH:
+                found |= ABOVE if c < 0 else BELOW
+        return found
     var f = Vec3(abs(dot(s.a0, n)), abs(dot(s.a1, n)), abs(dot(s.a2, n)), 0)
     var hf = f * s.h
     var out = 0
@@ -4879,4 +4930,6 @@ def _reach(s: Shape3) -> Real:
     """Radius of a sphere about the centre that contains the shape."""
     if s.kind == ShapeKind.sphere:
         return s.r
+    if s.kind == ShapeKind.hull:
+        return s.poly().outer
     return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2]) + s.round()

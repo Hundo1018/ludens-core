@@ -632,6 +632,11 @@ struct _Cast(Support3):
         return self.s.c
 
 
+def hull_support(s: Shape3) -> _Cast:
+    """The placed hull as a `Support3`; its core when `s` marks that."""
+    return _Cast(s, Vec3(0, 0, 0, 0))
+
+
 def cast_hull(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
     """First fraction of `d` at which `a` touches `b`: Newton steps on GJK's
     distance, as `collide3d._cast_round`."""
