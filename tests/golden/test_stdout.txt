@@ -2517,8 +2517,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 22
-  300 over such rows: stand still 0 | lose half of their speed 49
-  300 that fly into such a row: stand still 0 | lose half of their speed 106
+  300 over such rows: stand still 0 | lose half of their speed 54
+  300 that fly into such a row: stand still 0 | lose half of their speed 107
 [PASS] dim_tiles_deep - 42 / 42 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
@@ -2526,7 +2526,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
-[PASS] world_f64 - 8 / 8 checks
+[PASS] world_f64 - 9 / 9 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
@@ -2816,3 +2816,36 @@ hierarchy script archetype cycles refused 471 entities removed 405
    eight worlds, leaning hinge : numbers that differ 0 | largest relative difference of a gradient 0.0
    eight worlds, folding pair : numbers that differ 0 | largest relative difference of a gradient 0.0
 [PASS] diff_joints - 51 / 51 checks
+--- tests/test_impact_time.mojo ---
+     rolls at once : off the differences by 1.4334917e-05
+     slides on : off the differences by 9.894371e-06
+     box stops dead : off the differences by 2.682209e-06
+     bounces : off the differences by 1.4409423e-05
+     ball into ball : off the differences by 5.9604645e-08
+     box into a row : off the differences by 0.0013858676
+     ball on a sliding box : off the differences by 1.8536812e-05
+     ball hinged to a box : off the differences by 0.02467388
+   rolls at once : derivative off the exact one by 1.0152433 %, with 16 substeps 0.20423432 %, without the option 100.0 %
+   slides on : derivative off the exact one by 0.44554552 %, with 16 substeps 0.10711244 %, without the option 100.0 %
+   box stops dead : derivative off the exact one by 1.1140846 %, with 16 substeps 0.30249935 %, without the option 296.68588 %
+   bounces : derivative off the exact one by 4.2607293 %, with 16 substeps 1.1357234 %, without the option 83.08724 %
+   ball into ball : derivative off the exact one by 5.9604645e-06 %, with 16 substeps 5.9604645e-06 %, without the option 100.0 %
+   box into a row : derivative off the exact one by 0.20107031 %, with 16 substeps 0.006508827 %, without the option 0.04272461 %
+   with and without the option, rolls at once : at most 5.2452087e-06 m apart
+   with and without the option, slides on : at most 0.0 m apart
+   with and without the option, box stops dead : at most 0.00012954058 m apart
+   with and without the option, bounces : at most 0.013548493 m apart
+   with and without the option, ball into ball : at most 0.0 m apart
+   with and without the option, box into a row : at most 0.0033099577 m apart
+   with and without the option, ball on a sliding box : at most 5.8288402e-05 m apart
+   with and without the option, ball hinged to a box : at most 0.012528066 m apart
+   five boxes set down from 2 cm apart, after 4 s: at most 0.00057232456 m apart, speed of the top one 2.0298387e-05
+   eight worlds, rolls at once : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, slides on : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box stops dead : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, bounces : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, ball into ball : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box into a row : numbers that differ 0 | gradients differ by at most 3.5762787e-07
+   eight worlds, ball on a sliding box : numbers that differ 0 | gradients differ by at most 2.9802322e-08
+   eight worlds, ball hinged to a box : numbers that differ 0 | gradients differ by at most 4.7683716e-07
+[PASS] impact_time - 53 / 53 checks
