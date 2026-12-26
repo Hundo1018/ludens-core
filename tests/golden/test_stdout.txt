@@ -2526,7 +2526,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
-[PASS] world_f64 - 6 / 6 checks
+[PASS] world_f64 - 7 / 7 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
@@ -2729,7 +2729,15 @@ hierarchy script archetype cycles refused 471 entities removed 405
    capsule lying down : most contact points 2 | largest distance 4.1241924e-06 m | largest angle 0.00053958496 degrees 
    ball and capsule on boxes : most contact points 7 | largest distance 7.257164e-05 m | largest angle 0.056274056 degrees | ball 0.024885977
    a thrown plank : most contact points 0 | largest distance 0.0 m | largest angle 0.0015863419 degrees 
-[PASS] diff_boxes - 22 / 22 checks
+   bounces, e = 0.5 : most contact points 4 | largest distance 1.0635257e-05 m | largest angle 0.00075593183 degrees 
+   bounces, e = 1.0 : most contact points 4 | largest distance 3.3185459e-06 m | largest angle 0.00044504926 degrees 
+   bounces off its edge : most contact points 4 | largest distance 2.2745635e-07 m | largest angle 4.8606467e-05 degrees 
+   arrives below the threshold : most contact points 4 | largest distance 5.6537087e-06 m | largest angle 0.00012208565 degrees 
+   the bouncier of the two decides : most contact points 4 | largest distance 1.8626451e-09 m | largest angle 2.5808156e-05 degrees 
+   lands on two ledges at once : most contact points 8 | largest distance 1.2014806e-07 m | largest angle 2.2632434e-05 degrees 
+   ball and capsule bounce : most contact points 7 | largest distance 2.949082e-06 m | largest angle 4.48186e-05 degrees | ball 0.00010818763
+   hit from the side : most contact points 12 | largest distance 2.6234113e-06 m | largest angle 0.0001578522 degrees 
+[PASS] diff_boxes - 38 / 38 checks
 --- tests/test_manifold_field.mojo ---
    box, box:  317 touch, 193 with several points, 94 edge to edge, 0 side by side; largest difference 5.1056867e-07 depth 2.682209e-07
    box, box:  271 derivatives compared; largest difference of the good ones 0.000101919846
@@ -2744,3 +2752,18 @@ hierarchy script archetype cycles refused 471 entities removed 405
    capsule, capsule:  331 touch, 0 with several points, 0 edge to edge, 88 side by side; largest difference 4.3962214e-06 depth 1.7881393e-07
    capsule, capsule:  217 derivatives compared; largest difference of the good ones 0.0009717345
 [PASS] manifold_field - 49 / 49 checks
+--- tests/test_diff_restitution.mojo ---
+   falls flat : d height / d restitution 1.4275396 , / d start -0.022549737 , / d speed 0.22841583
+     off the differences by 0.0034685314 of the gradient
+   falls on its edge : d height / d restitution 0.6043831 , / d start 0.92802376 , / d speed -0.2776405
+     off the differences by 0.60040057 of the gradient
+   on a bouncy ledge : d height / d restitution 1.4275396 , / d start -0.022549897 , / d speed 0.22841585
+     off the differences by 0.0034582051 of the gradient
+   ball on a plane : d height / d restitution 1.4275542 , / d start 0.0 , / d speed 0.21999986
+     off the differences by 2.6721907e-06 of the gradient
+   falls flat: arrives at frame 24 with 3.919996 m/s; formula 1.3066654 gradient 1.3066518
+   scene 0 : numbers that differ 0 | largest relative difference of a gradient 1.6813243e-07
+   scene 1 : numbers that differ 0 | largest relative difference of a gradient 1.1989762e-07
+   scene 2 : numbers that differ 0 | largest relative difference of a gradient 1.7462297e-07
+   scene 3 : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_restitution - 25 / 25 checks
