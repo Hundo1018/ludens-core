@@ -106,6 +106,7 @@ from .contact6 import (
     make_contact,
     cache_index,
     make_sensor_contact,
+    mark_hits,
     warm_start_contacts,
     solve_point,
     soft_sweep,
@@ -3262,6 +3263,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if cfg.max_mass_ratio > 0:
             self._contact_mass_scale(pairs, cfg.max_mass_ratio, cfg.restitution_threshold)
             own = self._own_excess(gravity)
+        mark_hits(self.bset, pairs, cfg.block_hit_speed)
         # ROADMAP 17.80: counter tracks (no-op unless traced and enabled)
         self.trace.sample("contact_manifolds", len(pairs))
         self.trace.sample("bodies", len(self.bset.bodies))
@@ -4570,7 +4572,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             Vec3(0, 0, 0, 0), Real(0), 0, Real(0), Real(0),
             Vec3(0, 0, 0, 0), -1,
             Array[Real, 4](fill=0), Vec3(0, 0, 0, 0), Real(0),
-            Vec3(0, 0, 0, 0), -1,
+            Vec3(0, 0, 0, 0), -1, False,
         )
         for p in range(4):
             pr.m.points[p] = r.rv()

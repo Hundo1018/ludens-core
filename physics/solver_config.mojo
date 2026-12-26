@@ -122,6 +122,9 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # identical for one-point manifolds). The block matrix carries the mass
     # scale of `max_mass_ratio` (`_block_normal` applies the per-side `_cs`).
     var contact_solver: ContactSolve
+    # #358: a manifold that takes a blow faster than this (m/s) is solved as
+    # `block` for the step whatever `contact_solver` says; 0 = never.
+    var block_hit_speed: Real
     # ROADMAP 17.19: in contact and core joint rows every dynamic body acts
     # with at least (heaviest body of its contact / joint group) / R -- a
     # heavy box on a light one no longer crushes it into the floor and a
@@ -161,6 +164,7 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.reuse_still_pairs = False
         self.max_contacts = 0
         self.contact_solver = .per_point
+        self.block_hit_speed = 0.5
         self.max_mass_ratio = MASS_RATIO_DEFAULT
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
         # 31.7 -> 21.1 ms per step, 38 -> 1 manifold per box)
@@ -198,6 +202,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
             raise Error("SolverConfig.validated: hertz must be > 0")
         if self.zeta < 0:
             raise Error("SolverConfig.validated: zeta must be >= 0")
+        if not (self.block_hit_speed >= 0):
+            raise Error("SolverConfig.validated: block_hit_speed must be >= 0")
         if self.max_mass_ratio != 0 and not (self.max_mass_ratio >= 1):
             raise Error("SolverConfig.validated: max_mass_ratio must be 0 (off) or >= 1")
         return self
@@ -225,5 +231,6 @@ struct UnitScale(Copyable, ImplicitlyCopyable, Movable):
         c.margin_base = cfg.margin_base * self.per_meter
         c.lin_sleep_tol = cfg.lin_sleep_tol * self.per_meter
         c.restitution_threshold = cfg.restitution_threshold * self.per_meter
+        c.block_hit_speed = cfg.block_hit_speed * self.per_meter
         c.max_push_speed = cfg.max_push_speed * self.per_meter
         return c

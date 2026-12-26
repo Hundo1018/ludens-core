@@ -133,6 +133,7 @@ def _compare(mut s: Suite) raises:
         var w = _world[RealF](scene, RealF(_size(scene)), RealF(_speed(scene)))
         var sc = _twin(w, scene)
         var cfg = SolverConfig()
+        cfg.block_hit_speed = 0  # `DiffWorld` solves the points of a blow one by one (#358)
         var far = Real(0)
         var turn = Real(0)
         var gap = Real(0)
