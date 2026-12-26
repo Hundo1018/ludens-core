@@ -59,7 +59,7 @@ Scoped profiling spans + Chrome Trace / Perfetto JSON export (Phase 17.10).
 - struct `SpanStat` — 0 methods
 - struct `TraceBuffer` — 10 methods
 
-## geometry (layer 1) — 47 modules, 289 public declarations
+## geometry (layer 1) — 48 modules, 308 public declarations
 
 ### `geometry/aabb.mojo`
 Dimension-parametric axis-aligned bounding box.
@@ -156,25 +156,38 @@ EPA (Expanding Polytope Algorithm) penetration for 2D convex shapes.
 Coefficient fields for the generic multivector (`geometry.gmv`).
 - trait `Field` — 0 methods
 - trait `SolverField` — 0 methods
-- struct `BatchReal` : Field, SolverField — 8 methods
-- struct `BatchTape` — 3 methods
+- struct `BatchReal` : Field, SolverField — 11 methods
+- struct `BatchTape` — 4 methods
 - struct `BatchTapeNode` — 0 methods
-- struct `DualBatch` : Field, SolverField — 9 methods
-- struct `DualReal` : Field, SolverField — 9 methods
-- struct `DualTape` — 3 methods
+- struct `BlockList` : Sized — 2 methods
+- struct `DualBatch` : Field, SolverField — 12 methods
+- struct `DualReal` : Field, SolverField — 12 methods
+- struct `DualTape` — 4 methods
 - struct `DualTapeNode` — 0 methods
-- struct `RealF` : Field, SolverField — 8 methods
-- struct `RevBatch` : Field, SolverField — 8 methods
-- struct `RevDual` : Field, SolverField — 8 methods
-- struct `RevReal` : Field, SolverField — 9 methods
-- struct `Tape` — 3 methods
+- struct `RealF` : Field, SolverField — 11 methods
+- struct `RevBatch` : Field, SolverField — 11 methods
+- struct `RevDual` : Field, SolverField — 11 methods
+- struct `RevReal` : Field, SolverField — 12 methods
+- struct `Tape` — 5 methods
 - struct `TapeNode` — 0 methods
 - `def dcos(x: DualReal) -> DualReal`
 - `def dsin(x: DualReal) -> DualReal`
 - `def hvp_seed(mut t: DualTape, x: Float32, direction: Float32) -> RevDual`
 - `def rev_batch_seed[W: Int](mut t: BatchTape[W], v: SIMD[.float32, W]) -> RevBatch[W]`
 - `def rev_seed(mut t: Tape, v: Float32) -> RevReal`
-- aliases: `BatchTapePtr`, `DualTapePtr`, `TapePtr`, `V`
+- aliases: `BLOCK`, `BatchTapePtr`, `Block`, `DualTapePtr`, `LANES`, `TapePtr`, `V`
+
+### `geometry/field3.mojo`
+3-vectors and quaternions over any `SolverField` scalar.
+- struct `QF` — 10 methods
+- struct `V3` — 10 methods
+- `def clamp01[F: SolverField](x: F) -> F`
+- `def clamp_sym[F: SolverField](x: F, cap: F) -> F`
+- `def clamp_sym_k[F: SolverField](x: F, cap: F, k: Float32) -> F`
+- `def length[F: SolverField](v: V3[F]) -> F`
+- `def relu[F: SolverField](x: F) -> F`
+- `def relu_k[F: SolverField](x: F, k: Float32) -> F`
+- `def tangent_basis_f[F: SolverField](n: V3[F]) -> Tuple[V3[F], V3[F]]`
 
 ### `geometry/fracture_cut.mojo`
 Pre-fracture patterns and runtime cuts on convex solids (ROADMAP 17.5).
@@ -653,7 +666,7 @@ Multiple-relaxation-time collision for the D3Q19 lattice (ROADMAP 17.60; d'Humie
 - `def mrt_collide(mut l: Lbm, m: Mrt)`
 - `def mrt_step(mut l: Lbm, m: Mrt)`
 
-## numerics (layer 2) — 12 modules, 44 public declarations
+## numerics (layer 2) — 13 modules, 47 public declarations
 
 ### `numerics/bicgstab.mojo`
 BiCGStab for non-symmetric systems (ROADMAP 17.84).
@@ -697,6 +710,12 @@ Implicit differentiation through a symmetric linear solve (ROADMAP 17.84).
 - trait `ParamDerivative` — 0 methods
 - `def implicit_gradient[Op: LinearOperator, P: ParamDerivative](a: Op, p: P, x: List[Float32], dl_dx: List[Float32], mut grad: List[Float64], tol: Float32 = 9.9999999999999995E-7, spd: Bool = True) -> CgResult`
 
+### `numerics/least_squares.mojo`
+Nonlinear least squares with bounds: Levenberg-Marquardt (ROADMAP 17.84).
+- trait `Residuals` — 0 methods
+- struct `Fit` — 0 methods
+- `def fit[P: Residuals](mut problem: P, start: List[Float32], lower: List[Float32], upper: List[Float32], max_evaluations: Int = Int(60), tol: Float32 = 1.0000000000000001E-5) -> Fit`
+
 ### `numerics/minres.mojo`
 MINRES for symmetric indefinite systems (ROADMAP 17.84).
 - `def minres[Op: LinearOperator](a: Op, b: List[Float32], mut x: List[Float32], tol: Float32 = 9.9999999999999995E-7, max_iters: Int = Int(0), precondition: Bool = False, floor: Float32 = 1.2E-4) -> CgResult`
@@ -735,7 +754,7 @@ Flat-vector primitives shared by the solvers.
 - `def zeros(n: Int) -> List[Float32]`
 - `def zeros64(n: Int) -> List[Float64]`
 
-## procedural (layer 2) — 21 modules, 159 public declarations
+## procedural (layer 2) — 21 modules, 158 public declarations
 
 ### `procedural/anim.mojo`
 Animation runtime: clips and blend trees.
@@ -830,7 +849,6 @@ Character inverse kinematics (ROADMAP 17.3).
 ### `procedural/ik_ad.mojo`
 Differentiable IK (ROADMAP 17.3): the gradients of `procedural.ik` and the solver built on them.
 - struct `TwoBoneGrad` — 0 methods
-- struct `V3` — 5 methods
 - `def chain_end[F: SolverField](joints: List[SIMD[.float32, 4]], half: List[V3[F]]) -> V3[F]`
 - `def chain_jacobian(joints: List[SIMD[.float32, 4]]) -> List[SIMD[.float32, 4]]`
 - `def jacobian_ik(mut joints: List[SIMD[.float32, 4]], target: Vec3, iters: Int = Int(50), tol: Float32 = 1.0E-4) -> Int`
@@ -974,7 +992,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 24 modules, 196 public declarations
+## collision (layer 3) — 25 modules, 211 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1053,12 +1071,14 @@ Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
 - `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
 - `def pose_after(m: StepMotion, p: Pose3, t: Float32) -> Pose3`
 - `def reach_spin(omega: Vec3, half: Vec3) -> Real`
+- `def shapes_reach(colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Float32, rj: Float32, pose_i: Pose3, pose_j: Pose3, mi: StepMotion, mj: StepMotion, gap: Float32) -> Bool`
 - `def speculative_margin(vel_a: Vec3, vel_b: Vec3, spec_dt: Float32, base: Float32 = 0.02) -> Real`
 - `def sphere_triangle_manifold(c: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
 - `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
 - `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], keep: Float32 = 0.02, move: Approach = Approach(), sweep: Bool = False)`
 - `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Float32, mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact], margin_base: Float32 = 0.02, omega_i: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), omega_j: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")))`
 - `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
+- aliases: `TOUCH_SHARE`
 
 ### `collision/gpu_narrow.mojo`
 GPU narrowphase (ROADMAP 17.17): `NarrowBatch` pair records turned into manifolds on the device, one thread per pair.
@@ -1085,20 +1105,36 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - trait `ManifoldNarrowPhase` — 0 methods
 - struct `AABBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `Approach` — 5 methods
+- struct `BoxAxis` — 0 methods
 - struct `ContactManifold` — 5 methods
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `OBBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
 - struct `StepMotion` — 5 methods
+- `def box_box_axis(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> Optional[BoxAxis]`
 - `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
 - `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
+- `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[Float32, Int(2)]]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
 - `def capsule_sphere_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cs: Vec3, rs: Float32) -> ContactManifold[Int(3)]`
+- `def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Float32]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
 - `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3, move: Approach = Approach()) -> List[Int]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
 - aliases: `Axes3`, `MAX`, `dim`
+
+### `collision/manifold_field.mojo`
+Contact manifolds over any `SolverField` scalar: the shape pairs of `collision.manifold`, with derivatives and in batches (ROADMAP 17.84).
+- struct `FieldManifold` — 2 methods
+- `def axes_lane[F: SolverField](ax: AxesF[F], k: Int) -> Axes3`
+- `def box_box_field[F: SolverField](ca: V3[F], axa: AxesF[F], ha: V3[F], cb: V3[F], axb: AxesF[F], hb: V3[F], spec: F) -> FieldManifold[F]`
+- `def capsule_box_field[F: SolverField](cc: V3[F], cax: V3[F], hl: F, r: F, cb: V3[F], axb: AxesF[F], hb: V3[F]) -> FieldManifold[F]`
+- `def capsule_capsule_field[F: SolverField](ca: V3[F], axa: V3[F], ha: F, ra: F, cb: V3[F], axb: V3[F], hb: F, rb: F) -> FieldManifold[F]`
+- `def capsule_sphere_field[F: SolverField](cc: V3[F], cax: V3[F], hl: F, r: F, cs: V3[F], rs: F) -> FieldManifold[F]`
+- `def sphere_box_field[F: SolverField](cs: V3[F], r: F, cb: V3[F], axb: AxesF[F], hb: V3[F]) -> FieldManifold[F]`
+- `def sphere_sphere_field[F: SolverField](ca: V3[F], ra: F, cb: V3[F], rb: F) -> FieldManifold[F]`
+- aliases: `AxesF`
 
 ### `collision/material.mojo`
 Per-body physics materials: combine modes (ROADMAP 17.23).
@@ -1467,16 +1503,20 @@ Actuators: transmission, force generation, internal dynamics.
 
 ### `physics/adjoint.mojo`
 Compile-time adjoint generation: the reverse pass emitted by `comptime`.
-- `def adjoint_program[prog: List[Int], nreg: Int](mut adj: Array[Float32, nreg], consts: Array[Float32, Int(6)], bits: List[Bool], bit_end: Int)`
+- `def adjoint_program[prog: List[Int], nreg: Int, nconst: Int = Int(6)](mut adj: Array[Float32, nreg], consts: Array[Float32, nconst], bits: List[Bool], bit_end: Int)`
+- `def adjoint_program[prog: List[Int], nreg: Int, nconst: Int = Int(6)](mut adj: Array[Float32, nreg], consts: Array[Float32, nconst], bits: List[Bool], bit_end: Int, vals: List[Float32], val_end: Int)`
 - `def concat(parts: List[List[Int]]) -> List[Int]`
-- `def eval_program[prog: List[Int], nreg: Int](mut reg: Array[Float32, nreg], consts: Array[Float32, Int(6)], mut bits: List[Bool])`
+- `def eval_program[prog: List[Int], nreg: Int, nconst: Int = Int(6)](mut reg: Array[Float32, nreg], consts: Array[Float32, nconst], mut bits: List[Bool])`
+- `def eval_program[prog: List[Int], nreg: Int, nconst: Int = Int(6)](mut reg: Array[Float32, nreg], consts: Array[Float32, nconst], mut bits: List[Bool], mut vals: List[Float32])`
 - `def marks_before(prog: List[Int], upto: Int) -> Int`
 - `def op(code: Int, dst: Int, a: Int, b: Int) -> List[Int]`
 - `def program_is_linear(prog: List[Int]) -> Bool`
 - `def program_marks(prog: List[Int]) -> Int`
+- `def program_values(prog: List[Int]) -> Int`
 - `def rollout_generated(u: List[Float32], burst: Int, dt: Float32, mut grad: List[Float32], seed: Int = Int(0)) -> Tuple[Float32, Float32]`
 - `def step_consts(dt: Float32) -> Array[Float32, Int(6)]`
-- aliases: `C_CDT1`, `C_DRAG1`, `C_DT`, `C_GDT`, `C_KDT`, `C_NEGKDT`, `NREG`, `OP_ADD`, `OP_ADDC`, `OP_MARK`, `OP_MOV`, `OP_MUL`, `OP_MULC`, `OP_SELECT`, `OP_SUB`, `R_VX`, `R_VY`, `R_X`, `R_Y`, `STEP_BITS`, `STEP_IS_LINEAR`, `STEP_PROGRAM`
+- `def values_before(prog: List[Int], upto: Int) -> Int`
+- aliases: `C_CDT1`, `C_DRAG1`, `C_DT`, `C_GDT`, `C_KDT`, `C_NEGKDT`, `NREG`, `OP_ADD`, `OP_ADDC`, `OP_MARK`, `OP_MOV`, `OP_MUL`, `OP_MULC`, `OP_SELECT`, `OP_SUB`, `R_VX`, `R_VY`, `R_X`, `R_Y`, `STEP_BITS`, `STEP_IS_LINEAR`, `STEP_PROGRAM`, `program_values_of`
 
 ### `physics/artic_batch.mojo`
 Batched articulations on flat arrays (ROADMAP 17.17): the per-thread body of the GPU articulation kernel, also run on the host.
@@ -1681,19 +1721,14 @@ Differentiable simulation: a Field-generic rollout you can take d/dθ of.
 
 ### `physics/diffsolver.mojo`
 Differentiable, batchable rigid contact solver -- the differentiable subset of `ContactScene6` (ROADMAP 17.20) and its many-worlds layout (17.18).
+- struct `DiffBody` — 12 methods
 - struct `DiffContact` — 0 methods
+- struct `DiffJoint` — 0 methods
 - struct `DiffPlane` — 0 methods
-- struct `DiffSphere` — 7 methods
-- struct `QF` — 4 methods
-- struct `SphereWorld` — 3 methods
-- struct `V3` — 4 methods
-- `def clamp_sym[F: SolverField](x: F, cap: F) -> F`
-- `def clamp_sym_k[F: SolverField](x: F, cap: F, k: Float32) -> F`
-- `def length[F: SolverField](v: V3[F]) -> F`
-- `def relu[F: SolverField](x: F) -> F`
-- `def relu_k[F: SolverField](x: F, k: Float32) -> F`
-- `def step_worlds_parallel[W: Int](mut worlds: List[SphereWorld[BatchReal[W]]], dt: Float32, frames: Int, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel())`
-- `def tangent_basis_f[F: SolverField](n: V3[F]) -> Tuple[V3[F], V3[F]]`
+- struct `DiffWorld` — 8 methods
+- `def length3(v: Vec3) -> Real`
+- `def step_worlds_parallel[W: Int](mut worlds: List[DiffWorld[BatchReal[W]]], dt: Float32, frames: Int, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel())`
+- aliases: `LANDING_SLOP`
 
 ### `physics/fem.mojo`
 Co-rotational linear tetrahedral FEM — a continuum next to the mass-spring lattice.
@@ -3195,7 +3230,15 @@ Object-oriented baseline for the duration-buff and periodic-damage subset of `ga
 - struct `OopEffect` — 0 methods
 - aliases: `FX`
 
-## harness (layer infra) — 5 modules, 21 public declarations
+## harness (layer infra) — 7 modules, 29 public declarations
+
+### `harness/adjoint_cases.mojo`
+A program with products for the generated adjoint (`physics/adjoint.mojo`), and the same computation over any coefficient, for `test_adjoint` and `bench_diffsim` (ROADMAP 17.84).
+- `def drag_consts(dt: Float32) -> Array[Float32, Int(3)]`
+- `def drag_generated(start: Array[Float32, Int(5)], steps: Int, dt: Float32, mut grad: Array[Float32, Int(5)]) -> Real`
+- `def drag_rollout[F: SolverField](start: List[F], steps: Int, dt: Float32) -> F`
+- `def run_program[F: SolverField](prog: List[Int], consts: List[Float32], mut reg: List[F])`
+- aliases: `DRAG_NCONST`, `DRAG_NREG`, `DRAG_PROGRAM`
 
 ### `harness/bench.mojo`
 A tiny benchmarking harness: collect timed rows, render a Markdown table.
@@ -3232,3 +3275,7 @@ A tiny test harness for ludens-core.
 - struct `Suite` — 7 methods
 - `def fuzz_seed(default: UInt64) -> UInt64`
 - aliases: `DEVICE_TAG`
+
+### `harness/target.mojo`
+What the machine the tests are built for does to the last bit of a number.
+- aliases: `FUSED_PRODUCTS`
