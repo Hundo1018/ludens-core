@@ -165,5 +165,5 @@ def main() raises:
     rf.load(cp_flags)
     var rq = cp_log.copy()
     var ri = cp_inv.copy()
-    s.check(rf.get(rf.find("coins")) == 12 and not rq.objs[rats].done and ri.count_of(2) == 0, "checkpoint restored after a death: flags, objectives, inventory as saved")
+    s.check(rf.get(rf.find("coins").value()) == 12 and not rq.objs[rats].done and ri.count_of(2) == 0, "checkpoint restored after a death: flags, objectives, inventory as saved")
     s.finish()

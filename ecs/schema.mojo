@@ -56,11 +56,11 @@ struct TypeSchema(Copyable, Movable):
         self.size = size
         self.fields = List[FieldInfo]()
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.fields)):
             if self.fields[i].name == name:
                 return i
-        return -1
+        return None
 
 
 def _walk[T: AnyType](prefix: String, base: Int, mut out: List[FieldInfo]):
@@ -166,10 +166,11 @@ def read_value[T: AnyType](
         var size = _get_int(data, pos)
         if size < 0 or pos + size > len(data):
             raise Error("schema: truncated blob (field bytes)")
-        var j = schema.find(fname)
-        if j < 0:
+        guard case .some(j) = schema.find(fname) else:
             rep.dropped += 1
-        elif schema.fields[j].type_name != tname or schema.fields[j].size != size:
+            pos += size
+            continue
+        if schema.fields[j].type_name != tname or schema.fields[j].size != size:
             rep.mismatched += 1
             seen[j] = True
         else:
@@ -231,11 +232,12 @@ def read_values[T: Copyable](
         var size = _get_int(data, pos)
         if size < 0:
             raise Error("schema: corrupt field size")
-        var j = schema.find(fname)
-        if j < 0:
+        guard case .some(j) = schema.find(fname) else:
             rep.dropped += 1
             dst_off.append(-1)
-        elif schema.fields[j].type_name != tname or schema.fields[j].size != size:
+            sizes.append(size)
+            continue
+        if schema.fields[j].type_name != tname or schema.fields[j].size != size:
             rep.mismatched += 1
             seen[j] = True
             dst_off.append(-1)
@@ -280,25 +282,22 @@ struct TypeRegistry(Movable):
 
     def register[T: AnyType](mut self, version: Int = 1) -> Int:
         var s = schema_of[T](version)
-        var i = self.find(s.name)
-        if i >= 0:
+        if case .some(i) = self.find(s.name):
             self.schemas[i] = s^
             return i
         self.schemas.append(s^)
         return len(self.schemas) - 1
 
-    def find(self, name: String) -> Int:
+    def find(self, name: String) -> Optional[Int]:
         for i in range(len(self.schemas)):
             if self.schemas[i].name == name:
                 return i
-        return -1
+        return None
 
     def _field(self, type_name: String, field: String) raises -> FieldInfo:
-        var t = self.find(type_name)
-        if t < 0:
+        guard case .some(t) = self.find(type_name) else:
             raise Error("registry: unknown type '" + type_name + "'")
-        var f = self.schemas[t].find(field)
-        if f < 0:
+        guard case .some(f) = self.schemas[t].find(field) else:
             raise Error("registry: " + type_name + " has no field '" + field + "'")
         return self.schemas[t].fields[f].copy()
 
