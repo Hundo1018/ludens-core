@@ -127,7 +127,9 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # heavy box on a light one no longer crushes it into the floor and a
     # light chain holding a weight stretches less, at the price of light
     # bodies responding as heavier ones in those rows (PhysX-style mass
-    # scaling). 0 = off (bit-identical to before); else >= 1.
+    # scaling), so such a row does not conserve momentum: only a group that a
+    # body which is not dynamic holds up is scaled, one in the air is not
+    # (#253). 0 = off (bit-identical to before); else >= 1.
     var max_mass_ratio: Real
     # ROADMAP 17.19 contact reduction: a convex body's coplanar triangle
     # manifolds against a mesh / heightfield merge into one of <= 4 points

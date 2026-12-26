@@ -39,6 +39,7 @@ from physics.solver6 import ContactScene6
 from physics.body_set import CcdMode
 from physics.joints6 import Joint6
 from physics.solver_config import SolverConfig
+from physics.softbody import SoftBody
 from physics.body_set import BodyId
 
 comptime DT: Real = 1.0 / 60.0
@@ -293,4 +294,26 @@ def main() raises:
     var dsep = length(co.pose(c1).pos - co.pose(c2).pos)
     print("  two boxes at the same point: separation after 2 s", dsep)
     s.check(dsep > 0.45, "coincident boxes separate")
+
+    # ---- what holds a scaled group up (#253) ------------------------------------------------------
+    # 1000 kg on 1 kg dropped together from 3 m: not scaled in the air, scaled
+    # in the step that lands. Scaled all the way, the two ended side by side.
+    var dr = ContactScene6[QuatBody6]()
+    _floor(dr)
+    var dl = dr.add(QuatBody6.at_rest(Vec3(0, 3.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    var dh = dr.add(QuatBody6.at_rest(Vec3(0, 3.75, 0, 0), Inertia3.box(1000, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    for _ in range(300):
+        dr.step(DT, G, SolverConfig())
+    s.check(abs(dr.pose(dl).pos[1] - 0.25) < 0.01 and abs(dr.pose(dh).pos[1] - 0.75) < 0.02, "1000 kg on 1 kg dropped from 3 m still stand")
+    # 50 kg on a 1 kg plate on a soft block: the block is no body, so nothing
+    # is scaled. Scaled, the plate fell off the block.
+    var sf = ContactScene6[QuatBody6]()
+    _floor(sf)
+    _ = sf.add_soft(SoftBody.box_lattice(Vec3(0, 0.35, 0, 0), Vec3(0.6, 0.3, 0.6, 0), 6, 50, 1e-7))
+    var pl = sf.add(QuatBody6.at_rest(Vec3(0, 0.77, 0, 0), Inertia3.box(1, 0.5, 0.1, 0.5)), Vec3(0.5, 0.1, 0.5, 0), False)
+    var ld = sf.add(QuatBody6.at_rest(Vec3(0, 1.13, 0, 0), Inertia3.box(50, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    for _ in range(300):
+        sf.step(DT, G, SolverConfig())
+    var ride = sf.pose(ld).pos[1] - sf.pose(pl).pos[1]
+    s.check(sf.pose(pl).pos[1] > 0.75 and abs(ride - 0.35) < 0.005, "50 kg on a 1 kg plate stay on a soft block")
     s.finish()
