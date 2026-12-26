@@ -4357,33 +4357,33 @@ other side.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| uniform serial | 512 | task | 1036.35 | 0.96 | 0.53 |
-| uniform static   w=2 | 512 | task | 704.12 | 1.42 | 0.36 |
-| uniform stealing w=2 | 512 | task | 657.15 | 1.52 | 0.34 |
-| uniform static   w=4 | 512 | task | 421.12 | 2.37 | 0.22 |
-| uniform stealing w=4 | 512 | task | 361.21 | 2.77 | 0.18 |
-| uniform static   w=8 | 512 | task | 405.51 | 2.47 | 0.21 |
-| uniform stealing w=8 | 512 | task | 417.19 | 2.40 | 0.21 |
-| uniform static   w=12 | 512 | task | 408.29 | 2.45 | 0.21 |
-| uniform stealing w=12 | 512 | task | 423.92 | 2.36 | 0.22 |
-| skewed serial | 512 | task | 3685.03 | 0.27 | 1.89 |
-| skewed static   w=2 | 512 | task | 1962.33 | 0.51 | 1.00 |
-| skewed stealing w=2 | 512 | task | 1386.83 | 0.72 | 0.71 |
-| skewed static   w=4 | 512 | task | 1049.67 | 0.95 | 0.54 |
-| skewed stealing w=4 | 512 | task | 654.04 | 1.53 | 0.33 |
-| skewed static   w=8 | 512 | task | 807.58 | 1.24 | 0.41 |
-| skewed stealing w=8 | 512 | task | 682.69 | 1.46 | 0.35 |
-| skewed static   w=12 | 512 | task | 812.63 | 1.23 | 0.42 |
-| skewed stealing w=12 | 512 | task | 698.54 | 1.43 | 0.36 |
-| spiky serial | 512 | task | 1290.38 | 0.77 | 0.66 |
-| spiky static   w=2 | 512 | task | 502.34 | 1.99 | 0.26 |
-| spiky stealing w=2 | 512 | task | 470.07 | 2.13 | 0.24 |
-| spiky static   w=4 | 512 | task | 298.20 | 3.35 | 0.15 |
-| spiky stealing w=4 | 512 | task | 278.68 | 3.59 | 0.14 |
-| spiky static   w=8 | 512 | task | 295.00 | 3.39 | 0.15 |
-| spiky stealing w=8 | 512 | task | 277.30 | 3.61 | 0.14 |
-| spiky static   w=12 | 512 | task | 301.19 | 3.32 | 0.15 |
-| spiky stealing w=12 | 512 | task | 285.63 | 3.50 | 0.15 |
+| uniform serial | 512 | task | 1036.24 | 0.97 | 0.53 |
+| uniform static   w=2 | 512 | task | 842.55 | 1.19 | 0.43 |
+| uniform stealing w=2 | 512 | task | 844.90 | 1.18 | 0.43 |
+| uniform static   w=4 | 512 | task | 427.49 | 2.34 | 0.22 |
+| uniform stealing w=4 | 512 | task | 431.54 | 2.32 | 0.22 |
+| uniform static   w=8 | 512 | task | 430.40 | 2.32 | 0.22 |
+| uniform stealing w=8 | 512 | task | 441.93 | 2.26 | 0.23 |
+| uniform static   w=12 | 512 | task | 433.73 | 2.31 | 0.22 |
+| uniform stealing w=12 | 512 | task | 454.36 | 2.20 | 0.23 |
+| skewed serial | 512 | task | 2014.88 | 0.50 | 1.03 |
+| skewed static   w=2 | 512 | task | 1963.57 | 0.51 | 1.01 |
+| skewed stealing w=2 | 512 | task | 1640.92 | 0.61 | 0.84 |
+| skewed static   w=4 | 512 | task | 1242.06 | 0.81 | 0.64 |
+| skewed stealing w=4 | 512 | task | 731.64 | 1.37 | 0.37 |
+| skewed static   w=8 | 512 | task | 945.55 | 1.06 | 0.48 |
+| skewed stealing w=8 | 512 | task | 749.54 | 1.33 | 0.38 |
+| skewed static   w=12 | 512 | task | 842.75 | 1.19 | 0.43 |
+| skewed stealing w=12 | 512 | task | 726.72 | 1.38 | 0.37 |
+| spiky serial | 512 | task | 743.79 | 1.34 | 0.38 |
+| spiky static   w=2 | 512 | task | 599.94 | 1.67 | 0.31 |
+| spiky stealing w=2 | 512 | task | 601.72 | 1.66 | 0.31 |
+| spiky static   w=4 | 512 | task | 306.54 | 3.26 | 0.16 |
+| spiky stealing w=4 | 512 | task | 287.63 | 3.48 | 0.15 |
+| spiky static   w=8 | 512 | task | 308.55 | 3.24 | 0.16 |
+| spiky stealing w=8 | 512 | task | 300.87 | 3.32 | 0.15 |
+| spiky static   w=12 | 512 | task | 337.04 | 2.97 | 0.17 |
+| spiky stealing w=12 | 512 | task | 315.97 | 3.16 | 0.16 |
 
 
 ## Concurrency — false sharing (cache-line contention)
@@ -5892,42 +5892,42 @@ the brute-force perception candidate pass as the scaling item to watch.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| BtDecider (reactive selector, 5 branches) | 10000 | decision | 714.73 | 1.40 | 71.47 |
-| FsmDecider (6 guarded transitions) | 10000 | decision | 227.12 | 4.40 | 22.71 |
-| UtilityDecider (5 actions, 7 considerations) | 10000 | decision | 113.95 | 8.78 | 11.39 |
-| GoapDecider (5 ops, 4 goals, plan per decision) | 10000 | decision | 1459.17 | 0.69 | 145.92 |
+| BtDecider (reactive selector, 5 branches) | 10000 | decision | 216.11 | 4.63 | 21.61 |
+| FsmDecider (6 guarded transitions) | 10000 | decision | 96.03 | 10.41 | 9.60 |
+| UtilityDecider (5 actions, 7 considerations) | 10000 | decision | 56.73 | 17.63 | 5.67 |
+| GoapDecider (5 ops, 4 goals, plan per decision) | 10000 | decision | 792.03 | 1.26 | 79.20 |
 
 
 ### GOAP planning (17.15): chain domain, plan uses every action
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| Goap 8 actions (plan length 4, expanded 5) | 8 | plan | 1686.76 | 0.59 | 0.08 |
-| Goap 16 actions (plan length 8, expanded 9) | 16 | plan | 3052.76 | 0.33 | 0.15 |
-| Goap 32 actions (plan length 16, expanded 17) | 32 | plan | 7141.50 | 0.14 | 0.36 |
-| Goap 64 actions (plan length 32, expanded 33) | 64 | plan | 28519.12 | 0.04 | 1.43 |
+| Goap 8 actions (plan length 4, expanded 5) | 8 | plan | 1001.74 | 1.00 | 0.05 |
+| Goap 16 actions (plan length 8, expanded 9) | 16 | plan | 1753.66 | 0.57 | 0.09 |
+| Goap 32 actions (plan length 16, expanded 17) | 32 | plan | 6146.10 | 0.16 | 0.31 |
+| Goap 64 actions (plan length 32, expanded 33) | 64 | plan | 30598.58 | 0.03 | 1.53 |
 
 
 ### Behavior tree tick (17.15): reactive selector over N guarded branches, last applies
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| BT 13 nodes | 4 | tick | 414.22 | 2.41 | 8.28 |
-| BT 49 nodes | 16 | tick | 1609.87 | 0.62 | 32.20 |
-| BT 193 nodes | 64 | tick | 6351.27 | 0.16 | 127.03 |
-| BT 769 nodes | 256 | tick | 24655.89 | 0.04 | 493.12 |
+| BT 13 nodes | 4 | tick | 103.62 | 9.65 | 2.07 |
+| BT 49 nodes | 16 | tick | 362.66 | 2.76 | 7.25 |
+| BT 193 nodes | 64 | tick | 1318.51 | 0.76 | 26.37 |
+| BT 769 nodes | 256 | tick | 4975.68 | 0.20 | 99.51 |
 
 
 ### AI spatial services (17.15)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| Flock step (33 neighbour checks / boid) | 1000 | boid-step | 586.86 | 1.70 | 17.61 |
-| Flock step (35 neighbour checks / boid) | 10000 | boid-step | 659.32 | 1.52 | 197.80 |
-| Perception candidates 1000 x 1000 (9653 rays) | 1000000 | pair | 7.49 | 133.45 | 37.47 |
-| EQS 21 x 21 grid, 2 tests | 441 | query | 209361.84 | 0.00 | 20.94 |
-| Influence propagate 128 x 128 | 16384 | cell-iteration | 93.79 | 10.66 | 15.37 |
-| Team vision 50 units, radius 12 (10094 lines) | 50 | unit | 12374.16 | 0.08 | 0.62 |
+| Flock step (33 neighbour checks / boid) | 1000 | boid-step | 325.62 | 3.07 | 9.77 |
+| Flock step (35 neighbour checks / boid) | 10000 | boid-step | 375.39 | 2.66 | 112.62 |
+| Perception candidates 1000 x 1000 (9653 rays) | 1000000 | pair | 3.16 | 316.04 | 15.82 |
+| EQS 21 x 21 grid, 2 tests | 441 | query | 86889.80 | 0.01 | 8.69 |
+| Influence propagate 128 x 128 | 16384 | cell-iteration | 61.45 | 16.27 | 10.07 |
+| Team vision 50 units, radius 12 (10094 lines) | 50 | unit | 9772.82 | 0.10 | 0.49 |
 
 
 
