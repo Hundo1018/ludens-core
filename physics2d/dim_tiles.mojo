@@ -28,7 +28,7 @@ from geometry.vec import Real, Vec2, dot
 from .shape2d import Poly2, dot2, len2
 from .collide2d import LINEAR_SLOP
 from .dim_world import Shape3
-from .dim_over import FACE_DEPTH, RIM_SLACK, Above, OverPoint, Sheet, top_over, _Span
+from .dim_over import FACE_DEPTH, RIM_SLACK, Above, OverPoint, Sheet, flies_past, top_over, _Span
 from .tile2d import Side, Tile, TileGrid2, _covers, floor_real, outer_corner, solid_around
 
 comptime _HAIR: Real = 1e-4  # m: two ways to compute one place are no farther apart, for bodies up to 100 m
@@ -289,6 +289,28 @@ struct TileSheet[origin: Origin[mut=False]](Sheet):
         if at < -_HAIR or at > r.length + _HAIR or dot2(p - r.start, r.out) < 0:
             return None
         return (r.start + r.along * at, r.along)
+
+    @always_inline
+    def passed_by(self, look: Above, within: Real) -> Bool:
+        var falls = -dot(look.vel, look.toward)
+        if falls <= 0 or look.height <= within:
+            return False  # `Above.misses` asks for each part of the outline
+        # the cells it can come near while it is near the plane
+        var t0 = min((look.height - within) / falls, look.dt)
+        var t1 = min((look.height + within) / falls, look.dt)
+        var v = Vec2(dot(look.vel, look.u), dot(look.vel, look.v))
+        ref g = self.grid[]
+        var at = g.origin - self.low
+        var m = Vec2(within, within)
+        var lo = g.cell_of(at + Vec2(min(v[0] * t0, v[0] * t1), min(v[1] * t0, v[1] * t1)) - m)
+        var hi = g.cell_of(at + Vec2(max(v[0] * t0, v[0] * t1), max(v[1] * t0, v[1] * t1)) + m)
+        for y in range(max(lo[1], 0), min(hi[1], g.height - 1) + 1):
+            for x in range(max(lo[0], 0), min(hi[0], g.width - 1) + 1):
+                if self.kind(x, y) != Tile.empty and not flies_past(
+                    g.cell_shape(x, y), at, Vec2(0, 0), 0, at, look.height, v, -falls, within, look.dt
+                ):
+                    return False
+        return True
 
     def keeps(self, s: Shape3, look: Above, q: Vec2, height: Real) -> Bool:
         if not self.through:
