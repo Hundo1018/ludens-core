@@ -135,7 +135,7 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
 @fieldwise_init
 struct BodyRow[B: Body6](Copyable, Movable):
     """One body: its place in the per-body lists of `BodySet` (ROADMAP 17.43). Not here: `sleeping`, `sleep_timer` and
-    `island`, which belong to the whole island, the slot's generation, and `cscale`, which every step sets.
+    `island`, which belong to the whole island, the slot's generation, and `cscale` and `struck`, which every step sets.
     `test_body_image` fails when `BodySet` has a list that is neither here nor in that list of exceptions."""
 
     var body: Self.B

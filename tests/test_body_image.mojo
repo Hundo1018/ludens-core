@@ -157,8 +157,8 @@ def names(text: String) -> List[String]:
 
 def test_columns(mut s: Suite):
     # sleeping, sleep_timer, island: the solver's state of the whole island, kept beside the rows; generation and the two
-    # after it are the slot's; cscale is set by every step
-    var out = names("sleeping sleep_timer island generation gen_hwm free cscale")
+    # after it are the slot's; every step sets cscale and struck
+    var out = names("sleeping sleep_timer island generation gen_hwm free cscale struck")
     var row = field_names[BodyRow[QuatBody6]]()
     row[0] = "bodies"
     var missing = String()
