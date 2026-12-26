@@ -1001,7 +1001,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 25 modules, 211 public declarations
+## collision (layer 3) — 25 modules, 212 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1126,6 +1126,7 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[Float32, Int(2)]]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
 - `def capsule_sphere_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cs: Vec3, rs: Float32) -> ContactManifold[Int(3)]`
+- `def flat_on_edge(m: ContactManifold[Int(3)], ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32, level: Float32, slop: Float32) -> ContactManifold[Int(3)]`
 - `def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Float32]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
@@ -2223,7 +2224,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 23 modules, 281 public declarations
+## physics2d (layer 4) — 23 modules, 285 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2277,6 +2278,7 @@ Joints between two bodies, written over the dimension `D` (ROADMAP 17.107).
 ### `physics2d/dim_math.mojo`
 What depends on the dimension in the rigid-body code written over `D` (ROADMAP 17.107): the types of vectors, angular quantities and rotations, and the leaf functions on them, each a `comptime if D == 2 ...
 - struct `Soft` — 1 methods
+- struct `SolverAim` — 0 methods
 - `def ang_accel[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3, torque: BT[D], h: Float32) -> BT[D]`
 - `def ang_cross[D: Int](w: BT[D], r: VT[D]) -> VT[D]`
 - `def ang_finite[D: Int](w: BT[D]) -> Bool`
@@ -2310,7 +2312,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def vsplat[D: Int](s: Float32) -> VT[D]`
 - `def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]`
 - `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
-- aliases: `BT`, `BivW`, `InvIT`, `RotT`, `TT`, `TanW`, `VT`
+- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `RotT`, `TT`, `TanW`, `VT`
 
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
@@ -2328,7 +2330,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
 - trait `Sheet` — 0 methods
-- struct `Above` — 7 methods
+- struct `Above` — 8 methods
 - struct `OverPoint` — 0 methods
 - struct `Plate` : Sheet, Support3 — 15 methods
 - struct `PlateHit` — 1 methods
