@@ -73,18 +73,18 @@ def make_bt() raises -> BtDecider:
 
 
 def make_fsm() -> FsmDecider:
-    var f = FsmDecider(0)
+    var f = FsmDecider()
     var p = f.add_state(PATROL)
     var c = f.add_state(CHASE)
     var a = f.add_state(ATTACK)
     var s = f.add_state(SEARCH)
     var fl = f.add_state(FLEE)
-    f.add_transition(-1, fl, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_true)])
-    f.add_transition(-1, a, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.lt, 2)])
-    f.add_transition(-1, c, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.ge, 2)])
-    f.add_transition(-1, s, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_true), _c(SEARCH_T, Cmp.lt, 300)])
-    f.add_transition(-1, p, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_false)])
-    f.add_transition(-1, p, [_c(VIS, Cmp.is_false), _c(SEARCH_T, Cmp.ge, 300)])
+    f.add_transition(None, fl, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_true)])
+    f.add_transition(None, a, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.lt, 2)])
+    f.add_transition(None, c, [_c(VIS, Cmp.is_true), _c(LOW, Cmp.is_false), _c(DIST, Cmp.ge, 2)])
+    f.add_transition(None, s, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_true), _c(SEARCH_T, Cmp.lt, 300)])
+    f.add_transition(None, p, [_c(VIS, Cmp.is_false), _c(LKP, Cmp.is_false)])
+    f.add_transition(None, p, [_c(VIS, Cmp.is_false), _c(SEARCH_T, Cmp.ge, 300)])
     return f^
 
 
