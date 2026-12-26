@@ -18,15 +18,58 @@ cooldown: refused with Refusal.cooldown  allowed again at tick 60
 channel: on True  re-cast while channelling Refusal.blocked_tag  cancel True False  uncancelled ends after 90 ticks
 [PASS] abilities - 8 / 8 checks
 --- tests/test_active_edges.mojo ---
-  speed 2  n 80  vx without flags 0.18459061  with 2.0  max|vy| with 1.9649044e-05
-  speed 2  n 400  vx without flags -0.00020050061  with 2.0  max|vy| with 1.3790093e-05
-  speed 8  n 80  vx without flags 1.0772616  with 8.0  max|vy| with 0.0014615969
-  speed 8  n 400  vx without flags -0.35785434  with 8.0  max|vy| with 9.027857e-05
-  wall at x = 10: final x 9.7499895  vx 1.1679156e-06
-  default flags, 400 quads, 8 m/s: vx 8.0  max|vy| 9.027857e-05
-  heightfield 0.5 m cells, 8 m/s: vx without flags 0.9646144  max|vy| 2.4790745   with 8.0  max|vy| 0.00040524476
+  speed 2  n 80  vx without flags -0.000989438  with 2.0  max|vy| with 5.5247918e-05
+  speed 2  n 400  vx without flags 0.0033825126  with 2.0  max|vy| with 5.5247918e-05
+  speed 8  n 80  vx without flags -0.122242905  with 8.0  max|vy| with 5.5247918e-05
+  speed 8  n 400  vx without flags -0.100781985  with 8.0  max|vy| with 5.5247918e-05
+  wall at x = 10: final x 9.700813  vx -0.08708006
+  default flags, 400 quads, 8 m/s: vx 8.0  max|vy| 5.5247918e-05
+  heightfield 0.5 m cells, 8 m/s: vx without flags 0.5831749  max|vy| 2.250185   with 8.0  max|vy| 5.5247918e-05
   heightfield with a 0.1 slope along z (crossing x at 4 m/s): final x -1.9999487  vx 4.0
-[PASS] active_edges - 22 / 22 checks
+  cuts in 60 heightfields: 3358 triangles, 0, 1, 2, 3 of their edges a cut 454 604 1036 1264
+  landing turning on two triangles : 795 boxes, 0 without a contact where they land; 1064 more corners, 0 without one; 0 contacts behind
+  landing turning on a 10 cm grid : 795 boxes, 0 without a contact where they land; 1064 more corners, 0 without one; 0 contacts behind
+  landing turning on a height field of 10 cm : 795 boxes, 0 without a contact where they land; 1064 more corners, 0 without one; 0 contacts behind
+  landing turning on a 1 x 1 m grid : 310 boxes, 4 without a contact where they land; 0 more corners, 0 without one; 0 contacts behind
+  landing turning on a bowl : 799 boxes, 0 without a contact where they land; 0 more corners, 0 without one; 0 contacts behind
+  boxes 0 .. 2 cm from a 0.25 m grid on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.6253477185964584 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 0.25 m grid at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.841289758682251 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 0.25 m grid at a vertex on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.19712746143341064 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 0.25 m grid inside it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.000476837158203125 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 0.25 m grid square to the cut that ends at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.6255526095628738 mm | normal off 0.0
+  boxes 0 .. 2 cm from strips on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.7195547223091125 mm | normal off 0.0
+  boxes 0 .. 2 cm from strips at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.27809664607048035 mm | normal off 0.0
+  boxes 0 .. 2 cm from strips at a vertex on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.5690716207027435 mm | normal off 0.0
+  boxes 0 .. 2 cm from strips inside it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.0006984919309616089 mm | normal off 0.0
+  boxes 0 .. 2 cm from strips square to the cut that ends at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.5966955795884132 mm | normal off 0.0
+  boxes 0 .. 2 cm from two triangles on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.46193040907382965 mm | normal off 0.0
+  boxes 0 .. 2 cm from two triangles at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.49193017184734344 mm | normal off 0.0
+  boxes 0 .. 2 cm from two triangles at a vertex on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.4614144563674927 mm | normal off 0.0
+  boxes 0 .. 2 cm from two triangles inside it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.003096647560596466 mm | normal off 0.0
+  boxes 0 .. 2 cm from two triangles square to the cut that ends at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.639861449599266 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 3 cm grid on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.6816554814577103 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 3 cm grid at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.7056072354316711 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 3 cm grid at a vertex on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.6816629320383072 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 3 cm grid inside it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.0004591420292854309 mm | normal off 0.0
+  boxes 0 .. 2 cm from a 3 cm grid square to the cut that ends at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.7036998867988586 mm | normal off 0.0
+  boxes 0 .. 2 cm from a height field on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.9153876453638077 mm | normal off 0.0
+  boxes 0 .. 2 cm from a height field at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.06500352174043655 mm | normal off 0.0
+  boxes 0 .. 2 cm from a height field at a vertex on its border : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.1585446298122406 mm | normal off 0.0
+  boxes 0 .. 2 cm from a height field inside it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.0003655441105365753 mm | normal off 0.0
+  boxes 0 .. 2 cm from a height field square to the cut that ends at a corner of it : 800.0 | without a contact 0.0 | nearest contact off by more than 5 % 0.0 , at most 0.7235724478960037 mm | normal off 0.0
+  cubes over a hill, 1 degrees per 25 cm: lost at most 0.6836256 % of the energy in a step, gained 0.034279294 %
+  planks over a hill, 1 degrees per 25 cm: lost at most 0.7516861 % of the energy in a step, gained 0.028440688 %
+  cubes over a hill, 3 degrees per 25 cm: lost at most 1.1201752 % of the energy in a step, gained 0.07009506 %
+  planks over a hill, 3 degrees per 25 cm: lost at most 1.4846908 % of the energy in a step, gained 0.05396737 %
+  cubes over a bowl, 1 degrees per 25 cm: lost at most 0.42728847 % of the energy in a step, gained 0.043466356 %
+  planks over a bowl, 1 degrees per 25 cm: lost at most 0.5818261 % of the energy in a step, gained 0.040033128 %
+  cubes over a bowl, 3 degrees per 25 cm: lost at most 0.8210606 % of the energy in a step, gained 0.008540683 %
+  planks over a bowl, 3 degrees per 25 cm: lost at most 0.5794419 % of the energy in a step, gained 0.014283922 %
+  cubes over waves, 1 degrees per 25 cm: lost at most 0.67027414 % of the energy in a step, gained 0.027698942 %
+  planks over waves, 1 degrees per 25 cm: lost at most 0.9075906 % of the energy in a step, gained 0.06838904 %
+  cubes over waves, 3 degrees per 25 cm: lost at most 0.8898841 % of the energy in a step, gained 0.06116231 %
+  planks over waves, 3 degrees per 25 cm: lost at most 1.813327 % of the energy in a step, gained 0.05507999 %
+[PASS] active_edges - 310 / 310 checks
 --- tests/test_actor.mojo ---
   actor 0 after one tick — sum 136  count 16  first 1  rounds 1
   digests — serial -12878234859523303  parallel -12878234859523303
@@ -86,7 +129,7 @@ channel: on True  re-cast while channelling Refusal.blocked_tag  cancel True Fal
   inertialized switch: largest position jump 0.003391862 (one tick of motion)
 [PASS] anim_runtime - 14 / 14 checks
 --- tests/test_animator.mojo ---
-  walk clip, 3 s: box at x 2.999972 z 6.911175e-10  events 3 (tagged 3 ) root x in pose 0.0
+  walk clip, 3 s: box at x 2.999972 z 4.6951854e-10  events 3 (tagged 3 ) root x in pose 0.0
   turned 90 deg about y: box at x -5.5879354e-07 z -2.9999948
   two animators without bodies, 2 s: events speed 1 2  speed 2 4
   SimState with an animator, snapshot 10 ticks into a 0.5 s transition: checksum uninterrupted 7769961127015832253  restored 7769961127015832253
@@ -130,7 +173,7 @@ balanced at 2 m/s 3.1413393  at 6 m/s 0.14032352
   momentum book residual (relative to m g t) 0.013473158  speed change over last 0.5 s 0.00060595496  drag / weight 0.9933764
 [PASS] body_drag - 4 / 4 checks
 --- tests/test_body_removal.mojo ---
-broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.24971159
+broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2497285
 [PASS] body_removal - 16 / 16 checks
 --- tests/test_body_set.mojo ---
 [PASS] body_set - 171 / 171 checks
@@ -160,7 +203,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   target past the end (x 20.000086 ): camera x 11.999986  s 24.00001 of 24.00002
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (122 functions);  rust host hash ad6bbe22848fdff7  c host hash ad6bbe22848fdff7
+  gen_bindings: up to date (122 functions);  rust host hash 897a6cf02aec8130  c host hash 897a6cf02aec8130
 [PASS] capi - 129 / 129 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63088 bytes ( 516 per frame incl. keyframes )
@@ -170,28 +213,40 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   region capture: bodies 3  contacts 3  frame bytes 48 vs 196
 [PASS] capture - 12 / 12 checks
 --- tests/test_ccd6.mojo ---
-  bullet: max x = -0.14943718910217285 final x = -0.3014925718307495 final vx = -0.16343765
-  rest height with speculative margin: 0.24970991909503937
-  fast drop: min y = 0.24970915913581848
-  swept bullet: max x = -0.14943718910217285 final vx = -0.16343765
-  rest height with TOI stage: 0.24970991909503937
+  bullet: max x = -0.14974483847618103 final x = -0.17153939604759216 final vx = -0.023422504
+  rest height with speculative margin: 0.24972714483737946
+  fast drop: min y = 0.24972544610500336
+  swept bullet: max x = -0.14974483847618103 final vx = -0.023422504
+  rest height with TOI stage: 0.24972714483737946
 touching at t=0: slide hit False  leave hit False  into hit True t 0.0
-bullet released touching a wall, after 1 s: y 0.04962807
-spinning CCD bullet dropped on the floor: asleep at step 65  y 0.050004505
-[PASS] ccd6 - 23 / 23 checks
+bullet released touching a wall, after 1 s: y 0.049719457
+spinning CCD bullet dropped on the floor: asleep at step 52  y 0.049726672
+  boxes that do not turn: 1717 of 2000 meet, 1714 are stopped
+  a plate on a box : centre at 0.01959484 to 0.019639608 | awake 0 of 12 | energy gained 0.0
+  a plate on a mesh : centre at 0.019593598 to 0.01963479 | awake 0 of 12 | energy gained 0.0
+  a plate on a hull : centre at 0.01959484 to 0.019639608 | awake 0 of 12 | energy gained 0.0
+  a box sunk into a box : awake 0 of 24 | fastest 0.10084435 | lowest centre 0.003 | rests at 0.01948106
+  a box sunk into a mesh : awake 0 of 24 | fastest 0.07360786 | lowest centre 0.003001005 | rests at 0.019557677
+  a box sunk into a hull : awake 0 of 24 | fastest 0.07381361 | lowest centre 0.003 | rests at 0.019467855
+  a hull sunk into a box : awake 0 of 24 | fastest 0.10084439 | lowest centre 0.003 | rests at 0.01946532
+  a hull sunk into a mesh : awake 0 of 24 | fastest 0.07360786 | lowest centre 0.003001005 | rests at 0.019557677
+  a hull sunk into a hull : awake 0 of 24 | fastest 0.10084439 | lowest centre 0.003 | rests at 0.01946532
+   a slanted plate 3 cm above a mesh goes down by 0.02950001
+   a table on its top 3 cm above a mesh goes down by 0.029500004
+[PASS] ccd6 - 104 / 104 checks
 --- tests/test_ccd_shapes.mojo ---
-   hull bullet at 60 m/s: max x with CCD -0.12499988  without -0.12825777
-   hull bullets at 1500 .. 3000 m/s: max x with CCD -0.16034035  without 4.1864185
+   hull bullet at 60 m/s: max x with CCD -0.12825777  without -0.12825777
+   hull bullets at 1500 .. 3000 m/s: max x with CCD -0.14526701  without 4.1864185
    ellipsoid bullet at 60 m/s: max x with CCD -0.125  without -0.125
-   compound bullet at 60 m/s: max x with CCD -0.13011031  without -0.13011031
-  box bullet at a one-quad trimesh wall: max x -0.10005964
+   compound bullet at 60 m/s: max x with CCD -0.1301103  without -0.1301103
+  box bullet at a one-quad trimesh wall: max x -0.10482718
   spinning plank (36 rad/s) at a post: max |w| without CCD 36.0  with CCD 36.0
   hull sliding at 8 m/s (mu 0) with CCD: vx after 1 s 8.0  x -1.9999795
-  hull bullet at 1e4 m/s: max x -0.17493744
-  two hull bullets head-on: final x -0.11589925 0.11589925
-  hull bullet at 300 m/s vs a 0.2 m SDF slab: max x with CCD -0.13512382  without -0.13225953
-  8 hull bullets at static walls, island-parallel vs serial CCD: same bits True  max x -0.12499998  parallel fallbacks 0
-  per-body CCD: BULLET with cfg.ccd off -> max x -0.12499988 ; OFF with cfg.ccd on, 2000 m/s -> 0.9382833
+  hull bullet at 1e4 m/s: max x -0.17423159
+  two hull bullets head-on: final x -0.09555694 0.09555694
+  hull bullet at 300 m/s vs a 0.2 m SDF slab: max x with CCD -0.20572793  without -0.20572793
+  8 hull bullets at static walls, island-parallel vs serial CCD: same bits True  max x -0.18445538  parallel fallbacks 0
+  per-body CCD: BULLET with cfg.ccd off -> max x -0.12825777 ; OFF with cfg.ccd on, 2000 m/s -> 0.9382833
 [PASS] ccd_shapes - 16 / 16 checks
 --- tests/test_cga_circle.mojo ---
   worst random-point error: 1.4305115e-06
@@ -236,8 +291,8 @@ spinning CCD bullet dropped on the floor: asleep at step 65  y 0.050004505
   all properties zero: step vs step_implicit worst |dq| 1.0311604e-05
 [PASS] chain_props - 10 / 10 checks
 --- tests/test_chain_scene.mojo ---
-  pendulum strikes a box: impulse given 1.4562793  box momentum 1.4562793  pendulum peak 3.6763508 rad/s, after -1.0988176
-  5 kg leg on a 1 kg box: foot y 0.49790716  box top 0.49790862  push on the box -48.998077 N (weight -49)
+  pendulum strikes a box: impulse given 1.4562851  box momentum 1.4562851  pendulum peak 3.6763508 rad/s, after -1.0988146
+  5 kg leg on a 1 kg box: foot y 0.49814856  box top 0.49814925  push on the box -48.998337 N (weight -49)
   leg falling on a static box: couple_contacts vs resolve_contacts max |dq| 0.0  rest q 2.2700988e-08
 [PASS] chain_scene - 5 / 5 checks
 --- tests/test_chain_shapes.mojo ---
@@ -322,8 +377,8 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 [PASS] cloth_models - 11 / 11 checks
 --- tests/test_collide_par.mojo ---
   1024-box pile: contacts 1024
-  heightfield scene: contacts 639
-  200 bullets at 40 m/s onto a 2 cm plate: lowest body y 0.09083713 (plate top 0)
+  heightfield scene: contacts 607
+  200 bullets at 40 m/s onto a 2 cm plate: lowest body y 0.09054179 (plate top 0)
   brute: 1500 boxes, candidate pairs serial 1889  parallel 1889
   BVH: 1500 boxes, candidate pairs serial 1889  parallel 1889
   DBVH: 1500 boxes, candidate pairs serial 1889  parallel 1889
@@ -332,8 +387,8 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   octree: 1500 boxes, candidate pairs serial 1889  parallel 1889
 [PASS] collide_par - 25 / 25 checks
 --- tests/test_colored.mojo ---
-  colored vs serial GS worst position delta: 0.004158705472946167
-  pyramid top y: 2.745793342590332 expected settled: 2.75
+  colored vs serial GS worst position delta: 0.001965045928955078
+  pyramid top y: 2.746514081954956 expected settled: 2.75
   colored iters=8: sleeping 21 of 21
 [PASS] colored - 6 / 6 checks
 --- tests/test_combat.mojo ---
@@ -341,19 +396,19 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   hitscan: head ray -> box 1 t 3.8499975   torso ray -> box 0 t 4.799998
   linear drag landing x: closed form 32.09159  stepped 32.09144
   pool of 100, 150 spawns: live 100  dropped 50
-  explosion: exposure open / walled / half 1.0 -1.0 0.22222222   open crate vx 11.993711  half-hidden |w| 13.191128  was asleep True
+  explosion: exposure open / walled / half 1.0 -1.0 0.22222222   open crate vx 11.993709  half-hidden |w| 13.1911955  was asleep True
 [PASS] combat - 19 / 19 checks
 --- tests/test_combustion.mojo ---
 [PASS] combustion - 13 / 13 checks
 --- tests/test_compound.mojo ---
   box + sphere: mass 73.51033 want 73.51032163829112  com 0.22792937 0.13675761 want 0.22792936346530543 0.13675761807918324
   principal moments 1.3993801 9.605963 10.202511  hand sum 1.3993802 9.605963 10.202511  product of inertia -2.7351522
-  L after 4 s: lowest corner y -0.00017470121  speed 7.862445e-08
-  single child vs plain box after 2 s: y 0.19964671 0.19964671
-  two halves y 0.24984786  whole box y 0.24958688
+  L after 4 s: lowest corner y -0.00016862154  speed 2.4162364e-07
+  single child vs plain box after 2 s: y 0.19966508 0.19966508
+  two halves y 0.24985239  whole box y 0.24960028
   L queries: ray down onto the upright t 2.1  ray along -x t 2.5  distance from (0.2, 1, 0) 0.50990194
-  1000-sphere compound after 1 s: y 0.4999899  speed 2.3414743e-06
-  rolling at 3 m/s for 2 s on a 20 m floor: sphere body 3.0  two-sphere compound 2.999996  capsule-child compound 2.9999936 m/s
+  1000-sphere compound after 1 s: y 0.49998996  speed 3.3319084e-06
+  rolling at 3 m/s for 2 s on a 20 m floor: sphere body 3.0  two-sphere compound 3.000001  capsule-child compound 3.0000026 m/s
 [PASS] compound - 19 / 19 checks
 --- tests/test_constraints.mojo ---
   equality residual: 0.0
@@ -383,33 +438,33 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   krylov (BiCGStab) vs dense LU: rounds 3 dense rounds 3 max |force diff| 1.7881393e-07
 [PASS] constraints_newton - 31 / 31 checks
 --- tests/test_contact_block.mojo ---
-  sphere, 2 s: GS x 3.17142 y 0.4997247 ;  block x 3.17142 y 0.4997247
-  box at rest, 2 s: GS y 0.4997162 ;  block y 0.49972403
-  resting box, 1 iteration: largest / smallest point impulse GS 1.2910757 ;  block 1.0002246
-  10-box stack, iters 1 , 4 s: top drop GS 0.028377533 m, drift 0.0040737055 ;  block 0.027693748 m, drift 1.4023942e-06
-  10-box stack, iters 2 , 4 s: top drop GS 0.02838993 m, drift 0.0037086222 ;  block 0.027659416 m, drift 3.2883313e-06
-  100 kg on 1 kg, iters 1 , 3 s: penetration GS 0.028669834 m;  block 0.027918816
-  100 kg on 1 kg, iters 4 , 3 s: penetration GS 0.028685749 m;  block 0.027917981
-  scaled, resting box, 1 iteration: largest / smallest point impulse GS 1.2910757 ;  block 1.0002246
-  scaled, box at rest, 2 s: GS y 0.4997162 ;  block y 0.49972403
-  scaled, 100 kg on 1 kg, 4 iters, 3 s: penetration GS 0.0031239986 m;  block 0.0030393004
+  sphere, 2 s: GS x 3.17142 y 0.4997246 ;  block x 3.17142 y 0.4997246
+  box at rest, 2 s: GS y 0.49972457 ;  block y 0.4997241
+  resting box, 1 iteration: largest / smallest point impulse GS 1.3058839 ;  block 1.0005352
+  10-box stack, iters 1 , 4 s: top drop GS 0.02754879 m, drift 0.003936281 ;  block 0.027690887 m, drift 3.1648938e-06
+  10-box stack, iters 2 , 4 s: top drop GS 0.027560234 m, drift 0.0018187214 ;  block 0.027656555 m, drift 5.707724e-06
+  100 kg on 1 kg, iters 1 , 3 s: penetration GS 0.027857661 m;  block 0.027917147
+  100 kg on 1 kg, iters 4 , 3 s: penetration GS 0.027856708 m;  block 0.027916193
+  scaled, resting box, 1 iteration: largest / smallest point impulse GS 1.3058839 ;  block 1.0005352
+  scaled, box at rest, 2 s: GS y 0.49972457 ;  block y 0.4997241
+  scaled, 100 kg on 1 kg, 4 iters, 3 s: penetration GS 0.0030326843 m;  block 0.0030391216
 [PASS] contact_block - 10 / 10 checks
 --- tests/test_contact_model.mojo ---
   30 deg slope, mu 0.3, 1 s: analytic 1.1769427  pyramid 45 deg analytic 0.6496251
-    elliptic: along axis 1.1818476  diagonal 1.1982864    pyramid: along axis 1.1818461  diagonal 0.6523326
-  ball r 0.5 at 2 m/s, rolling resistance 0.05: stops after 2.852963 m (analytic 2.8571427 )  without: 9.999933 m in 5 s
-  ball spinning at 10 rad/s, spin resistance 0.05: omega after 1 s 5.1000223 (analytic 5.1 )  without: 10.0
-  25 deg slope, mu_k 0.3: with mu_s 0.6 moved 0.00012198332  without 2.9603803   started at 1 m/s: 1.7416352 (kinetic analytic 1.7385571 )
-  resting box, pyramid vs elliptic: worst position gap 4.1355756e-07
-  rule friction 0.05 over mu_s 0.9 on 25 deg: moved 1.85652
-  box dropped 0.5 m: peak penetration default 0.0002899617  soft pad (3 Hz) 0.01365456
-  1 kg box under a ceiling: drop in 2 s with adhesion 20 N 1.1920929e-06  5 N 19.065327
-  mu 0: slide 2.4602058    mu 1e3 elliptic: slide 0.00014355428
+    elliptic: along axis 1.1818379  diagonal 1.1975229    pyramid: along axis 1.1818383  diagonal 0.65232444
+  ball r 0.5 at 2 m/s, rolling resistance 0.05: stops after 2.8529618 m (analytic 2.8571427 )  without: 9.999933 m in 5 s
+  ball spinning at 10 rad/s, spin resistance 0.05: omega after 1 s 5.1000247 (analytic 5.1 )  without: 10.0
+  25 deg slope, mu_k 0.3: with mu_s 0.6 moved 0.000115186434  without 2.9603717   started at 1 m/s: 1.7416272 (kinetic analytic 1.7385571 )
+  resting box, pyramid vs elliptic: worst position gap 7.471413e-07
+  rule friction 0.05 over mu_s 0.9 on 25 deg: moved 1.8565147
+  box dropped 0.5 m: peak penetration default 0.00027182698  soft pad (3 Hz) 0.013049066
+  1 kg box under a ceiling: drop in 2 s with adhesion 20 N 2.0861626e-06  5 N 19.024885
+  mu 0: slide 2.4602058    mu 1e3 elliptic: slide 0.00013564857
 [PASS] contact_model - 22 / 22 checks
 --- tests/test_contact_rules.mojo ---
-  one-way: highest 3.548625  rest 2.2997062
-  conveyor: crate vx 2.0000002
-  friction override: mu=0 3.0  default 0.5499989  mu=1 -0.0001262005
+  one-way: highest 3.548625  rest 2.2997274
+  conveyor: crate vx 2.0
+  friction override: mu=0 3.0  default 0.55000114  mu=1 -0.00010347157
 [PASS] contact_rules - 9 / 9 checks
 --- tests/test_continuum.mojo ---
   soft body: NaN particle -> nonfinite 1  CONTINUUM_NAN 1  particle 0 y after 1 s hanging from the pinned particle 0.52814436  pinned particle y 0.8
@@ -473,13 +528,13 @@ state_io snapshot of the pair: 16744 bytes
   crowd: spawn/force time 7.7000003 min sep -0.5642853 late 0.088178396
 [PASS] crowd - 52 / 52 checks
 --- tests/test_cylinder.mojo ---
-  rolling down 20 deg: 8 segments 2.2345397  16 segments 2.234531  analytic 2/3 g sin 2.2345319
-  standing r 0.3 hl 0.7 on a 16-gon base: y 0.69989836  axis y 1.0
-  lying on the floor: y 0.29952282
+  rolling down 20 deg: 8 segments 2.2345352  16 segments 2.2345345  analytic 2/3 g sin 2.2345319
+  standing r 0.3 hl 0.7 on a 16-gon base: y 0.6998983  axis y 1.0
+  lying on the floor: y 0.2995319
 [PASS] cylinder - 11 / 11 checks
 --- tests/test_dbvh.mojo ---
   1e4 boxes, 5 frames: brute-force pairs 2306
-[PASS] dbvh - 5 / 5 checks
+[PASS] dbvh - 17 / 17 checks
 --- tests/test_dcga.mojo ---
   worst |incidence| on the torus surface: 1.5258789e-05
   worst sphere discrepancy: 7.6293945e-06
@@ -555,7 +610,7 @@ lattice: 50 / 50  ring: 12
   unit sphere from 5 m: analytic t 4.0 ( 1 steps )  41^3 grid t 3.999996 ( 9 steps )
   300 points: worst |grid - analytic| 0.0061154366  cell 0.1
   box minus sphere, from the cavity centre: analytic t 0.6  grid t 0.59999406
-  box on the plane SDF: hand-filled y 0.24972449  from_field(Sdf3.plane) y 0.24972449
+  box on the plane SDF: hand-filled y 0.24972455  from_field(Sdf3.plane) y 0.24972455
 [PASS] distance_field - 8 / 8 checks
 --- tests/test_dyn_tree.mojo ---
 [PASS] dyn_tree - 64 / 64 checks
@@ -587,7 +642,7 @@ lattice: 50 / 50  ring: 12
   radii (1, 0.5, 0.7) lying: y 0.4997246
   prolate (1, 0.4, 0.4) from 45 deg, angular damping 2: y 0.399735  long axis . up 0.0033067283
   undamped rocking from 10 deg: release y 0.43049866  centre y range 0.39926997 .. 0.4301053
-  rolling down 20 deg after 1 s: ellipsoid 2.3941417  sphere 2.394141  5/7 g sin 2.3941412
+  rolling down 20 deg after 1 s: ellipsoid 2.3941417  sphere 2.394142  5/7 g sin 2.3941412
   stack: lower y 0.50280386  upper y 1.2947679  (0.5 and 1.3)
   on a trimesh floor: y 0.49972367  on an SDF plane: y 0.49972457
   ray down t 4.5  ray along x t 4.0  distance from (0, 2, 0) 1.5000011  from (0.9, 0, 0) -0.099973984
@@ -605,7 +660,8 @@ lattice: 50 / 50  ring: 12
 --- tests/test_entity_undo.mojo ---
 [PASS] entity_undo - 25 / 25 checks
 --- tests/test_epa.mojo ---
-[PASS] epa - 12 / 12 checks
+  tetrahedra: overlapping 1586 still overlapping after the move 0 apart too early 0
+[PASS] epa - 13 / 13 checks
 --- tests/test_erosion.mojo ---
 fBm tile: total height 923.3265364848921 -> 923.3265046216547  relative to sum |h| 6.981836141718487e-09
 sloped tile: height change lower quarter 2848.1264634132385  upper half -3509.4590520858765  max |change| 4.850215
@@ -695,10 +751,10 @@ displacement grid vs exact sums: worst 8.2701445e-06 m
 --- tests/test_fifth_wheel.mojo ---
 [PASS] fifth_wheel - 5 / 5 checks
 --- tests/test_filter_events.mojo ---
-  gap — unfiltered 0.49884522  same-layer excluded 0.4  one-sided mask 0.4
+  gap — unfiltered 0.49884146  same-layer excluded 0.4  one-sided mask 0.4
   sensor: crate y at step 30 1.764792  free-fall reference 1.764792
   first contact step: began 1.0  stay 0.0 | next step: began 0.0  stay 1.0 | after teleport: ended 1.0
-  seam — brute p1.x -0.60016555  events 635.0 | broadphase p1.x -0.60016555  events 635.0
+  seam — brute p1.x -0.6005263  events 635.0 | broadphase p1.x -0.6005263  events 635.0
   round trip — original gap 0.4  reloaded gap 0.4
   mesh events — contacts in the last step 2.0  began total 2.0
   zero mask, crate after 2s: -19.04086
@@ -757,7 +813,7 @@ lone spray after 0.1 s: u 1.0  v -0.97999996  (-g t -0.98 )
   100000 draws: shares 70.011 25.002 4.987 % (70 / 25 / 5), weight 0: 0  item 1 counts 2 .. 4
 [PASS] flow - 14 / 14 checks
 --- tests/test_flow_levels.mojo ---
-checkpoint: bytes 3593  restored at tick 60  items at 120 13 13  pickups 8  gold 18
+checkpoint: bytes 3937  restored at tick 60  items at 120 13 13  pickups 8  gold 18
 respawn: checkpoint items 8  keep-none bag 8 0  keep-inventory bag 13 5
 level: command 1 level 2  progress while loading 0  after load 2  current 2
 dialogue: open choices at 5 gold 2  at 12 gold 3  gold after bribe 2  flag events 1 1  gate objective done True
@@ -803,24 +859,24 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
 [PASS] force_elements - 19 / 19 checks
 --- tests/test_fracture.mojo ---
   wall: 40 fragments 135 bonds 8 footing anchors
-  shot: broke 132 bonds, thrown through 36 , left in line 0 , live bonds 11 of 143 , ball z -2.0931509
-  bricks: 81 fragments, asleep 54 of 54 on rigid bodies, islands 16 , on crate 27 , on ledge 24 , lowest centre 0.16575245559215546 , soft top moved -0.04942387342453003 , crate sag 0.011016830801963806 , max speed 0.001212574541568756
-  shards: 72 fragments, asleep 48 of 48 on rigid bodies, islands 18 , on crate 19 , on ledge 16 , lowest centre 0.03702249750494957 , soft top moved -0.12611335515975952 , crate sag 0.010303884744644165 , max speed 0.040880538523197174
+  shot: broke 138 bonds, thrown through 29 , left in line 0 , live bonds 5 of 143 , ball z -8.933028
+  bricks: 81 fragments, asleep 54 of 54 on rigid bodies, islands 20 , on crate 24 , on ledge 24 , lowest centre 0.1658836156129837 , soft top moved -0.04931384325027466 , crate sag 0.010100960731506348 , max speed 0.0
+  shards: 72 fragments, asleep 48 of 48 on rigid bodies, islands 21 , on crate 16 , on ledge 17 , lowest centre 0.03668314591050148 , soft top moved -0.11794137954711914 , crate sag 0.008903548121452332 , max speed 0.04209282249212265
   L chain: parts 2 fragments 36 volume 1.2000000000000002 parts volume 1.2
-  L chain: bonds within parts 104 across parts 24
-  L grouped: cells 36 -> bodies 27 ( 9 compounds ) vs 36 hull bodies; mass 1199.9999 vs 1200.0 ; bonds within parts 104 across parts 11 (hulls: 24 )
+  L chain: bonds within parts 104 across parts 29
+  L grouped: cells 36 -> bodies 27 ( 9 compounds ) vs 36 hull bodies; mass 1199.9999 vs 1200.0 ; bonds within parts 104 across parts 11 (hulls: 29 )
   rotated box: worst world-tensor entry error 5.5025018923515745e-06
   voronoi: 1000 cells, volume 8.000000000000002 of 8.0
   one cut: 1000 pieces, volume error 3.26405569239796e-14
-  snapshot: bonds broken after restore 16 vs 16 , live 13 vs 13
-[PASS] fracture - 89 / 89 checks
+  snapshot: bonds broken after restore 23 vs 23 , live 6 vs 6
+[PASS] fracture - 90 / 90 checks
 --- tests/test_fracture_save.mojo ---
 saved at tick 30: 75584 bytes, 49 fracture events so far, 69 welds live
-after 120 more ticks: events 40 / 40 live welds 29 / 29
+after 120 more ticks: events 38 / 38 live welds 31 / 31
 [PASS] fracture_save - 9 / 9 checks
 --- tests/test_fsi.mojo ---
   settling sphere: velocity -0.002730783  mean fluid 3.9152066e-05  relative -0.0027699352  Stokes-Hasimoto -0.0027770284  ratio 0.99744576  max spin 4.278299e-06
-  sphere over a static plate (top at x = 7 mm): centre x 9.970106 mm  velocity 1.8189894e-12
+  sphere over a static plate (top at x = 7 mm): centre x 9.970108 mm  velocity -3.274181e-11
   density ratio 1.0 : launched at -0.05 m/s, after 0.3 s v = -0.00047233564  max |v| 0.021134306  finite True
   density ratio 0.5 : launched at -0.05 m/s, after 0.3 s v = 0.0  max |v| inf  finite True
 [PASS] fsi - 5 / 5 checks
@@ -842,7 +898,23 @@ after 120 more ticks: events 40 / 40 live welds 29 / 29
 --- tests/test_gameloop.mojo ---
 [PASS] gameloop - 12 / 12 checks
 --- tests/test_gjk.mojo ---
-[PASS] gjk - 9 / 9 checks
+  2d, 3 corners: apart 5235 called overlapping 0 | overlapping 760 called apart 0
+  2d, 4 corners: apart 4713 called overlapping 0 | overlapping 1280 called apart 0
+  2d, 5 corners: apart 4247 called overlapping 0 | overlapping 1746 called apart 0
+  2d, 6 corners: apart 3893 called overlapping 0 | overlapping 2099 called apart 0
+  2d, 3 corners: overlapping 2369 | depth off 0 still overlapping after the move 0 apart too early 0
+  2d, 4 corners: overlapping 3540 | depth off 0 still overlapping after the move 0 apart too early 0
+  2d, 5 corners: overlapping 4341 | depth off 0 still overlapping after the move 0 apart too early 0
+  2d, 6 corners: overlapping 4850 | depth off 0 still overlapping after the move 0 apart too early 0
+  box 0.0001 m above a triangle of 1.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.0001 m beside a triangle of 1.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.001 m above a triangle of 34.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.001 m beside a triangle of 34.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.001 m above a triangle of 200.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.001 m beside a triangle of 200.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.005 m above a triangle of 1000.0 m: called overlapping 0 | that far into it 4000 of 4000
+  box 0.005 m beside a triangle of 1000.0 m: called overlapping 0 | that far into it 4000 of 4000
+[PASS] gjk - 53 / 53 checks
 --- tests/test_gjk_distance.mojo ---
   cubes 3 apart: 1.0  pa.x 1.0  pb.x 2.0  normal 1.0 1.9428903e-16 4.1633363e-17
   sphere off the corner: 1.2320508  want 1.2320508
@@ -882,7 +954,7 @@ hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997857  tail thrust -3.2666419 ( 3
   knockback 3 m/s along x while walking 2 m/s along z: slid 0.97416574 m in 1 s, walking vz 2.0
   blast at the origin: pushed 1 ; open mover ext [5.0, 0.0, 0.0, 0.0]  behind the wall [0.0, 0.0, 0.0, 0.0] ;  zero radius pushed 0
   shockwave at 40 m/s: crate at 2.2 m pushed at tick 4 , at 19.5 m at tick 30 ;  pushes 2  far crate vz 1.1000001
-  blast reached 12 fragments, largest impulse 3106.246
+  blast reached 12 fragments, largest impulse 3106.2473
   bonded wall, 1 s: bonds broken without blast 0 , with the blast 23
 [PASS] hit_pipeline - 7 / 7 checks
 --- tests/test_host_bulk.mojo ---
@@ -893,21 +965,102 @@ query_host[Tag](Health, Mana): 13 entities
 --- tests/test_hull.mojo ---
   face-face: hit 1.0  count 4.0  |n.y| 1.0  depth 0.19999999
   box-box reference: |n.y| 1.0  depth 0.19999999
-  rest y — hull 0.24970965  real box 0.24970952   hull speed 0.0
-  mixed — hull 0.24970964  box 0.24970952  sphere 0.24972892
-  tetrahedron rest y: 0.19966553  (spawned at 0.6)
+  rest y — hull 0.24972779  real box 0.24972738   hull speed 0.0
+  mixed — hull 0.24972779  box 0.24972738  sphere 0.24972829
+  tetrahedron rest y: 0.19966555  (spawned at 0.6)
   collinear-hull contact count: 1.0
   duplicated-vertex |n.y|: 1.0
   coincident-hull worst depth: 1.0
   point cloud (35 in) -> kept 8.0  count 4.0  |n.y| 1.0
   near-flat hull: hit 1.0  worst depth 5.0008297e-05
   box fast path: values compared 12600  bits differing 0
-[PASS] hull - 25 / 25 checks
+  edge across edge, hulls against boxes: pairs 1000.0 apart 378.0 missed 0.0 | worst normal 0.027976455078125 deg, depth 2.4527311325073242e-05 m, point 1.100509052776033e-05 m
+  apart, two boxes : pairs 4000.0 within the margin 588.0 wrong 0.0 | depth off by 0.0
+  apart, a box and a triangle : pairs 4000.0 within the margin 642.0 wrong 0.0 | depth off by 0.0
+  a corner 0.01 .. 20 mm from the edge of a triangle of 1.0 m: pairs 2000.0 missed 0.0 | depth off by 9.033107198774815e-05 apart along the normal, less by 4.128141881665215e-05
+  a corner 0.01 .. 20 mm from the edge of a triangle of 8.0 m: pairs 2000.0 missed 0.0 | depth off by 9.056113049155101e-05 apart along the normal, less by 4.151983739575371e-05
+  a corner 0.01 .. 20 mm from the edge of a triangle of 34.0 m: pairs 2000.0 missed 0.0 | depth off by 9.195355232805014e-05 apart along the normal, less by 4.31150765507482e-05
+  overlapping, box in box : pairs 2000.0 missed 0.0 not apart after the move 0.0 | depth 0.9999926686286926 to 1.0496511459350586 x the shortest way out
+  overlapping, box in tetrahedron : pairs 2000.0 missed 0.0 not apart after the move 0.0 | depth 0.9999933242797852 to 1.0494099855422974 x the shortest way out
+  overlapping, tetrahedron in tetrahedron : pairs 2000.0 missed 0.0 not apart after the move 0.0 | depth 0.99998939037323 to 1.0481741428375244 x the shortest way out
+  overlapping, box in triangle : pairs 2000.0 missed 0.0 not apart after the move 0.0 | depth 0.9999887347221375 to 1.0497262477874756 x the shortest way out
+  overlapping, tetrahedron in triangle : pairs 2000.0 missed 0.0 not apart after the move 0.0 | depth 0.962462842464447 to 1.0481292009353638 x the shortest way out
+  plates across the edge of a slab : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 4.10713255405426e-07
+  plates across the edge of a triangle of a floor cut in two : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 4.10713255405426e-07
+  plates across the edge of a slab, corners moved by up to 0.5 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.0001983153633773327
+  plates across the edge of a triangle of a floor cut in two, corners moved by up to 0.5 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.00019831513054668903
+  plates across the edge of a slab, corners moved by up to 2.0 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.00016983243403956294
+  plates across the edge of a triangle of a floor cut in two, corners moved by up to 2.0 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.00016983249224722385
+  plates across the edge of a slab, corners moved by up to 6.0 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.0001830575056374073
+  plates across the edge of a triangle of a floor cut in two, corners moved by up to 6.0 mm : contacts 400.0 | corners that touch and are missing 0.0 | fewer than three points 0.0 | worst depth error 0.0001830579712986946
+  cubes with a face ahead that move 0.1 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with a face ahead that move 0.5 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with a face ahead that move 2.0 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with a face ahead that move 160.0 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes turned any way that move 0.1 m in the step: contact points 1376.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes turned any way that move 0.5 m in the step: contact points 2924.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes turned any way that move 2.0 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes turned any way that move 160.0 m in the step: contact points 3200.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with their corners moved by up to 6 cm that move 0.1 m in the step: contact points 1328.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with their corners moved by up to 6 cm that move 0.5 m in the step: contact points 2744.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with their corners moved by up to 6 cm that move 2.0 m in the step: contact points 3036.0 behind another corner 0.0 faces that miss a corner 0.0
+  cubes with their corners moved by up to 6 cm that move 160.0 m in the step: contact points 3036.0 behind another corner 0.0 faces that miss a corner 0.0
+  64 cubes with their corners moved by up to 1e-05 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.9593583179307075e-06 %
+  64 cubes with their corners moved by up to 0.0001 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.720720352986319e-06 %
+  64 cubes with their corners moved by up to 0.001 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.83455121994092e-06 %
+  64 cubes with their corners moved by up to 0.003 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.795573254641084e-06 %
+  64 cubes with their corners moved by up to 0.01 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.511509071354226e-06 %
+  64 cubes with their corners moved by up to 0.03 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.843973305275085e-06 %
+  64 cubes with their corners moved by up to 0.06 : facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.72839788937074e-06 %
+  64 balls of 14 corners : facets 1536.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.370879441191079e-06 %
+  64 balls of 20 corners : facets 2304.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.758429710844837e-06 %
+  64 balls of 40 corners : facets 4864.0 not in the face list 0.0 corners dropped 0.0 | volume off by 3.813286797438309e-06 %
+  64 cubes of 2 cm with their corners moved by up to 1 mm: facets 768.0 not in the face list 0.0 corners dropped 0.0 | volume off by 5.47112264381866e-06 %
+[PASS] hull - 144 / 144 checks
 --- tests/test_hull_irregular.mojo ---
-  prism apex-down: lowest vertex -0.00033117830753326416 asleep 1.0
-  14-vertex balls: rested 6 of 6, asleep 6
-  jittered cubes: rested 8 of 8, asleep 8
-[PASS] hull_irregular - 13 / 13 checks
+  prism apex-down: lowest vertex -0.00033138692378997803 asleep 64.0
+  prism of 32 sides on a box : |up.y| 1.0 asleep at step 31.0
+  prism of 32 sides on a hull : |up.y| 1.0 asleep at step 31.0
+  prism of 32 sides on a mesh : |up.y| 1.0 asleep at step 31.0
+   64 cubes with their corners moved by up to 0.0 on a box : awake after 10 s 0 | last asleep at step 45.0 | lowest corner -0.27307868003845215 to -0.27307868003845215 mm
+   16 cubes with their corners moved by up to 0.0 on a hull : awake after 10 s 0 | last asleep at step 45.0 | lowest corner -0.27307868003845215 to -0.27307868003845215 mm
+   16 cubes with their corners moved by up to 0.0 on a mesh : awake after 10 s 0 | last asleep at step 45.0 | lowest corner -0.27261674404144287 to -0.27261674404144287 mm
+   64 cubes with their corners moved by up to 0.001 on a box : awake after 10 s 0 | last asleep at step 48.0 | lowest corner -0.5399733781814575 to -0.2861917018890381 mm
+   16 cubes with their corners moved by up to 0.001 on a hull : awake after 10 s 0 | last asleep at step 47.0 | lowest corner -0.537574291229248 to -0.2872049808502197 mm
+   16 cubes with their corners moved by up to 0.001 on a mesh : awake after 10 s 0 | last asleep at step 48.0 | lowest corner -0.5366355180740356 to -0.2735704183578491 mm
+   64 cubes with their corners moved by up to 0.003 on a box : awake after 10 s 0 | last asleep at step 65.0 | lowest corner -0.5446821451187134 to -0.31325221061706543 mm
+   16 cubes with their corners moved by up to 0.003 on a hull : awake after 10 s 0 | last asleep at step 53.0 | lowest corner -0.5424618721008301 to -0.3171265125274658 mm
+   16 cubes with their corners moved by up to 0.003 on a mesh : awake after 10 s 0 | last asleep at step 53.0 | lowest corner -0.5465894937515259 to -0.23251771926879883 mm
+   64 cubes with their corners moved by up to 0.01 on a box : awake after 10 s 0 | last asleep at step 79.0 | lowest corner -0.5560517311096191 to -0.38364529609680176 mm
+   16 cubes with their corners moved by up to 0.01 on a hull : awake after 10 s 0 | last asleep at step 79.0 | lowest corner -0.5509555339813232 to -0.4310905933380127 mm
+   16 cubes with their corners moved by up to 0.01 on a mesh : awake after 10 s 0 | last asleep at step 87.0 | lowest corner -0.5582273006439209 to -0.4322528839111328 mm
+   64 cubes with their corners moved by up to 0.03 on a box : awake after 10 s 0 | last asleep at step 94.0 | lowest corner -0.6179213523864746 to -0.378340482711792 mm
+   16 cubes with their corners moved by up to 0.03 on a hull : awake after 10 s 0 | last asleep at step 81.0 | lowest corner -0.5912333726882935 to -0.4672706127166748 mm
+   16 cubes with their corners moved by up to 0.03 on a mesh : awake after 10 s 0 | last asleep at step 81.0 | lowest corner -0.5962550640106201 to -0.4640519618988037 mm
+   64 cubes with their corners moved by up to 0.06 on a box : awake after 10 s 0 | last asleep at step 111.0 | lowest corner -0.6972253322601318 to -0.36132335662841797 mm
+   16 cubes with their corners moved by up to 0.06 on a hull : awake after 10 s 0 | last asleep at step 99.0 | lowest corner -0.6642788648605347 to -0.40659308433532715 mm
+   16 cubes with their corners moved by up to 0.06 on a mesh : awake after 10 s 0 | last asleep at step 134.0 | lowest corner -0.667959451675415 to -0.40453672409057617 mm
+   64 balls of 14 corners on a box : awake after 10 s 0 | last asleep at step 283.0 | lowest corner -0.40409527719020844 to -0.15601515769958496 mm
+   16 balls of 14 corners on a hull : awake after 10 s 0 | last asleep at step 181.0 | lowest corner -0.39089471101760864 to -0.19794702529907227 mm
+   16 balls of 14 corners on a mesh : awake after 10 s 0 | last asleep at step 176.0 | lowest corner -0.3888830542564392 to -0.19763410091400146 mm
+   64 balls of 40 corners on a box : awake after 10 s 0 | last asleep at step 323.0 | lowest corner -0.3444403409957886 to -0.1302659511566162 mm
+   16 balls of 40 corners on a hull : awake after 10 s 0 | last asleep at step 278.0 | lowest corner -0.2820640802383423 to -0.1399219036102295 mm
+   16 balls of 40 corners on a mesh : awake after 10 s 0 | last asleep at step 282.0 | lowest corner -0.2808421850204468 to -0.13849139213562012 mm
+   331 stretched hulls on a box with CCD : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 234.0 | lowest corner -1.7626653425395489 mm
+   331 stretched hulls on a hull with CCD : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 234.0 | lowest corner -1.7626653425395489 mm
+   331 stretched hulls on a mesh with CCD : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 232.0 | lowest corner -1.8574083223938942 mm
+   331 stretched hulls on a grid with CCD : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 223.0 | lowest corner -1.8669767305254936 mm
+   331 stretched hulls on a box without CCD : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 234.0 | lowest corner -1.7626653425395489 mm
+   331 stretched hulls on a grid with CCD, their own inertia : awake after 10 s 0 | a corner under the floor 0 | last asleep at step 223.0 | lowest corner -1.5456406399607658 mm
+   376 hulls of 5 corners land turning on a box : lowest corner after the first step -2.9915543273091316 mm
+   588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 9 | lowest corner -31.97399154305458 mm
+   376 hulls of 5 corners land turning on a hull : lowest corner after the first step -2.9915543273091316 mm
+   588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 9 | lowest corner -31.97399154305458 mm
+   376 hulls of 5 corners land turning on a mesh : lowest corner after the first step -2.929198555648327 mm
+   588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 14 | lowest corner -32.033998519182205 mm
+   376 hulls of 5 corners land turning on a grid : lowest corner after the first step -2.2344663739204407 mm
+   588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 13 | lowest corner -34.292444586753845 mm
+[PASS] hull_irregular - 85 / 85 checks
 --- tests/test_hvp.mojo ---
 Rosenbrock: H v worst relative error 1.7881325e-06  gradient -215.60004 -88.000015
 GA motor x'^3: H v 40.88824 -23.359138  central difference of RevReal gradients 40.874863 -23.35763
@@ -920,15 +1073,15 @@ sphere collision: gradient -0.021412198 1.1984231 RevReal -0.021412198 1.1984231
 --- tests/test_impact_report.mojo ---
   drop e = 0.0 : began impulse 5.163334  want (1+e) m v + m g dt = 5.1633334  approach 5.0  v 5.0
   drop e = 0.5 : began impulse 7.663334  want (1+e) m v + m g dt = 7.6633334  approach 5.0  v 5.0
-  stack stay forces: floor-1 29.40001  1-2 19.600008  2-3 9.800004
-  top box net contact force 1.1038602e-06 9.800004 -5.8922396e-06
-  stack, steps 120-600: worst sideways force on the top box 6.256673e-05  worst |omega| 4.9707282e-06
+  stack stay forces: floor-1 29.399988  1-2 19.600002  2-3 9.800004
+  top box net contact force -4.8002585e-06 9.800004 1.5800504e-05
+  stack, steps 120-600: worst sideways force on the top box 4.6963083e-05  worst |omega| 4.4746307e-06
   hanging 2 kg: joint reaction on the box 0.0 19.6 0.0
-  at rest, last-substep estimate floor-1 29.4  vs sum 29.40001
+  at rest, last-substep estimate floor-1 29.399996  vs sum 29.399988
   impact 5 m/s: substep sum 5.163334  last substep x 4 0.16333334  momentum change 5.1633334
   sleeping box: asleep True  stay events 1  their impulse 0.0
   bouncing ball: began impulse 11.5633335  ended peak 11.5633335
-  box on the centre vertex of a 4-triangle mesh: 4 triangle events, impulses sum 0.16333343  m g dt 0.16333334
+  box on the centre vertex of a 4-triangle mesh: 4 triangle events, impulses sum 0.16333334  m g dt 0.16333334
 [PASS] impact_report - 24 / 24 checks
 --- tests/test_implicit.mojo ---
 compliance: adjoint CG 79 iterations; worst |implicit - exact| / max 3.0212198109613665e-09
@@ -960,7 +1113,7 @@ saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
 [PASS] islands_par - 10 / 10 checks
 --- tests/test_iso_collision.mojo ---
 box SDF: triangles 7872  open edges 0  volume 3.9744866
-box dropped on the mesh: rests at 0.09988995 0.59967226 -0.1997071  (bottom 0.49967226 )
+box dropped on the mesh: rests at 0.09995759 0.59972733 -0.19952312  (bottom 0.49972734 )
 sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
 [PASS] iso_collision - 3 / 3 checks
 --- tests/test_isosurface.mojo ---
@@ -1016,7 +1169,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   rope 2 m: ball rests at y 2.9997275
   thrown up at 4 m/s: peak 3.807562  free flight 3.8163266
   jointed overlapping boxes, collide False : top moved 0.0
-  jointed overlapping boxes, collide True : top moved 0.09792017
+  jointed overlapping boxes, collide True : top moved 0.099342436
 [PASS] joints_ext - 18 / 18 checks
 --- tests/test_joints_lib.mojo ---
   prismatic along gravity: q = -4.910215  qd = -9.799982
@@ -1030,15 +1183,15 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
 --- tests/test_kinematic.mojo ---
 [PASS] kinematic - 18 / 18 checks
 --- tests/test_kinematic_mesh.mojo ---
-  rising platform after 2 s: body y 2.999998  mesh vertex y 2.999998  box y 3.2496274  gap -0.0003707409
-  platform sliding at 1 m/s: box vx after 1.5 s 1.0000006  box x 1.4001349
+  rising platform after 2 s: body y 2.999998  mesh vertex y 2.999998  box y 3.249721  gap -0.0002770424
+  platform sliding at 1 m/s: box vx after 1.5 s 1.0000001  box x 1.4001579
   teleported platform: first mesh vertex x 8.0 (body at x = 10, vertex local x = -2)
-  box resting across two cells at 9 offsets, 2 s: worst drift 0.0003118515
+  box resting across two cells at 9 offsets, 2 s: worst drift 0.00027418137
 [PASS] kinematic_mesh - 6 / 6 checks
 --- tests/test_large_world.mojo ---
-  stack 1e6 m out: absolute f32 rest speed 0.0 settle 0.02242923155426979 | rebased 0.0 0.02251555025577545 | at origin 0.0 0.02251555025577545
+  stack 1e6 m out: absolute f32 rest speed 0.0 settle 0.022368773818016052 | rebased 0.0 0.02236861363053322 | at origin 0.0 0.02236861363053322
   0.5 m/s body for 1 s at 1e6 m: |travel - 0.5| absolute 0.5  rebased 3.8743019104003906e-07
-  rebase at tick 120: max top speed after 0.0  max |moved + d - plain| 5.089264050184283e-06
+  rebase at tick 120: max top speed after 0.0  max |moved + d - plain| 8.148815140884835e-06
   CCD across a rebase: sphere world x 1.8499984741210938  (wall face at 1.95)
 [PASS] large_world - 22 / 22 checks
 --- tests/test_laws.mojo ---
@@ -1203,25 +1356,29 @@ wfc 20 x 20: sea / shore / land 187 183 30  forbidden pairs 0
 iterations over 100 steps: Jacobi PCG 10623  MGPCG 400
 [PASS] mac_multigrid - 4 / 4 checks
 --- tests/test_manifold.mojo ---
-[PASS] manifold - 108 / 108 checks
+  two that move and turn: place off by 1.2272786761968746e-05 | and back 2.486878292984329e-05 | speed 1.0134359087032863e-05 | bound 2.384185791015625e-06 | landings 1089 wrong 0
+   flat on a box  up to 20 times its size : the farthest point from a corner 3.1967356e-06 of the smaller one's size
+   flat on a box  up to 200 times its size : the farthest point from a corner 3.0717672e-06 of the smaller one's size
+   flat on a box  up to 2000 times its size : the farthest point from a corner 5.0222143e-06 of the smaller one's size
+[PASS] manifold - 167 / 167 checks
 --- tests/test_mat.mojo ---
 [PASS] mat - 34 / 34 checks
 --- tests/test_material_contact.mojo ---
-  slide from 3 m/s: material-0.05 mesh 9.177293 m, body-0.05 box floor 9.177195 m (v^2/2 mu g = 9.18);  with a 0.5 friction rule 0.9121157 m
-  drop on 3 Hz material triangles: deepest 0.027567893 m;  3 Hz on the mesh body 0.027567893 m;  default 0.00031003356 m
+  slide from 3 m/s: material-0.05 mesh 9.176843 m, body-0.05 box floor 9.177252 m (v^2/2 mu g = 9.18);  with a 0.5 friction rule 0.91210854 m
+  drop on 3 Hz material triangles: deepest 0.02508673 m;  3 Hz on the mesh body 0.02508673 m;  default 0.00027562678 m
 [PASS] material_contact - 6 / 6 checks
 --- tests/test_materials.mojo ---
-  slide distances -- multiply: 3.8032147884368896  min: 3.7539873123168945  average: 1.9125316143035889  max: 1.0121095180511475
+  slide distances -- multiply: 3.803205966949463  min: 3.7539823055267334  average: 1.9125244617462158  max: 1.0120995044708252
 [PASS] materials - 16 / 16 checks
 --- tests/test_mesh_bake.mojo ---
   bumpy: largest original-vertex distance to the baked surface 0.02160774916410446
 [PASS] mesh_bake - 24 / 24 checks
 --- tests/test_mesh_reduce.mojo ---
-sliding on 0.25 m heightfield: manifolds per box off 38.0  on 1.0   up-facing off 38.0  on 1.0   rest y 0.29999325 0.2996447   travel 0.40399805 0.40408725
-V valley: manifolds off 22  on 3   rest x -0.10976206 -0.10975505
+sliding on 0.25 m heightfield: manifolds per box off 4.0  on 1.0   up-facing off 4.0  on 1.0   rest y 0.29966715 0.29966712   travel 0.40406033 0.40406507
+V valley: manifolds off 8  on 2   rest x -0.109806366 -0.10965329
 material boundary: up-facing manifolds 2
-trimesh 0.25 m grid slide: no guard 0.09906268  guard 0.40408778
-[PASS] mesh_reduce - 5 / 5 checks
+trimesh 0.25 m grid slide: no guard 0.07852125  guard 0.40407228
+[PASS] mesh_reduce - 7 / 7 checks
 --- tests/test_mesh_round.mojo ---
   slope: speed after 1 s 2.3941402  analytic 2.3941412  normal offset -8.741021e-05
   ball on a triangle's middle: y 0.499728
@@ -1358,7 +1515,7 @@ driven 2-link arm, 1 s: q -3.098328 0.7116923  force 4.6576066
 --- tests/test_nan_isolation.mojo ---
 [PASS] nan_isolation - 16 / 16 checks
 --- tests/test_narrow_batch.mojo ---
-  2000 pairs, 806 touching; fewest pairs of one ordered kind combination: 203
+  2000 pairs, 799 touching; fewest pairs of one ordered kind combination: 201
 [PASS] narrow_batch - 4 / 4 checks
 --- tests/test_narrowphase.mojo ---
 [PASS] narrowphase - 12 / 12 checks
@@ -1380,7 +1537,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
 [PASS] net_pose - 5 / 5 checks
 --- tests/test_netcode.mojo ---
   netcode: rollback peer 0 181 rollbacks, 1094 re-simulated ticks, 477 mispredicted inputs
-  netcode: snapshot 5832 bytes full, 1504 bytes per frame to all clients (delta), frames 249
+  netcode: snapshot 5832 bytes full, 1444 bytes per frame to all clients (delta), frames 249
 [PASS] netcode - 28 / 28 checks
 --- tests/test_noise.mojo ---
   perlin3 range: -0.7781262993812561 0.7502906322479248  value3: -0.9594535231590271 0.9886789321899414  fbm3: -0.4969649016857147 0.49642840027809143
@@ -1392,7 +1549,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
 --- tests/test_np_reuse.mojo ---
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
   sleeping stacks + filter change at step 150: copied after the change 2848
-  heightfield raised under resting boxes at step 120: box at x 0, y 0.29970452
+  heightfield raised under resting boxes at step 120: box at x 0, y 0.29970068
 [PASS] np_reuse - 12 / 12 checks
 --- tests/test_numerics.mojo ---
   poisson n 8  iters 4  residual 0.0  worst error 0.0
@@ -1462,7 +1619,7 @@ CG n 16384 : serial 154 iterations, parallel 154
   Delaunay of 400 Poisson points: 784 triangles, hull 14  2n - 2 - h = 784
   12-gon + centre: 12 triangles; 6 x 6 lattice: 50 triangles (2n - 2 - h = 50)
   thermal erosion (talus 0.8): max slope 2.9228673 -> 0.80000097   total height 288.16943539120257 -> 288.169481894467
-  box on the generated heightfield: y 0.3238527  terrain under it -0.008810677  speed 0.0
+  box on the generated heightfield: y 0.48327994  terrain under it 0.14940837  speed 0.0
 [PASS] pcg - 13 / 13 checks
 --- tests/test_phys_character.mojo ---
   settled centre y 1.0 (ride 1.0)  vy -0.061247706  on ground True
@@ -1521,22 +1678,22 @@ falloff: health 960 975 990  total 75  events 3
   manifold points — polygon 2  cloud 2
 [PASS] quickhull - 17 / 17 checks
 --- tests/test_ragdoll.mojo ---
-  driven: worst joint error (deg) 3.7921953
-  driven at 20 Hz: worst joint error (deg) 0.720904
+  driven: worst joint error (deg) 3.771496
+  driven at 20 Hz: worst joint error (deg) 0.7241538
   limp: worst joint error (deg) 29.999954
   walking: pelvis tracking error 1.1920929e-07  hip gap 0.001035367
-  hit: before 3.7921953  peak 17.378016  after 1.5 s 4.596968
+  hit: before 3.771496  peak 17.58285  after 1.5 s 4.590151
   1000 Hz drive: error 0.0
-  limp leg, knee limited to +-0.2 rad: worst knee angle 0.20369996  unlimited ball knee 1.4958884
+  limp leg, knee limited to +-0.2 rad: worst knee angle 0.20369996  unlimited ball knee 1.5550959
 [PASS] ragdoll - 14 / 14 checks
 --- tests/test_ragdoll_ctl.mojo ---
 ragdoll body masses 9.999999 19.999998
 get-up blend: 0.5 0.25 0.0  mode at end RagdollMode.active
-assist: COM x 0.0 -> 0.09939742  (support centre 0.1)
+assist: COM x 0.0 -> 0.09939739  (support centre 0.1)
 after a 60 N s push: capture point x 0.8691257  margin -0.6191257  need step True
-after 1 steps: margin 0.14997095  COM x 0.86903346  (support centre 0.8691257 )  speed 0.00016682946
+after 1 steps: margin 0.14997101  COM x 0.8690335  (support centre 0.8691257 )  speed 0.00016679766
 carried box at 0.5999999 1.7997258  (hand at 0.6, 2.0)
-released box fell 1.9906697 m in 0.5 s
+released box fell 1.9906695 m in 0.5 s
 [PASS] ragdoll_ctl - 13 / 13 checks
 --- tests/test_reactive_backend.mojo ---
 [PASS] reactive_backend - 9 / 9 checks
@@ -1552,10 +1709,10 @@ released box fell 1.9906697 m in 0.5 s
   10 boxes on a floor, cap 3: cache 3  dropped over 60 steps 238
 [PASS] resources - 8 / 8 checks
 --- tests/test_restitution.mojo ---
-  e=0.8 first apex: 0.5817248225212097 (analytic 0.64)
-  e=0.4 first apex: 0.14365249872207642 (analytic 0.16)
+  e=0.8 first apex: 0.5816956162452698 (analytic 0.64)
+  e=0.4 first apex: 0.14359471201896667 (analytic 0.16)
   e=0.0 first apex: 0.0
-  apex ratio 2/1: 0.5990911564129165 (analytic 0.64)
+  apex ratio 2/1: 0.5994851306160845 (analytic 0.64)
 [PASS] restitution - 7 / 7 checks
 --- tests/test_rev_batch.mojo ---
 world 5: RevReal dx/dvx0 1.1130941 dx/dmu -0.10699005 ;  RevBatch lane 5 1.1130941 -0.10699005
@@ -1578,9 +1735,9 @@ rigid in air, 0.3 s: v 0.13973546 0.18008772 6.20904e-09  w_z 3.7921658  max imb
   gravity scale 0 / 2 / 1: vy 0.0 -9.799998 -4.899999
   density 1000: box 1000.0  sphere 523.5988  capsule 452.3894
   60 N for 1/60 s: 1.0  impulse 1: 1.0  accel 60 on 5 kg: 1.0000001
-  2.5D locked box after 2 s: pos 1.2066245 0.34834626 0.0
+  2.5D locked box after 2 s: pos 1.1441989 0.34580833 0.0
   capped fall: max speed 3.0  clamps counted 42
-  QuatBody6 vs ScrewBody6 with damping / locks / scale / force: worst position gap 0.0019804013  control without parameters 0.0009906468
+  QuatBody6 vs ScrewBody6 with damping / locks / scale / force: worst position gap 0.0019175708  control without parameters 0.0026975386
 [PASS] rigid_params - 32 / 32 checks
 --- tests/test_rng.mojo ---
 [PASS] rng - 15 / 15 checks
@@ -1598,9 +1755,9 @@ rigid in air, 0.3 s: v 0.13973546 0.18008772 6.20904e-09  w_z 3.7921658  max imb
 [PASS] rod_strand_twist - 3 / 3 checks
 --- tests/test_rolling_sphere.mojo ---
   sphere v0=3 mu=0.5: vx(1.5 s) = 2.1428554  vx(4 s) = 2.1428554  omega*r(4 s) = 2.1428554  y(4 s) = 0.49972457
-  capsule: vx = 2.0339577  want 2.0338984  omega*r = 2.0339577  y = 0.29965448
+  capsule: vx = 2.0339837  want 2.0338984  omega*r = 2.0339837  y = 0.2996553
   spin-only: vx = 1.1428576  omega*r = 1.1428576
-  ball on dynamic slab: relative vx = 2.1428888  omega*r = 2.1428888  height above slab centre = 0.69967246
+  ball on dynamic slab: relative vx = 2.142888  omega*r = 2.142888  height above slab centre = 0.69967246
 [PASS] rolling_sphere - 11 / 11 checks
 --- tests/test_rope.mojo ---
   catenary sag 1.0052663  rope 1.0072956  length 3.0027258
@@ -1680,7 +1837,7 @@ replay: scripted run equals live True  posts one frame later differ True
 --- tests/test_sat.mojo ---
 [PASS] sat - 9 / 9 checks
 --- tests/test_save.mojo ---
-  one second after loading: save vs snapshot max position difference 3.749132e-05
+  one second after loading: save vs snapshot max position difference 3.528595e-05
 [PASS] save - 11 / 11 checks
 --- tests/test_save_checkpoint.mojo ---
   tick 60: save checkpoint 1008 bytes, full checkpoint (scene snapshot) 2729 bytes
@@ -1738,11 +1895,11 @@ water : hash differs after one more tick
 [PASS] sdf_grid - 11 / 11 checks
 --- tests/test_sdf_shape.mojo ---
   sphere on the SDF plane: y 0.49972457
-  box on 13^3 grid: y 0.24972449  contacts 4  | 49^3: y 0.24972457  contacts 4
-  same box on an analytic box floor: y 0.24970748
-  20 boxes in an SDF bowl after 5 s: max speed 0.0  lowest centre above the surface 0.17213777
+  box on 13^3 grid: y 0.24972455  contacts 4  | 49^3: y 0.24972455  contacts 4
+  same box on an analytic box floor: y 0.24972436
+  20 boxes in an SDF bowl after 5 s: max speed 0.0  lowest centre above the surface 0.17213793
   ray down onto the SDF plane from y = 5: t 4.99995
-  8 m/s sphere: lowest y 0.29972798  capsule lying: y 0.2998953
+  8 m/s sphere: lowest y 0.29972798  capsule lying: y 0.29965517
 [PASS] sdf_shape - 12 / 12 checks
 --- tests/test_sediment.mojo ---
 Stokes rate 1086.7925 /s  settling speed 0.0056145834 m/s   grain vy after 0.1 s -0.0056145834
@@ -1772,10 +1929,10 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791672  two-way 0.0034571327
 --- tests/test_sequence_player.mojo ---
   at 1.125 s: clip 8 t 0.1875 weight 0.5 ; from clip 7 t 1.125 ;  at 3.5 s: clip 9 t 0.5 weight 1.0
   events 2 : 11 at tick 31   12 at tick 91 (sequence 3 )
-  platform end x 4.0333257  box x 3.8323479  released at vx 1.9999257 ;  0.5 s later x 5.0332932 (free flight 5.0332885 ) y -0.31862953 ( -0.30841184 )
+  platform end x 4.0333266  box x 3.8322737  released at vx 1.9998798 ;  0.5 s later x 5.033253 (free flight 5.0332665 ) y -0.31864634 ( -0.30843407 )
 [PASS] sequence_player - 8 / 8 checks
 --- tests/test_serialize.mojo ---
-  blob bytes: 21028
+  blob bytes: 21019
 [PASS] serialize - 8 / 8 checks
 --- tests/test_shallow_bed.mojo ---
   lake over a 0.5 m bump, 2 s: well balanced surface dev 2.3841858e-07  max |u| 5.0202283e-07 ;  naive source 0.018750906 0.17940608
@@ -1791,24 +1948,24 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791672  two-way 0.0034571327
 --- tests/test_shape.mojo ---
 [PASS] shape - 7 / 7 checks
 --- tests/test_shape_dispatch.mojo ---
-  F3 heightfield off-centre: brute y 0.24969529  bp y 0.24969529
-  F3 trimesh off-centre: brute y 0.24969448  bp y 0.24969448
+  F3 heightfield off-centre: brute y 0.2497282  bp y 0.2497282
+  F3 trimesh off-centre: brute y 0.24972823  bp y 0.24972823
   F4a sensor overlapping mesh: began 1.0  stay 9.0  ended 0.0
   F4a sensor clear of mesh: began 0.0  stay 0.0  ended 0.0
   F4b hull platform: bottom y 0.25  max speed 1.8618279e-05
   F4b off-centre trimesh: bottom y 0.049999997  max speed 0.001059859
   F4c sensor passthrough: final x 5.8333344
   F4c filtered wall: final x 5.8333344
-  F4c mesh bbox: final y 0.09963903
-  extreme degenerate triangle: brute y 0.24969509  bp y 0.24969509
-  extreme edge-seam rest: y 0.24969544  speed 0.0
+  F4c mesh bbox: final y 0.09972669
+  extreme degenerate triangle: brute y 0.24972822  bp y 0.24972822
+  extreme edge-seam rest: y 0.24972881  speed 0.0
 [PASS] shape_dispatch - 22 / 22 checks
 --- tests/test_shapes6.mojo ---
   sphere rest y: 0.29972830414772034 (radius 0.3)
-  sphere e=0.8 apex: 0.5816709518432617 (analytic 0.64)
+  sphere e=0.8 apex: 0.5816710114479064 (analytic 0.64)
   sphere-sphere: v1 1.4999998807907104 v2 1.5000001192092896 sum 3.0
-  capsule rest y: 0.19965475797653198 axis up-component: -1.1444092e-05
-  sphere-on-box: y 0.799307107925415 x -3.9476075471611694e-05
+  capsule rest y: 0.1996535211801529 axis up-component: -1.50203705e-05
+  sphere-on-box: y 0.7993238568305969 x -4.1149341996060684e-05
 [PASS] shapes6 - 10 / 10 checks
 --- tests/test_sim_cache.mojo ---
   cloth 256 points x 240 frames: cache 197486 bytes vs raw 737280 ( 26.785753038194443 % )  max error 0.0009999871
@@ -1905,8 +2062,8 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 --- tests/test_softccd.mojo ---
   no-ccd max particle x: 9.205572128295898
   ccd max particle x: -0.9510559439659119
-  plate ccd: min bottom 0.22981677949428558 cube top 0.6493436694145203
-  plate no-ccd: min bottom -0.000716709066182375
+  plate ccd: min bottom 0.329723060131073 cube top 0.649850606918335
+  plate no-ccd: min bottom -0.0007411227561533451
    hull wall: max particle x without ccd 9.205572128295898  with ccd -1.0223491191864014
    trimesh wall: max particle x without ccd 9.205572128295898  with ccd -0.9995356798171997
 [PASS] softccd - 8 / 8 checks
@@ -1926,27 +2083,27 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 --- tests/test_softstep6.mojo ---
 [PASS] softstep6 - 13 / 13 checks
 --- tests/test_solver6.mojo ---
-[PASS] solver6 - 12 / 12 checks
+[PASS] solver6 - 192 / 192 checks
 --- tests/test_solver_bp_seam.mojo ---
 [PASS] solver_bp_seam - 36 / 36 checks
 --- tests/test_solver_broadphase.mojo ---
   brute cache pairs: 16  bp cache pairs: 16
-  fast faller y: 0.24970966577529907
+  fast faller y: 0.24972617626190186
 [PASS] solver_broadphase - 4 / 4 checks
 --- tests/test_solver_stress.mojo ---
-  1:100   light box floor penetration 0.029413551  overlap with heavy 0.029509038  drift 0.0016967121  sag law 0.02758188
-  1:1000  light box floor penetration 0.25307035  overlap with heavy 0.29273093  drift 0.03238748  sag law 0.2758188
-  1:1e4   light box floor penetration 0.2520689  overlap with heavy 0.30388704  drift 0.0048254835
-  max_mass_ratio 10:  1:1000 penetration 0.0030726045  overlap 0.0031689405  drift 0.00046612194    1:1e4 penetration 0.0030736923  overlap 0.0031694174
-  floor force under 1000 kg on 1 kg (true 9809.8 N): off 8494.548  ratio 10 9810.63
-  1000 / 1 / 1 tower: worst overlap off 0.3516789  ratio 10 0.006340027   top drop off 0.7899146  ratio 10 0.012956142
-  (ratio off) asleep at step 467  woke False  bullet max x -0.9621027  worst sink 0.0004413575  asleep again -1
-  1000 on 1 kg + sleep + CCD bullet: asleep at step 38  woke True  bullet max x -0.31528065  worst sink 0.0032063276  asleep again at step 31
+  1:100   light box floor penetration 0.027674973  overlap with heavy 0.027848423  drift 0.0014677916  sag law 0.02758188
+  1:1000  light box floor penetration 0.25304946  overlap with heavy 0.29406303  drift 0.044355284  sag law 0.2758188
+  1:1e4   light box floor penetration 0.252248  overlap with heavy 0.32078856  drift 0.0233143
+  max_mass_ratio 10:  1:1000 penetration 0.0028288215  overlap 0.0029865503  drift 9.258365e-05    1:1e4 penetration 0.0028288215  overlap 0.0029865503
+  floor force under 1000 kg on 1 kg (true 9809.8 N): off 9216.584  ratio 10 9810.897
+  1000 / 1 / 1 tower: worst overlap off 0.56813264  ratio 10 0.005962193   top drop off 1.0002735  ratio 10 0.012164831
+  (ratio off) asleep at step 364  woke False  bullet max x -0.9358954  worst sink 0.0002720803  asleep again -1
+  1000 on 1 kg + sleep + CCD bullet: asleep at step 39  woke True  bullet max x -0.3000928  worst sink 0.0030305684  asleep again at step 46
   20-link chain + 100 kg: length 11.508592  rest 10.3  stretch 11.733898 %   max_mass_ratio 10: 2.1446376 %
-  1000-box block, 300 steps: lowest centre 0.24608722 (rest 0.25)  max speed 0.0  finite True
+  1000-box block, 300 steps: lowest centre 0.24624802 (rest 0.25)  max speed 0.0  finite True
   60 dominoes after 15 s: fallen 60
-  box teleported 10 cm into a stack: max speed 0.28319055  horizontal separation after 1 s 0.49903944
-  two boxes at the same point: separation after 2 s 0.5000118
+  box teleported 10 cm into a stack: max speed 0.25712582  horizontal separation after 1 s 0.49909568
+  two boxes at the same point: separation after 2 s 0.49982366
 [PASS] solver_stress - 11 / 11 checks
 --- tests/test_solvers.mojo ---
   Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 4.10527e-06 ;  IC(0)-PCG 22 iterations error 5.170703e-06 shifted 0
@@ -2045,7 +2202,7 @@ first mode T1 0.9441842 ;  rope 0.9636574 ;  strand ftl_damping 0.5 0.7913368  0
   heightfield: ray at cell (1, 1) -> triangle 6  material 8
   braking from 15 m/s: mesh asphalt 13.6419325 m (wheel material 0 ) vs box road mu 0.5 13.641933 m
                        mesh ice     150.08862 m (wheel material 1 ) vs box road mu 0.05 150.08842 m
-  restored mid-run: mesh vertex 0 x -1.9209576  (uninterrupted -1.9209576 )  box y 1.549897  same bits True
+  restored mid-run: mesh vertex 0 x -1.9209576  (uninterrupted -1.9209576 )  box y 1.549891  same bits True
 [PASS] surface_material - 8 / 8 checks
 --- tests/test_system_determinism.mojo ---
 [PASS] system_determinism - 4 / 4 checks
@@ -2056,7 +2213,7 @@ first mode T1 0.9441842 ;  rope 0.9636574 ;  strand ftl_damping 0.5 0.7913368  0
 --- tests/test_system_stack.mojo ---
 [PASS] system_stack - 9 / 9 checks
 --- tests/test_system_tiers.mojo ---
-  system_tiers: tier changes 3430 max dp 0.006805539 max dv 0.32666668 pen gap 0.00442107 bodies solved per step full 1800 tiered 627
+  system_tiers: tier changes 3430 max dp 0.006805539 max dv 0.32666668 pen gap 0.0038656127 bodies solved per step full 1800 tiered 627
 [PASS] system_tiers - 7 / 7 checks
 --- tests/test_taylor_green.mojo ---
   MAC 32^2: amplitude 0.010000002 -> 0.0036610516  decay rate 0.10048348  analytic 0.1  worst divergence 4.7431867e-09 (U/dx 0.05092958 )
@@ -2078,11 +2235,11 @@ first mode T1 0.9441842 ;  rope 0.9636574 ;  strand ftl_damping 0.5 0.7913368  0
   relative: 0.002744175924799969
 [PASS] tendon - 12 / 12 checks
 --- tests/test_terrain_deform.mojo ---
-  crate after the crater: -0.7463761  edited corners 45
+  crate after the crater: -0.7511047  edited corners 45
 [PASS] terrain_deform - 11 / 11 checks
 --- tests/test_terrain_stream.mojo ---
 loaded cells 12  colliders 12
-box rests at y 0.5290828  bottom 0.27908278  surface there 0.26696396
+box rests at y 1.7794594  bottom 1.5294594  surface there 1.5198059
 after moving 1 km: removed 12 of 12  now 11 colliders, 11 loaded
 [PASS] terrain_stream - 6 / 6 checks
 --- tests/test_tetmesh.mojo ---
@@ -2136,8 +2293,8 @@ after 3 s: gas excess heat 9043.518577069044 J/m  centroid y 0.40095794523649525
 --- tests/test_tiers.mojo ---
 [PASS] tiers - 26 / 26 checks
 --- tests/test_tiers_aggregate.mojo ---
-proxies 16  first: members 2  mass 2.0  centroid 40.0 0.4999094
-hit stack: lower box moved 0.11514282  vs untiered 0.11836243  diff 0.0032196045
+proxies 16  first: members 2  mass 2.0  centroid 40.0 0.4998927
+hit stack: lower box moved 0.11706543  vs untiered 0.11695099  diff 0.00011444092
 observer at x = 100: proxies 13
 [PASS] tiers_aggregate - 4 / 4 checks
 --- tests/test_tiers_parity.mojo ---
@@ -2146,6 +2303,8 @@ observer at x = 100: proxies 13
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
 [PASS] tile_corners - 80 / 80 checks
+--- tests/test_tile_one_way_join.mojo ---
+[PASS] tile_one_way_join - 71 / 71 checks
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trace_runtime.mojo ---
@@ -2167,15 +2326,15 @@ observer at x = 100: proxies 13
 --- tests/test_trig.mojo ---
 [PASS] trig - 11 / 11 checks
 --- tests/test_trimesh.mojo ---
-  flat mesh rest y 0.24969348  box-floor reference 0.24970952  speed 0.0
-  ramp: y 0.17349853  above surface 0.26539642  speed 0.0
-  bowl rest y — heightfield 0.28341705  triangle soup 0.28341225
-  on mesh — box 0.249694  sphere 0.24986424  hull 0.249694
-  round trip — original 0.24969348  loaded 0.24969348
+  flat mesh rest y 0.24972847  box-floor reference 0.24972738  speed 0.0
+  ramp: y 0.16817479  above surface 0.2654311  speed 0.0
+  bowl rest y — heightfield 0.28100193  triangle soup 0.2809995
+  on mesh — box 0.24972779  sphere 0.24986424  hull 0.24972779
+  round trip — original 0.24972847  loaded 0.24972847
   empty mesh, crate after 1s: -4.3204203
   zero-area mesh, crate after 1s: -4.3204203
   heightfield candidates — outside 0.0  straddling 2.0
-  valley — y 0.3847484  speed 0.0  up.y 0.9990061
+  valley — y 0.3748887  speed 0.0  up.y 1.0
 [PASS] trimesh - 18 / 18 checks
 --- tests/test_tween.mojo ---
 [PASS] tween - 359 / 359 checks
@@ -2189,7 +2348,7 @@ observer at x = 100: proxies 13
   s = 2^4: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^7: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^10: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
-  s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.2533071041107178
+  s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.24470645189285278
 [PASS] unit_scale - 12 / 12 checks
 --- tests/test_vbd_cloth.mojo ---
   max horizontal neighbour distance: 0.05003960536914813
@@ -2210,7 +2369,7 @@ observer at x = 100: proxies 13
 --- tests/test_vec.mojo ---
 [PASS] vec - 13 / 13 checks
 --- tests/test_vehicle.mojo ---
-  terrain: max tilt 0.010591209  ticks with no wheel down 55 of 420  grounded at the end 0  speed 13.062614
+  terrain: max tilt 0.010590196  ticks with no wheel down 55 of 420  grounded at the end 0  speed 13.062314
   snapshot mid-turn: chassis 9.454932 1.9256396  restored 9.454932 1.9256396  gear 1 1
 [PASS] vehicle - 90 / 90 checks
 --- tests/test_vehicle_aero.mojo ---
@@ -2226,12 +2385,12 @@ coasting from 5 m/s, 1 s: without rocket -0.107894614  with 3 kN rocket 1.618306
 --- tests/test_vehicle_kinds.mojo ---
 mixer: roll torque 0.39999998 (0.4)  total 8.0   yaw reaction 0.05 (0.05)
 hover after 4 s: y 2.000018  up.y 1.0  heading 0.9999979
-tracks 2 / 2 m/s, 3 s: forward speed 1.9999998  yaw rate -2.7446657e-16
-tracks +1 / -1 m/s from rest, 3 s: centre moved 0.00045380666  yaw rate 0.22685175  (no-slip 1.1111111111111112 )
-ramp climb, tracks 2 m/s, 10 s: slope 0.2 z 12.264356  vz 1.8041105 ; slope 0.4 z 9.480184  vz 1.5753446
-ramp hold, tracks stopped, slope 0.15: vz -0.11980483  viscous creep W sin(a) / (n k) -0.12114471
-parked on the ramp, drift 1 s -> 5 s: slope 0.15 -3.0994415e-06  m; 0.6 -8.583069e-06  m; slope 0.9 ends at z -3.3496237  (from 3)
-hitch: trailer moved 3.9998922 m, worst anchor gap 0.00029507524
+tracks 2 / 2 m/s, 3 s: forward speed 1.9999998  yaw rate 1.9423106e-16
+tracks +1 / -1 m/s from rest, 3 s: centre moved 0.00044579353  yaw rate 0.22685175  (no-slip 1.1111111111111112 )
+ramp climb, tracks 2 m/s, 10 s: slope 0.2 z 12.269812  vz 1.8041092 ; slope 0.4 z 9.973832  vz 1.5753443
+ramp hold, tracks stopped, slope 0.15: vz -0.119804844  viscous creep W sin(a) / (n k) -0.12114471
+parked on the ramp, drift 1 s -> 5 s: slope 0.15 -2.861023e-06  m; 0.6 -8.106232e-06  m; slope 0.9 ends at z -3.211745  (from 3)
+hitch: trailer moved 3.9998918 m, worst anchor gap 0.00028953314
 [PASS] vehicle_kinds - 12 / 12 checks
 --- tests/test_vehicle_seat.mojo ---
 seat after the car turned and moved: 0.23395228 0.9 5.441889
@@ -2240,7 +2399,7 @@ wall on the left: exit ok True  at x 1.6
 --- tests/test_vehicle_semitrailer.mojo ---
 [PASS] vehicle_semitrailer - 5 / 5 checks
 --- tests/test_vehicle_slope.mojo ---
-  3 s on 35 deg: dx at mu 0.45 -5.8746033  mu 0.75 5.2446976  mu 0.9 7.3349304
+  3 s on 35 deg: dx at mu 0.45 -5.874588  mu 0.75 5.2447433  mu 0.9 7.3350067
 [PASS] vehicle_slope - 3 / 3 checks
 --- tests/test_vehicle_truck.mojo ---
 [PASS] vehicle_truck - 10 / 10 checks
@@ -2264,8 +2423,8 @@ wall on the left: exit ok True  at x 1.6
 [PASS] water_seam - 3 / 3 checks
 --- tests/test_weld.mojo ---
   weld drift 0.009457117  ball drift 1.2737932  weld tilt 0.0022981202
-  landed pair: gap 0.49993035 heights 0.24970648 0.24971494
-  overlap 0.4: welded spacing 0.6000000238418579  free spacing 0.9954049587249756
+  landed pair: gap 0.49993116 heights 0.24972294 0.24972859
+  overlap 0.4: welded spacing 0.6000000238418579  free spacing 0.995385468006134
 [PASS] weld - 15 / 15 checks
 --- tests/test_wind_lbm.mojo ---
   uniform lattice flow 0.02 at 5 m/s per unit: worst node error 8.940697e-08
@@ -2316,7 +2475,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_cross_sweep.mojo ---
-[PASS] dim_cross_sweep - 111 / 111 checks
+[PASS] dim_cross_sweep - 121 / 121 checks
 --- tests/test_dim_energy.mojo ---
 [PASS] dim_energy - 49 / 49 checks
 --- tests/test_dim_events.mojo ---
@@ -2325,6 +2484,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_extreme - 59 / 59 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
+--- tests/test_dim_flyby.mojo ---
+[PASS] dim_flyby - 31 / 31 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 141 / 141 checks
 --- tests/test_dim_joint_group.mojo ---
@@ -2340,7 +2501,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_sleep.mojo ---
-[PASS] dim_sleep - 413 / 413 checks
+[PASS] dim_sleep - 409 / 409 checks
 --- tests/test_dim_sleep_mixed.mojo ---
 [PASS] dim_sleep_mixed - 276 / 276 checks
 --- tests/test_dim_planes.mojo ---
@@ -2352,7 +2513,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_sweep.mojo ---
 [PASS] dim_sweep - 28 / 28 checks
 --- tests/test_dim_tiles.mojo ---
-[PASS] dim_tiles - 138 / 138 checks
+[PASS] dim_tiles - 139 / 139 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 22
@@ -2364,13 +2525,13 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   box over the step: max x 9.355607 max y 2.7642236
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
-  settling stack, top box |f32 - f64|: 577593 nm
-[PASS] world_f64 - 5 / 5 checks
+  settling stack, top box |f32 - f64|: 9602 nm
+[PASS] world_f64 - 9 / 9 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
   spinning plank: pair with the box after one step True  pairs 1
-  deepest contact over the next 10 steps 0.0
+  deepest contact over the next 10 steps 0.013207078
   tiers graph-only: near 0 inbound 2 outbound 2  with horizons: near 0 inbound 1 outbound 2  arriving 1
 [PASS] light_cone - 7 / 7 checks
 --- tests/test_solver_gates.mojo ---
@@ -2390,8 +2551,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   2000 jittered frames ( 21 0.5 s stalls, 65 zero-length): drawn vs tick-minus-(1-alpha) error 3.0517578e-05
 [PASS] interp_runtime - 17 / 17 checks
 --- tests/test_impact_fracture.mojo ---
-  20 kg at 20 m/s: seams broken 81
-  seams broken: 60 Hz 110  240 Hz 114
+  20 kg at 20 m/s: seams broken 83
+  seams broken: 60 Hz 94  240 Hz 92
 [PASS] impact_fracture - 31 / 31 checks
 --- tests/test_ragdoll_feed.mojo ---
 [PASS] ragdoll_feed - 39 / 39 checks
@@ -2451,29 +2612,29 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
 --- tests/test_ccd_gate.mojo ---
   car at 60 m/s over the crack: lowest chassis bottom 0.1889 final x 127.4554 up 0.9997 | CCD off: 0.1889 127.4554
   the same drive without the crack: final x 126.1513 up 0.9997 | speed 1 s after the crack 45.3822 flat 44.5395
-  car dropped at 80 m/s: lowest chassis bottom -0.0002 up 1.0 | CCD off: -0.0002
-  debris: 12 fragments; crossed the wall with CCD 0 , without 5
-  NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.125
+  car dropped at 80 m/s: lowest chassis bottom -0.0011 up 1.0 | CCD off: -0.0011
+  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 16
+  NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.1329
   three walls 0.3 m apart at 2 m a step: largest x with CCD -0.125 , without -0.125
-  one-triangle wall: largest x with CCD -0.1 , without -0.1
-  1000-body train at 600 m/s: crossed 0 | 100 bodies, CCD off: crossed 14 | largest speed 600.0 off 600.0
+  one-triangle wall: largest x with CCD -0.1044 , without -0.1044
+  1000-body train at 600 m/s: crossed 0 | 100 bodies, CCD off: crossed 12 | largest speed 600.0 off 600.0
 [PASS] ccd_gate - 21 / 21 checks
 --- tests/test_hierarchy.mojo ---
 hierarchy script sparse cycles refused 511 entities removed 323
 hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] hierarchy - 68 / 68 checks
 --- tests/test_mesh_two_sided.mojo ---
-  fast, box lowest centre 0.19989482
+  fast, box lowest centre 0.19998612
   fast, sphere lowest centre 0.2
   fast, capsule lowest centre 0.19999999
-  fast, hull lowest centre 0.19989482
+  fast, hull lowest centre 0.19998612
   fast, ellipsoid lowest centre 0.19999996
-  fast, compound lowest centre 0.2
-  off the edge, box x after 0.75 s, mesh 1.1309155 box collider 1.1287652 highest 0.6999527
-  off the edge, sphere x after 0.75 s, mesh 1.125002 box collider 1.1257883 highest 0.6999917
-  off the edge, capsule x after 0.75 s, mesh 1.125002 box collider 1.1264507 highest 0.6999917
-  room: left 0 largest |coordinate| 1.4009408
-  one triangle from behind at 60 m/s: largest x -0.110308446
+  fast, compound lowest centre 0.20000012
+  off the edge, box x after 0.75 s, mesh 1.1305902 box collider 1.1305676 highest 0.6999698
+  off the edge, sphere x after 0.75 s, mesh 1.125002 box collider 1.125002 highest 0.6999917
+  off the edge, capsule x after 0.75 s, mesh 1.125002 box collider 1.125002 highest 0.6999917
+  room: left 0 largest |coordinate| 1.3005359
+  one triangle from behind at 60 m/s: largest x -0.11136883
 [PASS] mesh_two_sided - 52 / 52 checks
 --- tests/test_soft_two_sided.mojo ---
   cube on a box: mesh 0.73278767  collider 0.7327877
@@ -2493,11 +2654,11 @@ hierarchy script archetype cycles refused 471 entities removed 405
 --- tests/test_embed_entities.mojo ---
 [PASS] embed_entities - 79 / 79 checks
 --- tests/test_entity_follow.mojo ---
-  crate on the deck: largest gap 0.0006876886
+  crate on the deck: largest gap 0.00065502524
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
 [PASS] entity_follow - 54 / 54 checks
 --- tests/test_entity_events.mojo ---
-  random pile: 57504 deliveries, 853 parent changes, 28 entities left
+  random pile: 56322 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 49 / 49 checks
 --- tests/test_levels.mojo ---
 [PASS] levels - 72 / 72 checks
@@ -2533,7 +2694,158 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] collider_row - 24 / 24 checks
 --- tests/test_slot_reuse.mojo ---
   second mesh, first corner after 1 s at 1 m/s: -2.0000007 2.0 -3.0
-  crate on the plain floor after 2 s: vx 6.321352e-08
+  crate on the plain floor after 2 s: vx 7.334165e-08
 [PASS] slot_reuse - 19 / 19 checks
 --- tests/test_snapshot_rules.mojo ---
 [PASS] snapshot_rules - 23 / 23 checks
+--- tests/test_round_hull.mojo ---
+[PASS] round_hull - 83 / 83 checks
+--- tests/test_field_lanes.mojo ---
+[PASS] field_lanes - 18 / 18 checks
+--- tests/test_diff_boxes_batch.mojo ---
+   eight worlds : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 110 | nodes 2819689
+   one is not a number : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 121 | nodes 3617843
+   one overflows : numbers that differ 0 | largest relative difference of a gradient 1.028755e-05 | frames with another number of points than world 0: 118 | nodes 2810396
+[PASS] diff_boxes_batch - 14 / 14 checks
+--- tests/test_diff_boxes_grad.mojo ---
+   slides : gradient / difference (steps used)   -1.2764922 / -1.2768775 (6)  0.50836545 / 0.50834835 (6)  -0.000670077 / -0.00049670506 (6)  0.0 / 0.0 (6) | cosine 0.99999994 | ratio 0.99974424 | nodes 1301112
+   lands tilted : gradient / difference (steps used)   -0.3570465 / -0.35701248 (6)  0.29618022 / 0.2961734 (6)  0.3536337 / 0.35017136 (6)  0.0 / 0.0 (6) | cosine 0.99998903 | ratio 1.0036422 | nodes 362526
+   pushes another : gradient / difference (steps used)   -1.672114 / -1.6730082 (6)  0.3683394 / 0.36257005 (6)  0.08621883 / 0.08419014 (6)  -0.23379555 / -0.23449416 (6) | cosine 0.9999936 | ratio 1.0002079 | nodes 4369573
+   kicked from under : gradient / difference (steps used)   -1.2961556 / -1.2842913 (6)  0.4109292 / 0.41114938 (6)  -0.001653855 / -0.0014826625 (6)  -0.27287778 / -0.27250183 (6) | cosine 0.9999953 | ratio 1.0080616 | nodes 3396851
+   a capsule rolls off : gradient / difference (steps used)   -0.019458149 / -0.017271455 (6)  0.53445816 / 0.50883985 (6)  -0.0026289136 / -0.0025990088 (6)  0.00040202966 / 0.00024586878 (6) | cosine 0.99999696 | ratio 1.0504366 | nodes 2421757
+   stopped: dx/dmu -1.2763685 formula -1.2755102 ; dx/dv 0.5083339 formula 0.5102041 ; height, mass -0.0007801537 0.0
+   speed 1.1500001 (arrives at 1.2 ): gradient 0.3333332 difference 0.33332902 steps 6
+   speed 1.3000001 (arrives at 1.2 ): gradient 0.20153289 difference 0.20059824 steps 4
+[PASS] diff_boxes_grad - 30 / 30 checks
+--- tests/test_diff_boxes.mojo ---
+   dropped flat : most contact points 4 | largest distance 3.929661e-06 m | largest angle 0.00064907206 degrees 
+   slides to a stop : most contact points 4 | largest distance 1.330299e-06 m | largest angle 0.0002778767 degrees 
+   dropped on an edge : most contact points 4 | largest distance 2.384268e-06 m | largest angle 0.00012104179 degrees 
+   dropped on a corner, spinning : most contact points 4 | largest distance 9.292869e-06 m | largest angle 0.00088844204 degrees 
+   tower of five : most contact points 20 | largest distance 0.00025462778 m | largest angle 0.0013392101 degrees 
+   pyramid of six : most contact points 36 | largest distance 3.6182097e-05 m | largest angle 0.0015210039 degrees 
+   crossed beams : most contact points 20 | largest distance 7.463841e-05 m | largest angle 0.0016386128 degrees 
+   edge on an edge : most contact points 1 | largest distance 9.02312e-08 m | largest angle 1.3336371e-05 degrees 
+   capsule lying down : most contact points 2 | largest distance 4.1241924e-06 m | largest angle 0.00053958496 degrees 
+   ball and capsule on boxes : most contact points 7 | largest distance 7.257164e-05 m | largest angle 0.056274056 degrees | ball 0.024885977
+   a thrown plank : most contact points 0 | largest distance 0.0 m | largest angle 0.0015863419 degrees 
+   bounces, e = 0.5 : most contact points 4 | largest distance 1.0635257e-05 m | largest angle 0.00075593183 degrees 
+   bounces, e = 1.0 : most contact points 4 | largest distance 3.3185459e-06 m | largest angle 0.00044504926 degrees 
+   bounces off its edge : most contact points 4 | largest distance 2.2745635e-07 m | largest angle 4.8606467e-05 degrees 
+   arrives below the threshold : most contact points 4 | largest distance 5.6537087e-06 m | largest angle 0.00012208565 degrees 
+   the bouncier of the two decides : most contact points 4 | largest distance 1.8626451e-09 m | largest angle 2.5808156e-05 degrees 
+   lands on two ledges at once : most contact points 8 | largest distance 1.2014806e-07 m | largest angle 2.2632434e-05 degrees 
+   ball and capsule bounce : most contact points 7 | largest distance 2.949082e-06 m | largest angle 4.48186e-05 degrees | ball 0.00010818763
+   hit from the side : most contact points 12 | largest distance 2.6234113e-06 m | largest angle 0.0001578522 degrees 
+[PASS] diff_boxes - 38 / 38 checks
+--- tests/test_manifold_field.mojo ---
+   box, box:  317 touch, 193 with several points, 94 edge to edge, 0 side by side; largest difference 5.1056867e-07 depth 2.682209e-07
+   box, box:  271 derivatives compared; largest difference of the good ones 0.000101919846
+   sphere, box:  302 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 2.1699616e-07 depth 1.1920929e-07
+   sphere, box:  298 derivatives compared; largest difference of the good ones 0.0028790478
+   capsule, box:  322 touch, 61 with several points, 0 edge to edge, 87 side by side; largest difference 0.00057499955 depth 2.3841858e-07
+   capsule, box:  230 derivatives compared; largest difference of the good ones 0.0016612629
+   sphere, sphere:  280 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 3.85177e-06 depth 3.8146973e-06
+   sphere, sphere:  263 derivatives compared; largest difference of the good ones 0.001361482
+   capsule, sphere:  321 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 7.172398e-06 depth 1.1920929e-07
+   capsule, sphere:  296 derivatives compared; largest difference of the good ones 0.00095792115
+   capsule, capsule:  331 touch, 0 with several points, 0 edge to edge, 88 side by side; largest difference 4.3962214e-06 depth 1.7881393e-07
+   capsule, capsule:  217 derivatives compared; largest difference of the good ones 0.0009717345
+[PASS] manifold_field - 49 / 49 checks
+--- tests/test_diff_restitution.mojo ---
+   falls flat : d height / d restitution 1.4275396 , / d start -0.022549737 , / d speed 0.22841583
+     off the differences by 0.0034685314 of the gradient
+   falls on its edge : d height / d restitution 0.6043831 , / d start 0.92802376 , / d speed -0.2776405
+     off the differences by 0.60040057 of the gradient
+   on a bouncy ledge : d height / d restitution 1.4275396 , / d start -0.022549897 , / d speed 0.22841585
+     off the differences by 0.0034582051 of the gradient
+   ball on a plane : d height / d restitution 1.4275542 , / d start 0.0 , / d speed 0.21999986
+     off the differences by 2.6721907e-06 of the gradient
+   falls flat: arrives at frame 24 with 3.919996 m/s; formula 1.3066654 gradient 1.3066518
+   scene 0 : numbers that differ 0 | largest relative difference of a gradient 1.6813243e-07
+   scene 1 : numbers that differ 0 | largest relative difference of a gradient 1.1989762e-07
+   scene 2 : numbers that differ 0 | largest relative difference of a gradient 1.7462297e-07
+   scene 3 : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_restitution - 25 / 25 checks
+--- tests/test_sysid_boxes.mojo ---
+   column of 2, mu 0.35, e 0.5 : largest error of 4 starts 1.3113022e-06 | 71 rollouts
+      with 1 mm of noise 4.5895576e-06 7.110834e-05
+   column of 2, mu 0.6, e 0.45 : largest error of 4 starts 1.0728836e-06 | 66 rollouts
+      with 1 mm of noise 0.00022888184 0.00020650029
+   column of 2, mu 0.2, e 0.7 : largest error of 4 starts 1.0728836e-06 | 52 rollouts
+      with 1 mm of noise 7.157028e-05 2.1636486e-05
+   column of 2, mu 0.9, e 0.95 : largest error of 4 starts 1.0550022e-05 | 93 rollouts
+      with 1 mm of noise 0.0006058812 4.0113926e-05
+   column of 3, mu 0.35, e 0.5 : largest error of 4 starts 4.23193e-06 | 60 rollouts
+      with 1 mm of noise 0.00018462539 5.853176e-05
+   column of 3, mu 0.6, e 0.45 : largest error of 4 starts 5.1259995e-06 | 49 rollouts
+      with 1 mm of noise 0.0006299615 0.00015771389
+   column of 3, mu 0.2, e 0.7 : largest error of 4 starts 1.1920929e-06 | 90 rollouts
+      with 1 mm of noise 6.394088e-05 0.00023162365
+   column of 3, mu 0.9, e 0.95 : largest error of 4 starts 3.5762787e-06 | 64 rollouts
+      with 1 mm of noise 0.00063204765 0.00023001432
+[PASS] sysid_boxes - 24 / 24 checks
+--- tests/test_least_squares.mojo ---
+   valley: x 0.99999976 0.9999996 after 32 evaluations, cost 2.060574e-13
+   decay: k 1.5000035 after 14 evaluations
+[PASS] least_squares - 15 / 15 checks
+--- tests/test_diff_joints.mojo ---
+   pendulum : d / d size -0.83171165 , / d speed 0.026948728
+     off the differences by 1.4762997e-05 of the gradient
+   ball bob : d / d size -1.8519187 , / d speed -0.17478724
+     off the differences by 4.001443e-05 of the gradient
+   door hit by a ball : d / d size 1.2408887 , / d speed -0.17786857
+     off the differences by 0.0005591018 of the gradient
+   chain on the floor : d / d size 7.026618 , / d speed 1.1742792
+     off the differences by 0.0115627255 of the gradient
+   leaning hinge : d / d size 0.5537944 , / d speed -0.26572502
+     off the differences by 4.0253453e-05 of the gradient
+   folding pair : d / d size -2.6614242 , / d speed -0.15603262
+     off the differences by 3.780406e-05 of the gradient
+   pendulum : largest distance 5.470979e-07 m | largest angle 0.00043338962 degrees | joints open by 0.00282654 m | contacts 0
+   ball bob : largest distance 1.7259637e-06 m | largest angle 0.00027196677 degrees | joints open by 0.012495093 m | contacts 0
+   door hit by a ball : largest distance 1.3924067e-06 m | largest angle 0.00017628868 degrees | joints open by 0.00071961613 m | contacts 1
+   chain on the floor : largest distance 5.358259e-06 m | largest angle 0.009020057 degrees | joints open by 0.018425215 m | contacts 8
+   leaning hinge : largest distance 4.5976785e-07 m | largest angle 8.308776e-05 degrees | joints open by 0.001991179 m | contacts 0
+   folding pair : largest distance 3.3760914e-06 m | largest angle 0.0013735362 degrees | joints open by 0.009195705 m | contacts 5
+   small swing: angle -0.019741807 (formula -0.019800832 ) | d angle / d length -0.0067972876 (formula -0.0069341944 )
+   eight worlds, pendulum : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, ball bob : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, door hit by a ball : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, chain on the floor : numbers that differ 0 | largest relative difference of a gradient 7.145763e-06
+   eight worlds, leaning hinge : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, folding pair : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_joints - 51 / 51 checks
+--- tests/test_impact_time.mojo ---
+     rolls at once : off the differences by 1.4334917e-05
+     slides on : off the differences by 9.894371e-06
+     box stops dead : off the differences by 2.682209e-06
+     bounces : off the differences by 1.4409423e-05
+     ball into ball : off the differences by 5.9604645e-08
+     box into a row : off the differences by 0.0013858676
+     ball on a sliding box : off the differences by 1.8536812e-05
+     ball hinged to a box : off the differences by 0.02467388
+   rolls at once : derivative off the exact one by 1.0152433 %, with 16 substeps 0.20423432 %, without the option 100.0 %
+   slides on : derivative off the exact one by 0.44554552 %, with 16 substeps 0.10711244 %, without the option 100.0 %
+   box stops dead : derivative off the exact one by 1.1140846 %, with 16 substeps 0.30249935 %, without the option 296.68588 %
+   bounces : derivative off the exact one by 4.2607293 %, with 16 substeps 1.1357234 %, without the option 83.08724 %
+   ball into ball : derivative off the exact one by 5.9604645e-06 %, with 16 substeps 5.9604645e-06 %, without the option 100.0 %
+   box into a row : derivative off the exact one by 0.20107031 %, with 16 substeps 0.006508827 %, without the option 0.04272461 %
+   with and without the option, rolls at once : at most 5.2452087e-06 m apart
+   with and without the option, slides on : at most 0.0 m apart
+   with and without the option, box stops dead : at most 0.00012954058 m apart
+   with and without the option, bounces : at most 0.013548493 m apart
+   with and without the option, ball into ball : at most 0.0 m apart
+   with and without the option, box into a row : at most 0.0033099577 m apart
+   with and without the option, ball on a sliding box : at most 5.8288402e-05 m apart
+   with and without the option, ball hinged to a box : at most 0.012528066 m apart
+   five boxes set down from 2 cm apart, after 4 s: at most 0.00057232456 m apart, speed of the top one 2.0298387e-05
+   eight worlds, rolls at once : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, slides on : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box stops dead : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, bounces : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, ball into ball : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box into a row : numbers that differ 0 | gradients differ by at most 3.5762787e-07
+   eight worlds, ball on a sliding box : numbers that differ 0 | gradients differ by at most 2.9802322e-08
+   eight worlds, ball hinged to a box : numbers that differ 0 | gradients differ by at most 4.7683716e-07
+[PASS] impact_time - 53 / 53 checks

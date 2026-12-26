@@ -121,6 +121,7 @@ from .dim_joint import (
 from collision.toi import swept_box_toi
 from .distance2d import cast, distance, CAST_TOLERANCE
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
+from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, solid_for_cast, ONE_WAY_TOLERANCE
 
@@ -298,6 +299,56 @@ struct _SweepHit(Copyable, ImplicitlyCopyable, Movable):
     @staticmethod
     def miss() -> Self:
         return Self(False, 1, Vec2(0, 0))
+
+
+@fieldwise_init
+struct _Past3(Way):
+    """Past a sphere or a box that turns about its centre."""
+
+    var shape: Shape3
+    var arm: Vec3  # from its centre to the ball's at the start
+    var go: Vec3  # relative velocity
+    var axis: Vec3
+    var spin: Real
+
+    def gap(self, t: Real) -> Real:
+        var p = self.arm + self.go * t
+        if self.shape.kind == SHAPE3_SPHERE:
+            return sqrt(dot(p, p)) - self.shape.r
+        if self.spin != 0:
+            p = Quat.from_axis_angle(self.axis, -self.spin * t).rotate(p)
+        var off = Vec3(0, 0, 0, 0)
+        off[0] = max(abs(dot(p, self.shape.a0)) - self.shape.h[0], Real(0))
+        off[1] = max(abs(dot(p, self.shape.a1)) - self.shape.h[1], Real(0))
+        off[2] = max(abs(dot(p, self.shape.a2)) - self.shape.h[2], Real(0))
+        return sqrt(dot(off, off))
+
+
+def ball_passes[D: Int](ball: ShapeT[D], at: VT[D], v: VT[D], m: ManT[D], shape: ShapeT[D], c: VT[D], vel: VT[D], spin: BT[D], dt: Real) -> Bool:
+    """Is `ball` one that the contact `m` would push in this tick, though it
+    goes by the other shape (`flyby.circle_passes`)?"""
+    comptime if D == 2:
+        return circle_passes(
+            rebind[Poly2](ball), rebind[Vec2](at), rebind[Vec2](v), rebind[Manifold2](m), rebind[Poly2](shape), rebind[Vec2](c), rebind[Vec2](vel), rebind[Real](spin), dt
+        )
+    else:
+        var b = rebind[Shape3](ball)
+        if b.kind != SHAPE3_SPHERE or man_count[D](m) != 1 or man_sep[D](m, 0) <= 0:
+            return False
+        var p = rebind[Vec3](man_point[D](m, 0))
+        var n = rebind[Vec3](man_normal[D](m))
+        var turn = rebind[Vec3](spin)
+        var closing = dot(n, rebind[Vec3](vel) + cross(turn, p - rebind[Vec3](c)) - rebind[Vec3](v))
+        if (closing if dot(n, rebind[Vec3](at) - p) > 0 else -closing) * dt * PUSHES <= man_sep[D](m, 0):
+            return False
+        var s = rebind[Shape3](shape)
+        var rate = sqrt(dot(turn, turn)) if s.kind != SHAPE3_SPHERE else Real(0)
+        var arm = rebind[Vec3](at - c)
+        var go = rebind[Vec3](v - vel)
+        var fast = sqrt(dot(go, go))
+        if rate > 0:
+            fast += rate * (sqrt(dot(arm, arm)) + fast * dt * PUSHES)
+        return stays_off(_Past3(s, arm, go, turn, rate), fast, rate > 0, b.r + GRAZE, dt * PUSHES)
 
 
 def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
@@ -2157,7 +2208,9 @@ struct World[D: Int](Movable):
         `test_dim_extreme` 9.)"""
         var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
         var mc = man_count[Self.D](m)
-        if mc == 0 or ((self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m)):
+        if mc == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
+            return False
+        if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
             return False
         var closing = min(vdot[Self.D](man_normal[Self.D](m), self.v[b] - self.v[a]), Real(0)) * dt
         for k in range(mc):
@@ -2234,7 +2287,7 @@ struct World[D: Int](Movable):
         var a = min(i, j)
         var b = max(i, j)
         var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
-        if man_count[Self.D](m) == 0:
+        if man_count[Self.D](m) == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
             return
         if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
             return
@@ -2324,7 +2377,10 @@ struct World[D: Int](Movable):
                 if self.tiles.kinds[y * self.tiles.width + x] == Tile.empty:
                     continue
                 var tm = collide_tile(self.tiles, x, y, rebind[Poly2](self.world_shape[i]), spec, one_way)
-                if tm.count > 0:
+                if tm.count > 0 and not circle_passes_tile(
+                    self.tiles, x, y, rebind[Poly2](self.world_shape[i]), rebind[Vec2](self.c[i]), rebind[Vec2](self._on_the_way(i, dt)), tm,
+                    rebind[Vec2](self.lo[i]), rebind[Vec2](self.hi[i]), spec, one_way, dt
+                ):
                     var cell = y * self.tiles.width + x
                     self._add_contact(-1, i, cell, (i << 32) | _TILE_BIT | cell, rebind[Self.M](tm))
 
@@ -2378,6 +2434,23 @@ struct World[D: Int](Movable):
     def _speculative(self, i: Int, j: Int, dt: Real) -> Real:
         var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
         return SPECULATIVE + vlen[Self.D](dv) * dt
+
+    def _on_the_way(self, i: Int, dt: Real) -> Self.V:
+        """The mean velocity of body i in the tick when nothing touches it."""
+        if self.motion[i] != Motion.dynamic:
+            return self.v[i]
+        var g = self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]
+        if self._locks and self.locked[i]:
+            g = g * self.free_lin[i]
+        return self.v[i] + g * (dt * Real(self.substeps + 1) / Real(2 * self.substeps))
+
+    def _passes(self, i: Int, j: Int, m: Self.M, dt: Real) -> Bool:
+        """Is body i a ball that goes by body j in this tick? A one-way
+        body keeps its contact: of a row of them the next one does not hold
+        what comes to its corner."""
+        if self.one_way[j]:
+            return False
+        return ball_passes[Self.D](self.world_shape[i], self.c[i], self._on_the_way(i, dt), m, self.world_shape[j], self.c[j], self._on_the_way(j, dt), self.w[j], dt)
 
     def _one_way_ok(self, a: Int, b: Int, m: Self.M) -> Bool:
         var n = man_normal[Self.D](m)

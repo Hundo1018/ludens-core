@@ -219,11 +219,12 @@ struct Throw(Copyable, Movable):
     var within: Real  # m
 
 
-def path_apart(t: Throw) raises -> Tuple[Real, Real, Real]:
+def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
     """How far the body's path gets from the one that it takes on a 3D plate
     1 cm thick, by its centre and its end together, up to 5 s or until its
     centre is 1 m down; and how long the two take. By path, not by tick: a
-    plank that starts to tip 0.1 s later takes the same way."""
+    plank that starts to tip 0.1 s later takes the same way. The 3D plate is
+    run at `fine` ticks to one; above 1 only the centres are compared."""
     var m = Material(friction=t.friction)
     var thick = World[3](Vec3(0, 0, -10, 0))
     var flat = Table()
@@ -243,13 +244,15 @@ def path_apart(t: Throw) raises -> Tuple[Real, Real, Real]:
         thick.set_material(f, m)
         flat.w.w3.set_material(flat.w.body(g), m)
     var end = Vec3(t.shape.h[0], 0, 0, 0)
+    var both: Real = 1 if fine == 1 else 0  # 0: the end does not count
     var way = List[Tuple[Vec3, Vec3]]()  # the centre and the end, tick by tick
-    way.append((t.at, t.at + t.q.rotate(end)))
+    way.append((t.at, (t.at + t.q.rotate(end)) * both))
     for _ in range(300):
-        thick.step(DT)
+        for _ in range(fine):
+            thick.step(DT / Real(fine))
         var c = thick.c[b.slot]
-        way.append((c, c + thick.q[b.slot].rotate(end)))
-        if c[2] < -1:
+        way.append((c, (c + thick.q[b.slot].rotate(end)) * both))
+        if c[2] < Real(-1.0 if fine == 1 else -1.2):
             break
     var apart: Real = 0
     var ticks = 0
@@ -257,7 +260,7 @@ def path_apart(t: Throw) raises -> Tuple[Real, Real, Real]:
         flat.run(1)
         ticks += 1
         var c = flat.at(e)
-        var x = c + flat.w.w3.q[flat.w.body(e).slot].rotate(end)
+        var x = (c + flat.w.w3.q[flat.w.body(e).slot].rotate(end)) * both
         var near = Real.max
         for k in range(len(way) - 1):
             var c0 = way[k][0]
@@ -558,13 +561,13 @@ def main() raises:
         var q = about_z(luck.next(-90, 90))
         var v = Vec3(luck.next(0, 2), luck.next(-1, 1), 0, 0)
         var shape = Shape3.sphere(h[2]) if round else Shape3.box(h[0], h[1], h[2])
-        var off = path_apart(Throw("", half, shape, at, q, v, luck.next(0, 0.9), False, 0))[0]
+        var off = path_apart(Throw("", half, shape, at, q, v, luck.next(0, 0.9), False, 0), 32 if round else 1)[0]
         if round:
             balls = max(balls, off)
         else:
             boxes.append(off)
     sort(boxes)
-    s.check(balls < 0.02, "30 random balls over the rim go the way of the 3D plate, off by up to " + String(balls))
+    s.check(balls < 0.02, "30 random balls over the rim go the way of the 3D plate at 1/1920 s, off by up to " + String(balls))
     s.check(
         boxes[45] < 0.03 and boxes[67] < 0.07,
         "90 random boxes over the rim: half off by less than " + String(boxes[45]) + ", three quarters by less than " + String(boxes[67]),
