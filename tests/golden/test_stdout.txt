@@ -92,7 +92,8 @@ channel: on True  re-cast while channelling Refusal.blocked_tag  cancel True Fal
   largest |d(y)/du| — generated 0.0  gradcheck best error vs differences 0.0
   forward dual d(x)/d(u[2]): 0.64465266  generated: 0.64465237
   long rollout (800 steps) final y: -0.022866666
-[PASS] adjoint - 27 / 27 checks
+  24 random programs: squares 10  products written over an operand 22  values a step 120  derivatives not 0 289 of 1176
+[PASS] adjoint - 38 / 38 checks
 --- tests/test_ai_bt.mojo ---
 [PASS] ai_bt - 25 / 25 checks
 --- tests/test_ai_decision.mojo ---
@@ -2849,3 +2850,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
    eight worlds, ball on a sliding box : numbers that differ 0 | gradients differ by at most 2.9802322e-08
    eight worlds, ball hinged to a box : numbers that differ 0 | gradients differ by at most 4.7683716e-07
 [PASS] impact_time - 53 / 53 checks
+--- tests/test_tape.mojo ---
+[PASS] tape - 19 / 19 checks
