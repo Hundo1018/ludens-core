@@ -2526,7 +2526,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
-[PASS] world_f64 - 7 / 7 checks
+[PASS] world_f64 - 8 / 8 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
@@ -2789,3 +2789,30 @@ hierarchy script archetype cycles refused 471 entities removed 405
    valley: x 0.99999976 0.9999996 after 32 evaluations, cost 2.060574e-13
    decay: k 1.5000035 after 14 evaluations
 [PASS] least_squares - 15 / 15 checks
+--- tests/test_diff_joints.mojo ---
+   pendulum : d / d size -0.83171165 , / d speed 0.026948728
+     off the differences by 1.4762997e-05 of the gradient
+   ball bob : d / d size -1.8519187 , / d speed -0.17478724
+     off the differences by 4.001443e-05 of the gradient
+   door hit by a ball : d / d size 1.2408887 , / d speed -0.17786857
+     off the differences by 0.0005591018 of the gradient
+   chain on the floor : d / d size 7.026618 , / d speed 1.1742792
+     off the differences by 0.0115627255 of the gradient
+   leaning hinge : d / d size 0.5537944 , / d speed -0.26572502
+     off the differences by 4.0253453e-05 of the gradient
+   folding pair : d / d size -2.6614242 , / d speed -0.15603262
+     off the differences by 3.780406e-05 of the gradient
+   pendulum : largest distance 5.470979e-07 m | largest angle 0.00043338962 degrees | joints open by 0.00282654 m | contacts 0
+   ball bob : largest distance 1.7259637e-06 m | largest angle 0.00027196677 degrees | joints open by 0.012495093 m | contacts 0
+   door hit by a ball : largest distance 1.3924067e-06 m | largest angle 0.00017628868 degrees | joints open by 0.00071961613 m | contacts 1
+   chain on the floor : largest distance 5.358259e-06 m | largest angle 0.009020057 degrees | joints open by 0.018425215 m | contacts 8
+   leaning hinge : largest distance 4.5976785e-07 m | largest angle 8.308776e-05 degrees | joints open by 0.001991179 m | contacts 0
+   folding pair : largest distance 3.3760914e-06 m | largest angle 0.0013735362 degrees | joints open by 0.009195705 m | contacts 5
+   small swing: angle -0.019741807 (formula -0.019800832 ) | d angle / d length -0.0067972876 (formula -0.0069341944 )
+   eight worlds, pendulum : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, ball bob : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, door hit by a ball : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, chain on the floor : numbers that differ 0 | largest relative difference of a gradient 7.145763e-06
+   eight worlds, leaning hinge : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, folding pair : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_joints - 51 / 51 checks
