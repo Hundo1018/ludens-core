@@ -128,8 +128,8 @@ def random_2d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool, Bool]:
     return (near - r, touched, also)
 
 
-def random_3d(mut dice: Dice, box: Bool) raises -> Tuple[Real, Bool]:
-    """A sphere past a sphere or a box."""
+def random_3d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool]:
+    """A sphere past a sphere (0), a box (1) or a capsule (2)."""
     var r = dice.next(0.1, 0.6)
     var h = Vec3(dice.next(0.3, 1), dice.next(0.3, 1), dice.next(0.3, 1), 0)
     var u = Vec3(dice.next(-10, 10), dice.next(-10, 10), dice.next(-10, 10), 0)
@@ -145,7 +145,7 @@ def random_3d(mut dice: Dice, box: Bool) raises -> Tuple[Real, Bool]:
     var at = off - way * dot(off, way)
     var v = way * fast
     var w = World[3](Vec3(0, 0, 0, 0))
-    var shape = Shape3.box(h[0], h[1], h[2]) if box else Shape3.sphere(h[0])
+    var shape = Shape3.box(h[0], h[1], h[2]) if kind == 1 else (Shape3.capsule(h[0], h[1]) if kind == 2 else Shape3.sphere(h[0]))
     var b = w.add_body(shape, u * -when, Quat.from_axis_angle(axis, -turn * when) * lean, Motion.kinematic, 1).slot
     w.v[b] = u
     w.w[b] = axis * turn
@@ -156,10 +156,11 @@ def random_3d(mut dice: Dice, box: Bool) raises -> Tuple[Real, Bool]:
     for k in range(ticks * 64):
         var t = Real(k) * DT / 64 - when
         var p = at + v * t - u * t
-        if box:
+        if kind > 0:
             var q = (Quat.from_axis_angle(axis, turn * t) * lean).conjugate().rotate(p)
-            var d = Vec3(max(abs(q[0]) - h[0], 0), max(abs(q[1]) - h[1], 0), max(abs(q[2]) - h[2], 0), 0)
-            near = min(near, sqrt(dot(d, d)))
+            var line = kind == 2  # what is within h[0] of a line
+            var d = Vec3(abs(q[0]) if line else max(abs(q[0]) - h[0], 0), max(abs(q[1]) - h[1], 0), abs(q[2]) if line else max(abs(q[2]) - h[2], 0), 0)
+            near = min(near, sqrt(dot(d, d)) - (h[0] if line else Real(0)))
         else:
             near = min(near, sqrt(dot(p, p)) - h[0])
         if k == 0 and near < r + 0.03:
@@ -324,8 +325,8 @@ def main() raises:
             s.check(count == 0, "D = " + String(d) + ", past a " + ("box" if box else "ball") + ": of 320 pushed " + String(count) + ", at most " + String(worst) + " m/s")
 
     # 2. random ones
-    var names = ["2D past a circle", "2D past a box", "2D past a capsule", "2D past tiles", "3D past a ball", "3D past a box"]
-    for kind in range(6):
+    var names = ["2D past a circle", "2D past a box", "2D past a capsule", "2D past tiles", "3D past a ball", "3D past a box", "3D past a capsule"]
+    for kind in range(7):
         var dice = Dice(UInt64(40 + kind))
         var free = 0
         var pushed = 0
@@ -339,7 +340,7 @@ def main() raises:
                 f = (g[0], g[1])
                 other += Int(g[1] != g[2])
             else:
-                f = random_3d(dice, kind == 5)
+                f = random_3d(dice, kind - 4)
             if f[0] > 0.03:
                 free += 1
                 pushed += Int(f[1])
