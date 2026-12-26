@@ -2700,3 +2700,10 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_rules - 23 / 23 checks
 --- tests/test_round_hull.mojo ---
 [PASS] round_hull - 83 / 83 checks
+--- tests/test_soft_surface.mojo ---
+  debris offset 0 corners inside 0 stored J 0.14922482 moved m 3.4240261e-07
+  debris offset 1 corners inside 0 stored J 0.57598794 moved m 0.00025698496
+  debris offset 2 corners inside 0 stored J 0.69631374 moved m 0.00045923467
+  debris offset 3 corners inside 0 stored J 0.14893427 moved m 9.559998e-07
+  debris offset 194 corners inside 0 stored J 0.14763092 moved m 2.40274e-07
+[PASS] soft_surface - 47 / 47 checks
