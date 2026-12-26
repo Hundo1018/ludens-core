@@ -506,9 +506,9 @@ def make_contact[B: Body6](
         var ca = round_core(bset, colliders, rc.a, p, rc.m.normal, kid_a)
         var cb = round_core(bset, colliders, rc.b, p, rc.m.normal, kid_b)
         # A round side's lever arm must reach its real surface: the
-        # narrowphase puts e.g. a sphere-on-box point on the margin-inflated
-        # face, half a speculative margin inside the ball, and friction
-        # there makes a ball roll at omega * (r - margin/2) == v. Slide the
+        # narrowphase puts a point between two balls midway, a gap away from
+        # both, and one between a ball and a box on the box; friction at a
+        # distance r + gap makes a ball roll at omega * (r + gap) == v. Slide the
         # point along the normal (both anchors together, so separation is
         # unchanged) to the round surface, or midway between two of them.
         if ca or cb:
@@ -520,6 +520,13 @@ def make_contact[B: Body6](
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
+        elif rc.m.depths[k] < 0 and (sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield):
+            # A point on a mesh lies on the triangle; the corner that comes
+            # down on it is still a gap away, up to 10 cm for a fast body.
+            # That corner is the anchor: a body that turns by 0.4 rad in the
+            # step brings it 9 mm lower than the turn of the point below it
+            # would say, and that is how deep it ended up in the floor.
+            p = p + rc.m.normal * rc.m.depths[k]
         if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)

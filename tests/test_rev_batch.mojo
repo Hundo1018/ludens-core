@@ -4,7 +4,7 @@
 
 8 worlds of test_diffsolver's slide-to-roll scene (a 0.5 m sphere on the
 ground, launch speed 0.5 k m/s in world k, friction 0.5) stepped 1.5 s in
-ONE `SphereWorld[RevBatch[8]]`; one backward sweep gives d x / d vx0 and
+ONE `DiffWorld[RevBatch[8]]`; one backward sweep gives d x / d vx0 and
 d x / d mu for all 8.
 
   1. Ordinary: lane k of both gradients and of the primal x matches a
@@ -23,15 +23,16 @@ from std.math import isfinite
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, WorldType
 from geometry.field import SolverField, RevReal, Tape, rev_seed, BatchReal, RevBatch, BatchTape, rev_batch_seed
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 
 comptime DT: Real = 1.0 / 60.0
 comptime W = 8
 comptime FRAMES = 90
 
 
-def run[F: SolverField](vx0: F, mu: F) -> SphereWorld[F]:
-    var w = SphereWorld[F]()
+def run[F: SolverField](vx0: F, mu: F) -> DiffWorld[F]:
+    var w = DiffWorld[F]()
     w.mu = mu
     _ = w.add_plane(Vec3(0, 1, 0, 0), 0)
     _ = w.add_sphere(V3[F](F.zero(), F.const(0.5), F.zero()), V3[F](vx0, F.zero(), F.zero()), F.const(0.5), F.const(1))

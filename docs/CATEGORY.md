@@ -54,7 +54,7 @@ F_arch(W) ───F_arch(f)────▶  F_arch(W')
 | 剛體變換表示 motor/DQ/mat4/quat | geometry/motor.mojo、dualquat.mojo、mat.mojo、quat.mojo | SE(3) 表示函子(§3) | `test_motor_parity` | `bench_ga` |
 | 蒙皮 DLB vs LBS | geometry/skinning.mojo | 表示函子在蒙皮插值上的作用 | `test_skinning` | `bench_ga`(skin rows) |
 | `Field`(RealF/DualReal/DualBatch/RevReal tape / comptime 生成伴隨)+ `GMV` vs 特化 | geometry/field.mojo、gmv.mojo、physics/adjoint.mojo | 對偶數函子(切叢提升)+ 伴隨函子(反向掃,執行期 tape 與編譯期展開兩實作);係數環參數化 | `test_diffsim`、`test_gmv_ad`、`test_adjoint`、`test_laws` | `bench_diffsim` |
-| CCD 階段 speculative vs swept/TOI;TOI 求解:盒專用 swept-SAT(閉式)vs 保守推進(GJK 距離,任意凸 / 網格,17.46) | physics/solver6.mojo、collision/toi.mojo、physics/ccd6.mojo | 同一「不穿隧」謂詞的一階(裕度)與二階(掃掠)保證;慢速路徑逐位一致;保守推進的 TOI 恆 ≤ 精確值 | `test_ccd6`、`test_ccd_shapes` | `bench_ccd`、`bench_ccd_shapes` |
+| CCD 階段 speculative vs swept/TOI;TOI 求解:保守推進(GJK 距離,任意凸 / 網格,含自轉,17.46),以盒專用 swept-SAT(閉式)當測試的對照 | physics/solver6.mojo、collision/toi.mojo、physics/ccd6.mojo | 同一「不穿隧」謂詞的一階(裕度)與二階(掃掠)保證;慢速路徑逐位一致;不轉的盒對,保守推進的 TOI 恆 ≤ 精確值 | `test_ccd6`、`test_ccd_shapes` | `bench_ccd`、`bench_ccd_shapes` |
 | 接觸摩擦錐 金字塔(逐軸夾)vs 橢圓(切向向量夾於圓盤);靜 / 動摩擦;滾動 / 扭轉阻力(17.50) | physics/contact6.mojo(`solve_contact`、`_solve_rolling`)、physics/solver_config.mojo(`friction_cone`) | 同一 Coulomb 錐的兩種多面 / 圓近似:未達上限時兩者走相同步驟;μ = 0 時逐位相同;沿切向基底軸滑動時上限相同(差 < 1 mm),45° 時金字塔上限為 √2 μN;滾動 / 扭轉係數 0 時不進該分支(預設場景逐位不變) | `test_contact_model` | `bench_contact_model` |
 | 接觸法向求解 逐點 GS vs 逐 manifold 塊求解(小型 LCP,主動集列舉)(17.50) | physics/contact6.mojo(`_block_normal`、`_block_try`)、physics/solver_config.mojo(`contact_solver`) | 同一 manifold 法向互補問題的兩種解法:單點 manifold 與黏附時塊求解即逐點路徑(逐位相同);靜置箱高度差 < 1e-5 m;四點共面的秩虧 A 以 1e-4 相對對角正則化取最小範數分配 | `test_contact_block` | `bench_contact_model` |
 | 布料彎曲 跨邊距離 vs 帶號雙面角(17.56) | physics/cloth.mojo(`BEND_CROSS_EDGE` / `BEND_DIHEDRAL`、`_dihedral`) | 同一彎曲能的兩種約束:平面內等比拉伸時雙面角約束不動(1e-17 m)、跨邊距離約束拉回(0.078 m);預設跨邊,改模型前後輸出逐字相同 | `test_cloth_models` | `bench_cloth_mesh` |
@@ -343,7 +343,7 @@ O(island size) 或常數(最後一段倍率略高於線性,讀作單次呼叫量
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
 | 接觸求解的係數環:`RealF` / `DualReal` / `DualBatch` / `RevReal` / `BatchReal[W]`(`SolverField`) | geometry/field.mojo、physics/diffsolver.mojo | 同一個「一幀」態射在五個係數環上的像;分支全部改寫為指示函數 `positive`(導數定義為 0 = 接觸開關的次梯度約定),所以批次的各 lane 走不同分支仍是同一條指令流 | `test_diffsolver`(`RealF` 對 `ContactScene6`:落下 / 三球疊 / 滑轉滾;DualReal / DualBatch / RevReal / 中央差分四方梯度一致;批次 lane 對純量世界 ≤1e-4;NaN 世界不外溢;無接觸 = 精確彈道、μ=0 不自轉、重合球心有限、靜止高度對落下高度導數為 0) | `bench_diffsolver`(世界佈局:純量循序 / SIMD 8 lane / lane × 核,N=1..4096;梯度:FD / DualReal / DualBatch / RevReal,NP=1..16) |
-| 解算器實作:`ContactScene6`(具體 `Vec3`/`Real`,全功能)vs `SphereWorld[F]`(可微子集:動態球 + 靜態平面) | physics/solver6.mojo + contact6.mojo、physics/diffsolver.mojo | 同一接觸演算法的兩個實作;子集邊界寫在 diffsolver 檔頭 | 同上(parity 容差 1e-4..5e-3,非逐位:運算分組不同) | 同上 |
+| 解算器實作:`ContactScene6`(具體 `Vec3`/`Real`,全功能)vs `DiffWorld[F]`(可微子集:球、盒、膠囊 + 靜態平面) | physics/solver6.mojo + contact6.mojo、physics/diffsolver.mojo | 同一接觸演算法的兩個實作;子集邊界寫在 diffsolver 檔頭 | 同上(parity 容差 1e-4..5e-3,非逐位:運算分組不同);盒與膠囊:`test_manifold_field`(接觸點對正式的 narrowphase)、`test_diff_boxes`(每一幀 1 mm、0.1° 內)、`test_diff_boxes_grad`、`test_diff_restitution`(反彈)、`test_diff_joints`(球關節、鉸鏈)、`test_impact_time`(落地時刻的導數)、`test_diff_boxes_batch` | 同上 |
 
 ### 2.7 反射 / 型別註冊表(Phase 17.11,2026-09-29)
 

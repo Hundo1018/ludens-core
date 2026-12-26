@@ -805,15 +805,24 @@ def _plane_of(
 
 
 def convex_hull(pts: List[Float64]) -> Polytope:
-    """Convex hull of a flat (x, y, z per point) cloud by incremental
-    insertion. Returns an EMPTY polytope when the cloud is degenerate
-    (fewer than 4 points, or all coplanar / collinear / coincident) -- there
-    is no volume to return, and the caller decides what a flat fragment is
-    worth. Points on or inside the current hull are skipped (a point exactly
-    on a face never becomes a vertex)."""
+    """Convex hull of a flat (x, y, z per point) cloud: `hull_triangles` as a
+    solid of its own, with only the points it uses. EMPTY when the cloud is
+    degenerate."""
+    var t = hull_triangles(pts)
+    return _compact(pts, t, List[Int](length=len(t) // 3, fill=-1))
+
+
+def hull_triangles(pts: List[Float64]) -> List[Int]:
+    """The surface of the convex hull of a flat (x, y, z per point) cloud as
+    triangles, three point indices each, CCW seen from outside, by
+    incremental insertion. None when the cloud is degenerate (fewer than 4
+    points, or all coplanar / collinear / coincident) -- there is no volume,
+    and the caller decides what a flat fragment is worth. Points on or inside
+    the current hull are skipped (a point exactly on a face never becomes a
+    corner)."""
     var n = len(pts) // 3
     if n < 4:
-        return Polytope.empty()
+        return List[Int]()
     # scale for tolerances
     var lo = List[Float64]()
     var hi = List[Float64]()
@@ -826,7 +835,7 @@ def convex_hull(pts: List[Float64]) -> Polytope:
             hi[k] = max(hi[k], pts[3 * i + k])
     var ext = max(hi[0] - lo[0], max(hi[1] - lo[1], hi[2] - lo[2]))
     if ext <= 0:
-        return Polytope.empty()
+        return List[Int]()
     var eps = ext * 1e-9
 
     # initial tetrahedron: extreme in x, then farthest from that point, from
@@ -846,7 +855,7 @@ def convex_hull(pts: List[Float64]) -> Polytope:
             best = dd
             i1 = i
     if best <= eps * eps:
-        return Polytope.empty()
+        return List[Int]()
     var ex = pts[3 * i1] - pts[3 * i0]
     var ey = pts[3 * i1 + 1] - pts[3 * i0 + 1]
     var ez = pts[3 * i1 + 2] - pts[3 * i0 + 2]
@@ -864,7 +873,7 @@ def convex_hull(pts: List[Float64]) -> Polytope:
             best = cc
             i2 = i
     if i2 < 0 or sqrt(best) <= eps * sqrt(ex * ex + ey * ey + ez * ez):
-        return Polytope.empty()
+        return List[Int]()
     var pl = _plane_of(pts, i0, i1, i2)
     var i3 = -1
     best = -1
@@ -876,7 +885,7 @@ def convex_hull(pts: List[Float64]) -> Polytope:
             best = dist
             i3 = i
     if i3 < 0 or best <= eps:
-        return Polytope.empty()
+        return List[Int]()
 
     # faces: triangle (a, b, c) + plane; `alive` flags let faces die in place
     var fa = List[Int]()
@@ -972,13 +981,10 @@ def convex_hull(pts: List[Float64]) -> Polytope:
             alive = List[Bool]()
             for _ in range(len(fa)):
                 alive.append(True)
-    var t = List[Int]()
-    var tg = List[Int]()
+    var t = List[Int](capacity=3 * len(fa))
     for f in range(len(fa)):
-        if not alive[f]:
-            continue
-        t.append(fa[f])
-        t.append(fb[f])
-        t.append(fc[f])
-        tg.append(-1)
-    return _compact(pts, t, tg)
+        if alive[f]:
+            t.append(fa[f])
+            t.append(fb[f])
+            t.append(fc[f])
+    return t^

@@ -29,7 +29,7 @@ Fragments are real hull bodies of a `ContactScene6`, bonded by breakable welds.
 from std.math import sqrt
 from harness.runner import Suite
 from harness.meshes import l_prism
-from geometry.vec import Real, Vec3, length
+from geometry.vec import normalize, Real, Vec3, length
 from geometry.quat import Quat
 from geometry.polytope import Polytope
 from geometry.fracture_cut import (
@@ -341,6 +341,15 @@ def case_concave_chain(mut s: Suite) raises:
     var n_cross = set.bond_overlapping(sc, first, 2e6)
     print("  L chain: bonds within parts", n_same, "across parts", n_cross)
     s.check(n_same > 0 and n_cross > 0, "bonds inside parts and across the decomposition seam")
+    # The parts share a plane: whether two cells touch across it must not hang on how their corners were rounded.
+    var other = 0
+    for k in range(12):
+        var there = ContactScene6[QuatBody6]()
+        var again = FractureSet(1000, 0)
+        var turn = Quat.from_axis_angle(normalize(Vec3(1, Real(k), 2, 0)), Real(k) * Real(0.5))
+        var f = again.spawn(there, fs, Vec3(Real(k) * 7, 3, Real(k) * -5, 0), turn, ZERO, ZERO)
+        other += Int(again.bond_overlapping(there, f, 2e6) != n_cross)
+    s.eqi(other, 0, "the same bonds across the seam wherever the slab stands and however it is turned")
     for _ in range(300):
         sc.step_soft(DT, G)
         _ = set.poll(sc)

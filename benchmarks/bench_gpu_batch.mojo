@@ -141,7 +141,7 @@ def main() raises:
             var j = (i + 1 + Int(r.next() * 47)) % 48
             var a = pose(r)
             var b = pose(r)
-            nb.add_pair(cs, i, j, a, b, 0.02, Vec3(0.01, 0.01, 0.01, 0))
+            nb.add_pair(cs, i, j, a, b, 0.02)
             pi.append(i)
             pj.append(j)
             pa.append(a^)
@@ -151,7 +151,7 @@ def main() raises:
         var t0 = now()
         for _ in range(reps):
             for k in range(n):
-                if cs.pair_manifold(pi[k], pj[k], pa[k], pb[k], 0.02, Vec3(0.01, 0.01, 0.01, 0)).hit:
+                if cs.pair_manifold(pi[k], pj[k], pa[k], pb[k], 0.02).hit:
                     hits += 1
         t.add("narrowphase: ColliderSet.pair_manifold per pair", n, "pair", now() - t0, reps * n)
         t0 = now()

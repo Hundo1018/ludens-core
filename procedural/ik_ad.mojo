@@ -16,42 +16,7 @@ from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec3, dot, cross, length
 from geometry.quat import Quat
 from geometry.field import SolverField, RealF, DualBatch
-
-
-@fieldwise_init
-struct V3[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
-    """Three coefficients of a field, with the vector operations IK needs."""
-
-    var x: Self.F
-    var y: Self.F
-    var z: Self.F
-
-    @staticmethod
-    def const(v: Vec3) -> Self:
-        return Self(Self.F.const(v[0]), Self.F.const(v[1]), Self.F.const(v[2]))
-
-    def value(self) -> Vec3:
-        return Vec3(self.x.value(), self.y.value(), self.z.value(), 0)
-
-    def __add__(self, o: Self) -> Self:
-        return Self(self.x + o.x, self.y + o.y, self.z + o.z)
-
-    def __sub__(self, o: Self) -> Self:
-        return Self(self.x - o.x, self.y - o.y, self.z - o.z)
-
-    def __mul__(self, k: Self.F) -> Self:
-        return Self(self.x * k, self.y * k, self.z * k)
-
-    def dot(self, o: Self) -> Self.F:
-        return self.x * o.x + self.y * o.y + self.z * o.z
-
-    def cross(self, o: Self) -> Self:
-        return Self(
-            self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x
-        )
-
-    def unit(self) -> Self:
-        return self * self.dot(self).root().recip()
+from geometry.field3 import V3
 
 
 # ---------------------------------------------------------------- the chain

@@ -4,15 +4,14 @@ of the GPU narrowphase kernel, also run on the host.
 One pair record -> one contact manifold, one pair per GPU thread. The body
 `narrow_pair` is `ColliderSet.pair_manifold`'s dispatch for the convex
 primitive kinds (box, sphere, capsule) with the same arithmetic in the same
-order (inflation and speculative margin added per side, kinds normalised so
-a-kind <= b-kind, normal flipped back), calling the same `*_manifold`
-functions, so a host run is bit-identical to `pair_manifold` (tested). Hulls
+order (kinds normalised so a-kind <= b-kind, normal flipped back), calling
+the same `*_manifold` functions, so a host run is bit-identical to `pair_manifold` (tested). Hulls
 and static meshes stay on the CPU path (their data is variable-length).
 
 Flat layouts (world scalar `Real`: f32, or f64 under build-f64):
 - pair record, `PAIR_STRIDE` floats: kind a, kind b, position a, axes a
-  (3 rows), half a, position b, axes b, half b, speculative margin `mr`,
-  inflation `infl` xyz (the `pair_manifold` arguments);
+  (3 rows), half a, position b, axes b, half b, the `reach` of
+  `pair_manifold`;
 - manifold, `OUT_STRIDE` floats: hit, normal xyz, count, then 4 x (point
   xyz, depth).
 """
@@ -36,7 +35,7 @@ comptime FPtr = Pointer[Real, MutAnyOrigin]  # world scalar (f32, or f64 under b
 comptime _BOX = ShapeKind.box.code()
 comptime _SPHERE = ShapeKind.sphere.code()
 comptime _CAPSULE = ShapeKind.capsule.code()
-comptime PAIR_STRIDE = 36
+comptime PAIR_STRIDE = 33
 comptime P_KA = 0
 comptime P_KB = 1
 comptime P_POS_A = 2
@@ -45,8 +44,7 @@ comptime P_HALF_A = 14
 comptime P_POS_B = 17
 comptime P_AX_B = 20
 comptime P_HALF_B = 29
-comptime P_MR = 32
-comptime P_INFL = 33
+comptime P_REACH = 32
 
 comptime OUT_STRIDE = 24
 comptime O_HIT = 0
@@ -95,24 +93,24 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     var axb = _axes(inp, r + ob + 3)
     var ha = _ld3(inp, r + oa + 12)
     var hb = _ld3(inp, r + ob + 12)
-    var mr = inp[unsafe_offset=r + P_MR]
-    var infl = _ld3(inp, r + P_INFL)
+    var reach = inp[unsafe_offset=r + P_REACH]
+    var half = reach * 0.5
     var m = ContactManifold[3]()
     if ka == _BOX and kb == _BOX:
-        m = box_box_manifold(pa, axa, ha + infl, pb, axb, hb + infl)
+        m = box_box_manifold(pa, axa, ha, pb, axb, hb, half)
     elif ka == _BOX and kb == _SPHERE:
-        m = sphere_box_manifold(pb, hb[0] + mr, pa, axa, ha + infl)
+        m = sphere_box_manifold(pb, hb[0] + reach, pa, axa, ha)
         m.normal = -m.normal
     elif ka == _BOX and kb == _CAPSULE:
-        m = capsule_box_manifold(pb, axb[1], hb[1], hb[0] + mr, pa, axa, ha + infl)
+        m = capsule_box_manifold(pb, axb[1], hb[1], hb[0] + reach, pa, axa, ha)
         m.normal = -m.normal
     elif ka == _SPHERE and kb == _SPHERE:
-        m = sphere_sphere_manifold(pa, ha[0] + mr, pb, hb[0] + mr)
+        m = sphere_sphere_manifold(pa, ha[0] + half, pb, hb[0] + half)
     elif ka == _SPHERE and kb == _CAPSULE:
-        m = capsule_sphere_manifold(pb, axb[1], hb[1], hb[0] + mr, pa, ha[0] + mr)
+        m = capsule_sphere_manifold(pb, axb[1], hb[1], hb[0] + half, pa, ha[0] + half)
         m.normal = -m.normal
     elif ka == _CAPSULE and kb == _CAPSULE:
-        m = capsule_capsule_manifold(pa, axa[1], ha[1], ha[0] + mr, pb, axb[1], hb[1], hb[0] + mr)
+        m = capsule_capsule_manifold(pa, axa[1], ha[1], ha[0] + half, pb, axb[1], hb[1], hb[0] + half)
     if flip and m.hit:
         m.normal = -m.normal
     var o = k * OUT_STRIDE
@@ -150,7 +148,7 @@ struct NarrowBatch(Movable):
         self.inp.clear()
         self.count = 0
 
-    def add_pair(mut self, cs: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, mr: Real, infl: Vec3) raises:
+    def add_pair(mut self, cs: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, reach: Real) raises:
         """Record pair (i, j) with `pair_manifold`'s arguments. Raises for a
         hull or static-mesh collider (those stay on the CPU path)."""
         if not is_batchable(cs.shape[i]) or not is_batchable(cs.shape[j]):
@@ -159,9 +157,7 @@ struct NarrowBatch(Movable):
         self.inp.append(Real(cs.shape[j].code()))
         self._side(pose_i, cs.half[i])
         self._side(pose_j, cs.half[j])
-        self.inp.append(mr)
-        for c in range(3):
-            self.inp.append(infl[c])
+        self.inp.append(reach)
         self.count += 1
 
     def _side(mut self, pose: Pose3, half: Vec3):
