@@ -48,6 +48,8 @@ from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DimChange
+from gameplay.movement import MoveMode
+from .characters import CharacterSpec, WorldCharacter
 from .cloths import ClothFrame, ClothPin, ClothSpec, WorldCloth
 from .ropes import RopeEnd, RopeHold, RopeSpec, WorldRope
 from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
@@ -82,6 +84,7 @@ comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
 comptime _ASSET_MAGIC = 0x3041444C  # "LDA0": optional asset ids of bodies (ROADMAP 17.97)
 comptime _ROPE_MAGIC = 0x3052444C  # "LDR0": optional rope trailer (ROADMAP 17.97)
+comptime _CHAR_MAGIC = 0x3048434C  # "LCH0": optional character trailer (ROADMAP 17.97)
 comptime _CLOTH_MAGIC = 0x3043444C  # "LDC0": optional cloth trailer (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
@@ -291,6 +294,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var asset_gen: List[UInt32]
     var ropes: List[WorldRope]  # 17.97, by rope number
     var cloths: List[WorldCloth]  # 17.97, by cloth number
+    var characters: List[WorldCharacter]  # 17.97, by the slot of their capsule
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
@@ -333,6 +337,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material_gen = List[UInt32]()
         self.ropes = List[WorldRope]()
         self.cloths = List[WorldCloth]()
+        self.characters = List[WorldCharacter]()
         self.ents = EntityLayer()
         self.loads = 0
 
@@ -940,7 +945,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             out.cloths.append(len(sheets) if kept else -1)
             if kept:
                 sheets.append(kept.take())
+        var walkers = List[WorldCharacter]()
+        for c in self.characters:
+            var kept = c.kept(out)
+            if kept:
+                walkers.append(kept.take())
+        self.characters = List[WorldCharacter]()
         self.scene = sc^
+        for c in walkers:
+            self._put_character(c.copy())
         self.ropes = stay^
         self.cloths = sheets^
         self.ents = ents^
@@ -1475,6 +1488,120 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if self.cloths[k].alive:
                 self.cloths[k].step(self.scene, near, Real(self.dt), self.gravity)
 
+    # ------------------------------------------------------- characters (17.97)
+
+    def add_character(mut self, pos: Vec3, spec: CharacterSpec = CharacterSpec()) raises -> Int64:
+        """A character whose capsule has its centre at `pos` (`embed.characters`). Returns the handle of that capsule, which
+        names the character too."""
+        spec.check()
+        var h = self.add_capsule(pos, spec.cfg.radius, spec.cfg.half_height, 1, False)
+        self._make_kinematic(self._id(h))
+        self._put_character(WorldCharacter.made(self._id(h), pos, spec))
+        return h
+
+    def _place_of(self, slot: Int) -> Int:
+        """Where the character with its capsule in `slot` is in `characters`, or would be."""
+        var lo = 0
+        var hi = len(self.characters)
+        while lo < hi:
+            var mid = (lo + hi) // 2
+            if self.characters[mid].id.slot < slot:
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo
+
+    def _put_character(mut self, var c: WorldCharacter):
+        """The list stays in the order of the slots, so it does not depend on the order in which they came."""
+        var k = self._place_of(c.id.slot)
+        if k < len(self.characters) and self.characters[k].id.slot == c.id.slot:
+            self.characters[k] = c^
+        else:
+            self.characters.insert(k, c^)
+
+    def find_character(self, h: Int64) -> Int:
+        """Its place in `characters`, -1 when the body is none or is gone."""
+        if not self.is_alive(h):
+            return -1
+        var id = unpack_body(h)
+        var k = self._place_of(id.slot)
+        return k if k < len(self.characters) and self.characters[k].id == id else -1
+
+    def _character(self, h: Int64) raises -> Int:
+        _ = self._id(h)
+        var k = self.find_character(h)
+        if k < 0:
+            raise Error("character: this body is not one")
+        return k
+
+    def set_character_input(mut self, h: Int64, wish: Vec3, jump: Bool) raises:
+        """The velocity the character is to walk with and whether jump is down, until the next call."""
+        self.characters[self._character(h)].set_input(wish, jump)
+
+    def character_mode(self, h: Int64) raises -> MoveMode:
+        return self.characters[self._character(h)].mover.mode
+
+    def character_ground(self, h: Int64) raises -> Int64:
+        """The body it stands on, -1 for none."""
+        ref c = self.characters[self._character(h)]
+        return pack_body(c.ground) if self.scene.bset.is_valid(c.ground) else Int64(-1)
+
+    def character_on_ground(self, h: Int64) raises -> Bool:
+        return self.characters[self._character(h)].mover.cc.on_ground
+
+    def crouch(mut self, h: Int64, half_height: Real) raises -> Bool:
+        """Give the character another height, its feet where they are. False when there is no room to stand up."""
+        var k = self._character(h)
+        if not self.characters[k].crouch(self.scene, half_height):
+            return False
+        self._teleported(self._id(h))
+        return True
+
+    def ride(mut self, h: Int64, body: Int64, seat: Vec3) raises:
+        """Put the character on a seat, in the body's frame. It goes where the body goes until `get_off`."""
+        var k = self._character(h)
+        self.characters[k].ride(self.scene, self._id(body), seat)
+        self._teleported(self._id(h))
+
+    def get_off(mut self, h: Int64, at: Vec3) raises:
+        """Leave the seat for `at`, in the frame of the body it was on."""
+        var k = self._character(h)
+        self.characters[k].get_off(self.scene, at)
+        self._teleported(self._id(h))
+
+    def _is_carried(self, id: BodyId) -> Bool:
+        if not self.ents.on:
+            return False
+        var e = self.ents.entity_of(id)
+        return e.id >= 0 and self.ents.ecs.has[BodyLocal](e)
+
+    def _step_characters(mut self):
+        var gone = 0
+        for k in range(len(self.characters)):
+            var id = self.characters[k].id
+            if not self.scene.bset.is_valid(id):
+                gone += 1
+                continue
+            if self._is_carried(id):
+                continue
+            try:
+                self.characters[k].step(self.scene, Real(self.dt), self.gravity)
+            except e:
+                self.error = String(e)
+        if gone > 0:
+            var stay = List[WorldCharacter](capacity=len(self.characters) - gone)
+            for c in self.characters:
+                if self.scene.bset.is_valid(c.id):
+                    stay.append(c.copy())
+            self.characters = stay^
+
+    def _settle_characters(mut self):
+        for k in range(len(self.characters)):
+            if self._is_carried(self.characters[k].id):
+                self.characters[k].carried(self.scene)
+            else:
+                self.characters[k].settle(self.scene)
+
     # ----------------------------------------------------------- cloths (17.97)
 
     def cloth_pin(self, vertex: Int, h: Int64) raises -> ClothPin:
@@ -1804,11 +1931,16 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """One fixed tick of the scene; collects its contact events."""
         if self.ents.on:
             self._sync_entities()
+        if len(self.characters) > 0:
+            self._step_characters()  # before what they carry
+        if self.ents.on:
             try:
                 self._follow()
             except e:
                 self.error = String(e)
         self.scene.step(Real(self.dt), self.gravity, self.cfg)
+        if len(self.characters) > 0:
+            self._settle_characters()
         if len(self.ropes) + len(self.cloths) > 0:
             self._step_ropes_and_cloths()
         if self.ents.on:
@@ -1936,6 +2068,18 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             _put(out, UInt64(len(self.cloths)))
             _put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
+        if len(self.characters) > 0:
+            var w = BinWriter()
+            var there = 0
+            for c in self.characters:
+                if self.scene.bset.is_valid(c.id):
+                    c.write(self.scene, w)
+                    there += 1
+            if there > 0:
+                _put(out, UInt64(_CHAR_MAGIC))
+                _put(out, UInt64(there))
+                _put(out, UInt64(len(w.b)))
+                out.extend(w.b.copy())
         # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
@@ -1983,8 +2127,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user = List[UInt64]()
         var user_gen = List[UInt32]()
         var frac_at = -1
-        # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths, water
-        # marker, fracture
+        # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths,
+        # characters, water marker, fracture
         var stage = 0
         var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
@@ -1992,6 +2136,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var rope_bytes = List[UInt8]()
         var ncloths = 0
         var cloth_bytes = List[UInt8]()
+        var nchars = 0
+        var char_bytes = List[UInt8]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
             if magic == UInt64(_USER_MAGIC) and stage < 1:
@@ -2046,6 +2192,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 ncloths = Int(m)
                 cloth_bytes.extend(Span(data)[pos : pos + Int(size)])
                 pos += Int(size)
+            elif magic == UInt64(_CHAR_MAGIC) and stage < 6:
+                stage = 6
+                var m = _get(data, pos)
+                var size = _get(data, pos)
+                if size > UInt64(len(data) - pos) or m == 0 or m > size // 8:
+                    raise Error("load: character part length mismatch")
+                nchars = Int(m)
+                char_bytes.extend(Span(data)[pos : pos + Int(size)])
+                pos += Int(size)
             elif magic == UInt64(_WATER_MAGIC):
                 raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
@@ -2069,6 +2224,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             cloths.append(WorldCloth.read(sc, cr))
         if cr.at != len(cr.d):
             raise Error("load: cloth part length mismatch")
+        var chars = List[WorldCharacter](capacity=nchars)
+        var hr = BinReader(char_bytes^)
+        for _ in range(nchars):
+            var c = WorldCharacter.read(sc, hr)
+            if len(chars) > 0 and chars[len(chars) - 1].id.slot >= c.id.slot:
+                raise Error("load: characters out of order")
+            chars.append(c^)
+        if hr.at != len(hr.d):
+            raise Error("load: character part length mismatch")
         var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
@@ -2112,6 +2276,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene = sc^
         self.ropes = ropes^
         self.cloths = cloths^
+        self.characters = chars^
         self.ents = ents^
         self.tick = tick
         self.acc = acc

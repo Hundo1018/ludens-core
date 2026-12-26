@@ -85,7 +85,7 @@
 "gameplay.bike" = { status = "pending", issue = 159 }
 "gameplay.blackbox" = { status = "pending", issue = 159 }
 "gameplay.camera_rig" = { status = "pending", issue = 159 }
-"gameplay.character" = { status = "pending", issue = 159 }
+"gameplay.character" = { status = "exposed" }
 "gameplay.character2d" = { status = "pending", issue = 173 }
 "gameplay.checkpoint" = { status = "pending", issue = 159 }
 "gameplay.combat" = { status = "pending", issue = 159 }
@@ -102,7 +102,7 @@
 "gameplay.large_world" = { status = "pending", issue = 159 }
 "gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
-"gameplay.movement" = { status = "pending", issue = 159 }
+"gameplay.movement" = { status = "exposed" }
 "gameplay.netcode" = { status = "pending", issue = 159 }
 "gameplay.objectives" = { status = "exposed" }
 "gameplay.phys_character" = { status = "pending", issue = 159 }
@@ -230,7 +230,7 @@
 "physics.fem_pd" = { status = "pending", issue = 159 }
 "physics.fem_scene" = { status = "pending", issue = 159 }
 "physics.fem_visco" = { status = "pending", issue = 159 }
-"physics.fields" = { status = "pending", issue = 159 }
+"physics.fields" = { status = "exposed" }
 "physics.flip" = { status = "exposed" }
 "physics.flip3" = { status = "pending", issue = 159 }
 "physics.flip_apic" = { status = "pending", issue = 159 }

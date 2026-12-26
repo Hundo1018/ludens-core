@@ -49,6 +49,7 @@ external velocity. `Mover` wraps it:
 `Mover` is a value type (copy = snapshot) and uses no wall clock.
 """
 
+from collision.broadphase import BroadPhase
 from std.math import sqrt, isfinite, exp
 from geometry.trig import cos
 from geometry.vec import Real, Vec3, dot, length
@@ -93,6 +94,31 @@ enum MoveMode(Equatable, ImplicitlyCopyable, Writable):
             case .glide:
                 return 8
 
+    @staticmethod
+    def from_code(c: Int) -> Optional[Self]:
+        """The case with this `code`; nothing for a number that is none."""
+        match c:
+            case 0:
+                return Self.walk
+            case 1:
+                return Self.fall
+            case 2:
+                return Self.swim
+            case 3:
+                return Self.fly
+            case 4:
+                return Self.climb
+            case 5:
+                return Self.drive
+            case 6:
+                return Self.ladder
+            case 7:
+                return Self.slide
+            case 8:
+                return Self.glide
+            case _:
+                return None
+
 
 @fieldwise_init
 struct Ladder(Copyable, ImplicitlyCopyable, Movable):
@@ -109,6 +135,28 @@ enum MoveModel(Equatable, ImplicitlyCopyable, Writable):
     case direct
     case accel
     case quake
+
+    def code(self) -> Int:
+        match self:
+            case .direct:
+                return 0
+            case .accel:
+                return 1
+            case .quake:
+                return 2
+
+    @staticmethod
+    def from_code(c: Int) -> Optional[Self]:
+        """The case with this `code`; nothing for a number that is none."""
+        match c:
+            case 0:
+                return Self.direct
+            case 1:
+                return Self.accel
+            case 2:
+                return Self.quake
+            case _:
+                return None
 
 
 @fieldwise_init
@@ -206,7 +254,7 @@ struct Mover(Copyable, Movable):
         if isfinite(dv[0]) and isfinite(dv[1]) and isfinite(dv[2]):
             self.ext = self.ext + dv
 
-    def enter_vehicle[B: Body6](mut self, sc: ContactScene6[B], body: Int, seat_local: Vec3) raises:
+    def enter_vehicle[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], body: Int, seat_local: Vec3) raises:
         """Ride body `body` at `seat_local` (its frame): MoveMode.drive until
         `exit_vehicle`; the character follows the seat and does not collide."""
         if body < 0 or body >= len(sc.bset.bodies) or sc.bset.is_removed(body):
@@ -218,7 +266,7 @@ struct Mover(Copyable, Movable):
         self.cc.on_ground = False
         self.cc.ground_body = -1
 
-    def exit_vehicle[B: Body6](mut self, sc: ContactScene6[B], exit_local: Vec3) raises:
+    def exit_vehicle[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], exit_local: Vec3) raises:
         """Leave the vehicle at `exit_local` (its frame) with its velocity
         there; the character falls from there (MoveMode.fall)."""
         if self.mode != .drive:
@@ -230,7 +278,7 @@ struct Mover(Copyable, Movable):
         self.drive_body = -1
         self._set_mode(.fall)
 
-    def _try_ledge[B: Body6](mut self, sc: ContactScene6[B], dir: Vec3) -> Bool:
+    def _try_ledge[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], dir: Vec3) -> Bool:
         """Blocked by a wall along `dir`: find its top; pull up onto it when
         it is above a step and at most `climb_height` above the foot, or
         vault it when it is thinner than `vault_depth` and the ground behind
@@ -241,7 +289,7 @@ struct Mover(Copyable, Movable):
         if not wall.hit or cc._walkable(wall.normal):
             return False
         var foot = cc.foot()
-        var flt = QueryFilter(cc.cfg.mask, -1, False)
+        var flt = cc._filter()
         var ahead = wall.t + cc.cfg.radius + 0.1
         var o = foot + up * (self.climb_height + 0.05) + dir * ahead
         var top = sc.ray_cast(o, -up, self.climb_height + 0.05, flt)
@@ -303,7 +351,7 @@ struct Mover(Copyable, Movable):
                 return i
         return None
 
-    def _ladder_step[B: Body6](mut self, mut sc: ContactScene6[B], wish: Vec3, jump_pressed: Bool, dt: Real, gravity: Vec3):
+    def _ladder_step[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], wish: Vec3, jump_pressed: Bool, dt: Real, gravity: Vec3):
         var l = self.ladders[self.ladder.value()]
         var wl = length(self.cc._h(wish))
         var into = Real(0)
@@ -402,8 +450,8 @@ struct Mover(Copyable, Movable):
             if add > 0:
                 self.vel = self.vel + dir * min(self.cfg.accel * ctrl * dt * ws, add)
 
-    def update[B: Body6](
-        mut self, mut sc: ContactScene6[B], wish_in: Vec3, jump_pressed: Bool, jump_held: Bool,
+    def update[B: Body6, BP: BroadPhase](
+        mut self, mut sc: ContactScene6[B, BP], wish_in: Vec3, jump_pressed: Bool, jump_held: Bool,
         dt: Real, gravity: Vec3, waters: List[WaterVolume],
     ):
         """One tick. `wish_in` is the desired velocity (horizontal; its
