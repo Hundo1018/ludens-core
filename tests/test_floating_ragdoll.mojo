@@ -9,14 +9,12 @@ hinges whose axes point along x, y and z) is built twice:
     of revolute links (reduced coordinates, joints exact), stepped with 40
     substeps per frame;
   * `ContactScene6`: nine `QuatBody6` bodies joined by `Joint6.hinge`
-    (maximal coordinates, soft constraints, `SolverConfig` defaults except
-    `max_mass_ratio = 0`).
+    (maximal coordinates, soft constraints, `SolverConfig` defaults).
 
-With the default `max_mass_ratio` (10) the 20 kg torso against 1.5 kg
-forearms gets rescaled and the maximal side stops conserving momentum: in
-scene A the centre of mass leaves the parabola by 2.4 mm and angular
-momentum drifts 8 %; the fast tumble of scene C drifts by 3 cm and 6.8 %
-(core #253). The checks below run on the unscaled solver.
+The heaviest part is 13 times the lightest, more than the default
+`max_mass_ratio` (10). Until #253 that rescaled the forearms in the air too:
+in scene A the centre of mass left the parabola by 2.4 mm and angular
+momentum drifted 8 %, in the fast tumble of scene C 3 cm and 6.8 %.
 
 It is thrown (v0, w0) under gravity while every joint is driven by a sine
 torque, which the maximal side applies as an equal and opposite pair on the
@@ -263,9 +261,7 @@ def main() raises:
     var s = Suite("floating_ragdoll")
     var v0 = Vec3(1.0, 4.0, 0.5, 0)
     var spin = Vec3(0.8, 2.0, -1.2, 0)
-    # max_mass_ratio 0: see the module docstring (core #253)
     var cfg = SolverConfig()
-    cfg.max_mass_ratio = 0
 
     # Measured on x86-64 and skylake (largest of the two; not printed, FMA
     # moves the last digits):
@@ -304,6 +300,6 @@ def main() raises:
     var c = run(v0, spin, 0, FRAMES, cfg, SUB)
     s.check(c.q_span > 2.0, "C: the tumble flings the limbs past 2 rad")
     s.check(c.com_m < 1e-3 and c.com_r < 1e-2, "C: centre of mass on the parabola (1 mm maximal, 1 cm reduced)")
-    s.check(c.l_m < 1e-2 and c.l_r < 1e-2, "C: angular momentum about the centre of mass within 1 %, both sides")
+    s.check(c.l_m < 5e-3 and c.l_r < 5e-3, "C: angular momentum about the centre of mass within 0.5 %, both sides")
     s.check(c.l_diff < 1.5e-2, "C: maximal and reduced angular momentum agree within 1.5 %")
     s.finish()

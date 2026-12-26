@@ -19,6 +19,7 @@ Flat layouts (world scalar `Real`: f32, or f64 under build-f64):
 from geometry.vec import Real, Vec3
 from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.manifold import (
+    Approach,
     Axes3,
     ContactManifold,
     box_box_manifold,
@@ -97,7 +98,7 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     var half = reach * 0.5
     var m = ContactManifold[3]()
     if ka == _BOX and kb == _BOX:
-        m = box_box_manifold(pa, axa, ha, pb, axb, hb, half)
+        m = box_box_manifold(pa, axa, ha, pb, axb, hb, half, Approach())  # no motion in the records
     elif ka == _BOX and kb == _SPHERE:
         m = sphere_box_manifold(pb, hb[0] + reach, pa, axa, ha)
         m.normal = -m.normal

@@ -50,6 +50,7 @@ comptime _ON_FACE: Real = 2e-4  # and so are corners found again on that plane a
 comptime _SAME_DEPTH: Real = 1e-4  # depths this close are equal (EPA stops within it) ...
 comptime _SAME_SHARE: Real = 0.05  # ... or this close as a share: a face beats an edge that is no better (more points)
 comptime _ALONG: Real = 0.9962  # faces within 5 degrees of the touch's normal lie on each other there
+comptime _LEVEL: Real = 0.0872  # and an edge that rises less than 5 degrees from a face lies on it
 
 
 struct HullShape(Copyable, Movable, Deinitable):
@@ -424,6 +425,8 @@ def _faces_along(p: ConvexPoly[3], faces: List[Real], n: Vec3, t1: Vec3, t2: Vec
         var l = length(f)
         if l > 1e-9 and dot(f, n) >= _ALONG * l:
             out.append(_Face(p, f / l, t1, t2))
+    if len(out) == 0:  # `best` is within rounding of the 5 degrees, and the test above rounds the other way
+        out.append(_Face(p, best, t1, t2))
     return out^
 
 
@@ -655,6 +658,14 @@ def _support(p: ConvexPoly[3], n: Vec3) -> Vec3:
     return out
 
 
+def _lowest(corners: List[Vec3], up: Vec3) -> Vec3:
+    var out = corners[0]
+    for q in corners:
+        if dot(q, up) < dot(out, up):
+            out = q
+    return out
+
+
 def _support_edge(p: ConvexPoly[3], n: Vec3) -> Optional[Tuple[Vec3, Vec3]]:
     """The edge of `p` farthest along `n`, if it is square to `n` within 0.6
     degrees."""
@@ -714,6 +725,33 @@ def _inside(q: Vec3, corners: List[Real], t1: Vec3, t2: Vec3) -> Bool:
         if s != 0:
             turn = s
     return True
+
+
+def _part_inside(p: Vec3, e: Vec3, corners: List[Real], t1: Vec3, t2: Vec3) -> Tuple[Real, Real]:
+    """The part of the segment p + t e, t from 0 to 1, that is inside the convex polygon `corners` (in order), seen in
+    the plane of (`t1`, `t2`); its end is before its start when there is none."""
+    var k = len(corners) // 3
+    var mid = Vec3(0, 0, 0, 0)
+    for i in range(k):
+        mid += _at(corners, i) / Real(k)
+    var lo = Real(0)
+    var hi = Real(1)
+    for i in range(k):
+        var a = _at(corners, i)
+        var d = _at(corners, (i + 1) % k) - a
+        var out = t1 * dot(d, t2) - t2 * dot(d, t1)  # square to the side
+        if dot(mid - a, out) > 0:
+            out = -out
+        var from_side = dot(p - a, out)
+        var rate = dot(e, out)
+        if rate == 0:
+            if from_side > 0:
+                return (Real(1), Real(0))
+        elif rate > 0:
+            hi = min(hi, -from_side / rate)
+        else:
+            lo = max(lo, -from_side / rate)
+    return (lo, hi)
 
 
 def _corner_near(corners: List[Real], q: Vec3, near: Real) -> Bool:
@@ -798,6 +836,35 @@ struct _Patch(Movable):
             if not seen:
                 self._add_corner(corners[low], lowest, n, of_b, seams)
         self.deepest = max(self.deepest, lowest)
+
+    def add_edges(
+        mut self, corners: List[Vec3], face: _Face, way: Approach, n: Vec3, margin: Real, of_b: Bool,
+        t1: Vec3, t2: Vec3, seams: Optional[_Seams],
+    ):
+        """Add the ends of the stretch over `face` of each edge of the other hull that lies on it: from the hull's
+        lowest one of `corners` to another that is hardly higher. An edge that runs out past the side of the face
+        has no corner there, and with one contact point a shard rocked between the two ends for ever (#282).
+        As in `add_corners`, an end that is behind a corner when the hull lands is none (`way`)."""
+        var when = _first_down(corners, way, face.normal, face.level)
+        var w = _lowest(corners, face.normal)
+        var cosn = abs(dot(n, face.normal))
+        for q in corners:
+            var e = q - w
+            var l = length(e)
+            if l <= self.same or dot(e, face.normal) > _LEVEL * l:
+                continue
+            var part = _part_inside(w, e, face.corners, t1, t2)
+            if part[1] <= part[0]:
+                continue
+            for t in [part[0], part[1]]:
+                var p = w + e * t
+                var depth = (face.level - dot(p, face.normal)) / cosn
+                if depth < -margin or not _ahead(corners, p, way, face.normal, self.same, when):
+                    continue
+                self.deepest = max(self.deepest, depth)
+                var on_b = p if of_b else p - n * depth
+                if not seams or not seams.value().cut(on_b) or (not of_b and (t == 0 or t == 1)):
+                    self.add(on_b, depth)
 
     def _add_corner(mut self, q: Vec3, depth: Real, n: Vec3, of_b: Bool, seams: Optional[_Seams]):
         if not of_b:
@@ -983,6 +1050,17 @@ def _face_patch(
         if len(fb.corners) < 9 or cosn < Real(0.05):
             continue
         patch.add_corners(a.points, fb, move, n, margin, False, t1, t2, cuts)
+    # a face against an edge
+    var flat_a = dot(n, over[0].normal) >= _ALONG
+    var flat_b = -dot(n, under[0].normal) >= _ALONG
+    if flat_a and not flat_b:
+        for fa in over:
+            if len(fa.corners) >= 9:
+                patch.add_edges(b.points, fa, move.reversed(), n, margin, True, t1, t2, cuts)
+    elif flat_b and not flat_a:
+        for fb in under:
+            if len(fb.corners) >= 9:
+                patch.add_edges(a.points, fb, move, n, margin, False, t1, t2, cuts)
     return patch^
 
 
@@ -1042,22 +1120,28 @@ def hull_patch(
     """The contact of two hulls that meet at `t` (step 3 of `hull_manifold`)."""
     var same = t.same()
     var n = t.face
+    var edge = False
     if t.face_depth > t.depth + same:
         # An edge is a shorter way out than any face. Hulls whose faces lie on each other can still meet so: a plate
         # across the end of a floor, its lowest corner beside it, is as deep as that corner along the floor's normal,
-        # and the way out past the floor's end is shorter. One point there lets the other corners sink.
+        # and the way out past the floor's end is shorter. One point there lets the other corners sink. So can an edge
+        # of one that lies on a face of the other.
         var of_a = _best_normal(faces_a, t.normal)
         var of_b = -_best_normal(faces_b, -t.normal)
         var along_a = dot(of_a, t.normal)
         var along_b = dot(of_b, t.normal)
-        if len(faces_a) < 3 or len(faces_b) < 3 or min(along_a, along_b) < _ALONG:
+        if len(faces_a) < 3 or len(faces_b) < 3 or max(along_a, along_b) < _ALONG:
             return _touch_manifold(a, b, t)
-        n = of_a if along_a > along_b else of_b
+        edge = min(along_a, along_b) < _ALONG
+        if edge:
+            n = t.normal  # up to 5 degrees off the face; the depth and the way out stay those of the touch
+        else:
+            n = of_a if along_a > along_b else of_b
     if seams != 0:
         if _Seams(b, seams, _size(b) * Real(1e-4)).sides(t.point)[1] == 0:
             n = -_best_normal(faces_b, -n)  # it meets the surface, not its end
     var patch = _face_patch(a, b, faces_a, faces_b, n, margin, move, seams)
-    if abs(patch.deepest - t.depth) <= same + patch.uneven:
+    if abs(patch.deepest - t.depth) <= same + patch.uneven and not (edge and len(patch.points) < 2):
         return patch.contact(n, move)
     return _touch_manifold(a, b, t)
 

@@ -36,6 +36,8 @@ def _cfg() -> SolverConfig:
     var c = SolverConfig()
     c.colored = True
     c.max_mass_ratio = 0  # the device path does not implement the mass ratio limit (17.19)
+    c.stiffen_loaded = False  # nor this (#256)
+    c.block_hit_speed = 0  # nor the block solve of a blow (#358)
     return c
 
 

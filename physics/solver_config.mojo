@@ -122,13 +122,24 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # identical for one-point manifolds). The block matrix carries the mass
     # scale of `max_mass_ratio` (`_block_normal` applies the per-side `_cs`).
     var contact_solver: ContactSolve
+    # #358: a manifold that takes a blow faster than this (m/s) is solved as
+    # `block` for the step whatever `contact_solver` says; 0 = never.
+    var block_hit_speed: Real
     # ROADMAP 17.19: in contact and core joint rows every dynamic body acts
     # with at least (heaviest body of its contact / joint group) / R -- a
     # heavy box on a light one no longer crushes it into the floor and a
     # light chain holding a weight stretches less, at the price of light
     # bodies responding as heavier ones in those rows (PhysX-style mass
-    # scaling). 0 = off (bit-identical to before); else >= 1.
+    # scaling), so such a row does not conserve momentum: only a group that a
+    # body which is not dynamic holds up is scaled, one in the air is not
+    # (#253). 0 = off (bit-identical to before); else >= 1.
     var max_mass_ratio: Real
+    # #256: a contact that carries more than the lighter body's own weight is
+    # stiffer by that ratio (its hertz by the root), up to a quarter of the
+    # substep rate: 60 Hz at 4 substeps of 1/60 s. With one stiffness for all,
+    # a tall column buckled under its own weight. A softness set per body or
+    # material is kept.
+    var stiffen_loaded: Bool
     # ROADMAP 17.19 contact reduction: a convex body's coplanar triangle
     # manifolds against a mesh / heightfield merge into one of <= 4 points
     # (`collision.contact_gen._reduce_coplanar`). On by default (17.100
@@ -161,7 +172,9 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.reuse_still_pairs = False
         self.max_contacts = 0
         self.contact_solver = .per_point
+        self.block_hit_speed = 0.5
         self.max_mass_ratio = MASS_RATIO_DEFAULT
+        self.stiffen_loaded = True
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
         # 31.7 -> 21.1 ms per step, 38 -> 1 manifold per box)
         self.reduce_mesh_contacts = True
@@ -198,6 +211,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
             raise Error("SolverConfig.validated: hertz must be > 0")
         if self.zeta < 0:
             raise Error("SolverConfig.validated: zeta must be >= 0")
+        if not (self.block_hit_speed >= 0):
+            raise Error("SolverConfig.validated: block_hit_speed must be >= 0")
         if self.max_mass_ratio != 0 and not (self.max_mass_ratio >= 1):
             raise Error("SolverConfig.validated: max_mass_ratio must be 0 (off) or >= 1")
         return self
@@ -225,5 +240,6 @@ struct UnitScale(Copyable, ImplicitlyCopyable, Movable):
         c.margin_base = cfg.margin_base * self.per_meter
         c.lin_sleep_tol = cfg.lin_sleep_tol * self.per_meter
         c.restitution_threshold = cfg.restitution_threshold * self.per_meter
+        c.block_hit_speed = cfg.block_hit_speed * self.per_meter
         c.max_push_speed = cfg.max_push_speed * self.per_meter
         return c

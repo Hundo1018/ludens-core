@@ -20,18 +20,16 @@ in `collision.contact_gen` (finding F2); this module keeps warm-start
 matching and the body-frame anchor / approach-speed prep that need a
 `Body6` (`collision.contact_gen`'s docstring explains the split).
 
-Two step modes share the collision prep:
-
-  * `step` — one-shot: gravity -> manifolds -> Gauss-Seidel accumulated
-    normal impulses with a Baumgarte velocity bias -> pose integration.
-  * `step_soft` — SUB-STEPPED SOFT-CONSTRAINT solver (Box2D v3 "Soft Step" /
-    Small Steps): collide once per frame, then n substeps of {integrate
-    velocities -> soft-biased impulse sweeps -> integrate poses -> a bias-free
-    RELAX sweep that removes the bias energy}. Contact separation is updated
-    across substeps from body translation along the normal (rotation term
-    neglected — small per substep). Soft coefficients follow Solver2D:
-    ω = 2π·hertz, biasRate = ω/(2ζ + hω), c = hω(2ζ + hω),
-    massScale = c/(1+c), impulseScale = 1/(1+c).
+The step is a SUB-STEPPED SOFT-CONSTRAINT solver (Box2D v3 "Soft Step" /
+Small Steps), entered through `step(dt, gravity, cfg)` or `step_soft`:
+collide once per frame, then n substeps of {integrate velocities ->
+soft-biased impulse sweeps -> integrate poses -> a bias-free RELAX sweep that
+removes the bias energy}. Contact separation is updated across substeps from
+body translation along the normal (rotation term neglected, small per
+substep). Soft coefficients follow Solver2D: ω = 2π·hertz,
+biasRate = ω/(2ζ + hω), c = hω(2ζ + hω), massScale = c/(1+c),
+impulseScale = 1/(1+c). The older one-shot impulse step
+(`step(dt, gravity, iters)`) let two stacked boxes fall and was removed (#248).
 
 `step_soft` also solves Coulomb friction (two tangent impulses per point,
 clamped to μ·λₙ) — without it, box spin is undamped and, since the box
@@ -106,8 +104,8 @@ from .contact6 import (
     make_contact,
     cache_index,
     make_sensor_contact,
+    mark_hits,
     warm_start_contacts,
-    solve_point,
     soft_sweep,
     soft_sweep_prepared,
     warm_start_prepared,
@@ -2167,12 +2165,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.np_reused = reused
 
     def _collect_pairs(
-        mut self, warm: Bool, spec_dt: Real, use_bp: Bool = False, margin_base: Real = SPEC_BASE,
+        mut self, spec_dt: Real, use_bp: Bool = False, margin_base: Real = SPEC_BASE,
         par: Bool = False, workers: Int = 0, dispatch: Dispatch = Dispatch.parallel(),
         reuse: Bool = False,
     ) -> List[ContactConstraint]:
         """Manifolds at the current poses (ROTATED box-box manifold — tilted
-        geometry produces restoring contacts). With `warm`, impulses are
+        geometry produces restoring contacts). Impulses are
         inherited from last frame's matching pair by (a, b) key (order-
         independent). `spec_dt > 0` = SPECULATIVE detection (first-stage CCD,
         Jolt/Box2D): shapes up to a velocity-scaled margin apart are in
@@ -2388,11 +2386,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         swap(pairs, self._spare)
         pairs.clear()
         if fan:
-            prep_parallel(self.bset, self.colliders, self.cache, self._cidx, raws, warm, workers, dispatch, margin_base / SPEC_BASE, pairs)
+            prep_parallel(self.bset, self.colliders, self.cache, self._cidx, raws, True, workers, dispatch, margin_base / SPEC_BASE, pairs)
         else:
             # no `reserve`: it grows a list by exactly what is missing, which allocates at every new maximum (17.79)
             for c in range(len(raws)):
-                pairs.append(make_contact(self.bset, self.colliders, self.cache, self._cidx, raws[c], warm, margin_base / SPEC_BASE))
+                pairs.append(make_contact(self.bset, self.colliders, self.cache, self._cidx, raws[c], True, margin_base / SPEC_BASE))
         if len(self.material_mu) > 0 or len(self.material_hz) > 0:
             self._apply_materials(pairs)
         apply_rules(self.bset, self.rules, pairs)
@@ -2412,36 +2410,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         host's memory (ROADMAP 17.75): it must outlive the scene and is never freed here. What does not fit is allocated
         for that step alone and counted in `ARENA_OVERFLOW`; the result of the step does not depend on the block."""
         self._scratch = FrameArena.from_block(block)
-
-    def step(mut self, dt: Real, gravity: Vec3, iters: Int = 8):
-        # 1. Gravity on dynamic bodies only (velocity level) -- kinematic
-        # bodies (ROADMAP 17.24) are unaffected by gravity, their velocity is
-        # entirely caller-set.
-        for i in range(len(self.bset.bodies)):
-            if self.bset.is_dynamic(i):
-                var f = self.bset.gravity_for(i, gravity) / self.bset.bodies[i].inv_mass()  # force = m·g
-                self.bset.bodies[i].integrate_force(dt, f, Vec3(0, 0, 0, 0))
-        # 2. Contact manifolds at the pre-solve poses.
-        var pairs = self._collect_pairs(False, 0)
-        # 3. Gauss-Seidel sweeps of accumulated per-point normal impulses.
-        for _ in range(iters):
-            for c in range(len(pairs)):
-                ref pr = pairs[c]
-                for k in range(pr.m.count):
-                    pr.acc[k] = solve_point(
-                        self.bset,
-                        pr.a,
-                        pr.b,
-                        pr.m.normal,
-                        pr.m.points[k],
-                        pr.m.depths[k],
-                        dt,
-                        pr.acc[k],
-                    )
-        # 4. Advance poses.
-        for i in range(len(self.bset.bodies)):
-            if not self.bset.is_static(i):
-                self.bset.bodies[i].integrate_pose(dt)
 
     def _reset_joint_sums(mut self):
         var n = len(self.joints)
@@ -2752,7 +2720,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var used = 0
             # DYNAMIC-body adjacency only (was `not is_static`): a
             # kinematic body, like a static one, is never WRITTEN by the
-            # colored solve (`contact6.solve_point`'s impulse application is
+            # colored solve (`contact6.solve_contact`'s impulse application is
             # `is_dynamic`-gated too), so it must not force a color
             # conflict between two of its dynamic contacts either --
             # ROADMAP 17.24's "kinematic platform pushing N boxes"
@@ -2864,7 +2832,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         overflow `clo`/`chi` come back empty and the pairs uncoloured; a
         colour-parallel solver must then refuse the frame."""
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
-        var pairs = self._collect_pairs(True, dt, cfg.broadphase, cfg.margin_base)
+        var pairs = self._collect_pairs(dt, cfg.broadphase, cfg.margin_base)
         var edges = self._constraint_edges(pairs)
         refresh_islands(self.bset, edges, len(pairs), self._scratch)
         _ = self._color_pairs(pairs, clo, chi)
@@ -3075,6 +3043,37 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         nq += 1
                 e = nxt[e]
 
+    def _stiffen_loaded(
+        self, mut pairs: List[ContactConstraint], h: Real, hertz: Real, zeta: Real, gravity: Vec3, scaled: Bool
+    ):
+        """`SolverConfig.stiffen_loaded` (#256): the load is the pair's normal
+        impulse of the last substep (its warm start) over what holds the
+        lighter body up for one. A soft contact is a spring of stiffness
+        m w^2, so n boxes high the bottom one carries n times the weight on
+        the same spring: the column buckles above a height of about
+        hertz^(2/3). More than a quarter of the substep rate the sweeps do not
+        resolve (at 120 Hz and 4 substeps a column of 16 shakes at 0.3 m/s);
+        a higher `hertz` is kept."""
+        var cap = Real(0.25) / h
+        var weight = h * sqrt(dot(gravity, gravity))
+        if weight <= 0 or hertz >= cap:
+            return
+        for ref pr in pairs:
+            if pr.soft_hz > 0 or self.bset.contact_hertz[pr.a] > 0 or self.bset.contact_hertz[pr.b] > 0:
+                continue
+            var total = Real(0)
+            for k in range(pr.m.count):
+                total += pr.acc[k]
+            var inv = Real(0)
+            if self.bset.is_dynamic(pr.a):
+                inv = self.bset.bodies[pr.a].inv_mass() * (self.bset.cscale[pr.a] if scaled else 1)
+            if self.bset.is_dynamic(pr.b):
+                inv = max(inv, self.bset.bodies[pr.b].inv_mass() * (self.bset.cscale[pr.b] if scaled else 1))
+            var load = total * inv / weight
+            if load > 1:
+                pr.soft_hz = min(hertz * sqrt(load), cap)
+                pr.soft_zeta = zeta
+
     def _contact_mass_scale(mut self, mut pairs: List[ContactConstraint], ratio: Real, impact_speed: Real):
         """ROADMAP 17.19 `max_mass_ratio`: dynamic bodies joined by a
         contact or a (core, unbroken) joint form groups (union-find); each
@@ -3088,6 +3087,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         0.2 kg bullet that joined a 1000 kg box's group on impact hit as a
         100 kg one and drove a 1 kg box through the floor (measured,
         `test_solver_stress`).
+
+        Only a group that something holds up is scaled (#253): a scaled row
+        changes the momentum of its two bodies by different amounts, which the
+        floor or an anchor takes up, but in the air nothing does. A thrown
+        nine-body ragdoll (13:1) lost 8 % of its angular momentum in 2 s; and
+        a group in free fall carries no load.
 
         Warm-started impulses were sized for last step's scales. A body
         whose scale grew (it left a heavy group: the same bullet bouncing
@@ -3116,6 +3121,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for ref jt in self.joints:
             if _scaled_linear(jt.kind) and self.bset.is_dynamic(jt.a) and self.bset.is_dynamic(jt.b):
                 _uf_union(parent, jt.a, jt.b)
+        # What holds a group up: a contact (a speculative one lands within this
+        # step) or a joint with a body that is not dynamic.
+        var held = self._scratch.scratch[Bool](n, False)
+        for ref pr in pairs:
+            if self.bset.is_dynamic(pr.a) != self.bset.is_dynamic(pr.b):
+                held[_uf_find(parent, pr.a if self.bset.is_dynamic(pr.a) else pr.b)] = True
+        for ref jt in self.joints:
+            if jt.kind != JointKind.broken and self.bset.is_dynamic(jt.a) != self.bset.is_dynamic(jt.b):
+                held[_uf_find(parent, jt.a if self.bset.is_dynamic(jt.a) else jt.b)] = True
         var gmax = self._scratch.scratch[Real](n, 0)
         for i in range(n):
             var r = _uf_find(parent, i)
@@ -3127,8 +3141,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for i in range(n):
             self.bset.cscale[i] = 1
         for i in range(n):
-            var mc = max(m[i], gmax[_uf_find(parent, i)] / ratio)
-            if mc > 0:
+            var root = _uf_find(parent, i)
+            var mc = max(m[i], gmax[root] / ratio)
+            if mc > 0 and held[root]:
                 self.bset.cscale[i] = m[i] / mc
         for ref pr in pairs:
             var f = Real(1)
@@ -3185,9 +3200,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
 
         Collide once, then per substep integrate velocities, solve with soft
         bias, integrate poses, and RELAX (bias-free sweep) so the bias energy
-        never becomes bounce. (Overloaded with the legacy one-shot `step(dt,
-        gravity, iters: Int = 8)` above -- the two are disambiguated by the
-        3rd argument's type/arity, never both callable with the same args.)
+        never becomes bounce.
 
         `cfg.parallel=True` solves ISLANDS on worker threads (scenes without
         soft bodies and without ccd): islands are disjoint by construction,
@@ -3247,7 +3260,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         # function; the spec's phase list treats them as one unit here.
         self.trace.begin("collect_pairs")
         var pairs = self._collect_pairs(
-            True, dt, broadphase, cfg.margin_base, cfg.parallel_collision, workers, cfg.dispatch,
+            dt, broadphase, cfg.margin_base, cfg.parallel_collision, workers, cfg.dispatch,
             cfg.reuse_still_pairs,
         )
         if cfg.max_contacts > 0 and len(pairs) > cfg.max_contacts:
@@ -3262,6 +3275,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if cfg.max_mass_ratio > 0:
             self._contact_mass_scale(pairs, cfg.max_mass_ratio, cfg.restitution_threshold)
             own = self._own_excess(gravity)
+        if cfg.stiffen_loaded:
+            self._stiffen_loaded(pairs, h, hertz, zeta, gravity, cfg.max_mass_ratio > 0)
+        mark_hits(self.bset, pairs, cfg.block_hit_speed)
         # ROADMAP 17.80: counter tracks (no-op unless traced and enabled)
         self.trace.sample("contact_manifolds", len(pairs))
         self.trace.sample("bodies", len(self.bset.bodies))
@@ -4570,7 +4586,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
             Vec3(0, 0, 0, 0), Real(0), 0, Real(0), Real(0),
             Vec3(0, 0, 0, 0), -1,
             Array[Real, 4](fill=0), Vec3(0, 0, 0, 0), Real(0),
-            Vec3(0, 0, 0, 0), -1,
+            Vec3(0, 0, 0, 0), -1, False,
         )
         for p in range(4):
             pr.m.points[p] = r.rv()

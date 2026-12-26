@@ -404,7 +404,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
 --- tests/test_compound.mojo ---
   box + sphere: mass 73.51033 want 73.51032163829112  com 0.22792937 0.13675761 want 0.22792936346530543 0.13675761807918324
   principal moments 1.3993801 9.605963 10.202511  hand sum 1.3993802 9.605963 10.202511  product of inertia -2.7351522
-  L after 4 s: lowest corner y -0.00016862154  speed 2.4162364e-07
+  L after 4 s: lowest corner y -0.0001680851  speed 2.1067991e-07
   single child vs plain box after 2 s: y 0.19966508 0.19966508
   two halves y 0.24985239  whole box y 0.24960028
   L queries: ray down onto the upright t 2.1  ray along -x t 2.5  distance from (0.2, 1, 0) 0.50990194
@@ -648,7 +648,7 @@ lattice: 50 / 50  ring: 12
   on a trimesh floor: y 0.49972367  on an SDF plane: y 0.49972457
   ray down t 4.5  ray along x t 4.0  distance from (0, 2, 0) 1.5000011  from (0.9, 0, 0) -0.099973984
   density 2: mass 2.9321532  2 * 4/3 pi a b c 2.9321532
-  disc (1, 0.1, 1): y 0.09972428
+  disc (1, 0.1, 1): y 0.09972409
 [PASS] ellipsoid - 17 / 17 checks
 --- tests/test_embed_ragdoll.mojo ---
 [PASS] embed_ragdoll - 8 / 8 checks
@@ -1898,9 +1898,9 @@ water : hash differs after one more tick
   sphere on the SDF plane: y 0.49972457
   box on 13^3 grid: y 0.24972455  contacts 4  | 49^3: y 0.24972455  contacts 4
   same box on an analytic box floor: y 0.24972436
-  20 boxes in an SDF bowl after 5 s: max speed 0.0  lowest centre above the surface 0.17213793
+  20 boxes in an SDF bowl after 5 s: max speed 0.0  lowest centre above the surface 0.17203315
   ray down onto the SDF plane from y = 5: t 4.99995
-  8 m/s sphere: lowest y 0.29972798  capsule lying: y 0.29965517
+  8 m/s sphere: lowest y 0.29972798  capsule lying: y 0.29965475
 [PASS] sdf_shape - 12 / 12 checks
 --- tests/test_sediment.mojo ---
 Stokes rate 1086.7925 /s  settling speed 0.0056145834 m/s   grain vy after 0.1 s -0.0056145834
@@ -2084,7 +2084,7 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
 --- tests/test_softstep6.mojo ---
 [PASS] softstep6 - 13 / 13 checks
 --- tests/test_solver6.mojo ---
-[PASS] solver6 - 192 / 192 checks
+[PASS] solver6 - 196 / 196 checks
 --- tests/test_solver_bp_seam.mojo ---
 [PASS] solver_bp_seam - 36 / 36 checks
 --- tests/test_solver_broadphase.mojo ---
@@ -2105,7 +2105,7 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
   60 dominoes after 15 s: fallen 60
   box teleported 10 cm into a stack: max speed 0.25712582  horizontal separation after 1 s 0.49909568
   two boxes at the same point: separation after 2 s 0.49982366
-[PASS] solver_stress - 11 / 11 checks
+[PASS] solver_stress - 13 / 13 checks
 --- tests/test_solvers.mojo ---
   Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 4.10527e-06 ;  IC(0)-PCG 22 iterations error 5.170703e-06 shifted 0
   shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1324883e-06 1.1324883e-06
@@ -2653,7 +2653,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   platform rising at 6.0 m/s: gap to the cube after 1 s 0.0333333
 [PASS] soft_two_sided - 39 / 39 checks
 --- tests/test_near_miss.mojo ---
-[PASS] near_miss - 40 / 40 checks
+[PASS] near_miss - 138 / 138 checks
 --- tests/test_key_index.mojo ---
 [PASS] key_index - 8 / 8 checks
 --- tests/test_scratch_block.mojo ---
@@ -2709,6 +2709,13 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_rules - 23 / 23 checks
 --- tests/test_round_hull.mojo ---
 [PASS] round_hull - 83 / 83 checks
+--- tests/test_soft_surface.mojo ---
+  debris offset 0 corners inside 0 stored J 0.14922482 moved m 3.4240261e-07
+  debris offset 1 corners inside 0 stored J 0.57598794 moved m 0.00025698496
+  debris offset 2 corners inside 0 stored J 0.69631374 moved m 0.00045923467
+  debris offset 3 corners inside 0 stored J 0.14893427 moved m 9.559998e-07
+  debris offset 194 corners inside 0 stored J 0.14763092 moved m 2.40274e-07
+[PASS] soft_surface - 47 / 47 checks
 --- tests/test_field_lanes.mojo ---
 [PASS] field_lanes - 18 / 18 checks
 --- tests/test_diff_boxes_batch.mojo ---
@@ -2860,3 +2867,27 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] impact_time - 53 / 53 checks
 --- tests/test_tape.mojo ---
 [PASS] tape - 19 / 19 checks
+--- tests/test_capsule_rest.mojo ---
+  level capsules: 432  without the two outermost points: 0
+[PASS] capsule_rest - 16 / 16 checks
+--- tests/test_flat_hits.mojo ---
+   box on box at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on box at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on box at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   box on mesh at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on mesh at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on mesh at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   box on hull at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on hull at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on box at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on box at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on box at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on mesh at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   hull on mesh at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   hull on mesh at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on hull at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on hull at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   planks: mean depth 0.41772714 mm
+[PASS] flat_hits - 59 / 59 checks

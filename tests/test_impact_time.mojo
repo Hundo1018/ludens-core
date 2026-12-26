@@ -146,7 +146,9 @@ def _differences(mut s: Suite) raises:
             var t = Tape()
             var a = rev_seed(t, gap)
             var adj = t.grad(_out[RevReal](scene, a, frames=frames).idx)[a.idx]
-            s.check(max(abs(four - g), abs(adj - g)) < 1e-3 * max(abs(g), 1), _name(scene) + ": forward, four directions and reverse agree")
+            # (in 32 bits the hinge can make rounding a hundred thousand times larger at a landing)
+            var most = Real(1e-6) if WIDE else (Real(1e-2) if scene == HINGED else Real(1e-3))
+            s.check(max(abs(four - g), abs(adj - g)) < most * max(abs(g), 1), _name(scene) + ": forward, four directions and reverse agree")
             var best = Real(1e30)
             for k in [Real(4), 2, 1]:
                 var h = k * (Real(1e-6) if WIDE else Real(1e-3))
@@ -183,11 +185,19 @@ def _motion(mut s: Suite) raises:
     for _ in range(240):
         towers[0].step(DT)
         towers[1].step(DT)
-    var far = Real(0)
+    # each may settle to its own side of the axis, so each is held against the
+    # place it was set down at
+    var aside = Real(0)
+    var high = Real(0)
+    var fast = Real(0)
     for i in range(5):
-        far = max(far, length(towers[0].bodies[i].pos.value() - towers[1].bodies[i].pos.value()))
-    print("   five boxes set down from 2 cm apart, after 4 s: at most", far, "m apart, speed of the top one", length(towers[0].bodies[4].vel.value()))
-    s.check(far < 1e-3 and length(towers[0].bodies[4].vel.value()) < 1e-2, "a tower comes to rest as without the option")
+        var at = [towers[0].bodies[i].pos.value(), towers[1].bodies[i].pos.value()]
+        for k in range(2):
+            aside = max(aside, length(Vec3(at[k][0], 0, at[k][2], 0)))
+            fast = max(fast, length(towers[k].bodies[i].vel.value()))
+        high = max(high, abs(at[0][1] - at[1][1]))
+    print("   five boxes set down from 2 cm apart, after 4 s: at most", aside, "m aside,", high, "m between the heights, speed", fast)
+    s.check(aside < 1e-3 and high < 1e-4 and fast < 1e-2, "a tower comes to rest as without the option")
 
 
 def _batch(mut s: Suite) raises:

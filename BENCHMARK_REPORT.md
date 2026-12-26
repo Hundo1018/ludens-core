@@ -2863,10 +2863,10 @@ no accelerator: GPU rows skipped
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CPU coloured, serial | 64 | frame | 1277651.07 | 0.00 | 38.33 |
-| CPU coloured x cores | 64 | frame | 812859.33 | 0.00 | 24.39 |
-| CPU coloured, serial | 1024 | frame | 24772344.80 | 0.00 | 743.17 |
-| CPU coloured x cores | 1024 | frame | 10882026.90 | 0.00 | 326.46 |
+| CPU coloured, serial | 64 | frame | 448925.37 | 0.00 | 13.47 |
+| CPU coloured x cores | 64 | frame | 637886.07 | 0.00 | 19.14 |
+| CPU coloured, serial | 1024 | frame | 6291177.00 | 0.00 | 188.74 |
+| CPU coloured x cores | 1024 | frame | 7013044.53 | 0.00 | 210.39 |
 
 
 ## Animation — graph nodes (17.6)
@@ -3876,11 +3876,11 @@ after each substep is the same in every column.
 
 The same scenes through every solver choice `ContactScene6` has (the
 Solver2D comparison the 2.1 gate asked for; the old 2-D ContactSolver seam
-it named was deleted on 2026-09-29): the legacy impulse `step(dt, g, iters)`,
-the soft step with 1 x 8, 4 x 2 (default) and 8 x 1 substeps x iterations,
+it named was deleted on 2026-09-29): the soft step with 1 x 8, 4 x 2 (default) and 8 x 1 substeps x iterations,
 and the block contact solver. Every soft variant holds the ten-box tower at
 the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
-error); the legacy `step` without soft contacts or substeps collapses it.
+error). The one-shot impulse step that used to be the first row let it fall
+and was removed (#248).
 The second table clears the cross-frame impulse cache before every step:
 with it, this tower stands at two iterations; without it, it falls until
 128 iterations. At two iterations a millimetre decides which towers stand
@@ -3892,26 +3892,25 @@ the four-iteration row into a check.
 
 | solver | tower 10: max height err (m) | top drift (m) | standing | µs/step | 100:1: light box sink (m) | µs/step | chain 30: max gap in swing (m) | gap at end (m) | µs/step |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---:|
-| plain PGS (8 iters) | 8.04e2 | 5.61 | NO | 9.51 | 3.63e2 | 2.29 | n/a (no joints) | n/a | n/a |
-| soft PGS 1 x 8 | 2.93e-2 | 1.25e-2 | yes | 2.04e1 | 3.22e-3 | 2.69 | 1.78 | 1.04 | 1.14e2 |
-| soft step 4 x 2 (default) | 2.94e-2 | 3.75e-3 | yes | 1.19e1 | 3.24e-3 | 2.81 | 9.80e-2 | 3.17e-2 | 1.74e2 |
-| soft step 8 x 1 | 3.00e-2 | 7.14e-4 | yes | 1.39e1 | 2.86e-3 | 3.35 | 8.85e-2 | 3.31e-2 | 2.55e2 |
-| block 4 x 2 | 2.78e-2 | 5.03e-8 | yes | 2.47e1 | 3.12e-3 | 4.08 | 9.88e-2 | 3.21e-2 | 2.07e2 |
+| soft PGS 1 x 8 | 2.76e-2 | 5.56e-3 | yes | 2.13e1 | 3.04e-3 | 4.15 | 1.69 | 2.36e-1 | 1.37e2 |
+| soft step 4 x 2 (default) | 2.76e-2 | 2.36e-2 | yes | 2.16e1 | 3.06e-3 | 3.26 | 9.75e-2 | 3.14e-2 | 2.07e2 |
+| soft step 8 x 1 | 2.69e-2 | 4.76e-3 | yes | 1.97e1 | 2.72e-3 | 3.96 | 8.75e-2 | 3.30e-2 | 2.84e2 |
+| block 4 x 2 | 2.74e-2 | 1.53e-7 | yes | 2.55e1 | 3.12e-3 | 5.12 | 9.82e-2 | 3.20e-2 | 2.56e2 |
 
 ### Warm starting on / off (2.2): tower of 10, one substep, sag after 300 steps (m)
 
 | iterations | warm start on | warm start off |
 |---:|---:|---:|
-| 1 | 4.50 | 4.51 |
-| 2 | 3.34e-2 | 4.50 |
-| 4 | 3.03e-2 | 4.50 |
-| 8 | 2.92e-2 | 4.50 |
-| 16 | 2.93e-2 | 4.50 |
-| 32 | 2.93e-2 | 6.72e-2 |
-| 64 | 2.93e-2 | 3.04e-2 |
-| 128 | 2.93e-2 | 2.92e-2 |
+| 1 | 1.41 | 4.50 |
+| 2 | 4.48e-2 | 4.50 |
+| 4 | 2.82e-2 | 4.50 |
+| 8 | 2.76e-2 | 4.50 |
+| 16 | 2.76e-2 | 4.50 |
+| 32 | 2.76e-2 | 3.98e-2 |
+| 64 | 2.76e-2 | 2.95e-2 |
+| 128 | 2.76e-2 | 2.74e-2 |
 
-converged sag (warm start, 128 iterations): 2.93e-2 m; fewest iterations within 1 cm of it: warm start on 2 , off 64
+converged sag (warm start, 128 iterations): 2.76e-2 m; fewest iterations within 1 cm of it: warm start on 4 , off 64
 
 
 ### Stress and scale: deep stacks, one large island, a wake storm, 1e6 ECS entities

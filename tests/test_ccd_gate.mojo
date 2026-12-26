@@ -23,7 +23,7 @@ Extreme:
      apart) at 600 m/s into a wall, and four of 300 with other spacings: none crosses it, every position finite,
      no body faster than 600 m/s.
 
-Every wall is 100 m wide, so a body can only reach x > 0.05 through it.
+Every wall is 100 m wide, so a body can only reach x > 0.05 through it (but see `_train`).
 """
 
 from std.math import sqrt, sin, cos
@@ -209,8 +209,11 @@ comptime TRAIN_SPEED: Real = 600
 
 
 def _train(n: Int, ccd: Bool, gap: Real = 0.3, off: Real = 0) raises -> Tuple[Int, Int, Real]:
-    """(bodies whose centre crossed x = 0.05, bodies with a non-finite
-    position, the largest speed any body reached)."""
+    """(bodies whose centre went through the wall, bodies with a non-finite
+    position, the largest speed any body reached). The pile-up throws bodies
+    sideways at up to 300 m/s, so in half a second some leave the 100 m of the
+    wall and pass beside it: a body is through when its way from one step to
+    the next meets the plane x = 0.05 within the wall."""
     var sc = SCENE()
     _ = sc.add(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 0.025, 50, 50)), Vec3(0.025, 50, 50, 0), True)
     for k in range(n):
@@ -227,11 +230,20 @@ def _train(n: Int, ccd: Bool, gap: Real = 0.3, off: Real = 0) raises -> Tuple[In
             _ = sc.add_hull(b^, _cube_verts(0.1), False)
     var crossed = List[Bool](length=n, fill=False)
     var top = Real(0)
+    var before = List[Vec3](capacity=n)
+    for k in range(n):
+        before.append(sc.bset.bodies[1 + k].pos)
     for _ in range(30):
         sc.step_soft(DT, ZERO, ccd=ccd)
         for k in range(n):
-            if sc.bset.bodies[1 + k].pos[0] > 0.05:
-                crossed[k] = True
+            var now = sc.bset.bodies[1 + k].pos
+            if before[k][0] <= 0.05 and now[0] > 0.05:
+                var at = before[k] + (now - before[k]) * ((0.05 - before[k][0]) / (now[0] - before[k][0]))
+                if max(abs(at[1]), abs(at[2])) <= 50:
+                    crossed[k] = True
+                    if ccd:
+                        print("  through the wall: body", k, "at", at[1], at[2], "from", before[k], "to", now)
+            before[k] = now
             top = max(top, length(sc.bset.bodies[1 + k].vel))
     var c = 0
     var bad = 0

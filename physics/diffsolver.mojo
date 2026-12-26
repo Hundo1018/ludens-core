@@ -19,7 +19,9 @@ spheres, boxes and capsules, moving or fixed, and static planes, over any
 Differentiable subset boundary (stated here per testing law v3 §1):
   - constraints: contacts with Coulomb friction and restitution (of a pair the
     larger of the two bodies'; a plane has none), ball joints and hinges; no other joints, no limits, motors or
-    breaking, no sleep, no CCD, no soft bodies, and no scaling by mass ratio (`SolverConfig.max_mass_ratio`);
+    breaking, no sleep, no CCD, no soft bodies, no scaling by mass ratio (`SolverConfig.max_mass_ratio`)
+    and no solve of a blow's points together (`SolverConfig.block_hit_speed`).
+    Contacts get stiffer with their load as in production (`stiffen_loaded`);
   - boxes and capsules: `collision/manifold_field.mojo`. The production
     narrowphase chooses the features (which face, edge, corner) from the
     numbers, and the points are computed again from those features over `F`;
@@ -65,7 +67,7 @@ from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeDesc, Sha
 from collision.contact_gen import TOUCH_SHARE, shapes_reach
 from collision.manifold import StepMotion, incident_face
 from collision.manifold_field import (
-    AxesF, FieldManifold, axes_lane, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field,
+    ApproachF, AxesF, FieldManifold, StepMotionF, axes_lane, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field,
     sphere_box_field,
 )
 
@@ -278,6 +280,15 @@ struct DiffJoint[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
 
 
 @fieldwise_init
+struct _Softness[F: SolverField](Copyable, ImplicitlyCopyable, Movable):
+    """The three numbers a soft row is solved with."""
+
+    var bias_rate: Self.F
+    var mass_scale: Self.F
+    var impulse_scale: Self.F
+
+
+@fieldwise_init
 struct _Patch(Copyable, Movable):
     """Where a pair's points are in the contact list, and what the next frame
     needs to find them again."""
@@ -336,6 +347,12 @@ struct DiffWorld[F: SolverField](Movable):
     var iters: Int
     var hertz: Real
     var zeta: Real
+    var stiffen_loaded: Bool
+    """`SolverConfig.stiffen_loaded` (#256): a contact that carries more than
+    the weight of its lighter body is a stiffer spring. The derivative goes
+    through the load."""
+    var _soft: List[_Softness[Self.F]]
+    """One per contact, for this step."""
     var contact_k: Real
     """ROADMAP 17.84: 0 (default) = the sharp contact switch `positive`;
     > 0 = `smooth_positive(contact_k)` for the presence (depth + margin) of a
@@ -377,6 +394,8 @@ struct DiffWorld[F: SolverField](Movable):
         self.iters = 4
         self.hertz = 30
         self.zeta = 10
+        self.stiffen_loaded = True
+        self._soft = List[_Softness[Self.F]]()
         self.contact_k = 0
         self.clamp_k = 0
         self.restitution_threshold = 1
@@ -633,7 +652,9 @@ struct DiffWorld[F: SolverField](Movable):
         var half = margin * Self.F.const(0.5)
         var m: FieldManifold[Self.F]
         if A.kind == ShapeKind.box and B.kind == ShapeKind.box:
-            m = box_box_field(A.pos, A.ax, A.half, B.pos, B.ax, B.half, half)
+            m = box_box_field(
+                A.pos, A.ax, A.half, B.pos, B.ax, B.half, half, ApproachF(self._motion_f(i, dt), self._motion_f(j, dt))
+            )
         elif A.kind == ShapeKind.box:
             m = _round_box(B, A, margin).flipped()
         elif B.kind == ShapeKind.box:
@@ -682,6 +703,14 @@ struct DiffWorld[F: SolverField](Movable):
     def _pose(self, i: Int, k: Int) -> Pose3:
         ref b = self.bodies[i]
         return Pose3(b.pos.lane(k), axes_lane(b.ax, k))
+
+    def _motion_f(self, i: Int, dt: Real) -> StepMotionF[Self.F]:
+        """What body `i` does in the step, over `F`."""
+        ref b = self.bodies[i]
+        if b.fixed:
+            return StepMotionF(b.pos, V3[Self.F].zero(), V3[Self.F].zero())
+        var h = Self.F.const(dt)
+        return StepMotionF(b.pos, b.vel * h, b.omega * h)
 
     def _motion(self, i: Int, k: Int, dt: Real) -> StepMotion:
         ref b = self.bodies[i]
@@ -903,19 +932,76 @@ struct DiffWorld[F: SolverField](Movable):
                 self._twist(jt, t * dl)
         self.joints[c] = jt
 
+    def _stiffen_loaded(mut self, h: Real, plain: _Softness[Self.F]):
+        """Fills `_soft` as `ContactScene6._stiffen_loaded`: the load of a pair
+        is its normal impulse of the last substep over what holds the lighter
+        body up for one, and its frequency is `hertz` times the root of that,
+        up to a quarter of the substep rate. A lane with a load of at most 1
+        keeps `plain`."""
+        self._soft = List[_Softness[Self.F]](length=len(self.contacts), fill=plain)
+        var cap = Real(0.25) / h
+        if not self.stiffen_loaded or self.hertz >= cap:
+            return
+        var one = Self.F.const(1)
+        var tau = Real(6.283185307179586) * h
+        var g2 = self.gravity.dot(self.gravity)
+        var c = 0
+        while c < len(self.contacts):
+            # the points of a pair stand together
+            var a = self.contacts[c].a
+            var b = self.contacts[c].b
+            var end = c
+            var total = Self.F.zero()
+            while end < len(self.contacts) and self.contacts[end].a == a and self.contacts[end].b == b:
+                total = total + self.contacts[end].acc
+                end += 1
+            var loaded = List[Int](length=Self.F.LANES, fill=0)
+            var capped = List[Int](length=Self.F.LANES, fill=0)
+            var mass = one
+            if not self.bodies[a].fixed:
+                mass = self.bodies[a].mass
+            if b >= 0 and not self.bodies[b].fixed:
+                var mb = self.bodies[b].mass
+                mass = mb if self.bodies[a].fixed else Self.F.pick(
+                    [mass, mb], [1 if mb.lane(k) < mass.lane(k) else 0 for k in range(Self.F.LANES)]
+                )
+            for k in range(Self.F.LANES):
+                var carried = h * sqrt(g2.lane(k)) * mass.lane(k)
+                if carried > 0 and total.lane(k) > carried:
+                    loaded[k] = 1
+                    if self.hertz * sqrt(total.lane(k) / carried) >= cap:
+                        capped[k] = 1
+            if 1 in loaded:
+                # (a lane without a load takes the root of 1, so that its derivative stays a number)
+                var weight = Self.F.pick([one, g2], loaded).root() * mass * Self.F.const(h)
+                var load = Self.F.pick([one, total], loaded) * Self.F.pick([one, weight], loaded).recip()
+                var turn = Self.F.pick([load.root() * Self.F.const(self.hertz * tau), Self.F.const(cap * tau)], capped)
+                var sum = turn + Self.F.const(2 * self.zeta)
+                var cc = turn * sum
+                var less = (one + cc).recip()
+                var stiff = _Softness[Self.F](
+                    turn * Self.F.const(1 / h) * sum.recip(), cc * less, less
+                )
+                var soft = _Softness[Self.F](
+                    Self.F.pick([plain.bias_rate, stiff.bias_rate], loaded),
+                    Self.F.pick([plain.mass_scale, stiff.mass_scale], loaded),
+                    Self.F.pick([plain.impulse_scale, stiff.impulse_scale], loaded),
+                )
+                for k in range(c, end):
+                    self._soft[k] = soft
+            c = end
+
     def _solve_contact[stage: Int = 0](
         mut self,
         c: Int,
         h: Self.F,
-        bias_rate: Self.F,
-        mass_scale: Self.F,
-        impulse_scale: Self.F,
         use_bias: Self.F,  # 1 or 0
     ):
         """`physics.contact6.solve_contact`, one point, branch-free. Of the two
         solves of `_substep_with_landings`, stage 1 leaves out what is apart
         and stage 2 stops, or throws back, what lands."""
         var ct = self.contacts[c]
+        var row = self._soft[c]
         var one = Self.F.const(1)
         var on = ct.on
         comptime if stage == 1:
@@ -936,10 +1022,10 @@ struct DiffWorld[F: SolverField](Movable):
         var spec = (zero - d).positive()
         var soft = (one - spec) * use_bias
         var bias = spec * (zero - d) * h.recip() + soft * (
-            relu(Self.F.const(4) - bias_rate * d) - Self.F.const(4)
+            relu(Self.F.const(4) - row.bias_rate * d) - Self.F.const(4)
         )
-        var ms = one + soft * (mass_scale - one)
-        var isc = soft * impulse_scale
+        var ms = one + soft * (row.mass_scale - one)
+        var isc = soft * row.impulse_scale
         comptime if stage == 2:
             ms = Self.F.pick([ms, one], self._lands[c])
             isc = Self.F.pick([isc, zero], self._lands[c])
@@ -1042,7 +1128,7 @@ struct DiffWorld[F: SolverField](Movable):
                 self._solve_joint(c, bias_rate, mass_scale, impulse_scale)
         for _ in range(self.iters):
             for c in range(len(self.contacts)):
-                self._solve_contact[stage](c, h, bias_rate, mass_scale, impulse_scale, one)
+                self._solve_contact[stage](c, h, one)
 
     def _move(mut self, i: Int, h: Self.F, inv_moment: V3[Self.F]):
         ref b = self.bodies[i]
@@ -1242,6 +1328,7 @@ struct DiffWorld[F: SolverField](Movable):
             moment.append(m)
             inv_moment.append(inv)
         self._collect(dt)
+        self._stiffen_loaded(hr, _Softness[Self.F](bias_rate, mass_scale, impulse_scale))
         if self.impact_time and self._bounces:
             # what is apart now bounces when it lands, not at the end of the step
             for c in range(len(self.contacts)):
@@ -1267,9 +1354,9 @@ struct DiffWorld[F: SolverField](Movable):
             for _ in range(2):
                 for c in range(len(self.contacts)):
                     if self.impact_time:
-                        self._solve_contact[1](c, h, bias_rate, one, zero, zero)
+                        self._solve_contact[1](c, h, zero)
                     else:
-                        self._solve_contact(c, h, bias_rate, one, zero, zero)
+                        self._solve_contact(c, h, zero)
         if self._bounces:
             self._bounce()
 
