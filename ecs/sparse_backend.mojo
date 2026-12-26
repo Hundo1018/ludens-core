@@ -5,26 +5,22 @@ One `SparseSet[C, CAP]` per component type, plus a liveness sparse set mapping
 dense and cache-friendly; multi-component queries intersect the smallest set.
 
 The N typed stores are heterogeneous, so they live on the heap behind
-type-erased pointer slots indexed by the component's position in `*CTs`. Only
+type-erased pointer slots indexed by the component's position in `*CTs` (`ecs/heap.mojo`). Only
 the *pointer* is erased — each store stays a fully typed `SparseSet[C, CAP]`.
-The slot list is preallocated to exactly N (a realloc would corrupt erased
-pointers) and all access goes through value-returning methods.
 """
 
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import HeapPtr, HeapSlots
 from .retired import Retired
 from .sparse_set import SparseSet
 from .storage import StorageBackend, Filter, SlotMask, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
-
 
 struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap SparseSet[CTs[i], cap]
+    var slots: HeapSlots  # slot i -> heap SparseSet[CTs[i], cap]
     var alive: SparseSet[Int]  # entity id -> generation
     var counter: Int
     # Generational recycling, matching `ArchetypeBackend`: `gens[id]` survives
@@ -39,25 +35,16 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
 
     def __init__(out self):
         check_pack[*Self.CTs]()
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[SparseSet[T]](Layout[SparseSet[T]](length=1)).unsafe_leak()
-            p.unsafe_write(SparseSet[T]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(SparseSet[T]())
         self.alive = SparseSet[Int]()
         self.counter = 0
         self.free_ids = List[Int]()
         self.gen_new = 0
         self.gens = List[Int]()
         self.retired = Retired()
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[SparseSet[T]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
 
     @staticmethod
     def _slot_of[C: ComponentType]() -> Int:
@@ -66,8 +53,8 @@ struct SparseSetBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[SparseSet[C]](Layout[SparseSet[C]](length=1)).unsafe_leak()):
-        return self.slots[Self._slot_of[C]()].unsafe_bitcast[SparseSet[C]]()
+    def _store[C: ComponentType](self) -> HeapPtr[SparseSet[C]]:
+        return self.slots.at[SparseSet[C]](Self._slot_of[C]())
 
     # --- lifecycle ---
     def _ensure_gen(mut self, id: Int):

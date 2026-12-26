@@ -45,7 +45,7 @@ def _sys(w: Optional[Handle], dt: Float64, tick: Int64, user: Optional[Handle]) 
 
 
 def _con(w: Optional[Handle], ev: I64Ptr, user: Optional[Handle]) abi("C") -> Int32:
-    _ = ld_world_set_gravity(w, Float32(Int(ev[unsafe_offset=3])) * 0.01, Float32(-9.81), 0)
+    _ = ld_world_set_gravity(w, Float32(Int(ev.unsafe_offset(3)[])) * 0.01, Float32(-9.81), 0)
     return 0
 
 

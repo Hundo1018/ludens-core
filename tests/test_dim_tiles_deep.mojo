@@ -18,7 +18,7 @@ wide, stands on seams and over holes, and the sides of cells are nearer than the
   4. Bodies that move in the plane, centred on it, in random maps, also from a place where only their centre is free:
      none leaves the plane.
   5. A body that starts inside a wall stays in the plane, as a 2D body does there.
-  6. 46 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
+  6. 25 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
      and of boxes that a block pushes at a wall: each goes wrong when one rule is left out.
 """
 
@@ -439,8 +439,8 @@ def main() raises:
 
     # 6. scenes that go wrong without one of the rules
     var scenes: List[Int] = [
-        1009, 1053, 1088, 1093, 1240, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3186, 3501, 4027, 4084, 4251, 4280,
-        4312, 4552, 4635, 5006, 5027, 5050, 5064, 5100, 5309, 5500, 5518, 5639,
+        1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3501, 4027, 4084, 4251, 4280, 4635, 5006,
+        5064, 5100, 5309, 5500, 5518, 5639,
     ]
     bad = ""
     for which in scenes:

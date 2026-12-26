@@ -25,6 +25,7 @@ from collision.collider_set import ShapeKind
 from collision.manifold import ContactManifold, box_box_manifold, sphere_box_manifold, sphere_sphere_manifold
 from collision.toi import swept_box_toi
 from .distance2d import CAST_TOLERANCE
+from .collide_ground import cast_ground, collide_ground
 from .collide_hull import cast_hull, collide_hull
 from .line3 import FACE_FIRST, Line3, line_line, nearest_lines
 from .shape3d import Shape3
@@ -249,6 +250,8 @@ def _ball_on_line(ball: Shape3, a: Shape3) -> Vec3:
 def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
     """Normal from a to b; `depths[k]` is the penetration of the real shapes
     (negative = apart). Points up to `spec` apart are kept."""
+    if a.is_ground() or b.is_ground():
+        return collide_ground(a, b, spec)
     if a.kind == ShapeKind.hull or b.kind == ShapeKind.hull:
         return collide_hull(a, b, spec)
     var hs = spec * Real(0.5)
@@ -336,6 +339,10 @@ def _cast_round(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
 
 def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
     """First fraction of `d` at which `a` touches `b`; no rotation."""
+    if a.is_ground() or b.is_ground():
+        if a.is_ground() and b.is_ground():
+            return None
+        return cast_ground(a, d, b) if b.is_ground() else cast_ground(b, -d, a)
     if a.kind == ShapeKind.hull or b.kind == ShapeKind.hull:
         return cast_hull(a, d, b)
     if a.kind == ShapeKind.sphere:

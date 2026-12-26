@@ -476,30 +476,30 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 24 modules, 97 public declarations
+## ecs (layer 2) — 25 modules, 94 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
 - struct `ArchView2` — 7 methods
 - struct `Archetype` — 0 methods
 - struct `ArchetypeBackend` : Defaultable, StorageBackend — 19 methods
-- aliases: `MAX_ARCH`, `N`, `Slot`
+- aliases: `MAX_ARCH`, `N`
 
 ### `ecs/bitset_backend.mojo`
 Bitset ECS backend (EntityX / Specs style).
 - struct `BitsetBackend` : Defaultable, StorageBackend — 16 methods
-- aliases: `N`, `Slot`
+- aliases: `N`
 
 ### `ecs/chunked_backend.mojo`
 Chunked (paged) column storage — the Unity DOTS / Unreal MassEntity shape.
 - struct `ChunkedBackend` : Defaultable, StorageBackend — 19 methods
-- aliases: `CHUNK_BYTES`, `CHUNK_ROWS`, `N`, `Slot`
+- aliases: `CHUNK_BYTES`, `CHUNK_ROWS`, `N`
 
 ### `ecs/commands.mojo`
 Command buffer: deferred structural changes (the DOTS/Bevy sync-point idea).
 - struct `CommandBuffer` — 4 methods
 - struct `SetBuffer` — 6 methods
-- aliases: `N`, `Slot`
+- aliases: `N`
 
 ### `ecs/component.mojo`
 The component contract.
@@ -523,6 +523,12 @@ Byte differences of single fields (ROADMAP 17.43): what an undo step keeps of an
 - struct `FieldDiffs` : Defaultable — 4 methods
 - struct `RowFields` — 0 methods
 
+### `ecs/heap.mojo`
+Values on the heap behind type-erased pointers: the one place in `ecs/` that allocates and frees by hand (issue #370).
+- struct `Heap` — 0 methods
+- struct `HeapSlots` : Sized — 2 methods
+- aliases: `HeapPtr`, `Slot`
+
 ### `ecs/hierarchy.mojo`
 Derived parents-first ordering for transform propagation.
 - struct `Hierarchy` — 2 methods
@@ -542,7 +548,7 @@ Motor-based transform: the third propagation strategy on the transform seam.
 ### `ecs/naive_backend.mojo`
 Naive array-of-structs ECS backend — the brute-force baseline.
 - struct `NaiveBackend` : Defaultable, StorageBackend — 16 methods
-- aliases: `N`, `Slot`
+- aliases: `N`
 
 ### `ecs/pool.mojo`
 Entity pools (ROADMAP 17.37): reuse pre-built entities instead of paying full spawn/despawn + archetype migration on every churn cycle.
@@ -556,7 +562,7 @@ Reactive ECS backend (Entitas-style groups).
 - struct `ComponentEvent` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
 - struct `ObsEvent` — 0 methods
 - struct `ReactiveBackend` : Defaultable, StorageBackend — 19 methods
-- aliases: `N`, `Slot`, `added`, `removed`, `written`
+- aliases: `N`, `added`, `removed`, `written`
 
 ### `ecs/relations.mojo`
 Entity relationships as first-class data (the flecs-v4-style pair store).
@@ -589,7 +595,7 @@ Reflection and a type registry (ROADMAP 17.11).
 ### `ecs/sparse_backend.mojo`
 Sparse-set ECS backend (EnTT-style).
 - struct `SparseSetBackend` : Defaultable, StorageBackend — 18 methods
-- aliases: `N`, `Slot`
+- aliases: `N`
 
 ### `ecs/sparse_set.mojo`
 A sparse set: O(1) add / contains / remove with dense, cache-friendly storage.
@@ -626,7 +632,7 @@ Two interchangeable world-matrix propagation strategies — the swap seam.
 The world: entities + components over a swappable storage backend.
 - struct `World` — 34 methods
 
-## fluid (layer 2) — 5 modules, 31 public declarations
+## fluid (layer 2) — 5 modules, 32 public declarations
 
 ### `fluid/d3q19.mojo`
 D3Q19 lattice Boltzmann: the velocity set, equilibrium, and the constants.
@@ -645,7 +651,7 @@ The LBM solver: collide, stream, and the boundaries that make it a tunnel.
 - struct `Boundary` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Cell` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Lbm` — 29 methods
-- aliases: `fluid`, `inlet`, `outlet`, `periodic`, `solid`, `tunnel`
+- aliases: `LANES`, `fluid`, `inlet`, `outlet`, `periodic`, `solid`, `tunnel`
 
 ### `fluid/lbm_cumulant.mojo`
 Cumulant collision on the D3Q27 lattice, periodic (ROADMAP 17.60; Geier, Schonherr, Pasquali & Krafczyk 2015, with every cumulant above second order relaxed at rate 1).
@@ -754,7 +760,7 @@ Flat-vector primitives shared by the solvers.
 - `def zeros(n: Int) -> List[Float32]`
 - `def zeros64(n: Int) -> List[Float64]`
 
-## procedural (layer 2) — 21 modules, 158 public declarations
+## procedural (layer 2) — 21 modules, 161 public declarations
 
 ### `procedural/anim.mojo`
 Animation runtime: clips and blend trees.
@@ -832,7 +838,10 @@ Foot locking (ROADMAP 17.3): a foot the animation has on the ground stays where 
 
 ### `procedural/fsm.mojo`
 Hierarchical state machine (UML-statechart flavour), data-driven.
+- struct `EventId` : Equatable — 0 methods
+- struct `StateId` : Equatable — 0 methods
 - struct `StateMachine` — 6 methods
+- struct `Transition` — 0 methods
 
 ### `procedural/ik.mojo`
 Character inverse kinematics (ROADMAP 17.3).
@@ -2214,7 +2223,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 21 modules, 266 public declarations
+## physics2d (layer 4) — 23 modules, 281 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2237,6 +2246,14 @@ A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, 
 Contacts and casts of the 3D shapes (`shape3d`), the 3D side of `collide2d` and `distance2d` (ROADMAP 17.107).
 - `def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Float32]`
 - `def collide3(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+
+### `physics2d/collide_ground.mojo`
+Contacts and casts of a ball, box, capsule or hull with a triangle mesh or a height field (`ground3`, ROADMAP 17.107).
+- struct `GroundTouch` — 0 methods
+- `def cast_ground(s: Shape3, d: Vec3, ground: Shape3) -> Optional[Float32]`
+- `def collide_ground(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+- `def touch_ground(s: Shape3, ground: Shape3, spec: Float32, mut w: GroundTouch)`
+- aliases: `MAX_GROUPS`
 
 ### `physics2d/collide_hull.mojo`
 Contacts and casts in which a convex polyhedron (`hull3`) takes part, with another one, a box, a capsule or a sphere (ROADMAP 17.107).
@@ -2345,7 +2362,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `PairMaterial` — 0 methods
 - struct `Place` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SolverPoint` : Anchored — 1 methods
-- struct `World` — 45 methods
+- struct `World` — 47 methods
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
 - `def ball_passes[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, at: VT[D], v: VT[D], m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], shape: Poly2 if (D == Int(2)) else Shape3, c: VT[D], vel: VT[D], spin: BT[D], dt: Float32) -> Bool`
 - `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
@@ -2358,10 +2375,15 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
 - `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: VT[D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
 - `def shape_collide[D: Int](a: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3, spec: Float32) -> Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]`
+- `def shape_core_arm[D: Int](s: Poly2 if (D == Int(2)) else Shape3, arm: VT[D], out_n: VT[D]) -> VT[D]`
+- `def shape_core_reach[D: Int](s: Poly2 if (D == Int(2)) else Shape3, outer: Float32) -> Real`
 - `def shape_inner_radius[D: Int](s: Poly2 if (D == Int(2)) else Shape3, center: VT[D]) -> Real`
 - `def shape_inset[D: Int](s: Poly2 if (D == Int(2)) else Shape3, by: Float32) -> Poly2 if (D == Int(2)) else Shape3`
+- `def shape_is_ground[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Bool`
+- `def shape_is_round[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Bool`
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- `def way_along[D: Int](d: VT[D], touched: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]]) -> VT[D]`
 - aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
@@ -2381,6 +2403,11 @@ Balls that pass a shape in the air within a tick (ROADMAP 17.107, #300).
 - `def outside(s: Poly2, p: Vec2) -> Real`
 - `def stays_off[W: Way](way: W, fast: Float32, turns: Bool, within: Float32, dt: Float32) -> Bool`
 - aliases: `GRAZE`, `PUSHES`
+
+### `physics2d/ground3.mojo`
+Static level geometry of `World[3]`: a triangle mesh or a height field, and what lies across each edge of its triangles (ROADMAP 17.107).
+- struct `Ground3` — 3 methods
+- struct `Tri3` — 2 methods
 
 ### `physics2d/hull3.mojo`
 Convex polyhedra for `World[3]` (ROADMAP 17.107): vertices, flat faces and edges, built once and shared by every body of that shape.
@@ -2424,6 +2451,8 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 - struct `Poly2` — 8 methods
 - struct `Rot2` — 7 methods
 - struct `Xf2` — 2 methods
+- `def core_arm(p: Poly2, arm: Vec2, out_n: Vec2) -> Vec2`
+- `def core_reach(p: Poly2, outer: Float32) -> Real`
 - `def cross2(a: Vec2, b: Vec2) -> Real`
 - `def cross_sv(s: Float32, v: Vec2) -> Vec2`
 - `def dot2(a: Vec2, b: Vec2) -> Real`
@@ -2435,9 +2464,9 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 - aliases: `MAX_POLY`, `PI`
 
 ### `physics2d/shape3d.mojo`
-The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedron (ROADMAP 17.107).
-- struct `Shape3` — 9 methods
-- aliases: `HullRef`
+The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedron, and for bodies that do not fall a triangle mesh or height field (ROADMAP 17.107).
+- struct `Shape3` — 13 methods
+- aliases: `GroundRef`, `HullRef`
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
@@ -2903,7 +2932,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 15 modules, 333 public declarations
+## embed (layer 6) — 15 modules, 334 public declarations
 
 ### `embed/capi.mojo`
 C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
@@ -3072,6 +3101,7 @@ A ragdoll built through an EmbedWorld (ludens-engine#74): `gameplay.ragdoll.Ragd
 
 ### `embed/scene_io.mojo`
 Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
+- struct `BodyKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
 - struct `BodyProps` — 1 methods
 - struct `ChangeKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SceneBody` — 1 methods
@@ -3098,7 +3128,7 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - `def scene_to_fields(doc: SceneDoc) -> List[SceneField]`
 - `def validate_scene(doc: SceneDoc)`
 - `def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True)`
-- aliases: `BODY_BOX`, `BODY_CAPSULE`, `BODY_SPHERE`, `SCENE_FORMAT_VERSION`, `added`, `changed`, `removed`
+- aliases: `SCENE_FORMAT_VERSION`, `added`, `box`, `capsule`, `changed`, `removed`, `sphere`
 
 ### `embed/transfer.mojo`
 Hand a world to a new module instance (ROADMAP 17.91, ludens-core #84).

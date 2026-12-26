@@ -199,7 +199,7 @@ struct TileGrid2(Copyable, Movable):
         var k = self.get(x, y)
         var d = _dir_of(shape.norm(i))
         if k == Tile.one_way:
-            return d == Side.up and not _covers(self.get(x, y + 1), Side.down)
+            return d == Side.up and not _covers(self.held(x, y, 0, 1, under), Side.down)
         if not d:
             return True
         if d == Side.left:

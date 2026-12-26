@@ -38,7 +38,9 @@ comptime _CAST_ITERS = 32
 
 
 struct _Flat(Support3):
-    """A hull or a box in world axes, about an origin near both shapes."""
+    """A hull, a box or one triangle in world axes, about an origin near both
+    shapes. A triangle has a front and a back; with `nf` = 1 its back is not
+    looked at."""
 
     var s: Shape3
     var center: Vec3
@@ -74,8 +76,34 @@ struct _Flat(Support3):
                 self.n[f] = ax if f % 2 == 1 else -ax
                 self.off[f] = s.h[k] + dot(self.n[f], self.center)
 
+    def __init__(out self):
+        """A triangle, to be `put`."""
+        var zero = Vec3(0, 0, 0, 0)
+        self.s = Shape3(ShapeKind.trimesh, zero, 0)
+        self.center = zero
+        self.v = Array[Vec3, HULL_MAX_VERTICES](fill=zero)
+        self.n = Array[Vec3, _MAX_FACES](fill=zero)
+        self.off = Array[Real, _MAX_FACES](fill=0)
+        self.nv = 3
+        self.nf = 2
+
+    @always_inline
+    def put(mut self, a: Vec3, b: Vec3, c: Vec3, n: Vec3, faces: Int):
+        """The corners of the triangle, counterclockwise about `n`."""
+        self.center = (a + b + c) / Real(3)
+        self.v[0] = a
+        self.v[1] = b
+        self.v[2] = c
+        self.n[0] = n
+        self.n[1] = -n
+        self.off[0] = dot(n, self.center)
+        self.off[1] = -self.off[0]
+        self.nf = faces
+
     def rim(self, f: Int) -> Int:
         """How many vertices the face has."""
+        if self.nv == 3:
+            return 3
         if self.s.kind == ShapeKind.hull:
             ref h = self.s.poly()
             return h.start[f + 1] - h.start[f]
@@ -83,6 +111,8 @@ struct _Flat(Support3):
 
     def rim_vertex(self, f: Int, i: Int) -> Int:
         """Counterclockwise from outside."""
+        if self.nv == 3:
+            return i if f == 0 else 2 - i
         if self.s.kind == ShapeKind.hull:
             ref h = self.s.poly()
             return h.loop[h.start[f] + i]
@@ -96,10 +126,14 @@ struct _Flat(Support3):
         return out
 
     def ne(self) -> Int:
+        if self.nv == 3:
+            return 3
         return len(self.s.poly().edges) if self.s.kind == ShapeKind.hull else 12
 
     def edge(self, e: Int) -> HullEdge:
         """Its direction is that of cross(normal of `left`, normal of `right`)."""
+        if self.nv == 3:
+            return HullEdge(e, (e + 1) % 3, 0, 1)
         if self.s.kind == ShapeKind.hull:
             return self.s.poly().edges[e]
         var k = e // 4
@@ -184,6 +218,8 @@ def _best_edges(a: _Flat, b: _Flat) -> _Edges:
             if l < Real(2.5e-5) * dot(ua, ua) * dot(ub[j], ub[j]):
                 continue
             n = n * (Real(1) / sqrt(l))
+            if a.nv == 3 and abs(dot(n, nl)) > Real(0.999999):
+                continue  # the triangle's own normal, from which its centre tells no side
             if dot(n, a.v[ea.a] - a.center) < 0:
                 n = -n
             var sep = dot(n, b.v[eb[j].a] - a.v[ea.a])

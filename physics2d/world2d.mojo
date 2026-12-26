@@ -31,6 +31,8 @@ from geometry.vec import Real, Vec2
 from diag.counters import Counters, NAN_QUARANTINED
 from .shape2d import (
     Poly2,
+    core_arm,
+    core_reach,
     Rot2,
     Xf2,
     MassData2,
@@ -160,6 +162,7 @@ struct World2(Movable):
     var one_way: List[Bool]  # a platform that stops bodies only from above
     var c0: List[Vec2]
     var q0: List[Rot2]
+    var turn: List[Real]  # how far its turning can carry a corner in this tick
     var lo: List[Vec2]
     var hi: List[Vec2]
     var free: List[Int]
@@ -219,6 +222,7 @@ struct World2(Movable):
         self.one_way = List[Bool]()
         self.c0 = List[Vec2]()
         self.q0 = List[Rot2]()
+        self.turn = List[Real]()
         self.lo = List[Vec2]()
         self.hi = List[Vec2]()
         self.free = List[Int]()
@@ -305,6 +309,7 @@ struct World2(Movable):
             self.one_way.append(False)
             self.c0.append(Vec2(0, 0))
             self.q0.append(Rot2.identity())
+            self.turn.append(0)
             self.lo.append(Vec2(0, 0))
             self.hi.append(Vec2(0, 0))
             self.world_shape.append(shape)
@@ -594,11 +599,14 @@ struct World2(Movable):
             var b = self.world_shape[i].bounds()
             var lo = b[0]
             var hi = b[1]
+            self.turn[i] = 0
             if self.awake[i]:
+                var far = core_reach(self.shape[i], len2(max(hi - self.c[i], self.c[i] - lo)))
+                self.turn[i] = min(abs(self.w[i]) * dt, Real(1)) * far
                 var d = self.v[i] * dt
                 lo = min(lo, lo + d)
                 hi = max(hi, hi + d)
-            var m = Vec2(SPECULATIVE, SPECULATIVE)
+            var m = Vec2(SPECULATIVE + self.turn[i], SPECULATIVE + self.turn[i])
             self.lo[i] = lo - m
             self.hi[i] = hi + m
 
@@ -633,7 +641,7 @@ struct World2(Movable):
 
     def _speculative(self, i: Int, j: Int, dt: Real) -> Real:
         var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
-        return SPECULATIVE + len2(dv) * dt
+        return SPECULATIVE + len2(dv) * dt + self.turn[i] + (self.turn[j] if j >= 0 else 0)
 
     def _on_the_way(self, i: Int, dt: Real) -> Vec2:
         """The mean velocity of body i in the tick when nothing touches it."""
@@ -659,8 +667,22 @@ struct World2(Movable):
             return False
         for k in range(m.count):
             if m.point(k).separation < -ONE_WAY_TOLERANCE:
-                return False
+                # it was above and turned in, as in `_stood_on_row`
+                return ((min(a, b) << 32) | (max(a, b) + 1)) in self.prev_index
         return True
+
+    def _stood_on_row(self, i: Int, y: Int, x0: Int, x1: Int) -> Bool:
+        """`dim_world.World._stood_on_row`: did a cell of row y hold body i up
+        in the last tick?"""
+        for x in range(x0, x1 + 1):
+            var cell = y * self.tiles.width + x
+            var kind = self.tiles.kinds[cell]
+            if kind != Tile.one_way and kind != Tile.solid:
+                continue
+            var was = self.prev_index.get((i << 32) | _TILE_BIT | cell, -1)
+            if was >= 0 and self.prev_contacts[was].normal[1] > Real(0.7):
+                return True
+        return False
 
     def _add_contact(mut self, a: Int, b: Int, cell: Int, key: Int, m: Manifold2):
         var fr_a = self.friction[a] if a >= 0 else self.tiles.friction
@@ -709,10 +731,13 @@ struct World2(Movable):
                 var spec = self._speculative(i, -1, dt)
                 var one_way = self.drop_ticks[i] == 0
                 for y in range(y0, y1 + 1):
+                    var depth = Real(-1)  # not looked up yet
                     for x in range(x0, x1 + 1):
                         if self.tiles.kinds[y * self.tiles.width + x] == Tile.empty:
                             continue
-                        var m = collide_tile(self.tiles, x, y, self.world_shape[i], spec, one_way)
+                        if depth < 0:
+                            depth = Real.max if one_way and self._stood_on_row(i, y, x0, x1) else ONE_WAY_TOLERANCE
+                        var m = collide_tile(self.tiles, x, y, self.world_shape[i], spec, one_way, depth)
                         if m.count > 0 and not circle_passes_tile(
                             self.tiles, x, y, self.world_shape[i], self.c[i], self._on_the_way(i, dt), m, self.lo[i], self.hi[i], spec, one_way, dt
                         ):
@@ -856,9 +881,15 @@ struct World2(Movable):
             var total_normal: Real = 0
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
-                var pra = dqa.rotate(sp.ra)
-                var prb = dqb.rotate(sp.rb)
-                var d = (dcb - dca) + (prb - sp.rb) - (pra - sp.ra)
+                var ta = sp.ra
+                var tb = sp.rb
+                if a >= 0 and self.shape[a].radius > 0:
+                    ta = core_arm(self.world_shape[a], ta, n)
+                if b >= 0 and self.shape[b].radius > 0:
+                    tb = core_arm(self.world_shape[b], tb, -n)
+                var pra = dqa.rotate(ta)
+                var prb = dqb.rotate(tb)
+                var d = (dcb - dca) + (prb - tb) - (pra - ta)
                 var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
                 var bias: Real = 0
                 var mass_scale: Real = 1
