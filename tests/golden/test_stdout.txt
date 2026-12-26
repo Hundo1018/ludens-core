@@ -2518,8 +2518,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 22
-  300 over such rows: stand still 0 | lose half of their speed 54
-  300 that fly into such a row: stand still 0 | lose half of their speed 107
+  300 over such rows: stand still 0 | lose half of their speed 49
+  300 that fly into such a row: stand still 0 | lose half of their speed 106
 [PASS] dim_tiles_deep - 42 / 42 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
