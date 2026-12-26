@@ -2288,63 +2288,74 @@ dispatch became `comptime if` so each instruction expands to its own rule
 alone. Before both, the generated version ran at 19.7ns — the structure was
 already right and the indirection was the whole difference.
 
-The sub-language is restricted on purpose: every operation is linear in the
-register file, so the transpose of the step does not depend on where it was
-evaluated and the backward sweep needs NO intermediate values — one bit per
-step against the tape's one node per operation. `program_is_linear` decides that
-at compile time, so a program containing a variable-times-variable product is
-reported as non-linear instead of being silently differentiated wrongly.
+This step is linear in the register file, so its transpose does not depend on
+where it was evaluated and the backward sweep needs NO intermediate values — one
+bit per step against the tape's one node per operation. `program_is_linear`
+decides that at compile time. A step that multiplies registers keeps the
+operands of its products too, and nothing else (17.84): the last table of the
+rollouts is a flight with drag |v|^2 v, which keeps 8 numbers and one bit a step
+where the tape has a node for each of its operations. The other two rows run the
+same program one instruction at a time, so part of their time is reading it.
 
 ### Differentiable rollout — gradient cost (2000 steps, 2 params)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| realf baseline (1 rollout) | 2000 | rollout | 1.30 | 767.46 | 0.00 |
-| central diff (4 rollouts) | 2000 | grad(2) | 5.10 | 196.23 | 0.01 |
-| dualreal (2 rollouts) | 2000 | grad(2) | 4.87 | 205.40 | 0.01 |
-| dualbatch (1 rollout) | 2000 | grad(2) | 2.44 | 409.50 | 0.00 |
-| reverse tape (1 rollout+sweep) | 2000 | grad(2) | 85.93 | 11.64 | 0.17 |
+| realf baseline (1 rollout) | 2000 | rollout | 1.03 | 966.18 | 0.00 |
+| central diff (4 rollouts) | 2000 | grad(2) | 4.05 | 246.97 | 0.01 |
+| dualreal (2 rollouts) | 2000 | grad(2) | 4.92 | 203.13 | 0.01 |
+| dualbatch (1 rollout) | 2000 | grad(2) | 1.96 | 510.20 | 0.00 |
+| reverse tape (1 rollout+sweep) | 2000 | grad(2) | 43.51 | 22.98 | 0.09 |
 
 
 ### Differentiable rollout — parameter-count sweep (NP x BURST = 2000 steps, constant primal work)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| fd forward (9 rollouts) | 2000 | grad(8) | 30.70 | 32.57 | 0.06 |
-| dualbatch (2 rollouts) | 2000 | grad(8) | 7.08 | 141.21 | 0.01 |
-| reverse tape (1 rollout) | 2000 | grad(8) | 56.71 | 17.63 | 0.11 |
-| adjoint s2s (hand-emitted) | 2000 | grad(8) | 8.19 | 122.15 | 0.02 |
-| adjoint generated (comptime) | 2000 | grad(8) | 13.60 | 73.54 | 0.03 |
-| fd forward (21 rollouts) | 2000 | grad(20) | 71.93 | 13.90 | 0.14 |
-| dualbatch (5 rollouts) | 2000 | grad(20) | 17.80 | 56.18 | 0.04 |
-| reverse tape (1 rollout) | 2000 | grad(20) | 69.41 | 14.41 | 0.14 |
-| adjoint s2s (hand-emitted) | 2000 | grad(20) | 7.40 | 135.20 | 0.01 |
-| adjoint generated (comptime) | 2000 | grad(20) | 12.30 | 81.32 | 0.02 |
-| fd forward (41 rollouts) | 2000 | grad(40) | 128.93 | 7.76 | 0.26 |
-| dualbatch (10 rollouts) | 2000 | grad(40) | 35.74 | 27.98 | 0.07 |
-| reverse tape (1 rollout) | 2000 | grad(40) | 57.23 | 17.47 | 0.11 |
-| adjoint s2s (hand-emitted) | 2000 | grad(40) | 8.04 | 124.35 | 0.02 |
-| adjoint generated (comptime) | 2000 | grad(40) | 13.15 | 76.02 | 0.03 |
-| fd forward (101 rollouts) | 2000 | grad(100) | 324.92 | 3.08 | 0.65 |
-| dualbatch (25 rollouts) | 2000 | grad(100) | 90.33 | 11.07 | 0.18 |
-| reverse tape (1 rollout) | 2000 | grad(100) | 84.42 | 11.85 | 0.17 |
-| adjoint s2s (hand-emitted) | 2000 | grad(100) | 8.21 | 121.74 | 0.02 |
-| adjoint generated (comptime) | 2000 | grad(100) | 13.62 | 73.43 | 0.03 |
-| fd forward (201 rollouts) | 2000 | grad(200) | 708.37 | 1.41 | 1.42 |
-| dualbatch (50 rollouts) | 2000 | grad(200) | 188.98 | 5.29 | 0.38 |
-| reverse tape (1 rollout) | 2000 | grad(200) | 64.20 | 15.58 | 0.13 |
-| adjoint s2s (hand-emitted) | 2000 | grad(200) | 8.71 | 114.79 | 0.02 |
-| adjoint generated (comptime) | 2000 | grad(200) | 14.65 | 68.28 | 0.03 |
+| fd forward (9 rollouts) | 2000 | grad(8) | 24.32 | 41.12 | 0.05 |
+| dualbatch (2 rollouts) | 2000 | grad(8) | 5.59 | 178.91 | 0.01 |
+| reverse tape (1 rollout) | 2000 | grad(8) | 39.89 | 25.07 | 0.08 |
+| adjoint s2s (hand-emitted) | 2000 | grad(8) | 6.10 | 163.95 | 0.01 |
+| adjoint generated (comptime) | 2000 | grad(8) | 10.64 | 93.95 | 0.02 |
+| fd forward (21 rollouts) | 2000 | grad(20) | 57.00 | 17.54 | 0.11 |
+| dualbatch (5 rollouts) | 2000 | grad(20) | 14.72 | 67.92 | 0.03 |
+| reverse tape (1 rollout) | 2000 | grad(20) | 44.06 | 22.70 | 0.09 |
+| adjoint s2s (hand-emitted) | 2000 | grad(20) | 6.18 | 161.84 | 0.01 |
+| adjoint generated (comptime) | 2000 | grad(20) | 10.73 | 93.21 | 0.02 |
+| fd forward (41 rollouts) | 2000 | grad(40) | 111.69 | 8.95 | 0.22 |
+| dualbatch (10 rollouts) | 2000 | grad(40) | 28.58 | 34.98 | 0.06 |
+| reverse tape (1 rollout) | 2000 | grad(40) | 34.47 | 29.01 | 0.07 |
+| adjoint s2s (hand-emitted) | 2000 | grad(40) | 6.12 | 163.32 | 0.01 |
+| adjoint generated (comptime) | 2000 | grad(40) | 10.47 | 95.52 | 0.02 |
+| fd forward (101 rollouts) | 2000 | grad(100) | 278.36 | 3.59 | 0.56 |
+| dualbatch (25 rollouts) | 2000 | grad(100) | 74.47 | 13.43 | 0.15 |
+| reverse tape (1 rollout) | 2000 | grad(100) | 44.50 | 22.47 | 0.09 |
+| adjoint s2s (hand-emitted) | 2000 | grad(100) | 6.27 | 159.53 | 0.01 |
+| adjoint generated (comptime) | 2000 | grad(100) | 10.83 | 92.37 | 0.02 |
+| fd forward (201 rollouts) | 2000 | grad(200) | 575.03 | 1.74 | 1.15 |
+| dualbatch (50 rollouts) | 2000 | grad(200) | 148.11 | 6.75 | 0.30 |
+| reverse tape (1 rollout) | 2000 | grad(200) | 35.24 | 28.37 | 0.07 |
+| adjoint s2s (hand-emitted) | 2000 | grad(200) | 6.22 | 160.82 | 0.01 |
+| adjoint generated (comptime) | 2000 | grad(200) | 10.77 | 92.83 | 0.02 |
+
+
+### Differentiable rollout — a step with products (160 steps, 5 params, 17.84)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| with products: dualbatch (2 rollouts, interpreted) | 160 | grad(5) | 93.73 | 10.67 | 0.01 |
+| with products: reverse tape (interpreted) | 160 | grad(5) | 91.84 | 10.89 | 0.01 |
+| with products: adjoint generated (comptime) | 160 | grad(5) | 17.87 | 55.96 | 0.00 |
 
 
 ### GA motor sandwich — specialized vs Field-generic vs AD carriers
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| motor3 (specialized) | 1024 | sandwich | 20.71 | 48.28 | 0.02 |
-| gmv[realf] | 1024 | sandwich | 34.31 | 29.14 | 0.04 |
-| gmv[dualreal] (+1 dir) | 1024 | sandwich | 34.53 | 28.96 | 0.04 |
-| gmv[dualbatch] (+4 dirs) | 1024 | sandwich | 32.72 | 30.56 | 0.03 |
+| motor3 (specialized) | 1024 | sandwich | 13.67 | 73.15 | 0.01 |
+| gmv[realf] | 1024 | sandwich | 21.05 | 47.50 | 0.02 |
+| gmv[dualreal] (+1 dir) | 1024 | sandwich | 21.06 | 47.49 | 0.02 |
+| gmv[dualbatch] (+4 dirs) | 1024 | sandwich | 21.20 | 47.17 | 0.02 |
 
 
 ## Physics — actuators (transmission, force generation, internal dynamics)
@@ -3328,7 +3339,7 @@ matrix the schema faithfully includes.
 `physics/diffsolver.mojo` re-states `ContactScene6`'s per-frame algorithm —
 speculative collection with the warm-start cache rule, then per substep
 gravity, warm start, the soft normal + Coulomb friction sweeps, pose
-integration and the relax sweep — for dynamic spheres on static planes, over
+integration and the relax sweep — for spheres, boxes and capsules, over
 any `SolverField` scalar. Every branch is written with an indicator
 (`positive`), so the same code carries a forward or reverse derivative, or
 steps one world per SIMD lane. Against `ContactScene6` on the same scenes the
@@ -3336,40 +3347,48 @@ steps one world per SIMD lane. Against `ContactScene6` on the same scenes the
 four-lane forward, reverse and finite-difference gradients agree.
 
 **Layout.** One `RealF` world per step costs the same as eight worlds packed
-into the lanes of `BatchReal[8]`, so the batch runs roughly **7x** more
-world-steps per second, and fanning the batches over cores adds another ~3x
-at this machine's core count. The N = 1 control is slightly slower batched,
-as it should be: one world pays for eight lanes. Lane k is not bit-identical
+into the lanes of `BatchReal[8]`, so the batch runs roughly **8x** more
+world-steps per second, and fanning the batches over cores adds another 3.7x
+at this machine's core count. The N = 1 control costs the same either way:
+one world pays for eight lanes. Lane k is not bit-identical
 to scalar world k after contact (~1e-6 over 60 frames): the SIMD and scalar
 lowerings contract multiply-adds differently.
 
 **Gradient.** `DualBatch` (four directions per rollout) is the cheapest
 gradient here at every NP measured. Reverse mode is flat in NP by
 construction, but its tape costs several rollouts' worth up front — the
-ratio to central differences falls from about 6x at NP = 1 to about 2x at
-NP = 16 — so the crossover lies beyond the NP this row sweeps (every sphere
+ratio to central differences falls from about 10x at NP = 1 to about 1.5x at
+NP = 16 (19x and 5x while the tape was a `List` that copied itself to grow,
+17.84) — so the crossover lies beyond the NP this row sweeps (every sphere
 pair is carried every frame, O(NP^2), which also makes large NP expensive
 for everyone).
+
+**Shapes.** The last table prices one more kind of body at a time: the same
+number of moving bodies as balls, boxes and capsules, forward, with four
+derivatives, in reverse, and eight worlds in reverse at once. The narrowphase
+picks the features of a box from plain numbers, so only the chosen contact
+points are on the tape. Boxes hanging on joints cost less than stacked ones:
+they do not touch. A landing with `impact_time` solves its substep twice.
 
 ### Batched worlds: scalar vs SIMD lanes vs lanes x cores (30 frames, 1 sphere/world)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| scalar worlds, sequential | 1 | world-step | 2537.97 | 0.39 | 0.08 |
-| BatchReal[8] lanes, sequential | 1 | world-step | 2358.17 | 0.42 | 0.07 |
-| BatchReal[8] lanes x cores | 1 | world-step | 2985.20 | 0.33 | 0.09 |
-| scalar worlds, sequential | 8 | world-step | 2717.87 | 0.37 | 0.65 |
-| BatchReal[8] lanes, sequential | 8 | world-step | 287.39 | 3.48 | 0.07 |
-| BatchReal[8] lanes x cores | 8 | world-step | 411.78 | 2.43 | 0.10 |
-| scalar worlds, sequential | 64 | world-step | 3286.40 | 0.30 | 6.31 |
-| BatchReal[8] lanes, sequential | 64 | world-step | 452.17 | 2.21 | 0.87 |
-| BatchReal[8] lanes x cores | 64 | world-step | 144.20 | 6.93 | 0.28 |
-| scalar worlds, sequential | 512 | world-step | 2854.97 | 0.35 | 43.85 |
-| BatchReal[8] lanes, sequential | 512 | world-step | 441.51 | 2.26 | 6.78 |
-| BatchReal[8] lanes x cores | 512 | world-step | 156.16 | 6.40 | 2.40 |
-| scalar worlds, sequential | 4096 | world-step | 5230.44 | 0.19 | 642.72 |
-| BatchReal[8] lanes, sequential | 4096 | world-step | 478.39 | 2.09 | 58.78 |
-| BatchReal[8] lanes x cores | 4096 | world-step | 121.15 | 8.25 | 14.89 |
+| scalar worlds, sequential | 1 | world-step | 1947.33 | 0.51 | 0.06 |
+| BatchReal[8] lanes, sequential | 1 | world-step | 1892.10 | 0.53 | 0.06 |
+| BatchReal[8] lanes x cores | 1 | world-step | 2795.43 | 0.36 | 0.08 |
+| scalar worlds, sequential | 8 | world-step | 1967.40 | 0.51 | 0.47 |
+| BatchReal[8] lanes, sequential | 8 | world-step | 235.68 | 4.24 | 0.06 |
+| BatchReal[8] lanes x cores | 8 | world-step | 331.62 | 3.02 | 0.08 |
+| scalar worlds, sequential | 64 | world-step | 2029.65 | 0.49 | 3.90 |
+| BatchReal[8] lanes, sequential | 64 | world-step | 236.65 | 4.23 | 0.45 |
+| BatchReal[8] lanes x cores | 64 | world-step | 92.77 | 10.78 | 0.18 |
+| scalar worlds, sequential | 512 | world-step | 2045.34 | 0.49 | 31.42 |
+| BatchReal[8] lanes, sequential | 512 | world-step | 262.21 | 3.81 | 4.03 |
+| BatchReal[8] lanes x cores | 512 | world-step | 94.55 | 10.58 | 1.45 |
+| scalar worlds, sequential | 4096 | world-step | 2169.33 | 0.46 | 266.57 |
+| BatchReal[8] lanes, sequential | 4096 | world-step | 244.08 | 4.10 | 29.99 |
+| BatchReal[8] lanes x cores | 4096 | world-step | 93.08 | 10.74 | 11.44 |
 
 
 
@@ -3377,26 +3396,26 @@ for everyone).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| central FD (2·NP rollouts) | 1 | gradient | 93114.00 | 0.01 | 0.09 |
-| forward DualReal (NP rollouts) | 1 | gradient | 109475.00 | 0.01 | 0.11 |
-| forward DualBatch (NP/4 rollouts) | 1 | gradient | 61725.00 | 0.02 | 0.06 |
-| reverse RevReal (1 rollout + sweep) | 1 | gradient | 1626575.00 | 0.00 | 1.63 |
-| central FD (2·NP rollouts) | 2 | gradient | 539324.00 | 0.00 | 0.54 |
-| forward DualReal (NP rollouts) | 2 | gradient | 947738.00 | 0.00 | 0.95 |
-| forward DualBatch (NP/4 rollouts) | 2 | gradient | 262094.00 | 0.00 | 0.26 |
-| reverse RevReal (1 rollout + sweep) | 2 | gradient | 11675334.00 | 0.00 | 11.68 |
-| central FD (2·NP rollouts) | 4 | gradient | 4216850.00 | 0.00 | 4.22 |
-| forward DualReal (NP rollouts) | 4 | gradient | 7236572.00 | 0.00 | 7.24 |
-| forward DualBatch (NP/4 rollouts) | 4 | gradient | 1251304.00 | 0.00 | 1.25 |
-| reverse RevReal (1 rollout + sweep) | 4 | gradient | 51205187.00 | 0.00 | 51.21 |
-| central FD (2·NP rollouts) | 8 | gradient | 32743895.00 | 0.00 | 32.74 |
-| forward DualReal (NP rollouts) | 8 | gradient | 55532424.00 | 0.00 | 55.53 |
-| forward DualBatch (NP/4 rollouts) | 8 | gradient | 8426332.00 | 0.00 | 8.43 |
-| reverse RevReal (1 rollout + sweep) | 8 | gradient | 214554240.00 | 0.00 | 214.55 |
-| central FD (2·NP rollouts) | 16 | gradient | 260430098.00 | 0.00 | 260.43 |
-| forward DualReal (NP rollouts) | 16 | gradient | 436858708.00 | 0.00 | 436.86 |
-| forward DualBatch (NP/4 rollouts) | 16 | gradient | 71764330.00 | 0.00 | 71.76 |
-| reverse RevReal (1 rollout + sweep) | 16 | gradient | 548258833.00 | 0.00 | 548.26 |
+| central FD (2·NP rollouts) | 1 | gradient | 39174.00 | 0.03 | 0.04 |
+| forward DualReal (NP rollouts) | 1 | gradient | 43814.00 | 0.02 | 0.04 |
+| forward DualBatch (NP/4 rollouts) | 1 | gradient | 36889.00 | 0.03 | 0.04 |
+| reverse RevReal (1 rollout + sweep) | 1 | gradient | 483687.00 | 0.00 | 0.48 |
+| central FD (2·NP rollouts) | 2 | gradient | 215603.00 | 0.00 | 0.22 |
+| forward DualReal (NP rollouts) | 2 | gradient | 296663.00 | 0.00 | 0.30 |
+| forward DualBatch (NP/4 rollouts) | 2 | gradient | 129374.00 | 0.01 | 0.13 |
+| reverse RevReal (1 rollout + sweep) | 2 | gradient | 1976366.00 | 0.00 | 1.98 |
+| central FD (2·NP rollouts) | 4 | gradient | 1697363.00 | 0.00 | 1.70 |
+| forward DualReal (NP rollouts) | 4 | gradient | 3257570.00 | 0.00 | 3.26 |
+| forward DualBatch (NP/4 rollouts) | 4 | gradient | 865639.00 | 0.00 | 0.87 |
+| reverse RevReal (1 rollout + sweep) | 4 | gradient | 14823805.00 | 0.00 | 14.82 |
+| central FD (2·NP rollouts) | 8 | gradient | 11453023.00 | 0.00 | 11.45 |
+| forward DualReal (NP rollouts) | 8 | gradient | 17287538.00 | 0.00 | 17.29 |
+| forward DualBatch (NP/4 rollouts) | 8 | gradient | 3674225.00 | 0.00 | 3.67 |
+| reverse RevReal (1 rollout + sweep) | 8 | gradient | 41078237.00 | 0.00 | 41.08 |
+| central FD (2·NP rollouts) | 16 | gradient | 87437795.00 | 0.00 | 87.44 |
+| forward DualReal (NP rollouts) | 16 | gradient | 131918842.00 | 0.00 | 131.92 |
+| forward DualBatch (NP/4 rollouts) | 16 | gradient | 28546062.00 | 0.00 | 28.55 |
+| reverse RevReal (1 rollout + sweep) | 16 | gradient | 163315528.00 | 0.00 | 163.32 |
 
 
 
@@ -3404,8 +3423,39 @@ for everyone).
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 8 x RevReal (8 rollouts + 8 sweeps) | 8 | world-gradient | 2916743.75 | 0.00 | 23.33 |
-| RevBatch[8] (1 rollout + 1 sweep) | 8 | world-gradient | 1215552.88 | 0.00 | 9.72 |
+| 8 x RevReal (8 rollouts + 8 sweeps) | 8 | world-gradient | 1361730.25 | 0.00 | 10.89 |
+| RevBatch[8] (1 rollout + 1 sweep) | 8 | world-gradient | 814834.25 | 0.00 | 6.52 |
+
+
+
+### What a kind of body costs: 4 bodies, 10 frames (17.84)
+
+| variant | N | op | ns/op | Mops/s | total ms |
+|---|---:|---|---:|---:|---:|
+| 4 balls: forward RealF | 4 | world-step | 18171.60 | 0.06 | 0.18 |
+| 4 balls: DualBatch (4 derivatives) | 4 | world-step | 41206.20 | 0.02 | 0.41 |
+| 4 balls: RevReal, rollout + sweep, 87460 nodes/step, 13 MB | 4 | world-step | 764264.50 | 0.00 | 7.64 |
+| 4 balls: RevBatch[8], rollout + sweep, 83 MB | 4 | world-step | 323722.20 | 0.00 | 25.90 |
+| 4 boxes: forward RealF | 4 | world-step | 96985.30 | 0.01 | 0.97 |
+| 4 boxes: DualBatch (4 derivatives) | 4 | world-step | 154896.30 | 0.01 | 1.55 |
+| 4 boxes: RevReal, rollout + sweep, 269815 nodes/step, 43 MB | 4 | world-step | 2717151.10 | 0.00 | 27.17 |
+| 4 boxes: RevBatch[8], rollout + sweep, 259 MB | 4 | world-step | 1209912.56 | 0.00 | 96.79 |
+| 4 capsules: forward RealF | 4 | world-step | 36641.10 | 0.03 | 0.37 |
+| 4 capsules: DualBatch (4 derivatives) | 4 | world-step | 56531.70 | 0.02 | 0.57 |
+| 4 capsules: RevReal, rollout + sweep, 87096 nodes/step, 13 MB | 4 | world-step | 873914.10 | 0.00 | 8.74 |
+| 4 capsules: RevBatch[8], rollout + sweep, 83 MB | 4 | world-step | 385543.71 | 0.00 | 30.84 |
+| 4 boxes on ball joints: forward RealF | 4 | world-step | 39511.00 | 0.03 | 0.40 |
+| 4 boxes on ball joints: DualBatch (4 derivatives) | 4 | world-step | 53874.90 | 0.02 | 0.54 |
+| 4 boxes on ball joints: RevReal, rollout + sweep, 73580 nodes/step, 11 MB | 4 | world-step | 735562.80 | 0.00 | 7.36 |
+| 4 boxes on ball joints: RevBatch[8], rollout + sweep, 70 MB | 4 | world-step | 306355.40 | 0.00 | 24.51 |
+| 4 boxes on hinges: forward RealF | 4 | world-step | 43289.70 | 0.02 | 0.43 |
+| 4 boxes on hinges: DualBatch (4 derivatives) | 4 | world-step | 58094.40 | 0.02 | 0.58 |
+| 4 boxes on hinges: RevReal, rollout + sweep, 102375 nodes/step, 16 MB | 4 | world-step | 981589.60 | 0.00 | 9.82 |
+| 4 boxes on hinges: RevBatch[8], rollout + sweep, 98 MB | 4 | world-step | 400768.93 | 0.00 | 32.06 |
+| 4 boxes landing, impact_time: forward RealF | 4 | world-step | 142498.90 | 0.01 | 1.42 |
+| 4 boxes landing, impact_time: DualBatch (4 derivatives) | 4 | world-step | 207862.10 | 0.00 | 2.08 |
+| 4 boxes landing, impact_time: RevReal, rollout + sweep, 347169 nodes/step, 55 MB | 4 | world-step | 3489642.90 | 0.00 | 34.90 |
+| 4 boxes landing, impact_time: RevBatch[8], rollout + sweep, 333 MB | 4 | world-step | 1462149.59 | 0.00 | 116.97 |
 
 
 ## Physics — reduced-coordinate contact (articulated bodies that can touch)

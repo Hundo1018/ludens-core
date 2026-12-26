@@ -92,7 +92,8 @@ channel: on True  re-cast while channelling Refusal.blocked_tag  cancel True Fal
   largest |d(y)/du| — generated 0.0  gradcheck best error vs differences 0.0
   forward dual d(x)/d(u[2]): 0.64465266  generated: 0.64465237
   long rollout (800 steps) final y: -0.022866666
-[PASS] adjoint - 27 / 27 checks
+  24 random programs: squares 10  products written over an operand 22  values a step 120  derivatives not 0 289 of 1176
+[PASS] adjoint - 38 / 38 checks
 --- tests/test_ai_bt.mojo ---
 [PASS] ai_bt - 25 / 25 checks
 --- tests/test_ai_decision.mojo ---
@@ -2538,7 +2539,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
-[PASS] world_f64 - 5 / 5 checks
+[PASS] world_f64 - 9 / 9 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
@@ -2712,3 +2713,154 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_rules - 23 / 23 checks
 --- tests/test_round_hull.mojo ---
 [PASS] round_hull - 83 / 83 checks
+--- tests/test_field_lanes.mojo ---
+[PASS] field_lanes - 18 / 18 checks
+--- tests/test_diff_boxes_batch.mojo ---
+   eight worlds : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 110 | nodes 2819689
+   one is not a number : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 121 | nodes 3617843
+   one overflows : numbers that differ 0 | largest relative difference of a gradient 1.028755e-05 | frames with another number of points than world 0: 118 | nodes 2810396
+[PASS] diff_boxes_batch - 14 / 14 checks
+--- tests/test_diff_boxes_grad.mojo ---
+   slides : gradient / difference (steps used)   -1.2764922 / -1.2768775 (6)  0.50836545 / 0.50834835 (6)  -0.000670077 / -0.00049670506 (6)  0.0 / 0.0 (6) | cosine 0.99999994 | ratio 0.99974424 | nodes 1301112
+   lands tilted : gradient / difference (steps used)   -0.3570465 / -0.35701248 (6)  0.29618022 / 0.2961734 (6)  0.3536337 / 0.35017136 (6)  0.0 / 0.0 (6) | cosine 0.99998903 | ratio 1.0036422 | nodes 362526
+   pushes another : gradient / difference (steps used)   -1.672114 / -1.6730082 (6)  0.3683394 / 0.36257005 (6)  0.08621883 / 0.08419014 (6)  -0.23379555 / -0.23449416 (6) | cosine 0.9999936 | ratio 1.0002079 | nodes 4369573
+   kicked from under : gradient / difference (steps used)   -1.2961556 / -1.2842913 (6)  0.4109292 / 0.41114938 (6)  -0.001653855 / -0.0014826625 (6)  -0.27287778 / -0.27250183 (6) | cosine 0.9999953 | ratio 1.0080616 | nodes 3396851
+   a capsule rolls off : gradient / difference (steps used)   -0.019458149 / -0.017271455 (6)  0.53445816 / 0.50883985 (6)  -0.0026289136 / -0.0025990088 (6)  0.00040202966 / 0.00024586878 (6) | cosine 0.99999696 | ratio 1.0504366 | nodes 2421757
+   stopped: dx/dmu -1.2763685 formula -1.2755102 ; dx/dv 0.5083339 formula 0.5102041 ; height, mass -0.0007801537 0.0
+   speed 1.1500001 (arrives at 1.2 ): gradient 0.3333332 difference 0.33332902 steps 6
+   speed 1.3000001 (arrives at 1.2 ): gradient 0.20153289 difference 0.20059824 steps 4
+[PASS] diff_boxes_grad - 30 / 30 checks
+--- tests/test_diff_boxes.mojo ---
+   dropped flat : most contact points 4 | largest distance 3.929661e-06 m | largest angle 0.00064907206 degrees 
+   slides to a stop : most contact points 4 | largest distance 1.330299e-06 m | largest angle 0.0002778767 degrees 
+   dropped on an edge : most contact points 4 | largest distance 2.384268e-06 m | largest angle 0.00012104179 degrees 
+   dropped on a corner, spinning : most contact points 4 | largest distance 9.292869e-06 m | largest angle 0.00088844204 degrees 
+   tower of five : most contact points 20 | largest distance 0.00025462778 m | largest angle 0.0013392101 degrees 
+   pyramid of six : most contact points 36 | largest distance 3.6182097e-05 m | largest angle 0.0015210039 degrees 
+   crossed beams : most contact points 20 | largest distance 7.463841e-05 m | largest angle 0.0016386128 degrees 
+   edge on an edge : most contact points 1 | largest distance 9.02312e-08 m | largest angle 1.3336371e-05 degrees 
+   capsule lying down : most contact points 2 | largest distance 4.1241924e-06 m | largest angle 0.00053958496 degrees 
+   ball and capsule on boxes : most contact points 7 | largest distance 7.257164e-05 m | largest angle 0.056274056 degrees | ball 0.024885977
+   a thrown plank : most contact points 0 | largest distance 0.0 m | largest angle 0.0015863419 degrees 
+   bounces, e = 0.5 : most contact points 4 | largest distance 1.0635257e-05 m | largest angle 0.00075593183 degrees 
+   bounces, e = 1.0 : most contact points 4 | largest distance 3.3185459e-06 m | largest angle 0.00044504926 degrees 
+   bounces off its edge : most contact points 4 | largest distance 2.2745635e-07 m | largest angle 4.8606467e-05 degrees 
+   arrives below the threshold : most contact points 4 | largest distance 5.6537087e-06 m | largest angle 0.00012208565 degrees 
+   the bouncier of the two decides : most contact points 4 | largest distance 1.8626451e-09 m | largest angle 2.5808156e-05 degrees 
+   lands on two ledges at once : most contact points 8 | largest distance 1.2014806e-07 m | largest angle 2.2632434e-05 degrees 
+   ball and capsule bounce : most contact points 7 | largest distance 2.949082e-06 m | largest angle 4.48186e-05 degrees | ball 0.00010818763
+   hit from the side : most contact points 12 | largest distance 2.6234113e-06 m | largest angle 0.0001578522 degrees 
+[PASS] diff_boxes - 38 / 38 checks
+--- tests/test_manifold_field.mojo ---
+   box, box:  317 touch, 193 with several points, 94 edge to edge, 0 side by side; largest difference 5.1056867e-07 depth 2.682209e-07
+   box, box:  271 derivatives compared; largest difference of the good ones 0.000101919846
+   sphere, box:  302 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 2.1699616e-07 depth 1.1920929e-07
+   sphere, box:  298 derivatives compared; largest difference of the good ones 0.0028790478
+   capsule, box:  322 touch, 61 with several points, 0 edge to edge, 87 side by side; largest difference 0.00057499955 depth 2.3841858e-07
+   capsule, box:  230 derivatives compared; largest difference of the good ones 0.0016612629
+   sphere, sphere:  280 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 3.85177e-06 depth 3.8146973e-06
+   sphere, sphere:  263 derivatives compared; largest difference of the good ones 0.001361482
+   capsule, sphere:  321 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 7.172398e-06 depth 1.1920929e-07
+   capsule, sphere:  296 derivatives compared; largest difference of the good ones 0.00095792115
+   capsule, capsule:  331 touch, 0 with several points, 0 edge to edge, 88 side by side; largest difference 4.3962214e-06 depth 1.7881393e-07
+   capsule, capsule:  217 derivatives compared; largest difference of the good ones 0.0009717345
+[PASS] manifold_field - 49 / 49 checks
+--- tests/test_diff_restitution.mojo ---
+   falls flat : d height / d restitution 1.4275396 , / d start -0.022549737 , / d speed 0.22841583
+     off the differences by 0.0034685314 of the gradient
+   falls on its edge : d height / d restitution 0.6043831 , / d start 0.92802376 , / d speed -0.2776405
+     off the differences by 0.60040057 of the gradient
+   on a bouncy ledge : d height / d restitution 1.4275396 , / d start -0.022549897 , / d speed 0.22841585
+     off the differences by 0.0034582051 of the gradient
+   ball on a plane : d height / d restitution 1.4275542 , / d start 0.0 , / d speed 0.21999986
+     off the differences by 2.6721907e-06 of the gradient
+   falls flat: arrives at frame 24 with 3.919996 m/s; formula 1.3066654 gradient 1.3066518
+   scene 0 : numbers that differ 0 | largest relative difference of a gradient 1.6813243e-07
+   scene 1 : numbers that differ 0 | largest relative difference of a gradient 1.1989762e-07
+   scene 2 : numbers that differ 0 | largest relative difference of a gradient 1.7462297e-07
+   scene 3 : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_restitution - 25 / 25 checks
+--- tests/test_sysid_boxes.mojo ---
+   column of 2, mu 0.35, e 0.5 : largest error of 4 starts 1.3113022e-06 | 71 rollouts
+      with 1 mm of noise 4.5895576e-06 7.110834e-05
+   column of 2, mu 0.6, e 0.45 : largest error of 4 starts 1.0728836e-06 | 66 rollouts
+      with 1 mm of noise 0.00022888184 0.00020650029
+   column of 2, mu 0.2, e 0.7 : largest error of 4 starts 1.0728836e-06 | 52 rollouts
+      with 1 mm of noise 7.157028e-05 2.1636486e-05
+   column of 2, mu 0.9, e 0.95 : largest error of 4 starts 1.0550022e-05 | 93 rollouts
+      with 1 mm of noise 0.0006058812 4.0113926e-05
+   column of 3, mu 0.35, e 0.5 : largest error of 4 starts 4.23193e-06 | 60 rollouts
+      with 1 mm of noise 0.00018462539 5.853176e-05
+   column of 3, mu 0.6, e 0.45 : largest error of 4 starts 5.1259995e-06 | 49 rollouts
+      with 1 mm of noise 0.0006299615 0.00015771389
+   column of 3, mu 0.2, e 0.7 : largest error of 4 starts 1.1920929e-06 | 90 rollouts
+      with 1 mm of noise 6.394088e-05 0.00023162365
+   column of 3, mu 0.9, e 0.95 : largest error of 4 starts 3.5762787e-06 | 64 rollouts
+      with 1 mm of noise 0.00063204765 0.00023001432
+[PASS] sysid_boxes - 24 / 24 checks
+--- tests/test_least_squares.mojo ---
+   valley: x 0.99999976 0.9999996 after 32 evaluations, cost 2.060574e-13
+   decay: k 1.5000035 after 14 evaluations
+[PASS] least_squares - 15 / 15 checks
+--- tests/test_diff_joints.mojo ---
+   pendulum : d / d size -0.83171165 , / d speed 0.026948728
+     off the differences by 1.4762997e-05 of the gradient
+   ball bob : d / d size -1.8519187 , / d speed -0.17478724
+     off the differences by 4.001443e-05 of the gradient
+   door hit by a ball : d / d size 1.2408887 , / d speed -0.17786857
+     off the differences by 0.0005591018 of the gradient
+   chain on the floor : d / d size 7.026618 , / d speed 1.1742792
+     off the differences by 0.0115627255 of the gradient
+   leaning hinge : d / d size 0.5537944 , / d speed -0.26572502
+     off the differences by 4.0253453e-05 of the gradient
+   folding pair : d / d size -2.6614242 , / d speed -0.15603262
+     off the differences by 3.780406e-05 of the gradient
+   pendulum : largest distance 5.470979e-07 m | largest angle 0.00043338962 degrees | joints open by 0.00282654 m | contacts 0
+   ball bob : largest distance 1.7259637e-06 m | largest angle 0.00027196677 degrees | joints open by 0.012495093 m | contacts 0
+   door hit by a ball : largest distance 1.3924067e-06 m | largest angle 0.00017628868 degrees | joints open by 0.00071961613 m | contacts 1
+   chain on the floor : largest distance 5.358259e-06 m | largest angle 0.009020057 degrees | joints open by 0.018425215 m | contacts 8
+   leaning hinge : largest distance 4.5976785e-07 m | largest angle 8.308776e-05 degrees | joints open by 0.001991179 m | contacts 0
+   folding pair : largest distance 3.3760914e-06 m | largest angle 0.0013735362 degrees | joints open by 0.009195705 m | contacts 5
+   small swing: angle -0.019741807 (formula -0.019800832 ) | d angle / d length -0.0067972876 (formula -0.0069341944 )
+   eight worlds, pendulum : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, ball bob : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, door hit by a ball : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, chain on the floor : numbers that differ 0 | largest relative difference of a gradient 7.145763e-06
+   eight worlds, leaning hinge : numbers that differ 0 | largest relative difference of a gradient 0.0
+   eight worlds, folding pair : numbers that differ 0 | largest relative difference of a gradient 0.0
+[PASS] diff_joints - 51 / 51 checks
+--- tests/test_impact_time.mojo ---
+     rolls at once : off the differences by 1.4334917e-05
+     slides on : off the differences by 9.894371e-06
+     box stops dead : off the differences by 2.682209e-06
+     bounces : off the differences by 1.4409423e-05
+     ball into ball : off the differences by 5.9604645e-08
+     box into a row : off the differences by 0.0013858676
+     ball on a sliding box : off the differences by 1.8536812e-05
+     ball hinged to a box : off the differences by 0.02467388
+   rolls at once : derivative off the exact one by 1.0152433 %, with 16 substeps 0.20423432 %, without the option 100.0 %
+   slides on : derivative off the exact one by 0.44554552 %, with 16 substeps 0.10711244 %, without the option 100.0 %
+   box stops dead : derivative off the exact one by 1.1140846 %, with 16 substeps 0.30249935 %, without the option 296.68588 %
+   bounces : derivative off the exact one by 4.2607293 %, with 16 substeps 1.1357234 %, without the option 83.08724 %
+   ball into ball : derivative off the exact one by 5.9604645e-06 %, with 16 substeps 5.9604645e-06 %, without the option 100.0 %
+   box into a row : derivative off the exact one by 0.20107031 %, with 16 substeps 0.006508827 %, without the option 0.04272461 %
+   with and without the option, rolls at once : at most 5.2452087e-06 m apart
+   with and without the option, slides on : at most 0.0 m apart
+   with and without the option, box stops dead : at most 0.00012954058 m apart
+   with and without the option, bounces : at most 0.013548493 m apart
+   with and without the option, ball into ball : at most 0.0 m apart
+   with and without the option, box into a row : at most 0.0033099577 m apart
+   with and without the option, ball on a sliding box : at most 5.8288402e-05 m apart
+   with and without the option, ball hinged to a box : at most 0.012528066 m apart
+   five boxes set down from 2 cm apart, after 4 s: at most 0.00057232456 m apart, speed of the top one 2.0298387e-05
+   eight worlds, rolls at once : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, slides on : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box stops dead : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, bounces : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, ball into ball : numbers that differ 0 | gradients differ by at most 0.0
+   eight worlds, box into a row : numbers that differ 0 | gradients differ by at most 3.5762787e-07
+   eight worlds, ball on a sliding box : numbers that differ 0 | gradients differ by at most 2.9802322e-08
+   eight worlds, ball hinged to a box : numbers that differ 0 | gradients differ by at most 4.7683716e-07
+[PASS] impact_time - 53 / 53 checks
+--- tests/test_tape.mojo ---
+[PASS] tape - 19 / 19 checks
