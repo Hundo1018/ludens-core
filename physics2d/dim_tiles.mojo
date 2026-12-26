@@ -424,6 +424,40 @@ def fewest(pts: List[OverPoint], look: Above, most: Int) -> List[Int]:
     return kept^
 
 
+def fewest_low(pts: List[OverPoint], look: Above, most: Int) -> List[Int]:
+    """`fewest` for a body that need not be flat below, in their order: first
+    the points as deep as the deepest to `LINEAR_SLOP`, then the next deepest.
+    The corners of a stone that are farthest out can all be in the air."""
+    var low = Real.max
+    for p in pts:
+        low = min(low, p.sep)
+    var deep = List[Int]()
+    var taken = List[Bool](length=len(pts), fill=False)
+    for k in range(len(pts)):
+        if pts[k].sep <= low + LINEAR_SLOP:
+            deep.append(k)
+            taken[k] = True
+    if len(deep) > most:
+        var some = List[OverPoint](capacity=len(deep))
+        for k in deep:
+            some.append(pts[k])
+        var kept = List[Int](capacity=most)
+        for k in fewest(some, look, most):
+            kept.append(deep[k])
+        return kept^
+    for _ in range(min(most, len(pts)) - len(deep)):
+        var next = -1
+        for k in range(len(pts)):
+            if not taken[k] and (next < 0 or pts[k].sep < pts[next].sep):
+                next = k
+        taken[next] = True
+    var kept = List[Int](capacity=most)
+    for k in range(len(pts)):
+        if taken[k]:
+            kept.append(k)
+    return kept^
+
+
 def _closer(mut near: List[Real], pts: List[OverPoint], at: List[Vec2], m: Int):
     """Point m was chosen: how far (squared) the others are from it, if they
     are nearer to no other. A normal counts as a part of the place."""
