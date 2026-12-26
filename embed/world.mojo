@@ -664,6 +664,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = self._id(h)
         var e = self.ents.entity_of(id)
         if e.id < 0:
+            self.scene.check_removable(id)
+            self._unseat(id)
             self.scene.remove_body(id)
             return
         self.scene.check_removable(id)
@@ -721,6 +723,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 if jt.kind != JointKind.broken and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
                     self.scene.remove_joint(j)
             for id in ids:
+                self._unseat(id)
                 self.scene.remove_body(id)
         for x in gone:
             var id = self.ents.body(x)
@@ -1568,6 +1571,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var k = self._character(h)
         self.characters[k].get_off(self.scene, at)
         self._teleported(self._id(h))
+
+    def _unseat(mut self, id: BodyId) raises:
+        """Body `id` is about to go: who rides it is on their own from here, with its speed."""
+        for k in range(len(self.characters)):
+            ref c = self.characters[k]
+            if c.rides() and c.seat == id and self.scene.bset.is_valid(c.id):
+                c.get_off(self.scene, c.mover.drive_seat)
 
     def _is_carried(self, id: BodyId) -> Bool:
         if not self.ents.on:

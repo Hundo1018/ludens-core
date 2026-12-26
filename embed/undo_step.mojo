@@ -14,6 +14,8 @@
   contact rules, surface materials          by entry
   drives                                    the whole list
   a rope                                    the whole rope, when its ends, its cuts or the rope itself changed
+  a character                               the whole character, when what an editor sets of it, or it itself, changed; its
+                                            capsule is a body like the others
   a cloth                                   the whole cloth, when its pins, wind, tears or the cloth itself changed
   sleep                                     every body whose sleep state changed: an edit wakes a whole island
   the scene-wide switches                   both values
@@ -25,6 +27,7 @@ from std.sys import size_of
 from collision.collider_set import ColliderRow, ColliderSet, Surface, ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs
+from embed.characters import WorldCharacter
 from embed.cloths import WorldCloth
 from embed.ropes import WorldRope
 from embed.undo_level import BodyBefore, Level
@@ -247,15 +250,26 @@ struct ClothEdit(Copyable, Movable):
     var after: WorldCloth
 
 
+@fieldwise_init
+struct CharacterEdit(Copyable, Movable):
+    """The character of body `handle`; nothing on a side where the body is not there."""
+
+    var handle: Int64
+    var before: Optional[WorldCharacter]
+    var after: Optional[WorldCharacter]
+
+
 struct SoftEdits(Copyable, Movable):
     """What the world has beside bodies and joints, of a step that changed any of it."""
 
     var ropes: List[RopeEdit]
     var cloths: List[ClothEdit]
+    var characters: List[CharacterEdit]
 
     def __init__(out self):
         self.ropes = List[RopeEdit]()
         self.cloths = List[ClothEdit]()
+        self.characters = List[CharacterEdit]()
 
     def bytes(self) -> Int:
         var n = size_of[SoftEdits]()
@@ -263,6 +277,11 @@ struct SoftEdits(Copyable, Movable):
             n += r.before.bytes() + r.after.bytes()
         for c in self.cloths:
             n += c.before.bytes() + c.after.bytes()
+        for c in self.characters:
+            n += size_of[CharacterEdit]()
+            for x in [c.before.copy(), c.after.copy()]:
+                if x:
+                    n += x.value().bytes()
         return n
 
 
@@ -368,6 +387,18 @@ def close(level: Level, world: EmbedWorld, f: Fields) raises -> Step:
         if not now.same_edit(c.cloth):
             st.need_soft()
             st.soft[0].cloths.append(ClothEdit(c.number, c.cloth.copy(), now^))
+    for b in level.bodies:
+        var was = Optional[WorldCharacter](None)
+        if b.handle in level.characters:
+            was = level.characters[b.handle].copy()
+        var k = world.find_character(b.handle)
+        var now = Optional[WorldCharacter](None)
+        if k >= 0:
+            now = world.characters[k].copy()
+        if (not was and not now) or (Bool(was) and Bool(now) and was.value().same_edit(now.value())):
+            continue
+        st.need_soft()
+        st.soft[0].characters.append(CharacterEdit(b.handle, was^, now^))
     _close_tables(st, level, world)
     if not st.is_empty():
         _close_rest(st, level, world)

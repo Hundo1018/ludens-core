@@ -120,6 +120,9 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
     for s in st.soft:
         _check_ropes(s.ropes, then, world, undo)
         _check_cloths(s.cloths, then, world, undo)
+        for c in s.characters:
+            if (Bool(c.before) if undo else Bool(c.after)) and not then.has(world, c.handle):
+                raise Error("UndoLog: a character of this step is not there any more")
     if len(st.soft) == 0 and len(then.gone) > 0:
         _check_ropes(List[RopeEdit](), then, world, undo)
         _check_cloths(List[ClothEdit](), then, world, undo)
@@ -235,6 +238,11 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
             world.ropes[r.number] = r.side(undo)
         for c in s.cloths:
             world.cloths[c.number] = c.before.copy() if undo else c.after.copy()
+        for c in s.characters:
+            if undo and c.before:
+                world._put_character(c.before.value().copy())
+            elif not undo and c.after:
+                world._put_character(c.after.value().copy())
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
     if len(cold) > 0 and len(cache) > 0:

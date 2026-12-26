@@ -13,7 +13,7 @@ format. The file format is the host's: ludens-engine defines it (ludens-engine #
 
 It holds box, sphere, capsule, hull, mesh and heightfield bodies (dynamic, static, kinematic) with pose, velocity,
 collision layer, host material and host user data, the per-body physics properties (`BodyProps`: friction, restitution,
-damping, gravity scale, speed caps, contact model, sleep, CCD, axis locks), the material table, joints, ropes, cloths,
+damping, gravity scale, speed caps, contact model, sleep, CCD, axis locks), the material table, joints, ropes, cloths, characters,
 entities, gravity, the step and the solver settings. Everything else a world can hold (softs, rules, fractured objects, water,
 custom inertia tensors, per-body gravity zones, frozen bodies, pending forces) is REFUSED by `export_scene` with a
 message that names it, never dropped silently.
@@ -35,6 +35,7 @@ from ecs.entity import Entity
 from ecs.relations import CHILD_OF, MEMBER_OF
 from ecs.transform import Transform
 from embed.entities import BodyLocal, EntityDim, EntityPersistent, EntityPose, NO_ENTITY, check_dim, pack_entity
+from embed.characters import CharacterSpec, WorldCharacter
 from embed.cloths import ClothPin, ClothSpec, cloth_mesh_error
 from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.assets import AssetKind, place_asset, turned
@@ -166,6 +167,7 @@ struct SceneDoc(Copyable, Movable):
     var joints: List[SceneJoint]
     var ropes: List[SceneRope]
     var cloths: List[SceneCloth]
+    var characters: List[SceneCharacter]
     var entities: List[SceneEntity]  # empty: one plain entity per body
     var members: List[SceneMember]
 
@@ -180,6 +182,7 @@ struct SceneDoc(Copyable, Movable):
         self.joints = List[SceneJoint]()
         self.ropes = List[SceneRope]()
         self.cloths = List[SceneCloth]()
+        self.characters = List[SceneCharacter]()
         self.entities = List[SceneEntity]()
         self.members = List[SceneMember]()
 
@@ -288,6 +291,14 @@ struct SceneRope(Copyable, Movable):
     var a: SceneRopeEnd
     var b: SceneRopeEnd
     var spec: RopeSpec
+
+
+@fieldwise_init
+struct SceneCharacter(Copyable, Movable):
+    """A character as it is made; its capsule is a kinematic body of the scene. What it was doing is not in a scene."""
+
+    var body: Int  # position in `SceneDoc.bodies`
+    var spec: CharacterSpec
 
 
 @fieldwise_init
@@ -453,6 +464,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
             pos += 1
     var of_rope = _export_ropes(world, doc_index, doc)
     _export_cloths(world, doc_index, doc)
+    _export_characters(world, doc_index, doc)
     for c in range(len(world.scene.joints)):
         ref j = world.scene.joints[c]
         if c in of_rope:
@@ -514,6 +526,21 @@ def _export_ropes(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) ra
                 ends.append(SceneRopeEnd(end.hold, -1, r.rope.x[0 if e == 0 else len(r.rope.x) - 1]))
         doc.ropes.append(SceneRope(ends[0], ends[1], r.spec))
     return joints^
+
+
+def _export_characters(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+    for c in world.characters:
+        if not world.scene.bset.is_valid(c.id):
+            continue
+        ref m = c.mover
+        var at = "export_scene: the character of body " + String(c.id.index())
+        if c.rides():
+            raise Error(at + " rides another body (a scene holds characters on their feet; get it off first)")
+        if len(m.ladders) > 0:
+            raise Error(at + " has ladders (not representable in scene v1)")
+        if m.cc._lying() or m.cc.is_box() or m.cc.up != Vec3(0, 1, 0, 0):
+            raise Error(at + " lies, is a box or has another way up (not representable in scene v1)")
+        doc.characters.append(SceneCharacter(doc_index[c.id.index()], c.spec()))
 
 
 def _export_cloths(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
@@ -744,6 +771,20 @@ def _validate(doc: SceneDoc) raises:
             movable = movable or not (doc.bodies[e.body].is_static or doc.bodies[e.body].kinematic)
         if movable and point:
             raise Error(at + "a world point cannot carry a body; hang the rope from a static one")
+    var walks = Dict[Int, Bool]()
+    for k in range(len(doc.characters)):
+        ref c = doc.characters[k]
+        var at = "import_scene: character " + String(k) + ": "
+        try:
+            c.spec.check()
+        except e:
+            raise Error(at + String(e))
+        if c.body < 0 or c.body >= len(doc.bodies) or c.body in walks:
+            raise Error(at + "body index out of range or used by another character")
+        walks[c.body] = True
+        ref b = doc.bodies[c.body]
+        if b.kind != .capsule or not b.kinematic or b.size[0] != c.spec.cfg.radius or b.size[1] != c.spec.cfg.half_height:
+            raise Error(at + "its body must be a kinematic capsule with its radius and half height")
     for k in range(len(doc.cloths)):
         ref c = doc.cloths[k]
         var at = "import_scene: cloth " + String(k) + ": "
@@ -989,6 +1030,9 @@ def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPo
                 var p = at.then(EntityPose(e.at, Quat.identity())).pos if moved else e.at
                 ends.append(RopeEnd(e.hold, BodyId(-1, 0), p))
         _ = world.add_rope(ends[0], ends[1], r.spec)
+    for c in doc.characters:
+        var id = world.scene.bset.id_of(slot[c.body])
+        world._put_character(WorldCharacter.made(id, world.scene.bset.bodies[id.index()].position(), c.spec))
     for c in doc.cloths:
         var mesh = EntityPose(c.pos, c.rot)
         if moved:
@@ -1070,6 +1114,20 @@ def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     _push(out, p + "sleep_lin", _t(q.sleep_lin))
     _push(out, p + "sleep_ang", _t(q.sleep_ang))
     _push(out, p + "locks", String(q.locks))
+
+
+def _character_numbers() -> List[String]:
+    """The rows of `CharacterSpec.numbers`, in its order."""
+    return [
+        "radius", "half_height", "max_slope_cos", "step_height", "skin", "snap_distance", "push_strength", "accel", "decel",
+        "friction", "air_control", "jump_speed", "jump_cut", "swim_enter", "swim_exit", "buoyancy", "water_drag", "ext_decay",
+        "climb_height", "climb_time", "vault_depth", "slide_angle", "slide_friction", "glide_sink",
+    ]
+
+
+def _character_counts() -> List[String]:
+    """The rows of `CharacterSpec.counts`, in its order."""
+    return ["max_slides", "mask", "move_model", "coyote_ticks", "buffer_ticks", "max_jumps"]
 
 
 def _cloth_numbers() -> List[String]:
@@ -1161,6 +1219,17 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
             _push(out, p + "radius", _t(r.spec.radius))
             _push(out, p + "compliance", _t(r.spec.compliance))
             _push(out, p + "break_tension", _t(r.spec.break_tension))
+    if len(doc.characters) > 0:
+        _push(out, "characters.count", String(len(doc.characters)))
+        for k in range(len(doc.characters)):
+            var p = "character." + String(k) + "."
+            _push(out, p + "body", String(doc.characters[k].body))
+            var n = doc.characters[k].spec.numbers()
+            for i in range(len(n)):
+                _push(out, p + _character_numbers()[i], _t(n[i]))
+            var c = doc.characters[k].spec.counts()
+            for i in range(len(c)):
+                _push(out, p + _character_counts()[i], String(c[i]))
     if len(doc.cloths) > 0:
         _push(out, "cloths.count", String(len(doc.cloths)))
         for k in range(len(doc.cloths)):
@@ -1393,6 +1462,19 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
                 rows.real(p + "length"), rows.int(p + "segments"), rows.real(p + "mass"), rows.real(p + "radius"),
                 rows.real(p + "compliance"), rows.real(p + "break_tension"),
             )))
+    if rows.has("characters.count"):
+        var nc = rows.int("characters.count")
+        if nc < 0:
+            raise Error("scene_from_fields: characters.count must be >= 0")
+        for k in range(nc):
+            var p = "character." + String(k) + "."
+            var n = List[Real]()
+            for name in _character_numbers():
+                n.append(rows.real(p + name))
+            var c = List[Int]()
+            for name in _character_counts():
+                c.append(rows.int(p + name))
+            doc.characters.append(SceneCharacter(rows.int(p + "body"), CharacterSpec.of(n, c)))
     if rows.has("cloths.count"):
         var nc = rows.int("cloths.count")
         if nc < 0:

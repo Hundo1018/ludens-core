@@ -5,6 +5,7 @@ from collision.collider_set import ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.entity import Entity
 from embed.entities import pack_entity
+from embed.characters import WorldCharacter
 from embed.cloths import WorldCloth
 from embed.ropes import RopeHold, WorldRope
 from embed.undo_rows import (
@@ -69,6 +70,7 @@ struct Level(Movable):
     var cloths: List[ClothBefore]
     var cloth_at: Dict[Int, Int]
     var rope_at: Dict[Int, Int]
+    var characters: Dict[Int64, WorldCharacter]  # of the named bodies that are one, by handle
     var ents: List[EntityBefore]
     var ent_at: Dict[Int64, Int]
     # the world when the transaction was opened
@@ -95,6 +97,7 @@ struct Level(Movable):
         self.cloths = List[ClothBefore]()
         self.cloth_at = Dict[Int, Int]()
         self.rope_at = Dict[Int, Int]()
+        self.characters = Dict[Int64, WorldCharacter]()
         self.ents = List[EntityBefore]()
         self.ent_at = Dict[Int64, Int]()
         self.tick = world.tick
@@ -124,6 +127,9 @@ struct Level(Movable):
         self.bodies.append(BodyBefore(h, existed, row^, part))
         if existed:
             self.slot_was[i] = h
+            var k = world.find_character(h)
+            if k >= 0:
+                self.characters[h] = world.characters[k].copy()
             for r in range(len(world.ropes)):  # they let go of it when it is removed
                 for e in world.ropes[r].ends:
                     if world.ropes[r].alive and e.hold == RopeHold.body and e.id == unpack_body(h):
@@ -133,6 +139,9 @@ struct Level(Movable):
                     if world.cloths[c].alive and p.id == unpack_body(h):
                         self.add_cloth(world, c, True)
                         break
+            for c in world.characters:  # who rides it gets off when it is removed
+                if c.rides() and c.seat == unpack_body(h) and world.scene.bset.is_valid(c.id):
+                    self.add_body(world, pack_body(c.id), True)
         if dug:
             ref f = world.scene.colliders.fields[field_of(world, h)]
             self.add_ground(world, h, List(range(f.nbx * f.nbz)))
@@ -219,6 +228,8 @@ struct Level(Movable):
             self.bodies.append(b.copy())
             if b.existed:
                 self.slot_was[unpack_body(b.handle).index()] = b.handle
+            if case .some(c) = inner.characters.find(b.handle):
+                self.characters[b.handle] = c.copy()
             if b.part >= 0:
                 self.bodies[len(self.bodies) - 1].part = len(self.parts)
                 self.parts.append(inner.parts[b.part].copy())
