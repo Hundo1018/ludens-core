@@ -159,7 +159,8 @@ from geometry.aabb import AABB
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
 from collision.collider_set import ShapeKind
-from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
+from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, left_perp, len2, right_perp
+from .capsule3 import capsule_chord, capsule_section, capsule_shadow
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
 from .dim_world import (
@@ -250,18 +251,22 @@ enum DimChange(Equatable, ImplicitlyCopyable, Writable):
 
 comptime _HULL_EPS: Real = 1e-6
 comptime _TURN: Real = 6.283185307179586
+comptime _WALL_PART: Real = 0.25  # a wall holds this much of a capsule's radius to both sides of the place where they touch
 comptime _ALONG: Real = 1e-5  # the part of a motion along a surface that rounding may turn into it
 comptime _APART: Real = -0.48  # cos 118.7 degrees: rims that push a body from directions this far apart, as three around it do, wedge it
 
 
 def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
     """The shadow on z = 0 of a shape with orientation `q`, relative to the
-    projection of its centre: a circle for a sphere, the convex hull of the
+    projection of its centre: a circle for a sphere, a 2D capsule for a
+    capsule, the convex hull of the
     projected corners for a box (counter-clockwise, 4 or 6 vertices). A box
     seen edge-on, whose shadow is thinner than `LINEAR_SLOP`, gives a capsule
     of that radius about the line (row 10)."""
     if s.kind == ShapeKind.sphere:
         return Poly2.circle(Vec2(0, 0), s.r)
+    if s.kind == ShapeKind.capsule:
+        return capsule_shadow(s, q.rotate(Vec3(0, 1, 0, 0)))
     var pts = List[Vec2]()
     for k in range(8):
         var sx = Real(1) if (k & 1) != 0 else Real(-1)
@@ -313,13 +318,15 @@ def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
     centre is at height `z`, relative to the projection of its centre: what
     of the shape lies in the plane. A sphere gives a circle of radius
     sqrt(r^2 - z^2); a box the convex polygon the plane cuts from it (3 to 6
-    vertices). `count == 0` when the shape does not pass through the plane
+    vertices); a capsule a rounded polygon near its own (`capsule_section`). `count == 0` when the shape does not pass through the plane
     (touching it does not count)."""
     if s.kind == ShapeKind.sphere:
         var r2 = s.r * s.r - z * z
         if not (r2 > 0):
             return Poly2()
         return Poly2.circle(Vec2(0, 0), sqrt(r2))
+    if s.kind == ShapeKind.capsule:
+        return capsule_section(s, q.rotate(Vec3(0, 1, 0, 0)), z)
     var corner = List[Vec3]()
     var below = 0
     var above = 0
@@ -873,10 +880,12 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
 
 
 def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
-    """Where the line x + t n is inside the placed box `s`: (t0, t1), or
-    (0, 0) when it misses the box or `s` is a sphere."""
+    """Where the line x + t n is inside the placed shape `s`: (t0, t1), or
+    (0, 0) when it misses it or `s` is a sphere."""
     if s.kind == ShapeKind.sphere:
         return Vec2(0, 0)
+    if s.kind == ShapeKind.capsule:
+        return capsule_chord(s, x, n).or_else(Vec2(0, 0))
     var t0: Real = -1e30
     var t1: Real = 1e30
     var d = x - s.c
@@ -901,7 +910,29 @@ def _extent(s: Shape3, n: Vec3) -> Real:
     """Half the placed shape's width along the unit vector n."""
     if s.kind == ShapeKind.sphere:
         return s.r
-    return abs(dot(s.a0, n)) * s.h[0] + abs(dot(s.a1, n)) * s.h[1] + abs(dot(s.a2, n)) * s.h[2]
+    return abs(dot(s.a0, n)) * s.h[0] + abs(dot(s.a1, n)) * s.h[1] + abs(dot(s.a2, n)) * s.h[2] + s.round()
+
+
+def _straight(s: Shape3, z: Real, at: Vec2, pl: Plane3, normal: Vec2, chord: Vec2) -> Vec2:
+    """Where a wall along the plane's normal touches the side of a placed
+    capsule: from which height to which, in `chord`, the part of it that is
+    inside the capsule there. The capsule's centre is at height `z`, the wall at
+    `at` with its `normal`. A capsule in the plane touches it at the height of
+    its axis, an upright one all along its straight side."""
+    var up = dot(s.a1, pl.n)
+    var along = dot(s.a1, pl.u) * -normal[1] + dot(s.a1, pl.v) * normal[0]
+    var c = pl.to_plane(s.c)
+    var off = dot2(at - Vec2(c[0], c[1]), left_perp(normal))
+    var lo = -s.h[1]
+    var hi = s.h[1]
+    if abs(along) * s.h[1] > _WALL_PART * s.r:
+        var mid = off / along
+        var far = _WALL_PART * s.r / abs(along)
+        lo = min(max(mid - far, lo), hi)
+        hi = min(max(mid + far, lo), hi)
+    var z0 = min(max(z + min(up * lo, up * hi), chord[0]), chord[1])
+    var z1 = min(max(z + max(up * lo, up * hi), chord[0]), chord[1])
+    return Vec2(z0, z1)
 
 
 @fieldwise_init
@@ -1317,8 +1348,6 @@ struct MixedWorld(Movable):
         return True
 
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Motion, density: Real = 1) raises -> EntityId:
-        if shape.kind == ShapeKind.capsule:
-            raise Error("MixedWorld.add_3d: a capsule has no shadow or cross-section yet")
         var b = self.w3.add_body(shape, pos, rot, motion, density)
         var e = _Entity(3, b)
         e.shape = shape
@@ -2462,8 +2491,8 @@ struct MixedWorld(Movable):
         """On which sides the 3D body's surface leaves the plane at less than
         75 degrees where its cross-section touches: `FACE_DEPTH` farther in, it
         is less than `_RISE` away from the plane. (`points_over` finds out for
-        a ball.)"""
-        if self.w3.world_shape[s.a].kind == ShapeKind.sphere:
+        a ball and a capsule.)"""
+        if self.w3.world_shape[s.a].kind != ShapeKind.box:
             return ABOVE | BELOW
         var mid = Vec2(0, 0)
         for k in range(s.placed.count):
@@ -3398,6 +3427,10 @@ struct MixedWorld(Movable):
             var on_a = cp.point - m.normal * (cp.separation * Real(0.5))
             var inside = on_a + (mid2 - on_a) * Real(0.1)
             var ch = _chord(self.w3.world_shape[i], pl.from_plane(inside[0], inside[1], 0), pl.n)
+            var single: Real = 0
+            if self.w3.shape[i].kind == ShapeKind.capsule:
+                ch = _straight(self.w3.world_shape[i], s.centre[2], on_a, pl, m.normal, ch)
+                single = Real(0.5) * (ch[0] + ch[1]) - s.centre[2]
             if ch[1] - ch[0] > Real(2) * LINEAR_SLOP:
                 # The separation was measured in the plane. Where the 3D
                 # body leans, its surface is nearer to the slab at one end
@@ -3414,7 +3447,7 @@ struct MixedWorld(Movable):
                     self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0))
                 npts += 2
             else:
-                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, 0, False, 0, 0, 0))
+                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, single, False, 0, 0, 0))
                 npts += 1
         if a_dyn != b_dyn and (j < 0 or self.w3.motion[i] == Motion.static or self.w2s[pk].motion[j] == Motion.static):
             var deepest: Real = 0
@@ -4817,9 +4850,19 @@ def _shallow_sides(s: Shape3, n: Vec3, z: Real, lay: Bool) -> Int:
     """On which sides of a plane that it passes through can a placed 3D shape
     lie on something, its centre at height z? A box lies on a face that is not
     steeper than `STEEPEST`, and not where all of the face is `FACE_DEPTH`
-    past the plane, unless it lay on something there already (`lay`)."""
+    past the plane, unless it lay on something there already (`lay`). So does
+    a capsule on the lowest line of its side."""
     if s.kind == ShapeKind.sphere:  # how steep it is at a rim, `points_over` sees
         return ABOVE if z > 0 else (BELOW if z < 0 else 0)
+    if s.kind == ShapeKind.capsule:
+        var up = abs(dot(s.a1, n))
+        var side = sqrt(max(1 - up * up, Real(0)))
+        up *= s.h[1]
+        var found = (ABOVE if z - up > 0 else 0) | (BELOW if z + up < 0 else 0)  # the ball at its lower end
+        if side >= STEEPEST:
+            found |= ABOVE if lay or z + up - side * s.r > -FACE_DEPTH else 0
+            found |= BELOW if lay or z - up + side * s.r < FACE_DEPTH else 0
+        return found
     var f = Vec3(abs(dot(s.a0, n)), abs(dot(s.a1, n)), abs(dot(s.a2, n)), 0)
     var hf = f * s.h
     var out = 0
@@ -4834,4 +4877,4 @@ def _reach(s: Shape3) -> Real:
     """Radius of a sphere about the centre that contains the shape."""
     if s.kind == ShapeKind.sphere:
         return s.r
-    return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2])
+    return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2]) + s.round()

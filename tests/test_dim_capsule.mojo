@@ -17,7 +17,6 @@
      slower than 5 cm/s after 14 s, with rolling resistance and without.
   8. 1 mm to 100 m, density 1e-3 to 1e4: nothing is lost. Two runs of a heap
      of 60 mixed shapes give one hash.
-  9. `MixedWorld` refuses a capsule: it has no shadow or cross-section yet.
 """
 
 from std.math import isfinite, sin, cos, sqrt
@@ -31,7 +30,6 @@ from collision.manifold import ContactManifold
 from physics.rigid6 import Inertia3
 from physics2d.collide3d import collide3
 from physics2d.dim_joint import JointDef
-from physics2d.dim_mixed import MixedWorld
 from physics2d.dim_world import BodyId, Material, World, shape_mass
 from physics2d.motion import Motion
 from physics2d.shape3d import Shape3
@@ -334,16 +332,6 @@ def extremes(mut s: Suite) raises:
     s.check(heap(5) == heap(5), "a heap of 60 mixed shapes: two runs, one hash")
 
 
-def mixed(mut s: Suite) raises:
-    var w = MixedWorld(Vec3(0, -10, 0, 0))
-    var refused = False
-    try:
-        _ = w.add_3d(Shape3.capsule(0.2, 0.5), Vec3(0, 0, 3, 0), Quat.identity(), Motion.dynamic)
-    except:
-        refused = True
-    s.check(refused, "MixedWorld refuses a capsule for now")
-
-
 def main() raises:
     var s = Suite("dim_capsule")
     mass(s)
@@ -356,5 +344,4 @@ def main() raises:
     chain(s, 0)
     chain(s, 0.002)
     extremes(s)
-    mixed(s)
     s.finish()
