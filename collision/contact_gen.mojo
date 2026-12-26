@@ -127,7 +127,7 @@ def pose_after(m: StepMotion, p: Pose3, t: Real) -> Pose3:
     return out^
 
 
-comptime _TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
+comptime TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
 
 
 def _sweep_reaches(a: List[Vec3], ra: Real, move: Approach, tri: ConvexPoly[3], gap: Real) -> Bool:
@@ -215,8 +215,19 @@ def _pair_reaches(
     a 0.1 m body, and the lever arms drove a 100-body pile-up from 600 m/s to
     9e10 m/s (ROADMAP 17.46)."""
     # from the centre the body turns about
-    var ri = length(pose_i.position - mi.at) + length(di.half)
-    var rj = length(pose_j.position - mj.at) + length(dj.half)
+    return shapes_reach(
+        colliders, di, dj, length(pose_i.position - mi.at) + length(di.half),
+        length(pose_j.position - mj.at) + length(dj.half), pose_i, pose_j, mi, mj, gap,
+    )
+
+
+def shapes_reach(
+    colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Real, rj: Real, pose_i: Pose3, pose_j: Pose3,
+    mi: StepMotion, mj: StepMotion, gap: Real,
+) -> Bool:
+    """`_pair_reaches` for two shapes no point of which is further than `ri`
+    and `rj` from the centre its body turns about. `colliders` holds the
+    vertices of hulls; boxes, spheres and capsules read nothing from it."""
     var p = pose_i.copy()
     var q = pose_j.copy()
     var t = Real(0)
@@ -784,7 +795,7 @@ def _mesh_pair_kid(
                 continue
             for k in range(m.count):
                 m.depths[k] -= margin
-            if sweep and m.depths[_deepest(m)] < -keep and not _ellipsoid_reaches(colliders, da, pa, move, tri, keep * _TOUCH_SHARE):
+            if sweep and m.depths[_deepest(m)] < -keep and not _ellipsoid_reaches(colliders, da, pa, move, tri, keep * TOUCH_SHARE):
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
@@ -826,7 +837,7 @@ def _mesh_pair_kid(
             var deepest = m.depths[0]
             for k in range(1, m.count):
                 deepest = max(deepest, m.depths[k])
-            if sweep and deepest < -keep and not _sweep_reaches(core, r, move, tri, keep * _TOUCH_SHARE):
+            if sweep and deepest < -keep and not _sweep_reaches(core, r, move, tri, keep * TOUCH_SHARE):
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
@@ -892,7 +903,7 @@ def _mesh_pair_kid(
         # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
         # ROADMAP 17.46) -- the plane of a face is not the face.
         # Or if it goes on with the surface of one that is reached (below).
-        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points, 0, move, tri, keep * _TOUCH_SHARE)
+        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points, 0, move, tri, keep * TOUCH_SHARE)
         if ahead and -dot(m.normal, face_n) < Real(0.9999):
             continue
         var corner = False
@@ -934,7 +945,7 @@ def _mesh_pair_kid(
             for j in range(len(rms)):
                 if (
                     not rahead[j] and dot(rms[j].normal, rms[k].normal) > 0.9995
-                    and abs(dot(rms[j].points[0] - rms[k].points[0], rms[k].normal)) <= keep * _TOUCH_SHARE
+                    and abs(dot(rms[j].points[0] - rms[k].points[0], rms[k].normal)) <= keep * TOUCH_SHARE
                 ):
                     covered = False
                     break
@@ -1143,7 +1154,7 @@ def _sdf_pair_kid(
         var ahead = List[Bool]()
         for k in range(len(cand)):
             var centre = cand[k] + cnrm[k] * (r - cdep[k] * 0.5)
-            ahead.append(cdep[k] < -keep and not _field_reaches(g, centre, r, toward, keep * _TOUCH_SHARE))
+            ahead.append(cdep[k] < -keep and not _field_reaches(g, centre, r, toward, keep * TOUCH_SHARE))
         var keepers = List[Int]()
         for k in range(len(cand)):
             var kept = not ahead[k]
@@ -1152,7 +1163,7 @@ def _sdf_pair_kid(
                     break
                 # both surface points, half the gap below the candidates
                 var apart = (cand[q] + cnrm[q] * (cdep[q] * 0.5)) - (cand[k] + cnrm[k] * (cdep[k] * 0.5))
-                kept = not ahead[q] and dot(cnrm[q], cnrm[k]) > 0.9995 and abs(dot(apart, cnrm[k])) <= keep * _TOUCH_SHARE
+                kept = not ahead[q] and dot(cnrm[q], cnrm[k]) > 0.9995 and abs(dot(apart, cnrm[k])) <= keep * TOUCH_SHARE
             if kept:
                 keepers.append(k)
         for k in range(len(keepers)):
@@ -1223,7 +1234,7 @@ def try_compound_pair(
             held.append(c)
             ahead.append(
                 m.depths[_deepest(m)] < -keep
-                and not _pair_reaches(colliders, da, db, pa, pb, move.own, move.other, keep * _TOUCH_SHARE)
+                and not _pair_reaches(colliders, da, db, pa, pb, move.own, move.other, keep * TOUCH_SHARE)
             )
     var any_ahead = False
     for k in range(len(held)):
@@ -1239,9 +1250,9 @@ def try_compound_pair(
             var a = (held[k].feat - 1) // 1024
             var b = (held[k].feat - 1) % 1024
             struck.append(
-                not ahead[k] and closing > keep * _TOUCH_SHARE and _pair_reaches(
+                not ahead[k] and closing > keep * TOUCH_SHARE and _pair_reaches(
                     colliders, colliders.kid(i, a), colliders.kid(j, b), colliders.kid_pose(i, a, pose_i),
-                    colliders.kid_pose(j, b, pose_j), move.own, move.other, keep * _TOUCH_SHARE,
+                    colliders.kid_pose(j, b, pose_j), move.own, move.other, keep * TOUCH_SHARE,
                 )
             )
     for k in range(len(held)):
@@ -1259,12 +1270,12 @@ def try_compound_pair(
             var bk = (held[k].feat - 1) % 1024
             kept = _flush(
                 colliders, colliders.kid(i, aq), colliders.kid_pose(i, aq, pose_i), nq,
-                colliders.kid(i, ak), colliders.kid_pose(i, ak, pose_i), nk, keep * _TOUCH_SHARE,
+                colliders.kid(i, ak), colliders.kid_pose(i, ak, pose_i), nk, keep * TOUCH_SHARE,
             ) if aq != ak else False
             if not kept and bq != bk:
                 kept = _flush(
                     colliders, colliders.kid(j, bq), colliders.kid_pose(j, bq, pose_j), -nq,
-                    colliders.kid(j, bk), colliders.kid_pose(j, bk, pose_j), -nk, keep * _TOUCH_SHARE,
+                    colliders.kid(j, bk), colliders.kid_pose(j, bk, pose_j), -nk, keep * TOUCH_SHARE,
                 )
         if kept:
             out.append(held[k])
@@ -1353,7 +1364,7 @@ def try_pair(
         for k in range(1, m.count):
             deepest = max(deepest, m.depths[k])
         if deepest < -margin_base and not _pair_reaches(
-            colliders, colliders.desc(i), colliders.desc(j), pose_i, pose_j, step_i, step_j, margin_base * _TOUCH_SHARE,
+            colliders, colliders.desc(i), colliders.desc(j), pose_i, pose_j, step_i, step_j, margin_base * TOUCH_SHARE,
         ):
             return
     if m.hit:

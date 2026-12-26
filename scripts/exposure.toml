@@ -28,6 +28,7 @@
 "collision.gpu_narrow" = { status = "pending", issue = 159 }
 "collision.gpu_raycast" = { status = "pending", issue = 159 }
 "collision.hull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.manifold_field" = { status = "internal", reason = "由 physics.diffsolver 呼叫：可微的接觸面" }
 "collision.manifold" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.narrow_batch" = { status = "pending", issue = 159 }
 "collision.narrowphase" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -138,6 +139,7 @@
 "geometry.dualquat" = { status = "pending", issue = 159 }
 "geometry.epa" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.field" = { status = "pending", issue = 159 }
+"geometry.field3" = { status = "pending", issue = 159 }
 "geometry.fracture_cut" = { status = "exposed" }
 "geometry.galie" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.gjk" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -189,6 +191,7 @@
 "numerics.fft" = { status = "pending", issue = 159 }
 "numerics.gmres" = { status = "pending", issue = 159 }
 "numerics.implicit" = { status = "pending", issue = 159 }
+"numerics.least_squares" = { status = "pending", issue = 159 }
 "numerics.minres" = { status = "pending", issue = 159 }
 "numerics.multigrid" = { status = "pending", issue = 159 }
 "numerics.multigrid3" = { status = "pending", issue = 159 }
@@ -297,6 +300,13 @@
 "physics2d.flyby" = { status = "internal", reason = "World2、World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
 "physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
+"physics2d.capsule3" = { status = "internal", reason = "MixedWorld 裡膠囊的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
+"physics2d.collide3d" = { status = "internal", reason = "World[3] 的窄相與投射,只經由 dim_world 使用" }
+"physics2d.collide_hull" = { status = "internal", reason = "World[3] 凸包的窄相與投射,只經由 collide3d 使用" }
+"physics2d.hull_plane" = { status = "internal", reason = "凸包在平面上的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
+"physics2d.line3" = { status = "internal", reason = "collide3d 與 collide_hull 共用的線段接觸" }
+"physics2d.hull3" = { status = "pending", issue = 194 }
+"physics2d.shape3d" = { status = "pending", issue = 194 }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
 "physics2d.query2d" = { status = "pending", issue = 173 }
 "physics2d.shape2d" = { status = "pending", issue = 173 }

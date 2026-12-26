@@ -61,20 +61,6 @@ def _values(xs: List[RevReal]) -> List[Real]:
     return out^
 
 
-def _sweep(t: Tape, mut adj: List[Real]):
-    """Backward sweep with the given starting adjoints (one per node)."""
-    var k = len(t.nodes) - 1
-    while k >= 0:
-        var a = adj[k]
-        if a != 0:
-            var nd = t.nodes[k]
-            if nd.l >= 0:
-                adj[nd.l] += nd.dl * a
-            if nd.r >= 0:
-                adj[nd.r] += nd.dr * a
-        k -= 1
-
-
 def _new_tape() -> TapePtr:
     var p = alloc[Tape](Layout[Tape](length=1)).unsafe_leak()
     p.unsafe_write(Tape())
@@ -104,7 +90,7 @@ def grad_full[S: RevSystem](sys: S, x0: List[Real], params: List[Real], steps: I
     var adj = List[Real](length=len(t[].nodes), fill=0)
     if l.idx >= 0:
         adj[l.idx] = 1
-    _sweep(t[], adj)
+    t[].sweep(adj)
     var dp = List[Real]()
     for i in pi:
         dp.append(adj[i])
@@ -173,7 +159,7 @@ def grad_checkpointed[S: RevSystem](sys: S, x0: List[Real], params: List[Real], 
         for i in range(len(pi)):
             adj[pi[i]] = dparam[i]
         peak = max(peak, len(t[].nodes))
-        _sweep(t[], adj)
+        t[].sweep(adj)
         dstate = List[Real]()
         for i in xi:
             dstate.append(adj[i])
@@ -189,7 +175,7 @@ def grad_checkpointed[S: RevSystem](sys: S, x0: List[Real], params: List[Real], 
         var adj = List[Real](length=len(t[].nodes), fill=0)
         if l.idx >= 0:
             adj[l.idx] = 1
-        _sweep(t[], adj)
+        t[].sweep(adj)
         loss = l.v
         for v in x:
             dstate.append(adj[v.idx])
