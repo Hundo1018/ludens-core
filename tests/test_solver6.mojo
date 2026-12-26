@@ -6,6 +6,7 @@ from geometry.quat import Quat
 from geometry.motor import Motor3
 from physics.rigid6 import Inertia3, QuatBody6, ScrewBody6
 from physics.solver6 import ContactScene6
+from physics.solver_config import SolverConfig
 from collision.collider_set import CompoundSpec
 
 
@@ -24,8 +25,9 @@ def _run_quat_stack(steps: Int) -> ContactScene6[QuatBody6]:
     var bi = Inertia3.box(2, 0.25, 0.25, 0.25)
     _ = sc.add(QuatBody6.at_rest(Vec3(0, 0.35, 0, 0), bi), Vec3(0.25, 0.25, 0.25, 0), False)
     _ = sc.add(QuatBody6.at_rest(Vec3(0, 0.95, 0, 0), bi), Vec3(0.25, 0.25, 0.25, 0), False)
+    var cfg = SolverConfig()
     for _ in range(steps):
-        sc.step(DT, G)
+        sc.step(DT, G, cfg)
     return sc^
 
 
@@ -36,8 +38,9 @@ def _run_screw_stack(steps: Int) -> ContactScene6[ScrewBody6]:
     var bi = Inertia3.box(2, 0.25, 0.25, 0.25)
     _ = sc.add(ScrewBody6.at_rest(Vec3(0, 0.35, 0, 0), bi), Vec3(0.25, 0.25, 0.25, 0), False)
     _ = sc.add(ScrewBody6.at_rest(Vec3(0, 0.95, 0, 0), bi), Vec3(0.25, 0.25, 0.25, 0), False)
+    var cfg = SolverConfig()
     for _ in range(steps):
-        sc.step(DT, G)
+        sc.step(DT, G, cfg)
     return sc^
 
 
@@ -226,15 +229,20 @@ def main() raises:
     s.check(abs(y1_300 - z1_300) < 5e-3, "stack parity: bottom box")
     s.check(abs(y2_300 - z2_300) < 5e-3, "stack parity: top box")
 
-    # Known limitation: sequential per-point impulses inject a small rocking
-    # omega at impact that rest contacts cannot remove (a solver null mode;
-    # fixed by block solve / warm starting / sleeping — ROADMAP Phase 2).
-    # Gate: the residual is BOUNDED (no growth) and the tilt stays tiny.
+    # The two boxes still stand after 1000 steps: the one-shot impulse step
+    # that this scene used to run left its place at step 430 (#248).
+    var sq1000 = _run_quat_stack(1000)
+    var ss1000 = _run_screw_stack(1000)
+    for i in range(1, 3):
+        var want = Float64(0.25 + 0.5 * Real(i - 1))
+        s.check(abs(Float64(sq1000.bset.bodies[i].position()[1]) - want) < 0.01, "quat: box " + String(i) + " within 1 cm of its height after 1000 steps")
+        s.check(abs(Float64(ss1000.bset.bodies[i].position()[1]) - want) < 0.01, "screw: box " + String(i) + " within 1 cm of its height after 1000 steps")
+
+    # The impact leaves no growing rocking and no tilt.
     var probe = Vec3(0.25, 0.25, 0.25, 0)
     var tilt_q = sq300.bset.bodies[1].q.rotate(probe) - probe
     s.check(_len(tilt_q) < 0.02, "quat: bounded resting tilt")
-    # (step_soft supersedes this path; see test_softstep6 for the tight
-    # rest-quality gates. Here the residual omega only needs to stay bounded.)
+    # (test_softstep6 has the tight rest-quality gates.)
     var w300 = _len(sq300.bset.bodies[1].omega)
     s.check(w300 < 0.01, "quat: resting omega bounded")
 
