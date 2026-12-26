@@ -146,7 +146,9 @@ def _differences(mut s: Suite) raises:
             var t = Tape()
             var a = rev_seed(t, gap)
             var adj = t.grad(_out[RevReal](scene, a, frames=frames).idx)[a.idx]
-            s.check(max(abs(four - g), abs(adj - g)) < 1e-3 * max(abs(g), 1), _name(scene) + ": forward, four directions and reverse agree")
+            # (in 32 bits the hinge can make rounding a hundred thousand times larger at a landing)
+            var most = Real(1e-6) if WIDE else (Real(1e-2) if scene == HINGED else Real(1e-3))
+            s.check(max(abs(four - g), abs(adj - g)) < most * max(abs(g), 1), _name(scene) + ": forward, four directions and reverse agree")
             var best = Real(1e30)
             for k in [Real(4), 2, 1]:
                 var h = k * (Real(1e-6) if WIDE else Real(1e-3))

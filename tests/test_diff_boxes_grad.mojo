@@ -171,7 +171,8 @@ def main() raises:
 
     # 1. the three modes and the differences
     for scene in range(5):
-        var frames = 40 if scene != LAND else 24
+        # (the capsule until it goes over the edge; after that see below)
+        var frames = 34 if scene == ROLL else (40 if scene != LAND else 24)
         var x = _start(scene)
         var fwd = _forward(scene, x, frames)
         var p = List[Int]()
@@ -204,10 +205,26 @@ def main() raises:
         s.check(modes <= 1e-3 * size, _name(scene) + ": forward, four at once and reverse agree")
         s.check(used >= 3, _name(scene) + ": differences exist for most inputs")
         s.check(cosine >= 0.999, _name(scene) + ": the direction of the differences")
-        s.check(abs(sqrt(ff / max(dd, 1e-20)) - 1) < (Real(0.1) if scene == ROLL else Real(0.02)), _name(scene) + ": and their size")
+        s.check(abs(sqrt(ff / max(dd, 1e-20)) - 1) < 0.02, _name(scene) + ": and their size")
+
+    # Past the edge the capsule's place is a jagged function of its speed (over 0.003 m/s its slope goes from 0.5
+    # to 0.9, and 32-bit rounding tells the modes apart), so one gradient says little there; over a range of speeds their mean is the difference of the ends.
+    var _p = List[Int]()
+    var x = _start(ROLL)
+    var sum = Real(0)
+    comptime SPEEDS = 200
+    for k in range(SPEEDS):
+        x[1] = 0.7 + 0.2 * (Real(k) + 0.5) / SPEEDS
+        sum += _run[DualReal](ROLL, [DualReal(x[j], Real(1) if j == 1 else Real(0)) for j in range(N)], 40, _p).b
+    x[1] = 0.7
+    var slow = _plain(ROLL, x, 40, _p)
+    x[1] = 0.9
+    var whole = (_plain(ROLL, x, 40, _p) - slow) / 0.2
+    print("   rolls off at 0.7 to 0.9 m/s: mean gradient", sum / SPEEDS, "difference of the ends", whole)
+    s.almost(Float64(sum / SPEEDS), Float64(whole), "rolls off: the mean gradient over a range of speeds", tol=0.05 * Float64(whole))
 
     # 2. formulas: a box that slides to a stop goes v^2 / (2 mu g)
-    var x = _start(SLIDE)
+    x = _start(SLIDE)
     var g = _forward(SLIDE, x, 60)
     var far = x[1] * x[1] / (2 * x[0] * G)
     print("   stopped: dx/dmu", g[0], "formula", -far / x[0], "; dx/dv", g[1], "formula", 2 * far / x[1], "; height, mass", g[2], g[3])

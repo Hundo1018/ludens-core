@@ -3075,6 +3075,37 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         nq += 1
                 e = nxt[e]
 
+    def _stiffen_loaded(
+        self, mut pairs: List[ContactConstraint], h: Real, hertz: Real, zeta: Real, gravity: Vec3, scaled: Bool
+    ):
+        """`SolverConfig.stiffen_loaded` (#256): the load is the pair's normal
+        impulse of the last substep (its warm start) over what holds the
+        lighter body up for one. A soft contact is a spring of stiffness
+        m w^2, so n boxes high the bottom one carries n times the weight on
+        the same spring: the column buckles above a height of about
+        hertz^(2/3). More than a quarter of the substep rate the sweeps do not
+        resolve (at 120 Hz and 4 substeps a column of 16 shakes at 0.3 m/s);
+        a higher `hertz` is kept."""
+        var cap = Real(0.25) / h
+        var weight = h * sqrt(dot(gravity, gravity))
+        if weight <= 0 or hertz >= cap:
+            return
+        for ref pr in pairs:
+            if pr.soft_hz > 0 or self.bset.contact_hertz[pr.a] > 0 or self.bset.contact_hertz[pr.b] > 0:
+                continue
+            var total = Real(0)
+            for k in range(pr.m.count):
+                total += pr.acc[k]
+            var inv = Real(0)
+            if self.bset.is_dynamic(pr.a):
+                inv = self.bset.bodies[pr.a].inv_mass() * (self.bset.cscale[pr.a] if scaled else 1)
+            if self.bset.is_dynamic(pr.b):
+                inv = max(inv, self.bset.bodies[pr.b].inv_mass() * (self.bset.cscale[pr.b] if scaled else 1))
+            var load = total * inv / weight
+            if load > 1:
+                pr.soft_hz = min(hertz * sqrt(load), cap)
+                pr.soft_zeta = zeta
+
     def _contact_mass_scale(mut self, mut pairs: List[ContactConstraint], ratio: Real, impact_speed: Real):
         """ROADMAP 17.19 `max_mass_ratio`: dynamic bodies joined by a
         contact or a (core, unbroken) joint form groups (union-find); each
@@ -3262,6 +3293,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if cfg.max_mass_ratio > 0:
             self._contact_mass_scale(pairs, cfg.max_mass_ratio, cfg.restitution_threshold)
             own = self._own_excess(gravity)
+        if cfg.stiffen_loaded:
+            self._stiffen_loaded(pairs, h, hertz, zeta, gravity, cfg.max_mass_ratio > 0)
         # ROADMAP 17.80: counter tracks (no-op unless traced and enabled)
         self.trace.sample("contact_manifolds", len(pairs))
         self.trace.sample("bodies", len(self.bset.bodies))

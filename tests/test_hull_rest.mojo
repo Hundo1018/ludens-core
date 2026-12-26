@@ -14,13 +14,13 @@ touch, not by slot or by position:
   1. Ordinary: with a static box in place of the soft cube, every shard is
      asleep and still at step 400 (offsets 0, 10, 20 um).
   2. Integration: with the soft cube, a shard is a rider when a soft
-     particle touches it (`ColliderSet.soft_particle_contact`, the test the
+     particle or a triangle of the cube's outside touches it (the tests the
      coupling itself runs) or when it touches a rider through this step's
      rigid pairs. Every other shard is asleep and still at step 600.
      A shard that was a rider in the last `LEAVE` steps is not counted
      either: it needs `SolverConfig`'s sleep time (0.5 s, 30 steps) of rest
      after it leaves the chain, and at 128 offsets the awake shards had
-     left it 1-63 steps before (issue #282 has the ones that never were on it).
+     left it 1-63 steps before.
      Riders are pushed by the soft lattice every substep, which wakes them
      (`physics/soft_couple.mojo`), so they never sleep and creep with the
      lattice. That is issue #231, not hull rocking, and no bound on it is
@@ -32,9 +32,12 @@ instant (about g x substep, 0.041 m/s) and moved 0.07 mm to 50 mm over
 steps 600-700 (3 of 16 x86-64 offsets above 1 cm; linux-aarch64 above
 1 cm at offsets 0 and 10 um).
 
-Not covered by the three offsets here: over 128 drops (64 offsets, x86-64
-and skylake) 2 to 3 leave one shard that no soft particle and no rider
-touches rocking at 0.02-0.18 m/s at steps 600 and 700 (issue #282).
+The soft cube is also tried at the offsets where one shard rocked for ever
+(issue #282; 0.02-0.18 m/s at steps 600 and 700): 33, 34, 46 (FMA builds),
+50, 58, and 104, 115, which still did so when the first five no longer did.
+An edge of one shard lay on a face of another, the contact had one point, and
+that point went from one end of the edge to the other (`test_hull`, RIDGE).
+Of 512 drops (offsets 0-255, x86-64 and skylake) none rocks at both steps now.
 """
 
 from harness.runner import Suite
@@ -42,6 +45,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from geometry.polytope import Polytope
 from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
+from collision.world_query import shape_distance
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
@@ -70,7 +74,7 @@ def _scene(with_soft: Bool, dx: Real) raises -> Tuple[ContactScene6[QuatBody6], 
 
 
 def _riders(sc: ContactScene6[QuatBody6], set: FractureSet) raises -> List[Bool]:
-    """Shards a soft particle touches, closed over this step's rigid pairs."""
+    """Shards the soft cube touches with a particle or between them (#379), closed over this step's rigid pairs."""
     var n = set.fragments()
     var rider = List[Bool]()
     var r = sc.softs[0].radius + 0.005
@@ -81,6 +85,12 @@ def _riders(sc: ContactScene6[QuatBody6], set: FractureSet) raises -> List[Bool]
             if sc.colliders.soft_particle_contact(b, sc.bset.pose3(b), q.x, q.x, r)[0]:
                 touch = True
                 break
+        for f in sc.softs[0].faces:
+            if touch:
+                break
+            ref P = sc.softs[0].pts
+            var tri: List[Vec3] = [P[f.a].x, P[f.b].x, P[f.c].x]
+            touch = shape_distance(sc.colliders, b, sc.bset.pose3(b), tri, r)[0].dist <= 0
         rider.append(touch)
     var slot_of = Dict[Int, Int]()
     for i in range(n):
@@ -115,7 +125,8 @@ def main() raises:
                 still += 1
         s.check(still == r0[1].fragments(), String("static box, offset ", k * 10, " um: every shard asleep and still at step 400"))
 
-        var r1 = _scene(True, dx)
+    for k in [0, 1, 2, 33, 34, 46, 50, 58, 104, 115]:
+        var r1 = _scene(True, Real(k) * 1e-5)
         var n = r1[1].fragments()
         var rider = List[Bool]()
         for _ in range(n):

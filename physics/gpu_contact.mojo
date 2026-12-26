@@ -350,6 +350,8 @@ struct GpuContactSolver(Movable):
             raise Error("GpuContactSolver: static, rolling and spin friction, per-body and per-material softness, adhesion, the elliptic cone and the block solver are not supported (17.50)")
         if cfg.max_mass_ratio > 0:
             raise Error("GpuContactSolver: max_mass_ratio is not supported (17.19; the device path is deferred to layer 7)")
+        if cfg.stiffen_loaded:
+            raise Error("GpuContactSolver: stiffen_loaded is not supported (#256); set it to False")
         var h = dt / Real(cfg.substeps)
         var omega = Real(6.283185307179586) * cfg.hertz
         var cc = h * omega * (2 * cfg.zeta + h * omega)

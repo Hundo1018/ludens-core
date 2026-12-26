@@ -129,6 +129,12 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # bodies responding as heavier ones in those rows (PhysX-style mass
     # scaling). 0 = off (bit-identical to before); else >= 1.
     var max_mass_ratio: Real
+    # #256: a contact that carries more than the lighter body's own weight is
+    # stiffer by that ratio (its hertz by the root), up to a quarter of the
+    # substep rate: 60 Hz at 4 substeps of 1/60 s. With one stiffness for all,
+    # a tall column buckled under its own weight. A softness set per body or
+    # material is kept.
+    var stiffen_loaded: Bool
     # ROADMAP 17.19 contact reduction: a convex body's coplanar triangle
     # manifolds against a mesh / heightfield merge into one of <= 4 points
     # (`collision.contact_gen._reduce_coplanar`). On by default (17.100
@@ -162,6 +168,7 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.max_contacts = 0
         self.contact_solver = .per_point
         self.max_mass_ratio = MASS_RATIO_DEFAULT
+        self.stiffen_loaded = True
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
         # 31.7 -> 21.1 ms per step, 38 -> 1 manifold per box)
         self.reduce_mesh_contacts = True
