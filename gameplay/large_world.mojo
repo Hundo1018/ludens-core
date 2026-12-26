@@ -287,7 +287,8 @@ struct WorldPartition(Movable):
                         _insert_sorted(want, k)
         # 3. unload loaded cells farther than unload_radius from every observer
         var keep = List[Int]()
-        for k in self.loaded:
+        for at in range(len(self.loaded)):  # by index: `_capture` takes all of self
+            var k = self.loaded[at]
             var near = False
             for o in observers:
                 if self._cell_dist(k, o) <= self.unload_radius:

@@ -132,7 +132,7 @@ def main() raises:
     var ts = schema_of[Transform](3)
     s.check(ts.name == "Transform" and ts.version == 3, "schema: name and version")
     s.eqi(len(ts.fields), 9, "Transform: 9 leaves (Quat walked into x/y/z/w)")
-    s.check(ts.find("rotation.w") >= 0 and ts.find("world_dirty") >= 0, "dotted nested names")
+    s.check(ts.find("rotation.w") is not None and ts.find("world_dirty") is not None, "dotted nested names")
     var t = Transform.at(Vec3(1, 2, 3, 0))
     t.rotation = Quat(0.1, 0.2, 0.3, 0.9)
     var reg = TypeRegistry()

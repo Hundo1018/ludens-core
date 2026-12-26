@@ -40,9 +40,21 @@ from physics.joints6 import JointKind, Joint6
 from physics.rigid6 import Inertia3
 
 comptime SCENE_FORMAT_VERSION = 1
-comptime BODY_BOX = 0
-comptime BODY_SPHERE = 1
-comptime BODY_CAPSULE = 2  # size = (radius, half length of the cylinder part, 0)
+enum BodyKind(Equatable, ImplicitlyCopyable, Writable):
+    """The shapes scene v1 can hold. A scene file names them by word."""
+
+    case box
+    case sphere
+    case capsule  # size = (radius, half length of the cylinder part, 0)
+
+    def word(self) -> String:
+        match self:
+            case .box:
+                return "box"
+            case .sphere:
+                return "sphere"
+            case .capsule:
+                return "capsule"
 
 enum ChangeKind(Equatable, ImplicitlyCopyable, Writable):
     case added
@@ -86,7 +98,7 @@ struct BodyProps(Copyable, Movable):
 
 @fieldwise_init
 struct SceneBody(Copyable, Movable):
-    var kind: Int  # BODY_BOX / BODY_SPHERE
+    var kind: BodyKind
     var size: Vec3  # box: half extents; sphere: radius in x
     var mass: Real  # dynamic bodies; 0 for a static body
     var is_static: Bool
@@ -105,7 +117,7 @@ struct SceneBody(Copyable, Movable):
     def empty() -> Self:
         """A placeholder record (a body that does not exist): a unit box at the origin with default properties."""
         return Self(
-            BODY_BOX, Vec3(1, 1, 1, 0), Real(1), False, Vec3(0, 0, 0, 0), Quat.identity(), Vec3(0, 0, 0, 0),
+            BodyKind.box, Vec3(1, 1, 1, 0), Real(1), False, Vec3(0, 0, 0, 0), Quat.identity(), Vec3(0, 0, 0, 0),
             Vec3(0, 0, 0, 0), 1, 0xFFFFFFFF, 0, 0, BodyProps.defaults(), False,
         )
 
@@ -265,18 +277,18 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     ref b = world.scene.bset.bodies[i]
     var half = world.scene.colliders.half[i]
     var is_static = world.scene.bset.is_static(i)
-    var kind = BODY_BOX
+    var kind = BodyKind.box
     if shape == ShapeKind.sphere:
-        kind = BODY_SPHERE
+        kind = BodyKind.sphere
     elif shape == ShapeKind.capsule:
-        kind = BODY_CAPSULE
+        kind = BodyKind.capsule
     var mass = Real(0)
     if not is_static:
         mass = b.inertia.mass
         var derived = Inertia3.box(mass, half[0], half[1], half[2])
-        if kind == BODY_SPHERE:
+        if kind == .sphere:
             derived = Inertia3.sphere(mass, half[0])
-        elif kind == BODY_CAPSULE:
+        elif kind == .capsule:
             derived = Inertia3.capsule(mass, half[0], half[1])
         if not _same_inertia(derived, b.inertia):
             raise Error("export_scene: body " + String(i) + " has a custom inertia tensor (scene v1 derives it from mass and shape)")
@@ -295,7 +307,7 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     )
     var h = pack_body(world.scene.bset.id_of(i))
     return SceneBody(
-            kind, half if kind != BODY_CAPSULE else Vec3(half[0], half[1], Real(0), 0), mass, is_static, b.pos, b.q, b.vel, b.omega,
+            kind, half if kind != .capsule else Vec3(half[0], half[1], Real(0), 0), mass, is_static, b.pos, b.q, b.vel, b.omega,
             world.scene.colliders.category[i], world.scene.colliders.mask[i],
             world.get_material(h), world.get_user(h), props^, kin,
     )
@@ -574,15 +586,13 @@ def _validate(doc: SceneDoc) raises:
     for i in range(len(doc.bodies)):
         ref b = doc.bodies[i]
         var at = "import_scene: body " + String(i) + ": "
-        if b.kind != BODY_BOX and b.kind != BODY_SPHERE and b.kind != BODY_CAPSULE:
-            raise Error(at + "unknown kind " + String(b.kind))
-        if b.kind == BODY_CAPSULE and not (isfinite(b.size[0]) and b.size[0] > 0 and isfinite(b.size[1]) and b.size[1] > 0):
+        if b.kind == .capsule and not (isfinite(b.size[0]) and b.size[0] > 0 and isfinite(b.size[1]) and b.size[1] > 0):
             raise Error(at + "capsule radius and half length must be finite and > 0")
         if b.kinematic and b.is_static:
             raise Error(at + "a body cannot be both static and kinematic")
-        if b.kind == BODY_BOX and not (_finite3(b.size) and b.size[0] > 0 and b.size[1] > 0 and b.size[2] > 0):
+        if b.kind == .box and not (_finite3(b.size) and b.size[0] > 0 and b.size[1] > 0 and b.size[2] > 0):
             raise Error(at + "half extents must be finite and > 0")
-        if b.kind == BODY_SPHERE and not (isfinite(b.size[0]) and b.size[0] > 0):
+        if b.kind == .sphere and not (isfinite(b.size[0]) and b.size[0] > 0):
             raise Error(at + "radius must be finite and > 0")
         if not b.is_static and not (isfinite(b.mass) and b.mass > 0):
             raise Error(at + "mass must be finite and > 0")
@@ -642,9 +652,9 @@ def add_body_record(mut world: EmbedWorld, s: SceneBody) raises -> Int64:
     """Add the body `s` describes and return its handle. The record must be valid (`import_scene` checks a whole
     document first; `restore_body` checks one record)."""
     var h: Int64
-    if s.kind == BODY_BOX:
+    if s.kind == .box:
         h = world.add_box(s.pos, s.size, s.mass, s.is_static)
-    elif s.kind == BODY_CAPSULE:
+    elif s.kind == .capsule:
         h = world.add_capsule(s.pos, s.size[0], s.size[1], s.mass, s.is_static)
     else:
         h = world.add_sphere(s.pos, s.size[0], s.mass, s.is_static)
@@ -759,7 +769,7 @@ def _push_vec(mut out: List[SceneField], path: String, v: Vec3):
 
 def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     var p = "body." + String(i) + "."
-    _push(out, p + "kind", "box" if b.kind == BODY_BOX else ("sphere" if b.kind == BODY_SPHERE else "capsule"))
+    _push(out, p + "kind", b.kind.word())
     _push_vec(out, p + "size", b.size)
     _push(out, p + "static", "true" if b.is_static else "false")
     if b.kinematic:  # only written when set, so scenes without kinematic bodies keep their rows
@@ -955,13 +965,13 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
     for i in range(n):
         var p = "body." + String(i) + "."
         var kind_text = rows.text(p + "kind")
-        var kind: Int
+        var kind: BodyKind
         if kind_text == "box":
-            kind = BODY_BOX
+            kind = BodyKind.box
         elif kind_text == "sphere":
-            kind = BODY_SPHERE
+            kind = BodyKind.sphere
         elif kind_text == "capsule":
-            kind = BODY_CAPSULE
+            kind = BodyKind.capsule
         else:
             raise Error("scene_from_fields: `" + p + "kind` must be box, sphere or capsule, got `" + kind_text + "`")
         doc.bodies.append(

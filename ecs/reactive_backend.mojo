@@ -24,15 +24,13 @@ is mutation order — replaying a scenario yields a bit-identical event list
 (`test_observers`).
 """
 
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import Heap, HeapPtr, HeapSlots
 from .retired import Retired
 from .sparse_set import SparseSet
 from .storage import StorageBackend, Filter, SlotMask, resolve_filter, check_pack
 from std.sys import size_of
-
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 struct _Group(Movable, Deinitable):
@@ -88,7 +86,7 @@ struct _Observer(Movable, Deinitable):
 
 struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap SparseSet[CTs[i], cap]
+    var slots: HeapSlots  # slot i -> heap SparseSet[CTs[i], cap]
     var alive: SparseSet[Int]  # entity id -> generation
     var counter: Int
     # Generational recycling (see ArchetypeBackend): `gens[id]` outlives
@@ -97,66 +95,51 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
     var free_ids: List[Int]
     var gens: List[Int]
     var retired: Retired
-    var groups: type_of(alloc[List[_Group]](Layout[List[_Group]](length=1)).unsafe_leak())  # registry (heap)
-    var observers: type_of(alloc[List[_Observer]](Layout[List[_Observer]](length=1)).unsafe_leak())  # push subscriptions
+    var groups: Heap[List[_Group]]  # registry (heap)
+    var observers: Heap[List[_Observer]]  # push subscriptions
 
     def __init__(out self):
         check_pack[*Self.CTs]()
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[SparseSet[T]](Layout[SparseSet[T]](length=1)).unsafe_leak()
-            p.unsafe_write(SparseSet[T]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(SparseSet[T]())
         self.alive = SparseSet[Int]()
         self.counter = 0
         self.free_ids = List[Int]()
         self.gens = List[Int]()
         self.retired = Retired()
-        self.groups = alloc[List[_Group]](Layout[List[_Group]](length=1)).unsafe_leak()
-        self.groups.unsafe_write(List[_Group]())
-        self.observers = alloc[List[_Observer]](Layout[List[_Observer]](length=1)).unsafe_leak()
-        self.observers.unsafe_write(List[_Observer]())
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[SparseSet[T]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
-        self.groups.unsafe_deinit_pointee()
-        self.groups.unsafe_free()
-        self.observers.unsafe_deinit_pointee()
-        self.observers.unsafe_free()
+        self.groups = Heap(List[_Group]())
+        self.observers = Heap(List[_Observer]())
 
     # --- push-based observers ---
     def observe1[C: ComponentType](mut self, kind_mask: Int) -> Int:
         """Subscribe to `kind_mask` events (OR of `ComponentEvent.bit`) on component C;
         returns the observer handle for `drain`."""
-        self.observers[].append(
+        self.observers.ptr[].append(
             _Observer(kind_mask, 1 << Self._slot_of[C]())
         )
-        return len(self.observers[]) - 1
+        return len(self.observers.ptr[]) - 1
 
     def observe2[A: ComponentType, B: ComponentType](
         mut self, kind_mask: Int
     ) -> Int:
-        self.observers[].append(
+        self.observers.ptr[].append(
             _Observer(
                 kind_mask,
                 (1 << Self._slot_of[A]()) | (1 << Self._slot_of[B]()),
             )
         )
-        return len(self.observers[]) - 1
+        return len(self.observers.ptr[]) - 1
 
     def drain(mut self, h: Int) -> List[ObsEvent]:
         """Take the observer's inbox (trigger order); the inbox resets."""
-        var out = self.observers[][h].inbox.copy()
-        self.observers[][h].inbox = List[ObsEvent]()
+        var out = self.observers.ptr[][h].inbox.copy()
+        self.observers.ptr[][h].inbox = List[ObsEvent]()
         return out^
 
     def _emit(self, kind: ComponentEvent, slot: Int, id: Int):
-        var obs = self.observers
+        var obs = self.observers.ptr
         for oi in range(len(obs[])):
             if (
                 obs[][oi].kind_mask & kind.bit() != 0
@@ -171,8 +154,8 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[SparseSet[C]](Layout[SparseSet[C]](length=1)).unsafe_leak()):
-        return self.slots[Self._slot_of[C]()].unsafe_bitcast[SparseSet[C]]()
+    def _store[C: ComponentType](self) -> HeapPtr[SparseSet[C]]:
+        return self.slots.at[SparseSet[C]](Self._slot_of[C]())
 
     # --- reactive group maintenance ---
     def _entity_mask(self, id: Int) -> Int:
@@ -186,7 +169,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
     def _update_groups(self, id: Int):
         """Re-evaluate entity `id` against every registered group (interior mut)."""
         var m = self._entity_mask(id)
-        var gs = self.groups
+        var gs = self.groups.ptr
         for gi in range(len(gs[])):
             var want = gs[][gi].mask
             var satisfies = (m & want) == want
@@ -197,7 +180,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
                 gs[][gi].members.remove(id)
 
     def _group_for(self, mask: Int) -> Int:
-        var gs = self.groups
+        var gs = self.groups.ptr
         for gi in range(len(gs[])):
             if gs[][gi].mask == mask:
                 return gi
@@ -212,7 +195,7 @@ struct ReactiveBackend[*CTs: ComponentType](StorageBackend):
 
     def _collect(self, gi: Int) -> List[Entity]:
         var out = List[Entity]()
-        var gs = self.groups
+        var gs = self.groups.ptr
         var n = gs[][gi].members.dense_len()
         for i in range(n):
             var id = gs[][gi].members.key_at(i)
