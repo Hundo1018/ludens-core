@@ -450,6 +450,10 @@
 > 平的地板切成三角形後每塊各給接觸點,盒子陷入、滑過起伏時被下一個三角形擋住(一步失去 66 % 能量)。
 > 修正後:3000 個拉長的隨機凸包 × 四種地板,10 s 後還醒著的 683 / 685 / 657 / 430 → 0 / 0 / 0 / 0;起伏地面落地 10 步後仍陷入超過 5 mm 的 583 → 52(4608 次)。
 > 測試:`test_manifold`、`test_hull`、`test_hull_irregular`、`test_active_edges`、`test_solver6`。
+>
+> **進度註(2026-12-26,碎片落定後仍晃動,改變結果;#282)**:一塊碎片的稜邊躺在另一塊的面上時只有一個接觸點,每步在稜邊兩端之間跳。現在兩端各有一點,法向與深度不變。
+> 薄板隨機放在屋脊上 2000 次,缺一端接觸點的 1274 → 0;512 組投放偏移(x86-64 與 skylake 各 256)持續晃動的 2 → 0。
+> 測試:`test_hull`(RIDGE)、`test_hull_rest`(加入 #282 列的 33、34、46、50、58 與新找到的 104、115)。
 > 還沒做:依質量性質選四個接觸點;不開 CCD 時 20 m/s 以上落地一步解不完(4 × 2 次迭代)。
 
 > **進度註(2026-11-25,快速盒對盒的 speculative 接觸點留在實體上,改變結果)**:`try_pair` 把盒子半邊長加大 margin / 2 再求接觸,點也跟著往側面移 margin / 2;`test_ccd6` 的 0.1 m 子彈以 50 m/s 撞牆(margin 0.853 m),四個點落在 y、z = ±0.527,正面撞擊後以 |ω| ≈ 28 rad/s 自轉。`box_box_manifold` 新增 `spec`:分離軸測試與深度用加大後的盒子,入射面用實際的盒子,參考面側邊外移 `spec`;`spec = 0` 逐位相同。只用在快速的盒對:`ColliderSet.shape_pair` 在 margin / 2 超過 base margin 且超過 base / 4 + 最薄半邊長 / 4(每步相對位移大於兩盒最薄半邊長的一半,與 CCD「可能跳過最薄處」同一條件)時才走 `spec`,其餘照舊加大盒子,所以靜置與慢速場景與 main 逐位相同(`narrow_batch` 未改)。CCD 一併修一處:`_mover_frac` 的盒掃掠只看線位移;截斷後完全不能動(TOI ≤ 退讓量 0.01)且這一子步的旋轉量大於線位移時,交給離散接觸,否則旋轉中的子彈會每步被凍結、懸在地面或箱子旁(本項改動後 `test_solver_stress` `_mixed` 出現,`test_ccd6` 新增旋轉子彈落地測試,沒有此改動時失敗,有則第 57 步入睡)。結果(main `bbfb540` → 本項):`test_ccd6` 只靠 speculative 的子彈最遠 x −0.065 → −0.150(不再越過牆面 −0.15)、末速 −4.26 → −0.010 m/s,TOI 版末速 −2.39 → −0.010;`test_solver_stress` CCD 子彈後再入睡 31 → 31 步,ratio 關 32 → 46 步,質量比漂移、地板力、塔的數字不變;`test_ccd_shapes` 複合子彈無 CCD 最遠 x −0.113 → −0.129;`test_softccd` 無 CCD 的板子最低 −0.096 → −0.0009;`test_ragdoll` 20 Hz 驅動誤差 0.7252 → 0.7220°;`test_stress_solver`、`test_system_stack` 除計時外不變。`test_manifold` 108/108(新增 17 項)、`test_ccd6` 23/23,碰撞 / CCD / 軟體相關 21 個測試全過。球 / 膠囊對盒子仍用加大後的盒子,未改。
@@ -1361,7 +1365,8 @@
 > **高速物體只碰到真的碰得到的東西(2026-12-22,#294)**:上面第 1 項把「碰得到」定為 2 cm 以內,從旁邊 1 cm 經過的物體仍被當成正面撞上(20 kg 的球 20 m/s 收到 72.6 N·s);
 > 球與膠囊對三角網格則沒有這項檢查,50 m/s 的球從網格旁 5 cm 經過會被完全擋停(1009 N·s)。現在門檻是基本邊距的 0.1 倍(2 mm,`TOUCH_SHARE`),球與膠囊對三角形也沿路徑檢查。
 > `tests/test_near_miss.mojo` 40/40:方塊、球、膠囊、凸包兩兩之間與對三角網格,20 / 50 / 100 m/s、間隔 1 / 5 / 20 / 40 cm,衝量 0、速度逐位不變;路徑重疊 5 cm 時全部撞到。
-> 橢球、圓柱等沒有精確距離的形狀與 SDF 尚未涵蓋。
+> **橢球、圓柱、複合形狀與 SDF(2026-12-24,#294)**:原本凡是牽涉橢球、複合形狀或 SDF 的組合都會撞到旁邊的東西(橢球經過方塊 24 種情況中 18 種,最大 814 N·s;橢球經過網格 2000 N·s)。
+> 現在 9 種目標 × 7 種移動物全部衝量 0,重疊 5 cm 時全部撞到(`tests/test_near_miss.mojo` 138/138,x86-64 與 skylake)。做法與落地深度的改前改後見 `docs/design/17.19-contacts.md`「從旁邊經過」。
 
 > **現況**:CCD 是全域開關 `SolverConfig.ccd`(`physics/solver_config.mojo:57`),開啟才跑第二階段 `ccd_advance`(`physics/solver6.mojo:1333-1334`);第一階段的 speculative margin 在 `step` 中恆開(`physics/solver6.mojo:1233` 以 `dt` 當 `spec_dt`,`collision/contact_gen.mojo:72-77`)。
 > `ccd_advance` 只做盒對盒的 swept-SAT:任一方是 hull / trimesh / heightfield 就整對略過(`physics/ccd6.mojo:55-57,75-77`,檔頭 `:33-45` 自述);球與膠囊以保守盒掃,「只會過早夾、不會錯夾」(`:33-37`);旋轉被忽略,只做線性掃掠(`collision/toi.mojo:18-20`);配對迴圈是 i 對全部 j 的 O(n²)(`physics/ccd6.mojo:61`)。

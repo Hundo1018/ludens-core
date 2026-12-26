@@ -16,6 +16,9 @@ INTEGRATION hulls fall, rest and settle inside `ContactScene6` beside boxes and
 EXTREME     degenerate hulls (single vertex, collinear, coplanar, duplicated
             vertices), exactly coincident hulls, and a near-flat hull — where a
             support-face builder returns garbage instead of failing.
+RIDGE       (#282) an edge that lies on a face, up to 3 degrees off: a contact
+            point at each end of the stretch they share. With one point the
+            two ends took turns, and a shard rocked for ever.
 EDGES       (#326, #328) an edge across an edge: the normal is that of no face.
             1000 random box pairs against `box_box_manifold`; which pairs are
             within the margin and how far apart, for boxes and for triangles,
@@ -779,6 +782,61 @@ def _beam_scene(kind: String) raises -> Tuple[Real, Float64]:
     return (sc.bset.bodies[1].position()[1] - Real(0.2828427), spin)
 
 
+# ------------------------------------------------------------------- RIDGE
+def case_ridge(ridge_first: Bool) -> List[Int]:
+    """A slab dropped at random on the ridge of a roof, 0.5 to 3 mm in: how many poses, and in how many of them an end
+    of the stretch of ridge under the slab has no contact point within 1 cm."""
+    seed(282)
+    var ridge = HullShape([-0.5, 0, 0, 0.5, 0, 0, -0.5, -0.4, -0.4, 0.5, -0.4, -0.4, -0.5, -0.4, 0.4, 0.5, -0.4, 0.4])
+    var half = Vec3(0.3, 0.05, 0.2, 0)
+    var slab = HullShape.box(half)
+    var x = Vec3(1, 0, 0, 0)
+    var y = Vec3(0, 1, 0, 0)
+    var z = Vec3(0, 0, 1, 0)
+    var roof = ridge.world(Vec3(0, 0, 0, 0), x, y, z)
+    var roof_faces = ridge.world_normals(x, y, z)
+    var tried = 0
+    var short = 0
+    for _ in range(2000):
+        var q = Quat.from_axis_angle(y, _rnd() * 0.6) * Quat.from_axis_angle(x, _rnd() * 0.05) * Quat.from_axis_angle(z, _rnd() * 0.02)
+        var ax = [q.rotate(x), q.rotate(y), q.rotate(z)]
+        var at = Vec3(_rnd() * 0.6, 0, _rnd() * 0.1, 0)
+        var lo = Real(-0.5)
+        var hi = Real(0.5)
+        for c in [0, 2]:
+            var m = dot(at, ax[c])
+            var u = (m - half[c]) / ax[c][0]
+            var v = (m + half[c]) / ax[c][0]
+            lo = max(lo, min(u, v))
+            hi = min(hi, max(u, v))
+        if hi - lo < 0.1:
+            continue
+        tried += 1
+        var ya = (dot(x * lo - at, ax[1]) + half[1]) / ax[1][1]
+        var yb = (dot(x * hi - at, ax[1]) + half[1]) / ax[1][1]
+        at[1] = max(ya, yb) - (0.00175 + _rnd() * 0.00125)
+        var body = slab.world(at, ax[0], ax[1], ax[2])
+        var faces = slab.world_normals(ax[0], ax[1], ax[2])
+        var m = hull_manifold(roof, body, roof_faces, faces, 0.03) if ridge_first else hull_manifold(
+            body, roof, faces, roof_faces, 0.03
+        )
+        var near_lo = Real.max
+        var near_hi = Real.max
+        for k in range(m.count):
+            near_lo = min(near_lo, abs(m.points[k][0] - lo))
+            near_hi = min(near_hi, abs(m.points[k][0] - hi))
+        short += Int(max(near_lo, near_hi) > 0.01)
+    return [tried, short]
+
+
+def _ridge(mut s: Suite):
+    for first in [False, True]:
+        var r = case_ridge(first)
+        var who = "ridge first" if first else "slab first"
+        print("  slab on a ridge,", who, ":", r[1], "of", r[0], "without a point at an end")
+        s.check(r[0] > 1000 and r[1] == 0, "a slab on a ridge has a point at both ends of it, " + who)
+
+
 def _edges(mut s: Suite) raises:
     var e = case_edges_as_boxes()
     print("  edge across edge, hulls against boxes: pairs", e[0], "apart", e[1], "missed", e[2], "| worst normal", e[3], "deg, depth", e[4], "m, point", e[5], "m")
@@ -1203,6 +1261,7 @@ def main() raises:
     s.check(bf[1] == 0, "box_world / box_world_normals give the hull's bits")
 
     _edges(s)
+    _ridge(s)
     _across(s)
     _count(s)
     _fast(s)
