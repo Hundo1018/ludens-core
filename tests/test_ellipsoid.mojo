@@ -132,18 +132,22 @@ def main() raises:
     s.check(abs(re - want) < 0.01 * want, "and at 5/7 g sin(theta) (1 %)")
 
     # ---- stack, mesh, SDF -----------------------------------------------------
+    # Flat enough to be a stable stack: rolling without slip, the potential
+    # energy has a minimum there (curvatures 0.36 and 3.1 m g m). Radii
+    # (0.8, 0.5, 0.6) under (0.6, 0.3, 0.6) have one of -0.2 along z, and that
+    # stack fell after 5 s with every solver setting (#256).
     var st = ContactScene6[QuatBody6]()
     _floor(st)
-    var lo = st.add_ellipsoid(QuatBody6.at_rest(Vec3(0, 0.5, 0, 0), Inertia3.ellipsoid(1, 0.8, 0.5, 0.6)), Vec3(0.8, 0.5, 0.6, 0), False)
-    var hi = st.add_ellipsoid(QuatBody6.at_rest(Vec3(0.02, 1.35, 0, 0), Inertia3.ellipsoid(1, 0.6, 0.3, 0.6)), Vec3(0.6, 0.3, 0.6, 0), False)
+    var lo = st.add_ellipsoid(QuatBody6.at_rest(Vec3(0, 0.4, 0, 0), Inertia3.ellipsoid(1, 0.8, 0.4, 0.8)), Vec3(0.8, 0.4, 0.8, 0), False)
+    var hi = st.add_ellipsoid(QuatBody6.at_rest(Vec3(0.02, 1.05, 0, 0), Inertia3.ellipsoid(1, 0.6, 0.2, 0.6)), Vec3(0.6, 0.2, 0.6, 0), False)
     st.set_can_sleep(lo, False)
     st.set_can_sleep(hi, False)
     st.set_damping(lo, 0, 2)
     st.set_damping(hi, 0, 2)
-    for _ in range(240):
+    for _ in range(1200):
         st.step_soft(DT, G)
-    print("  stack: lower y", st.pose(lo).pos[1], " upper y", st.pose(hi).pos[1], " (0.5 and 1.3)")
-    s.check(abs(st.pose(lo).pos[1] - 0.5) < 3e-3 and abs(st.pose(hi).pos[1] - 1.3) < 6e-3, "two ellipsoids stack at 0.5 and 1.3")
+    print("  stack after 20 s: lower y", st.pose(lo).pos[1], " upper y", st.pose(hi).pos[1], " (0.4 and 1.0)")
+    s.check(abs(st.pose(lo).pos[1] - 0.4) < 1e-3 and abs(st.pose(hi).pos[1] - 1.0) < 2e-3, "two ellipsoids still stack at 0.4 and 1.0 after 20 s")
 
     var v = List[Real]()
     for x in [Real(-10), Real(10)]:

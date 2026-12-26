@@ -228,6 +228,10 @@ def main() raises:
     # ---- per-body softness ------------------------------------------------------
     var pen = List[Real]()
     var traj = List[List[Real]]()
+    # softness set on a body is taken as it is, the default one grows with the
+    # load (`stiffen_loaded`, #256): off here, so that the two can be equal
+    var plain = SolverConfig()
+    plain.stiffen_loaded = False
     for v in range(3):
         var sd = ContactScene6[QuatBody6]()
         _floor(sd)
@@ -239,7 +243,7 @@ def main() raises:
         var lowest = Real(1e9)
         var ys = List[Real]()
         for _ in range(90):
-            sd.step_soft(DT, Vec3(0, -G, 0, 0))
+            sd.step(DT, Vec3(0, -G, 0, 0), plain)
             lowest = min(lowest, sd.pose(bd).pos[1])
             ys.append(sd.pose(bd).pos[1])
         pen.append(0.25 - lowest)
