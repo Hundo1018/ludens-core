@@ -18,11 +18,16 @@ and the sweep of `World[D]`, `World2` and `MixedWorld` have to hold.
      it is after half a second at 60 Hz is within 2.5 cm of that at 960 Hz. Its
      low end is 1 m below the floor when its section comes down to it, and was
      pushed up before the section touched.
+  7. Planks of 3 m that stand on a floor in the plane and swing about a level
+     axis against a wall above it, a 2D body or tiles, with gravity and without
+     (#344): at 1 to 2 rad/s none of 800 gets its top through, at 2 to 4 rad/s 1
+     of 200 at most, at 4 to 8 rad/s 12. What decides is how the plank moves where it meets the
+     wall; its middle hardly moves along the normal.
 """
 
 from std.math import cos, exp, log, sin
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3, dot
+from geometry.vec import Real, Vec2, Vec3, cross, dot
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Shape3, World, shape_bounds
@@ -216,6 +221,38 @@ def leans(fine: Int) raises -> Tuple[Real, Real]:
     return (low, w.position3(e)[1])
 
 
+def swings_through(tiles: Bool, round: Bool, pull: Real, slowest: Real, mut dice: Dice) raises -> Bool:
+    """A plank leans across the plane with its foot on a 2D floor and turns
+    towards the plane's other side, at `slowest` to twice that. Does its top go
+    more than 20 cm through the wall, which begins 0.3 to 1.5 m above the floor?"""
+    var lean = dice.next(15, 75) * DEG
+    var fast = dice.next(slowest, 2 * slowest)
+    var middle = dice.next(-0.5, 1.2)
+    var gap = dice.next(0.3, 1.5)
+    var w = MixedWorld(Vec3(0, pull, 0, 0))
+    _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
+    if tiles:
+        var g = TileGrid2(Vec2(-5, gap), 0.5, 20, 16)
+        for y in range(16):
+            for x in range(20):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    else:
+        _ = w.add_2d(Poly2.box(5, 4), Vec2(0, gap + 4), Rot2.identity(), Motion.static, 1)
+    var up = Vec3(0, cos(lean), sin(lean), 0)
+    var shape = Shape3.capsule(0.1, 1.4) if round else Shape3.box(0.2, 1.5, 0.05)
+    var e = w.add_3d(shape, Vec3(0.1, 0.05 / sin(lean), 0, 0) + up * middle, Quat.from_axis_angle(Vec3(1, 0, 0, 0), lean), Motion.dynamic, 1)
+    var i = w.body(e).slot
+    w.w3.w[i] = Vec3(-fast, 0, 0, 0)
+    w.w3.v[i] = cross(w.w3.w[i], up * middle)
+    for _ in range(40):
+        w.step(DT)
+        var top = w.position3(e) + w.w3.q[i].rotate(Vec3(0, 1.5, 0, 0))
+        if top[1] > gap + 0.2 and top[2] < -0.2:
+            return True
+    return False
+
+
 def main() raises:
     var s = Suite("dim_turning")
 
@@ -302,4 +339,17 @@ def main() raises:
         abs(at60[0] - at960[0]) < 0.025 and abs(at60[1] - at960[1]) < 0.025,
         String("a leaning box at 60 Hz: lowest ", at60[0], ", last ", at60[1], "; at 960 Hz ", at960[0], ", ", at960[1]),
     )
+
+    # 7. planks and capsules that swing at a wall: 66 of 1600 and 91 of 800 before
+    for slowest in [Real(1), Real(2), Real(4)]:
+        for tiles in [False, True]:
+            for round in [False, True]:
+                var n = 0
+                for pull in [Real(-10), Real(0)]:
+                    var dice = Dice(5)
+                    for _ in range(100):
+                        n += Int(swings_through(tiles, round, pull, slowest, dice))
+                var name = String("of 200 ", "capsules" if round else "planks", " that swing at a wall of ", "tiles" if tiles else "one 2D body", " at ", slowest, " to ", 2 * slowest, " rad/s")
+                # one plank has its centre 2.3 mm from the plane and stays in it, as what moves in the plane does
+                s.check(n <= (12 if slowest == 4 else (1 if slowest == 2 else 0)), name + ", through it: " + String(n))
     s.finish()
