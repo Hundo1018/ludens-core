@@ -45,6 +45,7 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
+from .dim_math import SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .flyby import circle_passes, circle_passes_tile
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, ONE_WAY_TOLERANCE
@@ -80,6 +81,7 @@ struct SolverPoint2(Copyable, ImplicitlyCopyable, Movable):
     var tangent_mass: Real
     var rel_vel: Real
     var id: UInt32
+    var aim: SolverAim  # of this substep
 
 
 @fieldwise_init
@@ -697,7 +699,7 @@ struct World2(Movable):
             var cb = self.c[b] if b >= 0 else cp.point
             var ra = cp.point - ca
             var rb = cp.point - cb
-            self.points.append(SolverPoint2(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, 0, 0, cp.id))
+            self.points.append(SolverPoint2(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, 0, 0, cp.id, SolverAim(0, 1, 0)))
         self.contacts.append(
             Contact2(a, b, cell, key, m.normal, first, m.count, sqrt(fr_a * fr_b), max(re_a, re_b), static_pair)
         )
@@ -861,72 +863,116 @@ struct World2(Movable):
                 self._apply(ct.a, ct.b, sp.ra, sp.rb, j)
 
     def _solve(mut self, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool):
-        for k in range(len(self.contacts)):
-            var ct = self.contacts[k]
-            var a = ct.a
-            var b = ct.b
-            var n = ct.normal
-            var s = static_soft if ct.static_pair else soft
-            # current anchors: rotate by the rotation since prepare
-            var dca = Vec2(0, 0)
-            var dcb = Vec2(0, 0)
-            var dqa = Rot2.identity()
-            var dqb = Rot2.identity()
-            if a >= 0:
-                dca = self.c[a] - self.c0[a]
-                dqa = self.q[a].mul(Rot2(self.q0[a].c, -self.q0[a].s))
-            if b >= 0:
-                dcb = self.c[b] - self.c0[b]
-                dqb = self.q[b].mul(Rot2(self.q0[b].c, -self.q0[b].s))
-            var total_normal: Real = 0
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                var ta = sp.ra
-                var tb = sp.rb
-                if a >= 0 and self.shape[a].radius > 0:
-                    ta = core_arm(self.world_shape[a], ta, n)
-                if b >= 0 and self.shape[b].radius > 0:
-                    tb = core_arm(self.world_shape[b], tb, -n)
-                var pra = dqa.rotate(ta)
-                var prb = dqb.rotate(tb)
-                var d = (dcb - dca) + (prb - tb) - (pra - ta)
-                var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
-                var bias: Real = 0
-                var mass_scale: Real = 1
-                var impulse_scale: Real = 0
-                if sep > 0:
-                    bias = sep * inv_h
-                elif use_bias:
-                    bias = max(s.bias_rate * sep, -self.max_push)
-                    mass_scale = s.mass_scale
-                    impulse_scale = s.impulse_scale
-                var va = self._vel(a)
-                var vb = self._vel(b)
-                var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
-                var vn = dot2(dv, n)
-                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
-                total_normal += new_imp
-                self._apply(a, b, sp.ra, sp.rb, n * imp)
-                self.points[p] = sp
-            var t = right_perp(n)
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                var va = self._vel(a)
-                var vb = self._vel(b)
-                var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
-                var vt = dot2(dv, t)
-                var imp = -sp.tangent_mass * vt
-                var max_f = ct.friction * sp.normal_impulse
-                var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
-                imp = new_imp - sp.tangent_impulse
-                sp.tangent_impulse = new_imp
-                self._apply(a, b, sp.ra, sp.rb, t * imp)
-                self.points[p] = sp
-            _ = total_normal
+        """`World._solve_rows`."""
+        var k = 0
+        while k < len(self.contacts):
+            var first = k
+            var a = self.contacts[k].a
+            var b = self.contacts[k].b
+            var points = 0
+            var hit = False
+            while k < len(self.contacts) and self.contacts[k].a == a and self.contacts[k].b == b:
+                points += self.contacts[k].count
+                hit = self._solve_normals(k, inv_h, soft, static_soft, use_bias) or hit
+                k += 1
+            if hit and points > 1:
+                self._even_out(first, k)
+            for i in range(first, k):
+                self._solve_friction(i)
+
+    @always_inline
+    def _solve_normals(mut self, k: Int, inv_h: Real, soft: _Soft, static_soft: _Soft, use_bias: Bool) -> Bool:
+        """`World._solve_normals`."""
+        var ct = self.contacts[k]
+        var a = ct.a
+        var b = ct.b
+        var n = ct.normal
+        var s = static_soft if ct.static_pair else soft
+        # current anchors: rotate by the rotation since prepare
+        var dca = Vec2(0, 0)
+        var dcb = Vec2(0, 0)
+        var dqa = Rot2.identity()
+        var dqb = Rot2.identity()
+        if a >= 0:
+            dca = self.c[a] - self.c0[a]
+            dqa = self.q[a].mul(Rot2(self.q0[a].c, -self.q0[a].s))
+        if b >= 0:
+            dcb = self.c[b] - self.c0[b]
+            dqb = self.q[b].mul(Rot2(self.q0[b].c, -self.q0[b].s))
+        var hit = False
+        for p in range(ct.first, ct.first + ct.count):
+            var sp = self.points[p]
+            var ta = sp.ra
+            var tb = sp.rb
+            if a >= 0 and self.shape[a].radius > 0:
+                ta = core_arm(self.world_shape[a], ta, n)
+            if b >= 0 and self.shape[b].radius > 0:
+                tb = core_arm(self.world_shape[b], tb, -n)
+            var pra = dqa.rotate(ta)
+            var prb = dqb.rotate(tb)
+            var d = (dcb - dca) + (prb - tb) - (pra - ta)
+            var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
+            var aim = SolverAim(0, 1, 0)
+            if sep > 0:
+                aim.bias = sep * inv_h
+            elif use_bias:
+                aim = SolverAim(max(s.bias_rate * sep, -self.max_push), s.mass_scale, s.impulse_scale)
+            var va = self._vel(a)
+            var vb = self._vel(b)
+            var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
+            var vn = dot2(dv, n)
+            var imp = -sp.normal_mass * aim.mass_scale * (vn + aim.bias) - aim.impulse_scale * sp.normal_impulse
+            var new_imp = max(sp.normal_impulse + imp, Real(0))
+            imp = new_imp - sp.normal_impulse
+            sp.normal_impulse = new_imp
+            sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
+            sp.aim = aim
+            self._apply(a, b, sp.ra, sp.rb, n * imp)
+            self.points[p] = sp
+            hit = hit or abs(imp) > PAIR_IMPACT * sp.normal_mass
+        return hit
+
+    def _even_out(mut self, first: Int, end: Int):
+        """`World._even_out`."""
+        for _ in range(PAIR_ROUNDS):
+            var load: Real = 0
+            var most: Real = 0
+            for k in range(first, end):
+                var ct = self.contacts[k]
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.points[p]
+                    var va = self._vel(ct.a)
+                    var vb = self._vel(ct.b)
+                    var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
+                    var vn = dot2(dv, ct.normal)
+                    var imp = -sp.normal_mass * sp.aim.mass_scale * (vn + sp.aim.bias) - sp.aim.impulse_scale * sp.normal_impulse
+                    var new_imp = max(sp.normal_impulse + imp, Real(0))
+                    imp = new_imp - sp.normal_impulse
+                    load += new_imp
+                    most = max(most, abs(imp))
+                    self.points[p].normal_impulse = new_imp
+                    self._apply(ct.a, ct.b, sp.ra, sp.rb, ct.normal * imp)
+            if not (most > PAIR_EVEN * load):
+                return
+
+    @always_inline
+    def _solve_friction(mut self, k: Int):
+        """`World._solve_friction`."""
+        var ct = self.contacts[k]
+        var t = right_perp(ct.normal)
+        for p in range(ct.first, ct.first + ct.count):
+            var sp = self.points[p]
+            var va = self._vel(ct.a)
+            var vb = self._vel(ct.b)
+            var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
+            var vt = dot2(dv, t)
+            var imp = -sp.tangent_mass * vt
+            var max_f = ct.friction * sp.normal_impulse
+            var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
+            imp = new_imp - sp.tangent_impulse
+            sp.tangent_impulse = new_imp
+            self._apply(ct.a, ct.b, sp.ra, sp.rb, t * imp)
+            self.points[p] = sp
 
     def _integrate_positions(mut self, h: Real):
         for i in range(len(self.alive)):

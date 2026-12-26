@@ -374,6 +374,24 @@ def solve_symmetric[n: Int, W: Int](k: Array[SIMD[WorldType, W], n], r: SIMD[Wor
     return x
 
 
+# The contact points of one pair are solved again until none of them changes by
+# more than this part of what all of them hold (`World._even_out`)
+comptime PAIR_EVEN: Real = 0.01
+comptime PAIR_ROUNDS = 16
+# Only where a point changes the approach speed by more than this (m/s): at
+# rest one round is enough
+comptime PAIR_IMPACT: Real = 0.5
+
+
+@fieldwise_init
+struct SolverAim(Copyable, ImplicitlyCopyable, Movable):
+    """What the normal row of a contact point aims at in one substep."""
+
+    var bias: Real
+    var mass_scale: Real
+    var impulse_scale: Real
+
+
 @fieldwise_init
 struct Soft(Copyable, ImplicitlyCopyable, Movable):
     var bias_rate: Real

@@ -23,6 +23,7 @@ from geometry.gjk import Support3
 from geometry.gjk_distance import support_distance
 from collision.collider_set import ShapeKind
 from collision.manifold import ContactManifold, spread4_core
+from .collide2d import LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .hull3 import HULL_MAX_EDGES, HULL_MAX_VERTICES, HullEdge
 from .line3 import FACE_FIRST, Line3, line_line, nearest_lines
@@ -328,7 +329,7 @@ def _flat_flat(a: _Flat, b: _Flat, spec: Real) -> ContactManifold[3]:
             return ContactManifold[3].miss()
         apart = e.sep > 0
     if not apart and e.a >= 0 and e.sep > sep * FACE_FIRST + _FACE_SLACK:
-        return _edge_point(a, b, e)
+        return _edge_contact(a, b, e, spec)
     var m = _clip(b, fb.f, a, spec, -b.n[fb.f]) if on_b else _clip(a, fa.f, b, spec, a.n[fa.f])
     if not apart:
         if _most(m) < -sep - _EXACT:  # the deepest vertex is on another face of it, or beside this one
@@ -345,10 +346,38 @@ def _flat_flat(a: _Flat, b: _Flat, spec: Real) -> ContactManifold[3]:
         return ContactManifold[3].miss()
     if g.overlap or g.dist <= 1e-6:
         if e.a >= 0 and e.sep > sep:
-            return _edge_point(a, b, e)
+            return _edge_contact(a, b, e, spec)
         if m.count > 0:
             return m
     return _near(a, b, g.pa, g.pb, g.normal, g.dist, spec)
+
+
+def _edge_contact(a: _Flat, b: _Flat, e: _Edges, spec: Real) -> ContactManifold[3]:
+    """One point, or the face within 5 degrees of the edges' normal, as in
+    `collision.manifold.flat_on_edge`."""
+    var near = _FLAT
+    var on_a = True
+    var f = -1
+    for k in range(a.nf):
+        if dot(a.n[k], e.n) > near:
+            near = dot(a.n[k], e.n)
+            f = k
+    for k in range(b.nf):
+        if -dot(b.n[k], e.n) > near:
+            near = -dot(b.n[k], e.n)
+            on_a = False
+            f = k
+    if f >= 0:
+        var m = _clip(a, f, b, spec, a.n[f]) if on_a else _clip(b, f, a, spec, -b.n[f])
+        if m.count > 1 and _most(m) <= -e.sep + LINEAR_SLOP:
+            # along the face's normal it is a little farther out of the edges
+            var at = 0
+            for i in range(1, m.count):
+                if m.depths[i] > m.depths[at]:
+                    at = i
+            m.depths[at] = max(m.depths[at], -e.sep / near)
+            return m
+    return _edge_point(a, b, e)
 
 
 def _edge_point(a: _Flat, b: _Flat, e: _Edges) -> ContactManifold[3]:
