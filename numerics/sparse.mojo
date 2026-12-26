@@ -203,7 +203,7 @@ struct ParallelCsr(LinearOperator, Movable, Deinitable):
                 var acc = Real(0)
                 for q in range(mp[].row_start[i], mp[].row_start[i + 1]):
                     acc += mp[].val[q] * xp[][mp[].col[q]]
-                op[unsafe_offset=i] = acc
+                op.unsafe_offset(i)[] = acc
 
         if self.workers > 0:
             parallelize(rows, nb, self.workers)

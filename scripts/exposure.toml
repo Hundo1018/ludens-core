@@ -54,6 +54,7 @@
 "ecs.entity" = { status = "exposed" }
 "ecs.entity_undo" = { status = "exposed" }
 "ecs.field_diff" = { status = "exposed" }
+"ecs.heap" = { status = "internal", reason = "欄位與資源的記憶體擁有者，只給六個 StorageBackend 與 commands 用" }
 "ecs.hierarchy" = { status = "pending", issue = 159 }
 "ecs.host_components" = { status = "pending", issue = 159 }
 "ecs.motor_transform" = { status = "pending", issue = 159 }

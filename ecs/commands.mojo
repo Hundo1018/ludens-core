@@ -8,19 +8,16 @@ by construction.
 
 Covered: despawn (`World.despawn`: descendants and relations go too), relation add/remove, and DEFERRED
 COMPONENT SET (`SetBuffer`, ROADMAP 4.4): per-component-type queues behind
-type-erased heap slots (the backends' `Slot` idiom — this nightly cannot store
-a heterogeneous `List[C]` directly), plus a global order log so `apply`
+type-erased heap slots (`ecs/heap.mojo`, as in the backends), plus a global order log so `apply`
 replays writes in EXACT recording order across types. Writes to entities that
 died before the sync point are dropped (Bevy semantics), not resurrected.
 """
 
-from std.memory import alloc, Layout
 from .entity import Entity
+from .heap import HeapSlots
 from .component import ComponentType
 from .world import World
 from .storage import StorageBackend
-
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 @fieldwise_init
@@ -88,7 +85,7 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
     spawn order. Records for entities dead by then are dropped."""
 
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap List[_SetRec[CTs[i]]]
+    var slots: HeapSlots  # slot i -> heap List[_SetRec[CTs[i]]]
     # recording order: slot index per write; -(slot + 1) per remove;
     # _OP_DESPAWN / _OP_SPAWN
     var order: List[Int]
@@ -96,22 +93,13 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
     var n_spawn: Int
 
     def __init__(out self):
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[_SetRec[T]]](Layout[List[_SetRec[T]]](length=1)).unsafe_leak()
-            p.unsafe_write(List[_SetRec[T]]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(List[_SetRec[T]]())
         self.order = List[Int]()
         self.targets = List[Entity]()
         self.n_spawn = 0
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[List[_SetRec[T]]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
 
     @staticmethod
     def _slot_of[C: ComponentType]() -> Int:
@@ -122,7 +110,7 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
 
     def set[C: ComponentType](mut self, e: Entity, var v: C):
         var si = Self._slot_of[C]()
-        var q = self.slots[si].unsafe_bitcast[List[_SetRec[C]]]()
+        var q = self.slots.at[List[_SetRec[C]]](si)
         q[].append(_SetRec[C](e, v^))
         self.order.append(si)
 
@@ -175,7 +163,7 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
             comptime for i in range(Self.N):
                 if i == s:
                     comptime T = Self.CTs[i]
-                    var q = self.slots[i].unsafe_bitcast[List[_SetRec[T]]]()
+                    var q = self.slots.at[List[_SetRec[T]]](i)
                     var rec = q[][cursors[i]]
                     cursors[i] += 1
                     var e = rec.e
@@ -185,7 +173,7 @@ struct SetBuffer[*CTs: ComponentType](Movable, Deinitable):
                         w.set(e, rec.v)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var q = self.slots[i].unsafe_bitcast[List[_SetRec[T]]]()
+            var q = self.slots.at[List[_SetRec[T]]](i)
             q[] = List[_SetRec[T]]()
         self.order = List[Int]()
         self.targets = List[Entity]()

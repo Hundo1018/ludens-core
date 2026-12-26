@@ -55,14 +55,14 @@ comptime O_POINTS = 5  # 4 x (x, y, z, depth)
 
 @always_inline
 def _ld3(p: FPtr, o: Int) -> Vec3:
-    return Vec3(p[unsafe_offset=o], p[unsafe_offset=o + 1], p[unsafe_offset=o + 2], 0)
+    return Vec3(p.unsafe_offset(o)[], p.unsafe_offset(o + 1)[], p.unsafe_offset(o + 2)[], 0)
 
 
 @always_inline
 def _st3(p: FPtr, o: Int, v: Vec3):
-    p[unsafe_offset=o] = v[0]
-    p[unsafe_offset=o + 1] = v[1]
-    p[unsafe_offset=o + 2] = v[2]
+    p.unsafe_offset(o)[] = v[0]
+    p.unsafe_offset(o + 1)[] = v[1]
+    p.unsafe_offset(o + 2)[] = v[2]
 
 
 def _axes(p: FPtr, o: Int) -> Axes3:
@@ -75,8 +75,8 @@ def _axes(p: FPtr, o: Int) -> Axes3:
 def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     """Manifold of pair record `k` into output slot `k`."""
     var r = k * PAIR_STRIDE
-    var ka0 = Int(inp[unsafe_offset=r + P_KA])
-    var kb0 = Int(inp[unsafe_offset=r + P_KB])
+    var ka0 = Int(inp.unsafe_offset(r + P_KA)[])
+    var kb0 = Int(inp.unsafe_offset(r + P_KB)[])
     var oa = P_POS_A
     var ob = P_POS_B
     var flip = False
@@ -93,7 +93,7 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     var axb = _axes(inp, r + ob + 3)
     var ha = _ld3(inp, r + oa + 12)
     var hb = _ld3(inp, r + ob + 12)
-    var reach = inp[unsafe_offset=r + P_REACH]
+    var reach = inp.unsafe_offset(r + P_REACH)[]
     var half = reach * 0.5
     var m = ContactManifold[3]()
     if ka == _BOX and kb == _BOX:
@@ -114,17 +114,17 @@ def narrow_pair(inp: FPtr, res: FPtr, k: Int):
     if flip and m.hit:
         m.normal = -m.normal
     var o = k * OUT_STRIDE
-    res[unsafe_offset=o + O_HIT] = 1 if m.hit else 0
+    res.unsafe_offset(o + O_HIT)[] = 1 if m.hit else 0
     _st3(res, o + O_NORMAL, m.normal)
-    res[unsafe_offset=o + O_COUNT] = Real(m.count)
+    res.unsafe_offset(o + O_COUNT)[] = Real(m.count)
     for c in range(ContactManifold[3].MAX):
         var po = o + O_POINTS + 4 * c
         if c < m.count:
             _st3(res, po, m.points[c])
-            res[unsafe_offset=po + 3] = m.depths[c]
+            res.unsafe_offset(po + 3)[] = m.depths[c]
         else:
             _st3(res, po, Vec3(0, 0, 0, 0))
-            res[unsafe_offset=po + 3] = 0
+            res.unsafe_offset(po + 3)[] = 0
 
 
 def is_batchable(kind: ShapeKind) -> Bool:
