@@ -20,7 +20,7 @@ touch, not by slot or by position:
      A shard that was a rider in the last `LEAVE` steps is not counted
      either: it needs `SolverConfig`'s sleep time (0.5 s, 30 steps) of rest
      after it leaves the chain, and at 128 offsets the awake shards had
-     left it 1-63 steps before (issue #282 has the ones that never were on it).
+     left it 1-63 steps before.
      Riders are pushed by the soft lattice every substep, which wakes them
      (`physics/soft_couple.mojo`), so they never sleep and creep with the
      lattice. That is issue #231, not hull rocking, and no bound on it is
@@ -32,9 +32,12 @@ instant (about g x substep, 0.041 m/s) and moved 0.07 mm to 50 mm over
 steps 600-700 (3 of 16 x86-64 offsets above 1 cm; linux-aarch64 above
 1 cm at offsets 0 and 10 um).
 
-Not covered by the three offsets here: over 128 drops (64 offsets, x86-64
-and skylake) 2 to 3 leave one shard that no soft particle and no rider
-touches rocking at 0.02-0.18 m/s at steps 600 and 700 (issue #282).
+The soft cube is also tried at the offsets where one shard rocked for ever
+(issue #282; 0.02-0.18 m/s at steps 600 and 700): 33, 34, 46 (FMA builds),
+50, 58, and 104, 115, which still did so when the first five no longer did.
+An edge of one shard lay on a face of another, the contact had one point, and
+that point went from one end of the edge to the other (`test_hull`, RIDGE).
+Of 512 drops (offsets 0-255, x86-64 and skylake) none rocks at both steps now.
 """
 
 from harness.runner import Suite
@@ -115,7 +118,8 @@ def main() raises:
                 still += 1
         s.check(still == r0[1].fragments(), String("static box, offset ", k * 10, " um: every shard asleep and still at step 400"))
 
-        var r1 = _scene(True, dx)
+    for k in [0, 1, 2, 33, 34, 46, 50, 58, 104, 115]:
+        var r1 = _scene(True, Real(k) * 1e-5)
         var n = r1[1].fragments()
         var rider = List[Bool]()
         for _ in range(n):
