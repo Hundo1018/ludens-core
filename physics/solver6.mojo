@@ -3087,6 +3087,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         100 kg one and drove a 1 kg box through the floor (measured,
         `test_solver_stress`).
 
+        Only a group that something holds up is scaled (#253): a scaled row
+        changes the momentum of its two bodies by different amounts, which the
+        floor or an anchor takes up, but in the air nothing does. A thrown
+        nine-body ragdoll (13:1) lost 8 % of its angular momentum in 2 s; and
+        a group in free fall carries no load.
+
         Warm-started impulses were sized for last step's scales. A body
         whose scale grew (it left a heavy group: the same bullet bouncing
         off) would take an impulse sized for 100 kg as 0.2 kg -- it reached
@@ -3114,6 +3120,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for ref jt in self.joints:
             if _scaled_linear(jt.kind) and self.bset.is_dynamic(jt.a) and self.bset.is_dynamic(jt.b):
                 _uf_union(parent, jt.a, jt.b)
+        # What holds a group up: a contact (a speculative one lands within this
+        # step) or a joint with a body that is not dynamic.
+        var held = self._scratch.scratch[Bool](n, False)
+        for ref pr in pairs:
+            if self.bset.is_dynamic(pr.a) != self.bset.is_dynamic(pr.b):
+                held[_uf_find(parent, pr.a if self.bset.is_dynamic(pr.a) else pr.b)] = True
+        for ref jt in self.joints:
+            if jt.kind != JointKind.broken and self.bset.is_dynamic(jt.a) != self.bset.is_dynamic(jt.b):
+                held[_uf_find(parent, jt.a if self.bset.is_dynamic(jt.a) else jt.b)] = True
         var gmax = self._scratch.scratch[Real](n, 0)
         for i in range(n):
             var r = _uf_find(parent, i)
@@ -3125,8 +3140,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for i in range(n):
             self.bset.cscale[i] = 1
         for i in range(n):
-            var mc = max(m[i], gmax[_uf_find(parent, i)] / ratio)
-            if mc > 0:
+            var root = _uf_find(parent, i)
+            var mc = max(m[i], gmax[root] / ratio)
+            if mc > 0 and held[root]:
                 self.bset.cscale[i] = m[i] / mc
         for ref pr in pairs:
             var f = Real(1)
