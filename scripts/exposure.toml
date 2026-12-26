@@ -28,6 +28,7 @@
 "collision.gpu_narrow" = { status = "pending", issue = 159 }
 "collision.gpu_raycast" = { status = "pending", issue = 159 }
 "collision.hull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.manifold_field" = { status = "internal", reason = "由 physics.diffsolver 呼叫：可微的接觸面" }
 "collision.manifold" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.narrow_batch" = { status = "pending", issue = 159 }
 "collision.narrowphase" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -138,6 +139,7 @@
 "geometry.dualquat" = { status = "pending", issue = 159 }
 "geometry.epa" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.field" = { status = "pending", issue = 159 }
+"geometry.field3" = { status = "pending", issue = 159 }
 "geometry.fracture_cut" = { status = "exposed" }
 "geometry.galie" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.gjk" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -189,6 +191,7 @@
 "numerics.fft" = { status = "pending", issue = 159 }
 "numerics.gmres" = { status = "pending", issue = 159 }
 "numerics.implicit" = { status = "pending", issue = 159 }
+"numerics.least_squares" = { status = "pending", issue = 159 }
 "numerics.minres" = { status = "pending", issue = 159 }
 "numerics.multigrid" = { status = "pending", issue = 159 }
 "numerics.multigrid3" = { status = "pending", issue = 159 }
