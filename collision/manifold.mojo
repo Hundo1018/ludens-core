@@ -1066,18 +1066,109 @@ def _seg_box_closest_t(
     return (lo + hi) * 0.5
 
 
+@fieldwise_init
+struct AxisPoint(Copyable, ImplicitlyCopyable, Movable):
+    """Where a contact point of a capsule comes from (`capsule_box_probed`)."""
+
+    var t: Real
+    """Along the axis: 0 = its lower end, 1 = its upper end."""
+    var plane: Int
+    """Where the axis crosses the plane of a side of the box: +-(1 + box axis), 0 = it does not."""
+    var face: Int
+    """The face it presses on, +-(1 + box axis); 0 = the nearest point of the box, whatever it is."""
+
+
+@always_inline
+def _clip_slab(l0: Real, ld: Real, h: Real, axis: Int, mut lo: AxisPoint, mut hi: AxisPoint):
+    """Keeps the part of the segment `l0 + t ld` that is within +-h."""
+    if abs(ld) <= 1e-6 * h:
+        return  # beside the slab or in it, all along
+    var up = 1 if ld > 0 else -1
+    var a = (-Real(up) * h - l0) / ld
+    var b = (Real(up) * h - l0) / ld
+    if a > lo.t:
+        lo.t = a
+        lo.plane = -up * (axis + 1)
+    if b < hi.t:
+        hi.t = b
+        hi.plane = up * (axis + 1)
+
+
 def capsule_box_probed(
     cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
-) -> Tuple[ContactManifold[3], Array[Real, 2]]:
-    """`capsule_box_manifold`, and where along the axis each point came from
-    (0 = its lower end, 1 = its upper end)."""
+) -> Tuple[ContactManifold[3], Array[AxisPoint, 2]]:
+    """`capsule_box_manifold`, and where on the axis each point came from.
+
+    Over a face the points are the two ends of the part of the axis that is
+    over it (as a face of a hull is clipped); along an edge, those of the part
+    beside it. Every point of an axis level with the face is equally near, so
+    the nearest one is a matter of rounding, and with an end it could leave
+    both points in one half (#357: the capsule tipped 0.25 degrees)."""
     var p0 = cc - cax * hl
     var p1 = cc + cax * hl
+    var l0 = _box_to_local(cb, axb, p0)
+    var ld = _box_to_local(cb, axb, p1) - l0
+    var near = _seg_box_closest_t(p0, p1, cb, axb, hb)
+    var lp = l0 + ld * near
+    var out = 0  # sides of the box the nearest point is beyond
+    var face = 0
+    var least = Real(1e30)
+    var free = 0
+    for k in range(3):
+        var beyond = abs(lp[k]) - hb[k]
+        if beyond > 1e-3 * r:
+            out += 1
+        else:
+            free = k
+        if -beyond < least:
+            least = -beyond
+            face = k
     var m = ContactManifold[3].miss()
+    var at = Array[AxisPoint, 2](fill=AxisPoint(0, 0, 0))
+    if out <= 2:
+        var lo = AxisPoint(0, 0, 0)
+        var hi = AxisPoint(1, 0, 0)
+        for k in range(3):
+            if (out <= 1 and k != face) or (out == 2 and k == free):
+                _clip_slab(l0[k], ld[k], hb[k], k, lo, hi)
+        if lo.t <= hi.t and out <= 1:
+            var sgn = Real(1) if lp[face] >= 0 else Real(-1)
+            lo.face = Int(sgn) * (face + 1)
+            hi.face = lo.face
+            var gap_lo = (l0[face] + ld[face] * lo.t) * sgn - hb[face]
+            var gap_hi = (l0[face] + ld[face] * hi.t) * sgn - hb[face]
+            if gap_hi < gap_lo:
+                swap(lo, hi)
+                swap(gap_lo, gap_hi)
+            if gap_lo > r:
+                return (m, at^)
+            m = ContactManifold[3].hit_along(axb[face] * -sgn)
+            # (a point of the axis inside the box is the contact point itself)
+            m.add(p0 + (p1 - p0) * lo.t - axb[face] * (sgn * max(gap_lo, 0)), r - gap_lo)
+            at[0] = lo
+            var apart = (p1 - p0) * (hi.t - lo.t)
+            if gap_hi <= r and dot(apart, apart) > r * r * 0.04:
+                m.add(p0 + (p1 - p0) * hi.t - axb[face] * (sgn * max(gap_hi, 0)), r - gap_hi)
+                at[1] = hi
+            return (m, at^)
+        if lo.t < hi.t and out == 2:
+            var here = sphere_box_manifold(p0 + (p1 - p0) * near, r, cb, axb, hb)
+            var a = sphere_box_manifold(p0 + (p1 - p0) * lo.t, r, cb, axb, hb)
+            var b = sphere_box_manifold(p0 + (p1 - p0) * hi.t, r, cb, axb, hb)
+            var apart = (p1 - p0) * (hi.t - lo.t)
+            if (
+                here.hit and a.hit and b.hit and dot(apart, apart) > r * r * 0.04
+                and min(a.depths[0], b.depths[0]) > here.depths[0] - 1e-3 * r
+            ):
+                m = ContactManifold[3].hit_along(a.normal)
+                m.add(a.points[0], a.depths[0])
+                m.add(b.points[0], b.depths[0])
+                at[0] = lo
+                at[1] = hi
+                return (m, at^)
     var have = False
-    var at = Array[Real, 2](fill=0)
     var probes = Array[Real, 3](fill=0)
-    probes[0] = _seg_box_closest_t(p0, p1, cb, axb, hb)
+    probes[0] = near
     probes[1] = 0
     probes[2] = 1
     for pi in range(3):
@@ -1090,13 +1181,13 @@ def capsule_box_probed(
             m = ContactManifold[3].hit_along(sm.normal)
             m.add(sm.points[0], sm.depths[0])
             have = True
-            at[0] = t
+            at[0] = AxisPoint(t, 0, 0)
         else:
             # keep distinct probe points only (avoid t*==endpoint dupes)
             var dpt = sm.points[0] - m.points[0]
             if dot(dpt, dpt) > r * r * 0.04:
                 m.add(sm.points[0], sm.depths[0])
-                at[1] = t
+                at[1] = AxisPoint(t, 0, 0)
         if m.count >= 2:
             break
     return (m, at^)
@@ -1105,7 +1196,8 @@ def capsule_box_probed(
 def capsule_box_manifold(
     cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
 ) -> ContactManifold[3]:
-    """Up to 2 points (deepest segment point + a penetrating endpoint);
+    """Up to 2 points: the ends of what lies over a face or along an edge of
+    the box, else the deepest point of the axis and a penetrating end;
     normal points CAPSULE -> BOX."""
     return capsule_box_probed(cc, cax, hl, r, cb, axb, hb)[0]
 
