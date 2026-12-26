@@ -81,7 +81,8 @@ struct ContactConstraint(Copyable, ImplicitlyCopyable, Movable):
     # ball's contact stays under its centre; with a body-frame anchor the
     # point rotated forward each substep, friction acted ahead of the true
     # contact and braked the roll, and the anchor's lift sank the ball. Zero
-    # for every other shape, where the anchor is the body-frame point as before.
+    # for every other shape, where the anchor is the body-frame point as before,
+    # but for `oa` of two hulls with a gap between them: the gap (#401).
     var oa: Array[Vec3, 4]
     var ob: Array[Vec3, 4]
     # Restitution (Box2D v3 scheme): the approach speed captured at prep time
@@ -533,6 +534,15 @@ def make_contact[B: Body6](
         if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)
+        elif rc.m.depths[k] < 0 and not cb and (sa == ShapeKind.hull or sb0 == ShapeKind.hull):
+            # A point between two hulls lies on `b`. While there is a gap, the
+            # point of `a` that comes to it is that far off, and what turns
+            # with `a` is that point: with the one on `b` a cube that hit a
+            # block at 8 m/s had an arm 16 % too long as `b`, 8 % as `a` (#401).
+            # The rest of the way is along the normal, so it has no arm.
+            var gap = rc.m.normal * rc.m.depths[k]
+            pr.ra[k] = bset.bodies[rc.a].to_local(p + gap)
+            pr.oa[k] = -gap
         else:
             pr.ra[k] = bset.bodies[rc.a].to_local(p)
         if case .some(wb) = cb:
