@@ -192,7 +192,7 @@ def bench_hull(mut table: BenchTable, items: List[BoxProxy[3]], pairs: List[Pair
     for i in range(n):
         var b = items[i].box
         polys.append(box_poly3(b.center(), b.half_extents()))
-        norms.append(hulls[i].world_normals(ex, ey, ez))
+        norms.append(hulls[i].world_normals(ex, ey, ez).to_list())
 
     var pts = 0
     var t2 = now()

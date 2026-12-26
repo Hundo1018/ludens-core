@@ -6,6 +6,7 @@ self-pair queries (all overlapping proxy pairs) — the basis of the BVH
 broadphase. Nodes live in a flat `List`; children are referenced by index.
 """
 
+from diag.local_list import LocalList
 from std.sys import size_of
 from geometry.vec import WorldType, Real, lane_min, lane_max, PadW
 from geometry.aabb import AABB
@@ -480,6 +481,21 @@ struct BVH[dim: Int](Copyable, Defaultable, Movable):
         if self.root < 0:
             return
         self._query(self.root, box, out)
+
+    def query_region[N: Int](self, box: AABB[Self.dim], mut out: LocalList[Int, N]):
+        """The same into a list that need not allocate (#308)."""
+        if self.root >= 0:
+            self._query(self.root, box, out)
+
+    def _query[N: Int](self, node: Int, box: AABB[Self.dim], mut out: LocalList[Int, N]):
+        var n = self.nodes[node]
+        if not n.box.overlaps(box):
+            return
+        if n.is_leaf():
+            out.append(n.proxy)
+            return
+        self._query(n.left, box, out)
+        self._query(n.right, box, out)
 
     def _query(self, node: Int, box: AABB[Self.dim], mut out: List[Int]):
         var n = self.nodes[node]

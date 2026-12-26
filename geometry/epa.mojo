@@ -21,6 +21,7 @@ b's vertices lay on the other side of a's, which pushed 16 of 1551 random
 tetrahedra (#326) and 66 of 2339 random triangles (#330) deeper into each other.
 """
 
+from diag.local_list import LocalList
 from .vec import WorldType, Real, Vec2, Vec3, dot, normalize, length, PadW, cross
 from .gjk import ConvexPoly, Simplex, Support3, gjk_query
 
@@ -189,6 +190,12 @@ struct _Edge(Copyable, ImplicitlyCopyable, Movable):
     var b: Int
 
 
+comptime _MOST_TURNS = 64
+comptime _Verts = LocalList[_WVert, 4 + _MOST_TURNS]
+comptime _FaceList = LocalList[_Face, 2 * (4 + _MOST_TURNS)]  # a closed polytope of V corners has 2 V - 4 triangles
+comptime _Edges = LocalList[_Edge, 64]
+
+
 def _wsupport[A: Support3, B: Support3](a: A, b: B, dir: Vec3) -> _WVert:
     var sa = a.support_point(dir)
     var sb = b.support_point(-dir)
@@ -196,7 +203,7 @@ def _wsupport[A: Support3, B: Support3](a: A, b: B, dir: Vec3) -> _WVert:
 
 
 def _mk_face(
-    verts: List[_WVert], i0: Int, i1: Int, i2: Int, interior: Vec3
+    verts: _Verts, i0: Int, i1: Int, i2: Int, interior: Vec3
 ) -> _Face:
     """Face oriented away from `interior`; degenerate faces get d = 1e30 so
     they are never selected as closest."""
@@ -211,7 +218,7 @@ def _mk_face(
     return _Face(i0, i1, i2, n, dot(n, v0))
 
 
-def _closest(faces: List[_Face]) -> Int:
+def _closest(faces: _FaceList) -> Int:
     """The first of the faces with the smallest distance from the origin."""
     var best = 0
     for i in range(1, len(faces)):
@@ -220,7 +227,7 @@ def _closest(faces: List[_Face]) -> Int:
     return best
 
 
-def _add_edge(mut edges: List[_Edge], a: Int, b: Int):
+def _add_edge(mut edges: _Edges, a: Int, b: Int):
     """Accumulate horizon edges: an edge shared by two removed faces cancels,
     edges seen once form the horizon loop."""
     for i in range(len(edges)):
@@ -228,7 +235,7 @@ def _add_edge(mut edges: List[_Edge], a: Int, b: Int):
             edges[i].a == a and edges[i].b == b
         ):
             edges[i] = edges[len(edges) - 1]
-            _ = edges.pop()
+            edges.shrink(len(edges) - 1)
             return
     edges.append(_Edge(a, b))
 
@@ -242,7 +249,7 @@ def _touch_fallback[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
     return Witness[3](True, n, Real(1e-4), a.support_point(n), b.support_point(-n))
 
 
-def _seed_tetra[A: Support3, B: Support3](a: A, b: B, mut verts: List[_WVert]) -> Bool:
+def _seed_tetra[A: Support3, B: Support3](a: A, b: B, mut verts: _Verts) -> Bool:
     """Build a non-degenerate seed tetrahedron on the CSO hull from supports."""
     var d0 = Vec3(1, 0, 0, 0)
     verts.append(_wsupport(a, b, d0))
@@ -282,45 +289,46 @@ def epa3[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
     """3D EPA over a triangle-faced polytope, on any two `Support3` shapes
     (point clouds or analytic, ROADMAP 17.52). Callers must have confirmed
     the overlap (GJK)."""
-    var verts = List[_WVert]()
+    var verts = _Verts()
     if not _seed_tetra(a, b, verts):
         return _touch_fallback(a, b)
     var interior = (
         verts[0].v + verts[1].v + verts[2].v + verts[3].v
     ) * Real(0.25)
-    var faces = List[_Face]()
+    var faces = _FaceList()
     faces.append(_mk_face(verts, 0, 1, 2, interior))
     faces.append(_mk_face(verts, 0, 1, 3, interior))
     faces.append(_mk_face(verts, 0, 2, 3, interior))
     faces.append(_mk_face(verts, 1, 2, 3, interior))
 
     var best = _closest(faces)
-    for _ in range(64):
+    for _ in range(_MOST_TURNS):
         if faces[best].d >= Real(1e29):
             break
         var w = _wsupport(a, b, faces[best].n)
         if dot(w.v, faces[best].n) - faces[best].d < Real(1e-4):
             break  # support no longer expands past the closest face
-        var kept = List[_Face]()
-        var edges = List[_Edge]()
+        var kept = 0
+        var edges = _Edges()
         for i in range(len(faces)):
             if dot(faces[i].n, w.v) - faces[i].d > 0:
                 _add_edge(edges, faces[i].i0, faces[i].i1)
                 _add_edge(edges, faces[i].i1, faces[i].i2)
                 _add_edge(edges, faces[i].i2, faces[i].i0)
             else:
-                kept.append(faces[i])
-        if len(kept) == len(faces):
+                faces[kept] = faces[i]
+                kept += 1
+        if kept == len(faces):
             break  # numerically stuck: accept the current closest face
-        if len(kept) == 0:
+        if kept == 0:
             return _touch_fallback(a, b)  # in front of every face: too flat for Float32 to have an inside
+        faces.shrink(kept)
         var wi = len(verts)
         verts.append(w)
         for e in range(len(edges)):
-            kept.append(
+            faces.append(
                 _mk_face(verts, edges[e].a, edges[e].b, wi, interior)
             )
-        faces = kept^
         best = _closest(faces)
     if faces[best].d >= Real(1e29):
         return _touch_fallback(a, b)  # every face degenerate

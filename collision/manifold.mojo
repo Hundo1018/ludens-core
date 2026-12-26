@@ -28,6 +28,7 @@ registry, `test_manifold(a, b)`). First implementation:
     manifold cannot (see ROADMAP 2.1 diagnosis).
 """
 
+from diag.local_list import LocalList
 from std.math import sqrt
 from geometry.trig import cos, sin
 from geometry.vec import WorldType, Real, Vec2, Vec3, dot, length, PadW, cross
@@ -671,7 +672,7 @@ def _lowest_between(
         k += 1
 
 
-def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach()) -> List[Int]:
+def spread4(pts: Span[Vec3, _], dep: Span[Real, _], n: Vec3, move: Approach = Approach()) -> LocalList[Int, 4]:
     """At most four of the contact points of a hull, a mesh or a distance
     field, any number of them, `n` from the body that moves by `move` to the
     other: `spread4_core`, and those that touch before the step ends come
@@ -684,11 +685,14 @@ def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach
     as much as one that lies: a plate fell flat on a floor of 10 cm squares,
     four points at one end of it touched, and the other end, 15 mm above the
     floor and left without a contact, went 54 mm through it (ROADMAP 17.19)."""
-    var soon = List[Real](capacity=len(pts))
+    var soon = LocalList[Real, 32]()
     for i in range(len(pts)):
         soon.append(move.depth(pts[i], dep[i], n))
-    var r = spread4_core(Span(pts), Span(soon), len(pts), n, True)
-    return [r[0][k] for k in range(r[1])]
+    var r = spread4_core(pts, soon.items(), len(pts), n, True)
+    var out = LocalList[Int, 4]()
+    for k in range(r[1]):
+        out.append(r[0][k])
+    return out^
 
 
 @always_inline

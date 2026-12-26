@@ -46,9 +46,9 @@ def _way_out(mut rng: SplitMix64) -> Tuple[Int, Int, Int]:
         hits += 1
         for k in range(2):
             var moved = List[Vec3]()
-            for c in b.points:
+            for c in b.points.items():
                 moved.append(c + x.normal * (x.depth + (Real(1e-3) if k == 0 else Real(-2e-3))))
-            var over = convex_distance(a.points, 0, moved, 0).overlap
+            var over = convex_distance(a.points.items(), 0, moved, 0).overlap
             stuck += Int(k == 0 and over)
             early += Int(k == 1 and not over)
     return (hits, stuck, early)

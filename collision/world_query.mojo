@@ -47,7 +47,7 @@ from geometry.support import SupportCapsule, SupportBox
 from geometry.gjk import Support3
 from .manifold import Axes3
 from .collider_set import ColliderSet, Pose3, ShapeDesc, ShapeKind
-from .trimesh import closest_point_on_triangle
+from .trimesh import closest_point_on_triangle, Triangles
 from spatial.bvh import BVH
 from .broadphase import BoxProxy
 from .queries import SceneQuery, BvhQuery
@@ -295,7 +295,7 @@ def point_distance(
     # triangle within `search` (static level geometry: vertices are world).
     var r = min(search, Real(1e6))
     var w = Vec3(r, r, r, 0)
-    var tris = List[Int]()
+    var tris = Triangles()
     cs.mesh_candidates(i, AABB[3](p - w, p + w), tris)
     var best = Probe(r, p, Vec3(0, 1, 0, 0))
     for c in range(len(tris)):
@@ -974,7 +974,7 @@ def shape_distance(
         return (convex_distance(pts, r, c[0], c[1]), -1)
     var rr = min(search, Real(1e6))
     var box = _cloud_box(pts, r + rr)
-    var tris = List[Int]()
+    var tris = Triangles()
     cs.mesh_candidates(i, box, tris)
     var best = ConvexDistance(Real(1e30), pts[0], pts[0], Vec3(0, 1, 0, 0), False)
     var bt = -1
@@ -1111,7 +1111,7 @@ def shape_cast(
     for i in _candidates(cs, poses, sweep, f):
         var k = cs.shape[i]
         if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
-            var tris = List[Int]()
+            var tris = Triangles()
             cs.mesh_candidates(i, sweep, tris)
             for c in range(len(tris)):
                 if not _tri_ok(cs, i, tris[c]):

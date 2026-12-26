@@ -164,8 +164,8 @@ def case_hull_manifold(mut s: Suite) raises:
                 var man = hull_manifold(
                     hs.world(Vec3(0, 0, 0, 0), ex, ey, ez),
                     probe.world(pc, ex, ey, ez),
-                    hs.world_normals(ex, ey, ez),
-                    probe.world_normals(ex, ey, ez),
+                    hs.world_normals(ex, ey, ez).to_list(),
+                    probe.world_normals(ex, ey, ez).to_list(),
                 )
                 if man.hit:
                     hit = True

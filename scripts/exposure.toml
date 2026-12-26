@@ -43,6 +43,7 @@
 "diag.draw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.invariant" = { status = "pending", issue = 159 }
 "diag.level" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"diag.local_list" = { status = "internal", reason = "碰撞程式每對物體的暫存清單，宿主不會用到" }
 "diag.log" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.outbox" = { status = "pending", issue = 159 }
 "diag.trace" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }

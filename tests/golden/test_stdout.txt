@@ -2901,3 +2901,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
    hull on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
    planks: mean depth 0.41772714 mm
 [PASS] flat_hits - 59 / 59 checks
+--- tests/test_local_list.mojo ---
+[PASS] local_list - 43 / 43 checks
