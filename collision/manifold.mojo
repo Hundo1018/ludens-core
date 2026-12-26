@@ -710,6 +710,13 @@ def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Real]:
     return (best_k, best_sign)
 
 
+comptime SIDE_SLACK: Real = 0.001
+"""Share of the reference face's smaller half width that its sides are moved
+out by at least (0.25 mm for a 0.5 m box). Boxes stacked flush have their
+corners on the sides, and the last bit decided which were cut off: two throws
+at a column of boxes 1e-6 m apart ended 59 mm apart, with this 0.2 mm."""
+
+
 def side_room(gap: Real, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Real, Bool]:
     """How far outside a side of the reference face (its outward direction is
     `side`) a corner may be and still be over the face when it arrives: what it
@@ -745,7 +752,7 @@ def _face_manifold(
     the real one, so the points lie on the body, and each depth is the real
     one plus `2 spec`. `move` is how the incident box moves relative to the
     reference one: a side plane goes out by what the corners come in over it
-    until they arrive (`side_room`). Without `move` all four go out by `spec`,
+    until they arrive (`side_room`), and by `SIDE_SLACK`. Without `move` all four go out by `spec`,
     and a box that meets a block with its upper half only, straight on, was
     pushed up to `spec` beside the block: at 4 m/s it turned at 9 to 14 rad/s
     instead of 22 (#397)."""
@@ -765,7 +772,7 @@ def _face_manifold(
     if move and spec > 0:
         for s in range(4):
             var side = rax[u if s < 2 else v] * (Real(1) if s % 2 == 0 else Real(-1))
-            room[s] = 0
+            room[s] = min(spec, SIDE_SLACK * min(rh[u], rh[v]))
             for i in range(4):
                 room[s] = max(room[s], side_room(dot(nf, quad4[i]) - face_off, move.value().goes(quad4[i]), nf, side)[0])
     var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + room[0])
@@ -782,6 +789,17 @@ def _face_manifold(
     count = r[1]
     if count == 0:
         return ContactManifold[3].miss()
+    # A side that cuts a whole edge off leaves the polygon starting at another
+    # corner. Points equally deep are solved in this order, and a hit comes out
+    # differently: start at the one nearest to the face's first corner.
+    var start = 0
+    if move:
+        var near = Real(1e30)
+        for i in range(count):
+            var d = pts[i] - quad4[0]
+            if dot(d, d) < near:
+                near = dot(d, d)
+                start = i
     # keep points behind the reference face; depth = distance behind
     var m = ContactManifold[3].hit_along(n_out)
     # the points behind the face (depth > 4e-6 of the reference box's half
@@ -795,10 +813,11 @@ def _face_manifold(
     var cdep = Array[Real, 8](fill=0)
     var nc = 0
     var behind = Real(4e-6) * rh[j]
-    for i in range(count):
-        var dd = face_off - dot(nf, pts[i]) + 2 * spec  # >0 means behind the face
+    for q in range(count):
+        ref p = pts[(start + q) % count]
+        var dd = face_off - dot(nf, p) + 2 * spec  # >0 means behind the face
         if dd > behind:
-            cand[nc] = pts[i]
+            cand[nc] = p
             cdep[nc] = dd
             nc += 1
     var picked = spread4_core(Span(cand), Span(cdep), nc, nf)

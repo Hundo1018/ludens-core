@@ -16,6 +16,7 @@ from geometry.vec import Real, Vec3, dot, length
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
+from scheduler.rng import SplitMix64, range_f
 from std.math import abs, max, min
 
 comptime DT: Real = 1.0 / 60.0
@@ -81,6 +82,38 @@ def _fall(beside: Real, sideways: Real, hull: Bool) raises -> Tuple[Real, Real]:
     return (-sc.bset.bodies[i].linear_velocity()[1], deep)
 
 
+def _throws_apart(mu: Real, e: Real, block: Bool) raises -> Real:
+    """The farthest a box of the column gets from where the first throw puts it."""
+    var rng = SplitMix64.seeded(5)
+    var first = List[Vec3]()
+    var far = Real(0)
+    var starts: List[Vec3] = [Vec3(-1.2, 0.8, 0, 0), Vec3(0.3, 0.25, 0, 0), Vec3(0.32, 0.75, 0, 0)]
+    for shot in range(33):
+        var sc = ContactScene6[QuatBody6]()
+        _ = sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 20, 0.5, 20)), Vec3(20, 0.5, 20, 0), True)
+        for i in range(3):
+            var at = starts[i]
+            if i == 0 and shot > 0:
+                at += Vec3(range_f(rng, -1, 1), range_f(rng, -1, 1), range_f(rng, -1, 1), 0) * Real(1e-6)
+            var b = QuatBody6.at_rest(at, Inertia3.box(1, 0.25, 0.25, 0.25))
+            if i == 0:
+                b.vel = Vec3(4, -1, 0, 0)
+            sc.set_restitution(sc.add(b, Vec3(0.25, 0.25, 0.25, 0), False).index(), e)
+        var cfg = SolverConfig()
+        cfg.default_friction = mu
+        if not block:
+            cfg.block_hit_speed = 0
+        for _ in range(48):
+            sc.step(1.0 / 60, Vec3(0, -9.8, 0, 0), cfg)
+        for i in range(3):
+            var p = sc.bset.bodies[i + 1].position()
+            if shot == 0:
+                first.append(p)
+            else:
+                far = max(far, length(p - first[i]))
+    return far
+
+
 def main() raises:
     var s = Suite("half_hit")
     var turned = Quat.from_axis_angle(Vec3(0.6, 0.64, 0.48, 0), 0.7)
@@ -118,4 +151,12 @@ def main() raises:
             var f = _fall(beside, 6, h == 1)
             print("  ", name, "coming in from", beside, "beside: deepest", f[1])
             s.check(f[1] < 0.01, name + " that comes in over the block lands on it")
+
+    # ---- boxes stacked flush: a throw 1e-6 m beside another ends beside it
+    for block in range(2):
+        for k in range(2):
+            var far = _throws_apart([Real(0.6), 0.9][k], [Real(0.45), 0.95][k], block == 1)
+            var name = String("a flush column, mu ") + ["0.6", "0.9"][k] + (", blows solved together" if block == 1 else "")
+            print("  ", name, ": 33 throws end within 2 mm of each other:", far < 0.002)
+            s.check(far < 0.002, name + ": throws 1e-6 m apart end " + String(far * 1000) + " mm apart")
     s.finish()

@@ -17,7 +17,7 @@ from geometry.field import SolverField
 from geometry.field3 import V3, clamp01, clamp_sym
 from .manifold import (
     Approach, Axes3, BoxAxis, ContactManifold, box_box_axis, box_box_manifold, AxisPoint, capsule_box_probed, incident_face,
-    _seg_seg_closest, side_room, StepMotion,
+    _seg_seg_closest, SIDE_SLACK, side_room, StepMotion,
 )
 
 
@@ -137,10 +137,11 @@ struct ApproachF[F: SolverField](Copyable, Movable):
 
 
 def _side_rooms[F: SolverField](
-    move: ApproachF[F], rc: V3[F], corners: List[V3[F]], nf: V3[F], rn: F, wu: V3[F], wv: V3[F], incident_b: List[Real],
+    move: ApproachF[F], rc: V3[F], corners: List[V3[F]], nf: V3[F], rn: F, wu: V3[F], wv: V3[F], least: F, incident_b: List[Real],
 ) -> List[F]:
     """`side_room` of the four sides (+u, -u, +v, -v) over `F`: each lane has
-    its own corner that comes in the farthest. `corners` are from `rc`;
+    its own corner that comes in the farthest, or `least`.
+    `corners` are from `rc`;
     `incident_b` is -1 in a lane whose touching face is b's."""
     var ways = List[V3[F]]()
     var gaps = List[F]()
@@ -154,7 +155,7 @@ def _side_rooms[F: SolverField](
         var kind = List[Int]()  # 0: none, 1: the whole way, 2: until it arrives
         var some = False
         for k in range(F.LANES):
-            var best = Real(0)
+            var best = least.lane(k)
             var i_best = 0
             var how = 0
             for i in range(4):
@@ -167,14 +168,14 @@ def _side_rooms[F: SolverField](
             kind.append(how)
             some = some or how != 0
         if not some:
-            rooms.append(F.zero())
+            rooms.append(least.copy())
             continue
         var way = V3[F].pick(ways, who)
         var inward = F.zero() - way.dot(out)
         # a lane that does not divide gets 1 to divide by
         var closing = F.pick([F.const(1), F.zero() - way.dot(nf)], [1 if h == 2 else 0 for h in kind])
         var part = inward * F.pick(gaps, who) * closing.recip()
-        rooms.append(F.pick([F.zero(), inward, part], kind))
+        rooms.append(F.pick([least.copy(), inward, part], kind))
     return rooms^
 
 
@@ -266,8 +267,14 @@ def box_box_field[F: SolverField](
             var corners: List[V3[F]] = [
                 fc + eu * hu + ev * hv, fc + eu * hu - ev * hv, fc - eu * hu + ev * hv, fc - eu * hu - ev * hv,
             ]
+            var choices: List[F] = [F.pick(h6, ju) * F.const(SIDE_SLACK), F.pick(h6, jv) * F.const(SIDE_SLACK), spec]
+            var smallest = List[Int]()
+            for k in range(L):
+                var c = 1 if choices[1].lane(k) < choices[0].lane(k) else 0
+                smallest.append(2 if spec.lane(k) < choices[c].lane(k) else c)
+            var least = F.pick(choices, smallest)
             rooms = _side_rooms(
-                move.value(), rc, corners, nf, rn, V3[F].pick(ax6, ju), V3[F].pick(ax6, jv),
+                move.value(), rc, corners, nf, rn, V3[F].pick(ax6, ju), V3[F].pick(ax6, jv), least,
                 [Real(-1) if s == 0 else Real(1) for s in side],
             )
         var zero = F.zero()

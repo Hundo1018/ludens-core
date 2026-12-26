@@ -193,7 +193,7 @@ def _gradients(mut s: Suite) raises:
         var off = Real(0)
         for i in range(2):
             var best = Real(1e30)
-            for step in [Real(1), 0.5, 0.2]:
+            for step in [Real(1), 0.5, 0.2, 0.1, 0.02]:
                 var h = step * (Real(1e-5) if WIDE else Real(5e-3))
                 var ds = h if i == 0 else Real(0)
                 var dv = h if i == 1 else Real(0)
