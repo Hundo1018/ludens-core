@@ -2451,12 +2451,12 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] world - 15 / 15 checks
 --- tests/test_world2d.mojo ---
   box y 0.4999122 circle y 0.4999298
-  stack top 0.004224967 9.468384 awake 0
+  stack top 0.0043931934 9.468399 awake 0
   slide max |vy| 2.987776e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.32910872
-  scene hash 0x4aeaea492ac39d18
+  scene hash 0xe388a134ab0df7ae
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2492,7 +2492,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_flyby.mojo ---
 [PASS] dim_flyby - 33 / 33 checks
 --- tests/test_dim_ground.mojo ---
-[PASS] dim_ground - 53 / 53 checks
+[PASS] dim_ground - 54 / 54 checks
 --- tests/test_dim_hull.mojo ---
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
@@ -2511,6 +2511,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_plane_move - 44 / 44 checks
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
+--- tests/test_dim_round.mojo ---
+[PASS] dim_round - 146 / 146 checks
 --- tests/test_dim_sleep.mojo ---
 [PASS] dim_sleep - 409 / 409 checks
 --- tests/test_dim_sleep_mixed.mojo ---
@@ -2527,12 +2529,14 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_tiles - 139 / 139 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
-  300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 22
-  300 over such rows: stand still 0 | lose half of their speed 49
-  300 that fly into such a row: stand still 0 | lose half of their speed 106
+  300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 25
+  300 over such rows: stand still 0 | lose half of their speed 51
+  300 that fly into such a row: stand still 0 | lose half of their speed 109
 [PASS] dim_tiles_deep - 42 / 42 checks
+--- tests/test_dim_turning.mojo ---
+[PASS] dim_turning - 19 / 19 checks
 --- tests/test_query2d.mojo ---
-  ball after ramp 1.3003191 1.2999305 max vy on the floor 0.0
+  ball after ramp 1.3 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355607 max y 2.7642236
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
