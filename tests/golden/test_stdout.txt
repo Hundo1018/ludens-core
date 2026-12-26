@@ -2313,6 +2313,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_body_calls.mojo ---
 [PASS] dim_body_calls - 197 / 197 checks
+--- tests/test_dim_capsule.mojo ---
+[PASS] dim_capsule - 45 / 45 checks
 --- tests/test_dim_change.mojo ---
 [PASS] dim_change - 43 / 43 checks
 --- tests/test_dim_cross.mojo ---
@@ -2328,7 +2330,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_flyby.mojo ---
-[PASS] dim_flyby - 31 / 31 checks
+[PASS] dim_flyby - 33 / 33 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 141 / 141 checks
 --- tests/test_dim_joint_group.mojo ---
