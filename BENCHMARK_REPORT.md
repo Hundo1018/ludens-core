@@ -302,18 +302,18 @@ built once and instanced, not authored per frame.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2d aabb bool hits=1749 | 2000 | boolean | 5.84 | 171.20 | 0.01 |
-| 2d aabb manifold pts=3498 | 2000 | manifold | 23.18 | 43.13 | 0.04 |
-| 2d sat bool hits=1749 | 2000 | boolean | 178.19 | 5.61 | 0.31 |
-| 2d sat manifold pts=3498 | 2000 | manifold | 674.37 | 1.48 | 1.18 |
-| 2d obb bool hits=1749 | 2000 | boolean | 68.55 | 14.59 | 0.12 |
-| 2d obb manifold pts=3498 | 2000 | manifold | 837.59 | 1.19 | 1.46 |
-| 3d aabb bool hits=2201 | 2000 | boolean | 9.05 | 110.54 | 0.02 |
-| 3d aabb manifold pts=8804 | 2000 | manifold | 71.25 | 14.03 | 0.16 |
-| 3d gjk+epa bool hits=2201 | 2000 | boolean | 2186.74 | 0.46 | 4.81 |
-| 3d gjk+epa manifold pts=2201 | 2000 | manifold | 2058.97 | 0.49 | 4.53 |
-| 3d hull face enumeration | 2000 | build | 3523.26 | 0.28 | 7.05 |
-| 3d hull manifold pts=8804 | 2000 | manifold | 6331.11 | 0.16 | 13.93 |
+| 2d aabb bool hits=1749 | 2000 | boolean | 7.55 | 132.42 | 0.01 |
+| 2d aabb manifold pts=3498 | 2000 | manifold | 15.79 | 63.33 | 0.03 |
+| 2d sat bool hits=1749 | 2000 | boolean | 131.43 | 7.61 | 0.23 |
+| 2d sat manifold pts=3498 | 2000 | manifold | 377.37 | 2.65 | 0.66 |
+| 2d obb bool hits=1749 | 2000 | boolean | 43.40 | 23.04 | 0.08 |
+| 2d obb manifold pts=3498 | 2000 | manifold | 455.16 | 2.20 | 0.80 |
+| 3d aabb bool hits=2201 | 2000 | boolean | 13.09 | 76.39 | 0.03 |
+| 3d aabb manifold pts=8804 | 2000 | manifold | 45.59 | 21.93 | 0.10 |
+| 3d gjk+epa bool hits=2201 | 2000 | boolean | 796.98 | 1.25 | 1.75 |
+| 3d gjk+epa manifold pts=2201 | 2000 | manifold | 672.00 | 1.49 | 1.48 |
+| 3d hull face enumeration | 2000 | build | 6621.41 | 0.15 | 13.24 |
+| 3d hull manifold pts=8804 | 2000 | manifold | 3488.56 | 0.29 | 7.68 |
 
 
 ## Collision — static level geometry (midphase)
