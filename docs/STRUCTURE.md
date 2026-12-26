@@ -2167,7 +2167,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 13 modules, 230 public declarations
+## physics2d (layer 4) — 13 modules, 231 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2248,9 +2248,10 @@ Where a 3D body lies over a 2D shape (ROADMAP 17.107).
 - trait `Sheet` — 0 methods
 - struct `Above` — 7 methods
 - struct `OverPoint` — 0 methods
-- struct `Plate` : Sheet, Support3 — 14 methods
+- struct `Plate` : Sheet, Support3 — 15 methods
 - struct `PlateHit` — 1 methods
 - `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
+- `def flies_past(shape: Poly2, c: Vec2, vel: Vec2, spin: Float32, at: Vec2, height: Float32, v: Vec2, comes: Float32, within: Float32, dt: Float32) -> Bool`
 - `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
 - `def outside(s: Poly2, p: Vec2) -> Real`
 - `def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit`
@@ -2265,7 +2266,7 @@ Where a 3D body lies over a 2D shape (ROADMAP 17.107).
 ### `physics2d/dim_tiles.mojo`
 The tile map of a plane under a 3D body, as one sheet (ROADMAP 17.107).
 - struct `CellMark` — 0 methods
-- struct `TileSheet` : Sheet — 14 methods
+- struct `TileSheet` : Sheet — 15 methods
 - `def fewest(pts: List[OverPoint], look: Above, most: Int) -> List[Int]`
 - `def near_cell(grid: TileGrid2, cell: Int, p: Vec2) -> Bool`
 - aliases: `one_piece`
