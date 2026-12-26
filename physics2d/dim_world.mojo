@@ -2821,6 +2821,8 @@ struct World[D: Int](Movable):
                 for p in range(ct.first, ct.first + ct.count):
                     self.points[p].on_a = rebind[Self.V](rebind[Quat](self.q[a]).conjugate().rotate(rebind[Vec3](self.points[p].ra)))
             var from_points = self._old_points(old, ct)
+            if old >= 0:
+                self.contacts[k].turn = self.prev_contacts[old].turn * keep
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var kn = self._im_along(a, ma, n) + self._im_along(b, mb, n) + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
@@ -2852,6 +2854,8 @@ struct World[D: Int](Movable):
                                 sp.normal_impulse *= keep
                                 comptime for ti in range(Self.D - 1):
                                     sp.tangent_impulse[ti] *= keep
+                elif old >= 0:
+                    self.contacts[k].turn = Self.B(0)
                 self.points[p] = sp
         if self._impact:
             self._lost.resize(len(self.alive), 0)
@@ -2953,8 +2957,10 @@ struct World[D: Int](Movable):
         """Rolling and spin resistance of contact `k`: angular impulses
         against the pair's relative turn, about the tangents (3D: a disk) at
         most `rolling` x the normal impulse, about the normal at most
-        `spinning` x it. Not carried over from the last substep: the rows
-        see the torque of the warm-started friction and take it whole."""
+        `spinning` x it. Carried over from the last substep and tick as the
+        other rows are: begun at zero, what joints and other contacts add
+        within a substep was left as speed, and a chain over a step crept
+        for good (#381)."""
         var ct = self.contacts[k]
         var load: Real = 0
         for p in range(ct.first, ct.first + ct.count):
@@ -3008,9 +3014,9 @@ struct World[D: Int](Movable):
 
     def _warm_start_rows[rich: Bool](mut self):
         for k in range(len(self.contacts)):
-            if rich:
-                self.contacts[k].turn = Self.B(0)
             var ct = self.contacts[k]
+            if rich and (ct.rolling > 0 or ct.spinning > 0):
+                self._apply_turn(ct.a, ct.b, ct.turn)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var j = ct.normal * sp.normal_impulse
