@@ -8,8 +8,10 @@ inverse of `code`.
     python3 scripts/enum_codes.py             # check; exit 1 when something differs
     python3 scripts/enum_codes.py --update    # record new cases and drop those that are gone; never changes a number
     python3 scripts/enum_codes.py --selftest
+    python3 build/deps/ludens-core/scripts/enum_codes.py .    # another repository: its enums, its scripts/enum_codes.txt
 
-To renumber a case on purpose, delete its line and run --update; the diff then shows it.
+To renumber a case on purpose, delete its line and run --update; the diff then shows it. A line `# shared: NAME` in the
+table lets the cases of enum NAME share numbers (its number is only unique together with another one); --update keeps it.
 """
 import argparse
 import re
@@ -17,7 +19,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TABLE = ROOT / "scripts/enum_codes.txt"
 SKIP = {"build", "build64", ".pixi", ".git", ".campaign", "node_modules", "tests", "benchmarks", "experiments", "examples"}
 
 
@@ -54,6 +55,9 @@ def code_of(body, cases):
 
 def enums(text):
     """(enum name, {case: number} or None, {number: case} of from_code or None) of each enum with a `code`."""
+    # a number may be a named constant of the same file
+    for name, n in re.findall(r"^comptime (\w+)(?:\s*:\s*\w+)? = (-?\d+)\s*(?:#.*)?$", text, re.M):
+        text = re.sub(rf"\breturn {name}\b", f"return {n}", text)
     for m, body in blocks(text, r"^enum (\w+)"):
         cases = re.findall(r"^    case (\w+)", body, re.M)
         fns = {f[1]: b for f, b in blocks(body, r"^    def (code|from_code)\(")}
@@ -65,7 +69,7 @@ def enums(text):
         yield m[1], code_of(fns["code"], cases), back or None
 
 
-def scan(root):
+def scan(root, shared=()):
     found, errors = {}, []
     for f in sorted(root.rglob("*.mojo")):
         rel = f.relative_to(root)
@@ -76,7 +80,7 @@ def scan(root):
             if codes is None:
                 errors.append(f"{where}: `code()` is not a `match` that returns one number per case")
                 continue
-            if len(set(codes.values())) < len(codes):
+            if len(set(codes.values())) < len(codes) and name not in shared:
                 errors.append(f"{where}: two cases have the same number")
             for n, c in (back or {}).items():
                 if codes.get(c) != n:
@@ -137,6 +141,16 @@ enum B:
     def code(self) -> Int:
         return 1 if self == .q else 0
 
+comptime FOUR = 4
+
+enum D:
+    case s
+
+    def code(self) -> Int:
+        match self:
+            case .s:
+                return FOUR
+
 enum C:
     case r
 
@@ -144,7 +158,7 @@ enum C:
         return self.other()
 """
     got = list(enums(text))
-    assert got == [("A", {"x": 3, "y": 5}, {3: "x", 5: "y"}), ("B", {"p": 0, "q": 1}, None), ("C", None, None)], got
+    assert got == [("A", {"x": 3, "y": 5}, {3: "x", 5: "y"}), ("B", {"p": 0, "q": 1}, None), ("D", {"s": 4}, None), ("C", None, None)], got
     assert compare({"A.x": 3}, {"A.x": 3}) == []
     assert len(compare({"A.x": 4, "A.n": 1}, {"A.x": 3, "A.y": 5})) == 3
     print("enum_codes selftest ok")
@@ -152,16 +166,20 @@ enum C:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("root", nargs="?", type=Path, default=ROOT)
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    found, errors = scan(ROOT)
-    table = read(TABLE) if TABLE.exists() else {}
+    path = a.root / "scripts/enum_codes.txt"
+    shared = re.findall(r"^# shared: (\w+)$", path.read_text(), re.M) if path.exists() else []
+    table = read(path) if path.exists() else {}
+    found, errors = scan(a.root, shared)
     if a.update and not errors:
         table = {k: table.get(k, n) for k, n in found.items()}
-        TABLE.write_text("# Written by scripts/enum_codes.py --update. The number of each enum case that is stored or sent.\n"
+        path.write_text("# Written by scripts/enum_codes.py --update. The number of each enum case that is stored or sent.\n"
+                         + "".join(f"# shared: {x}\n" for x in shared)
                          + "".join(f"{k} = {n}\n" for k, n in sorted(table.items())))
     errors += compare(found, table)
     print("\n".join(errors) if errors else f"enum_codes: {len(found)} cases of {len({k.split('.')[0] for k in found})} enums keep their numbers")
