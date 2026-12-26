@@ -158,6 +158,7 @@ from geometry.quat import Quat
 from geometry.aabb import AABB
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
+from collision.collider_set import ShapeKind
 from .shape2d import Poly2, Rot2, cross2, cross_sv, dot2, len2, right_perp
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
@@ -169,7 +170,6 @@ from .dim_world import (
     shape_collide,
     man_count,
     man_sep,
-    SHAPE3_SPHERE,
     Place,
     ISLAND_GAP,
     Material,
@@ -260,7 +260,7 @@ def shadow_of(s: Shape3, q: Quat) raises -> Poly2:
     projected corners for a box (counter-clockwise, 4 or 6 vertices). A box
     seen edge-on, whose shadow is thinner than `LINEAR_SLOP`, gives a capsule
     of that radius about the line (row 10)."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         return Poly2.circle(Vec2(0, 0), s.r)
     var pts = List[Vec2]()
     for k in range(8):
@@ -315,7 +315,7 @@ def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
     sqrt(r^2 - z^2); a box the convex polygon the plane cuts from it (3 to 6
     vertices). `count == 0` when the shape does not pass through the plane
     (touching it does not count)."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         var r2 = s.r * s.r - z * z
         if not (r2 > 0):
             return Poly2()
@@ -875,7 +875,7 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
 def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
     """Where the line x + t n is inside the placed box `s`: (t0, t1), or
     (0, 0) when it misses the box or `s` is a sphere."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         return Vec2(0, 0)
     var t0: Real = -1e30
     var t1: Real = 1e30
@@ -899,7 +899,7 @@ def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
 
 def _extent(s: Shape3, n: Vec3) -> Real:
     """Half the placed shape's width along the unit vector n."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         return s.r
     return abs(dot(s.a0, n)) * s.h[0] + abs(dot(s.a1, n)) * s.h[1] + abs(dot(s.a2, n)) * s.h[2]
 
@@ -2350,7 +2350,7 @@ struct MixedWorld(Movable):
         """Does a ball come to the plane of `s` while its cross-section moves
         away from 2D body j or a tile (-1)? Then nothing in the plane holds
         it, and it meets the rim along the normal or not at all."""
-        if self.w3.shape[s.a].kind != SHAPE3_SPHERE or m.count != 1 or s.comes * s.centre[2] >= 0:
+        if self.w3.shape[s.a].kind != ShapeKind.sphere or m.count != 1 or s.comes * s.centre[2] >= 0:
             return False
         var by = self._velocity(s.plane, j)
         if j >= 0:
@@ -2461,7 +2461,7 @@ struct MixedWorld(Movable):
         75 degrees where its cross-section touches: `FACE_DEPTH` farther in, it
         is less than `_RISE` away from the plane. (`points_over` finds out for
         a ball.)"""
-        if self.w3.world_shape[s.a].kind == SHAPE3_SPHERE:
+        if self.w3.world_shape[s.a].kind == ShapeKind.sphere:
             return ABOVE | BELOW
         var mid = Vec2(0, 0)
         for k in range(s.placed.count):
@@ -3315,7 +3315,7 @@ struct MixedWorld(Movable):
         the air. The contact along the normal goes by the same condition
         (`Sheet.passed_by`): where only that one was left out, this one
         stopped balls that were sunk in the tiles."""
-        if m.count != 1 or self.w3.shape[s.a].kind != SHAPE3_SPHERE or m.point(0).separation <= 0:
+        if m.count != 1 or self.w3.shape[s.a].kind != ShapeKind.sphere or m.point(0).separation <= 0:
             return False
         var at = Vec2(s.centre[0], s.centre[1])
         var within = self.w3.shape[s.a].r + SPECULATIVE
@@ -3332,7 +3332,7 @@ struct MixedWorld(Movable):
         ball that came slanting down got more than 2 cm in, and through.
         Solid cells do not let go, and there the contact slowed balls that
         were sunk in the tiles."""
-        if self.w3.shape[s.a].kind != SHAPE3_SPHERE or len(touched) == 0:
+        if self.w3.shape[s.a].kind != ShapeKind.sphere or len(touched) == 0:
             return False
         ref g = self.w2s[s.plane].tiles
         var at = Vec2(s.centre[0], s.centre[1])
@@ -4422,7 +4422,7 @@ struct MixedWorld(Movable):
         # along a surface that it touches already nothing stops it
         var least_in = -_ALONG * sqrt(far2)
         # a ball that leaves the plane on its way does not come to all that its cross-section would
-        var leaves = self.w3.shape[m.a].kind == SHAPE3_SPHERE and m.go[2] != 0
+        var leaves = self.w3.shape[m.a].kind == ShapeKind.sphere and m.go[2] != 0
         var from_ = Vec2(m.at[0], m.at[1])
         var r = self.w3.shape[m.a].r
         for k in range(len(near)):
@@ -4816,7 +4816,7 @@ def _shallow_sides(s: Shape3, n: Vec3, z: Real, lay: Bool) -> Int:
     lie on something, its centre at height z? A box lies on a face that is not
     steeper than `STEEPEST`, and not where all of the face is `FACE_DEPTH`
     past the plane, unless it lay on something there already (`lay`)."""
-    if s.kind == SHAPE3_SPHERE:  # how steep it is at a rim, `points_over` sees
+    if s.kind == ShapeKind.sphere:  # how steep it is at a rim, `points_over` sees
         return ABOVE if z > 0 else (BELOW if z < 0 else 0)
     var f = Vec3(abs(dot(s.a0, n)), abs(dot(s.a1, n)), abs(dot(s.a2, n)), 0)
     var hf = f * s.h
@@ -4830,6 +4830,6 @@ def _shallow_sides(s: Shape3, n: Vec3, z: Real, lay: Bool) -> Int:
 
 def _reach(s: Shape3) -> Real:
     """Radius of a sphere about the centre that contains the shape."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         return s.r
     return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2])

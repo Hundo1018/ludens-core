@@ -41,10 +41,11 @@ from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.gjk import Support3
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
+from collision.collider_set import ShapeKind
 from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
-from .dim_world import Shape3, SHAPE3_SPHERE
+from .dim_world import Shape3
 from .flyby import flies_past, outside
 
 comptime FACE_DEPTH: Real = 0.02
@@ -434,7 +435,7 @@ def top_over(s: Shape3, look: Above, q: Vec2, height: Real) -> Real:
     """How high the upper surface of the placed body is over point `q` of the
     plane, over which its lower one is at `height`."""
     var off = q - look.at
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         var left = s.r * s.r - dot2(off, off)
         return look.height + sqrt(left) if left > 0 else height
     var start = look.u * off[0] + look.v * off[1] - look.toward * look.height
@@ -448,7 +449,7 @@ def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPo
     within `SPECULATIVE`. Not when the sheet is deeper than `deep` in the body
     anywhere."""
     out.clear()
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         _ball_over(s, look, sheet, out, deep)
     elif not _box_over(s, look, sheet, out, deep):
         return False
@@ -793,7 +794,7 @@ def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Real, Vec3]:
     shape `ws`, a plate without thickness in the plane z = 0, and the direction
     from the plate to it there. Both are 0 when a box overlaps the plate. A ball
     that does is nearer than 0, and has no direction with its centre in it."""
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         var p = Vec2(at[0], at[1])
         var q = p if outside(ws, p) <= 0 else nearest_on(ws, p)
         var n = Vec3(p[0] - q[0], p[1] - q[1], at[2], 0)
@@ -817,7 +818,7 @@ def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit:
     var up: Real = 1 if s.c[2] >= 0 else -1
     # from the centre to its lowest point (one of them)
     var low = Vec3(0, 0, -up * s.r, 0)
-    if s.kind != SHAPE3_SPHERE:
+    if s.kind != ShapeKind.sphere:
         low = (
             s.a0 * (-s.h[0] if s.a0[2] * up > 0 else s.h[0])
             + s.a1 * (-s.h[1] if s.a1[2] * up > 0 else s.h[1])

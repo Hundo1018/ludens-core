@@ -53,6 +53,7 @@ from collision.manifold import (
     sphere_sphere_manifold,
     sphere_box_manifold,
 )
+from collision.collider_set import ShapeKind
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from spatial.dyn_tree import DynTree
 from collision.material import combine, Combine
@@ -139,15 +140,12 @@ comptime TURN_ROUNDING: Real = 1e-6
 comptime ShapeT[d: Int] = Poly2 if d == 2 else Shape3
 comptime ManT[d: Int] = Manifold2 if d == 2 else ContactManifold[3]
 
-comptime SHAPE3_SPHERE = 0
-comptime SHAPE3_BOX = 1
-
 
 struct Shape3(Copyable, ImplicitlyCopyable, Movable):
     """A sphere or an oriented box. Body frame: centre at the origin, axes
     the unit axes. World frame (`placed`): `c` and `ax`."""
 
-    var kind: Int
+    var kind: ShapeKind  # `sphere` or `box`
     var h: Vec3  # half extents (box)
     var r: Real  # radius (sphere)
     var c: Vec3
@@ -155,7 +153,7 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
     var a1: Vec3
     var a2: Vec3
 
-    def __init__(out self, kind: Int, h: Vec3, r: Real):
+    def __init__(out self, kind: ShapeKind, h: Vec3, r: Real):
         self.kind = kind
         self.h = h
         self.r = r
@@ -172,11 +170,11 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
 
     @staticmethod
     def sphere(r: Real) -> Self:
-        return Self(SHAPE3_SPHERE, Vec3(r, r, r, 0), r)
+        return Self(ShapeKind.sphere, Vec3(r, r, r, 0), r)
 
     @staticmethod
     def box(hx: Real, hy: Real, hz: Real) -> Self:
-        return Self(SHAPE3_BOX, Vec3(hx, hy, hz, 0), 0)
+        return Self(ShapeKind.box, Vec3(hx, hy, hz, 0), 0)
 
     @staticmethod
     def _with(s: Self, h: Vec3, r: Real) -> Self:
@@ -194,7 +192,7 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
         return s
 
     def bounds(self) -> Tuple[Vec3, Vec3]:
-        if self.kind == SHAPE3_SPHERE:
+        if self.kind == ShapeKind.sphere:
             var e = Vec3(self.r, self.r, self.r, 0)
             return (self.c - e, self.c + e)
         var e = abs(self.a0) * self.h[0] + abs(self.a1) * self.h[1] + abs(self.a2) * self.h[2]
@@ -206,11 +204,11 @@ def _collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
     real shapes (negative = apart), from shapes inflated by spec / 2 each."""
     var hs = spec * Real(0.5)
     var m: ContactManifold[3]
-    if a.kind == SHAPE3_SPHERE and b.kind == SHAPE3_SPHERE:
+    if a.kind == ShapeKind.sphere and b.kind == ShapeKind.sphere:
         m = sphere_sphere_manifold(a.c, a.r + hs, b.c, b.r + hs)
-    elif a.kind == SHAPE3_SPHERE:
+    elif a.kind == ShapeKind.sphere:
         m = sphere_box_manifold(a.c, a.r + spec, b.c, b.axes(), b.h)
-    elif b.kind == SHAPE3_SPHERE:
+    elif b.kind == ShapeKind.sphere:
         m = sphere_box_manifold(b.c, b.r + spec, a.c, a.axes(), a.h)
         m.normal = -m.normal
     else:
@@ -252,7 +250,7 @@ def shape_mass[D: Int](s: ShapeT[D], density: Real) -> Tuple[Real, VT[D], BT[D]]
         return (md.mass, rebind[VT[D]](md.center), rebind[BT[D]](md.inertia))
     else:
         var p = rebind[Shape3](s)
-        if p.kind == SHAPE3_SPHERE:
+        if p.kind == ShapeKind.sphere:
             var m = density * (Real(4) / Real(3)) * PI * p.r * p.r * p.r
             var i = Real(0.4) * m * p.r * p.r
             return (m, rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](Vec3(i, i, i, 0)))
@@ -313,7 +311,7 @@ struct _Past3(Way):
 
     def gap(self, t: Real) -> Real:
         var p = self.arm + self.go * t
-        if self.shape.kind == SHAPE3_SPHERE:
+        if self.shape.kind == ShapeKind.sphere:
             return sqrt(dot(p, p)) - self.shape.r
         if self.spin != 0:
             p = Quat.from_axis_angle(self.axis, -self.spin * t).rotate(p)
@@ -333,7 +331,7 @@ def ball_passes[D: Int](ball: ShapeT[D], at: VT[D], v: VT[D], m: ManT[D], shape:
         )
     else:
         var b = rebind[Shape3](ball)
-        if b.kind != SHAPE3_SPHERE or man_count[D](m) != 1 or man_sep[D](m, 0) <= 0:
+        if b.kind != ShapeKind.sphere or man_count[D](m) != 1 or man_sep[D](m, 0) <= 0:
             return False
         var p = rebind[Vec3](man_point[D](m, 0))
         var n = rebind[Vec3](man_normal[D](m))
@@ -342,7 +340,7 @@ def ball_passes[D: Int](ball: ShapeT[D], at: VT[D], v: VT[D], m: ManT[D], shape:
         if (closing if dot(n, rebind[Vec3](at) - p) > 0 else -closing) * dt * PUSHES <= man_sep[D](m, 0):
             return False
         var s = rebind[Shape3](shape)
-        var rate = sqrt(dot(turn, turn)) if s.kind != SHAPE3_SPHERE else Real(0)
+        var rate = sqrt(dot(turn, turn)) if s.kind != ShapeKind.sphere else Real(0)
         var arm = rebind[Vec3](at - c)
         var go = rebind[Vec3](v - vel)
         var fast = sqrt(dot(go, go))
@@ -359,7 +357,7 @@ def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
         var p = rebind[Shape3](ball).c
         var s = rebind[Shape3](b)
         var o = p - s.c
-        if s.kind == SHAPE3_SPHERE:
+        if s.kind == ShapeKind.sphere:
             return dot(o, o) > s.r * s.r
         return abs(dot(o, s.a0)) > s.h[0] or abs(dot(o, s.a1)) > s.h[1] or abs(dot(o, s.a2)) > s.h[2]
 
@@ -379,7 +377,7 @@ def shape_inner_radius[D: Int](s: ShapeT[D], center: VT[D]) -> Real:
         return r + p.radius
     else:
         var b = rebind[Shape3](s)
-        return b.r if b.kind == SHAPE3_SPHERE else min(b.h[0], min(b.h[1], b.h[2]))
+        return b.r if b.kind == ShapeKind.sphere else min(b.h[0], min(b.h[1], b.h[2]))
 
 
 def shape_inset[D: Int](s: ShapeT[D], by: Real) -> ShapeT[D]:
@@ -402,7 +400,7 @@ def shape_inset[D: Int](s: ShapeT[D], by: Real) -> ShapeT[D]:
         return rebind[ShapeT[D]](q)
     else:
         var b = rebind[Shape3](s)
-        if b.kind == SHAPE3_SPHERE:
+        if b.kind == ShapeKind.sphere:
             return rebind[ShapeT[D]](Shape3._with(b, b.h, b.r - by))
         return rebind[ShapeT[D]](Shape3._with(b, b.h - Vec3(by, by, by, 0), 0))
 
@@ -421,7 +419,7 @@ def _cast_ball(p0: Vec3, r: Real, d: Vec3, b: Shape3) -> _SweepHit:
     """A ball moved by `d` against a box or sphere at rest: Newton steps on
     the distance, which is convex along the motion, so a step never passes
     the first contact."""
-    var box = b.kind == SHAPE3_BOX
+    var box = b.kind == ShapeKind.box
     var rr = r + (Real(0) if box else b.r)
     var h = b.h if box else Vec3(0, 0, 0, 0)
     var o = p0 - b.c
@@ -457,9 +455,9 @@ def shape_cast[D: Int](a: ShapeT[D], d: VT[D], b: ShapeT[D]) -> _SweepHit:
         var sa = rebind[Shape3](a)
         var sb = rebind[Shape3](b)
         var dd = rebind[Vec3](d)
-        if sa.kind == SHAPE3_SPHERE:
+        if sa.kind == ShapeKind.sphere:
             return _cast_ball(sa.c, sa.r, dd, sb)
-        if sb.kind == SHAPE3_SPHERE:
+        if sb.kind == ShapeKind.sphere:
             return _cast_ball(sb.c, sb.r, -dd, sa)
         var r = swept_box_toi(sb.c, sb.axes(), sb.h, sa.c, sa.axes(), sa.h, dd)
         return _SweepHit(r.hit, r.t, Vec2(0, 0))
