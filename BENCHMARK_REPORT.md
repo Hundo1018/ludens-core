@@ -8,7 +8,7 @@ performance-competitive. Timings are wall-clock ns via `perf_counter_ns`
 with `keep()` guarding against dead-code elimination; absolute numbers are
 machine-specific, so read the *relative* columns.
 
-Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-23 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
+Host: CPU "Intel(R) Xeon(R) Processor @ 2.30GHz", 4 logical cores, accelerator none detected (generated 2026-12-26 by scripts/run_benchmarks.sh). Absolute numbers and the parallel-scaling curves depend on these; rows from a host with a different fingerprint are not comparable.
 
 
 ## Engine implementations — movement workload
@@ -866,15 +866,19 @@ roughly flat from 16^3 to 64^3, declining slightly as the working set outgrows
 cache — which is what a method with no arithmetic intensity to hide behind looks
 like when it becomes bandwidth bound.
 
-3.7 MLUPS is defensible for a straightforward scalar implementation and is NOT
-close to the best published CPU numbers, which reach tens of MLUPS with SIMD
-across cells, a fused collide-stream, and an in-place pattern that drops the
-second buffer. None of those are done here. Two things that were done are worth
-recording because they were worth 20x between them: the velocity set is
-materialised once into the solver rather than rebuilt by a function call 19 times
-per cell per step — the first run of this benchmark read 0.18 MLUPS and all of
-the difference was allocation — and streaming swaps its buffers instead of
-copying one into the other.
+The BGK collision takes one SIMD vector of cells at a time and streaming copies
+whole x rows where no solid cell is near (issue #376). On one container, the same
+program built from both versions and run twice in turn: periodic 32^3 went from
+244 and 239 ns per cell-step to 46 and 43, the tunnel with a sphere from 242 and
+232 to 61 and 59, with the same bits in every distribution (`test_lbm_lanes`).
+The other collision operators still take one cell at a time and gain only the
+streaming part. Published CPU codes also fuse collide with stream, stream in
+place to drop the second buffer, and use every core; none of those are done here.
+Two older changes are worth recording because they were worth 20x between them:
+the velocity set is materialised once into the solver rather than rebuilt by a
+function call 19 times per cell per step — the first run of this benchmark read
+0.18 MLUPS and all of the difference was allocation — and streaming swaps its
+buffers instead of copying one into the other.
 
 Correctness is gated on physics rather than on regression: `test_lbm` checks the
 velocity set's moment conditions, reproduces the analytic Poiseuille parabola to
@@ -921,35 +925,35 @@ divergence where it is.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| periodic 16^3 cells=4096 | 16 | cell-step | 333.55 | 3.00 | 273.24 |
-| periodic 32^3 cells=32768 | 32 | cell-step | 434.18 | 2.30 | 853.64 |
-| periodic 48^3 cells=110592 | 48 | cell-step | 529.20 | 1.89 | 1170.51 |
-| periodic 64^3 cells=262144 | 64 | cell-step | 425.34 | 2.35 | 1114.99 |
-| tunnel 32^3 cells=32768 | 32 | cell-step | 370.50 | 2.70 | 728.44 |
-| tunnel 32^3 + sphere cells=32768 solid=458 | 32 | cell-step | 422.06 | 2.37 | 829.80 |
-| periodic 32^3, BGK | 32768 | cell-step | 462.87 | 2.16 | 455.02 |
-| periodic 32^3, TRT 3/16, velocity-shift force | 32768 | cell-step | 819.12 | 1.22 | 805.23 |
-| periodic 32^3, TRT 3/16 + Guo force | 32768 | cell-step | 571.83 | 1.75 | 562.13 |
-| periodic 32^3, MRT (d'Humieres rates) | 32768 | cell-step | 1225.33 | 0.82 | 1204.55 |
+| periodic 16^3 cells=4096 | 16 | cell-step | 40.69 | 24.58 | 33.33 |
+| periodic 32^3 cells=32768 | 32 | cell-step | 39.33 | 25.42 | 77.33 |
+| periodic 48^3 cells=110592 | 48 | cell-step | 25.33 | 39.48 | 56.03 |
+| periodic 64^3 cells=262144 | 64 | cell-step | 24.07 | 41.54 | 63.10 |
+| tunnel 32^3 cells=32768 | 32 | cell-step | 25.77 | 38.81 | 50.67 |
+| tunnel 32^3 + sphere cells=32768 solid=458 | 32 | cell-step | 39.44 | 25.35 | 77.55 |
+| periodic 32^3, BGK | 32768 | cell-step | 21.19 | 47.19 | 20.83 |
+| periodic 32^3, TRT 3/16, velocity-shift force | 32768 | cell-step | 180.37 | 5.54 | 177.31 |
+| periodic 32^3, TRT 3/16 + Guo force | 32768 | cell-step | 149.57 | 6.69 | 147.03 |
+| periodic 32^3, MRT (d'Humieres rates) | 32768 | cell-step | 552.64 | 1.81 | 543.26 |
 
 
 ### Sphere drag: resolution vs deviation from experiment
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| sphere r=3 Re=15 Cd=4.4472146 vs 3.1423605 err=0.4152465 | 27648 | cell-step | 362.61 | 2.76 | 12030.56 |
-| sphere r=4 Re=20 Cd=3.4615085 vs 2.6095488 err=0.3264778 | 65536 | cell-step | 396.02 | 2.53 | 31144.35 |
-| sphere r=5 Re=25 Cd=2.8826494 vs 2.2744596 err=0.2673997 | 128000 | cell-step | 415.97 | 2.40 | 63892.81 |
+| sphere r=3 Re=15 Cd=4.4472146 vs 3.1423604 err=0.4152465 | 27648 | cell-step | 46.13 | 21.68 | 1530.55 |
+| sphere r=4 Re=20 Cd=3.4615085 vs 2.6095488 err=0.3264778 | 65536 | cell-step | 37.70 | 26.53 | 2964.47 |
+| sphere r=5 Re=25 Cd=2.8826494 vs 2.2744596 err=0.2673997 | 128000 | cell-step | 36.43 | 27.45 | 5595.48 |
 
 
 ### Smagorinsky LES: cost, and the regime that needs it
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| sheared 32^2x4, smagorinsky=0 (== plain BGK) | 4096 | cell-step | 453.18 | 2.21 | 371.24 |
-| sheared 32^2x4, smagorinsky=0.17 | 4096 | cell-step | 570.47 | 1.75 | 467.33 |
-| Re~1600 tunnel, smagorinsky=0: DIVERGED @ step 217 | 27648 | cell-step | 436.90 | 2.29 | 2633.30 |
-| Re~1600 tunnel, smagorinsky=0.17: ran 600 steps to completion | 27648 | cell-step | 498.85 | 2.00 | 8275.28 |
+| sheared 32^2x4, smagorinsky=0 (== plain BGK) | 4096 | cell-step | 42.68 | 23.43 | 34.96 |
+| sheared 32^2x4, smagorinsky=0.17 | 4096 | cell-step | 51.82 | 19.30 | 42.45 |
+| Re~1600 tunnel, smagorinsky=0: DIVERGED @ step 217 | 27648 | cell-step | 59.71 | 16.75 | 359.89 |
+| Re~1600 tunnel, smagorinsky=0.17: ran 600 steps to completion | 27648 | cell-step | 69.63 | 14.36 | 1155.08 |
 
 
 ## Fluids — LBM moving solids and rigid coupling (17.59)
@@ -3020,31 +3024,31 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| flat | 200000 | query | 0.00 | 2941176.47 | 0.00 |
-| gerstner 4 waves, Q = 0 | 200000 | query | 449.60 | 2.22 | 89.92 |
-| gerstner 4 waves, Q = 0.6 | 200000 | query | 458.67 | 2.18 | 91.73 |
-| shallow-water grid 128^2 (sample) | 200000 | query | 4.59 | 218.02 | 0.92 |
-| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 26.81 | 37.30 | 5.36 |
-| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 103216.72 | 0.01 | 20.64 |
-| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 273.58 | 3.66 | 5.47 |
-| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 514733.20 | 0.00 | 10.29 |
+| flat | 200000 | query | 0.00 | 2272727.27 | 0.00 |
+| gerstner 4 waves, Q = 0 | 200000 | query | 583.21 | 1.71 | 116.64 |
+| gerstner 4 waves, Q = 0.6 | 200000 | query | 563.09 | 1.78 | 112.62 |
+| shallow-water grid 128^2 (sample) | 200000 | query | 5.02 | 199.36 | 1.00 |
+| fft ocean 64^2, grid at the updated t (bilinear) | 200000 | query | 41.42 | 24.14 | 8.28 |
+| fft ocean 64^2, other t (direct sum of 4096 modes) | 200 | query | 115087.33 | 0.01 | 23.02 |
+| fft ocean 64^2 choppy 0.8, grid inversion at the updated t | 20000 | query | 305.20 | 3.28 | 6.10 |
+| fft ocean 64^2 choppy 0.8, other t (inversion over direct sums) | 20 | query | 596055.05 | 0.00 | 11.92 |
 
 
 ### FFT ocean update (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 33181.45 | 0.03 | 0.66 |
-| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 135235.05 | 0.01 | 2.70 |
-| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 637045.95 | 0.00 | 12.74 |
+| FftOcean.update 32^2 (one inverse 2-D FFT) | 1024 | update | 45891.65 | 0.02 | 0.92 |
+| FftOcean.update 64^2 (one inverse 2-D FFT) | 4096 | update | 201697.40 | 0.00 | 4.03 |
+| FftOcean.update 128^2 (one inverse 2-D FFT) | 16384 | update | 868025.45 | 0.00 | 17.36 |
 
 
 ### Shallow-water step and float_body (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 3.67 | 272.64 | 6.01 |
-| float_body 4^3 samples on the 4-wave sea | 1 | body | 36302.19 | 0.03 | 72.60 |
+| ShallowWaterGrid.step 128^2 | 16384 | cell-step | 4.48 | 223.12 | 7.34 |
+| float_body 4^3 samples on the 4-wave sea | 1 | body | 41199.17 | 0.02 | 82.40 |
 
 
 
@@ -3052,9 +3056,9 @@ over every wave.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| isotropic splat | 7208 | particle | 2457.28 | 0.41 | 17.71 |
-| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 21026.79 | 0.05 | 151.56 |
-| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 827.15 | 1.21 | 308.73 |
+| isotropic splat | 7208 | particle | 4693.57 | 0.21 | 33.83 |
+| anisotropic splat (neighbours, covariance, eigen) | 7208 | particle | 25177.09 | 0.04 | 181.48 |
+| marching tetrahedra 73^3 (65556 triangles) | 373248 | cell | 1087.90 | 0.92 | 406.06 |
 
 
 
@@ -3068,36 +3072,36 @@ cost grows with resolution because the PCG iteration count does.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 1037.27 | 0.96 | 53.11 |
-| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 576.27 | 1.74 | 29.50 |
-| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 332.70 | 3.01 | 17.03 |
-| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 1603.77 | 0.62 | 328.45 |
-| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 550.86 | 1.82 | 112.82 |
-| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 253.81 | 3.94 | 51.98 |
+| MAC 32^2 (PCG 43 iterations / step) | 1024 | cell-step | 811.79 | 1.23 | 41.56 |
+| MAC 32^2 (MGPCG 3 iterations / step) | 1024 | cell-step | 507.97 | 1.97 | 26.01 |
+| LBM D3Q19 32^2 x 1 | 1024 | cell-step | 299.22 | 3.34 | 15.32 |
+| MAC 64^2 (PCG 86 iterations / step) | 4096 | cell-step | 1530.83 | 0.65 | 313.51 |
+| MAC 64^2 (MGPCG 3 iterations / step) | 4096 | cell-step | 520.98 | 1.92 | 106.70 |
+| LBM D3Q19 64^2 x 1 | 4096 | cell-step | 304.48 | 3.28 | 62.36 |
 
 
 ### FLIP water: FLIP 0.95 vs APIC transfers (17.60)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 352.04 | 2.84 | 14.08 |
-| dam break 80 x 24, APIC | 800 | particle-step | 261.61 | 3.82 | 10.46 |
-| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 461.95 | 2.16 | 31.93 |
-| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1099.37 | 0.91 | 43.97 |
+| dam break 80 x 24, FLIP 0.95 | 800 | particle-step | 447.53 | 2.23 | 17.90 |
+| dam break 80 x 24, APIC | 800 | particle-step | 385.75 | 2.59 | 15.43 |
+| 3-D FLIP corner column 24 x 16 x 24 | 3456 | particle-step | 648.34 | 1.54 | 44.81 |
+| diffuse update (542 diffuse, 800 water particles) | 800 | water particle | 1344.22 | 0.74 | 53.77 |
 
 
 ### Rope per frame: XPBD rope vs distance-joint link chain; rope collision on/off
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| XPBD rope (8 substeps x 8 iters) | 16 | frame | 23395.87 | 0.04 | 0.70 |
-| distance-joint link chain (8 x 8) | 16 | frame | 144517.60 | 0.01 | 4.34 |
-| XPBD rope (8 substeps x 8 iters) | 64 | frame | 82060.83 | 0.01 | 2.46 |
-| distance-joint link chain (8 x 8) | 64 | frame | 683467.23 | 0.00 | 20.50 |
-| XPBD rope (8 substeps x 8 iters) | 256 | frame | 346443.40 | 0.00 | 10.39 |
-| distance-joint link chain (8 x 8) | 256 | frame | 3171532.47 | 0.00 | 95.15 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 26394.63 | 0.04 | 0.79 |
-| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 108409.10 | 0.01 | 3.25 |
+| XPBD rope (8 substeps x 8 iters) | 16 | frame | 17147.67 | 0.06 | 0.51 |
+| distance-joint link chain (8 x 8) | 16 | frame | 123833.23 | 0.01 | 3.71 |
+| XPBD rope (8 substeps x 8 iters) | 64 | frame | 76971.17 | 0.01 | 2.31 |
+| distance-joint link chain (8 x 8) | 64 | frame | 557359.63 | 0.00 | 16.72 |
+| XPBD rope (8 substeps x 8 iters) | 256 | frame | 365949.93 | 0.00 | 10.98 |
+| distance-joint link chain (8 x 8) | 256 | frame | 2414210.40 | 0.00 | 72.43 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 16 | frame | 14775.10 | 0.07 | 0.44 |
+| XPBD rope, collision on (8 substeps x 4 iters) | 64 | frame | 65201.67 | 0.02 | 1.96 |
 
 
 ## Physics — hair strands and Hill muscles (17.57)
@@ -3145,26 +3149,26 @@ rows to its travel limit, the cone-twist a swing row to its twist limit.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| ball (no ext pass), iters 4 | 64 | step | 505876.58 | 0.00 | 30.35 |
-| hinge + limit, iters 4 | 64 | step | 968885.18 | 0.00 | 58.13 |
-| cone-twist + cone + twist, iters 4 | 64 | step | 878368.42 | 0.00 | 52.70 |
-| slider + travel, iters 4 | 64 | step | 815476.15 | 0.00 | 48.93 |
-| ball (no ext pass), iters 8 | 64 | step | 686708.35 | 0.00 | 41.20 |
-| hinge + limit, iters 8 | 64 | step | 1241488.52 | 0.00 | 74.49 |
-| cone-twist + cone + twist, iters 8 | 64 | step | 1260095.98 | 0.00 | 75.61 |
-| slider + travel, iters 8 | 64 | step | 1318843.37 | 0.00 | 79.13 |
+| ball (no ext pass), iters 4 | 64 | step | 509331.28 | 0.00 | 30.56 |
+| hinge + limit, iters 4 | 64 | step | 1131471.40 | 0.00 | 67.89 |
+| cone-twist + cone + twist, iters 4 | 64 | step | 980830.60 | 0.00 | 58.85 |
+| slider + travel, iters 4 | 64 | step | 1023201.40 | 0.00 | 61.39 |
+| ball (no ext pass), iters 8 | 64 | step | 811213.55 | 0.00 | 48.67 |
+| hinge + limit, iters 8 | 64 | step | 1615640.35 | 0.00 | 96.94 |
+| cone-twist + cone + twist, iters 8 | 64 | step | 1523225.48 | 0.00 | 91.39 |
+| slider + travel, iters 8 | 64 | step | 1440394.37 | 0.00 | 86.42 |
 
 
 ### Crater edit + bounds refresh: block summary vs full rescan
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| crater + block-summary bounds | 4096 | edit | 1119.48 | 0.89 | 0.22 |
-| crater + full-rescan bounds | 4096 | edit | 8722.26 | 0.11 | 1.74 |
-| crater + block-summary bounds | 65536 | edit | 1662.14 | 0.60 | 0.33 |
-| crater + full-rescan bounds | 65536 | edit | 120647.76 | 0.01 | 24.13 |
-| crater + block-summary bounds | 1048576 | edit | 8934.99 | 0.11 | 1.79 |
-| crater + full-rescan bounds | 1048576 | edit | 2010070.18 | 0.00 | 402.01 |
+| crater + block-summary bounds | 4096 | edit | 1207.25 | 0.83 | 0.24 |
+| crater + full-rescan bounds | 4096 | edit | 9181.85 | 0.11 | 1.84 |
+| crater + block-summary bounds | 65536 | edit | 1863.12 | 0.54 | 0.37 |
+| crater + full-rescan bounds | 65536 | edit | 129711.32 | 0.01 | 25.94 |
+| crater + block-summary bounds | 1048576 | edit | 11187.61 | 0.09 | 2.24 |
+| crater + full-rescan bounds | 1048576 | edit | 2009339.64 | 0.00 | 401.87 |
 
 
 ## Physics — LOD, budget and deterministic replay (17.31 / 17.39)
@@ -3181,29 +3185,29 @@ as a full re-run bit for bit; the snapshot interval sets the seek latency.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 75410.40 | 0.01 | 9.05 |
-| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 85592.46 | 0.01 | 10.27 |
-| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 100043.14 | 0.01 | 12.01 |
-| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 136368.11 | 0.01 | 16.36 |
-| crates, all awake | 256 | frame | 1740248.07 | 0.00 | 52.21 |
-| crates, half frozen | 256 | frame | 817007.47 | 0.00 | 24.51 |
-| crates, all awake | 1024 | frame | 6919609.93 | 0.00 | 207.59 |
-| crates, half frozen | 1024 | frame | 3791103.20 | 0.00 | 113.73 |
+| 10-stack, iters=1 (top error 29 mm) | 10 | frame | 61666.28 | 0.02 | 7.40 |
+| 10-stack, iters=2 (top error 29 mm) | 10 | frame | 68291.37 | 0.01 | 8.19 |
+| 10-stack, iters=4 (top error 29 mm) | 10 | frame | 84940.48 | 0.01 | 10.19 |
+| 10-stack, iters=8 (top error 29 mm) | 10 | frame | 121776.22 | 0.01 | 14.61 |
+| crates, all awake | 256 | frame | 1326625.30 | 0.00 | 39.80 |
+| crates, half frozen | 256 | frame | 745543.77 | 0.00 | 22.37 |
+| crates, all awake | 1024 | frame | 5651991.93 | 0.00 | 169.56 |
+| crates, half frozen | 1024 | frame | 2659880.37 | 0.00 | 79.80 |
 
 
 ### Replay: seek to tick 590 of 600 -- full re-run vs nearest snapshot
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| record 600 ticks, snapshot every 600 | 600 | tick | 31355.97 | 0.03 | 18.81 |
-| seek via snapshots (interval 600) | 600 | seek | 17883826.00 | 0.00 | 17.88 |
-| record 600 ticks, snapshot every 120 | 600 | tick | 31123.25 | 0.03 | 18.67 |
-| seek via snapshots (interval 120) | 600 | seek | 2837339.00 | 0.00 | 2.84 |
-| record 600 ticks, snapshot every 30 | 600 | tick | 32390.31 | 0.03 | 19.43 |
-| seek via snapshots (interval 30) | 600 | seek | 603540.00 | 0.00 | 0.60 |
-| record 600 ticks, snapshot every 10 | 600 | tick | 36234.16 | 0.03 | 21.74 |
-| seek via snapshots (interval 10) | 600 | seek | 132960.00 | 0.01 | 0.13 |
-| full re-run from tick 0 | 600 | seek | 17798274.00 | 0.00 | 17.80 |
+| record 600 ticks, snapshot every 600 | 600 | tick | 35804.16 | 0.03 | 21.48 |
+| seek via snapshots (interval 600) | 600 | seek | 18235157.00 | 0.00 | 18.24 |
+| record 600 ticks, snapshot every 120 | 600 | tick | 33567.30 | 0.03 | 20.14 |
+| seek via snapshots (interval 120) | 600 | seek | 2870157.00 | 0.00 | 2.87 |
+| record 600 ticks, snapshot every 30 | 600 | tick | 28254.62 | 0.04 | 16.95 |
+| seek via snapshots (interval 30) | 600 | seek | 725068.00 | 0.00 | 0.73 |
+| record 600 ticks, snapshot every 10 | 600 | tick | 40083.00 | 0.02 | 24.05 |
+| seek via snapshots (interval 10) | 600 | seek | 157016.00 | 0.01 | 0.16 |
+| full re-run from tick 0 | 600 | seek | 15653537.00 | 0.00 | 15.65 |
 
 
 ## Gameplay — save games vs snapshots (17.40)
@@ -4101,24 +4105,24 @@ Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 329055.48 | 0.00 | 98.72 |
-| locked, settled (ticks 300-599) | 100 | step | 131324.02 | 0.01 | 39.40 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 3226376.83 | 0.00 | 967.91 |
-| locked, settled (ticks 300-599) | 500 | step | 3308705.76 | 0.00 | 992.61 |
-| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 12293647.88 | 0.00 | 3688.09 |
-| locked, settled (ticks 300-599) | 2000 | step | 15334235.97 | 0.00 | 4600.27 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 100 | step | 307304.66 | 0.00 | 92.19 |
+| locked, settled (ticks 300-599) | 100 | step | 103380.65 | 0.01 | 31.01 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 500 | step | 2522903.92 | 0.00 | 756.87 |
+| locked, settled (ticks 300-599) | 500 | step | 2632814.15 | 0.00 | 789.84 |
+| locked, fall and pile (ticks 0-299), 90 static boxes | 2000 | step | 18001107.27 | 0.00 | 5400.33 |
+| locked, settled (ticks 300-599) | 2000 | step | 18431588.60 | 0.00 | 5529.48 |
 
 
 ### 2D world on the same scene (17.106)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 60800.13 | 0.02 | 18.24 |
-| World2, settled (ticks 300-599), 1 awake | 100 | step | 8452.58 | 0.12 | 2.54 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 559407.53 | 0.00 | 167.82 |
-| World2, settled (ticks 300-599), 491 awake | 500 | step | 669432.50 | 0.00 | 200.83 |
-| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 2589863.56 | 0.00 | 776.96 |
-| World2, settled (ticks 300-599), 1977 awake | 2000 | step | 3198094.60 | 0.00 | 959.43 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 100 | step | 42750.30 | 0.02 | 12.83 |
+| World2, settled (ticks 300-599), 1 awake | 100 | step | 5135.05 | 0.19 | 1.54 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 500 | step | 372926.50 | 0.00 | 111.88 |
+| World2, settled (ticks 300-599), 491 awake | 500 | step | 482199.79 | 0.00 | 144.66 |
+| World2, fall and pile (ticks 0-299), 65536-cell TileGrid2 | 2000 | step | 2085994.86 | 0.00 | 625.80 |
+| World2, settled (ticks 300-599), 1995 awake | 2000 | step | 3140977.88 | 0.00 | 942.29 |
 
 
 ## Physics — step-impulse report (ROADMAP 17.49)

@@ -1087,6 +1087,8 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   zero free stream — Fx 0.0  Cd 0.0
   blockage ~55% — Cd 42.35231
 [PASS] lbm_force - 11 / 11 checks
+--- tests/test_lbm_lanes.mojo ---
+[PASS] lbm_lanes - 8 / 8 checks
 --- tests/test_lbm_gpu.mojo ---
 [PASS] lbm_gpu - 0 / 0 checks
 --- tests/test_lbm_les.mojo ---

@@ -12,6 +12,12 @@ the cell being processed, which makes the sweep race-free by construction and
 means the CPU reference and a GPU kernel can share the same indexing without
 one of them needing atomics.
 
+On the CPU both halves run over several cells at once (issue #376): `collide`
+takes `LANES` cells per operation, and `stream` copies whole x rows where neither
+the row nor a row it gathers from holds a solid cell. The results are the bits of
+the one-cell-at-a-time method, which `test_lbm_lanes` keeps as its reference. The
+other collision operators (TRT, Guo forcing, per-cell viscosity) take one cell at a time.
+
 Two buffers are kept and swapped. Streaming in place would read values a
 neighbour has already overwritten; the classic in-place tricks (AA-pattern,
 esoteric twist) trade that memory for indexing complexity that is not worth it
@@ -30,12 +36,17 @@ neighbour. Without them there is no through-flow and no drag to measure.
 """
 
 from std.math import sqrt, floor
+from std.memory import unsafe_memcpy
+from std.sys import simd_width_of
 from geometry.vec import Real, Vec3
 
 from .d3q19 import (
     Q, cx, cy, cz, weight, opposite, equilibrium, tau_from_viscosity,
     viscosity_from_tau, CS2,
 )
+
+comptime LANES = simd_width_of[Real.dtype]()  # cells `Lbm.collide` takes at a time
+
 
 def _cross(a: Vec3, b: Vec3) -> Vec3:
     return Vec3(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], 0)
@@ -706,53 +717,74 @@ struct Lbm(Movable, Deinitable):
                 self.f[i * n + c] = post[i]
 
     def collide(mut self):
-        """BGK: f <- f - (f - f_eq) / tau, on fluid cells only."""
-        var inv_tau = Real(1) / self.tau
+        """BGK: f <- f - (f - f_eq) / tau, on fluid cells only. The cells do not read each other, so they are taken
+        `LANES` at a time; every lane does the scalar's operations in the scalar's order and gets the same bits."""
         var n = self.cells()
-        for c in range(n):
-            if self.flag[c] != .fluid:
-                continue
-            var rho = Real(0)
-            var ux = Real(0)
-            var uy = Real(0)
-            var uz = Real(0)
-            for i in range(Q):
-                var v = self.f[i * n + c]
-                rho += v
-                ux += v * Real(self.ex[i])
-                uy += v * Real(self.ey[i])
-                uz += v * Real(self.ez[i])
-            if rho <= 0:
-                continue
-            ux /= rho
-            uy /= rho
-            uz /= rho
-            # Body force by velocity shift (He/Shan): the equilibrium is built
-            # at u + tau*F/rho instead of u. Cheaper than Guo forcing and exact
-            # to the same order for a UNIFORM force, which is all a channel
-            # needs -- a spatially varying force would want the full scheme.
-            if self.force_x != 0:
-                ux += self.tau * self.force_x / rho
-            if self.smagorinsky <= 0:
-                for i in range(Q):
-                    var fe = self._feq(i, rho, ux, uy, uz)
-                    self.f[i * n + c] += (fe - self.f[i * n + c]) * inv_tau
-                continue
+        var c = 0
+        while c + LANES <= n:
+            self._collide_at[LANES](c)
+            c += LANES
+        while c < n:
+            self._collide_at[1](c)
+            c += 1
 
+    @always_inline
+    def _feq_lanes[W: Int](
+        self, i: Int, rho: SIMD[Real.dtype, W], ux: SIMD[Real.dtype, W], uy: SIMD[Real.dtype, W],
+        uz: SIMD[Real.dtype, W], u2: SIMD[Real.dtype, W],
+    ) -> SIMD[Real.dtype, W]:
+        """`_feq` for W cells; `u2` is |u|^2, the same for the 19 directions."""
+        var cu = Real(self.ex[i]) * ux + Real(self.ey[i]) * uy + Real(self.ez[i]) * uz
+        return self.w[i] * rho * (1 + 3 * cu + 4.5 * cu * cu - 1.5 * u2)
+
+    @always_inline
+    def _collide_at[W: Int](mut self, c: Int):
+        """Cells c .. c + W - 1. A cell that is not fluid, or has no mass, keeps its values."""
+        comptime V = SIMD[Real.dtype, W]
+        var live = SIMD[DType.bool, W](fill=False)
+        for k in range(W):
+            live[k] = self.flag[c + k] == .fluid
+        if not any(live):
+            return
+        var n = self.cells()
+        var f = self.f.unsafe_ptr()
+        var rho = V(0)
+        var ux = V(0)
+        var uy = V(0)
+        var uz = V(0)
+        for i in range(Q):
+            var v = f.unsafe_load[width=W](i * n + c)
+            rho += v
+            ux += v * Real(self.ex[i])
+            uy += v * Real(self.ey[i])
+            uz += v * Real(self.ez[i])
+        live = live & ~rho.le(0)  # not gt: a NaN density spreads to the cell, so `health` sees it
+        ux /= rho
+        uy /= rho
+        uz /= rho
+        # Body force by velocity shift (He/Shan): the equilibrium is built
+        # at u + tau*F/rho instead of u. Cheaper than Guo forcing and exact
+        # to the same order for a UNIFORM force, which is all a channel
+        # needs -- a spatially varying force would want the full scheme.
+        if self.force_x != 0:
+            ux += self.tau * self.force_x / rho
+        var u2 = ux * ux + uy * uy + uz * uz
+        var inv_tau = V(Real(1) / self.tau)
+        if self.smagorinsky > 0:
             # Smagorinsky LES. The strain rate does not have to be
             # reconstructed by finite differences: in LBM the non-equilibrium
             # part of the distribution IS proportional to it, so the whole
             # model is local to the cell and costs one extra pass over the 19
             # directions. That locality is the reason LES sits so naturally
             # here and so awkwardly in a projection-method solver.
-            var qxx = Real(0)
-            var qyy = Real(0)
-            var qzz = Real(0)
-            var qxy = Real(0)
-            var qxz = Real(0)
-            var qyz = Real(0)
+            var qxx = V(0)
+            var qyy = V(0)
+            var qzz = V(0)
+            var qxy = V(0)
+            var qxz = V(0)
+            var qyz = V(0)
             for i in range(Q):
-                var neq = self.f[i * n + c] - self._feq(i, rho, ux, uy, uz)
+                var neq = f.unsafe_load[width=W](i * n + c) - self._feq_lanes[W](i, rho, ux, uy, uz, u2)
                 var ax = Real(self.ex[i])
                 var ay = Real(self.ey[i])
                 var az = Real(self.ez[i])
@@ -781,10 +813,49 @@ struct Lbm(Movable, Deinitable):
                     + 18 * Real(1.4142135) * cd * qmag / rho
                 )
             )
-            var inv_eff = Real(1) / tau_eff
-            for i in range(Q):
-                var fe = self._feq(i, rho, ux, uy, uz)
-                self.f[i * n + c] += (fe - self.f[i * n + c]) * inv_eff
+            inv_tau = Real(1) / tau_eff
+        for i in range(Q):
+            var v = f.unsafe_load[width=W](i * n + c)
+            var fe = self._feq_lanes[W](i, rho, ux, uy, uz, u2)
+            f.unsafe_store(i * n + c, live.select(v + (fe - v) * inv_tau, v))
+
+    def _rows_with_solids(self) -> List[Bool]:
+        """For each x row (z * ny + y): it holds a solid cell."""
+        var rows = List[Bool](length=self.ny * self.nz, fill=False)
+        for r in range(len(rows)):
+            for c in range(r * self.nx, (r + 1) * self.nx):
+                if self.flag[c] == .solid:
+                    rows[r] = True
+                    break
+        return rows^
+
+    def _stream_row(mut self, y: Int, z: Int, solid: List[Bool]) -> Bool:
+        """Stream the x row (y, z) by whole-row copies. False, with nothing written, when the row or one of the rows it
+        gathers from holds a solid cell: those links need the cell loop."""
+        for dz in range(-1, 2):
+            for dy in range(-1, 2):
+                if solid[self._wrap(z + dz, self.nz) * self.ny + self._wrap(y + dy, self.ny)]:
+                    return False
+        var n = self.cells()
+        var nx = self.nx
+        var f = self.f.unsafe_ptr()
+        var g = self.g.unsafe_ptr()
+        var here = self.idx(0, y, z)
+        for i in range(Q):
+            var to = g.unsafe_offset(i * n + here)
+            var row = f.unsafe_offset(i * n + self.idx(0, self._wrap(y - self.ey[i], self.ny), self._wrap(z - self.ez[i], self.nz)))
+            var e = self.ex[i]
+            if e == 0:
+                unsafe_memcpy(dest=to, src=row, count=nx)
+                continue
+            # x - e runs off one end of the row: periodic takes the other end, the tunnel's inlet and outlet the cell itself
+            var end = 0 if e > 0 else nx - 1
+            if e > 0:
+                unsafe_memcpy(dest=to.unsafe_offset(1), src=row, count=nx - 1)
+            else:
+                unsafe_memcpy(dest=to, src=row.unsafe_offset(1), count=nx - 1)
+            self.g[i * n + here + end] = self.f[i * n + here + end] if self.mode == .tunnel else row.unsafe_offset(nx - 1 - end)[]
+        return True
 
     def stream(mut self):
         """Pull streaming with half-way bounce-back at solids.
@@ -803,8 +874,11 @@ struct Lbm(Movable, Deinitable):
             self.obj_f[k] = self.obj_p[k]
             self.obj_t[k] = Vec3(0, 0, 0, 0)
             self.obj_p[k] = Vec3(0, 0, 0, 0)
+        var solid = self._rows_with_solids()
         for z in range(self.nz):
             for y in range(self.ny):
+                if self._stream_row(y, z, solid):
+                    continue
                 for x in range(self.nx):
                     var c = self.idx(x, y, z)
                     if self.flag[c] == .solid:
