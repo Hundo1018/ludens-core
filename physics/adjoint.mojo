@@ -13,18 +13,20 @@ straight code at compile time. Warp and Taichi do the same transformation at JIT
 time; doing it in `comptime` means there is no runtime generation step and the
 adjoint is optimised together with the primal rather than after it.
 
-THE SUB-LANGUAGE, and why it is worth being restricted. Operations are: move,
-add, subtract, multiply by a COMPILE-TIME CONSTANT, add a constant, a marked
-branch test, and a select on that mark. Every one of those is linear in the
-register file, which has a consequence worth the restriction: the transpose of a
-linear map does not depend on where it was evaluated, so the backward sweep
-needs NO intermediate values — only the branch decisions. That is one bit per
-step against a tape's one node per operation.
+THE SUB-LANGUAGE. Operations are: move, add, subtract, multiply by a
+COMPILE-TIME CONSTANT, add a constant, a marked branch test, a select on that
+mark, and a product of two registers. All but the last are linear in the
+register file: the transpose of a linear map does not depend on where it was
+evaluated, so the backward sweep of such a program needs NO intermediate
+values — only the branch decisions. That is one bit per step against a tape's
+one node per operation.
 
 `program_is_linear` decides that at compile time by inspecting the program, so
 the memory profile is a property the caller can read rather than a claim in a
-comment. A program containing a variable-times-variable multiply is not linear,
-and the generator says so instead of silently producing a wrong gradient.
+comment. A product needs its operands again on the way back, so a program with
+products also records those: `program_values` says how many numbers an execution
+keeps, two for each product and one for a square, and nothing for the rest. The
+calls without a list of values compile for linear programs only.
 
 The branch is differentiated as piecewise constant: the derivative of the
 CONDITION is dropped and only the taken side is transposed. That is the standard
@@ -42,7 +44,7 @@ comptime OP_MULC = 3  # dst = a * const[b]
 comptime OP_ADDC = 4  # dst = a + const[b]
 comptime OP_MARK = 5  # record bit: a < 0    (dst, b unused)
 comptime OP_SELECT = 6  # dst = bit ? a : b
-comptime OP_MUL = 7  # dst = a * b   -- NOT linear; see `program_is_linear`
+comptime OP_MUL = 7  # dst = a * b   -- NOT linear: records a and b
 
 
 def op(code: Int, dst: Int, a: Int, b: Int) -> List[Int]:
@@ -65,7 +67,8 @@ def concat(parts: List[List[Int]]) -> List[Int]:
 
 
 def program_is_linear(prog: List[Int]) -> Bool:
-    """Whether the adjoint of `prog` needs no intermediate values.
+    """Whether the adjoint of `prog` needs no intermediate values
+    (`program_values` is 0).
 
     True exactly when every operation is linear in the registers. Called at
     `comptime`, so "this program's backward pass is value-free" is a compile
@@ -99,11 +102,42 @@ def program_marks(prog: List[Int]) -> Int:
     return n
 
 
+def values_before(prog: List[Int], upto: Int) -> Int:
+    """How many numbers the instructions before `upto` record: the operands of
+    every `OP_MUL`, one where both are the same register. Like `marks_before`
+    it gives each product a fixed place, the same in both passes."""
+    var n = 0
+    for i in range(upto):
+        if prog[4 * i] == OP_MUL:
+            n += 1 if prog[4 * i + 2] == prog[4 * i + 3] else 2
+    return n
+
+
+def program_values(prog: List[Int]) -> Int:
+    """How many numbers one execution records, next to its bits."""
+    return values_before(prog, len(prog) // 4)
+
+
+comptime program_values_of[prog: List[Int]] = program_values(prog)
+
+
 def eval_program[
-    prog: List[Int], nreg: Int
-](mut reg: Array[Real, nreg], consts: Array[Real, 6],
+    prog: List[Int], nreg: Int, nconst: Int = 6
+](mut reg: Array[Real, nreg], consts: Array[Real, nconst],
   mut bits: List[Bool]):
-    """Forward pass, unrolled. Appends one bit per `OP_MARK`."""
+    """Forward pass of a linear program, unrolled. Appends one bit per
+    `OP_MARK`."""
+    comptime assert program_is_linear(prog), "a program with products records values: pass a list for them"
+    var none = List[Real]()
+    eval_program[prog, nreg, nconst](reg, consts, bits, none)
+
+
+def eval_program[
+    prog: List[Int], nreg: Int, nconst: Int = 6
+](mut reg: Array[Real, nreg], consts: Array[Real, nconst],
+  mut bits: List[Bool], mut vals: List[Real]):
+    """Forward pass, unrolled. Appends one bit per `OP_MARK` and the operands
+    of every `OP_MUL`."""
     comptime NOPS = len(prog) // 4
     var base = len(bits)
     comptime for i in range(NOPS):
@@ -123,6 +157,9 @@ def eval_program[
         comptime if code == OP_ADDC:
             reg[d] = reg[a] + consts[b]
         comptime if code == OP_MUL:
+            vals.append(reg[a])
+            comptime if a != b:
+                vals.append(reg[b])
             reg[d] = reg[a] * reg[b]
         comptime if code == OP_MARK:
             bits.append(reg[a] < 0)
@@ -131,14 +168,23 @@ def eval_program[
 
 
 def adjoint_program[
-    prog: List[Int], nreg: Int
-](mut adj: Array[Real, nreg], consts: Array[Real, 6],
+    prog: List[Int], nreg: Int, nconst: Int = 6
+](mut adj: Array[Real, nreg], consts: Array[Real, nconst],
   bits: List[Bool], bit_end: Int):
+    """Reverse pass of a linear program, which needs the bits alone."""
+    comptime assert program_is_linear(prog), "the adjoint of a product needs the values `eval_program` recorded"
+    adjoint_program[prog, nreg, nconst](adj, consts, bits, bit_end, List[Real](), 0)
+
+
+def adjoint_program[
+    prog: List[Int], nreg: Int, nconst: Int = 6
+](mut adj: Array[Real, nreg], consts: Array[Real, nconst],
+  bits: List[Bool], bit_end: Int, vals: List[Real], val_end: Int):
     """Reverse pass, unrolled: the transpose of `eval_program`.
 
-    `adj` carries the adjoints of the registers in and out. `bit_end` is the
-    index one past this step's last recorded bit, so a rollout sweeps steps in
-    reverse by walking that cursor backwards.
+    `adj` carries the adjoints of the registers in and out. `bit_end` and
+    `val_end` are the indices one past this step's last recorded bit and value,
+    so a rollout sweeps steps in reverse by walking those cursors backwards.
 
     Dispatch is `comptime if`, not a runtime chain: each instruction expands to
     exactly its own rule and nothing else. That is required rather than merely
@@ -153,6 +199,7 @@ def adjoint_program[
     comptime NOPS = len(prog) // 4
     comptime NMARK = program_marks(prog)
     var base = bit_end - NMARK
+    var vbase = val_end - program_values_of[prog]
     comptime for ii in range(NOPS):
         comptime i = NOPS - 1 - ii
         comptime mk = marks_before(prog, i)
@@ -185,12 +232,18 @@ def adjoint_program[
         # OP_MARK carries no adjoint: a branch condition is differentiated as
         # piecewise constant. It needs no arm at all now that dispatch is
         # comptime -- an opcode with no rule simply emits nothing.
-        # OP_MUL is deliberately given no rule. A variable-times-variable
-        # product needs the forward operand values, which this value-free sweep
-        # does not have, and emitting a plausible-looking wrong rule would be
-        # far worse than refusing -- the gradient would be silently incorrect in
-        # a way no test of the machinery itself would catch.
-        # `program_is_linear` is the compile-time gate that keeps one out.
+        comptime if code == OP_MUL:
+            comptime v = values_before(prog, i)
+            var g = adj[d]
+            adj[d] = 0
+            var va = vals[vbase + v]
+            comptime if a == b:
+                # twice, as a tape does it: not 2 * va * g, which rounds once
+                adj[a] += va * g
+                adj[a] += va * g
+            else:
+                adj[a] += vals[vbase + v + 1] * g
+                adj[b] += va * g
         comptime if code == OP_SELECT:
             var g = adj[d]
             adj[d] = 0

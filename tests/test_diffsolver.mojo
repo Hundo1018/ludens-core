@@ -2,7 +2,7 @@
 """The differentiable / batchable contact solver (ROADMAP 17.20 + 17.18).
 
   1. Parity with the production solver: the `RealF` instance of
-     `physics.diffsolver.SphereWorld` against `ContactScene6[QuatBody6]` on
+     `physics.diffsolver.DiffWorld` against `ContactScene6[QuatBody6]` on
      spheres over a large static box (drop, stack, and a slide that turns
      into rolling). Same algorithm, re-stated over a coefficient ring, so the
      trajectories agree to float32 noise, not bit-for-bit (different
@@ -27,7 +27,8 @@ from geometry.vec import Real, Vec3
 from geometry.field import SolverField, RealF, DualReal, DualBatch, RevReal, BatchReal, Tape, rev_seed
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -64,8 +65,8 @@ def _ref_scene(
     return (xs^, yo^, vxs^)
 
 
-def _diff_world[F: SolverField](ys: List[Real], vx0: F, mu: F) -> SphereWorld[F]:
-    var w = SphereWorld[F]()
+def _diff_world[F: SolverField](ys: List[Real], vx0: F, mu: F) -> DiffWorld[F]:
+    var w = DiffWorld[F]()
     w.mu = mu
     _ = w.add_plane(Vec3(0, 1, 0, 0), 0)
     for i in range(len(ys)):
@@ -79,7 +80,7 @@ def _diff_world[F: SolverField](ys: List[Real], vx0: F, mu: F) -> SphereWorld[F]
 
 
 
-def _run[F: SolverField](ys: List[Real], vx0: F, mu: F, frames: Int) -> SphereWorld[F]:
+def _run[F: SolverField](ys: List[Real], vx0: F, mu: F, frames: Int) -> DiffWorld[F]:
     var w = _diff_world[F](ys, vx0, mu)
     for _ in range(frames):
         w.step(DT)

@@ -28,6 +28,7 @@ from geometry.motor import Motor3
 from geometry.field import Field, RealF, DualReal, DualBatch, Tape, RevReal, rev_seed
 from geometry.gmv import GMV
 from physics.diffsim import rollout2, rollout_ctrl, rollout_ctrl_adjoint
+from harness.adjoint_cases import drag_generated, drag_rollout
 from physics.adjoint import rollout_generated, STEP_IS_LINEAR, STEP_BITS
 
 # PGA3 point-trivector blade masks (same convention as geometry/motor.mojo)
@@ -198,6 +199,38 @@ def bench_gradient_n[NP: Int, BURST: Int](mut table: BenchTable):
     )
 
 
+def bench_products(mut table: BenchTable):
+    """A flight whose drag multiplies registers (`harness/adjoint_cases.mojo`):
+    five derivatives of the landing place after 160 steps."""
+    comptime STEPS = 160
+    comptime DT: Real = 1.0 / 240.0
+    var start: Array[Real, 5] = [0, 1, 3, 2, 0.01]
+
+    def generated() {imm start}:
+        var g = Array[Real, 5](fill=0)
+        keep(drag_generated(start, STEPS, DT, g))
+        keep(g[4])
+
+    def tape() {imm start}:
+        var t = Tape()
+        var rs = List[RevReal]()
+        for i in range(5):
+            rs.append(rev_seed(t, start[i]))
+        var r = drag_rollout(rs, STEPS, DT)
+        keep(t.grad(r.idx)[rs[4].idx])
+
+    def forward() {imm start}:
+        for i in range(0, 5, 4):
+            var ds = List[DualBatch]()
+            for j in range(5):
+                ds.append(DualBatch.seed(start[j], j - i) if 0 <= j - i < 4 else DualBatch.const(start[j]))
+            keep(drag_rollout(ds, STEPS, DT).b[0])
+
+    table.add("with products: dualbatch (2 rollouts, interpreted)", STEPS, "grad(5)", measure(forward, 3, 20), STEPS)
+    table.add("with products: reverse tape (interpreted)", STEPS, "grad(5)", measure(tape, 3, 20), STEPS)
+    table.add("with products: adjoint generated (comptime)", STEPS, "grad(5)", measure(generated, 3, 20), STEPS)
+
+
 def to_gmv[F: Field](m: Motor3) -> GMV[3, 0, 1, F]:
     var mv = m.to_mv()
     var g = GMV[3, 0, 1, F]()
@@ -296,6 +329,10 @@ def main() raises:
     bench_gradient_n[100, 20](tn)
     bench_gradient_n[200, 10](tn)
     tn.print_report()
+
+    var tp = BenchTable("Differentiable rollout — a step with products (160 steps, 5 params, 17.84)")
+    bench_products(tp)
+    tp.print_report()
 
     var t2 = BenchTable("GA motor sandwich — specialized vs Field-generic vs AD carriers")
     bench_sandwich(t2)

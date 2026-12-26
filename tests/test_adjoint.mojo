@@ -18,7 +18,11 @@ INTEGRATION the generated PRIMAL matches `diffsim.rollout_ctrl` in BOTH
 EXTREME     no controls, one control, burst of one, a rollout long enough that
             contact fires on most steps, all-zero controls, and the compile-time
             introspection itself — a program containing a non-linear multiply
-            must be reported as non-linear rather than silently differentiated.
+            must be reported as non-linear.
+PRODUCTS    programs that multiply registers (17.84): the generated gradient is
+            the tape's, bit for bit, for a flight with drag |v|^2 v and for 24
+            programs made at random at compile time, which overwrite registers
+            they read, square them, branch and pick.
 
 WHAT X CANNOT SEE. The controls add to vx; gravity, the spring and the damper
 add to vy; and x integrates vx while y integrates vy. The two halves never meet,
@@ -30,14 +34,18 @@ only observable here that can see any of it.
 """
 
 from harness.runner import Suite
+from harness.target import FUSED_PRODUCTS
 from geometry.vec import Real
-from geometry.field import RealF, DualReal
+from geometry.field import RealF, DualReal, DualBatch, Tape, RevReal, rev_seed
+from harness.adjoint_cases import DRAG_PROGRAM, drag_generated, drag_rollout, run_program
+from std.math import isfinite
 from physics.diffsim import rollout_ctrl, rollout_ctrl_adjoint, DiffState2
 from harness.gradcheck import GradProblem, gradcheck, default_steps
 from physics.adjoint import (
     rollout_generated, op, concat, program_is_linear, program_marks,
-    marks_before, STEP_PROGRAM, STEP_IS_LINEAR, STEP_BITS,
+    marks_before, program_values, values_before, eval_program, adjoint_program, STEP_PROGRAM, STEP_IS_LINEAR, STEP_BITS,
     OP_ADD, OP_MUL, OP_MARK, OP_MULC, R_X, R_Y,
+    OP_MOV, OP_SUB, OP_ADDC, OP_SELECT,
 )
 
 
@@ -87,6 +95,132 @@ struct Landing(GradProblem):
 
     def schedule(self, x: List[Float64]) -> UInt64:
         return self._run(x).schedule
+
+
+def _drag(mut s: Suite):
+    comptime NV = program_values(DRAG_PROGRAM)
+    s.check(not program_is_linear(materialize[DRAG_PROGRAM]()), "the flight with drag has products")
+    s.eqi(NV, 8, "of which it keeps 8 numbers a step: 2 squares and 3 products")
+    var dt = Real(1.0) / 240
+    var same = True
+    var apart = 0.0
+    var bounced = 0
+    var worst = 0.0
+    for fl in range(6):
+        # x, y, vx, vy, k; the last one starts under the ground, the one
+        # before it has no drag at all
+        var start: Array[Real, 5] = [0, 1 + Real(fl) * 0.3, 3 - Real(fl) * 0.5, Real(fl) - 2, 0.004 * Real(fl)]
+        if fl == 4:
+            start[4] = 0
+        if fl == 5:
+            start[1] = -0.05
+        var steps = 1 if fl == 0 else 300 * fl
+        var g = Array[Real, 5](fill=0)
+        var x = drag_generated(start, steps, dt, g)
+        var t = Tape()
+        var rs = List[RevReal]()
+        for i in range(5):
+            rs.append(rev_seed(t, start[i]))
+        var r = drag_rollout(rs, steps, dt)
+        var tg = t.grad(r.idx)
+        same = same and isfinite(x)
+        apart = max(apart, abs(Float64(r.v - x)) / (1e-3 + abs(Float64(x))))
+        for i in range(5):
+            same = same and isfinite(g[i])
+            apart = max(apart, abs(Float64(tg[rs[i].idx] - g[i])) / (1e-3 + abs(Float64(g[i]))))
+            # and forward mode, which shares nothing with either
+            var ds = List[DualReal]()
+            for j in range(5):
+                ds.append(DualReal(start[j], Real(1) if j == i else Real(0)))
+            var f = Float64(drag_rollout(ds, steps, dt).b)
+            worst = max(worst, abs(f - Float64(g[i])) / (1e-3 + abs(f)))
+        if g[1] != 0:
+            bounced += 1
+    s.check(same, "6 flights: values and gradients are finite")
+    # The unrolled program rounds a product and a sum once where the machine
+    # can; a tape's operations are apart, so there the two are only close.
+    s.check(apart <= (1e-3 if FUSED_PRODUCTS else 0.0), "value and gradient equal to the tape's, bit for bit without fused products")
+    s.check(bounced >= 3, "the ground is part of it: the height it starts at matters")
+    s.check(worst < 2e-3, "and forward mode agrees")
+
+
+comptime RREG = 7
+comptime ROPS = 18
+
+
+def _random_program(seed: Int) -> List[Int]:
+    var x = UInt64(seed * 7919 + 13)
+    var parts = List[List[Int]]()
+    var marks = 0
+    var r = List[Int]()
+    for _ in range(ROPS):
+        r.clear()
+        for _ in range(4):
+            x = x * 6364136223846793005 + 1442695040888963407
+            r.append(Int(x >> 40))
+        var code = r[0] % 8
+        if code == OP_SELECT and marks == 0:
+            code = OP_MARK
+        if code == OP_MARK:
+            marks += 1
+        var b = r[3] % (3 if code == OP_MULC or code == OP_ADDC else RREG)
+        parts.append(op(code, r[1] % RREG, r[2] % RREG, b))
+    return concat(parts)
+
+
+def _random_case[seed: Int](mut same: Bool, mut squares: Int, mut in_place: Int, mut values: Int, mut moved: Int):
+    comptime P = _random_program(seed)
+    var prog = materialize[P]()
+    for i in range(ROPS):
+        if prog[4 * i] == OP_MUL:
+            squares += Int(prog[4 * i + 2] == prog[4 * i + 3])
+            in_place += Int(prog[4 * i + 1] == prog[4 * i + 2] or prog[4 * i + 1] == prog[4 * i + 3])
+    var c: Array[Real, 3] = [0.7, -0.4, 0.9]
+    comptime STEPS = 1 + seed % 3
+    var reg = Array[Real, RREG](fill=0)
+    var t = Tape()
+    var rr = List[RevReal]()
+    for i in range(RREG):
+        reg[i] = Real((i * 37 + seed * 11) % 19) / 19 - 0.5
+        rr.append(rev_seed(t, reg[i]))
+    var into = List[Int]()
+    for i in range(RREG):
+        into.append(rr[i].idx)
+    var bits = List[Bool]()
+    var vals = List[Real]()
+    for _ in range(STEPS):
+        eval_program[P, RREG, 3](reg, c, bits, vals)
+        run_program(prog, [0.7, -0.4, 0.9], rr)
+    comptime NV = program_values(P)
+    comptime NB = program_marks(P)
+    values += NV
+    same = same and len(vals) == STEPS * NV and len(bits) == STEPS * NB
+    for out in range(RREG):
+        var adj = Array[Real, RREG](fill=0)
+        adj[out] = 1
+        for k in range(STEPS, 0, -1):
+            adjoint_program[P, RREG, 3](adj, c, bits, k * NB, vals, k * NV)
+        var g = t.grad(rr[out].idx)
+        same = same and reg[out] == rr[out].v and isfinite(reg[out])
+        for i in range(RREG):
+            same = same and adj[i] == g[into[i]] and isfinite(adj[i])
+            moved += Int(adj[i] != 0)
+
+
+def _random(mut s: Suite):
+    var same = True
+    var squares = 0
+    var in_place = 0
+    var values = 0
+    var moved = 0
+    comptime for seed in range(24):
+        var was = same
+        _random_case[seed](same, squares, in_place, values, moved)
+        if was and not same:
+            print("  first program that differs: seed", seed)
+    print("  24 random programs: squares", squares, " products written over an operand", in_place, " values a step", values, " derivatives not 0", moved, "of", 24 * RREG * RREG)
+    s.check(same, "24 random programs, 1 to 3 steps, every output: the tape's value and gradient, bit for bit")
+    s.check(squares > 0 and in_place > 0 and moved > 150, "with squares, products written over an operand, and gradients that are not 0")
 
 
 def main() raises:
@@ -261,5 +395,12 @@ def main() raises:
         "and two precede the fourth -- which is how a SELECT gets a fixed bit"
         " index instead of 'the most recent one'",
     )
+    s.eqi(program_values(np), 2, "a product keeps two numbers")
+    s.eqi(values_before(np, 1), 0, "none before it")
+    s.eqi(program_values(tp), 0, "a linear program keeps none")
+
+    # ---- PRODUCTS ----
+    _drag(s)
+    _random(s)
 
     s.finish()

@@ -24,9 +24,11 @@ from geometry.gjk_distance import support_distance
 from geometry.epa import epa3
 from geometry.support import SupportEllipsoid, SupportCylinder, SupportCapsule, SupportBox
 from .hull import HullShape, hull_manifold
+from .round_hull import round_hull_manifold
 from geometry.sdf_grid import SdfGrid
 from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, TriMesh
 from .manifold import (
+    Approach,
     ContactManifold,
     Axes3,
     box_box_manifold,
@@ -685,6 +687,7 @@ struct ColliderSet(Movable, Deinitable):
         m.set_active_edges(self.meshes[row].active)
         m.default_active = self.meshes[row].default_active
         m.convex = self.meshes[row].convex.copy()
+        m.flat = self.meshes[row].flat.copy()
         m.material = self.meshes[row].material.copy()
         var bb = m.bounds()
         self.meshes[row] = m^
@@ -746,6 +749,7 @@ struct ColliderSet(Movable, Deinitable):
                     m.set_active_edges(self.meshes[mi].active)
                     m.default_active = self.meshes[mi].default_active
                     m.convex = self.meshes[mi].convex.copy()
+                    m.flat = self.meshes[mi].flat.copy()
                     m.material = self.meshes[mi].material.copy()
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
@@ -967,7 +971,7 @@ struct ColliderSet(Movable, Deinitable):
             n += size_of[HullShape]() + R * (len(h.v) + len(h.f) + len(h.fo))
         for m in self.meshes:
             n += size_of[TriMesh]() + R * (len(m.v) + len(m.nrm)) + size_of[Int]() * len(m.idx)
-            n += len(m.active) + 2 * len(m.material) + m.bvh.bytes()
+            n += len(m.active) + len(m.convex) + len(m.flat) + 2 * len(m.material) + m.bvh.bytes()
         for f in self.fields:
             n += size_of[HeightField]() + R * (len(f.h) + len(f.bmin) + len(f.bmax)) + 2 * len(f.material)
         for g in self.sdfs:
@@ -1002,7 +1006,8 @@ struct ColliderSet(Movable, Deinitable):
             ref m = self.meshes[r.mesh_id]
             m.active = s.active.copy()
             m.default_active = s.default_active
-            m.material = s.material.copy()
+            if m.material != s.material:
+                m.put_materials(s.material.copy())
         elif r.shape == ShapeKind.heightfield:
             ref f = self.fields[r.mesh_id]
             f.active_cos = s.active_cos
@@ -1053,6 +1058,16 @@ struct ColliderSet(Movable, Deinitable):
         if self.shape[i] == ShapeKind.trimesh:
             return self.meshes[self.mesh_id[i]].active[t]
         return self.fields[self.mesh_id[i]].active(t)
+
+    def mesh_flat(self, i: Int, t: Int) -> UInt8:
+        """Which edges of triangle `t` lie within a flat surface, where no body
+        feels them (`TriMesh.flat`); an active edge never does."""
+        if self.shape[i] == ShapeKind.trimesh:
+            ref m = self.meshes[self.mesh_id[i]]
+            return m.flat[t] & ~m.active[t]
+        ref f = self.fields[self.mesh_id[i]]
+        var flat = f.flat(t)
+        return flat & ~f.active(t) if flat != 0 else 0
 
     def mesh_convex(self, i: Int, t: Int) -> UInt8:
         """Convex-edge flags of trimesh triangle `t` (`TriMesh.convex`)."""
@@ -1108,104 +1123,64 @@ struct ColliderSet(Movable, Deinitable):
         return self.hull_world_d(self.desc(i), pose)
 
     def hull_world_d(self, d: ShapeDesc, pose: Pose3) -> ConvexPoly[3]:
-        """The real hull geometry (no shape substitution, no inflation) --
-        for 17.13 scene queries that want the exact collider, not the
-        contact-margin-inflated approximation `as_hull` builds."""
+        """The hull's vertices in the world."""
         return self.hulls[d.hid].world(
             pose.position, pose.axes[0], pose.axes[1], pose.axes[2]
         )
 
-    def hull_faces(self, i: Int, pose: Pose3, infl: Vec3, mr: Real) -> List[Real]:
-        return self.hull_faces_d(self.desc(i), pose, infl, mr)
-
-    def hull_faces_d(self, d: ShapeDesc, pose: Pose3, infl: Vec3, mr: Real) -> List[Real]:
-        """World-frame face normals for collider `i` under the same shape
-        substitution `as_hull` makes. Needed because EPA's normal is only as
-        good as its polytope, and the contact patch depends on snapping it to
-        a real face (see `collision/hull.mojo`)."""
+    def hull_faces_d(self, d: ShapeDesc, pose: Pose3) -> List[Real]:
+        """World-frame face normals of a hull or a box. Needed because EPA's normal is only as good as its
+        polytope, and the contact patch depends on snapping it to a real face
+        (see `collision/hull.mojo`)."""
         ref ax = pose.axes
-        var k = d.kind
-        if k == ShapeKind.hull:
+        if d.kind == ShapeKind.hull:
             return self.hulls[d.hid].world_normals(ax[0], ax[1], ax[2])
-        var hs = d.half + infl
-        if k == ShapeKind.sphere:
-            hs = Vec3(d.half[0] + mr, d.half[0] + mr, d.half[0] + mr, 0)
-        elif k == ShapeKind.capsule:
-            hs = Vec3(d.half[0] + mr, d.half[1] + d.half[0] + mr, d.half[0] + mr, 0)
-        return HullShape.box_world_normals(hs, ax[0], ax[1], ax[2])
+        return HullShape.box_world_normals(ax[0], ax[1], ax[2])
 
-    def as_hull(self, i: Int, pose: Pose3, infl: Vec3, mr: Real) -> ConvexPoly[3]:
-        return self.as_hull_d(self.desc(i), pose, infl, mr)
-
-    def as_hull_d(self, d: ShapeDesc, pose: Pose3, infl: Vec3, mr: Real) -> ConvexPoly[3]:
-        """Any supported shape as a convex point cloud, so the hull path can
-        meet box/sphere/capsule without a separate routine per pairing.
-
-        Spheres and capsules are only APPROXIMATED here (a sphere has no
-        vertices), so they keep their own exact routines in `pair_manifold`
-        and this is used solely for hull-vs-* pairs, where an approximation
-        of the round side is still better than no contact at all."""
+    def as_hull_d(self, d: ShapeDesc, pose: Pose3) -> ConvexPoly[3]:
+        """A hull or a box as a convex point cloud, so a box meets a hull as
+        one. Balls and capsules have no corners: they meet a hull by its
+        nearest point (`round_hull_manifold`)."""
+        if d.kind == ShapeKind.hull:
+            return self.hull_world_d(d, pose)
         ref ax = pose.axes
-        var k = d.kind
-        if k == ShapeKind.hull:
-            # Inflate the hull the same way the box path inflates its boxes,
-            # by pushing each vertex out along its own octant. For a box hull
-            # this reproduces `half + infl` exactly; for a general hull it is
-            # the same conservative widening.
-            var p = ConvexPoly[3]()
-            for vi in range(self.hulls[d.hid].nv()):
-                var v = self.hulls[d.hid].vert(vi)
-                var o = Vec3(
-                    infl[0] if v[0] >= 0 else -infl[0],
-                    infl[1] if v[1] >= 0 else -infl[1],
-                    infl[2] if v[2] >= 0 else -infl[2],
-                    0,
-                )
-                var w = v + o
-                p.add(pose.position + ax[0] * w[0] + ax[1] * w[1] + ax[2] * w[2])
-            return p^
-        var hs = d.half + infl
-        if k == ShapeKind.sphere:
-            hs = Vec3(d.half[0] + mr, d.half[0] + mr, d.half[0] + mr, 0)
-        elif k == ShapeKind.capsule:
-            hs = Vec3(d.half[0] + mr, d.half[1] + d.half[0] + mr, d.half[0] + mr, 0)
-        return HullShape.box_world(hs, pose.position, ax[0], ax[1], ax[2])
-
-    def hull_is_bent_by_inflation(self, i: Int) -> Bool:
-        return self.hull_is_bent_by_inflation_d(self.desc(i))
-
-    def hull_is_bent_by_inflation_d(self, d: ShapeDesc) -> Bool:
-        """True for a HULL collider that is not a centred box: octant inflation
-        would bend its faces, so the speculative margin goes to
-        `hull_manifold` instead (see there)."""
-        return d.kind == ShapeKind.hull and not self.hulls[d.hid].box_like
+        return HullShape.box_world(d.half, pose.position, ax[0], ax[1], ax[2])
 
     def desc(self, i: Int) -> ShapeDesc:
         """Collider `i`'s own shape as the pair dispatch sees it."""
         return ShapeDesc(self.shape[i], self.half[i], self.hull_id[i])
 
     def pair_manifold(
-        self, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, mr: Real, infl: Vec3,
-        keep: Real = Real(1e30), spin: Real = 0,
+        self, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, reach: Real, move: Approach = Approach()
     ) -> ContactManifold[3]:
         """`shape_pair` on colliders `i` and `j`'s own shapes."""
-        return self.shape_pair(self.desc(i), pose_i, self.desc(j), pose_j, mr, infl, keep, spin)
+        return self.shape_pair(self.desc(i), pose_i, self.desc(j), pose_j, reach, move)
 
     def shape_pair(
-        self, di: ShapeDesc, pose_i: Pose3, dj: ShapeDesc, pose_j: Pose3, mr: Real, infl: Vec3,
-        keep: Real = Real(1e30), spin: Real = 0,
+        self, di: ShapeDesc, pose_i: Pose3, dj: ShapeDesc, pose_j: Pose3, reach: Real, move: Approach = Approach()
     ) -> ContactManifold[3]:
         """Shape-pair dispatch (kinds normalised so a-kind <= b-kind; the
         manifold normal is flipped back when the pair had to be swapped).
+        `move` is how i moves relative to j in the step.
+
+        Shapes up to `reach` apart are in contact (the speculative margin of
+        `contact_gen.try_pair`, which subtracts it from the depths again):
+        each depth is the real one plus `reach`. A box or a hull keeps its
+        real size for that. Growing it instead, by half the margin a side,
+        moves its corners and edges out by more than the margin and the
+        contact points with them: a domino, 2 cm thick, stood on a foot 4 cm
+        wide and fell over at 10 degrees instead of 5.7, a box on its corner
+        was held 7 mm off the floor (#328), and at 2000 m/s the corners were
+        33 m out (ROADMAP 17.46, #273). Only a round side grows, by the whole
+        reach: its surface moves out by the same amount everywhere.
 
         Callers must pre-filter out static-mesh kinds (ShapeKind.trimesh /
         ShapeKind.heightfield) -- `contact_gen.try_pair` routes those through
         `try_mesh_pair`'s triangle-candidate path before either shape can
         reach here (17.0f / F4a). What is left below is exhaustive over the
         remaining kinds {BOX, SPHERE, CAPSULE, HULL}: with ka <= kb, every
-        pair through (0,0)-(2,3) is either an explicit branch or caught by
-        `kb == ShapeKind.hull` (hull is the largest of the four, so that branch
-        alone covers every hull combination), leaving exactly (CAPSULE,
+        pair through (0,0)-(2,3) is either an explicit branch or caught by the
+        two for `kb == ShapeKind.hull` (the largest of the four), leaving exactly (CAPSULE,
         CAPSULE) for the explicit branch below -- an unrecognised pair past
         that point is a broken invariant upstream (a caller that let a mesh
         kind through), not a case this function can make sense of, so it
@@ -1224,113 +1199,50 @@ struct ColliderSet(Movable, Deinitable):
         var ka = da.kind
         var kb = db.kind
         var m: ContactManifold[3]
-        # A FAST pair (the box-box rule below, for every kind): inflating a
-        # box or a box-like hull by the speculative margin moves its corners
-        # out by up to the relative travel per step (33 m at 2000 m/s), so
-        # the SAT axis and the contact points come from a body that is not
-        # there -- a capsule and a cube hull 8 cm apart got a z normal and a
-        # 0.21 m "depth" and never stopped closing (ROADMAP 17.46, #273).
-        # A fast pair keeps the real box / hull and passes the margin as the
-        # speculative distance; a round side may still grow by the whole
-        # margin (a ball offset is exact).
-        var thin_ab = min(min(da.half[0], min(da.half[1], da.half[2])), min(db.half[0], min(db.half[1], db.half[2])))
-        # (unlike box-box, the rotational share counts here: a capsule
-        # spinning at 2000 rad/s inflated a wall by 2.8 m and was pushed
-        # through it)
-        var fast = infl[0] > max(keep, keep * 0.5 + thin_ab * 0.25)
+        var half = reach * 0.5  # a round side against a round one: half each
         if kb == ShapeKind.ellipsoid:
             # ROADMAP 17.52: the largest kind, so always `b` here; computed
             # from the ellipsoid's side (exact shapes, the whole margin)
-            m = self.ellipsoid_pair_d(db, pb, da, pa, mr * 2)
+            m = self.ellipsoid_pair_d(db, pb, da, pa, reach)
             m.normal = -m.normal
         elif ka == ShapeKind.box and kb == ShapeKind.box:
-            # Box-box (ROADMAP 17.19, 2026-11-25): a slow pair inflates the
-            # extents as before (bit-identical to the earlier manifold). A
-            # fast pair -- infl past `thr`, i.e. relative travel per step
-            # beyond half the pair's thinnest half-extent (the CCD "could
-            # jump the thinnest feature" test) and past `keep` (try_pair:
-            # the base margin) -- keeps the real boxes and passes the
-            # inflation as `box_box_manifold`'s `spec`, so the points stay
-            # on the boxes instead of moving sideways by infl and spinning
-            # a head-on bullet. `spin` is the part of infl that comes from
-            # rotation (the light cone's |w| r, 17.100): only linear travel
-            # decides, so a spinning body whose centre is slow is unchanged.
-            # infl is uniform.
-            var thin = min(min(da.half[0], min(da.half[1], da.half[2])), min(db.half[0], min(db.half[1], db.half[2])))
-            var thr = max(keep, keep * 0.5 + thin * 0.25) + spin
-            var k = infl[0] if infl[0] <= thr else Real(0)
-            var kv = Vec3(k, k, k, 0)
-            m = box_box_manifold(
-                pa.position, pa.axes, da.half + kv,
-                pb.position, pb.axes, db.half + kv, infl[0] - k,
-            )
+            m = box_box_manifold(pa.position, pa.axes, da.half, pb.position, pb.axes, db.half, half)
         elif ka == ShapeKind.box and kb == ShapeKind.sphere:
             # sphere_box normal is sphere->box == b->a: flip once more
-            if fast:
-                m = sphere_box_manifold(pb.position, db.half[0] + mr + infl[0], pa.position, pa.axes, da.half)
-            else:
-                m = sphere_box_manifold(
-                    pb.position, db.half[0] + mr,
-                    pa.position, pa.axes, da.half + infl,
-                )
+            m = sphere_box_manifold(pb.position, db.half[0] + reach, pa.position, pa.axes, da.half)
             m.normal = -m.normal
         elif ka == ShapeKind.box and kb == ShapeKind.capsule:
-            if fast:
-                m = capsule_box_manifold(
-                    pb.position, pb.axes[1], db.half[1], db.half[0] + mr + infl[0], pa.position, pa.axes, da.half,
-                )
-            else:
-                m = capsule_box_manifold(
-                    pb.position, pb.axes[1],
-                    db.half[1], db.half[0] + mr,
-                    pa.position, pa.axes, da.half + infl,
-                )
+            m = capsule_box_manifold(
+                pb.position, pb.axes[1], db.half[1], db.half[0] + reach, pa.position, pa.axes, da.half,
+            )
             m.normal = -m.normal
         elif ka == ShapeKind.sphere and kb == ShapeKind.sphere:
             m = sphere_sphere_manifold(
-                pa.position, da.half[0] + mr,
-                pb.position, db.half[0] + mr,
+                pa.position, da.half[0] + half,
+                pb.position, db.half[0] + half,
             )
         elif ka == ShapeKind.sphere and kb == ShapeKind.capsule:
             # capsule_sphere normal is capsule->sphere == b->a
             m = capsule_sphere_manifold(
                 pb.position, pb.axes[1],
-                db.half[1], db.half[0] + mr,
-                pa.position, da.half[0] + mr,
+                db.half[1], db.half[0] + half,
+                pa.position, da.half[0] + half,
             )
             m.normal = -m.normal
-        elif kb == ShapeKind.hull:
-            # any-vs-hull: both sides go through the convex point-cloud path.
-            # Placed before capsule-capsule because the kinds are normalised
-            # (ka <= kb) and hull is the highest kind BELOW the static mesh
-            # kinds, so kb == ShapeKind.hull catches hull-box, hull-sphere,
-            # hull-capsule and hull-hull alike.
-            # A HULL side is not inflated by the speculative margin (inflation
-            # bends the faces of any non-box hull -- see `hull_manifold`); its
-            # share of the margin goes to `hull_manifold` as `spec` instead and
-            # is added back to the depths, the convention `try_pair` expects.
-            var zero = Vec3(0, 0, 0, 0)
-            var spec = Real(0)
-            var ia = infl
-            var ma = mr
-            var ib = infl
-            var mb = mr
-            if fast or self.hull_is_bent_by_inflation_d(da):
-                ia = zero
-                ma = Real(0)
-                spec += infl[0]
-            if fast or self.hull_is_bent_by_inflation_d(db):
-                ib = zero
-                mb = Real(0)
-                spec += infl[0]
-            m = hull_manifold(
-                self.as_hull_d(da, pa, ia, ma), self.as_hull_d(db, pb, ib, mb),
-                self.hull_faces_d(da, pa, ia, ma), self.hull_faces_d(db, pb, ib, mb),
-                spec,
+        elif kb == ShapeKind.hull and (ka == ShapeKind.sphere or ka == ShapeKind.capsule):
+            m = round_hull_manifold(
+                pa.position, pa.axes[1], da.half[1] if ka == ShapeKind.capsule else Real(0), da.half[0] + reach,
+                self.hulls[db.hid], pb.position, pb.axes[0], pb.axes[1], pb.axes[2],
             )
-            if spec > 0:
-                for kk in range(m.count):
-                    m.depths[kk] += spec
+        elif kb == ShapeKind.hull:
+            # a box or a hull against a hull: both as convex point clouds
+            m = hull_manifold(
+                self.as_hull_d(da, pa), self.as_hull_d(db, pb),
+                self.hull_faces_d(da, pa), self.hull_faces_d(db, pb),
+                reach, move.reversed() if flip else move,
+            )
+            for kk in range(m.count):
+                m.depths[kk] += reach
             # ROADMAP 17.52: a cylinder lying on a box touches it along its
             # curved side -- the capsule manifold of the same axis and radius
             # is exact there (the polygon hull would roll like a polygon).
@@ -1338,17 +1250,13 @@ struct ColliderSet(Movable, Deinitable):
             # an end cap on the box stays on the hull path.
             if ka == ShapeKind.box and self.round_radius_d(db) > 0 and m.hit:
                 if abs(dot(m.normal, pb.axes[1])) < 0.5:
-                    var ri = self.round_radius_d(db) + mr
-                    var bi = da.half + infl
-                    if fast:
-                        ri += infl[0]
-                        bi = da.half
-                    m = capsule_box_manifold(pb.position, pb.axes[1], db.half[1], ri, pa.position, pa.axes, bi)
+                    var ri = self.round_radius_d(db) + reach
+                    m = capsule_box_manifold(pb.position, pb.axes[1], db.half[1], ri, pa.position, pa.axes, da.half)
                     m.normal = -m.normal
         elif ka == ShapeKind.capsule and kb == ShapeKind.capsule:
             m = capsule_capsule_manifold(
-                pa.position, pa.axes[1], da.half[1], da.half[0] + mr,
-                pb.position, pb.axes[1], db.half[1], db.half[0] + mr,
+                pa.position, pa.axes[1], da.half[1], da.half[0] + half,
+                pb.position, pb.axes[1], db.half[1], db.half[0] + half,
             )
         else:
             abort(

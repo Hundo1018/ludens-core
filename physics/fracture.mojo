@@ -38,7 +38,8 @@ from std.math import isfinite, sqrt
 from std.collections import Dict
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
-from geometry.gjk import ConvexPoly, gjk_intersect
+from geometry.gjk import ConvexPoly
+from geometry.gjk_distance import support_distance
 from geometry.polytope import Polytope
 from geometry.mat3 import Mat3x3, sym_eigen3
 from geometry.fracture_cut import FragmentSet, cut_by_planes
@@ -509,7 +510,7 @@ struct FractureSet(Movable):
         """Weld fragments of DIFFERENT parts of one concave object whose hulls
         touch or overlap (decomposition parts overlap by up to a voxel, so
         there is no shared face to name). Pairs are found by bounding box then
-        GJK; the seam area is estimated as `min(volume)^(2/3)`. O(n^2) over the
+        the GJK distance; the seam area is estimated as `min(volume)^(2/3)`. O(n^2) over the
         range -- TODO (17.5): a broadphase for large concave objects."""
         if stress <= 0:
             raise Error("FractureSet.bond_overlapping: stress must be > 0")
@@ -554,7 +555,10 @@ struct FractureSet(Movable):
                 var sb = self.kid_shape[kb].copy()
                 for v in range(sb.nv()):
                     pb.add(self._kid_world(sc, k, kb, _v3(sb.v[3 * v], sb.v[3 * v + 1], sb.v[3 * v + 2])))
-                if not gjk_intersect(pa, pb):
+                # cells on the two sides of a seam share its plane: touching is within a ten-thousandth of their size,
+                # not the sign of a rounding error (a yes / no test bonded 24 to 25 of the 29 pairs of an L slab)
+                var near = min(hi[3 * ka] - lo[3 * ka], hi[3 * kb] - lo[3 * kb]) * 1e-4
+                if Float64(support_distance(pa, 0, pb, 0).dist) > near:
                     continue
                 paired[i * 1000003 + k] = True
                 var mid = (

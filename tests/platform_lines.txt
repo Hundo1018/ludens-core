@@ -7,13 +7,18 @@
 #   python3 scripts/golden_tol.py skiplist tests/golden/test_stdout.txt <normalized arm64 run>
 # Add a line only for a platform difference, never to hide a regression.
 tests/test_abc_file.mojo	  spray + hair: # frames, ## points, # strands x #, # bytes; fnv#a #
+tests/test_active_edges.mojo	  cubes over a bowl, # degrees per # cm: lost at most # % of the energy in a step, gained # %
+tests/test_active_edges.mojo	  cubes over a hill, # degrees per # cm: lost at most # % of the energy in a step, gained # %
 tests/test_active_edges.mojo	  heightfield # m cells, # m/s: vx without flags #  max|vy| #   with #  max|vy| #
+tests/test_active_edges.mojo	  planks over a bowl, # degrees per # cm: lost at most # % of the energy in a step, gained # %
+tests/test_active_edges.mojo	  planks over a hill, # degrees per # cm: lost at most # % of the energy in a step, gained # %
 tests/test_active_edges.mojo	  speed #  n #  vx without flags #  with #  max|vy| with #
 tests/test_active_edges.mojo	  wall at x = #: final x #  vx #
 tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
 tests/test_bike.mojo	balanced at # m/s #  at # m/s #
 tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
 tests/test_ccd_gate.mojo	  #-body train at # m/s: crossed # | # bodies, CCD off: crossed # | largest speed # off #
+tests/test_ccd_gate.mojo	  debris of six cubes: at least # fragments each; crossed the wall with CCD # , without #
 tests/test_ccd_gate.mojo	  debris: # fragments; crossed the wall with CCD # , without #
 tests/test_cloth_air.mojo	after # s: sheet vy one-way #  two-way #  (terminal one-way # )
 tests/test_cloth_air_parts.mojo	  after # s, vertex # vy: ratio # EXPLICIT #  ratio # #
@@ -26,6 +31,13 @@ tests/test_constraints.mojo	   elliptic friction: spread #  worst misalignment(d
 tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
 tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
 tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
+tests/test_diff_boxes.mojo	   bounces, e = # : most contact points # | largest distance # m | largest angle # degrees 
+tests/test_diff_boxes_batch.mojo	   eight worlds : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_batch.mojo	   one is not a number : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_batch.mojo	   one overflows : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_grad.mojo	   a capsule rolls off : gradient / difference (steps used)   # / # (#)  # / # (#)  # / # (#)  # / # (#) | cosine # | ratio # | nodes #
+tests/test_diff_boxes_grad.mojo	   pushes another : gradient / difference (steps used)   # / # (#)  # / # (#)  # / # (#)  # / # (#) | cosine # | ratio # | nodes #
+tests/test_diff_joints.mojo	   chain on the floor : largest distance # m | largest angle # degrees | joints open by # m | contacts #
 tests/test_diffsim.mojo	  gradcheck h # : error #  skipped (branch crossed) #
 tests/test_entity_events.mojo	  random pile: # deliveries, # parent changes, # entities left
 tests/test_erosion.mojo	sloped tile: height change lower quarter #  upper half #  max |change| #
@@ -47,6 +59,13 @@ tests/test_fracture_save.mojo	after # more ticks: events # / # live welds # / #
 tests/test_fracture_save.mojo	saved at tick #: # bytes, # fracture events so far, # welds live
 tests/test_fsi.mojo	  density ratio # : launched at # m/s, after # s v = #  max |v| #  finite True
 tests/test_fsi_added_mass.mojo	  ratio # at # m/s, # s: plain max |v| # finite True ;  implicit: v # max |v| #
+tests/test_hull.mojo	  edge across edge, hulls against boxes: pairs # apart # missed # | worst normal # deg, depth # m, point # m
+tests/test_hull_irregular.mojo	   # balls of # corners on a box : awake after # s # | last asleep at step # | lowest corner # to # mm
+tests/test_hull_irregular.mojo	   # balls of # corners on a mesh : awake after # s # | last asleep at step # | lowest corner # to # mm
+tests/test_hull_irregular.mojo	   # cubes with their corners moved by up to # on a box : awake after # s # | last asleep at step # | lowest corner # to # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a grid with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a mesh with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_impact_time.mojo	   box into a row : derivative off the exact one by # %, with # substeps # %, without the option # %
 tests/test_lbm27_poiseuille.mojo	  worst profile error / umax: tau # #  tau # #
 tests/test_lbm_cumulant.mojo	  double shear layer, nu #: BGK survives # steps, cumulant # (of #)
 tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in (#, #]) cumulant # ; Cs #: BGK # cumulant #
@@ -83,6 +102,7 @@ tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke False  bullet
 tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
+tests/test_sysid_boxes.mojo	   column of #, mu #, e # : largest error of # starts # | # rollouts
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #

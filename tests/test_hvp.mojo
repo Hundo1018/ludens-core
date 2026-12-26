@@ -9,7 +9,7 @@
   2. Integration: through the GA motor sandwich (`GMV[3, 0, 1, RevDual]`,
      loss x'^3 of a point moved by a translator times a rational rotor),
      H v matches the central difference of two `RevReal` gradients
-     (h = 1e-2, 1 %). Through `SphereWorld` (sphere A launched at an
+     (h = 1e-2, 1 %). Through `DiffWorld` (sphere A launched at an
      off-centre sphere B, loss = B's z after 0.5 s, as a function of
      (vx0, z offset)): the gradient equals `RevReal`'s to 1e-5 of its norm
      (5e-8 measured: f32 rounding differs between the dual and plain
@@ -27,7 +27,8 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.field import SolverField, RevReal, Tape, rev_seed, RevDual, DualTape, hvp_seed
 from geometry.gmv import GMV
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -62,7 +63,7 @@ def motor[F: SolverField](s: F, d: F) -> F:
 
 
 def collide[F: SolverField](vx0: F, zoff: F) -> F:
-    var w = SphereWorld[F]()
+    var w = DiffWorld[F]()
     w.mu = F.const(0.3)
     _ = w.add_plane(Vec3(0, 1, 0, 0), 0)
     _ = w.add_sphere(V3[F](F.zero(), F.const(0.5), F.zero()), V3[F](vx0, F.zero(), F.zero()), F.const(0.5), F.const(1))
@@ -140,7 +141,7 @@ def main() raises:
         spread += " h=" + String(hh) + ": " + String((p1[0] - m1[0]) / (2 * hh))
     print("sphere collision: gradient", cv[0], cv[1], "RevReal", gc[0], gc[1], " H v", cv[2], cv[3], " w.Hv", sym_a, " v.Hw", sym_b, ";  difference of gradients (first entry)", spread)
     var gn = max(abs(gc[0]), abs(gc[1]))
-    s.check(abs(cv[0] - gc[0]) <= 1e-5 * gn and abs(cv[1] - gc[1]) <= 1e-5 * gn and abs(sym_a - sym_b) <= 1e-4 * max(abs(sym_a), 1e-3), "SphereWorld collision: gradient == RevReal's, H symmetric")
+    s.check(abs(cv[0] - gc[0]) <= 1e-5 * gn and abs(cv[1] - gc[1]) <= 1e-5 * gn and abs(sym_a - sym_b) <= 1e-4 * max(abs(sym_a), 1e-3), "DiffWorld collision: gradient == RevReal's, H symmetric")
 
     var t = DualTape()
     var a = hvp_seed(t, 2, 1)

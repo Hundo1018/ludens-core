@@ -4,6 +4,7 @@ from std.math import isfinite
 from geometry.quat import Quat
 from geometry.vec import length, normalize, Real, Vec2, Vec3
 from geometry.gjk import ConvexPoly
+from geometry.gjk_distance import convex_distance
 from geometry.epa import epa_witness3, gjk_collide
 from scheduler.rng import range_i, SplitMix64
 
@@ -20,6 +21,37 @@ def _box2(cx: Float32, cy: Float32, hx: Float32, hy: Float32) -> ConvexPoly[2]:
     p.add(Vec2(cx + hx, cy + hy))
     p.add(Vec2(cx - hx, cy + hy))
     return p^
+
+
+def _corners(mut rng: SplitMix64, at: Vec3) -> ConvexPoly[3]:
+    """A random tetrahedron: the mean of its corners is anywhere but in the middle."""
+    var p = ConvexPoly[3]()
+    for _ in range(4):
+        p.add(at + Vec3(_r(rng), _r(rng), _r(rng), 0))
+    return p^
+
+
+def _way_out(mut rng: SplitMix64) -> Tuple[Int, Int, Int]:
+    """Random pairs of `_corners`: (pairs that overlap, still overlapping after `b` moved by the depth + 1 mm along the
+    normal, already apart after a move 2 mm shorter)."""
+    var hits = 0
+    var stuck = 0
+    var early = 0
+    for _ in range(6000):
+        var a = _corners(rng, Vec3(0, 0, 0, 0))
+        var b = _corners(rng, Vec3(_r(rng), _r(rng), _r(rng), 0))
+        var x = epa_witness3(a, b)
+        if not x.hit or x.depth < 5e-3:
+            continue
+        hits += 1
+        for k in range(2):
+            var moved = List[Vec3]()
+            for c in b.points:
+                moved.append(c + x.normal * (x.depth + (Real(1e-3) if k == 0 else Real(-2e-3))))
+            var over = convex_distance(a.points, 0, moved, 0).overlap
+            stuck += Int(k == 0 and over)
+            early += Int(k == 1 and not over)
+    return (hits, stuck, early)
 
 
 def main() raises:
@@ -83,5 +115,11 @@ def main() raises:
         good += Int(x.hit and x.depth >= 0 and x.depth < 4 * half + 1 and long > 0.99 and long < 1.01)
     s.check(hits > 2000, "most of them overlap it")
     s.eqi(good, hits, "each of those: a depth no larger than the crate, and a unit normal")
+
+    # The normal is the way out, wherever the two middles are: it used to be turned round when the mean of b's corners lay
+    # on the other side of a's.
+    var solid = _way_out(rng)
+    print("  tetrahedra: overlapping", solid[0], "still overlapping after the move", solid[1], "apart too early", solid[2])
+    s.check(solid[0] > 1000 and solid[1] == 0 and solid[2] == 0, "random tetrahedra: moved by the depth along the normal they are apart, 2 mm less and they are not")
 
     s.finish()

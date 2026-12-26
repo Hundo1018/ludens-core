@@ -272,6 +272,7 @@ def main() raises:
     s.check(isfinite(e2.c[pl2][1]) and isfinite(e3.c[pl3][1]), "plates: nothing is NaN")
 
     # 7. 2000 : 1 on a thin body, max_mass_ratio on and off
+    var held: Real = 0  # the lowest point of the 3D plate at ratio 10
     for mode in range(2):
         var ratio: Real = 10 if mode == 0 else 0
         var r1: Real = 0.5810001
@@ -300,12 +301,17 @@ def main() raises:
             hv3 = max(hv3, abs(h3.v[hp3][1]))
             hv2 = max(hv2, abs(h2.v[hp2][1]))
         if mode == 0:
+            held = hl3
             s.check(hl3 > -0.02, "3D 2000:1, ratio 10: the plate is never more than 0.02 into the floor, lowest " + String(hl3))
             s.check(hv3 < 12, "3D 2000:1, ratio 10: the plate is not thrown, fastest " + String(hv3))
             s.check(hl2 > -0.02, "2D 2000:1, ratio 10: the bar is never more than 0.02 into the floor, lowest " + String(hl2))
             s.check(hv2 < 12, "2D 2000:1, ratio 10: the bar is not thrown, fastest " + String(hv2))
         else:
-            s.check(hl3 < -0.02, "3D 2000:1, option off: the plate is pressed further into the floor than ratio 10 allows, lowest " + String(hl3))
+            s.check(
+                hl3 < 2 * held,
+                "3D 2000:1, option off: the plate is pressed at least twice as deep into the floor as with ratio 10, lowest "
+                + String(hl3) + " against " + String(held),
+            )
 
     # 8. a bullet onto a heavy box on a light box
     var k2 = w2(10)
