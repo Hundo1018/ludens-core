@@ -76,7 +76,8 @@ anything. One that reaches farther lies on a 2D body when
     did not stand on the 2D body in the last tick.
 
 So on a plane seen from the side, and without gravity, what leans through the
-plane stands on the 2D bodies with its cross-section. A pair that lay on each
+plane stands on the 2D bodies with its cross-section, unless it swings down on them
+(`_tips_on`). A pair that lay on each
 other in the last tick goes on doing so while the second holds, however deep
 the plate is, until the way out in the plane is the shorter one. In a gap that
 is narrower than the body, that way leads into the next 2D body: it goes on
@@ -1030,7 +1031,10 @@ comptime BELOW = 2
 comptime ANY_CELL = -2  # of a tile map (`MixedWorld._lies`)
 comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld._met`): across, and it held
 
-comptime _RISE: Real = 3.7320508 * FACE_DEPTH  # tangent of 75 degrees (`STEEPEST`)
+comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
+comptime _RISE: Real = _STEEP * FACE_DEPTH
+comptime _TURNS: Real = 0.5  # radians per tick
+comptime _FLAT: Real = 0.866  # a surface this near to the plane lies on what it touches
 comptime _COMES: Real = 0.1  # m/s: a 3D body slower than this does not come along a plane's normal
 
 
@@ -1043,6 +1047,7 @@ struct _Slice(Copyable, ImplicitlyCopyable, Movable):
     var across: Bool  # it reaches FACE_DEPTH past the plane, or is a sensor: its cross-section meets others
     var aside: Bool  # it does, and gravity does not press it on the plane: less than 45 degrees from it (seen from the side), or 0
     var comes: Real  # and it moves along the normal at this speed; 0 when slower than `_COMES`
+    var tips: Int  # and its turning brings parts of it to the plane along the normal: the sides on which they may lie on a 2D body
     var sides: Int  # ABOVE, BELOW: where parts of it may lie on a 2D body
     var centre: Vec3  # of the body, plane coordinates
     var side: Int  # the one of its centre
@@ -2271,7 +2276,7 @@ struct MixedWorld(Movable):
         var pl = self.planes[pk]
         var pc = pl.to_plane(self.w3.c[i])
         var side = ABOVE if pc[2] > 0 else BELOW
-        var out = _Slice(pk, i, False, False, 0, 0, pc, side, Poly2(), Vec2(0, 0), Vec2(0, 0))
+        var out = _Slice(pk, i, False, False, 0, 0, 0, pc, side, Poly2(), Vec2(0, 0), Vec2(0, 0))
         var zone = self.w3.sensor[i]
         var lies = not zone and self.w3.motion[i] == Motion.dynamic
         var far = abs(pc[2])
@@ -2297,6 +2302,11 @@ struct MixedWorld(Movable):
                 out.comes = pv[2] if abs(pv[2]) > _COMES else 0
                 if not out.aside or out.comes != 0 or (i < len(self._lay3) and self._lay3[i]):
                     out.sides = _shallow_sides(ws, pl.n, pc[2], i < len(self._lay3) and self._lay3[i])
+                # one whose centre is in the plane and moves in it stays in it, as a 2D body does
+                if out.aside and self.w3.shape[i].kind != ShapeKind.sphere and (out.comes != 0 or abs(pc[2]) > LINEAR_SLOP):
+                    var turn = cross(self.w3.w[i], pl.n)
+                    if sqrt(dot(turn, turn)) * reach > _COMES:
+                        out.tips = _shallow_sides(ws, pl.n, pc[2], False)
         elif lies and pc[2] != 0 and far - ext > -FACE_DEPTH:
             # no point of it can be nearer than this at the end of the tick
             var w = self.w3.w[i]
@@ -2304,7 +2314,7 @@ struct MixedWorld(Movable):
             if far - ext + min(down, Real(0)) * dt <= SPECULATIVE + Real(1e-3):
                 # the centre of a thin one that is pressed in passes the plane first: it still lies where it lay
                 out.sides = ABOVE | BELOW if i < len(self._lay3) and self._lay3[i] else side
-        if out.sides != 0:
+        if out.sides | out.tips != 0:
             out.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
         return out
 
@@ -2317,7 +2327,7 @@ struct MixedWorld(Movable):
             return shadow
         var b = s.placed.bounds()
         var m = (SPECULATIVE + (fast + len2(s.v)) * dt + self.w3.turn[s.a]) * Real(1.001) + Real(1e-5)
-        if s.sides == 0:
+        if s.sides | s.tips == 0:
             return AABB[2](b[0] - m, b[1] + m)
         return AABB[2](min(b[0] - m, shadow.min), max(b[1] + m, shadow.max))
 
@@ -2363,13 +2373,13 @@ struct MixedWorld(Movable):
         there at less than 75 degrees. On a plane seen from the side, and
         without gravity, it stands on the 2D body with its cross-section,
         however it leans, unless it did not before and comes along the normal,
-        faster than in the plane."""
+        faster than in the plane, or swings down on it (`_tips_on`)."""
         var pk = s.plane
         ref ws = self.w2s[pk].world_shape[j]
         var ob = ws.bounds()
         pts.clear()
         m = Manifold2.empty()
-        var over = s.sides != 0 and not (
+        var over = s.sides | s.tips != 0 and not (
             s.centre[0] + s.half[0] < ob[0][0]
             or s.centre[0] - s.half[0] > ob[1][0]
             or s.centre[1] + s.half[1] < ob[0][1]
@@ -2416,8 +2426,58 @@ struct MixedWorld(Movable):
             var side = s.side if turn == 0 else (ABOVE + BELOW) - s.side
             if sides & side != 0 and points_over(self.w3.world_shape[s.a], self._above(s, j, side, dt), plate, pts):
                 return side
+            if s.tips & ~sides & side != 0 and (met == 0 or met == STOOD) and self._tips_on(s, j, side, plate, m, dt, pts):
+                return side
         pts.clear()
         return 0
+
+    def _tips_on(self, s: _Slice, j: Int, side: Int, plate: Plate, m: Manifold2, dt: Real, mut pts: List[OverPoint]) -> Bool:
+        """Does the 3D body of `s`, on a plane that is seen from the side, swing
+        down on the `plate` from this side? What counts is how it moves where
+        the two come together, not at its centre: a plank that stands in the
+        plane and falls over comes to a wall above it along the normal, and
+        its middle may go the other way."""
+        var look = self._above(s, j, side, dt)
+        if dot(look.spin, look.spin) * dt * dt > _TURNS * _TURNS:
+            return False  # where it is within the tick says nothing about where it will be
+        if not points_over(self.w3.world_shape[s.a], look, plate, pts):
+            return False
+        if m.count > 0:
+            var g = self.w3.gravity
+            var down = dot(g, look.u) * m.normal[0] + dot(g, look.v) * m.normal[1]
+            if down > 0 and Real(2) * down * down > dot(g, g):
+                return False  # gravity presses it on that edge: it stands there, however it leans
+        # when its cross-section comes to touch that, as it moves now
+        var near = Real.max
+        var beside = Real.max
+        for k in range(m.count):
+            var mp = m.point(k)
+            var r = mp.point - look.at
+            var v = look.vel + cross(look.spin, look.u * r[0] + look.v * r[1] - look.toward * look.height)
+            var by = look.vel2 + cross_sv(look.spin2, mp.point - look.at2) - Vec2(dot(v, look.u), dot(v, look.v))
+            var closing = -dot2(by, m.normal)
+            near = min(near, mp.separation)
+            if closing > 0:
+                beside = min(beside, max(mp.separation, Real(0)) / closing)
+        if near <= LINEAR_SLOP:
+            # it touches that: only a surface that is almost in the plane lies on it
+            for p in pts:
+                if dot(p.normal, look.toward) < _FLAT:
+                    return False
+        for p in pts:
+            var falls = -dot(look.vel + cross(look.spin, p.r), look.toward)
+            if falls > _COMES and (near <= LINEAR_SLOP or max(p.sep, Real(0)) < beside * falls):
+                if m.count == 0:
+                    return True
+                var past = self._overhang(s, plate, look, m.normal)
+                return past > LINEAR_SLOP and p.sep < _STEEP * past
+        return False
+
+    def _overhang(self, s: _Slice, plate: Plate, look: Above, n: Vec2) -> Real:
+        """How far the 3D body of `s`, whose cross-section is beside the `plate`
+        with the normal `n` to that, reaches past the edge."""
+        var edge = plate.farthest(-n)
+        return dot2(look.at - edge, n) + _extent(self.w3.world_shape[s.a], look.u * n[0] + look.v * n[1])
 
     def _parts(self, s: _Slice, j: Int, m: Manifold2) -> Bool:
         """Does a ball come to the plane of `s` while its cross-section moves
@@ -2499,12 +2559,12 @@ struct MixedWorld(Movable):
         """How the 3D body of `s` and 2D body j met in the last tick, or when
         the two fell asleep: the side of the plane on which it lay on it,
         `STOOD` when it was held beside it, 0 for neither."""
-        if s.sides == 0:
+        if s.sides | s.tips == 0:
             return 0
         var lay = self._lay_on(s.plane, s.a, j)
         if lay != 0:
             return lay
-        if s.aside and s.comes != 0:
+        if s.aside and (s.comes != 0 or s.tips != 0):
             var was = self.prev_cross_index.get(_cross_key(s.plane, s.a, j), -1)
             # one row for a body, one for each cell of the map
             while 0 <= was < len(self.prev_cross):
@@ -3128,6 +3188,8 @@ struct MixedWorld(Movable):
             me.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
             var touched = self._touched_cells(s, sides != 0 and self._pressed(pk), dt)
             sunk = self._sunk_side(s, met, touched)
+            if _squeezed(touched) > 0:
+                me.tips = 0  # the cells on both sides of it hold it in the plane
             me.sides |= sunk
             var all_of_them = True
             var bare = self._hits_bare(s, touched, dt)
@@ -3325,7 +3387,7 @@ struct MixedWorld(Movable):
         var m = Manifold2.empty()
         var pts = List[OverPoint]()
         var side = 0
-        if s.sides != 0 and self._meet(s, j, 0, dt, m, pts, side) == Meets.face:
+        if s.sides | s.tips != 0 and self._meet(s, j, 0, dt, m, pts, side) == Meets.face:
             for k in range(len(pts)):
                 if pts[k].sep <= SPECULATIVE:
                     return True

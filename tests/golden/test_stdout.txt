@@ -2480,7 +2480,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_cross_sweep.mojo ---
-[PASS] dim_cross_sweep - 121 / 121 checks
+[PASS] dim_cross_sweep - 122 / 122 checks
 --- tests/test_dim_energy.mojo ---
 [PASS] dim_energy - 49 / 49 checks
 --- tests/test_dim_events.mojo ---
@@ -2526,7 +2526,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_sweep.mojo ---
 [PASS] dim_sweep - 28 / 28 checks
 --- tests/test_dim_tiles.mojo ---
-[PASS] dim_tiles - 139 / 139 checks
+[PASS] dim_tiles - 140 / 140 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 25
@@ -2534,7 +2534,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 that fly into such a row: stand still 0 | lose half of their speed 109
 [PASS] dim_tiles_deep - 42 / 42 checks
 --- tests/test_dim_turning.mojo ---
-[PASS] dim_turning - 19 / 19 checks
+[PASS] dim_turning - 31 / 31 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3 1.2999305 max vy on the floor 0.0
   box over the step: max x 9.355607 max y 2.7642236
