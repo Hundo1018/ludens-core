@@ -1608,16 +1608,22 @@ statement than either structure simply being faster.
 ## Physics — CCD stages (speculative manifold vs swept/TOI cast)
 
 The two tunnelling defenses (zero-overshoot bullet gate in `test_ccd6`): the
-speculative first stage pays an inflated `box_box_manifold` per nearby pair;
-the swept second stage (`collision/toi.mojo`, exact 15-axis interval cast, no
-clipping) prices the TOI clamp that guarantees the surface is never crossed.
+speculative first stage pays a `box_box_manifold` with a margin per nearby
+pair; the swept second stage (`ca_fraction` in `physics/ccd6.mojo`:
+conservative advancement on the exact distance, rotation included) prices the
+TOI clamp that guarantees the surface is never crossed. The last row is the
+exact 15-axis interval cast of boxes that do not turn (`collision/toi.mojo`),
+which the 3D step used until 2026-12-23: it left the rotation out, and a body
+that touched at the start of a substep could be held in mid-air for good.
 
 ### CCD stages (high-speed pairs, per pair)
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| speculative manifold hits=19982 | 20000 | pair | 971.50 | 1.03 | 19.43 |
-| swept toi cast hits=18312 | 20000 | pair | 607.45 | 1.65 | 12.15 |
+| speculative manifold hits=19628 | 20000 | pair | 347.32 | 2.88 | 6.95 |
+| conservative advancement hits=18300 | 20000 | pair | 1389.05 | 0.72 | 27.78 |
+| conservative advancement, turning hits=18314 | 20000 | pair | 1628.81 | 0.61 | 32.58 |
+| swept toi cast hits=18312 | 20000 | pair | 136.42 | 7.33 | 2.73 |
 
 
 ## Physics — 6-DOF rigid body (quat+tensor vs motor/screw) & spin integrators
@@ -3830,8 +3836,11 @@ and the block contact solver. Every soft variant holds the ten-box tower at
 the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
 error); the legacy `step` without soft contacts or substeps collapses it.
 The second table clears the cross-frame impulse cache before every step:
-with it, two iterations hold the tower; without it, the tower falls until
-128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+with it, this tower stands at two iterations; without it, it falls until
+128 iterations. At two iterations a millimetre decides which towers stand
+(of 48 with offsets up to 6 cm, 7 or 8 fall within 300 steps and 45 within
+600, on x86-64 with / without FMA); at four none falls. `tests/test_solver_gates.mojo` turns
+the four-iteration row into a check.
 
 ### Solver variants on one table (2.1): stability and cost
 
@@ -5346,22 +5355,33 @@ drift apart by the weld error.
 
 ## CCD shape coverage (17.46)
 
-Hull bullets at 60 m/s (1 m per step, 20x the wall's thickness) against a
-thin wall, and the same hulls at rest as a control. Box / sphere / capsule
-pairs keep the closed-form swept box; pairs with a hull, ellipsoid,
-compound or static mesh use conservative advancement on the exact convex
-distance, with candidates from a BVH over swept boxes.
+Bullets at 60 m/s (1 m per step, 20x the wall's thickness) against a thin
+wall, and the same bodies at rest as a control. Every pair uses conservative
+advancement on the exact convex distance, with candidates from a BVH over
+swept boxes.
 
-### CCD shape coverage (17.46): hull bullets vs a thin wall
+### CCD shape coverage (17.46): bullets vs a thin wall
 
-| N | scene | CCD off (us/step) | CCD on (us/step) |
-|---:|---|---:|---:|
-| 1 | bullets at 60 m/s | 6 | 29 |
-| 1 | resting (control) | 11 | 12 |
-| 16 | bullets at 60 m/s | 585 | 509 |
-| 16 | resting (control) | 166 | 245 |
-| 128 | bullets at 60 m/s | 15290 | 10741 |
-| 128 | resting (control) | 1698 | 1689 |
+| shape | N | scene | CCD off (us/step) | CCD on (us/step) |
+|---|---:|---|---:|---:|
+| hull cube | 1 | bullets at 60 m/s | 8 | 9 |
+| hull cube | 1 | resting (control) | 3 | 4 |
+| hull cube | 16 | bullets at 60 m/s | 101 | 113 |
+| hull cube | 16 | resting (control) | 54 | 54 |
+| hull cube | 128 | bullets at 60 m/s | 1445 | 1649 |
+| hull cube | 128 | resting (control) | 672 | 675 |
+| box | 1 | bullets at 60 m/s | 3 | 5 |
+| box | 1 | resting (control) | 1 | 1 |
+| box | 16 | bullets at 60 m/s | 42 | 60 |
+| box | 16 | resting (control) | 15 | 15 |
+| box | 128 | bullets at 60 m/s | 654 | 912 |
+| box | 128 | resting (control) | 336 | 338 |
+| ball | 1 | bullets at 60 m/s | 2 | 2 |
+| ball | 1 | resting (control) | 0 | 1 |
+| ball | 16 | bullets at 60 m/s | 23 | 25 |
+| ball | 16 | resting (control) | 9 | 10 |
+| ball | 128 | bullets at 60 m/s | 421 | 450 |
+| ball | 128 | resting (control) | 295 | 298 |
 
 
 ## Contact model variants (17.50)

@@ -2,7 +2,7 @@
 """Spheres and capsules on triangle meshes, analytically (ROADMAP 17.45).
 
 Before: `try_mesh_pair` gave a sphere or capsule to the hull narrowphase as a
-box (`ColliderSet.as_hull`), so a ball on a 20-degree mesh slope (mu = 0.8)
+box, so a ball on a 20-degree mesh slope (mu = 0.8)
 did not move at all: speed after 1 s -0.0006 m/s where rolling gives
 5/7 g sin(20 deg) t = 2.394. Now `sphere_triangle_manifold` /
 `capsule_triangle_manifold` meet each triangle exactly.

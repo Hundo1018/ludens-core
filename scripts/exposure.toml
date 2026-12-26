@@ -33,6 +33,7 @@
 "collision.narrowphase" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.pipeline" = { status = "pending", issue = 159 }
 "collision.queries" = { status = "pending", issue = 159 }
+"collision.round_hull" = { status = "internal", reason = "由 collision.collider_set 呼叫：球與膠囊對凸包的接觸" }
 "collision.toi" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.trimesh" = { status = "exposed" }
 "collision.world_query" = { status = "exposed" }
@@ -297,6 +298,13 @@
 "physics2d.flyby" = { status = "internal", reason = "World2、World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
 "physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
+"physics2d.capsule3" = { status = "internal", reason = "MixedWorld 裡膠囊的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
+"physics2d.collide3d" = { status = "internal", reason = "World[3] 的窄相與投射,只經由 dim_world 使用" }
+"physics2d.collide_hull" = { status = "internal", reason = "World[3] 凸包的窄相與投射,只經由 collide3d 使用" }
+"physics2d.hull_plane" = { status = "internal", reason = "凸包在平面上的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
+"physics2d.line3" = { status = "internal", reason = "collide3d 與 collide_hull 共用的線段接觸" }
+"physics2d.hull3" = { status = "pending", issue = 194 }
+"physics2d.shape3d" = { status = "pending", issue = 194 }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
 "physics2d.query2d" = { status = "pending", issue = 173 }
 "physics2d.shape2d" = { status = "pending", issue = 173 }

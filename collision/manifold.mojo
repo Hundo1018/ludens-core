@@ -29,7 +29,8 @@ registry, `test_manifold(a, b)`). First implementation:
 """
 
 from std.math import sqrt
-from geometry.vec import WorldType, Real, Vec2, Vec3, dot, PadW, cross
+from geometry.trig import cos, sin
+from geometry.vec import WorldType, Real, Vec2, Vec3, dot, length, PadW, cross
 from geometry.aabb import AABB
 from geometry.shape import Polygon
 from geometry.quickhull import convex_hull_2d
@@ -285,36 +286,161 @@ def _clip_poly_plane(
     return (out^, n_out)
 
 
-def spread4_core(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3) -> Tuple[Array[Int, 4], Int]:
+@fieldwise_init
+struct StepMotion(Copyable, ImplicitlyCopyable, Movable):
+    """What one body does in a step: its centre `at` moves by `disp`, and it
+    turns about its centre by the rotation vector `rot`."""
+
+    var at: Vec3
+    var disp: Vec3
+    var rot: Vec3
+
+    def __init__(out self):
+        """It stays where it is."""
+        self.at = Vec3(0, 0, 0, 0)
+        self.disp = Vec3(0, 0, 0, 0)
+        self.rot = Vec3(0, 0, 0, 0)
+
+    def turned(self, d: Vec3, t: Real) -> Vec3:
+        """The direction `d` of the body after the fraction `t` of the step."""
+        var a = length(self.rot)
+        if a == 0:
+            return d
+        var k = self.rot / a
+        a *= t
+        return d * cos(a) + cross(k, d) * sin(a) + k * (dot(k, d) * (1 - cos(a)))
+
+    def after(self, p: Vec3, t: Real) -> Vec3:
+        """Where its point `p` is after the fraction `t` of the step."""
+        return self.at + self.disp * t + self.turned(p - self.at, t)
+
+    def before(self, p: Vec3, t: Real) -> Vec3:
+        """The point of it that is at `p` after the fraction `t` of the step."""
+        return self.at + self.turned(p - self.at - self.disp * t, -t)
+
+    def goes(self, p: Vec3) -> Vec3:
+        """How far its point `p` would go in the step at the speed it has now."""
+        return self.disp + cross(self.rot, p - self.at)
+
+    def closing(self, n: Vec3, r: Real) -> Real:
+        """The most any point within `r` of the centre moves along `n` (unit)
+        in a whole step: a point at p turns with rot x p, and
+        dot(rot x p, n) = dot(p, n x rot) (Mirtich's bound). A car yawing on
+        a floor does not close on the floor at all."""
+        return dot(self.disp, n) + length(cross(n, self.rot)) * r
+
+
+@fieldwise_init
+struct Approach(Copyable, ImplicitlyCopyable, Movable):
+    """How one body moves relative to another during the step, seen from the
+    other. Each turns about its own centre. One motion for the pair, about
+    either centre, holds for small angles only: a hull that turns by 0.7 rad
+    20 m from the middle of its floor lands 5 m from where that takes it
+    (`test_hull_irregular`, TURNING)."""
+
+    var own: StepMotion
+    var other: StepMotion
+
+    def __init__(out self):
+        """The bodies move together."""
+        self.own = StepMotion()
+        self.other = StepMotion()
+
+    def __init__(out self, own: StepMotion):
+        """The other body stays where it is."""
+        self.own = own
+        self.other = StepMotion()
+
+    def reversed(self) -> Self:
+        """How the other body moves relative to this one."""
+        return Self(self.other, self.own)
+
+    def depth(self, p: Vec3, now: Real, n: Vec3) -> Real:
+        """How deep the contact point `p`, `now` deep, may get in this step;
+        `n` points towards the other body. A point that moves away stays as
+        deep as it is: a contact beside it may stop it."""
+        return now + max(dot(self.own.goes(p) - self.other.goes(p), n), 0)
+
+    def after(self, p: Vec3, t: Real) -> Vec3:
+        """Where the body's point `p` is after the fraction `t` of the step."""
+        return self.other.before(self.own.after(p, t), t)
+
+    def turn(self) -> Real:
+        """The most the bodies turn relative to each other in the step, in rad."""
+        return length(self.own.rot) + length(self.other.rot)
+
+    def lands(self, p: Vec3, n: Vec3, level: Real) -> Optional[Vec3]:
+        """Where the body's point `p` meets the plane dot(x, `n`) = `level`,
+        coming from the side `n` points to: `p` itself when it is past the
+        plane already; None when it is not past it at the end of the step.
+        By false position with Illinois' halving, to a thousandth of its way:
+        without the halving one end stays where it is, and for a body that
+        turns by 0.7 rad four rounds left up to 9 mm."""
+        var gap = dot(p, n) - level
+        if gap <= 0:
+            return p
+        # no point turns faster than its distance from the centre allows
+        if length(self.other.rot) == 0 and gap > dot(self.other.disp, n) + self.own.closing(-n, length(p - self.own.at)):
+            return None
+        var past = dot(self.after(p, 1), n) - level
+        if past > 0:
+            return None
+        var near = (gap - past) * Real(1e-3)
+        var t0 = Real(0)
+        var t1 = Real(1)
+        var q = p
+        var last = 0  # the end that moved in the last round
+        for _ in range(12):
+            var t = t0 + (t1 - t0) * (gap / (gap - past))
+            q = self.after(p, t)
+            var d = dot(q, n) - level
+            if abs(d) <= near:
+                break
+            if d > 0:
+                t0 = t
+                gap = d
+                past *= Real(0.5) if last == 1 else 1
+                last = 1
+            else:
+                t1 = t
+                past = d
+                gap *= Real(0.5) if last == -1 else 1
+                last = -1
+        return q
+
+
+def spread4_core(
+    pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3, touch: Bool = False
+) -> Tuple[Array[Int, 4], Int]:
     """Indices of at most 4 contact points (ROADMAP 17.52). Up to 4: all, in
     order. More (a clipped face with many vertices, e.g. a tessellated
-    cylinder's cap, or two boxes face to face with a slight yaw): the
-    deepest (of near-equal depths, the one farthest from the centroid),
-    the farthest from it, the farthest from the line through
-    those two, then the largest triangle on the other side of that line --
-    a spread patch. Keeping the first four in polygon order put all four on
-    one arc of a 32-gon and the cylinder tipped over; keeping the four
-    deepest of a box pair's 8 clipped points (depths equal to 1e-7) could
-    keep two points at one corner and none at another, and a resting
-    3-box stack kicked.
+    cylinder's cap, or two boxes face to face with a slight yaw): the deepest
+    and those that add the most area to it (`_widen`) -- a spread patch.
+    Keeping the first four in polygon order put all four on one arc of a
+    32-gon and the cylinder tipped over; keeping the four deepest of a box
+    pair's 8 clipped points (depths equal to 1e-7) could keep two points at
+    one corner and none at another, and a resting 3-box stack kicked.
+
+    `touch`: the points need not lie in one plane, and those that touch come
+    first (`_fill`). A point up to 1e-4 of the patch's radius above the
+    surface counts as touching: a hull rocked for ever while one of its
+    corners, 3 um above the floor, lost its place to one 14 mm up every 18
+    steps.
 
     Works on spans of the first `c` points and returns at most 4 indices in
     a fixed array (no allocation: the box-box path calls it for every
     manifold, ROADMAP 17.79)."""
     var out = Array[Int, 4](fill=-1)
-    var k = 0
     if c <= 4:
         for i in range(c):
             out[i] = i
         return (out^, c)
     # the deepest point -- or, among points within a tolerance of the
     # deepest (a flat contact, depths equal to round-off), the one farthest
-    # from the centroid: an incident edge nearly parallel to a clip plane
-    # crosses it anywhere along its length, and starting from that mid-edge
-    # point left a corner of a resting box unsupported. The tolerance is
-    # relative to the patch (2.8e-5 of its radius: 1e-5 for a 0.25 m box
-    # face); an absolute 1e-5 tied two points at one scale and not at 16x,
-    # which reordered the manifold (ROADMAP 17.75 scale residual).
+    # from the centroid. The tolerance is relative to the patch (2.8e-5 of
+    # its radius: 1e-5 for a 0.25 m box face); an absolute 1e-5 tied two
+    # points at one scale and not at 16x, which reordered the manifold
+    # (ROADMAP 17.75 scale residual).
     var dmax = dep[0]
     var cen = pts[0]
     for i in range(1, c):
@@ -325,71 +451,240 @@ def spread4_core(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3) -> Tup
     for i in range(c):
         var dv = pts[i] - cen
         rad2 = max(rad2, dot(dv, dv))
-    var tie = Real(2.8e-5) * sqrt(rad2)
-    var i0 = -1
+    var deep = dmax - Real(2.8e-5) * sqrt(rad2)
+    var tied = 0
     var far = Real(-1)
+    out[0] = 0  # NaN depths or points match no comparison (#207): keep an index in range
     for i in range(c):
-        if dep[i] >= dmax - tie:
+        if dep[i] >= deep:
+            tied += 1
             var dv = pts[i] - cen
             var f2 = dot(dv, dv)
             if f2 > far:
                 far = f2
-                i0 = i
-    if i0 < 0:
-        i0 = 0  # NaN depths or points match no comparison (#207): keep an index in range
-    var i1 = -1
-    var best = Real(-1)
-    for i in range(c):
-        var d = pts[i] - pts[i0]
-        var l2 = dot(d, d)
-        if l2 > best:
-            best = l2
-            i1 = i
-    if i1 < 0:
-        i1 = i0
-    var e = pts[i1] - pts[i0]
-    var i2 = -1
-    var s2 = Real(0)
-    best = Real(-1)
-    for i in range(c):
-        var a = dot(cross(e, pts[i] - pts[i0]), n)
-        if abs(a) > best:
-            best = abs(a)
-            i2 = i
-            s2 = a
-    if i2 < 0:
-        i2 = i0
-    var i3 = -1
-    best = Real(-1)
-    for i in range(c):
-        if i == i0 or i == i1 or i == i2:
-            continue
-        var a = dot(cross(e, pts[i] - pts[i0]), n)
-        var score = -a if s2 >= 0 else a  # other side of the i0-i1 line
-        if score > best:
-            best = score
-            i3 = i
-    out[k] = i0
-    k += 1
-    out[k] = i1
-    k += 1
-    if i2 != i0 and i2 != i1:
-        out[k] = i2
-        k += 1
-    if i3 >= 0:
-        out[k] = i3
-        k += 1
+                out[0] = i
+    var first = -sqrt(rad2) * Real(1e-4) if touch else Real.min
+    var k = 1
+    _fill(pts, dep, c, n, first, rad2, out, k)
+    if k == 1 or tied == 1 or tied == c:
+        return (out^, k)
+    # All but the first are corners of the patch. The first may lie on a side,
+    # near the corner that is the deepest: an edge nearly parallel to a clip
+    # plane crosses it anywhere along its length, and starting there left a
+    # corner of a resting box unsupported. So its place is given again, now
+    # that the others are known: to one as deep that adds more area, or to any
+    # point that does when one of the others is as deep. The others are those
+    # that are `first` deep, if it is: what it adds to points that do not touch
+    # is no measure, for they carry nothing.
+    var again = Array[Int, 4](fill=-1)
+    var least = first if dep[out[0]] >= first else Real.min
+    var others = 0
+    var met = False
+    for q in range(1, k):
+        if dep[out[q]] >= least:
+            again[others] = out[q]
+            others += 1
+            met = met or dep[out[q]] >= deep
+    k = others
+    if not met:
+        _widen(pts, dep, c, n, deep, rad2, again, k)
+        if k == others:
+            again[k] = out[0]
+            k += 1
+    _fill(pts, dep, c, n, first, rad2, again, k, out[0])
+    if k == others:
+        return (again^, k)
+    out[0] = again[others]  # in the order they were in
+    for q in range(others):
+        out[1 + q] = again[q]
+    for q in range(others + 1, k):
+        out[q] = again[q]
     return (out^, k)
 
 
-def spread4(pts: List[Vec3], dep: List[Real], n: Vec3) -> List[Int]:
-    """`spread4_core` over lists (hull and mesh callers, any number of
-    points)."""
-    var r = spread4_core(Span(pts), Span(dep), len(pts), n)
-    var out = List[Int](capacity=r[1])
-    for k in range(r[1]):
-        out.append(r[0][k])
-    return out^
+def _fill(
+    pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3, first: Real, rad2: Real, mut on: Array[Int, 4], mut k: Int,
+    stay: Int = -1,
+):
+    """Add to the first `k` indices in `on` up to four in all. Of the points
+    `first` deep or deeper, which touch, one that lies clearly below those
+    picked goes before the one that adds the most area: a body that comes down
+    fast has its whole under side below the surface at the end of the step, but
+    it lands on the lowest corners (`test_manifold`, a box on its lower edge).
+    Then the others, by area."""
+    while first > Real.min and k < 4:
+        var was = k
+        _lowest_between(pts, dep, c, n, first, rad2, Real(2e-2), on, k)
+        if k == was:
+            _widen(pts, dep, c, n, first, rad2, on, k, k + 1, stay)
+        if k == was:
+            _lowest_between(pts, dep, c, n, first, rad2, Real(1e-3), on, k)
+        if k == was:
+            break
+    _widen(pts, dep, c, n, Real.min, rad2, on, k, 4, stay)
+
+
+def _widen(
+    pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3, least: Real, rad2: Real, mut on: Array[Int, 4], mut k: Int,
+    upto: Int = 4, stay: Int = -1,
+):
+    """Add to the first `k` indices in `on` (at least one) those of the first
+    `c` points, `least` deep or deeper, that add the most to the polygon they
+    span, until there are `upto` or no point adds any: to one point the
+    farthest from it, to two the farthest from the line through them, to three
+    the one that adds the largest triangle outside theirs. `stay` goes before
+    a point that adds no more than it does: the place was its own
+    (`spread4_core`), and it is the deepest.
+
+    A point less than a thousandth of the patch's radius (its square: `rad2`)
+    outside the polygon adds nothing: but for rounding it lies on a side or a
+    corner. A hull across the seams of a mesh has such a point at every
+    crossing of a seam with its outline, twice; in the place of a corner that
+    was still 0.2 mm above the floor it kept the hull rocking (ROADMAP
+    17.19)."""
+    var near2 = rad2 * Real(1e-6)
+    while k < upto:
+        var most = Real(0)
+        var next = -1
+        var kept = Real(0)
+        for i in range(c):
+            if dep[i] < least:
+                continue
+            var adds = Real(0)
+            if k == 1:
+                var d = pts[i] - pts[on[0]]
+                if dot(d, d) > near2:
+                    adds = dot(d, d)
+            for x in range(k):
+                for y in range(x + 1, k):
+                    var e = pts[on[y]] - pts[on[x]]
+                    var least2 = near2 * dot(e, e)
+                    var beyond = dot(cross(e, pts[i] - pts[on[x]]), n)
+                    if beyond * beyond <= least2:
+                        continue
+                    if k == 3:
+                        # three points in a line have no side to them: by
+                        # rounding (FMA), `i` could be inside all three edges
+                        var third = dot(cross(e, pts[on[3 - x - y]] - pts[on[x]]), n)
+                        if third * beyond > 0 and third * third > least2:
+                            continue  # on the triangle's side of this edge
+                    adds = max(adds, abs(beyond))
+            if i == stay:
+                kept = adds
+            if adds > most:
+                most = adds
+                next = i
+        if next < 0:
+            if k > 1:
+                next = _past_the_ends(pts, dep, c, least, near2, on, k)
+            if next < 0:
+                return
+        elif kept >= most * Real(0.999):
+            next = stay
+        on[k] = next
+        k += 1
+
+
+def _past_the_ends(
+    pts: Span[Vec3, _], dep: Span[Real, _], c: Int, least: Real, near2: Real, on: Array[Int, 4], k: Int
+) -> Int:
+    """Of the points `least` deep or deeper that add no area to the first `k` in `on`, the one farthest past the ends of
+    the line on which they all are then, or -1. (An edge across a mesh has its points in a line. Where the deepest
+    is not at an end, the end farther from it was the second, and the other end had no contact.)"""
+    var e = pts[on[1]] - pts[on[0]]
+    var lo = Real(0)
+    var hi = Real(0)
+    for q in range(1, k):
+        var t = dot(pts[on[q]] - pts[on[0]], e)
+        lo = min(lo, t)
+        hi = max(hi, t)
+    var most = sqrt(near2 * dot(e, e))
+    var next = -1
+    for i in range(c):
+        if dep[i] < least:
+            continue
+        var t = dot(pts[i] - pts[on[0]], e)
+        var past = max(lo - t, t - hi)
+        if past > most:
+            most = past
+            next = i
+    return next
+
+
+def _lowest_between(
+    pts: Span[Vec3, _], dep: Span[Real, _], c: Int, n: Vec3, least: Real, rad2: Real, share: Real,
+    mut on: Array[Int, 4], mut k: Int,
+):
+    """Add to the first `k` indices in `on`, if they are two or three, that of
+    the first `c` points, `least` deep or deeper, that lies lowest below the line
+    or the triangle they span (below the nearest place on it, for a point
+    beside it), and by more than `share` of the patch's radius. It may add no
+    area, so `_widen` leaves it out; but held up by the others alone it would
+    come to lie that much too deep. (A hull came down at 25 rad/s on three
+    corners almost in a line; without a contact the one in the middle went
+    12 mm into the floor.)"""
+    if k < 2 or k > 3:
+        return
+    var most = sqrt(rad2) * share
+    var same2 = rad2 * Real(1e-6)
+    var next = -1
+    for i in range(c):
+        if dep[i] < least or i == on[0] or i == on[1] or (k == 3 and i == on[2]):
+            continue
+        var held = dep[on[0]]
+        var inside = False
+        if k == 3:
+            var e = pts[on[1]] - pts[on[0]]
+            var f = pts[on[2]] - pts[on[0]]
+            var d = pts[i] - pts[on[0]]
+            var area = dot(cross(e, f), n)
+            if area * area > same2 * max(dot(e, e), dot(f, f)):  # not three in a line
+                var u = dot(cross(d, f), n) / area
+                var v = dot(cross(e, d), n) / area
+                inside = u >= 0 and v >= 0 and u + v <= 1
+                held += (dep[on[1]] - dep[on[0]]) * u + (dep[on[2]] - dep[on[0]]) * v
+        if not inside:
+            var near = Real.max
+            for x in range(k):
+                for y in range(x + 1, k):
+                    var e = pts[on[y]] - pts[on[x]]
+                    var d = pts[i] - pts[on[x]]
+                    e = e - n * dot(e, n)  # seen along n
+                    d = d - n * dot(d, n)
+                    var t = min(max(dot(d, e) / max(dot(e, e), Real(1e-30)), 0), 1)
+                    var by = d - e * t
+                    var there = dep[on[x]] + (dep[on[y]] - dep[on[x]]) * t
+                    if dot(by, by) < near - same2:
+                        near = dot(by, by)
+                        held = there
+                    elif dot(by, by) <= near + same2:  # as near: where two edges meet, or three points are in a line
+                        held = max(held, there)
+        if dep[i] - held > most:
+            most = dep[i] - held
+            next = i
+    if next >= 0:
+        on[k] = next
+        k += 1
+
+
+def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach()) -> List[Int]:
+    """At most four of the contact points of a hull, a mesh or a distance
+    field, any number of them, `n` from the body that moves by `move` to the
+    other: `spread4_core`, and those that touch before the step ends come
+    first.
+
+    The lower side of a hull may be several facets a fraction of a degree
+    apart, and it lies on the corners of all of them. A corner left out for a
+    wider point that does not touch yet sinks, is taken for another in turn,
+    and the hull rocks for ever. A corner that comes down in this step counts
+    as much as one that lies: a plate fell flat on a floor of 10 cm squares,
+    four points at one end of it touched, and the other end, 15 mm above the
+    floor and left without a contact, went 54 mm through it (ROADMAP 17.19)."""
+    var soon = List[Real](capacity=len(pts))
+    for i in range(len(pts)):
+        soon.append(move.depth(pts[i], dep[i], n))
+    var r = spread4_core(Span(pts), Span(soon), len(pts), n, True)
+    return [r[0][k] for k in range(r[1])]
 
 
 def _face_manifold(
@@ -409,8 +704,7 @@ def _face_manifold(
 
     `spec` > 0 (speculative margin, `box_box_manifold`): the incident face is
     the real one, so the points lie on the body; the reference side planes
-    are moved out by `spec`, and each depth is the real separation plus
-    `2 spec` (the depth the two boxes inflated by `spec` would report)."""
+    are moved out by `spec`, and each depth is the real one plus `2 spec`."""
     var nf = rax[j] * sign  # reference face outward normal (toward incident)
     # incident face: axis of the incident box most anti-parallel to nf
     var best_k = 0
@@ -492,6 +786,25 @@ def _face_manifold(
     return m
 
 
+def _closest_on_edges(
+    pa: Vec3, ua: Vec3, ha: Real, pb: Vec3, ub: Vec3, hb: Real
+) -> Tuple[Vec3, Vec3]:
+    """Closest points of two box edges, each given by its midpoint, unit
+    direction and half length; the edges must not be parallel. Unlike
+    `_seg_seg_closest`, no cut-off depends on the size of the boxes."""
+    var d = pb - pa
+    var c = dot(ua, ub)
+    var qa = dot(ua, d)
+    var qb = dot(ub, d)
+    var l = cross(ua, ub)
+    var s = min(max((qa - c * qb) / dot(l, l), -ha), ha)
+    var t = c * s - qb
+    if abs(t) > hb:
+        t = hb if t > 0 else -hb
+        s = min(max(c * t + qa, -ha), ha)
+    return (pa + ua * s, pb + ub * t)
+
+
 def box_box_manifold(
     ca: Vec3,
     axa: Axes3,
@@ -503,26 +816,30 @@ def box_box_manifold(
 ) -> ContactManifold[3]:
     """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
 
-    `spec` >= 0 is the speculative inflation of each box's half extents
-    (`contact_gen.try_pair`: half the pair margin). The separating-axis test
-    and the depths are those of the inflated boxes, but the points come from
-    the real boxes: inflating the extents also moved the points sideways by
-    `spec`, so a 0.1 m box at 50 m/s (margin 0.85 m) got contact points
-    0.527 m from its centre, and a head-on hit left it spinning at 28 rad/s
-    (ROADMAP 17.19, 2026-11-25)."""
-    var hai = ha + Vec3(spec, spec, spec, 0)
-    var hbi = hb + Vec3(spec, spec, spec, 0)
+    `spec` >= 0 is half the speculative margin (`contact_gen.try_pair`): the
+    boxes may be up to `2 spec` apart, and each depth is the real one plus
+    `2 spec`. Everything is measured on the real boxes. Growing the extents by
+    `spec` instead moves a corner or an edge out by more than `spec` (1.41 and
+    1.73 times), so a box on its edge or corner was held off the floor (#325),
+    and it moves the points sideways: a 0.1 m box at 50 m/s (margin 0.85 m)
+    got contact points 0.527 m from its centre, and a head-on hit left it
+    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25)."""
+    var gap = 2 * spec
     var t = cb - ca
+    # What an overlap may be off by: an axis that should lie in the face of a
+    # floor of 1000 m leans out of it by the last bit.
+    var rounding = Real(1e-6) * (ha[0] + ha[1] + ha[2] + hb[0] + hb[1] + hb[2])
     var best_overlap = Real(1e30)
     var best_axis = Vec3(0, 0, 0, 0)
     var best_is_a = True
     var best_j = 0
-    # 6 face axes (preferred), then 9 edge-cross axes with a 5% penalty.
+    # 6 face axes, then 9 edge-cross axes, taken only if they are better by 5 %
+    # and by more than rounding.
     for j in range(3):
         var l = axa[j]
-        var overlap = _proj_radius(axa, hai, l) + _proj_radius(axb, hbi, l) - abs(
+        var overlap = _proj_radius(axa, ha, l) + _proj_radius(axb, hb, l) - abs(
             dot(t, l)
-        )
+        ) + gap
         if overlap < 0:
             return ContactManifold[3].miss()
         if overlap < best_overlap:
@@ -532,18 +849,30 @@ def box_box_manifold(
             best_j = j
     for j in range(3):
         var l = axb[j]
-        var overlap = _proj_radius(axa, hai, l) + _proj_radius(axb, hbi, l) - abs(
+        var overlap = _proj_radius(axa, ha, l) + _proj_radius(axb, hb, l) - abs(
             dot(t, l)
-        )
+        ) + gap
         if overlap < 0:
             return ContactManifold[3].miss()
-        if overlap < best_overlap:
+        # Face to face the two axes are as good as each other but for rounding.
+        # The larger face is the reference then, so that the points are the
+        # corners of the smaller one, whichever box is `a`. With `spec` they
+        # were up to that far outside it when the smaller one was the
+        # reference: a 0.2 m cube that landed flat at 50 m/s went 12 cm into
+        # the floor when it had been added before the floor.
+        var level = best_is_a and abs(overlap - best_overlap) < Real(1e-4) * min(ha[best_j], hb[j]) + rounding
+        level = level and abs(dot(l, best_axis)) > Real(0.99999)
+        var ka = (best_j + 1) % 3
+        var larger = hb[(j + 1) % 3] * hb[(j + 2) % 3] > ha[ka] * ha[(ka + 1) % 3]
+        if (larger if level else overlap < best_overlap):
             best_overlap = overlap
             best_axis = l
             best_is_a = False
             best_j = j
     var best_edge_axis = Vec3(0, 0, 0, 0)
     var best_edge_overlap = Real(1e30)
+    var ea = 0
+    var eb = 0
     for ja in range(3):
         for jb in range(3):
             var l = cross(axa[ja], axb[jb])
@@ -551,30 +880,34 @@ def box_box_manifold(
             if ll < Real(1e-10):
                 continue  # near-parallel edges: face axes cover this
             l = l / sqrt(ll)
-            var overlap = _proj_radius(axa, hai, l) + _proj_radius(
-                axb, hbi, l
-            ) - abs(dot(t, l))
+            var overlap = _proj_radius(axa, ha, l) + _proj_radius(
+                axb, hb, l
+            ) - abs(dot(t, l)) + gap
             if overlap < 0:
                 return ContactManifold[3].miss()
             if overlap < best_edge_overlap:
                 best_edge_overlap = overlap
                 best_edge_axis = l
-    if best_edge_overlap < best_overlap * Real(0.95):
-        # Edge-edge contact: single point midway between the closest edges.
+                ea = ja
+                eb = jb
+    if best_edge_overlap < best_overlap * Real(0.95) - rounding:
+        # Edge-edge contact: single point midway between the closest points of
+        # the two edges. An edge is at right angles to n, so only the other two
+        # axes say which of the four parallel edges it is (#325: the sign of
+        # the rounding error along the edge itself put the point at its end).
         var n = best_edge_axis
         if dot(t, n) < 0:
             n = -n
-        # supporting corners along +-n, then closest points of the two edges
         var pa = ca
-        for j in range(3):
-            var d = dot(axa[j], n)
-            pa = pa + axa[j] * (ha[j] * (Real(1) if d > 0 else Real(-1)))
         var pb = cb
         for j in range(3):
-            var d = dot(axb[j], n)
-            pb = pb + axb[j] * (hb[j] * (Real(-1) if d > 0 else Real(1)))
+            if j != ea:
+                pa = pa + axa[j] * (ha[j] if dot(axa[j], n) > 0 else -ha[j])
+            if j != eb:
+                pb = pb - axb[j] * (hb[j] if dot(axb[j], n) > 0 else -hb[j])
+        var w = _closest_on_edges(pa, axa[ea], ha[ea], pb, axb[eb], hb[eb])
         var m = ContactManifold[3].hit_along(n)
-        m.add((pa + pb) * Real(0.5), best_edge_overlap)
+        m.add((w[0] + w[1]) * Real(0.5), best_edge_overlap)
         return m
     # Face contact: clip incident against reference.
     if best_is_a:

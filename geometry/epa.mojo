@@ -15,7 +15,10 @@ The 3D path seeds its own tetrahedron from supports (GJK's simplex stores only
 CSO points, not the A/B pair) — GJK is still consulted first for the boolean.
 Each dim-specific helper is only ever instantiated at its own `dim` (guarded by
 `comptime if`), and SIMD points in Lists stay wrapped in structs (width-3
-realloc hazard, see gjk.mojo). Normals are oriented from `a` toward `b`.
+realloc hazard, see gjk.mojo). Normals point from `a` toward `b`: the
+polytope's outward normal as it is. It used to be turned round when the mean of
+b's vertices lay on the other side of a's, which pushed 16 of 1551 random
+tetrahedra (#326) and 66 of 2339 random triangles (#330) deeper into each other.
 """
 
 from .vec import WorldType, Real, Vec2, Vec3, dot, normalize, length, PadW, cross
@@ -46,18 +49,18 @@ def _epa2[dim: Int](
     """2D EPA. Only instantiated at dim == 2, so Vec lists are realloc-safe."""
     var poly = List[SIMD[WorldType, PadW[dim]]]()
     # Seed from the simplex's (up to 3) distinct points.
-    poly.append(simplex.pa)
-    if not _same[dim](simplex.pb, simplex.pa):
-        poly.append(simplex.pb)
-    if not _same[dim](simplex.pc, simplex.pa) and not _same[dim](simplex.pc, simplex.pb):
-        poly.append(simplex.pc)
-
-    var ca = _centroid[dim](a)
-    var cb = _centroid[dim](b)
+    var pa = simplex.pa.cast[WorldType]()
+    var pb = simplex.pb.cast[WorldType]()
+    var pc = simplex.pc.cast[WorldType]()
+    poly.append(pa)
+    if not _same[dim](pb, pa):
+        poly.append(pb)
+    if not _same[dim](pc, pa) and not _same[dim](pc, pb):
+        poly.append(pc)
 
     if len(poly) < 3:
         # Degenerate seed (shapes barely touching): fall back to centroid dir.
-        var n = normalize(cb - ca)
+        var n = normalize(_centroid[dim](b) - _centroid[dim](a))
         return EpaResult[dim](True, n, Real(1e-4))
 
     # Ensure CCW winding so edge right-normals point outward.
@@ -100,9 +103,7 @@ def _epa2[dim: Int](
                 newpoly.append(sp)
         poly = newpoly^
 
-    # Orient from a -> b.
-    if dot(cb - ca, result_n) < 0:
-        result_n = -result_n
+    # The polygon's outward normal is the way out of a - b, from a to b, wherever the two middles are.
     return EpaResult[dim](True, result_n, result_d)
 
 
@@ -152,8 +153,7 @@ def gjk_collide[dim: Int](
 struct Witness[dim: Int](Copyable, ImplicitlyCopyable, Movable):
     """Penetration contact with witness points: the deepest point of each
     shape, recovered barycentrically from EPA's closest face. Up to float
-    error `point_a - point_b == normal * depth` (sign flips only when the
-    centroid a->b orientation disagrees with the face normal)."""
+    error `point_a - point_b == normal * depth`."""
 
     var hit: Bool
     var normal: SIMD[WorldType, PadW[Self.dim]]  # points from a -> b
@@ -349,12 +349,7 @@ def epa3[A: Support3, B: Support3](a: A, b: B) -> Witness[3]:
     var l0 = 1 - l1 - l2
     var pa = v0.sa * l0 + v1.sa * l1 + v2.sa * l2
     var pb = v0.sb * l0 + v1.sb * l1 + v2.sb * l2
-    var depth = f.d if f.d > 0 else Real(0)
-    # Orient from a -> b, matching the 2D path.
-    var n = f.n
-    if dot(b.center_point() - a.center_point(), n) < 0:
-        n = -n
-    return Witness[3](True, n, depth, pa, pb)
+    return Witness[3](True, f.n, max(f.d, 0), pa, pb)
 
 
 def epa_witness3(a: ConvexPoly[3], b: ConvexPoly[3]) -> Witness[3]:

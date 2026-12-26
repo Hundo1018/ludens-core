@@ -1,21 +1,23 @@
 # tier: integration
 """Mesh contact reduction (ROADMAP 17.19, `SolverConfig.reduce_mesh_contacts`).
 
-A box on a fine heightfield gets one manifold per triangle it overlaps;
-with reduction on, the coplanar ones of equal material merge into one of
-at most 4 points.
+A box on a fine heightfield gets one manifold per triangle that has one of
+its lower corners (one per triangle under it until #326: 22 and more); with
+reduction on, the coplanar ones of equal material merge into one of at most
+4 points.
 
   1. 100 boxes (0.8 x 0.6 x 0.8 m) sliding at 2 m/s on a flat heightfield
-     of 0.25 m cells for 2 s, off vs on: manifolds per box drop from tens
-     to 1; rest height equal within 1.5 mm; slide distance equal within 2 %
+     of 0.25 m cells for 2 s, off vs on: manifolds per box drop from one a
+     corner to 1; rest height equal within 0.01 mm; slide distance equal within 2 %
      and within 2 % of v^2 / (2 mu g) = 0.408 m. The heightfield's
      active-edge guard is on (`set_active_angle`): without it a triangle
-     overlapping the footprint in a sliver at an edge gets SAT's box-side
-     axis as its normal, and those side contacts stop the slide after
-     0.099 m (with or without reduction; measured in 17.19).
+     overlapping the footprint in a sliver at an edge gets the box's side
+     as its normal, and those side contacts stop the slide after 0.08 m
+     (with or without reduction).
   2. A box in a V valley (two 30-degree slopes) keeps one manifold per
-     slope plus the crease edge's (at most 3, from 22) and rests where it
-     rests without reduction (1 mm).
+     slope (from 8; at most 3, with one for the crease) and, from five
+     starts, rests flat on a slope with its lower edge in the crease (1 mm),
+     as without reduction.
   3. A box straddling a material boundary (left half friction 0.05, right
      1.0) keeps one up-facing manifold per material.
   4. The guard on a trimesh (`set_mesh_active_angle`, computed from shared
@@ -82,8 +84,12 @@ def sliding(reduce: Bool) raises -> Tuple[Real, Real, Real, Real]:
     return (per, up, y, x)
 
 
-def valley(reduce: Bool) raises -> Tuple[Int, Real]:
-    """V valley along z: height = |x| tan 30; (manifolds at the end, rest x)."""
+def valley(reduce: Bool, x0: Real) raises -> Tuple[Int, Real]:
+    """V valley along z: height = |x| tan 30; (manifolds at the end, rest x).
+
+    Friction 0.2, well below tan 30 = 0.577. At the default 0.5 the box also
+    comes to rest wedged between the two slopes (11 of 24 starts, 16
+    iterations per substep), so where it rests depends on how it fell."""
     var sc = ContactScene6[QuatBody6]()
     var hs = List[Real]()
     for _ in range(41):
@@ -91,9 +97,10 @@ def valley(reduce: Bool) raises -> Tuple[Int, Real]:
             hs.append(abs(Real(i) * 0.25 - 5) * 0.57735)
     var vid = sc.add_heightfield(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3.box(1, 1, 1, 1)), hs, 41, 41, 0.25, -5, -5)
     sc.set_mesh_active_angle(vid, 0.1)
-    var b = sc.add(QuatBody6.at_rest(Vec3(0.3, 1.2, 0.1, 0), Inertia3.box(1, 0.3, 0.3, 0.3)), Vec3(0.3, 0.3, 0.3, 0), False)
+    var b = sc.add(QuatBody6.at_rest(Vec3(x0, 1.2, 0.1, 0), Inertia3.box(1, 0.3, 0.3, 0.3)), Vec3(0.3, 0.3, 0.3, 0), False)
     var cfg = SolverConfig()
     cfg.reduce_mesh_contacts = reduce
+    cfg.default_friction = 0.2
     for _ in range(180):
         sc.step(DT, G, cfg)
     return (len(sc.cache), sc.pose(b).pos[0])
@@ -153,14 +160,26 @@ def main() raises:
     var off = sliding(False)
     var on = sliding(True)
     print("sliding on 0.25 m heightfield: manifolds per box off", off[0], " on", on[0], "  up-facing off", off[1], " on", on[1], "  rest y", off[2], on[2], "  travel", off[3], on[3])
-    s.check(off[0] > 8 and on[0] == 1 and on[1] == 1, "tens of triangle manifolds per box become one")
-    # rest-height gap off / on: 0.76 mm at 4 x 4, 1.11 mm at the 4 x 2 default
-    # (17.100 item 4), measured
-    s.check(abs(off[2] - on[2]) < 0.0015 and abs(on[3] / off[3] - 1) < 0.02 and abs(on[3] / 0.408 - 1) < 0.02, "same rest height (1.5 mm) and slide distance (2 %), = v^2 / (2 mu g)")
-    var v0 = valley(False)
-    var v1 = valley(True)
+    s.check(off[0] == 4 and off[1] == 4, "without reduction a box has one manifold per lower corner")
+    s.check(on[0] == 1 and on[1] == 1, "with reduction these become one")
+    # the four points are the same ones either way (1.1 mm apart in height
+    # while every triangle under the box had a manifold)
+    s.check(abs(off[2] - on[2]) < 1e-5 and abs(on[3] / off[3] - 1) < 0.02 and abs(on[3] / 0.408 - 1) < 0.02, "same rest height (0.01 mm) and slide distance (2 %), = v^2 / (2 mu g)")
+    var v0 = valley(False, 0.3)
+    var v1 = valley(True, 0.3)
     print("V valley: manifolds off", v0[0], " on", v1[0], "  rest x", v0[1], v1[1])
-    s.check(v1[0] >= 2 and v1[0] <= 3 and abs(v1[1] - v0[1]) < 0.001, "a box in a V valley keeps one manifold per slope (+ crease) and rests where it did")
+    # flat on the left slope, lower edge in the crease: 0.3 up the slope and 0.3 along its normal
+    comptime REST: Real = 0.3 * (0.5 - 0.8660254)
+    var fewest = v1[0]
+    var most = v1[0]
+    var worst = max(abs(v0[1] - REST), abs(v1[1] - REST))
+    for x0 in [Real(0.2), 0.25, 0.35, 0.4]:
+        var on = valley(True, x0)
+        fewest = min(fewest, on[0])
+        most = max(most, on[0])
+        worst = max(worst, abs(on[1] - REST), abs(valley(False, x0)[1] - REST))
+    s.check(fewest >= 2 and most <= 3, "a box in a V valley keeps one manifold per slope (+ crease)")
+    s.check(worst < 0.001, "with and without reduction it rests flat on a slope, its edge in the crease")
     var nb = boundary()
     print("material boundary: up-facing manifolds", nb)
     s.check(nb == 2, "one up-facing manifold per material across a boundary")

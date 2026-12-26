@@ -66,7 +66,7 @@ def build(mut cs: ColliderSet) raises -> NarrowBatch:
     for _ in range(PAIRS):
         var i = Int(r.next() * 48) % 48
         var j = (i + 1 + Int(r.next() * 47)) % 48
-        nb.add_pair(cs, i, j, pose(r), pose(r), r.range(0, 0.05), Vec3(0.01, 0.01, 0.01, 0))
+        nb.add_pair(cs, i, j, pose(r), pose(r), r.range(0, 0.05))
     return nb^
 
 
