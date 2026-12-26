@@ -200,7 +200,6 @@ from .dim_over import (
     OverPoint,
     Plate,
     PlateHit,
-    outside,
     points_over,
     plate_cast,
     plate_gap,
@@ -208,8 +207,9 @@ from .dim_over import (
     OVER_MAX,
     STEEPEST,
 )
+from .flyby import flies_past, outside
 from .dim_tiles import CellMark, TileSheet, fewest, near_cell
-from .tile2d import ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, holds, solid_for_cast
+from .tile2d import ALL_AROUND, ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, holds, solid_for_cast
 
 
 enum DimChange(Equatable, ImplicitlyCopyable, Writable):
@@ -966,6 +966,7 @@ enum Meets(Equatable, ImplicitlyCopyable, Writable):
 # sides of a plane that a 3D body may lie on (`_Slice.sides`)
 comptime ABOVE = 1
 comptime BELOW = 2
+comptime ANY_CELL = -2  # of a tile map (`MixedWorld._lies`)
 comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld._met`): across, and it held
 
 comptime _RISE: Real = 3.7320508 * FACE_DEPTH  # tangent of 75 degrees (`STEEPEST`)
@@ -2333,6 +2334,8 @@ struct MixedWorld(Movable):
                 if points_over(self.w3.world_shape[s.a], self._above(s, j, met, dt), plate, pts, Real.max):
                     return met
         var sides = self._new_sides(s, j, met)
+        if sides == 0 and met == 0 and self._parts(s, j, m):
+            sides = ABOVE if s.comes < 0 else BELOW
         if sides != 0 and m.count > 0:
             sides &= self._shallow_at(s, m)
         # thin or standing on a corner there: the side of its centre first
@@ -2342,6 +2345,17 @@ struct MixedWorld(Movable):
                 return side
         pts.clear()
         return 0
+
+    def _parts(self, s: _Slice, j: Int, m: Manifold2) -> Bool:
+        """Does a ball come to the plane of `s` while its cross-section moves
+        away from 2D body j or a tile (-1)? Then nothing in the plane holds
+        it, and it meets the rim along the normal or not at all."""
+        if self.w3.shape[s.a].kind != SHAPE3_SPHERE or m.count != 1 or s.comes * s.centre[2] >= 0:
+            return False
+        var by = self._velocity(s.plane, j)
+        if j >= 0:
+            by = by + cross_sv(self.w2s[s.plane].w[j], m.point(0).point - self.w2s[s.plane].c[j])
+        return dot2(s.v - by, m.normal) < 0
 
     def _has_room(self, s: _Slice, way: Vec2) -> Bool:
         """Can the cross-section of `s` move `way` in the plane, or does it get
@@ -3039,10 +3053,11 @@ struct MixedWorld(Movable):
             var pl = self.planes[pk]
             ref ws = self.w3.world_shape[i]
             me.half = Vec2(_extent(ws, pl.u), _extent(ws, pl.v)) + LINEAR_SLOP
-            var touched = self._touched_cells(s, dt)
+            var touched = self._touched_cells(s, sides != 0 and self._pressed(pk), dt)
             sunk = self._sunk_side(s, met, touched)
             me.sides |= sunk
             var all_of_them = True
+            var bare = self._hits_bare(s, touched, dt)
             for k in range(len(touched)):
                 ref t = touched[k]
                 ref g = self.w2s[pk].tiles
@@ -3053,7 +3068,7 @@ struct MixedWorld(Movable):
                     var over = List[OverPoint]()
                     side = self._lies_on(me, -1, plate, met if met != 0 else sunk, dt, t.m, over)
                 if side == 0:
-                    self._cross_add(s, -1, t.m, t.cell)
+                    self._cross_add(s, -1, t.m, dt, t.cell, bare)
                 all_of_them = all_of_them and (side == sunk or t.gap() >= 0)
                 sides |= side
                 cells.append(CellMark(t.cell, side))
@@ -3083,9 +3098,10 @@ struct MixedWorld(Movable):
         for k in range(len(kept)):
             self._face_add(s, -1, on[kept[k]].side, pts[kept[k]], on[kept[k]].cell)
 
-    def _touched_cells(self, s: _Slice, dt: Real) -> List[_Touched]:
+    def _touched_cells(self, s: _Slice, lies: Bool, dt: Real) -> List[_Touched]:
         """The cells of the tile map that the cross-section of `s` touches, or
-        can reach within this tick."""
+        can reach within this tick. A body that `lies` on the map or comes
+        down on it, pressed on it, is on the one-way cells too, however deep it came down."""
         ref g = self.w2s[s.plane].tiles
         var spec = SPECULATIVE + len2(s.v) * dt
         var b = s.placed.bounds()
@@ -3100,12 +3116,11 @@ struct MixedWorld(Movable):
         var middle = Optional(mid) if clear and outside(s.placed, mid) <= 0 else None
         var out = List[_Touched]()
         for y in range(near[1], near[3] + 1):
+            var depth = Real.max if self._stood_on_row(s, y) else ONE_WAY_TOLERANCE
             for x in range(near[0], near[2] + 1):
-                var kind = g.get(x, y)
-                if kind == Tile.empty:
+                if g.get(x, y) == Tile.empty:
                     continue
-                var depth = Real.max if kind == Tile.one_way and self._stood_on_row(s, y) else ONE_WAY_TOLERANCE
-                var m = collide_tile(g, x, y, s.placed, spec, one_way, depth, middle).flipped()
+                var m = collide_tile(g, x, y, s.placed, spec, one_way, depth, middle, ALL_AROUND if lies else 0).flipped()
                 if m.count > 0:
                     out.append(_Touched(y * g.width + x, m))
         return out^
@@ -3129,8 +3144,8 @@ struct MixedWorld(Movable):
         return 0
 
     def _stood_on_row(self, s: _Slice, y: Int) -> Bool:
-        """Did the 3D body of `s` stand on a one-way cell of this row in the
-        last tick? Then it is still above them, however deep its cross-section
+        """Did the 3D body of `s` stand on a cell of this row in the last tick?
+        Then it is still above the one-way ones, however deep its cross-section
         is: a box that turns on the row's edge sinks more than the 2 cm that a
         2D body never does."""
         ref g = self.w2s[s.plane].tiles
@@ -3139,7 +3154,7 @@ struct MixedWorld(Movable):
             ref c = self.prev_cross[was]
             if c.plane != s.plane or c.a != s.a or c.b != -1 or c.gen_a != self.w3.gen[s.a]:
                 break
-            if c.cell // g.width == y and g.kinds[c.cell] == Tile.one_way:
+            if c.cell // g.width == y and (g.kinds[c.cell] == Tile.one_way or (g.kinds[c.cell] == Tile.solid and c.normal[1] < Real(-0.7))):
                 return True
             was += 1
         return False
@@ -3223,7 +3238,7 @@ struct MixedWorld(Movable):
                 continue
             var how = self._meet(s, j, self._met(s, j), dt, m, pts, side)
             if how == Meets.across:
-                self._cross_add(s, j, m)
+                self._cross_add(s, j, m, dt)
             elif how == Meets.face:
                 for k in range(len(pts)):
                     self._face_add(s, j, side, pts[k])
@@ -3293,15 +3308,70 @@ struct MixedWorld(Movable):
             self.w2s[pk].w[b] = self.w2s[pk].w[b] + ib * dot(j, pn)
         return now
 
-    def _cross_add(mut self, s: _Slice, j: Int, m: Manifold2, cell: Int = -1):
+    def _flies_past(self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int) -> Bool:
+        """Does a ball pass 2D body j or a tile (-1) without its cross-section
+        coming to it in this tick? The contact in the plane takes the
+        cross-section and the normal as fixed, and pushed the ball aside in
+        the air. The contact along the normal goes by the same condition
+        (`Sheet.passed_by`): where only that one was left out, this one
+        stopped balls that were sunk in the tiles."""
+        if m.count != 1 or self.w3.shape[s.a].kind != SHAPE3_SPHERE or m.point(0).separation <= 0:
+            return False
+        var at = Vec2(s.centre[0], s.centre[1])
+        var within = self.w3.shape[s.a].r + SPECULATIVE
+        if j < 0:
+            ref g = self.w2s[s.plane].tiles
+            return flies_past(g.cell_shape(cell % g.width, cell // g.width), at, Vec2(0, 0), 0, at, s.centre[2], s.v, s.comes, within, dt)
+        ref w = self.w2s[s.plane]
+        return flies_past(w.world_shape[j], w.c[j], w.v[j], w.w[j], at, s.centre[2], s.v, s.comes, within, dt)
+
+    def _hits_bare(self, s: _Slice, touched: List[_Touched], dt: Real) -> Bool:
+        """Does a ball come to a one-way cell in this tick, and to none of the
+        cells it has `touched`? The next cell of a row has no contact yet, so
+        the contact with the one before has to stop the ball: without it a
+        ball that came slanting down got more than 2 cm in, and through.
+        Solid cells do not let go, and there the contact slowed balls that
+        were sunk in the tiles."""
+        if self.w3.shape[s.a].kind != SHAPE3_SPHERE or len(touched) == 0:
+            return False
+        ref g = self.w2s[s.plane].tiles
+        var at = Vec2(s.centre[0], s.centre[1])
+        var by = s.v * dt
+        var within = self.w3.shape[s.a].r + SPECULATIVE
+        var near = self._cells_in(
+            s.plane,
+            Vec2(min(at[0], at[0] + by[0]), min(at[1], at[1] + by[1])) - within,
+            Vec2(max(at[0], at[0] + by[0]), max(at[1], at[1] + by[1])) + within,
+        )
+        var low = s.placed.bounds()[0][1]
+        var bare = False
+        for y in range(near[1], near[3] + 1):
+            for x in range(near[0], near[2] + 1):
+                var kind = g.get(x, y)
+                if kind == Tile.empty:
+                    continue
+                if kind == Tile.one_way and (self.w3.drop_ticks[s.a] > 0 or low < g.top(y) - ONE_WAY_TOLERANCE):
+                    continue
+                if flies_past(g.cell_shape(x, y), at, Vec2(0, 0), 0, at, s.centre[2], s.v, s.comes, within, dt):
+                    continue
+                for k in range(len(touched)):
+                    if touched[k].cell == y * g.width + x:
+                        return False
+                bare = bare or kind == Tile.one_way
+        return bare
+
+    def _cross_add(mut self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int = -1, stays: Bool = False):
         """The rows of the 3D body's cross-section against 2D body j, or
-        against a cell of the tile map (-1)."""
+        against a cell of the tile map (-1). One that `stays` is made for a
+        ball that flies past too."""
         var pk = s.plane
         var i = s.a
         var pl = self.planes[pk]
         var centre = Vec2(s.centre[0], s.centre[1])
         var a_dyn = self.w3.motion[i] == Motion.dynamic
         var b_dyn = j >= 0 and self.w2s[pk].motion[j] == Motion.dynamic
+        if not stays and self._flies_past(s, j, m, dt, cell):
+            return
         var none = Vec3(0, 0, 0, 0)
         var mid2 = Vec2(0, 0)  # a point well inside the cross-section
         for k in range(s.placed.count):
@@ -4251,7 +4321,7 @@ struct MixedWorld(Movable):
             # a centre in the plane, over the 2D body, is on neither side
             if not h.hit or h.t >= best.t or dot(h.normal, h.normal) == 0:
                 continue
-            if j < 0 and self._on_seam(m.plane, cell, Vec2(h.normal[0], h.normal[1])):
+            if j < 0 and self._on_seam(m.plane, cell, Vec2(h.normal[0], h.normal[1]), way.pressed):
                 # where the next cell goes on there is only the face to come down on: a ball that slid over the floor
                 # stopped at every line
                 if abs(h.normal[2]) < STEEPEST or m.go[2] * h.normal[2] >= 0:
@@ -4270,14 +4340,15 @@ struct MixedWorld(Movable):
                 break
         return lands
 
-    def _on_seam(self, pk: Int, cell: Int, n: Vec2) -> Bool:
+    def _on_seam(self, pk: Int, cell: Int, n: Vec2, pressed: Bool) -> Bool:
         """Does a body that touches this cell of the tile map with the normal
-        `n` (its part in the plane) touch it where another cell goes on?"""
+        `n` (its part in the plane) touch it where another cell goes on? Of
+        the one-way cells, those that hold it, when it is `pressed` on them."""
         ref g = self.w2s[pk].tiles
         var l = len2(n)
         var x = cell % g.width
         var y = cell // g.width
-        return l > 0 and not holds(g, x, y, g.cell_shape(x, y), n / l)
+        return l > 0 and not holds(g, x, y, g.cell_shape(x, y), n / l, ALL_AROUND if pressed else 0)
 
     def _sweep_cells(mut self, m: _Move, way: _Way, mut best: PlateHit):
         """`_sweep_plate` for the cells of the plane's tile map. The first
@@ -4350,9 +4421,15 @@ struct MixedWorld(Movable):
             ball = shape_ball[2](mid, SWEEP_INSET * inner)
         # along a surface that it touches already nothing stops it
         var least_in = -_ALONG * sqrt(far2)
+        # a ball that leaves the plane on its way does not come to all that its cross-section would
+        var leaves = self.w3.shape[m.a].kind == SHAPE3_SPHERE and m.go[2] != 0
+        var from_ = Vec2(m.at[0], m.at[1])
+        var r = self.w3.shape[m.a].r
         for k in range(len(near)):
             var j = near[k]
             if self.w2s[pk].sensor[j] or not self._filter_ok(pk, m.a, j) or self._lies(_cross_key(pk, m.a, j)) != 0:
+                continue
+            if leaves and flies_past(self.w2s[pk].world_shape[j], from_, Vec2(0, 0), 0, from_, m.at[2], by, m.go[2], r, 1):
                 continue
             var h = self.w2s[pk]._cast_core(core, ball, by, self.w2s[pk].world_shape[j])
             if h.hit and h.t < best.t and (h.t > 0 or dot2(by, h.normal) < least_in):
@@ -4364,6 +4441,7 @@ struct MixedWorld(Movable):
             for k in range(section.count):
                 out = max(out, len2(section.vert(k) - mid))
             var cells = _CellsNear(g, mid, by, out + section.radius)
+            var lies = self._lies(_cross_key(pk, m.a, -1), ANY_CELL) != 0 and self._pressed(pk)
             for y in range(cells.y0, cells.y1 + 1):
                 for x in range(cells.x0, cells.x1 + 1):
                     if not solid_for_cast(g, x, y, low, by[1]) or not cells.has(x, y):
@@ -4373,9 +4451,13 @@ struct MixedWorld(Movable):
                     if self._lies_on_cell(pk, m.a, y * g.width + x) != 0:
                         continue
                     var tile = g.cell_shape(x, y)
+                    if leaves and flies_past(tile, from_, Vec2(0, 0), 0, from_, m.at[2], by, m.go[2], r, 1):
+                        continue
                     var h = self.w2s[pk]._cast_core(core, ball, by, tile)
+                    if not h.hit or h.t >= best.t or (h.t <= 0 and dot2(by, h.normal) >= least_in):
+                        continue
                     # not where the next cell goes on: a ball that rolled over the floor stopped there
-                    if h.hit and h.t < best.t and (h.t > 0 or dot2(by, h.normal) < least_in) and holds(g, x, y, tile, h.normal):
+                    if holds(g, x, y, tile, h.normal, ALL_AROUND if lies else 0):
                         best = h
         return best
 
@@ -4422,7 +4504,7 @@ struct MixedWorld(Movable):
     def _lies(self, key: Int, cell: Int = -1) -> Int:
         """The side on which the pair with this `_cross_key` has a contact along
         the normal in this tick, or 0. Of a tile map, one with this
-        cell: a ball that flew over one cell and came down on another behind a
+        cell, or with `ANY_CELL`: a ball that flew over one cell and came down on another behind a
         gap had one with the first. The rows are in the order of their
         keys."""
         var a = 0
@@ -4434,7 +4516,7 @@ struct MixedWorld(Movable):
             else:
                 b = mid
         while a < len(self.faces) and _cross_key(self.faces[a].plane, self.faces[a].a, self.faces[a].b) == key:
-            if self.faces[a].cell == cell:
+            if self.faces[a].cell == cell or cell == ANY_CELL:
                 return self.faces[a].side
             a += 1
         return 0
