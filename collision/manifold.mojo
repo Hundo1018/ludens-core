@@ -770,11 +770,15 @@ def _face_manifold(
     var face_off = dot(nf, rc + rax[j] * (rh[j] * sign))
     var room = Array[Real, 4](fill=spec)  # +u, -u, +v, -v
     if move and spec > 0:
-        for s in range(4):
-            var side = rax[u if s < 2 else v] * (Real(1) if s % 2 == 0 else Real(-1))
-            room[s] = min(spec, SIDE_SLACK * min(rh[u], rh[v]))
-            for i in range(4):
-                room[s] = max(room[s], side_room(dot(nf, quad4[i]) - face_off, move.value().goes(quad4[i]), nf, side)[0])
+        room = Array[Real, 4](fill=min(spec, SIDE_SLACK * min(rh[u], rh[v])))
+        for i in range(4):
+            var gap = dot(nf, quad4[i]) - face_off
+            if gap <= 0:
+                continue  # touches already: no room (`side_room`)
+            var way = move.value().goes(quad4[i])
+            for s in range(4):
+                var side = rax[u if s < 2 else v] * (Real(1) if s % 2 == 0 else Real(-1))
+                room[s] = max(room[s], side_room(gap, way, nf, side)[0])
     var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + room[0])
     pts = r[0].copy()
     count = r[1]

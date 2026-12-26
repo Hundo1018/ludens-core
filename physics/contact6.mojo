@@ -1266,6 +1266,17 @@ def _block_normal[B: Body6](
     mut bset: BodySet[B], mut pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
     h: Real, p_bias: Real, p_ms: Real, use_bias: Bool, max_push: Real,
 ) -> Bool:
+    """`_block_points` for the manifold's number of points (2 to 4)."""
+    comptime for cnt in range(2, 5):
+        if pr.m.count == cnt:
+            return _block_points[cnt](bset, pr, cache, co, n, h, p_bias, p_ms, use_bias, max_push)
+    return False
+
+
+def _block_points[B: Body6, //, cnt: Int](
+    mut bset: BodySet[B], mut pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
+    h: Real, p_bias: Real, p_ms: Real, use_bias: Bool, max_push: Real,
+) -> Bool:
     """ROADMAP 17.50 block solver: the normal impulses of a manifold's
     points solved together. A_ij = n·(velocity change at point i per unit
     impulse at point j); the rigid problem x >= 0, w = A x + b >= 0,
@@ -1276,7 +1287,6 @@ def _block_normal[B: Body6](
     active set fits; the caller then runs the per-point sweep. Anchors and
     `r × n` with its angular velocity change are those of `cache` (slot `co`),
     which carry the mass scale of each side (`_cs`, 17.19)."""
-    var cnt = pr.m.count
     var b = Array[Real, 4](fill=0)
     var ms = Array[Real, 4](fill=1)
     var A = Array[Real, 16](fill=0)
@@ -1300,34 +1310,22 @@ def _block_normal[B: Body6](
                 v += dot(cache.xan[ck], cache.wan[cj])
             if dyn_b:
                 v += dot(cache.xbn[ck], cache.wbn[cj])
-            A[k * cnt + j] = v
-            A[j * cnt + k] = v
+            A[k * 4 + j] = v
+            A[j * 4 + k] = v
     # b uses the unregularised A; then eps·I: four coplanar points give a
     # rank-3 A (three velocity DOFs), and the regularised solve picks the
     # least-norm split of the load (equal impulses under a uniform load)
     var tr = Real(0)
     for i in range(cnt):
-        if not (A[i * cnt + i] > 1e-12):
+        if not (A[i * 4 + i] > 1e-12):
             return False
         for j in range(cnt):
-            b[i] -= A[i * cnt + j] * pr.acc[j]
-        tr += A[i * cnt + i]
+            b[i] -= A[i * 4 + j] * pr.acc[j]
+        tr += A[i * 4 + i]
     for i in range(cnt):
-        A[i * cnt + i] += _BLOCK_EPS * tr / Real(cnt)
-    # active sets, largest first (full set = mask 2^cnt - 1)
-    var full = (1 << cnt) - 1
+        A[i * 4 + i] += _BLOCK_EPS * tr / Real(cnt)
     var x = Array[Real, 4](fill=0)
-    var found = False
-    for size in range(cnt, -1, -1):
-        for mask in range(full, -1, -1):
-            if _popcount(mask) != size:
-                continue
-            if _block_try(A, b, cnt, mask, x):
-                found = True
-                break
-        if found:
-            break
-    if not found:
+    if not _active_set[cnt](A, b, x):
         return False
     for k in range(cnt):
         var na = ms[k] * x[k]
@@ -1348,20 +1346,33 @@ def _popcount(m: Int) -> Int:
     return c
 
 
-def _block_try(A: Array[Real, 16], b: Array[Real, 4], cnt: Int, mask: Int, mut x: Array[Real, 4]) -> Bool:
-    """Solve A_SS x_S = -b_S for the active set `mask` (Gaussian elimination
-    with partial pivoting); True when x_S >= 0 and every inactive point's
-    w = (A x + b) >= 0."""
+def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
+    """The first active set that fits, largest first (the full set is mask
+    2^cnt - 1). The sets are fixed when compiling: the loops unroll and need
+    no bounds checks."""
+    comptime for less in range(cnt + 1):
+        comptime for i in range(1 << cnt):
+            comptime mask = (1 << cnt) - 1 - i
+            comptime if _popcount(mask) == cnt - less:
+                if _block_try[cnt, cnt - less, mask](A, b, x):
+                    return True
+    return False
+
+
+def _block_try[cnt: Int, m: Int, mask: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
+    """Solve A_SS x_S = -b_S for the active set `mask`, which has `m` points
+    (Gaussian elimination with partial pivoting); True when x_S >= 0 and every
+    inactive point's w = (A x + b) >= 0."""
     var idx = Array[Int, 4](fill=0)
-    var m = 0
+    var at = 0
     for k in range(cnt):
         if (mask >> k) & 1 == 1:
-            idx[m] = k
-            m += 1
+            idx[at] = k
+            at += 1
     var M = Array[Real, 20](fill=0)
     for r in range(m):
         for c in range(m):
-            M[r * (m + 1) + c] = A[idx[r] * cnt + idx[c]]
+            M[r * (m + 1) + c] = A[idx[r] * 4 + idx[c]]
         M[r * (m + 1) + m] = -b[idx[r]]
     for col in range(m):
         var piv = col
@@ -1395,7 +1406,7 @@ def _block_try(A: Array[Real, 16], b: Array[Real, 4], cnt: Int, mask: Int, mut x
         if (mask >> k) & 1 == 0:
             var w = b[k]
             for r in range(m):
-                w += A[k * cnt + idx[r]] * xs[r]
+                w += A[k * 4 + idx[r]] * xs[r]
             if w < -1e-9 * (1 + abs(b[k])):
                 return False
     return True
