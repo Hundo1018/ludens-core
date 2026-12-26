@@ -123,7 +123,10 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # scale of `max_mass_ratio` (`_block_normal` applies the per-side `_cs`).
     var contact_solver: ContactSolve
     # #358: a manifold that takes a blow faster than this (m/s) is solved as
-    # `block` for the step whatever `contact_solver` says; 0 = never.
+    # `block` for the step whatever `contact_solver` says, and so are the other
+    # contacts of the bodies it strikes (#398); 0 = never. With 0.5 a column of
+    # ten boxes that landed at 4 to 9 m/s stood up to 2 cm aside, with 0.1 less
+    # than 1 cm; a pile at rest costs the same.
     var block_hit_speed: Real
     # ROADMAP 17.19: in contact and core joint rows every dynamic body acts
     # with at least (heaviest body of its contact / joint group) / R -- a
@@ -172,7 +175,7 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.reuse_still_pairs = False
         self.max_contacts = 0
         self.contact_solver = .per_point
-        self.block_hit_speed = 0.5
+        self.block_hit_speed = 0.1
         self.max_mass_ratio = MASS_RATIO_DEFAULT
         self.stiffen_loaded = True
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:

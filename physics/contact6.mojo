@@ -140,7 +140,7 @@ struct ContactConstraint(Copyable, ImplicitlyCopyable, Movable):
     var hold_span: Real
     var hold_excess: Vec3
     var hold_excess_up: Int
-    # #358: its points are solved together this step (`mark_hits`).
+    # #358: its points are solved together this step (`_flat_blow`).
     var hit: Bool
 
     def __init__(out self, *, copy: Self):
@@ -1108,7 +1108,11 @@ def solve_contact[B: Body6, F: Int](
     # ROADMAP 17.50 block solver: all of a manifold's normal impulses at
     # once (a small LCP), then friction per point; one point, adhesion or
     # a singular block stays on the per-point Gauss-Seidel.
-    # A manifold that takes a blow is always solved so (#358, `mark_hits`).
+    # A manifold that takes a blow is always solved so (#358, `_flat_blow`),
+    # and so are the other contacts of the bodies it strikes (#398): one of
+    # them solved point by point turned the box, and a stack that landed fell.
+    if not pr.hit and bset.block_hit_speed > 0 and (bset.struck[pr.a] or bset.struck[pr.b]):
+        _strike(bset, pr)
     var blk = (BLOCK or pr.hit) and pr.m.count > 1 and adh == 0
     if blk:
         blk = _block_normal(bset, pr, cache, c - cache.base, n, h, p_bias, p_ms, use_bias, max_push)
@@ -1141,15 +1145,24 @@ def solve_contact[B: Body6, F: Int](
                 bias = max(-p_bias * d, -max_push)
                 ms = p_ms
                 isc = p_isc
-            var raw = -ms * (vn + bias) / denom - isc * pr.acc[k]
-            var lo = Real(0)
-            if adh > 0 and d > -_ADH_GAP:
-                lo = -adh
-            var new_acc = max(pr.acc[k] + raw, lo)
-            var dl = new_acc - pr.acc[k]
-            pr.acc[k] = new_acc
-            if dl != 0:
-                _push(bset, pr.a, pr.b, n, dl, cache.la[co], cache.lb[co], cache.wan[ci], cache.wbn[ci])
+            if k == 0 and not pr.hit and bset.block_hit_speed > 0 and pr.m.count > 1 and adh == 0:
+                # closing by more than the gap allows, or about to give an
+                # impulse back
+                var fast = -vn > bset.block_hit_speed and vn + bias < 0
+                fast = fast or (vn > bset.block_hit_speed and pr.acc[0] > 0)
+                if fast and _flat_blow(bset, pr, cache, co, n):
+                    _strike(bset, pr)
+                    blk = _block_normal(bset, pr, cache, co, n, h, p_bias, p_ms, use_bias, max_push)
+            if not blk:
+                var raw = -ms * (vn + bias) / denom - isc * pr.acc[k]
+                var lo = Real(0)
+                if adh > 0 and d > -_ADH_GAP:
+                    lo = -adh
+                var new_acc = max(pr.acc[k] + raw, lo)
+                var dl = new_acc - pr.acc[k]
+                pr.acc[k] = new_acc
+                if dl != 0:
+                    _push(bset, pr.a, pr.b, n, dl, cache.la[co], cache.lb[co], cache.wan[ci], cache.wbn[ci])
         # Coulomb friction: tangent impulses clamped to pair_mu * lambda_n.
         # an adhesive point's normal impulse may be negative; it gives no grip
         var lam = pr.acc[k] if pr.acc[k] > 0 else Real(0)
@@ -1204,35 +1217,49 @@ def solve_contact[B: Body6, F: Int](
         _solve_rolling(bset, pr, n)
 
 
-def mark_hits[B: Body6](bset: BodySet[B], mut pairs: List[ContactConstraint], speed: Real):
-    """Sets `hit` where a manifold takes a blow this step (#358): a point
-    closes faster than `speed`, or the impulse it starts from (the blow of the
-    last substep before) moves the lighter body by more than that. One point
-    after the other gives the first most of the blow; the body turns, and the
-    relax sweeps do not take that back: a cube that met a wall flat left it at
-    up to 2 % of its speed.
+def _strike[B: Body6](mut bset: BodySet[B], mut pr: ContactConstraint):
+    """The manifold takes a blow: its points are solved together for the rest
+    of the step, and so are those of the other contacts of its bodies."""
+    pr.hit = True
+    if bset.is_dynamic(pr.a):
+        bset.struck[pr.a] = True
+    if bset.is_dynamic(pr.b):
+        bset.struck[pr.b] = True
 
-    Only a flat blow, all points at about one speed. Where a body turns into
-    another the points' speeds change within the step, and there the uneven
-    share happens to stop it sooner: a 4 m plank at 20 rad/s got 12 mm deep
-    with its points together and 8 mm one by one."""
-    for ref pr in pairs:
-        pr.hit = False
-        if speed <= 0 or pr.m.count < 2:
-            continue
-        var most = -pr.vn0[0]
-        var least = most
-        var total = Real(0)
-        for k in range(pr.m.count):
-            most = max(most, -pr.vn0[k])
-            least = min(least, -pr.vn0[k])
-            total += pr.acc[k]
-        var inv = Real(0)
-        if bset.is_dynamic(pr.a):
-            inv = bset.bodies[pr.a].inv_mass() * _cs(bset, pr.a)
-        if bset.is_dynamic(pr.b):
-            inv = max(inv, bset.bodies[pr.b].inv_mass() * _cs(bset, pr.b))
-        pr.hit = (most > speed or total * inv > speed) and most - least <= 0.25 * max(most, speed)
+
+def _flat_blow[B: Body6](
+    bset: BodySet[B], pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
+) -> Bool:
+    """Whether a manifold takes a blow right now, and a flat one: all its
+    points are to change their speed by about the same, for the size of the
+    blow (#358). One point after
+    the other gives the first most of the blow; the body turns, and the relax
+    sweeps do not take that back: a cube that met a wall flat left it at up to
+    2 % of its speed.
+
+    Judged while solving, not at the start of the step: in a stack that lands
+    only the lowest box meets something then; the blow comes to the next one
+    when that box has stopped (#398). A blow also comes back: the step after it
+    starts from its impulse, which throws the boxes apart until the points have
+    given it back, and one by one they turn them as well. A pile at rest does
+    neither, whatever it weighs.
+
+    Not where a body turns into another: there the points' speeds change within
+    the step, and the uneven share happens to stop it sooner: a 4 m plank at
+    20 rad/s got 0.62 mm deep with its points together and 0.09 mm one by one
+    (mean of 200)."""
+    var most = -Real.max
+    var least = Real.max
+    var total = Real(0)
+    for k in range(pr.m.count):
+        var ck = 4 * co + k
+        total += pr.acc[k]
+        var speed = _vrel(bset, pr.a, pr.b, n, cache.xan[ck], cache.xbn[ck])
+        most = max(most, speed)
+        least = min(least, speed)
+    # against the whole blow, not what is left of it in this sweep
+    var blow = max(max(abs(most), abs(least)), total * max(cache.la[co], cache.lb[co]))
+    return most - least <= 0.25 * max(blow, bset.block_hit_speed)
 
 
 def _block_normal[B: Body6](

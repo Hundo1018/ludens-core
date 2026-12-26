@@ -104,7 +104,6 @@ from .contact6 import (
     make_contact,
     cache_index,
     make_sensor_contact,
-    mark_hits,
     warm_start_contacts,
     soft_sweep,
     soft_sweep_prepared,
@@ -3230,6 +3229,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.impulse_estimator = cfg.impulse_estimator
         self.bset.cone = cfg.friction_cone
         self.bset.block = cfg.contact_solver == ContactSolve.block
+        self.bset.block_hit_speed = cfg.block_hit_speed
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         self._reset_joint_sums()
         debug_assert(cfg.substeps >= 1, "ContactScene6.step: cfg.substeps must be >= 1")
@@ -3277,7 +3277,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             own = self._own_excess(gravity)
         if cfg.stiffen_loaded:
             self._stiffen_loaded(pairs, h, hertz, zeta, gravity, cfg.max_mass_ratio > 0)
-        mark_hits(self.bset, pairs, cfg.block_hit_speed)
+        for ref pr in pairs:
+            pr.hit = False
+        for i in range(len(self.bset.struck)):
+            self.bset.struck[i] = False
         # ROADMAP 17.80: counter tracks (no-op unless traced and enabled)
         self.trace.sample("contact_manifolds", len(pairs))
         self.trace.sample("bodies", len(self.bset.bodies))

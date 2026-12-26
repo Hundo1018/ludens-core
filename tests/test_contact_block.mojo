@@ -34,6 +34,7 @@ def _cfg(kind: ContactSolve, iters: Int, ratio: Real = 0) -> SolverConfig:
     cases test the block seam; scaled cases pass `MASS_RATIO_DEFAULT`."""
     var c = SolverConfig()
     c.contact_solver = kind
+    c.block_hit_speed = 0  # else `per_point` solves a blow as `block` too (#358)
     c.iters = iters
     c.max_mass_ratio = ratio
     return c
