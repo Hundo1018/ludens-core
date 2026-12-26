@@ -2167,7 +2167,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 13 modules, 231 public declarations
+## physics2d (layer 4) — 14 modules, 242 public declarations
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2241,7 +2241,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `BELOW`, `MIXED_MASS_RATIO`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2251,9 +2251,7 @@ Where a 3D body lies over a 2D shape (ROADMAP 17.107).
 - struct `Plate` : Sheet, Support3 — 15 methods
 - struct `PlateHit` — 1 methods
 - `def farthest_on(s: Poly2, d: Vec2) -> Vec2`
-- `def flies_past(shape: Poly2, c: Vec2, vel: Vec2, spin: Float32, at: Vec2, height: Float32, v: Vec2, comes: Float32, within: Float32, dt: Float32) -> Bool`
 - `def nearest_on(s: Poly2, p: Vec2) -> Vec2`
-- `def outside(s: Poly2, p: Vec2) -> Real`
 - `def plate_cast(s: Shape3, d: Vec3, ws: Poly2) -> PlateHit`
 - `def plate_gap(s: Shape3, at: Vec3, ws: Poly2) -> Tuple[Float32, SIMD[.float32, 4]]`
 - `def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Float32 = 0.02) -> Bool`
@@ -2284,6 +2282,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `SolverPoint` : Anchored — 1 methods
 - struct `World` — 44 methods
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
+- `def ball_passes[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, at: VT[D], v: VT[D], m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], shape: Poly2 if (D == Int(2)) else Shape3, c: VT[D], vel: VT[D], spin: BT[D], dt: Float32) -> Bool`
 - `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
 - `def man_id[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> UInt32`
 - `def man_normal[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> VT[D]`
@@ -2307,6 +2306,16 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def cast(a: Poly2, delta: Vec2, b: Poly2) -> Cast2`
 - `def distance(a: Poly2, b: Poly2) -> Distance2`
 - aliases: `CAST_TOLERANCE`
+
+### `physics2d/flyby.mojo`
+Balls that pass a shape in the air within a tick (ROADMAP 17.107, #300).
+- trait `Way` — 0 methods
+- `def circle_passes(ball: Poly2, at: Vec2, v: Vec2, m: Manifold2, shape: Poly2, c: Vec2, vel: Vec2, spin: Float32, dt: Float32) -> Bool`
+- `def circle_passes_tile(grid: TileGrid2, x: Int, y: Int, ball: Poly2, at: Vec2, v: Vec2, m: Manifold2, lo: Vec2, hi: Vec2, reach: Float32, one_way: Bool, dt: Float32) -> Bool`
+- `def flies_past(shape: Poly2, c: Vec2, vel: Vec2, spin: Float32, at: Vec2, height: Float32, v: Vec2, comes: Float32, within: Float32, dt: Float32) -> Bool`
+- `def outside(s: Poly2, p: Vec2) -> Real`
+- `def stays_off[W: Way](way: W, fast: Float32, turns: Bool, within: Float32, dt: Float32) -> Bool`
+- aliases: `GRAZE`, `PUSHES`
 
 ### `physics2d/motion.mojo`
 How a 2D body moves: shared by `World2` and `World[D]`.
@@ -2342,14 +2351,16 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `Side` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Tile` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
-- struct `TileGrid2` — 6 methods
-- `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None) -> Manifold2`
+- struct `TileGrid2` — 7 methods
+- `def cells_under(grid: TileGrid2, x: Int, y: Int, body: Poly2, depth: Float32 = 0.02) -> Int`
+- `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None, held: Int = Int(0)) -> Manifold2`
 - `def floor_real(x: Float32) -> Real`
-- `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2) -> Bool`
+- `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Bool`
+- `def lowest_between(body: Poly2, left: Float32, right: Float32) -> Real`
 - `def outer_corner(solid: Int) -> Optional[Tuple[SIMD[.float32, 2], SIMD[.float32, 2]]]`
 - `def solid_around(right_up: Tile, left_up: Tile, left_down: Tile, right_down: Tile) -> Int`
 - `def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Float32, dy: Float32) -> Bool`
-- aliases: `ONE_WAY_TOLERANCE`, `down`, `empty`, `left`, `one_way`, `right`, `slope_up_left`, `slope_up_right`, `solid`, `up`
+- aliases: `ALL_AROUND`, `ONE_WAY_TOLERANCE`, `down`, `empty`, `left`, `one_way`, `right`, `slope_up_left`, `slope_up_right`, `solid`, `up`
 
 ### `physics2d/world2d.mojo`
 A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, static / kinematic / dynamic bodies, a tile grid, sleeping islands, one-way tiles and drop-through.
