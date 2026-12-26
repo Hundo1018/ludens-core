@@ -678,7 +678,8 @@ struct ColliderSet(Movable, Deinitable):
         """Replace mesh collider `i`'s vertices (same triangles, same
         active-edge flags) and its world AABB: a kinematic mesh re-placed
         at its body's pose (ROADMAP 17.45)."""
-        self.world_aabb[i] = self.place_mesh(self.mesh_id[i], world_verts)
+        var box = self.place_mesh(self.mesh_id[i], world_verts)
+        self.world_aabb[i] = box
 
     def place_mesh(mut self, row: Int, world_verts: List[Real]) raises -> AABB[3]:
         """`move_trimesh` for row `row` of `meshes`, whether or not a collider has it: returns the new bounds."""

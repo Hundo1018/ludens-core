@@ -542,8 +542,8 @@ struct RelationStore(Movable, Deinitable):
         self._drop_lists(e.id)
 
     def _drop_lists(mut self, id: Int) raises:
-        for rel in self.rel_ids:
-            var k = _pack(rel, id)
+        for i in range(len(self.rel_ids)):  # by index: `_changing` takes all of self
+            var k = _pack(self.rel_ids[i], id)
             if k in self.fwd:
                 self._changing(k * 2)
                 _ = self.fwd.pop(k)

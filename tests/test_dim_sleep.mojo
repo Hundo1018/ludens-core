@@ -159,7 +159,8 @@ struct Hall[D: Int](Movable):
             if k % 4 == 0:
                 self.w.restitution[id.slot] = 0.7
             if k % 8 == 1:
-                self.w.v[id.slot] = vec[Self.D](self.r() * 120 - 60, -60)
+                var push = vec[Self.D](self.r() * 120 - 60, -60)  # a local first: `r` takes all of self
+                self.w.v[id.slot] = push
             self.loose.append(id)
 
     def r(mut self) -> Real:
@@ -181,16 +182,20 @@ struct Hall[D: Int](Movable):
         var shelf = self.shelves[si]
         var body = self.loose[Int(self.rng.next_u32()) % len(self.loose)]
         if k == 0:
-            self.w.c[shelf.slot] = self.place(3, 8)
+            var to = self.place(3, 8)
+            self.w.c[shelf.slot] = to
         elif k == 1:
-            self.w.q[shelf.slot] = turn[Self.D](self.r() * 3)
+            var way = turn[Self.D](self.r() * 3)
+            self.w.q[shelf.slot] = way
         elif k == 2:
             self.w.remove_body(shelf)
-            self.shelves[si] = self.w.add_body(self.some_shape(0.8), self.place(3, 8), turn[Self.D](self.r() * 3), self.still)
+            var put = self.w.add_body(self.some_shape(0.8), self.place(3, 8), turn[Self.D](self.r() * 3), self.still)
+            self.shelves[si] = put
         elif k == 3:
             self.w.set_velocity(body, vec[Self.D](self.r() * 80 - 40, self.r() * 30, self.r() * 10 - 5), spin[Self.D](self.r() * 20 - 10))
         else:
-            self.w.c[body.slot] = self.place(9, 12)
+            var to = self.place(9, 12)
+            self.w.c[body.slot] = to
 
     def step(mut self) raises:
         if self.t < 150 and self.t % 5 == 0:
