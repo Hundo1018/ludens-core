@@ -1205,6 +1205,8 @@
 > `tests/test_dim_round.mojo`、`tests/test_dim_turning.mojo`。
 > **進度(2026-12-26,轉動的長板從側面掃到 2D 牆;#344)** 🔶:是不是沿法向來的,改看碰到牆的那一點,不看中心(`MixedWorld._tips_on`)。桿與膠囊掃到 2D 牆與 tile 牆,1–4 rad/s 1600 根由 66 → 1,
 > 4–8 rad/s 800 根由 91 → 17。4 cm 的 3D 牆在 8 rad/s 以上仍會穿過,#344 不關。規則與變差的地方在設計筆記「轉動的長板從側面掃到 2D 牆」。
+> **進度(2026-12-26,比走道寬的方塊在 tile 之間越滑越快;#342)** ✅:`collide_tile` 的法向和直線牆面相差不到 8° 時改用牆面的法向(`tile2d._flat_way`)。
+> 2D 方塊 3 m/s 滑進窄 12 cm 的走道,最高速度 25.6 → 3.02 m/s。`tests/test_tile_corners.mojo` 第 5 項。
 
 ---
 

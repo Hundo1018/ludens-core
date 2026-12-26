@@ -2303,7 +2303,7 @@ observer at x = 100: proxies 13
 --- tests/test_timers.mojo ---
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
-[PASS] tile_corners - 80 / 80 checks
+[PASS] tile_corners - 95 / 95 checks
 --- tests/test_tile_one_way_join.mojo ---
 [PASS] tile_one_way_join - 71 / 71 checks
 --- tests/test_timers_integration.mojo ---
@@ -2456,7 +2456,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.32910872
-  scene hash 0xe388a134ab0df7ae
+  scene hash 0xb2a1fd454cdb1cb4
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2464,7 +2464,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   wall x 1.3105 head top under ceiling 3.9895
   ramp: airborne up 0 down 0 max feet error 0.0034358501
   platform drift 5.1498413e-05
-  crate moved 6.652962
+  crate moved 6.6478953
   final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---

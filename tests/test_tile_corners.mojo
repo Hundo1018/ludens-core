@@ -18,6 +18,11 @@ of two slopes, the crest before a slope, a slope on a wall (#345;
   4. Balls and boxes fly at 2 to 300 m/s into random maps: none stands still in
      the air while it has speed. Of the first 6000 scenes 6 did, for up to 38
      ticks: these six and 500 more.
+  5. Boxes without friction are shot into a corridor of tiles, 1 m wide, that
+     is as wide as they are to 12 cm narrower. At the end of it they turn a
+     little and are pressed between its walls. None gets faster than it came,
+     to within 1 %: at 3 m/s they reached up to 25.6 m/s, because two cells of
+     one straight wall gave normals 0.1 to 0.4 degrees apart (#342).
 """
 
 from std.math import cos, sin, sqrt
@@ -285,6 +290,26 @@ def stands_still(seed: Int) raises -> Int:
     return most
 
 
+def corridor(wider: Real, speed: Real) raises -> Real:
+    """The greatest speed of 24 boxes that are `wider` than the corridor."""
+    var top: Real = 0
+    for n in range(24):
+        var g = TileGrid2(Vec2(-6, -2.5), 1, 14, 5)
+        for k in range(14 * 5):
+            g.kinds[k] = Tile.solid
+        for x in range(11):
+            g.set(x, 2, Tile.empty)
+        var w = World[2](Vec2(0, 0))
+        w.set_tiles(g^)
+        var b = w.add_body(Poly2.box(0.3 + 0.01 * Real(n), (1 + wider) / 2), Vec2(-3, 0), Rot2.identity(), .dynamic)
+        w.set_material(b, Material(friction=0))
+        w.v[b.slot] = Vec2(speed, 0)
+        for _ in range(200):
+            w.step(DT)
+            top = max(top, len2(w.v[b.slot]))
+    return top
+
+
 def main() raises:
     var s = Suite("tile_corners")
 
@@ -344,4 +369,10 @@ def main() raises:
     for seed in range(500):
         worst = max(worst, stands_still(seed))
     s.check(worst < 4, "500 more stand still for at most " + String(worst) + " ticks")
+
+    # 5. a corridor that is too narrow
+    for wider in [Real(0), Real(0.008), Real(0.02), Real(0.06), Real(0.12)]:
+        for speed in [Real(3), Real(12), Real(60)]:
+            var top = corridor(wider, speed)
+            s.check(top < speed * 1.01, String("24 boxes ", wider * 1000, " mm wider than a corridor of tiles, at ", speed, " m/s: the fastest gets ", top))
     s.finish()
