@@ -126,7 +126,7 @@ def pose_after(m: StepMotion, p: Pose3, t: Real) -> Pose3:
     return out^
 
 
-comptime _TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
+comptime TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
 
 
 def _sweep_reaches(a: List[Vec3], ra: Real, move: Approach, tri: ConvexPoly[3], gap: Real) -> Bool:
@@ -170,12 +170,21 @@ def _pair_reaches(
     a 0.1 m body, and the lever arms drove a 100-body pile-up from 600 m/s to
     9e10 m/s (ROADMAP 17.46). Shapes without an exact distance here count as
     reaching."""
-    var di = colliders.desc(i)
-    var dj = colliders.desc(j)
+    return shapes_reach(
+        colliders, colliders.desc(i), colliders.desc(j), length(colliders.half[i]), length(colliders.half[j]),
+        pose_i, pose_j, mi, mj, gap,
+    )
+
+
+def shapes_reach(
+    colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Real, rj: Real, pose_i: Pose3, pose_j: Pose3,
+    mi: StepMotion, mj: StepMotion, gap: Real,
+) -> Bool:
+    """`_pair_reaches` for two shapes given by their descriptors, no point of
+    them further than `ri` and `rj` from the centres. `colliders` holds the
+    vertices of hulls; boxes, spheres and capsules read nothing from it."""
     if not (_has_distance(di.kind) and _has_distance(dj.kind)):
         return True
-    var ri = length(colliders.half[i])
-    var rj = length(colliders.half[j])
     var p = pose_i.copy()
     var q = pose_j.copy()
     var t = Real(0)
@@ -743,7 +752,7 @@ def _mesh_pair_kid(
             var deepest = m.depths[0]
             for k in range(1, m.count):
                 deepest = max(deepest, m.depths[k])
-            if sweep and deepest < -keep and not _sweep_reaches(core, r, move, tri, keep * _TOUCH_SHARE):
+            if sweep and deepest < -keep and not _sweep_reaches(core, r, move, tri, keep * TOUCH_SHARE):
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
@@ -809,7 +818,7 @@ def _mesh_pair_kid(
         # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
         # ROADMAP 17.46) -- the plane of a face is not the face.
         # Or if it goes on with the surface of one that is reached (below).
-        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points, 0, move, tri, keep * _TOUCH_SHARE)
+        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points, 0, move, tri, keep * TOUCH_SHARE)
         if ahead and -dot(m.normal, face_n) < Real(0.9999):
             continue
         var corner = False
@@ -851,7 +860,7 @@ def _mesh_pair_kid(
             for j in range(len(rms)):
                 if (
                     not rahead[j] and dot(rms[j].normal, rms[k].normal) > 0.9995
-                    and abs(dot(rms[j].points[0] - rms[k].points[0], rms[k].normal)) <= keep * _TOUCH_SHARE
+                    and abs(dot(rms[j].points[0] - rms[k].points[0], rms[k].normal)) <= keep * TOUCH_SHARE
                 ):
                     covered = False
                     break
@@ -1180,7 +1189,7 @@ def try_pair(
         for k in range(1, m.count):
             deepest = max(deepest, m.depths[k])
         if deepest < -margin_base and not _pair_reaches(
-            colliders, i, j, pose_i, pose_j, step_i, step_j, margin_base * _TOUCH_SHARE,
+            colliders, i, j, pose_i, pose_j, step_i, step_j, margin_base * TOUCH_SHARE,
         ):
             return
     if m.hit:

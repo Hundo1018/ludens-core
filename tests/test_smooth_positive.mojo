@@ -1,6 +1,6 @@
 # tier: integration
 """Smooth contact switch (ROADMAP 17.84, `SolverField.smooth_positive`,
-`SphereWorld.contact_k`).
+`DiffWorld.contact_k`).
 
   1. Ordinary: the logistic 1 / (1 + exp(-k x)) has derivative
      k s (1 - s) in every AD scalar: `DualReal`, `DualBatch` and `RevReal`
@@ -29,13 +29,14 @@ from std.math import isfinite
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, WorldType
 from geometry.field import SolverField, RealF, DualReal, DualBatch, RevReal, Tape, rev_seed
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 
 comptime DT: Real = 1.0 / 60.0
 
 
-def _world[F: SolverField](y0: F, k: Real, ck: Real = 0) -> SphereWorld[F]:
-    var w = SphereWorld[F]()
+def _world[F: SolverField](y0: F, k: Real, ck: Real = 0) -> DiffWorld[F]:
+    var w = DiffWorld[F]()
     w.mu = F.const(0.5)
     w.contact_k = k
     w.clamp_k = ck
