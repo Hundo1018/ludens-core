@@ -838,12 +838,14 @@ struct _Patch(Movable):
         self.deepest = max(self.deepest, lowest)
 
     def add_edges(
-        mut self, corners: List[Vec3], face: _Face, n: Vec3, margin: Real, of_b: Bool,
+        mut self, corners: List[Vec3], face: _Face, way: Approach, n: Vec3, margin: Real, of_b: Bool,
         t1: Vec3, t2: Vec3, seams: Optional[_Seams],
     ):
         """Add the ends of the stretch over `face` of each edge of the other hull that lies on it: from the hull's
         lowest one of `corners` to another that is hardly higher. An edge that runs out past the side of the face
-        has no corner there, and with one contact point a shard rocked between the two ends for ever (#282)."""
+        has no corner there, and with one contact point a shard rocked between the two ends for ever (#282).
+        As in `add_corners`, an end that is behind a corner when the hull lands is none (`way`)."""
+        var when = _first_down(corners, way, face.normal, face.level)
         var w = _lowest(corners, face.normal)
         var cosn = abs(dot(n, face.normal))
         for q in corners:
@@ -857,7 +859,7 @@ struct _Patch(Movable):
             for t in [part[0], part[1]]:
                 var p = w + e * t
                 var depth = (face.level - dot(p, face.normal)) / cosn
-                if depth < -margin:
+                if depth < -margin or not _ahead(corners, p, way, face.normal, self.same, when):
                     continue
                 self.deepest = max(self.deepest, depth)
                 var on_b = p if of_b else p - n * depth
@@ -1054,11 +1056,11 @@ def _face_patch(
     if flat_a and not flat_b:
         for fa in over:
             if len(fa.corners) >= 9:
-                patch.add_edges(b.points, fa, n, margin, True, t1, t2, cuts)
+                patch.add_edges(b.points, fa, move.reversed(), n, margin, True, t1, t2, cuts)
     elif flat_b and not flat_a:
         for fb in under:
             if len(fb.corners) >= 9:
-                patch.add_edges(a.points, fb, n, margin, False, t1, t2, cuts)
+                patch.add_edges(a.points, fb, move, n, margin, False, t1, t2, cuts)
     return patch^
 
 
