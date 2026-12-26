@@ -10,7 +10,7 @@
   turned kinematic inside a transaction is turned back by undo (a different motion type, so the body is re-added).
 Times are not printed (the golden compares this output)."""
 from harness.runner import Suite
-from embed.scene_io import BODY_CAPSULE, SceneDoc, export_scene, import_scene, scene_diff, scene_from_fields, scene_to_fields
+from embed.scene_io import BodyKind, SceneDoc, export_scene, import_scene, scene_diff, scene_from_fields, scene_to_fields
 from embed.undo import UndoLog
 from embed.world import EmbedWorld, unpack_body
 from geometry.vec import Real, Vec3
@@ -46,7 +46,7 @@ def main() raises:
     var original = build(hs)
     var doc = export_scene(original)
     s.eqi(len(doc.bodies), 4, "export: 4 bodies (floor, capsule, kinematic box, box)")
-    s.check(doc.bodies[1].kind == BODY_CAPSULE and doc.bodies[1].size[0] == 0.4 and doc.bodies[1].size[1] == 0.6, "capsule record: radius 0.4, half length 0.6")
+    s.check(doc.bodies[1].kind == .capsule and doc.bodies[1].size[0] == 0.4 and doc.bodies[1].size[1] == 0.6, "capsule record: radius 0.4, half length 0.6")
     s.check(doc.bodies[2].kinematic and not doc.bodies[0].kinematic and not doc.bodies[3].kinematic, "only the kinematic box is flagged")
 
     var rebuilt = fresh()

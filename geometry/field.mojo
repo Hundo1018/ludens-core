@@ -405,7 +405,7 @@ struct BlockList[T: ImplicitlyCopyable & Deinitable](Movable, Deinitable, Sized)
     @always_inline
     def __getitem__(self, i: Int) -> Self.T:
         debug_assert(0 <= i < self._n, "BlockList: index out of range")
-        return self.blocks[i >> 16][unsafe_offset=i & (BLOCK - 1)]
+        return self.blocks[i >> 16].unsafe_offset(i & (BLOCK - 1))[]
 
     @always_inline
     def append(mut self, x: Self.T):
@@ -420,7 +420,7 @@ struct BlockList[T: ImplicitlyCopyable & Deinitable](Movable, Deinitable, Sized)
             var room = 4 * self._first
             var more = alloc[Self.T](Layout[Self.T](length=room)).unsafe_leak()
             for i in range(self._n):
-                more.unsafe_offset(i).unsafe_write(self._tail[unsafe_offset=i])
+                more.unsafe_offset(i).unsafe_write(self._tail.unsafe_offset(i)[])
             self._tail.unsafe_free()
             self.blocks[0] = more
             self._tail = more
@@ -492,7 +492,7 @@ struct Tape(Movable, Deinitable):
             for i in range(min(n - b * BLOCK, BLOCK) - 1, -1, -1):
                 var a = adj[b * BLOCK + i]
                 if a != 0:
-                    var nd = nodes[unsafe_offset=i]
+                    var nd = nodes.unsafe_offset(i)[]
                     if nd.l >= 0:
                         adj[Int(nd.l)] += nd.dl * a
                     if nd.r >= 0:
@@ -670,7 +670,7 @@ struct DualTape(Movable, Deinitable):
             for i in range(min(n - b * BLOCK, BLOCK) - 1, -1, -1):
                 var a = adj[b * BLOCK + i]
                 if a.a != 0 or a.b != 0:
-                    var nd = nodes[unsafe_offset=i]
+                    var nd = nodes.unsafe_offset(i)[]
                     if nd.l >= 0:
                         adj[Int(nd.l)] = adj[Int(nd.l)] + nd.dl * a
                     if nd.r >= 0:
@@ -834,7 +834,7 @@ struct BatchTape[W: Int](Movable, Deinitable):
             for i in range(min(n - b * BLOCK, BLOCK) - 1, -1, -1):
                 var a = adj[b * BLOCK + i]
                 if a.ne(0).reduce_or():
-                    var nd = nodes[unsafe_offset=i]
+                    var nd = nodes.unsafe_offset(i)[]
                     if nd.l >= 0:
                         adj[Int(nd.l)] += nd.dl * a
                     if nd.r >= 0:

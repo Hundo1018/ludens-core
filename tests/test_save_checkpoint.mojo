@@ -47,7 +47,7 @@ def run(mut sc: ContactScene6[QuatBody6], mut flow: GameFlow, n: Int, cfg: Solve
         sc.step(DT, Vec3(0, -9.8, 0, 0), cfg)
         flow.tick += 1
         if flow.tick % 10 == 0:
-            var coins = flow.flags.find("coins")
+            var coins = flow.flags.find("coins").value()
             flow.flags.set(coins, flow.flags.get(coins) + Int(flow.rng.next_u32() % 5))
 
 
@@ -76,7 +76,7 @@ def main() raises:
     var blob = save_checkpoint(flow, sc)
     var full = take_checkpoint(flow, sc)
     var at60 = save_bodies(sc)
-    var coins60 = flow.flags.get(flow.flags.find("coins"))
+    var coins60 = flow.flags.get(flow.flags.find("coins").value())
     var probe = flow.copy()
     var next60 = probe.rng.next_u32()
     print("  tick 60: save checkpoint", len(blob), "bytes, full checkpoint (scene snapshot)", len(full), "bytes")
@@ -86,9 +86,9 @@ def main() raises:
     var rebuilt = level()
     var f = load_save_checkpoint(blob, flow, rebuilt)
     s.check(bodies_equal(at60, rebuilt), "boxes back at tick 60's poses and velocities, bit for bit")
-    var ok = f.tick == 60 and f.flags.get(f.flags.find("coins")) == coins60 and f.inventories[0].count_of(1) == 0
+    var ok = f.tick == 60 and f.flags.get(f.flags.find("coins").value()) == coins60 and f.inventories[0].count_of(1) == 0
     s.check(ok and f.rng.next_u32() == next60, "flow is the checkpoint's: tick 60, coins, inventory, next RNG draw")
-    print("  coins at tick 60", coins60, " at tick 120", flow.flags.get(flow.flags.find("coins")))
+    print("  coins at tick 60", coins60, " at tick 120", flow.flags.get(flow.flags.find("coins").value()))
 
     var r2 = level()
     var k = load_save_checkpoint(blob, flow, r2, KEEP_INVENTORY)

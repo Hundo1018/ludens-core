@@ -270,3 +270,25 @@ def mass_of(p: Poly2, density: Real) -> MassData2:
     var i0 = density * rot_i
     var i_c = i0 - m * dot2(center, center)
     return MassData2(m, c, i_c)
+
+
+def core_arm(p: Poly2, arm: Vec2, out_n: Vec2) -> Vec2:
+    """`dim_world.shape_core_arm` in 2D: the part of the contact anchor `arm`
+    that goes round when the body turns."""
+    if p.count == 1:
+        return Vec2(0, 0)
+    if p.count == 2:  # the centre of mass is the middle of the line
+        var e = (p.vert(1) - p.vert(0)) * 0.5
+        var t = dot2(arm, e) / dot2(e, e)
+        return e * min(max(t, Real(-1)), Real(1))
+    return arm - out_n * p.radius
+
+
+def core_reach(p: Poly2, outer: Real) -> Real:
+    """How far from the centre of mass the farthest point is that goes round
+    when the body turns, of a shape within `outer` of it."""
+    if p.count == 1:
+        return 0
+    if p.count == 2:
+        return len2(p.vert(1) - p.vert(0)) * 0.5
+    return outer - p.radius
