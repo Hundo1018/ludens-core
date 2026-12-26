@@ -14,7 +14,7 @@ touch, not by slot or by position:
   1. Ordinary: with a static box in place of the soft cube, every shard is
      asleep and still at step 400 (offsets 0, 10, 20 um).
   2. Integration: with the soft cube, a shard is a rider when a soft
-     particle touches it (`ColliderSet.soft_particle_contact`, the test the
+     particle or a triangle of the cube's outside touches it (the tests the
      coupling itself runs) or when it touches a rider through this step's
      rigid pairs. Every other shard is asleep and still at step 600.
      A shard that was a rider in the last `LEAVE` steps is not counted
@@ -45,6 +45,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from geometry.polytope import Polytope
 from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
+from collision.world_query import shape_distance
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
@@ -73,7 +74,7 @@ def _scene(with_soft: Bool, dx: Real) raises -> Tuple[ContactScene6[QuatBody6], 
 
 
 def _riders(sc: ContactScene6[QuatBody6], set: FractureSet) raises -> List[Bool]:
-    """Shards a soft particle touches, closed over this step's rigid pairs."""
+    """Shards the soft cube touches with a particle or between them (#379), closed over this step's rigid pairs."""
     var n = set.fragments()
     var rider = List[Bool]()
     var r = sc.softs[0].radius + 0.005
@@ -84,6 +85,12 @@ def _riders(sc: ContactScene6[QuatBody6], set: FractureSet) raises -> List[Bool]
             if sc.colliders.soft_particle_contact(b, sc.bset.pose3(b), q.x, q.x, r)[0]:
                 touch = True
                 break
+        for f in sc.softs[0].faces:
+            if touch:
+                break
+            ref P = sc.softs[0].pts
+            var tri: List[Vec3] = [P[f.a].x, P[f.b].x, P[f.c].x]
+            touch = shape_distance(sc.colliders, b, sc.bset.pose3(b), tri, r)[0].dist <= 0
         rider.append(touch)
     var slot_of = Dict[Int, Int]()
     for i in range(n):

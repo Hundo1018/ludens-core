@@ -98,7 +98,7 @@ def _free(kind: Int, x: Real, z: Real, axis: Int) raises -> Tuple[Real, Real]:
     """Body thrown at one side of a cube in free space: (deepest, change of total momentum in kg m/s)."""
     var sc = SCENE()
     _ = sc.add_soft(_cube())
-    var at = Vec3(x, 0.35, z, 0)
+    var at: Vec3
     var v = Vec3(0, 0, 0, 0)
     if axis == 0:
         at = Vec3(-0.45, 0.35 + x, z, 0)

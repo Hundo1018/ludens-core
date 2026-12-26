@@ -14,6 +14,10 @@ Coupling with rigid bodies is positional-to-impulse, both ways:
   * every pushout applies the equivalent impulse `-m_p * dx / h` back to a
     dynamic body at the contact point, and wakes it if it was sleeping.
 
+Between the particles the lattice's outside triangles (`faces`) stop convex
+bodies too (`soft_couple.surface_pass`, #379), with the same radius and
+friction.
+
 A particle with inverse mass 0 is kinematic: `predict` and `finish` leave
 it where it was put and keep the velocity it was given (a skin pin,
 `gameplay.skin_link.pin_softbody_to_skin`, or `quarantine`); constraints

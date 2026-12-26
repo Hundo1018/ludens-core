@@ -7,7 +7,7 @@ opposite impulse into dynamic bodies. Free functions over the soft bodies, a
 
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, cross
-from collision.collider_set import ColliderSet, ShapeKind
+from collision.collider_set import ColliderSet, Pose3, ShapeKind
 from collision.world_query import ray_collider, shape_distance
 from .rigid6 import Body6, Pose6
 from .body_set import BodySet
@@ -47,7 +47,8 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
     there, particle k moves by d * m_k^-1 w_k / sum(m_j^-1 w_j^2), and the body
     takes the opposite impulse, so momentum is kept. A nearest point at a
     particle is the particle's own contact, already resolved. Friction as for
-    a particle."""
+    a particle. Meshes, heightfields and distance grids keep the particles'
+    contact only: a sheet has no inside to be pushed out of."""
     var r = soft.radius
     var reach = 8 * r  # as far as a triangle may have passed a body in one substep
     var slop = r * Real(1e-3)
@@ -68,6 +69,9 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
     var nrm = List[Vec3]()  # outward at each particle of the surface, not unit; made when a collider is near
     for b in range(len(bset.bodies)):
         if bset.is_removed(b):
+            continue
+        var kind = colliders.shape[b]
+        if kind == ShapeKind.trimesh or kind == ShapeKind.heightfield or kind == ShapeKind.sdf:
             continue
         var pose = bset.pose3(b)
         var box = colliders.fat_aabb(b, pose, Vec3(0, 0, 0, 0), 0)
@@ -91,6 +95,8 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
             var tlo = min(min(tri[0], min(tri[1], tri[2])), min(old[0], min(old[1], old[2])))
             var thi = max(max(tri[0], max(tri[1], tri[2])), max(old[0], max(old[1], old[2])))
             if _apart(box.min, box.max, tlo - pad, thi + pad):
+                continue
+            if _clear(colliders, b, pose, tri, old, r - slop):
                 continue
             var c = cross(tri[1] - tri[0], tri[2] - tri[0])
             var cl = sqrt(dot(c, c))
@@ -178,6 +184,37 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
 def _apart(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3) -> Bool:
     for k in range(3):
         if alo[k] > bhi[k] or blo[k] > ahi[k]:
+            return True
+    return False
+
+
+def _clear(cs: ColliderSet, b: Int, pose: Pose3, tri: List[Vec3], old: Array[Vec3, 3], r: Real) -> Bool:
+    """Whether one face plane of a box or hull has the whole triangle `r` or
+    more in front of it, now and before the substep (or it may have gone
+    through), so that the distance need not be computed: a cube lying on the
+    floor."""
+    var box = cs.shape[b] == ShapeKind.box
+    if not box and cs.shape[b] != ShapeKind.hull:
+        return False
+    var q: Array[Vec3, 6] = [tri[0], tri[1], tri[2], old[0], old[1], old[2]]
+    for k in range(6):
+        var d = q[k] - pose.position
+        q[k] = Vec3(dot(d, pose.axes[0]), dot(d, pose.axes[1]), dot(d, pose.axes[2]), 0)
+    if box:
+        var lo = q[0]
+        var hi = q[0]
+        for k in range(1, 6):
+            lo = min(lo, q[k])
+            hi = max(hi, q[k])
+        var out = max(lo, -hi) - cs.half[b]
+        return max(out[0], max(out[1], out[2])) >= r
+    ref hs = cs.hulls[cs.hull_id[b]]
+    for f in range(hs.nf()):
+        var n = hs.face(f)
+        var least = dot(q[0], n)
+        for k in range(1, 6):
+            least = min(least, dot(q[k], n))
+        if least - hs.face_offset(f) >= r:
             return True
     return False
 
