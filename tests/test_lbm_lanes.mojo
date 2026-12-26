@@ -1,6 +1,8 @@
 # tier: component
 """`Lbm.collide` takes several cells at a time and `Lbm.stream` copies whole rows (issue #376). Both must give what the
 one-cell-at-a-time method gives, bit for bit. The reference below is that method, written from the definitions.
+Where the target has FMA (aarch64, skylake) the compiler fuses the two forms differently, so there they are compared
+within `FUSED_TOL`.
 
   1. Lattices whose sides are not multiples of the lane count (1, 3, 5, 8, 17 cells), periodic and tunnel, with a body
      force, plain and with the Smagorinsky model, empty, with a wall, with a ball and with single solid cells: every
@@ -10,6 +12,7 @@ one-cell-at-a-time method gives, bit for bit. The reference below is that method
 """
 
 from std.math import sqrt
+from std.sys import CompilationTarget
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from scheduler.rng import Rng, SplitMix64
@@ -92,16 +95,23 @@ struct Reference(Movable):
         self.f = g^
 
 
-def _same(a: Real, b: Real) -> Bool:
-    return a.to_bits() == b.to_bits() or (a != a and b != b)
+comptime FUSED = not CompilationTarget.is_x86() or CompilationTarget.has_fma()
+comptime FUSED_TOL = Real(2e-5)  # measured 3.3e-6 on skylake; a value of a wrong cell differs by about 1e-2
 
 
-def _differ(l: Lbm, r: Reference) -> Int:
+def _same(a: Real, b: Real, mut worst: Real) -> Bool:
+    if a.to_bits() == b.to_bits() or (a != a and b != b):
+        return True
+    worst = max(worst, abs(a - b))
+    return FUSED and abs(a - b) <= FUSED_TOL  # False when only one is not a number
+
+
+def _differ(l: Lbm, r: Reference, mut worst: Real) -> Int:
     var bad = 0
     for q in range(len(l.f)):
-        if not _same(l.f[q], r.f[q]):
+        if not _same(l.f[q], r.f[q], worst):
             bad += 1
-    if not (_same(l.fx, r.force[0]) and _same(l.fy, r.force[1]) and _same(l.fz, r.force[2])):
+    if not (_same(l.fx, r.force[0], worst) and _same(l.fy, r.force[1], worst) and _same(l.fz, r.force[2], worst)):
         bad += 1
     return bad
 
@@ -117,6 +127,7 @@ def _lattice(nx: Int, ny: Int, nz: Int, mode: Boundary, mut rng: SplitMix64) -> 
 def main() raises:
     var s = Suite("lbm_lanes")
     var rng = SplitMix64.seeded(376)
+    var worst = Real(0)  # largest difference of all comparisons
     for size in [(1, 1, 1), (3, 5, 1), (5, 1, 3), (8, 8, 8), (17, 5, 9)]:
         var bad = 0
         var runs = 0
@@ -141,9 +152,9 @@ def main() raises:
                         r.stream(l)
                         l.collide()
                         l.stream()
-                        bad += _differ(l, r)
+                        bad += _differ(l, r, worst)
                     runs += 1
-        s.eqi(bad, 0, String(t"{size[0]} x {size[1]} x {size[2]}: {runs} lattices x 6 steps, values with other bits than one cell at a time"))
+        s.eqi(bad, 0, String(t"{size[0]} x {size[1]} x {size[2]}: {runs} lattices x 6 steps, values that differ from one cell at a time"))
 
     # broken cells in the same group of lanes as ordinary ones
     var l = _lattice(9, 2, 2, .periodic, rng)
@@ -164,7 +175,7 @@ def main() raises:
     s.check(spread, "a density that is not a number spreads over the cell")
     var bad = 0
     for q in range(Q * n):
-        if not _same(l.f[q], r.f[q]):
+        if not _same(l.f[q], r.f[q], worst):
             bad += 1
-    s.eqi(bad, 0, "values with other bits than one cell at a time, broken cells")
+    s.eqi(bad, 0, "values that differ from one cell at a time, broken cells")
     s.finish()
