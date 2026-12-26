@@ -45,6 +45,7 @@ from .shape2d import Poly2, cross_sv, dot2, left_perp, len2, norm2
 from .collide2d import SPECULATIVE, LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .dim_world import Shape3, SHAPE3_SPHERE
+from .flyby import flies_past, outside
 
 comptime FACE_DEPTH: Real = 0.02
 """A 3D body reaches at most this far past the plane where it lies on a 2D
@@ -115,6 +116,11 @@ trait Sheet:
         """A point of its outline than which none beside it is nearer to `p`,
         which is not in it, and which way the outline runs there: 0 at a
         corner, and for one that is in one piece."""
+        ...
+
+    def passed_by(self, look: Above, within: Real) -> Bool:
+        """Does the centre of a ball stay farther than this from it in this
+        tick? False when it does not know."""
         ...
 
     def keeps(self, s: Shape3, look: Above, q: Vec2, height: Real) -> Bool:
@@ -218,27 +224,6 @@ struct OverPoint(Copyable, ImplicitlyCopyable, Movable):
     var level: Bool  # `normal` is the plane's, and n2 is 0
     var sep: Real  # distance along the normal, below 0 inside
     var soon: Real  # at the end of the tick, if they come nearer; else `sep`
-
-
-def outside(s: Poly2, p: Vec2) -> Real:
-    """How far the point is outside the outline of a placed 2D shape; not
-    above 0 inside."""
-    if s.count == 1:
-        return len2(p - s.vert(0)) - s.radius
-    if s.count > 2:
-        var out: Real = -1e30
-        for k in range(s.count):
-            out = max(out, dot2(s.norm(k), p - s.vert(k)))
-        if out <= 0:
-            return out - s.radius
-    var near: Real = 1e30
-    for k in range(s.count):
-        var a = s.vert(k)
-        var e = s.vert(k + 1 if k + 1 < s.count else 0) - a
-        var l = dot2(e, e)
-        var t = min(max(dot2(p - a, e) / l, Real(0)), Real(1)) if l > 0 else Real(0)
-        near = min(near, len2(p - a - e * t))
-    return near - s.radius
 
 
 def nearest_on(s: Poly2, p: Vec2) -> Vec2:
@@ -472,6 +457,8 @@ def points_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPo
 
 def _ball_over[S: Sheet](s: Shape3, look: Above, sheet: S, mut out: List[OverPoint], deep: Real):
     var r = s.r
+    if sheet.passed_by(look, r + SPECULATIVE):
+        return
     if sheet.holds(look.at):
         var p = look.level(look.toward * -r, look.height - r)
         if p.soon <= SPECULATIVE and p.sep > -deep and sheet.keeps(s, look, look.at, p.sep):
@@ -754,6 +741,10 @@ struct Plate[origin: Origin[mut=False]](Copyable, ImplicitlyCopyable, Movable, S
     @always_inline
     def is_round(self) -> Bool:
         return self.s[].radius > 0
+
+    def passed_by(self, look: Above, within: Real) -> Bool:
+        var v = Vec2(dot(look.vel, look.u), dot(look.vel, look.v))
+        return flies_past(self.s[], look.at2, look.vel2, look.spin2, look.at, look.height, v, dot(look.vel, look.toward), within, look.dt)
 
     @always_inline
     def farthest(self, d: Vec2) -> Vec2:

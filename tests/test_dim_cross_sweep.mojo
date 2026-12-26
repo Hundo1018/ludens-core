@@ -54,7 +54,11 @@ ends it with half of itself under the plate.
      boards that fall past a rim, which must not hold them: they stood still in
      the air for up to 28 ticks and kept their speed, which no count of what
      goes through shows.
-  9. `plate_cast` against `convex_distance`: 2000 random bodies, plates and
+  9. Balls that fly at 2 to 2000 m/s past the rim of a plate, moving and
+     turning too, of a tile map, and through holes little wider than they are
+     (#300): 3 cm from it nothing touches them, and what comes 3 cm too near
+     is touched as often as before.
+ 10. `plate_cast` against `convex_distance`: 2000 random bodies, plates and
      displacements of 5 cm to 300 m.
 """
 
@@ -66,8 +70,10 @@ from geometry.gjk_distance import convex_distance
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Material, Shape3, SHAPE3_SPHERE, shape_place
 from physics2d.motion import Motion
+from physics2d.tile2d import Tile, TileGrid2
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
-from physics2d.dim_over import outside, plate_cast
+from physics2d.dim_over import plate_cast
+from physics2d.flyby import outside
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0
@@ -1027,6 +1033,102 @@ def casts(n: Int) raises -> Tuple[Int, Real, Real, Real]:
     return (hit, at_hit, before, missed)
 
 
+def flies_by(mut dice: Dice, tiles: Bool, spin: Bool, fastest: Real) raises -> Tuple[Real, Bool]:
+    """A ball flies at a slant past the rim of a square, 2 m wide: a plate that
+    moves in its plane and turns (`spin`), or 4 x 4 cells of a tile map. How far
+    does the free way keep the ball from it, and did anything touch the ball?
+    Fractions of 1/64 tick give the first."""
+    var r = dice.next(0.2, 0.6)
+    var fast = exp_between(dice, 2, fastest)
+    var angle = dice.next(0, 6.283)
+    var slant = Vec2(cos(angle), sin(angle)) * dice.next(0, 1.2)
+    var up = r + dice.next(0.1, 1)
+    var v = Vec3(slant[0], slant[1], -1, 0) * fast
+    var u = Vec2(0, 0) if tiles else Vec2(dice.next(-20, 20), dice.next(-20, 20))
+    var w2 = dice.next(-20, 20) if spin else Real(0)
+    # where it is when the ball goes through the plane, and the place of the ball there
+    var when = up / fast
+    var beside = dice.next(1 + 0.5 * r, 1 + 1.6 * r)
+    var along = dice.next(-1.5, 1.5)
+    var p = Vec2(beside, along) if dice.next(0, 1) < 0.5 else Vec2(along, -beside)
+    var start = Vec3(p[0], p[1], 0, 0) - v * when
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    var square = Poly2.box(1, 1)
+    if tiles:
+        var g = TileGrid2(Vec2(-1, -1), 0.5, 4, 4)
+        for k in range(16):
+            g.kinds[k] = Tile.solid
+        w.w2s[0].set_tiles(g^)
+    else:
+        var plate = w.add_2d(square, u * -when, Rot2.from_angle(-w2 * when), Motion.kinematic, 1, 0)
+        w.w2s[0].v[w.body(plate).slot] = u
+        w.w2s[0].w[w.body(plate).slot] = w2
+    var e = w.add_3d(Shape3.sphere(r), start, Quat.identity(), Motion.dynamic, 1)
+    w.w3.v[w.body(e).slot] = v
+    var ticks = Int(2 * when / DT) + 3
+    var near: Real = 1e9
+    for k in range(ticks * 64):
+        var t = Real(k) * DT / 64 - when
+        var at = Vec2(p[0], p[1]) + Vec2(v[0], v[1]) * t
+        var off = max(outside(shape_place[2](square, u * t, Rot2.from_angle(w2 * t)), at), Real(0))
+        near = min(near, sqrt(off * off + v[2] * t * v[2] * t))
+    var touched = False
+    for k in range(1, ticks + 1):
+        w.step(DT)
+        var way = start + v * (Real(k) * DT)
+        touched = touched or speed3(w.position3(e) - way) > 2e-3 * max(Real(1), speed3(way)) or speed3(w.w3.v[w.body(e).slot] - v) > 1e-3 * fast
+    return (near - r, touched)
+
+
+def through_hole(n: Int, tiles: Bool) raises -> Int:
+    """Balls at 2 to 2000 m/s fly at a slant through a square hole that is
+    little wider than they are, and touch nothing: how many get off their
+    way?"""
+    var dice = Dice(11)
+    var pushed = 0
+    for _ in range(n):
+        var r = dice.next(0.2, 0.6)
+        var half = dice.next(1.15, 1.7) * r
+        var up = r + dice.next(0.1, 0.6)
+        var p = Vec2(0, 0)
+        var slant = Vec2(0, 0)
+        var free = False
+        while not free:
+            p = Vec2(dice.next(-half, half), dice.next(-half, half))
+            slant = Vec2(dice.next(-0.8, 0.8), dice.next(-0.8, 0.8))
+            free = True
+            for a in range(2):
+                free = free and (half - abs(p[a])) / sqrt(1 + slant[a] * slant[a]) > r + 0.03
+        var w = MixedWorld(Vec3(0, 0, 0, 0))
+        if tiles:
+            var g = TileGrid2(Vec2(-3 * half, -3 * half), 2 * half, 3, 3)
+            for k in range(9):
+                g.kinds[k] = Tile.empty if k == 4 else Tile.solid
+            w.w2s[0].set_tiles(g^)
+        else:
+            for side in range(4):
+                var out = Real(2 * half) if side & 1 == 0 else Real(-2 * half)
+                var shape = Poly2.box(3 * half, half) if side >= 2 else Poly2.box(half, half)
+                _ = w.add_2d(shape, Vec2(0, out) if side >= 2 else Vec2(out, 0), Rot2.identity(), Motion.static, 1, 0)
+        var v = Vec3(-slant[0], -slant[1], -1, 0) * exp_between(dice, 2, 2000)
+        var start = Vec3(p[0] + slant[0] * up, p[1] + slant[1] * up, up, 0)
+        var e = w.add_3d(Shape3.sphere(r), start, Quat.identity(), Motion.dynamic, 1)
+        w.w3.v[w.body(e).slot] = v
+        var off = False
+        for t in range(1, 200):
+            w.step(DT)
+            var at = w.position3(e)
+            off = off or speed3(at - start - v * (Real(t) * DT)) > 2e-3 * max(Real(1), speed3(at))
+            if at[2] < -2 * up:
+                break
+        pushed += Int(off)
+    return pushed
+
+
+def exp_between(mut dice: Dice, lo: Real, hi: Real) -> Real:
+    return exp(dice.next(log(lo), log(hi)))
+
+
 def main() raises:
     var s = Suite("dim_cross_sweep")
 
@@ -1316,6 +1418,29 @@ def main() raises:
         p += [off, h[2] + fast * when, fast, far, dice12.next(-0.5, 0.5), push]
         n8 += Int(pressed_on_wall(p) > 0.05)
     s.check(n8 <= 15, "random ones: at most 15 of 600, where the crate comes in under a corner")
+
+    # 9. balls past a rim
+    var rims = ["a plate that moves", "a tile map", "a plate that turns", "slow, a plate that turns"]
+    var may_push = [0, 0, 4, 4]
+    var may_miss = [16, 17, 18, 10]
+    for kind in range(4):
+        var dice10 = Dice(UInt64(300 + kind))
+        var pushed = 0
+        var passed = 0
+        var missed = 0
+        var met = 0
+        for _ in range(1500 if kind < 3 else 3000):
+            var f = flies_by(dice10, kind == 1, kind >= 2, Real(100) if kind < 3 else Real(15))
+            if f[0] > 0.03:
+                passed += 1
+                pushed += Int(f[1])
+            elif f[0] < -0.03:
+                met += 1
+                missed += Int(not f[1])
+        s.check(passed > 400 and pushed <= may_push[kind], String(passed) + " balls fly past " + rims[kind] + ", 3 cm and more from it: pushed " + String(pushed))
+        s.check(met > 500 and missed <= may_miss[kind], String(met) + " that come 3 cm and more too near: not touched " + String(missed))
+    for tiles in [False, True]:
+        s.eqi(through_hole(1000, tiles), 0, "1000 balls through a hole of " + ("a tile map" if tiles else "four plates") + ", 3 cm and more from its rims: pushed")
 
     # 10. the cast alone
     var r = casts(2000)
