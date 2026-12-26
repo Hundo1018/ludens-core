@@ -118,6 +118,7 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
             if then.gone[d.a] or then.gone[d.b]:
                 raise Error("UndoLog: a drive made outside the log holds a body of this step")
     _check_ropes(st, then, world, undo)
+    _check_cloths(st, then, world, undo)
     if len(st.more) == 0:
         return
     ref x = st.more[0]
@@ -155,6 +156,29 @@ def _check_ropes(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
         for e in r.ends:
             if e.hold == RopeHold.body and world.scene.bset.is_valid(e.id) and then.gone[e.id.index()]:
                 raise Error("UndoLog: a rope made outside the log hangs on a body of this step")
+
+
+def _check_cloths(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
+    var named = Dict[Int, Bool]()
+    for c in st.cloths:
+        named[c.number] = True
+        if c.number >= len(world.cloths):
+            raise Error("UndoLog: the world does not have a cloth of this step")
+        if world.cloths[c.number].alive != (c.after.alive if undo else c.before.alive):
+            raise Error("UndoLog: a cloth of this step was removed since, outside the log")
+        var to = c.before.copy() if undo else c.after.copy()
+        for p in to.pins:
+            if to.alive and p.on_body() and not then.has(world, pack_body(p.id)):
+                raise Error("UndoLog: a body that holds a cloth of this step is not there any more")
+    if len(then.gone) == 0:
+        return
+    for k in range(len(world.cloths)):
+        ref c = world.cloths[k]
+        if not c.alive or k in named:
+            continue
+        for p in c.pins:
+            if p.on_body() and world.scene.bset.is_valid(p.id) and then.gone[p.id.index()]:
+                raise Error("UndoLog: a cloth made outside the log is held by a body of this step")
 
 
 def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
@@ -204,6 +228,8 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
     _apply_joints(st, world, undo, f, True, wake)
     for r in st.ropes:
         world.ropes[r.number] = r.side(undo)
+    for c in st.cloths:
+        world.cloths[c.number] = c.before.copy() if undo else c.after.copy()
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
     if len(cold) > 0 and len(cache) > 0:

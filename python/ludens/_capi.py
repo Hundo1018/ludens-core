@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 12
+ABI_MINOR = 13
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -107,6 +107,16 @@ class FractureEventC(Structure):
     """ld_fracture_event (ABI 0.6)."""
 
     _fields_ = [("tick", c_int64), ("kind", c_int64), ("bond", c_int64), ("a", c_int64), ("b", c_int64)]
+
+
+class ClothSpecC(Structure):
+    """ld_cloth_spec (ABI 0.13)."""
+
+    _fields_ = [
+        *[(n, c_float) for n in ("density", "thickness", "friction", "stretch", "bend", "max_stretch", "break_force", "self_radius", "drag")],
+        *[(n, c_float) for n in ("wind_x", "wind_y", "wind_z")],
+        ("pushes", c_int32),
+    ]
 
 
 class BubbleEventC(Structure):
@@ -213,6 +223,15 @@ PROTOTYPES = {
     "ld_rope_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
     "ld_world_rope_count": (c_int64, [_W]),
     "ld_world_kept_rope": (c_int64, [_W, c_int64]),
+    "ld_cloth_add": (c_int64, [_W, POINTER(_F), c_int64, POINTER(c_int32), c_int64, POINTER(c_int32), POINTER(c_int64), c_int64, POINTER(ClothSpecC)]),
+    "ld_cloth_add_asset": (c_int64, [_W, c_uint64, _F, _F, _F, _F, _F, _F, _F, POINTER(c_int32), POINTER(c_int64), c_int64, POINTER(ClothSpecC)]),
+    "ld_cloth_remove": (c_int32, [_W, c_int64]),
+    "ld_cloth_release": (c_int32, [_W, c_int64, c_int32]),
+    "ld_cloth_set_wind": (c_int32, [_W, c_int64, _F, _F, _F]),
+    "ld_cloth_torn_count": (c_int64, [_W, c_int64]),
+    "ld_cloth_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
+    "ld_world_cloth_count": (c_int64, [_W]),
+    "ld_world_kept_cloth": (c_int64, [_W, c_int64]),
     # 0.11 (17.97 slice 6)
     "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
     "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),

@@ -578,6 +578,67 @@ class World:
     def rope_count(self):
         return self._check(C.lib.ld_world_rope_count(self._h))
 
+    def _cloth_pins(self, pins):
+        held = [(p, None) if isinstance(p, int) else p for p in pins]
+        n = len(held)
+        return (c_int32 * n)(*[int(v) for v, _ in held]), (c_int64 * n)(*[-1 if b is None else _bh(b) for _, b in held]), n
+
+    def _cloth_spec(self, density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes):
+        n = [density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, *_f3(wind, "wind")]
+        return byref(C.ClothSpecC(*[float(v) for v in n], int(bool(pushes))))
+
+    def add_cloth(
+        self, verts, tris, pins=(), *, density, thickness=0.01, friction=0.3, stretch=0.0, bend=1e-3, max_stretch=0.0, break_force=0.0,
+        self_radius=0.0, drag=0.0, wind=(0.0, 0.0, 0.0), pushes=False,
+    ):
+        """A cloth with vertices at verts in the world and a flat list of indices, three per triangle; returns its number
+        (ABI 0.13). A pin is (vertex, body), or a vertex the world holds. density in kg / m^2; stretch and bend are
+        compliances; max_stretch caps an edge at that times its length; break_force (N) tears it, 0 = never; self_radius
+        > 0 keeps it from going through itself; pushes: it moves dynamic bodies. A scene holds only cloths of an asset."""
+        flat = [float(c) for v in verts for c in _f3(v, "vertex")]
+        ta = (c_int32 * len(tris))(*[int(i) for i in tris])
+        spec = self._cloth_spec(density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes)
+        return self._check(C.lib.ld_cloth_add(self._h, (c_float * len(flat))(*flat), len(flat) // 3, ta, len(tris), *self._cloth_pins(pins), spec))
+
+    def add_cloth_asset(
+        self, asset, pos, rot=(0.0, 0.0, 0.0, 1.0), pins=(), *, density, thickness=0.01, friction=0.3, stretch=0.0, bend=1e-3,
+        max_stretch=0.0, break_force=0.0, self_radius=0.0, drag=0.0, wind=(0.0, 0.0, 0.0), pushes=False,
+    ):
+        """`add_cloth` of a mesh from `define_trimesh`, whose frame goes to pos, rot (ABI 0.13)."""
+        spec = self._cloth_spec(density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes)
+        pose = (*_f3(pos, "pos"), *[float(c) for c in rot])
+        return self._check(C.lib.ld_cloth_add_asset(self._h, int(asset), *pose, *self._cloth_pins(pins), spec))
+
+    def remove_cloth(self, cloth):
+        self._check(C.lib.ld_cloth_remove(self._h, int(cloth)))
+
+    def release_cloth(self, cloth, vertex):
+        """Let go of a pinned vertex."""
+        self._check(C.lib.ld_cloth_release(self._h, int(cloth), int(vertex)))
+
+    def set_cloth_wind(self, cloth, wind):
+        self._check(C.lib.ld_cloth_set_wind(self._h, int(cloth), *_f3(wind, "wind")))
+
+    def cloth_torn(self, cloth):
+        """How many of its edges are torn."""
+        return self._check(C.lib.ld_cloth_torn_count(self._h, int(cloth)))
+
+    def cloth_points(self, cloth):
+        """Where its vertices are, in the order they were given."""
+        n = self._check(C.lib.ld_cloth_get_points(self._h, int(cloth), None, 0))
+        out = (c_float * (3 * n))()
+        self._check(C.lib.ld_cloth_get_points(self._h, int(cloth), out, n))
+        return [(out[3 * i], out[3 * i + 1], out[3 * i + 2]) for i in range(n)]
+
+    def kept_cloth(self, old):
+        """`kept` for the number of a cloth."""
+        to = C.lib.ld_world_kept_cloth(self._h, int(old))
+        return None if to == C.LD_ERR_STALE else self._check(to)
+
+    @property
+    def cloth_count(self):
+        return self._check(C.lib.ld_world_cloth_count(self._h))
+
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))
         out = (c_int64 * max(n, 1))()

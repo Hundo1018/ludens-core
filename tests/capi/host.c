@@ -815,6 +815,108 @@ int main(void) {
         ld_world_destroy(sw);
     }
 
+    /* 0.13 (17.97 slice 8): cloths (native_cloths) */
+    {
+        ld_world *cw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &cw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        static float cv[49 * 3], at[49 * 3], cp[49 * 3];
+        static int32_t ct[36 * 6];
+        int nt = 0;
+        for (int j = 0; j < 7; j++)
+            for (int i = 0; i < 7; i++) {
+                int a = 7 * j + i;
+                cv[3 * a] = 0.25f * i - 0.75f;
+                cv[3 * a + 1] = 0;
+                cv[3 * a + 2] = 0.25f * j - 0.75f;
+                at[3 * a] = cv[3 * a] + 4;
+                at[3 * a + 1] = 2;
+                at[3 * a + 2] = cv[3 * a + 2];
+                if (i < 6 && j < 6) {
+                    int32_t q[] = {a, a + 7, a + 1, a + 1, a + 7, a + 8};
+                    for (int k = 0; k < 6; k++) ct[nt++] = q[k];
+                }
+            }
+        ld_asset_define_trimesh(cw, 5, cv, 49, ct, nt);
+        ld_asset_define_trimesh(sw, 5, cv, 49, ct, nt);
+        ld_body pole = ld_body_add_box(cw, 0, 3, -0.75f, 1, 0.1f, 0.1f, 0, 1);
+        ld_body ball = ld_body_add_sphere(cw, 0, 1, 0, 0.25f, 1, 0);
+        ld_cloth_spec hang = {.density = 0.25f, .thickness = 0.0625f, .friction = 0.3f, .bend = 1e-3f, .drag = 0.5f, .wind_z = 3};
+        ld_cloth_spec weak = {.density = 0.25f, .thickness = 0.0625f, .friction = 0.5f, .stretch = 1e-6f, .bend = 1e-3f,
+                              .max_stretch = 1.5f, .break_force = 4, .pushes = 1};
+        ld_cloth_spec loose = {.density = 0.5f, .thickness = 0.03125f, .friction = 0.3f, .bend = 1e-3f};
+        int32_t top[] = {0, 6}, low[] = {42, 48}, past[] = {49};
+        ld_body poles[] = {pole, pole};
+        int64_t c0 = ld_cloth_add_asset(cw, 5, 0, 2.75f, 0, 0, 0, 0, 1, top, poles, 2, &hang);
+        int64_t c1 = ld_cloth_add_asset(cw, 5, 0, 2, 0, 0, 0, 0, 1, low, NULL, 2, &weak);
+        int64_t c2 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, &loose);
+        static char cr[65536];
+        int64_t no = ld_world_export_scene(cw, cr, sizeof cr);
+        ld_world_step_ticks(cw, 60);
+        int64_t t0 = ld_cloth_torn_count(cw, c0), t1 = ld_cloth_torn_count(cw, c1);
+        ld_cloth_release(cw, c0, 6);
+        ld_cloth_set_wind(cw, c0, 2, 0, 0);
+        ld_cloth_remove(cw, c2);
+        ld_world_step_ticks(cw, 30);
+        ld_world_entity_count(cw);
+        uint64_t ch = 0, was = 0, now = 0;
+        ld_world_hash(cw, &ch);
+        printf("abi13 %016llx add %lld %lld %lld torn %lld %lld points %lld %lld count %lld\n", (unsigned long long)ch, (long long)c0,
+               (long long)c1, (long long)c2, (long long)t0, (long long)t1, (long long)ld_cloth_get_points(cw, c0, NULL, 0),
+               (long long)ld_cloth_get_points(cw, c0, cp, 49), (long long)ld_world_cloth_count(cw));
+
+        /* the two of assets, made afresh, through a scene */
+        ld_world* fw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &fw);
+        ld_asset_define_trimesh(fw, 5, cv, 49, ct, nt);
+        ld_body fp = ld_body_add_box(fw, 0, 3, -0.75f, 1, 0.1f, 0.1f, 0, 1);
+        ld_body_add_sphere(fw, 0, 1, 0, 0.25f, 1, 0);
+        ld_body fps[] = {fp, fp};
+        ld_cloth_add_asset(fw, 5, 0, 2.75f, 0, 0, 0, 0, 1, top, fps, 2, &hang);
+        ld_cloth_add_asset(fw, 5, 0, 2, 0, 0, 0, 0, 1, low, NULL, 2, &weak);
+        int64_t rn = ld_world_export_scene(fw, cr, sizeof cr);
+        int32_t rc = ld_world_instantiate(sw, cr, rn, LD_NO_ENTITY, NULL, 0) < 0;
+        ld_world* both[] = {fw, sw};
+        uint64_t sh[2] = {0, 0};
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &sh[k]);
+        }
+        printf("abi13_scene refused %lld in %d same %d\n", (long long)no, rc, sh[0] == sh[1]);
+
+        ld_body gone = ld_body_add_sphere(cw, 9, 9, 9, 0.25f, 1, 0);
+        ld_body_remove(cw, gone);
+        ld_world_hash(cw, &was);
+        ld_cloth_spec thin = loose;
+        thin.thickness = 0;
+        int32_t bad[] = {0, 1, 49};
+        int64_t e0 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, NULL);
+        int64_t e1 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, &thin);
+        int64_t e2 = ld_cloth_add(cw, at, 49, bad, 3, NULL, NULL, 0, &loose);
+        int64_t e3 = ld_cloth_add(cw, at, 49, ct, nt, past, NULL, 1, &loose);
+        int64_t e4 = ld_cloth_add_asset(cw, 77, 0, 0, 0, 0, 0, 0, 1, NULL, NULL, 0, &loose);
+        int64_t e5 = ld_cloth_add_asset(cw, 5, 0, 0, 0, 0, 0, 0, 2, NULL, NULL, 0, &loose);
+        int64_t e6 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 1, &loose);
+        int64_t e7 = ld_cloth_add(cw, at, 49, ct, nt, past, &gone, 1, &loose);
+        int64_t e8 = ld_cloth_get_points(cw, c0, cp, 48);
+        int32_t e9 = ld_cloth_release(cw, c0, 6), e10 = ld_cloth_set_wind(cw, c0, NAN, 0, 0);
+        int32_t e11 = ld_cloth_remove(cw, c2);
+        int64_t e12 = ld_cloth_torn_count(cw, 99);
+        ld_world_hash(cw, &now);
+        printf("abi13_err arg %lld %lld %lld %lld %lld %lld %lld stale %lld buffer %lld state %d %d gone %d %lld same %d\n", (long long)e0, (long long)e1,
+               (long long)e2, (long long)e3, (long long)e4, (long long)e5, (long long)e6, (long long)e7, (long long)e8, e9, e10, e11, (long long)e12,
+               was == now);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, pole), 1);
+        ld_world_clear_level(sw);
+        int64_t k0 = ld_world_kept_cloth(sw, 0), k1 = ld_world_kept_cloth(sw, 1);
+        printf("abi13_kept %lld %lld %lld\n", (long long)k0, (long long)k1, (long long)ld_world_cloth_count(sw));
+        (void)ball;
+        ld_world_destroy(cw);
+        ld_world_destroy(sw);
+        ld_world_destroy(fw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

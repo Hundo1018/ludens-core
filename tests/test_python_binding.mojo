@@ -21,6 +21,7 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
+from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
 from embed.world import EmbedWorld, EVENT_BEGAN, EVENT_ENDED
 from embed.navigation import EmbedNav
@@ -53,6 +54,40 @@ def native_abi8() raises -> UInt64:
         w.physics_tick()
     w.remove_joint(weld)
     for _ in range(60):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_cloths() raises -> UInt64:
+    """The 0.13 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var verts = List[Vec3]()
+    var tris = List[Int]()
+    for j in range(7):
+        for i in range(7):
+            verts.append(_v(0.25 * Real(i) - 0.75, 0, 0.25 * Real(j) - 0.75))
+            if i < 6 and j < 6:
+                var a = 7 * j + i
+                for k in [a, a + 7, a + 1, a + 1, a + 7, a + 8]:
+                    tris.append(k)
+    w.define_trimesh(5, verts, tris)
+    var pole = w.add_box(_v(0, 3, -0.75), _v(1, 0.1, 0.1), 0, True)
+    var ball = w.add_sphere(_v(0, 1, 0), 0.25, 1, False)
+    var at = List[Vec3]()
+    for v in verts:
+        at.append(v + _v(4, 2, 0))
+    _ = w.add_cloth_asset(5, _v(0, 2.75, 0), Quat.identity(), [w.cloth_pin(0, pole), w.cloth_pin(6, pole)],
+                          ClothSpec(0.25, 0.0625, wind=_v(0, 0, 3), drag=0.5))
+    _ = w.add_cloth_asset(5, _v(0, 2, 0), Quat.identity(), [ClothPin.point(42), ClothPin.point(48)],
+                          ClothSpec(0.25, 0.0625, 0.5, 1e-6, 1e-3, 1.5, 4, pushes=True))
+    _ = w.add_cloth(at, tris, List[ClothPin](), ClothSpec(0.5, 0.03125))
+    _ = ball
+    for _ in range(60):
+        w.physics_tick()
+    w.release_cloth(0, 6)
+    w.set_cloth_wind(0, _v(2, 0, 0))
+    w.remove_cloth(2)
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -246,6 +281,7 @@ def main() raises:
     s.check(String(kv.get("asset_hash", Python.list("?"))[0]) == String(native_assets()),
             "0.11: hulls, a mesh and terrain made of assets in Python hash like the native run")
     s.check(String(kv.get("rope_hash", Python.list("?"))[0]) == String(native_ropes()), "0.12: ropes in Python hash like the native run")
+    s.check(String(kv.get("cloth_hash", Python.list("?"))[0]) == String(native_cloths()), "0.13: cloths in Python hash like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)

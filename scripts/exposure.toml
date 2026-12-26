@@ -209,7 +209,7 @@
 "physics.chain" = { status = "pending", issue = 159 }
 "physics.chain_scene" = { status = "pending", issue = 159 }
 "physics.chain_shapes" = { status = "pending", issue = 159 }
-"physics.cloth" = { status = "pending", issue = 159 }
+"physics.cloth" = { status = "exposed" }
 "physics.cloth_air" = { status = "pending", issue = 159 }
 "physics.cloth_air_parts" = { status = "pending", issue = 159 }
 "physics.cloth_anchor" = { status = "pending", issue = 159 }

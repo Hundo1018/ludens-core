@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 12
+#define LD_ABI_MINOR 13
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -384,6 +384,41 @@ int32_t ld_rope_is_cut(ld_world* w, int64_t rope);
 int64_t ld_rope_get_points(ld_world* w, int64_t rope, float* out_xyz, int64_t cap);
 int64_t ld_world_rope_count(ld_world* w);
 int64_t ld_world_kept_rope(ld_world* w, int64_t old);
+
+/* ---- 0.13 (ROADMAP 17.97): cloths. ld_cloth_add makes one of a triangle mesh whose vertices are in the world, and
+ * ld_cloth_add_asset of a defined mesh whose frame goes to the pose (unit quaternion); both return the cloth's number, 0,
+ * 1, ...; numbers are not used again until the world is cleared. The mesh as made is the shape in which nothing pulls.
+ * pin_verts are the vertices that are held, where they are made: by the body in pin_bodies (its place in the body's frame),
+ * or by the world where that is -1 or pin_bodies is NULL. A pin takes no force to its body: hang loads from ropes and
+ * joints. When the body is removed the vertex is free. density and thickness must be > 0, the other numbers >= 0; a cap of
+ * ld_cloth_get_points is in points, and one that is too small is LD_ERR_BUFFER, NULL with cap 0 only asks. Cloths collide
+ * with bodies, not with each other or ropes. They are in ld_world_save and the hash; a scene holds those made of an asset,
+ * and refuses the others. A cloth held by persistent bodies only survives a level change under the number
+ * ld_world_kept_cloth gives. */
+typedef struct ld_cloth_spec {
+    float density;     /* kg / m^2 */
+    float thickness;   /* m its vertices stay from colliders */
+    float friction;
+    float stretch;     /* compliance along the edges, 0: does not stretch */
+    float bend;        /* compliance across them */
+    float max_stretch; /* edge length over its length at rest that is never passed, >= 1; 0: no cap */
+    float break_force; /* N along an edge that tears it, 0: never */
+    float self_radius; /* m its vertices stay from its own triangles, 0: goes through itself */
+    float drag;        /* of the air */
+    float wind_x;      /* m/s */
+    float wind_y;
+    float wind_z;
+    int32_t pushes; /* 1: its vertices push dynamic bodies */
+} ld_cloth_spec;
+int64_t ld_cloth_add(ld_world* w, const float* verts_xyz, int64_t nverts, const int32_t* tris, int64_t nidx, const int32_t* pin_verts, const ld_body* pin_bodies, int64_t npins, const ld_cloth_spec* spec);
+int64_t ld_cloth_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, const int32_t* pin_verts, const ld_body* pin_bodies, int64_t npins, const ld_cloth_spec* spec);
+int32_t ld_cloth_remove(ld_world* w, int64_t cloth);
+int32_t ld_cloth_release(ld_world* w, int64_t cloth, int32_t vertex);
+int32_t ld_cloth_set_wind(ld_world* w, int64_t cloth, float x, float y, float z);
+int64_t ld_cloth_torn_count(ld_world* w, int64_t cloth);
+int64_t ld_cloth_get_points(ld_world* w, int64_t cloth, float* out_xyz, int64_t cap);
+int64_t ld_world_cloth_count(ld_world* w);
+int64_t ld_world_kept_cloth(ld_world* w, int64_t old);
 
 #ifdef __cplusplus
 }

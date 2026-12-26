@@ -13,7 +13,7 @@ format. The file format is the host's: ludens-engine defines it (ludens-engine #
 
 It holds box, sphere, capsule, hull, mesh and heightfield bodies (dynamic, static, kinematic) with pose, velocity,
 collision layer, host material and host user data, the per-body physics properties (`BodyProps`: friction, restitution,
-damping, gravity scale, speed caps, contact model, sleep, CCD, axis locks), the material table, joints, ropes,
+damping, gravity scale, speed caps, contact model, sleep, CCD, axis locks), the material table, joints, ropes, cloths,
 entities, gravity, the step and the solver settings. Everything else a world can hold (softs, rules, fractured objects, water,
 custom inertia tensors, per-body gravity zones, frozen bodies, pending forces) is REFUSED by `export_scene` with a
 message that names it, never dropped silently.
@@ -35,6 +35,7 @@ from ecs.entity import Entity
 from ecs.relations import CHILD_OF, MEMBER_OF
 from ecs.transform import Transform
 from embed.entities import BodyLocal, EntityDim, EntityPersistent, EntityPose, NO_ENTITY, check_dim, pack_entity
+from embed.cloths import ClothPin, ClothSpec, cloth_mesh_error
 from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.assets import AssetKind, place_asset, turned
 from embed.world import EmbedWorld, asset_text, pack_body, unpack_body
@@ -164,6 +165,7 @@ struct SceneDoc(Copyable, Movable):
     var materials: List[SceneMaterial]
     var joints: List[SceneJoint]
     var ropes: List[SceneRope]
+    var cloths: List[SceneCloth]
     var entities: List[SceneEntity]  # empty: one plain entity per body
     var members: List[SceneMember]
 
@@ -177,6 +179,7 @@ struct SceneDoc(Copyable, Movable):
         self.materials = List[SceneMaterial]()
         self.joints = List[SceneJoint]()
         self.ropes = List[SceneRope]()
+        self.cloths = List[SceneCloth]()
         self.entities = List[SceneEntity]()
         self.members = List[SceneMember]()
 
@@ -285,6 +288,24 @@ struct SceneRope(Copyable, Movable):
     var a: SceneRopeEnd
     var b: SceneRopeEnd
     var spec: RopeSpec
+
+
+@fieldwise_init
+struct ScenePin(Copyable, ImplicitlyCopyable, Movable):
+    var vertex: Int
+    var body: Int  # position in `SceneDoc.bodies`, -1 for the world
+    var at: Vec3  # in the body's frame, else in the scene's
+
+
+@fieldwise_init
+struct SceneCloth(Copyable, Movable):
+    """A cloth as it is made: its mesh, by asset id, where that is put, and what holds it. How it hangs is not in a scene."""
+
+    var asset: UInt64
+    var pos: Vec3
+    var rot: Quat
+    var pins: List[ScenePin]
+    var spec: ClothSpec
 
 
 @fieldwise_init
@@ -431,6 +452,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
             doc_index.append(pos)
             pos += 1
     var of_rope = _export_ropes(world, doc_index, doc)
+    _export_cloths(world, doc_index, doc)
     for c in range(len(world.scene.joints)):
         ref j = world.scene.joints[c]
         if c in of_rope:
@@ -492,6 +514,25 @@ def _export_ropes(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) ra
                 ends.append(SceneRopeEnd(end.hold, -1, r.rope.x[0 if e == 0 else len(r.rope.x) - 1]))
         doc.ropes.append(SceneRope(ends[0], ends[1], r.spec))
     return joints^
+
+
+def _export_cloths(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+    for k in range(len(world.cloths)):
+        ref c = world.cloths[k]
+        if not c.alive:
+            continue
+        var at = "export_scene: cloth " + String(k)
+        if c.asset == 0:
+            raise Error(at + " was not made from an asset: a scene names the asset of its mesh (EmbedWorld.add_cloth_asset)")
+        if c.is_torn():
+            raise Error(at + " is torn (a scene holds whole cloths; remove it first)")
+        var pins = List[ScenePin]()
+        for p in c.pins:
+            if p.on_body() and not world.scene.bset.is_valid(p.id):
+                raise Error(at + " is pinned to a body that was removed")
+            pins.append(ScenePin(p.vertex, doc_index[p.id.index()] if p.on_body() else -1, p.at))
+        var mesh = c.mesh_now(world.scene)
+        doc.cloths.append(SceneCloth(c.asset, mesh.pos, mesh.rot, pins^, c.spec))
 
 
 def _export_entities(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
@@ -703,6 +744,25 @@ def _validate(doc: SceneDoc) raises:
             movable = movable or not (doc.bodies[e.body].is_static or doc.bodies[e.body].kinematic)
         if movable and point:
             raise Error(at + "a world point cannot carry a body; hang the rope from a static one")
+    for k in range(len(doc.cloths)):
+        ref c = doc.cloths[k]
+        var at = "import_scene: cloth " + String(k) + ": "
+        try:
+            c.spec.check()
+        except e:
+            raise Error(at + String(e))
+        if c.asset == 0:
+            raise Error(at + "needs the id of its mesh, which is not 0")
+        var n2 = c.rot.x * c.rot.x + c.rot.y * c.rot.y + c.rot.z * c.rot.z + c.rot.w * c.rot.w
+        if not _finite3(c.pos) or not isfinite(n2) or n2 < Real(0.99) or n2 > Real(1.01):
+            raise Error(at + "its place must be finite and its rotation a unit quaternion")
+        var seen = Dict[Int, Bool]()
+        for p in c.pins:
+            if p.vertex < 0 or p.vertex in seen or not _finite3(p.at):
+                raise Error(at + "a pin has no vertex, one that is pinned already, or no finite place")
+            seen[p.vertex] = True
+            if p.body < -1 or p.body >= len(doc.bodies):
+                raise Error(at + "body index out of range")
     for k in range(len(doc.materials)):
         ref m = doc.materials[k]
         var at = "import_scene: material " + String(k) + ": "
@@ -763,6 +823,20 @@ def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) r
             raise Error(what + asset_text(b.asset) + " is a " + kind.word() + ", not a " + b.kind.word())
         if b.kind == .heightfield and turned(at):
             raise Error(what + "a heightfield cannot be added below a turned parent")
+    for k in range(len(doc.cloths)):
+        ref c = doc.cloths[k]
+        var what = "import_scene: cloth " + String(k) + ": "
+        if c.asset not in world.assets:
+            raise Error(what + asset_text(c.asset) + " is not defined in this world")
+        ref a = world.assets[c.asset]
+        if a.kind != AssetKind.mesh:
+            raise Error(what + asset_text(c.asset) + " is a " + a.kind.word() + ", not a mesh")
+        var why = cloth_mesh_error(a.values, a.tris)
+        if why != "":
+            raise Error(what + why)
+        for p in c.pins:
+            if 3 * p.vertex >= len(a.values):
+                raise Error(what + "a pin names a vertex that is not there")
 
 
 def _apply_props(mut world: EmbedWorld, slot: Int, p: BodyProps) raises:
@@ -915,6 +989,17 @@ def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPo
                 var p = at.then(EntityPose(e.at, Quat.identity())).pos if moved else e.at
                 ends.append(RopeEnd(e.hold, BodyId(-1, 0), p))
         _ = world.add_rope(ends[0], ends[1], r.spec)
+    for c in doc.cloths:
+        var mesh = EntityPose(c.pos, c.rot)
+        if moved:
+            mesh = at.then(mesh)
+        var pins = List[ClothPin]()
+        for p in c.pins:
+            if p.body >= 0:
+                pins.append(ClothPin(p.vertex, world.scene.bset.id_of(slot[p.body]), p.at, True))
+            else:
+                pins.append(ClothPin(p.vertex, BodyId(-1, 0), at.then(EntityPose(p.at, Quat.identity())).pos if moved else p.at, True))
+        _ = world.add_cloth_asset(c.asset, mesh.pos, mesh.rot, pins, c.spec)
     for k in range(len(doc.materials)):
         ref m = doc.materials[k]
         if m.mu >= 0:
@@ -985,6 +1070,13 @@ def _push_body(mut out: List[SceneField], i: Int, b: SceneBody):
     _push(out, p + "sleep_lin", _t(q.sleep_lin))
     _push(out, p + "sleep_ang", _t(q.sleep_ang))
     _push(out, p + "locks", String(q.locks))
+
+
+def _cloth_numbers() -> List[String]:
+    """The rows of `ClothSpec.numbers`, in its order."""
+    return [
+        "density", "thickness", "friction", "stretch", "bend", "max_stretch", "break_force", "self_radius", "drag",
+    ]
 
 
 def _push_rope_end(mut out: List[SceneField], p: String, e: SceneRopeEnd):
@@ -1069,6 +1161,28 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
             _push(out, p + "radius", _t(r.spec.radius))
             _push(out, p + "compliance", _t(r.spec.compliance))
             _push(out, p + "break_tension", _t(r.spec.break_tension))
+    if len(doc.cloths) > 0:
+        _push(out, "cloths.count", String(len(doc.cloths)))
+        for k in range(len(doc.cloths)):
+            var p = "cloth." + String(k) + "."
+            ref c = doc.cloths[k]
+            _push(out, p + "asset", asset_text(c.asset))
+            _push_vec(out, p + "pos", c.pos)
+            _push(out, p + "rot.x", _t(c.rot.x))
+            _push(out, p + "rot.y", _t(c.rot.y))
+            _push(out, p + "rot.z", _t(c.rot.z))
+            _push(out, p + "rot.w", _t(c.rot.w))
+            var n = c.spec.numbers()
+            for i in range(len(n)):
+                _push(out, p + _cloth_numbers()[i], _t(n[i]))
+            _push_vec(out, p + "wind", c.spec.wind)
+            _push(out, p + "pushes", "true" if c.spec.pushes else "false")
+            _push(out, p + "pins", String(len(c.pins)))
+            for i in range(len(c.pins)):
+                var q = p + "pin." + String(i) + "."
+                _push(out, q + "vertex", String(c.pins[i].vertex))
+                _push(out, q + "body", String(c.pins[i].body))
+                _push_vec(out, q + "at", c.pins[i].at)
     if len(doc.materials) > 0:  # only written when the table is not empty, so scenes without one keep their rows
         _push(out, "materials.count", String(len(doc.materials)))
         for k in range(len(doc.materials)):
@@ -1279,6 +1393,27 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
                 rows.real(p + "length"), rows.int(p + "segments"), rows.real(p + "mass"), rows.real(p + "radius"),
                 rows.real(p + "compliance"), rows.real(p + "break_tension"),
             )))
+    if rows.has("cloths.count"):
+        var nc = rows.int("cloths.count")
+        if nc < 0:
+            raise Error("scene_from_fields: cloths.count must be >= 0")
+        for k in range(nc):
+            var p = "cloth." + String(k) + "."
+            var n = List[Real]()
+            for name in _cloth_numbers():
+                n.append(rows.real(p + name))
+            var spec = ClothSpec.of(n, rows.vec(p + "wind"), rows.flag(p + "pushes"))
+            var pins = List[ScenePin]()
+            var np = rows.int(p + "pins")
+            if np < 0:
+                raise Error("scene_from_fields: `" + p + "pins` must be >= 0")
+            for i in range(np):
+                var q = p + "pin." + String(i) + "."
+                pins.append(ScenePin(rows.int(q + "vertex"), rows.int(q + "body"), rows.vec(q + "at")))
+            doc.cloths.append(SceneCloth(
+                rows.asset(p + "asset"), rows.vec(p + "pos"),
+                Quat(rows.real(p + "rot.x"), rows.real(p + "rot.y"), rows.real(p + "rot.z"), rows.real(p + "rot.w")), pins^, spec,
+            ))
     if rows.has("materials.count"):
         var nm = rows.int("materials.count")
         if nm < 0:

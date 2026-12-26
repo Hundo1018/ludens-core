@@ -48,6 +48,7 @@ from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DimChange
+from .cloths import ClothFrame, ClothPin, ClothSpec, WorldCloth
 from .ropes import RopeEnd, RopeHold, RopeSpec, WorldRope
 from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
 from .entities import (
@@ -56,7 +57,7 @@ from .entities import (
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 12
+comptime ABI_MINOR = 13
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -81,6 +82,7 @@ comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
 comptime _ASSET_MAGIC = 0x3041444C  # "LDA0": optional asset ids of bodies (ROADMAP 17.97)
 comptime _ROPE_MAGIC = 0x3052444C  # "LDR0": optional rope trailer (ROADMAP 17.97)
+comptime _CLOTH_MAGIC = 0x3043444C  # "LDC0": optional cloth trailer (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
@@ -288,6 +290,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var asset: List[UInt64]  # the asset each body slot was made from (0 = none)
     var asset_gen: List[UInt32]
     var ropes: List[WorldRope]  # 17.97, by rope number
+    var cloths: List[WorldCloth]  # 17.97, by cloth number
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
@@ -329,6 +332,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
         self.ropes = List[WorldRope]()
+        self.cloths = List[WorldCloth]()
         self.ents = EntityLayer()
         self.loads = 0
 
@@ -439,6 +443,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             for i in range(len(self.asset)):
                 if self.asset[i] == asset and not self.scene.bset.is_removed(i) and self.asset_of(i) == asset:
                     raise Error("define asset: " + asset_text(asset) + " has other contents and a body is made of it")
+            for c in self.cloths:
+                if c.alive and c.asset == asset:
+                    raise Error("define asset: " + asset_text(asset) + " has other contents and a cloth is made of it")
         self.assets[asset] = a^
 
     def add_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, mass: Real, is_static: Bool) raises -> Int64:
@@ -927,8 +934,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             out.ropes.append(len(stay) if kept else -1)
             if kept:
                 stay.append(kept.take())
+        var sheets = List[WorldCloth]()
+        for c in self.cloths:
+            var kept = c.kept(out)
+            out.cloths.append(len(sheets) if kept else -1)
+            if kept:
+                sheets.append(kept.take())
         self.scene = sc^
         self.ropes = stay^
+        self.cloths = sheets^
         self.ents = ents^
         self.user = user^
         self.user_gen = gens.copy()
@@ -1444,10 +1458,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Where its particles are, one more than its segments."""
         return self.ropes[self._rope(r)].rope.x.copy()
 
-    def _step_ropes(mut self):
+    def _step_ropes_and_cloths(mut self):
         var solid = False
         for r in self.ropes:
             solid = solid or (r.alive and r.spec.radius > 0)
+        for c in self.cloths:
+            solid = solid or c.alive
         var near = bodies_near(self.scene, solid)
         for k in range(len(self.ropes)):
             if self.ropes[k].alive:
@@ -1455,6 +1471,70 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     self.ropes[k].step(self.scene, near, Real(self.dt), self.gravity)
                 except e:
                     self.error = String(e)
+        for k in range(len(self.cloths)):
+            if self.cloths[k].alive:
+                self.cloths[k].step(self.scene, near, Real(self.dt), self.gravity)
+
+    # ----------------------------------------------------------- cloths (17.97)
+
+    def cloth_pin(self, vertex: Int, h: Int64) raises -> ClothPin:
+        """Vertex `vertex` held by a body, at the place the vertex is made at. `ClothPin.point` holds it in the world."""
+        return ClothPin.on(vertex, self._id(h))
+
+    def add_cloth(mut self, verts: List[Vec3], tris: List[Int], pins: List[ClothPin], spec: ClothSpec) raises -> Int:
+        """A cloth with its vertices at `verts` in the world, three indices per triangle (`embed.cloths`). Returns its
+        number. That shape is the one it has when nothing pulls. A scene cannot hold it; one of `add_cloth_asset` it can."""
+        self.cloths.append(WorldCloth(self.scene, verts, tris, pins, spec))
+        return len(self.cloths) - 1
+
+    def add_cloth_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, pins: List[ClothPin], spec: ClothSpec) raises -> Int:
+        """`add_cloth` of a defined triangle mesh, whose frame goes to `pos`, `rot` (unit)."""
+        var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
+        if not isfinite(n2) or n2 < Real(0.99) or n2 > Real(1.01):
+            raise Error("add_cloth_asset: rotation must be a unit quaternion")
+        if asset not in self.assets:
+            raise Error("add_cloth_asset: " + asset_text(asset) + " is not defined")
+        if self.assets[asset].kind != AssetKind.mesh:
+            raise Error("add_cloth_asset: a cloth is made of a mesh, not a " + self.assets[asset].kind.word())
+        var verts = List[Vec3]()
+        ref a = self.assets[asset]
+        for i in range(len(a.values) // 3):
+            verts.append(pos + rot.rotate(Vec3(a.values[3 * i], a.values[3 * i + 1], a.values[3 * i + 2], 0)))
+        var c = WorldCloth(self.scene, verts, a.tris, pins, spec)
+        c.asset = asset
+        c.mesh = ClothFrame(Vec3(pos[0], pos[1], pos[2], 0), rot)
+        self.cloths.append(c^)
+        return len(self.cloths) - 1
+
+    def _cloth(self, c: Int) raises -> Int:
+        if c < 0 or c >= len(self.cloths) or not self.cloths[c].alive:
+            raise Error("cloth: no such cloth")
+        return c
+
+    def remove_cloth(mut self, c: Int) raises:
+        """Its number is not used again."""
+        self.cloths[self._cloth(c)] = WorldCloth.gone()
+
+    def release_cloth(mut self, c: Int, vertex: Int) raises:
+        """Let go of a pinned vertex."""
+        self.cloths[self._cloth(c)].release(vertex)
+
+    def set_cloth_wind(mut self, c: Int, wind: Vec3) raises:
+        self.cloths[self._cloth(c)].set_wind(wind)
+
+    def cloth_count(self) -> Int:
+        var n = 0
+        for c in self.cloths:
+            n += Int(c.alive)
+        return n
+
+    def cloth_torn(self, c: Int) raises -> Int:
+        """How many of its edges are torn."""
+        return self.cloths[self._cloth(c)].cloth.torn_count()
+
+    def cloth_points(self, c: Int) raises -> List[Vec3]:
+        """Where its vertices are, in the order they were given."""
+        return self.cloths[self._cloth(c)].cloth.x.copy()
 
     def _step_water(mut self) raises:
         var left = Real(self.dt)
@@ -1729,8 +1809,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             except e:
                 self.error = String(e)
         self.scene.step(Real(self.dt), self.gravity, self.cfg)
-        if len(self.ropes) > 0:
-            self._step_ropes()
+        if len(self.ropes) + len(self.cloths) > 0:
+            self._step_ropes_and_cloths()
         if self.ents.on:
             try:
                 self._settle()
@@ -1848,6 +1928,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             _put(out, UInt64(len(self.ropes)))
             _put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
+        if len(self.cloths) > 0:
+            var w = BinWriter()
+            for c in self.cloths:
+                c.write(w)
+            _put(out, UInt64(_CLOTH_MAGIC))
+            _put(out, UInt64(len(self.cloths)))
+            _put(out, UInt64(len(w.b)))
+            out.extend(w.b.copy())
         # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
@@ -1895,12 +1983,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user = List[UInt64]()
         var user_gen = List[UInt32]()
         var frac_at = -1
-        # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, water marker, fracture
+        # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths, water
+        # marker, fracture
         var stage = 0
         var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
         var nropes = 0
         var rope_bytes = List[UInt8]()
+        var ncloths = 0
+        var cloth_bytes = List[UInt8]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
             if magic == UInt64(_USER_MAGIC) and stage < 1:
@@ -1946,6 +2037,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 nropes = Int(m)
                 rope_bytes.extend(Span(data)[pos : pos + Int(size)])
                 pos += Int(size)
+            elif magic == UInt64(_CLOTH_MAGIC) and stage < 5:
+                stage = 5
+                var m = _get(data, pos)
+                var size = _get(data, pos)
+                if size > UInt64(len(data) - pos) or m == 0 or m > size // 8:
+                    raise Error("load: cloth part length mismatch")
+                ncloths = Int(m)
+                cloth_bytes.extend(Span(data)[pos : pos + Int(size)])
+                pos += Int(size)
             elif magic == UInt64(_WATER_MAGIC):
                 raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
@@ -1963,6 +2063,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             ropes.append(WorldRope.read(sc, rr))
         if rr.at != len(rr.d):
             raise Error("load: rope part length mismatch")
+        var cloths = List[WorldCloth](capacity=ncloths)
+        var cr = BinReader(cloth_bytes^)
+        for _ in range(ncloths):
+            cloths.append(WorldCloth.read(sc, cr))
+        if cr.at != len(cr.d):
+            raise Error("load: cloth part length mismatch")
         var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
@@ -2005,6 +2111,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.fracture_on = False
         self.scene = sc^
         self.ropes = ropes^
+        self.cloths = cloths^
         self.ents = ents^
         self.tick = tick
         self.acc = acc

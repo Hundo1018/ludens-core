@@ -29,6 +29,7 @@ from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
 from embed.levels import change_level, instantiate
 from embed.scene_io import export_scene
+from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
 from embed.world import (
     EmbedWorld,
@@ -196,6 +197,40 @@ def native_assets() raises -> UInt64:
     for i in range(4):
         _ = w.add_asset(rock, _v(0.25 * Real(i), 2.5 + Real(i), 0), Quat(0, 0.6, 0, 0.8), 1.5, False)
     for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_cloths() raises -> UInt64:
+    """The 0.13 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var verts = List[Vec3]()
+    var tris = List[Int]()
+    for j in range(7):
+        for i in range(7):
+            verts.append(_v(0.25 * Real(i) - 0.75, 0, 0.25 * Real(j) - 0.75))
+            if i < 6 and j < 6:
+                var a = 7 * j + i
+                for k in [a, a + 7, a + 1, a + 1, a + 7, a + 8]:
+                    tris.append(k)
+    w.define_trimesh(5, verts, tris)
+    var pole = w.add_box(_v(0, 3, -0.75), _v(1, 0.1, 0.1), 0, True)
+    var ball = w.add_sphere(_v(0, 1, 0), 0.25, 1, False)
+    var at = List[Vec3]()
+    for v in verts:
+        at.append(v + _v(4, 2, 0))
+    _ = w.add_cloth_asset(5, _v(0, 2.75, 0), Quat.identity(), [w.cloth_pin(0, pole), w.cloth_pin(6, pole)],
+                          ClothSpec(0.25, 0.0625, wind=_v(0, 0, 3), drag=0.5))
+    _ = w.add_cloth_asset(5, _v(0, 2, 0), Quat.identity(), [ClothPin.point(42), ClothPin.point(48)],
+                          ClothSpec(0.25, 0.0625, 0.5, 1e-6, 1e-3, 1.5, 4, pushes=True))
+    _ = w.add_cloth(at, tris, List[ClothPin](), ClothSpec(0.5, 0.03125))
+    _ = ball
+    for _ in range(60):
+        w.physics_tick()
+    w.release_cloth(0, 6)
+    w.set_cloth_wind(0, _v(2, 0, 0))
+    w.remove_cloth(2)
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -513,6 +548,23 @@ def main() raises:
             and Int(get(kv, "abi12_err", 9)) == LD_ERR_ARG and get(kv, "abi12_err", 11) == "0" and Int(get(kv, "abi12_err", 12)) == LD_ERR_STALE
             and Int(get(kv, "abi12_err", 13)) == LD_ERR_STALE and get(kv, "abi12_err", 15) == "1",
             "0.12: a bad length, hold and world point, a removed body, a short buffer, a bad segment, a removed rope; nothing changed")
+    var hc = String(bi.str(bi.int(get(kv, "abi13", 0), 16)))
+    s.check(hc == String(native_cloths()), "0.13: cloths that hang, tear, push and are let go: C host hash == native (" + hc + ")")
+    s.check(get(kv, "abi13", 2) == "0" and get(kv, "abi13", 3) == "1" and get(kv, "abi13", 4) == "2" and get(kv, "abi13", 6) == "0"
+            and Int(get(kv, "abi13", 7)) > 0 and get(kv, "abi13", 9) == "49" and get(kv, "abi13", 10) == "49" and get(kv, "abi13", 12) == "2",
+            "0.13: numbers, which one tore, points, count")
+    s.check(Int(get(kv, "abi13_scene", 1)) == LD_ERR_STATE and get(kv, "abi13_scene", 3) == "0" and get(kv, "abi13_scene", 5) == "1",
+            "0.13: a scene refuses a cloth without an asset; the rest go through one and run the same")
+    s.check(get(kv, "abi13_kept", 0) == "0" and Int(get(kv, "abi13_kept", 1)) == LD_ERR_STALE and get(kv, "abi13_kept", 2) == "1",
+            "0.13: a cloth on a persistent body stays in a level change")
+    var refused = True
+    for i in [1, 2, 3, 4, 5, 6, 7]:
+        refused = refused and Int(get(kv, "abi13_err", i)) == LD_ERR_ARG
+    s.check(refused and Int(get(kv, "abi13_err", 9)) == LD_ERR_STALE and Int(get(kv, "abi13_err", 11)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi13_err", 13)) == LD_ERR_ARG and Int(get(kv, "abi13_err", 14)) == LD_ERR_ARG
+            and Int(get(kv, "abi13_err", 16)) == LD_ERR_STALE and Int(get(kv, "abi13_err", 17)) == LD_ERR_STALE and get(kv, "abi13_err", 19) == "1",
+            "0.13: no spec, thickness 0, a bad index, vertex, asset and turn, null pins, a removed body, a short buffer, a free vertex, bad wind,"
+            " a removed cloth; nothing changed")
     var hl = String(bi.str(bi.int(get(kv, "abi10_level", 0), 16)))
     s.check(hl == String(native_level()), "0.10: level A -> A with a persistent player, 60 ticks: C host hash == native (" + hl + ")")
     s.check(get(kv, "abi10_level", 2) == "3" and get(kv, "abi10_level", 3) == "3" and Int(get(kv, "abi10_level", 5)) == LD_ERR_BUFFER

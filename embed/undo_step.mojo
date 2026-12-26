@@ -14,6 +14,7 @@
   contact rules, surface materials          by entry
   drives                                    the whole list
   a rope                                    the whole rope, when its ends, its cuts or the rope itself changed
+  a cloth                                   the whole cloth, when its pins, wind, tears or the cloth itself changed
   sleep                                     every body whose sleep state changed: an edit wakes a whole island
   the scene-wide switches                   both values
 
@@ -24,6 +25,7 @@ from std.sys import size_of
 from collision.collider_set import ColliderRow, ColliderSet, Surface, ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs
+from embed.cloths import WorldCloth
 from embed.ropes import WorldRope
 from embed.undo_level import BodyBefore, Level
 from embed.undo_rows import (
@@ -236,6 +238,15 @@ struct RopeEdit(Copyable, Movable):
         return self.before.copy() if undo else self.after.copy()
 
 
+@fieldwise_init
+struct ClothEdit(Copyable, Movable):
+    """`RopeEdit` for a cloth."""
+
+    var number: Int
+    var before: WorldCloth
+    var after: WorldCloth
+
+
 struct Step(Movable):
     var name: String
     var merge_key: Int
@@ -245,6 +256,7 @@ struct Step(Movable):
     var bodies: List[BodyEdit]
     var joints: List[JointEdit]
     var ropes: List[RopeEdit]
+    var cloths: List[ClothEdit]
     var diffs: FieldDiffs  # of the bodies, entities and joints
     var tree: List[TreeEdit]  # none or one
     var rest: List[SleepEdit]  # ascending by slot
@@ -260,6 +272,7 @@ struct Step(Movable):
         self.bodies = List[BodyEdit]()
         self.joints = List[JointEdit]()
         self.ropes = List[RopeEdit]()
+        self.cloths = List[ClothEdit]()
         self.diffs = FieldDiffs()
         self.tree = List[TreeEdit]()
         self.rest = List[SleepEdit]()
@@ -274,7 +287,7 @@ struct Step(Movable):
         for j in self.joints:
             if j.span.n > 0:
                 return False
-        return len(self.more) == 0 and len(self.ropes) == 0 and (len(self.tree) == 0 or self.tree[0].is_empty())
+        return len(self.more) == 0 and len(self.ropes) + len(self.cloths) == 0 and (len(self.tree) == 0 or self.tree[0].is_empty())
 
     def bytes(self) -> Int:
         var n = size_of[Step]() + self.name.byte_length() + self.diffs.bytes()
@@ -282,6 +295,8 @@ struct Step(Movable):
         n += len(self.rest) * size_of[SleepEdit]()
         for r in self.ropes:
             n += r.before.bytes() + r.after.bytes()
+        for c in self.cloths:
+            n += c.before.bytes() + c.after.bytes()
         if len(self.tree) > 0:
             n += self.tree[0].bytes()
         if len(self.more) > 0:
@@ -327,6 +342,11 @@ def close(level: Level, world: EmbedWorld, f: Fields) raises -> Step:
         now.settle(world.scene)  # what the next tick would do to it
         if not now.same_edit(r.rope):
             st.ropes.append(RopeEdit(r.number, r.rope.copy(), now^))
+    for c in level.cloths:
+        var now = world.cloths[c.number].copy()
+        now.settle(world.scene)
+        if not now.same_edit(c.cloth):
+            st.cloths.append(ClothEdit(c.number, c.cloth.copy(), now^))
     _close_tables(st, level, world)
     if not st.is_empty():
         _close_rest(st, level, world)
@@ -561,7 +581,7 @@ def _is_drag(st: Step) -> Bool:
     for e in st.bodies:
         if not e.in_place():
             return False
-    if len(st.ropes) > 0 or (len(st.tree) > 0 and not st.tree[0].is_drag()):
+    if len(st.ropes) + len(st.cloths) > 0 or (len(st.tree) > 0 and not st.tree[0].is_drag()):
         return False
     for j in st.joints:
         if j.a_before == NOBODY or j.a_after == NOBODY:

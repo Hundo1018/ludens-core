@@ -5,6 +5,7 @@ from collision.collider_set import ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.entity import Entity
 from embed.entities import pack_entity
+from embed.cloths import WorldCloth
 from embed.ropes import RopeHold, WorldRope
 from embed.undo_rows import (
     due_of, entity_row, EntityRow, field_of, Ground, has_part, joint_at_rest, LOST, MeshPart, Rest, slot_row, SlotRow,
@@ -38,6 +39,12 @@ struct RopeBefore(Copyable, Movable):
 
 
 @fieldwise_init
+struct ClothBefore(Copyable, Movable):
+    var number: Int
+    var cloth: WorldCloth  # of a cloth that did not exist: one that is gone
+
+
+@fieldwise_init
 struct EntityBefore(Copyable, ImplicitlyCopyable, Movable):
     var e: Entity
     var existed: Bool
@@ -59,6 +66,8 @@ struct Level(Movable):
     var joints: List[JointBefore]
     var joint_at: Dict[Int, Int]
     var ropes: List[RopeBefore]
+    var cloths: List[ClothBefore]
+    var cloth_at: Dict[Int, Int]
     var rope_at: Dict[Int, Int]
     var ents: List[EntityBefore]
     var ent_at: Dict[Int64, Int]
@@ -83,6 +92,8 @@ struct Level(Movable):
         self.joints = List[JointBefore]()
         self.joint_at = Dict[Int, Int]()
         self.ropes = List[RopeBefore]()
+        self.cloths = List[ClothBefore]()
+        self.cloth_at = Dict[Int, Int]()
         self.rope_at = Dict[Int, Int]()
         self.ents = List[EntityBefore]()
         self.ent_at = Dict[Int64, Int]()
@@ -97,9 +108,9 @@ struct Level(Movable):
         self.watch = world.ents.ecs.rels.watch()
 
     def names_nothing(self) -> Bool:
-        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.ents) == 0
+        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.cloths) + len(self.ents) == 0
 
-    def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool):
+    def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool) raises:
         if h in self.body_at:
             return
         var i = unpack_body(h).index()
@@ -117,11 +128,16 @@ struct Level(Movable):
                 for e in world.ropes[r].ends:
                     if world.ropes[r].alive and e.hold == RopeHold.body and e.id == unpack_body(h):
                         self.add_rope(world, r, True)
+            for c in range(len(world.cloths)):
+                for p in world.cloths[c].pins:
+                    if world.cloths[c].alive and p.id == unpack_body(h):
+                        self.add_cloth(world, c, True)
+                        break
         if dug:
             ref f = world.scene.colliders.fields[field_of(world, h)]
             self.add_ground(world, h, List(range(f.nbx * f.nbz)))
 
-    def add_entity(mut self, world: EmbedWorld, e: Entity, existed: Bool):
+    def add_entity(mut self, world: EmbedWorld, e: Entity, existed: Bool) raises:
         """An entity and its body."""
         self._keep_entity(EntityBefore(e, existed, entity_row(world, e), due_of(world, e)))
         var id = world.ents.body(e)
@@ -185,6 +201,14 @@ struct Level(Movable):
         self.rope_at[r] = len(self.ropes)
         self.ropes.append(RopeBefore(r, rope^))
 
+    def add_cloth(mut self, world: EmbedWorld, c: Int, existed: Bool) raises:
+        if c in self.cloth_at:
+            return
+        var cloth = world.cloths[c].copy() if existed else WorldCloth.gone()
+        cloth.settle(world.scene)
+        self.cloth_at[c] = len(self.cloths)
+        self.cloths.append(ClothBefore(c, cloth^))
+
     def absorb(mut self, var inner: Level):
         """A transaction inside this one was committed: what it named belongs to this one now. For what both named, this
         one has the older state."""
@@ -212,6 +236,10 @@ struct Level(Movable):
             if r.number not in self.rope_at:
                 self.rope_at[r.number] = len(self.ropes)
                 self.ropes.append(r.copy())
+        for c in inner.cloths:
+            if c.number not in self.cloth_at:
+                self.cloth_at[c.number] = len(self.cloths)
+                self.cloths.append(c.copy())
         for x in inner.ents:
             self._keep_entity(x)
 

@@ -111,6 +111,12 @@ trait EditLog(Movable, Deinitable):
     def created_rope(mut self, world: EmbedWorld, r: Int) raises:
         ...
 
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        ...
+
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        ...
+
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
         ...
 
@@ -304,6 +310,19 @@ struct UndoLog(EditLog):
             self.created_joint(world, j)
         self.levels[n].add_rope(world, r, False)
 
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        """Call before removing cloth `c`, letting go of a vertex or setting its wind. Touching it twice is harmless."""
+        var n = self._open("touch_cloth")
+        self.levels[n].add_cloth(world, world._cloth(c), True)
+
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        """Call right after `add_cloth` or `add_cloth_asset` inside the transaction."""
+        var n = self._open("created_cloth")
+        for k in range(self.depth):
+            if c in self.levels[k].cloth_at:
+                raise Error("UndoLog.created_cloth: the cloth is already in this transaction")
+        self.levels[n].add_cloth(world, world._cloth(c), False)
+
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
         """Call before digging or raising heightfield `h` within `radius` of world (cx, cz), with what
         `ContactScene6.deform_heightfield` gets. It keeps the blocks of heights the edit can reach; `touch` keeps all."""
@@ -478,6 +497,7 @@ comptime NAMED_BODY = 1
 comptime NAMED_ENTITY = 2
 comptime NAMED_JOINT = 4
 comptime NAMED_ROPE = 16  # so is one that names a rope
+comptime NAMED_CLOTH = 32  # and a cloth
 comptime NAMED_NEW = 8  # something made: the step is not part of a drag
 
 
@@ -559,6 +579,12 @@ struct SnapshotUndo(EditLog):
 
     def created_rope(mut self, world: EmbedWorld, r: Int) raises:
         self._name(NAMED_ROPE, Int64(r), 0 <= r < len(world.ropes) and world.ropes[r].alive)
+
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        self._name(NAMED_CLOTH, Int64(c), 0 <= c < len(world.cloths) and world.cloths[c].alive)
+
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        self._name(NAMED_CLOTH, Int64(c), 0 <= c < len(world.cloths) and world.cloths[c].alive)
 
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
         self._name(NAMED_BODY, h, world.is_alive(h))

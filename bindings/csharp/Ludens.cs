@@ -71,11 +71,28 @@ namespace Ludens
         public long code;
         public long value;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ld_cloth_spec
+    {
+        public float density;
+        public float thickness;
+        public float friction;
+        public float stretch;
+        public float bend;
+        public float max_stretch;
+        public float break_force;
+        public float self_radius;
+        public float drag;
+        public float wind_x;
+        public float wind_y;
+        public float wind_z;
+        public int pushes;
+    }
     public static unsafe class Native
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 12;
+        public const uint LD_ABI_MINOR = 13;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -384,5 +401,23 @@ namespace Ludens
         public static extern long ld_world_rope_count(ld_world* w);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_world_kept_rope(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_cloth_add(ld_world* w, float* verts_xyz, long nverts, int* tris, long nidx, int* pin_verts, long* pin_bodies, long npins, ld_cloth_spec* spec);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_cloth_add_asset(ld_world* w, ulong asset, float px, float py, float pz, float qx, float qy, float qz, float qw, int* pin_verts, long* pin_bodies, long npins, ld_cloth_spec* spec);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_cloth_remove(ld_world* w, long cloth);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_cloth_release(ld_world* w, long cloth, int vertex);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_cloth_set_wind(ld_world* w, long cloth, float x, float y, float z);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_cloth_torn_count(ld_world* w, long cloth);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_cloth_get_points(ld_world* w, long cloth, float* out_xyz, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_cloth_count(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_cloth(ld_world* w, long old);
     }
 }

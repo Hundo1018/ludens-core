@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 12;
+pub const LD_ABI_MINOR: u32 = 13;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -118,6 +118,23 @@ pub struct ld_entity_event {
     pub kind: i64,
     pub code: i64,
     pub value: i64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_cloth_spec {
+    pub density: f32,
+    pub thickness: f32,
+    pub friction: f32,
+    pub stretch: f32,
+    pub bend: f32,
+    pub max_stretch: f32,
+    pub break_force: f32,
+    pub self_radius: f32,
+    pub drag: f32,
+    pub wind_x: f32,
+    pub wind_y: f32,
+    pub wind_z: f32,
+    pub pushes: i32,
 }
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
@@ -258,4 +275,13 @@ extern "C" {
     pub fn ld_rope_get_points(w: *mut ld_world, rope: i64, out_xyz: *mut f32, cap: i64) -> i64;
     pub fn ld_world_rope_count(w: *mut ld_world) -> i64;
     pub fn ld_world_kept_rope(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_cloth_add(w: *mut ld_world, verts_xyz: *const f32, nverts: i64, tris: *const i32, nidx: i64, pin_verts: *const i32, pin_bodies: *const ld_body, npins: i64, spec: *const ld_cloth_spec) -> i64;
+    pub fn ld_cloth_add_asset(w: *mut ld_world, asset: u64, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, pin_verts: *const i32, pin_bodies: *const ld_body, npins: i64, spec: *const ld_cloth_spec) -> i64;
+    pub fn ld_cloth_remove(w: *mut ld_world, cloth: i64) -> i32;
+    pub fn ld_cloth_release(w: *mut ld_world, cloth: i64, vertex: i32) -> i32;
+    pub fn ld_cloth_set_wind(w: *mut ld_world, cloth: i64, x: f32, y: f32, z: f32) -> i32;
+    pub fn ld_cloth_torn_count(w: *mut ld_world, cloth: i64) -> i64;
+    pub fn ld_cloth_get_points(w: *mut ld_world, cloth: i64, out_xyz: *mut f32, cap: i64) -> i64;
+    pub fn ld_world_cloth_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_kept_cloth(w: *mut ld_world, old: i64) -> i64;
 }

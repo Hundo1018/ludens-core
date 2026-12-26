@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 12), "abi_version == (0, 12)")
+check(ludens.abi_version() == (0, 13), "abi_version == (0, 13)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -557,6 +557,35 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as rw, ludens.World(dt=1 / 60
         b.entity.persistent = True
     rw.clear_level()
     check((rw.kept_rope(r0), rw.kept_rope(r1)) == (0, None), "a rope between persistent bodies stays")
+
+# ---------------------------------------- 0.13: cloths (test_python_binding's native_cloths)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    sheet = [(0.25 * i - 0.75, 0, 0.25 * j - 0.75) for j in range(7) for i in range(7)]
+    faces = [k for j in range(6) for i in range(6) for a in [7 * j + i] for k in (a, a + 7, a + 1, a + 1, a + 7, a + 8)]
+    cw.define_trimesh(5, sheet, faces)
+    sw.define_trimesh(5, sheet, faces)
+    pole = cw.add_box((0, 3, -0.75), (1, 0.1, 0.1), mass=0, static=True)
+    ball = cw.add_sphere((0, 1, 0), 0.25, mass=1)
+    c0 = cw.add_cloth_asset(5, (0, 2.75, 0), pins=[(0, pole), (6, pole)], density=0.25, thickness=0.0625, wind=(0, 0, 3), drag=0.5)
+    c1 = cw.add_cloth_asset(5, (0, 2, 0), pins=[42, 48], density=0.25, thickness=0.0625, friction=0.5, stretch=1e-6, max_stretch=1.5,
+                            break_force=4, pushes=True)
+    sw.instantiate(cw.export_scene())
+    check(sw.cloth_count == 2, "cloths of an asset go through a scene")
+    c2 = cw.add_cloth([(x + 4, y + 2, z) for x, y, z in sheet], faces, density=0.5, thickness=0.03125)
+    check(raises(ludens.LudensError, cw.export_scene) is not None, "a cloth without an asset cannot go in a scene")
+    cw.step_ticks(60)
+    check(cw.cloth_torn(c0) == 0 and cw.cloth_torn(c1) > 0, "the weak cloth tears, the other does not")
+    cw.release_cloth(c0, 6)
+    cw.set_cloth_wind(c0, (2, 0, 0))
+    cw.remove_cloth(c2)
+    cw.step_ticks(30)
+    print("cloth_hash", cw.hash())
+    check(len(cw.cloth_points(c0)) == 49 and cw.cloth_count == 2, "the points of a cloth")
+    check(raises(ludens.LudensError, lambda: cw.cloth_points(c2)) is not None, "a removed cloth is gone")
+    check(raises(ludens.ArgumentError, lambda: cw.add_cloth(sheet, faces, [49], density=1)) is not None, "a pin past the vertices is refused")
+    pole.entity.persistent = True
+    cw.clear_level()
+    check((cw.kept_cloth(c0), cw.kept_cloth(c1)) == (0, None), "a cloth on a persistent body stays")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

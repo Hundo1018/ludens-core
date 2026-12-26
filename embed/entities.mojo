@@ -51,12 +51,14 @@ struct LevelMap(Copyable, Movable):
     var bodies: Dict[Int64, Int64]
     var joints: List[Int]  # by old index; -1 for a joint that went
     var ropes: List[Int]  # the same for ropes
+    var cloths: List[Int]  # and for cloths
 
     def __init__(out self):
         self.entities = Dict[Int64, Int64]()
         self.bodies = Dict[Int64, Int64]()
         self.joints = List[Int]()
         self.ropes = List[Int]()
+        self.cloths = List[Int]()
 
 
 struct EntityWalk(Movable):
