@@ -8,7 +8,7 @@ from embed.undo_rows import (
     DriveRow, drive_rows, field_of, Fields, has_part, is_field, joint_at_rest, MaterialRow, MeshPart, NOBODY, O,
     rule_row, RuleRow, same_drives, sleep_of, slot_row, stand_of, W_BODY, W_COLD, W_HOST, W_SHAPE, W_TIER, W_WAKE,
 )
-from embed.undo_step import BodyEdit, Extra, GroundEdit, MeshEdit, Step
+from embed.undo_step import BodyEdit, ClothEdit, Extra, GroundEdit, MeshEdit, RopeEdit, Step
 from embed.undo_tree import check_tree, moved_by, on_the_way, put_entities, put_fields, take_entities, TreeEdit
 from embed.ropes import RopeHold
 from embed.world import EmbedWorld, pack_body, unpack_body
@@ -117,8 +117,12 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
         for d in sc.drives:
             if then.gone[d.a] or then.gone[d.b]:
                 raise Error("UndoLog: a drive made outside the log holds a body of this step")
-    _check_ropes(st, then, world, undo)
-    _check_cloths(st, then, world, undo)
+    for s in st.soft:
+        _check_ropes(s.ropes, then, world, undo)
+        _check_cloths(s.cloths, then, world, undo)
+    if len(st.soft) == 0 and len(then.gone) > 0:
+        _check_ropes(List[RopeEdit](), then, world, undo)
+        _check_cloths(List[ClothEdit](), then, world, undo)
     if len(st.more) == 0:
         return
     ref x = st.more[0]
@@ -135,9 +139,9 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
             raise Error("UndoLog: a heightfield of this step was removed or replaced since, outside the log")
 
 
-def _check_ropes(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
+def _check_ropes(edits: List[RopeEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
     var named = Dict[Int, Bool]()
-    for r in st.ropes:
+    for r in edits:
         named[r.number] = True
         if r.number >= len(world.ropes):
             raise Error("UndoLog: the world does not have a rope of this step")
@@ -158,9 +162,9 @@ def _check_ropes(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
                 raise Error("UndoLog: a rope made outside the log hangs on a body of this step")
 
 
-def _check_cloths(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
+def _check_cloths(edits: List[ClothEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
     var named = Dict[Int, Bool]()
-    for c in st.cloths:
+    for c in edits:
         named[c.number] = True
         if c.number >= len(world.cloths):
             raise Error("UndoLog: the world does not have a cloth of this step")
@@ -226,10 +230,11 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
         if len(st.more[0].drives) > 0:
             _apply_drives(st.more[0].drives[0 if undo else 1], st.more[0].drives[1 if undo else 0], drives, world)
     _apply_joints(st, world, undo, f, True, wake)
-    for r in st.ropes:
-        world.ropes[r.number] = r.side(undo)
-    for c in st.cloths:
-        world.cloths[c.number] = c.before.copy() if undo else c.after.copy()
+    for s in st.soft:
+        for r in s.ropes:
+            world.ropes[r.number] = r.side(undo)
+        for c in s.cloths:
+            world.cloths[c.number] = c.before.copy() if undo else c.after.copy()
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
     if len(cold) > 0 and len(cache) > 0:
