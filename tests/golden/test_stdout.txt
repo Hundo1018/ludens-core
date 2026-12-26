@@ -2146,6 +2146,8 @@ observer at x = 100: proxies 13
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
 [PASS] tile_corners - 80 / 80 checks
+--- tests/test_tile_one_way_join.mojo ---
+[PASS] tile_one_way_join - 71 / 71 checks
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trace_runtime.mojo ---
