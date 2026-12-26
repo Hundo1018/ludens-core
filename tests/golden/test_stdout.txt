@@ -2644,7 +2644,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   platform rising at 6.0 m/s: gap to the cube after 1 s 0.0333333
 [PASS] soft_two_sided - 39 / 39 checks
 --- tests/test_near_miss.mojo ---
-[PASS] near_miss - 40 / 40 checks
+[PASS] near_miss - 138 / 138 checks
 --- tests/test_key_index.mojo ---
 [PASS] key_index - 8 / 8 checks
 --- tests/test_scratch_block.mojo ---
