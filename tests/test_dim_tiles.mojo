@@ -41,8 +41,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, cross, dot
 from geometry.quat import Quat
 from collision.contact_events import ContactPhase
+from collision.collider_set import ShapeKind
 from physics2d.shape2d import Poly2, Rot2, cross2, dot2, len2
-from physics2d.dim_world import BodyId, Material, Shape3, World, SHAPE3_SPHERE
+from physics2d.dim_world import BodyId, Material, Shape3, World
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2
 from physics2d.dim_mixed import DimChange, EntityId, MixedWorld, Plane3
@@ -145,7 +146,7 @@ def side_slide(shape: Shape3, v: Real, cell: Real, tiles: Bool) raises -> Slide:
     else:
         var f = w.add_2d(Poly2.box(32, cell * 0.5), Vec2(28, -cell * 0.5), Rot2.identity(), Motion.static, 1)
         w.w2s[0].set_material(w.body(f), Material(friction=0))
-    var high = shape.r if shape.kind == SHAPE3_SPHERE else shape.h[1]
+    var high = shape.r if shape.kind == ShapeKind.sphere else shape.h[1]
     var e = w.add_3d(shape, Vec3(-3, high, 0, 0), Quat.identity(), Motion.dynamic, 1)
     w.w3.set_material(w.body(e), Material(friction=0))
     var i = w.body(e).slot
@@ -467,7 +468,7 @@ def sheet_as_plate(mut dice: Dice, k: Int) raises -> Tuple[Int, Int]:
     var at = Vec2(dice.next(-1.3, 1.3) * half[0], dice.next(-1.3, 1.3) * half[1])
     # so high that its lowest point is from 1 cm in the sheet to 3 cm above it
     var low: Real = shape.r
-    if shape.kind != SHAPE3_SPHERE:
+    if shape.kind != ShapeKind.sphere:
         low = 0
         for a in range(3):
             var e = Vec3(0, 0, 0, 0)
@@ -889,7 +890,7 @@ def held_on(var g: TileGrid2, shape: Shape3, at: Vec2, density: Real, ticks: Int
     """A body lies down on the map from 1 cm above it, seen from above."""
     var w = MixedWorld(DOWN)
     w.w2s[0].set_tiles(g^)
-    var h = shape.r if shape.kind == SHAPE3_SPHERE else shape.h[2]
+    var h = shape.r if shape.kind == ShapeKind.sphere else shape.h[2]
     var e = w.add_3d(shape, Vec3(at[0], at[1], h + Real(0.01), 0), Quat.identity(), Motion.dynamic, density)
     var low: Real = 0
     var points = 0

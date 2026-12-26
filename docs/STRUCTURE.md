@@ -59,7 +59,7 @@ Scoped profiling spans + Chrome Trace / Perfetto JSON export (Phase 17.10).
 - struct `SpanStat` — 0 methods
 - struct `TraceBuffer` — 10 methods
 
-## geometry (layer 1) — 47 modules, 288 public declarations
+## geometry (layer 1) — 47 modules, 289 public declarations
 
 ### `geometry/aabb.mojo`
 Dimension-parametric axis-aligned bounding box.
@@ -294,6 +294,7 @@ Convex polytopes as closed triangle meshes: the geometry under destruction (ROAD
 - struct `Polytope` — 18 methods
 - struct `SplitResult` — 3 methods
 - `def convex_hull(pts: List[Float64]) -> Polytope`
+- `def hull_triangles(pts: List[Float64]) -> List[Int]`
 - `def polytope_split(p: Polytope, nx: Float64, ny: Float64, nz: Float64, d: Float64, cap_tag: Int, eps: Float64) -> SplitResult`
 
 ### `geometry/pose_space.mojo`
@@ -973,7 +974,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 23 modules, 190 public declarations
+## collision (layer 3) — 24 modules, 196 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1023,7 +1024,7 @@ Reference/incident-edge contact clipping for 2D convex polygons.
 ### `collision/collider_set.mojo`
 Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
 - struct `ColliderRow` — 1 methods
-- struct `ColliderSet` — 66 methods
+- struct `ColliderSet` — 63 methods
 - struct `CompoundSpec` : Sized — 6 methods
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
@@ -1048,16 +1049,16 @@ Contact events: began/stay/ended diff over two frames' contact sets (audit clust
 ### `collision/contact_gen.mojo`
 Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
 - struct `RawContact` — 0 methods
-- struct `StepMotion` — 3 methods
 - `def capsule_triangle_manifold(p0: Vec3, p1: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
 - `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
+- `def pose_after(m: StepMotion, p: Pose3, t: Float32) -> Pose3`
 - `def reach_spin(omega: Vec3, half: Vec3) -> Real`
 - `def speculative_margin(vel_a: Vec3, vel_b: Vec3, spec_dt: Float32, base: Float32 = 0.02) -> Real`
 - `def sphere_triangle_manifold(c: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
-- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], margin_base: Float32 = 0.02, spin_infl: Float32 = Float32("0"))`
-- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], keep: Float32 = 0.02, move: Optional[StepMotion] = None)`
+- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
+- `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], keep: Float32 = 0.02, move: Approach = Approach(), sweep: Bool = False)`
 - `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Float32, mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact], margin_base: Float32 = 0.02, omega_i: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), omega_j: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")))`
-- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact])`
+- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
 
 ### `collision/gpu_narrow.mojo`
 GPU narrowphase (ROADMAP 17.17): `NarrowBatch` pair records turned into manifolds on the device, one thread per pair.
@@ -1072,25 +1073,31 @@ Batched GPU raycasting: one thread per ray, all boxes tested.
 
 ### `collision/hull.mojo`
 Convex-hull contact: arbitrary convex shapes in the production solver.
-- struct `HullShape` — 10 methods
-- `def hull_manifold(a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], margin: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
+- struct `HullCorners` — 3 methods
+- struct `HullShape` — 12 methods
+- struct `HullTouch` — 2 methods
+- `def hull_manifold(a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], margin: Float32 = Float32("0"), move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_patch(a: ConvexPoly[Int(3)], b: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], t: HullTouch, margin: Float32, move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_touch(a: HullCorners, b: HullCorners, faces_a: List[Float32], faces_b: List[Float32], margin: Float32) -> Optional[HullTouch]`
 
 ### `collision/manifold.mojo`
 Contact manifolds: multi-point contact geometry for angular dynamics.
 - trait `ManifoldNarrowPhase` — 0 methods
 - struct `AABBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
+- struct `Approach` — 5 methods
 - struct `ContactManifold` — 5 methods
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `OBBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
+- struct `StepMotion` — 5 methods
 - `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
 - `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
 - `def capsule_sphere_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cs: Vec3, rs: Float32) -> ContactManifold[Int(3)]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
-- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3) -> List[Int]`
-- `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3) -> Tuple[Array[Int, Int(4)], Int]`
+- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3, move: Approach = Approach()) -> List[Int]`
+- `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
 - aliases: `Axes3`, `MAX`, `dim`
 
 ### `collision/material.mojo`
@@ -1104,7 +1111,7 @@ Batched narrowphase on flat arrays (ROADMAP 17.17): the per-thread body of the G
 - struct `NarrowBatch` — 4 methods
 - `def is_batchable(kind: ShapeKind) -> Bool`
 - `def narrow_pair(inp: FPtr, res: FPtr, k: Int)`
-- aliases: `FPtr`, `OUT_STRIDE`, `O_COUNT`, `O_HIT`, `O_NORMAL`, `O_POINTS`, `PAIR_STRIDE`, `P_AX_A`, `P_AX_B`, `P_HALF_A`, `P_HALF_B`, `P_INFL`, `P_KA`, `P_KB`, `P_MR`, `P_POS_A`, `P_POS_B`
+- aliases: `FPtr`, `OUT_STRIDE`, `O_COUNT`, `O_HIT`, `O_NORMAL`, `O_POINTS`, `PAIR_STRIDE`, `P_AX_A`, `P_AX_B`, `P_HALF_A`, `P_HALF_B`, `P_KA`, `P_KB`, `P_POS_A`, `P_POS_B`, `P_REACH`
 
 ### `collision/narrowphase.mojo`
 Narrowphase: the exact contact test run on each broadphase candidate pair.
@@ -1135,6 +1142,10 @@ Scene queries — the swap seam: raycast / overlap over interchangeable indexes.
 - struct `TreeQuery` : Defaultable, SceneQuery — 4 methods
 - aliases: `dim`
 
+### `collision/round_hull.mojo`
+Balls and capsules against convex hulls, by the nearest point of the centre or of the axis (#329).
+- `def round_hull_manifold(c: Vec3, axis: Vec3, hl: Float32, r: Float32, h: HullShape, pos: Vec3, ax0: Vec3, ax1: Vec3, ax2: Vec3) -> ContactManifold[Int(3)]`
+
 ### `collision/toi.mojo`
 Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 - struct `ToiResult` — 0 methods
@@ -1142,8 +1153,8 @@ Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 
 ### `collision/trimesh.mojo`
 Static level geometry: triangle meshes and heightfields.
-- struct `HeightField` — 18 methods
-- struct `TriMesh` — 10 methods
+- struct `HeightField` — 19 methods
+- struct `TriMesh` — 11 methods
 - `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
 - aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`
 
@@ -1444,7 +1455,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 93 modules, 548 public declarations
+## physics (layer 4) — 93 modules, 549 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1508,10 +1519,11 @@ Physics capture: record what a scene did, read it back without simulating, and c
 - aliases: `CAPTURE_MAGIC`, `CAPTURE_VERSION`
 
 ### `physics/ccd6.mojo`
-Second-stage continuous collision (audit F11, cluster 11): swept-box TOI pose advance, a free function over a `BodySet` view and the `ColliderSet` (for shape kinds, filters and sensors), composed by `ContactScene6`.
-- `def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, j: Int, h: Float32) -> Real`
-- `def ccd_advance[B: Body6](mut bset: BodySet[B], colliders: ColliderSet, h: Float32, all_bodies: Bool = True, par: Bool = False, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel())`
-- `def ccd_advance_island[B: Body6](mut bset: BodySet[B], colliders: ColliderSet, h: Float32, all_bodies: Bool, members: List[Int], mlo: Int, mhi: Int)`
+Second-stage continuous collision (audit F11, cluster 11): a pose advance that stops at the first touch, a free function over a `BodySet` view and the `ColliderSet` (for shape kinds, filters and sensors), composed by...
+- struct `TickStart` — 2 methods
+- `def ca_fraction[B: Body6](bset: BodySet[B], cs: ColliderSet, start: TickStart, i: Int, j: Int, h: Float32, dv: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0"))) -> Real`
+- `def ccd_advance[B: Body6](mut bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Float32, all_bodies: Bool = True, par: Bool = False, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel())`
+- `def ccd_advance_island[B: Body6](mut bset: BodySet[B], colliders: ColliderSet, start: TickStart, h: Float32, all_bodies: Bool, members: List[Int], mlo: Int, mhi: Int)`
 - aliases: `CCD_PAR_MIN`
 
 ### `physics/chain.mojo`
@@ -2167,7 +2179,13 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 14 modules, 242 public declarations
+## physics2d (layer 4) — 21 modules, 266 public declarations
+
+### `physics2d/capsule3.mojo`
+A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
+- `def capsule_chord(s: Shape3, x: Vec3, n: Vec3) -> Optional[SIMD[.float32, 2]]`
+- `def capsule_section(s: Shape3, axis: Vec3, z: Float32) -> Poly2`
+- `def capsule_shadow(s: Shape3, axis: Vec3) -> Poly2`
 
 ### `physics2d/collide2d.mojo`
 2D contact manifolds (ROADMAP 17.106): circle, capsule and convex polygon pairs, all as rounded convex polygons (`shape2d.Poly2`).
@@ -2179,6 +2197,18 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def collide_poly_circle(p: Poly2, c: Poly2, speculative: Float32) -> Manifold2`
 - `def collide_polygons(a: Poly2, b: Poly2, speculative: Float32) -> Manifold2`
 - aliases: `LINEAR_SLOP`, `SPECULATIVE`
+
+### `physics2d/collide3d.mojo`
+Contacts and casts of the 3D shapes (`shape3d`), the 3D side of `collide2d` and `distance2d` (ROADMAP 17.107).
+- `def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Float32]`
+- `def collide3(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+
+### `physics2d/collide_hull.mojo`
+Contacts and casts in which a convex polyhedron (`hull3`) takes part, with another one, a box, a capsule or a sphere (ROADMAP 17.107).
+- `def cast_hull(a: Shape3, d: Vec3, b: Shape3) -> Optional[Float32]`
+- `def collide_hull(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+- `def hull_over(s: Shape3, p: Vec3) -> Real`
+- `def hull_support(s: Shape3) -> _Cast`
 
 ### `physics2d/dim_joint.mojo`
 Joints between two bodies, written over the dimension `D` (ROADMAP 17.107).
@@ -2236,7 +2266,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `EntityId` — 0 methods
 - struct `Meets` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `MixedJointId` — 0 methods
-- struct `MixedWorld` — 42 methods
+- struct `MixedWorld` — 43 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
@@ -2266,6 +2296,7 @@ The tile map of a plane under a 3D body, as one sheet (ROADMAP 17.107).
 - struct `CellMark` — 0 methods
 - struct `TileSheet` : Sheet — 15 methods
 - `def fewest(pts: List[OverPoint], look: Above, most: Int) -> List[Int]`
+- `def fewest_low(pts: List[OverPoint], look: Above, most: Int) -> List[Int]`
 - `def near_cell(grid: TileGrid2, cell: Int, p: Vec2) -> Bool`
 - aliases: `one_piece`
 
@@ -2278,9 +2309,8 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `Material` : Equatable — 2 methods
 - struct `PairMaterial` — 0 methods
 - struct `Place` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
-- struct `Shape3` — 5 methods
 - struct `SolverPoint` : Anchored — 1 methods
-- struct `World` — 44 methods
+- struct `World` — 45 methods
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
 - `def ball_passes[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, at: VT[D], v: VT[D], m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], shape: Poly2 if (D == Int(2)) else Shape3, c: VT[D], vel: VT[D], spin: BT[D], dt: Float32) -> Bool`
 - `def man_count[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)]) -> Int`
@@ -2297,7 +2327,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_inset[D: Int](s: Poly2 if (D == Int(2)) else Shape3, by: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
-- aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `SHAPE3_BOX`, `SHAPE3_SPHERE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
+- aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2316,6 +2346,28 @@ Balls that pass a shape in the air within a tick (ROADMAP 17.107, #300).
 - `def outside(s: Poly2, p: Vec2) -> Real`
 - `def stays_off[W: Way](way: W, fast: Float32, turns: Bool, within: Float32, dt: Float32) -> Bool`
 - aliases: `GRAZE`, `PUSHES`
+
+### `physics2d/hull3.mojo`
+Convex polyhedra for `World[3]` (ROADMAP 17.107): vertices, flat faces and edges, built once and shared by every body of that shape.
+- struct `Hull3` — 0 methods
+- struct `HullEdge` — 0 methods
+- aliases: `HULL_INSET`, `HULL_MAX_EDGES`, `HULL_MAX_VERTICES`
+
+### `physics2d/hull_plane.mojo`
+A convex polyhedron seen from a plane (ROADMAP 17.107): the points whose hull is its shadow or its cross-section, a polygon of at most 8 corners for them, and the part of a line that is inside it.
+- struct `HullChord` — 0 methods
+- `def few_corners(outline: List[SIMD[.float32, 2]]) -> Poly2`
+- `def hull_chord(s: Shape3, start: Vec3, along: Vec3) -> HullChord`
+- `def hull_extent(s: Shape3, n: Vec3) -> Real`
+- `def hull_section_points(h: Hull3, q: Quat, z: Float32) -> List[SIMD[.float32, 2]]`
+- `def hull_shadow_points(h: Hull3, q: Quat) -> List[SIMD[.float32, 2]]`
+
+### `physics2d/line3.mojo`
+Two straight lines of limited length and their contact: what `collide3d` and `collide_hull` share.
+- struct `Line3` — 0 methods
+- `def line_line(a: Line3, b: Line3, spec: Float32) -> ContactManifold[Int(3)]`
+- `def nearest_lines(a: Line3, b: Line3) -> Tuple[Float32, Float32]`
+- aliases: `FACE_FIRST`
 
 ### `physics2d/motion.mojo`
 How a 2D body moves: shared by `World2` and `World[D]`.
@@ -2346,6 +2398,11 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 - `def norm2(v: Vec2) -> Vec2`
 - `def right_perp(v: Vec2) -> Vec2`
 - aliases: `MAX_POLY`, `PI`
+
+### `physics2d/shape3d.mojo`
+The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedron (ROADMAP 17.107).
+- struct `Shape3` — 9 methods
+- aliases: `HullRef`
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).

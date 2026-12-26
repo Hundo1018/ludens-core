@@ -687,6 +687,25 @@ def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach
     return [r[0][k] for k in range(r[1])]
 
 
+@always_inline
+def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Real]:
+    """Axis and side of the box face that looks most against `nf`."""
+    var best_k = 0
+    var best_d = Real(1e30)
+    var best_sign = Real(1)
+    for k in range(3):
+        var d = dot(iax[k], nf)
+        if d < best_d:
+            best_d = d
+            best_k = k
+            best_sign = 1
+        if -d < best_d:
+            best_d = -d
+            best_k = k
+            best_sign = -1
+    return (best_k, best_sign)
+
+
 def _face_manifold(
     rc: Vec3,
     rax: Axes3,
@@ -707,20 +726,8 @@ def _face_manifold(
     are moved out by `spec`, and each depth is the real one plus `2 spec`."""
     var nf = rax[j] * sign  # reference face outward normal (toward incident)
     # incident face: axis of the incident box most anti-parallel to nf
-    var best_k = 0
-    var best_d = Real(1e30)
-    var best_sign = Real(1)
-    for k in range(3):
-        var d = dot(iax[k], nf)
-        if d < best_d:
-            best_d = d
-            best_k = k
-            best_sign = 1
-        if -d < best_d:
-            best_d = -d
-            best_k = k
-            best_sign = -1
-    var quad4 = _face_verts(ic, iax, ih, best_k, best_sign)
+    var inc = incident_face(iax, nf)
+    var quad4 = _face_verts(ic, iax, ih, inc[0], inc[1])
     var pts = Array[Vec3, 8](fill=Vec3(0, 0, 0, 0))
     for i in range(4):
         pts[i] = quad4[i]
@@ -805,25 +812,29 @@ def _closest_on_edges(
     return (pa + ua * s, pb + ub * t)
 
 
-def box_box_manifold(
-    ca: Vec3,
-    axa: Axes3,
-    ha: Vec3,
-    cb: Vec3,
-    axb: Axes3,
-    hb: Vec3,
-    spec: Real = 0,
-) -> ContactManifold[3]:
-    """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
+@fieldwise_init
+struct BoxAxis(Copyable, ImplicitlyCopyable, Movable):
+    """The axis two boxes touch along (`box_box_axis`)."""
 
-    `spec` >= 0 is half the speculative margin (`contact_gen.try_pair`): the
-    boxes may be up to `2 spec` apart, and each depth is the real one plus
-    `2 spec`. Everything is measured on the real boxes. Growing the extents by
-    `spec` instead moves a corner or an edge out by more than `spec` (1.41 and
-    1.73 times), so a box on its edge or corner was held off the floor (#325),
-    and it moves the points sideways: a 0.1 m box at 50 m/s (margin 0.85 m)
-    got contact points 0.527 m from its centre, and a head-on hit left it
-    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25)."""
+    var edge: Bool
+    """An edge of each box, `a`'s along its axis `ja` and `b`'s along `jb`;
+    else a face, of `a` (`on_a`) or `b`, across its axis `ja`."""
+    var on_a: Bool
+    var ja: Int
+    var jb: Int
+    var axis: Vec3
+    """Unit, either way round."""
+    var overlap: Real
+    """How deep the boxes overlap along it, `2 spec` included."""
+
+
+@always_inline
+def box_box_axis(
+    ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Real = 0,
+) -> Optional[BoxAxis]:
+    """The axis of least overlap of two oriented boxes up to `2 spec` apart, or
+    None. Also what the differentiable contact fixes before it differentiates
+    (`collision.manifold_field`)."""
     var gap = 2 * spec
     var t = cb - ca
     # What an overlap may be off by: an axis that should lie in the face of a
@@ -841,7 +852,7 @@ def box_box_manifold(
             dot(t, l)
         ) + gap
         if overlap < 0:
-            return ContactManifold[3].miss()
+            return None
         if overlap < best_overlap:
             best_overlap = overlap
             best_axis = l
@@ -853,7 +864,7 @@ def box_box_manifold(
             dot(t, l)
         ) + gap
         if overlap < 0:
-            return ContactManifold[3].miss()
+            return None
         # Face to face the two axes are as good as each other but for rounding.
         # The larger face is the reference then, so that the points are the
         # corners of the smaller one, whichever box is `a`. With `spec` they
@@ -884,18 +895,49 @@ def box_box_manifold(
                 axb, hb, l
             ) - abs(dot(t, l)) + gap
             if overlap < 0:
-                return ContactManifold[3].miss()
+                return None
             if overlap < best_edge_overlap:
                 best_edge_overlap = overlap
                 best_edge_axis = l
                 ea = ja
                 eb = jb
     if best_edge_overlap < best_overlap * Real(0.95) - rounding:
+        return BoxAxis(True, False, ea, eb, best_edge_axis, best_edge_overlap)
+    return BoxAxis(False, best_is_a, best_j, 0, best_axis, best_overlap)
+
+
+def box_box_manifold(
+    ca: Vec3,
+    axa: Axes3,
+    ha: Vec3,
+    cb: Vec3,
+    axb: Axes3,
+    hb: Vec3,
+    spec: Real = 0,
+) -> ContactManifold[3]:
+    """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
+
+    `spec` >= 0 is half the speculative margin (`contact_gen.try_pair`): the
+    boxes may be up to `2 spec` apart, and each depth is the real one plus
+    `2 spec`. Everything is measured on the real boxes. Growing the extents by
+    `spec` instead moves a corner or an edge out by more than `spec` (1.41 and
+    1.73 times), so a box on its edge or corner was held off the floor (#325),
+    and it moves the points sideways: a 0.1 m box at 50 m/s (margin 0.85 m)
+    got contact points 0.527 m from its centre, and a head-on hit left it
+    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25)."""
+    var t = cb - ca
+    var found = box_box_axis(ca, axa, ha, cb, axb, hb, spec)
+    if not found:
+        return ContactManifold[3].miss()
+    var f = found.value()
+    if f.edge:
         # Edge-edge contact: single point midway between the closest points of
         # the two edges. An edge is at right angles to n, so only the other two
         # axes say which of the four parallel edges it is (#325: the sign of
         # the rounding error along the edge itself put the point at its end).
-        var n = best_edge_axis
+        var n = f.axis
+        var ea = f.ja
+        var eb = f.jb
         if dot(t, n) < 0:
             n = -n
         var pa = ca
@@ -907,18 +949,18 @@ def box_box_manifold(
                 pb = pb - axb[j] * (hb[j] if dot(axb[j], n) > 0 else -hb[j])
         var w = _closest_on_edges(pa, axa[ea], ha[ea], pb, axb[eb], hb[eb])
         var m = ContactManifold[3].hit_along(n)
-        m.add((w[0] + w[1]) * Real(0.5), best_edge_overlap)
+        m.add((w[0] + w[1]) * Real(0.5), f.overlap)
         return m
     # Face contact: clip incident against reference.
-    if best_is_a:
-        var sign = Real(1) if dot(t, best_axis) >= 0 else Real(-1)
-        var n = best_axis * sign  # a -> b
-        return _face_manifold(ca, axa, ha, cb, axb, hb, best_j, sign, n, spec)
+    if f.on_a:
+        var sign = Real(1) if dot(t, f.axis) >= 0 else Real(-1)
+        var n = f.axis * sign  # a -> b
+        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec)
     else:
         # reference face on B; its outward normal points toward A (= -n).
-        var sign = Real(1) if dot(-t, best_axis) >= 0 else Real(-1)
-        var n = best_axis * (-sign)  # a -> b
-        return _face_manifold(cb, axb, hb, ca, axa, ha, best_j, sign, n, spec)
+        var sign = Real(1) if dot(-t, f.axis) >= 0 else Real(-1)
+        var n = f.axis * (-sign)  # a -> b
+        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec)
 
 
 # --- sphere / capsule manifolds ----------------------------------------------
@@ -1024,15 +1066,16 @@ def _seg_box_closest_t(
     return (lo + hi) * 0.5
 
 
-def capsule_box_manifold(
+def capsule_box_probed(
     cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
-) -> ContactManifold[3]:
-    """Up to 2 points (deepest segment point + a penetrating endpoint);
-    normal points CAPSULE -> BOX."""
+) -> Tuple[ContactManifold[3], Array[Real, 2]]:
+    """`capsule_box_manifold`, and where along the axis each point came from
+    (0 = its lower end, 1 = its upper end)."""
     var p0 = cc - cax * hl
     var p1 = cc + cax * hl
     var m = ContactManifold[3].miss()
     var have = False
+    var at = Array[Real, 2](fill=0)
     var probes = Array[Real, 3](fill=0)
     probes[0] = _seg_box_closest_t(p0, p1, cb, axb, hb)
     probes[1] = 0
@@ -1047,14 +1090,24 @@ def capsule_box_manifold(
             m = ContactManifold[3].hit_along(sm.normal)
             m.add(sm.points[0], sm.depths[0])
             have = True
+            at[0] = t
         else:
             # keep distinct probe points only (avoid t*==endpoint dupes)
             var dpt = sm.points[0] - m.points[0]
             if dot(dpt, dpt) > r * r * 0.04:
                 m.add(sm.points[0], sm.depths[0])
+                at[1] = t
         if m.count >= 2:
             break
-    return m
+    return (m, at^)
+
+
+def capsule_box_manifold(
+    cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
+) -> ContactManifold[3]:
+    """Up to 2 points (deepest segment point + a penetrating endpoint);
+    normal points CAPSULE -> BOX."""
+    return capsule_box_probed(cc, cax, hl, r, cb, axb, hb)[0]
 
 
 def _seg_seg_closest(
