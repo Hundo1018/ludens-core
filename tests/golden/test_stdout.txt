@@ -2526,7 +2526,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
-[PASS] world_f64 - 5 / 5 checks
+[PASS] world_f64 - 6 / 6 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
 --- tests/test_light_cone.mojo ---
@@ -2700,3 +2700,47 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_rules - 23 / 23 checks
 --- tests/test_round_hull.mojo ---
 [PASS] round_hull - 83 / 83 checks
+--- tests/test_field_lanes.mojo ---
+[PASS] field_lanes - 18 / 18 checks
+--- tests/test_diff_boxes_batch.mojo ---
+   eight worlds : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 110 | nodes 2819689
+   one is not a number : numbers that differ 0 | largest relative difference of a gradient 1.3437387e-05 | frames with another number of points than world 0: 121 | nodes 3617843
+   one overflows : numbers that differ 0 | largest relative difference of a gradient 1.028755e-05 | frames with another number of points than world 0: 118 | nodes 2810396
+[PASS] diff_boxes_batch - 14 / 14 checks
+--- tests/test_diff_boxes_grad.mojo ---
+   slides : gradient / difference (steps used)   -1.2764922 / -1.2768775 (6)  0.50836545 / 0.50834835 (6)  -0.000670077 / -0.00049670506 (6)  0.0 / 0.0 (6) | cosine 0.99999994 | ratio 0.99974424 | nodes 1301112
+   lands tilted : gradient / difference (steps used)   -0.3570465 / -0.35701248 (6)  0.29618022 / 0.2961734 (6)  0.3536337 / 0.35017136 (6)  0.0 / 0.0 (6) | cosine 0.99998903 | ratio 1.0036422 | nodes 362526
+   pushes another : gradient / difference (steps used)   -1.672114 / -1.6730082 (6)  0.3683394 / 0.36257005 (6)  0.08621883 / 0.08419014 (6)  -0.23379555 / -0.23449416 (6) | cosine 0.9999936 | ratio 1.0002079 | nodes 4369573
+   kicked from under : gradient / difference (steps used)   -1.2961556 / -1.2842913 (6)  0.4109292 / 0.41114938 (6)  -0.001653855 / -0.0014826625 (6)  -0.27287778 / -0.27250183 (6) | cosine 0.9999953 | ratio 1.0080616 | nodes 3396851
+   a capsule rolls off : gradient / difference (steps used)   -0.019458149 / -0.017271455 (6)  0.53445816 / 0.50883985 (6)  -0.0026289136 / -0.0025990088 (6)  0.00040202966 / 0.00024586878 (6) | cosine 0.99999696 | ratio 1.0504366 | nodes 2421757
+   stopped: dx/dmu -1.2763685 formula -1.2755102 ; dx/dv 0.5083339 formula 0.5102041 ; height, mass -0.0007801537 0.0
+   speed 1.1500001 (arrives at 1.2 ): gradient 0.3333332 difference 0.33332902 steps 6
+   speed 1.3000001 (arrives at 1.2 ): gradient 0.20153289 difference 0.20059824 steps 4
+[PASS] diff_boxes_grad - 30 / 30 checks
+--- tests/test_diff_boxes.mojo ---
+   dropped flat : most contact points 4 | largest distance 3.929661e-06 m | largest angle 0.00064907206 degrees 
+   slides to a stop : most contact points 4 | largest distance 1.330299e-06 m | largest angle 0.0002778767 degrees 
+   dropped on an edge : most contact points 4 | largest distance 2.384268e-06 m | largest angle 0.00012104179 degrees 
+   dropped on a corner, spinning : most contact points 4 | largest distance 9.292869e-06 m | largest angle 0.00088844204 degrees 
+   tower of five : most contact points 20 | largest distance 0.00025462778 m | largest angle 0.0013392101 degrees 
+   pyramid of six : most contact points 36 | largest distance 3.6182097e-05 m | largest angle 0.0015210039 degrees 
+   crossed beams : most contact points 20 | largest distance 7.463841e-05 m | largest angle 0.0016386128 degrees 
+   edge on an edge : most contact points 1 | largest distance 9.02312e-08 m | largest angle 1.3336371e-05 degrees 
+   capsule lying down : most contact points 2 | largest distance 4.1241924e-06 m | largest angle 0.00053958496 degrees 
+   ball and capsule on boxes : most contact points 7 | largest distance 7.257164e-05 m | largest angle 0.056274056 degrees | ball 0.024885977
+   a thrown plank : most contact points 0 | largest distance 0.0 m | largest angle 0.0015863419 degrees 
+[PASS] diff_boxes - 22 / 22 checks
+--- tests/test_manifold_field.mojo ---
+   box, box:  317 touch, 193 with several points, 94 edge to edge, 0 side by side; largest difference 5.1056867e-07 depth 2.682209e-07
+   box, box:  271 derivatives compared; largest difference of the good ones 0.000101919846
+   sphere, box:  302 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 2.1699616e-07 depth 1.1920929e-07
+   sphere, box:  298 derivatives compared; largest difference of the good ones 0.0028790478
+   capsule, box:  322 touch, 61 with several points, 0 edge to edge, 87 side by side; largest difference 0.00057499955 depth 2.3841858e-07
+   capsule, box:  230 derivatives compared; largest difference of the good ones 0.0016612629
+   sphere, sphere:  280 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 3.85177e-06 depth 3.8146973e-06
+   sphere, sphere:  263 derivatives compared; largest difference of the good ones 0.001361482
+   capsule, sphere:  321 touch, 0 with several points, 0 edge to edge, 0 side by side; largest difference 7.172398e-06 depth 1.1920929e-07
+   capsule, sphere:  296 derivatives compared; largest difference of the good ones 0.00095792115
+   capsule, capsule:  331 touch, 0 with several points, 0 edge to edge, 88 side by side; largest difference 4.3962214e-06 depth 1.7881393e-07
+   capsule, capsule:  217 derivatives compared; largest difference of the good ones 0.0009717345
+[PASS] manifold_field - 49 / 49 checks
