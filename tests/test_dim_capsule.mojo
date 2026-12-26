@@ -310,7 +310,9 @@ def heap(seed: Int) raises -> UInt64:
     for _ in range(400):
         w.step(DT)
     for k in range(1, 61):
-        if not isfinite(w.c[k][1]) or w.c[k][1] < 0:
+        # the floor ends at 50 m; some balls roll off it
+        var over = abs(w.c[k][0]) < 50 and abs(w.c[k][2]) < 50
+        if not isfinite(w.c[k][1]) or (over and w.c[k][1] < 0):
             raise Error("a body sank")
     return w.hash()
 
