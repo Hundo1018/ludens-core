@@ -2860,3 +2860,24 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] impact_time - 53 / 53 checks
 --- tests/test_tape.mojo ---
 [PASS] tape - 19 / 19 checks
+--- tests/test_flat_hits.mojo ---
+   box on box at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on box at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on box at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   box on mesh at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on mesh at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   box on mesh at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   box on hull at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on hull at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   box on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on box at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on box at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on box at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on mesh at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   hull on mesh at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.06 mm
+   hull on mesh at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   hull on hull at 1 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on hull at 4 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.05 mm
+   hull on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
+   planks: mean depth 0.41772714 mm
+[PASS] flat_hits - 59 / 59 checks
