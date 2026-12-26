@@ -19,7 +19,8 @@ spheres, boxes and capsules, moving or fixed, and static planes, over any
 Differentiable subset boundary (stated here per testing law v3 §1):
   - constraints: contacts with Coulomb friction and restitution (of a pair the
     larger of the two bodies'; a plane has none), ball joints and hinges; no other joints, no limits, motors or
-    breaking, no sleep, no CCD, no soft bodies, and no scaling by mass ratio (`SolverConfig.max_mass_ratio`).
+    breaking, no sleep, no CCD, no soft bodies, no scaling by mass ratio (`SolverConfig.max_mass_ratio`)
+    and no solve of a blow's points together (`SolverConfig.block_hit_speed`).
     Contacts get stiffer with their load as in production (`stiffen_loaded`);
   - boxes and capsules: `collision/manifold_field.mojo`. The production
     narrowphase chooses the features (which face, edge, corner) from the

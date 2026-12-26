@@ -212,7 +212,9 @@ def main() raises:
     var _p = List[Int]()
     var x = _start(ROLL)
     var sum = Real(0)
-    comptime SPEEDS = 200
+    # One speed in twenty has a gradient more than 0.5 off the mean of 0.5 (a contact point that runs along the box's edge),
+    # so the mean settles slowly: 0.44, 0.47, 0.488 and 0.490 with 200, 1000, 5000 and 20000 speeds in 64 bits.
+    comptime SPEEDS = 5000
     for k in range(SPEEDS):
         x[1] = 0.7 + 0.2 * (Real(k) + 0.5) / SPEEDS
         sum += _run[DualReal](ROLL, [DualReal(x[j], Real(1) if j == 1 else Real(0)) for j in range(N)], 40, _p).b

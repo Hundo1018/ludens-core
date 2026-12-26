@@ -134,6 +134,7 @@ def main() raises:
         for ground in range(2):
             var tilt = Real(0)
             var low = Real(1)
+            var left = Real(0)
             for start in range(4):
                 var sc = ContactScene6[QuatBody6]()
                 if ground == 0:
@@ -148,8 +149,11 @@ def main() raises:
                     sc.step(DT, G, SolverConfig())
                     tilt = max(tilt, abs(sc.pose(id).rot.rotate(Vec3(0, 1, 0, 0))[1]) * 57.29578)
                     low = min(low, sc.pose(id).pos[1])
+                left = max(left, abs(sc.pose(id).rot.rotate(Vec3(0, 1, 0, 0))[1]) * 57.29578)
             var what = String("cylinder" if kind == 1 else "capsule") + (" across two boxes" if ground == 1 else " on a box")
-            s.check(tilt < 0.01, what + " dropped level: tilts " + String(tilt) + " degrees at most")
+            # the blow itself turns it by up to 0.02 degrees where two boxes take it (two manifolds, one after the other)
+            s.check(tilt < 0.03, what + " dropped level: tilts " + String(tilt) + " degrees at most")
+            s.check(left < 0.002, what + ": " + String(left) + " degrees are left after 2 s")
             s.check(low > R - 0.0006, what + ": sinks " + String((R - low) * 1000) + " mm at most")
 
     # ---- 3. over the edge -----------------------------------------------------------

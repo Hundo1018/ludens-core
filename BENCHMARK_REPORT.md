@@ -2863,10 +2863,10 @@ no accelerator: GPU rows skipped
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| CPU coloured, serial | 64 | frame | 434804.97 | 0.00 | 13.04 |
-| CPU coloured x cores | 64 | frame | 560293.30 | 0.00 | 16.81 |
-| CPU coloured, serial | 1024 | frame | 7356125.97 | 0.00 | 220.68 |
-| CPU coloured x cores | 1024 | frame | 6720393.37 | 0.00 | 201.61 |
+| CPU coloured, serial | 64 | frame | 448925.37 | 0.00 | 13.47 |
+| CPU coloured x cores | 64 | frame | 637886.07 | 0.00 | 19.14 |
+| CPU coloured, serial | 1024 | frame | 6291177.00 | 0.00 | 188.74 |
+| CPU coloured x cores | 1024 | frame | 7013044.53 | 0.00 | 210.39 |
 
 
 ## Animation — graph nodes (17.6)

@@ -92,6 +92,7 @@ def settings_hash(world: EmbedWorld) -> UInt64:
     h = _fold(h, _rbits(c.ang_sleep_tol))
     h = _fold(h, _rbits(c.sleep_time))
     h = _fold(h, _rbits(c.restitution_threshold))
+    h = _fold(h, _rbits(c.block_hit_speed))
     h = _fold(h, _rbits(c.max_push_speed))
     h = _fold(h, UInt64(c.substeps))
     h = _fold(h, UInt64(c.iters))
