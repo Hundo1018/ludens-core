@@ -6,9 +6,9 @@ opposite impulse into dynamic bodies. Free functions over the soft bodies, a
 """
 
 from std.math import sqrt
-from geometry.vec import Real, Vec3, dot
+from geometry.vec import Real, Vec3, dot, cross
 from collision.collider_set import ColliderSet, ShapeKind
-from collision.world_query import ray_collider
+from collision.world_query import ray_collider, shape_distance
 from .rigid6 import Body6, Pose6
 from .body_set import BodySet
 from .softbody import SoftBody
@@ -36,6 +36,182 @@ def soft_fric[B: Body6](
     if mu * dn < corr:
         corr = mu * dn
     return nw - st * (corr / stl)
+
+
+def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Real], h: Real):
+    """The triangles between the particles against every collider (#379).
+
+    A triangle has the particles' radius. When a collider comes nearer than
+    that to the inside of a triangle or of one of its sides, the point on the
+    triangle moves out to the radius: with weights w_k of the three particles
+    there, particle k moves by d * m_k^-1 w_k / sum(m_j^-1 w_j^2), and the body
+    takes the opposite impulse, so momentum is kept. A nearest point at a
+    particle is the particle's own contact, already resolved. Friction as for
+    a particle."""
+    var r = soft.radius
+    var reach = 8 * r  # as far as a triangle may have passed a body in one substep
+    var slop = r * Real(1e-3)
+    if len(soft.faces) == 0:
+        return
+    var lo = soft.pts[0].x
+    var hi = lo
+    for i in range(len(soft.pts)):
+        var x = soft.pts[i].x
+        var x0 = Vec3(prev[i * 3], prev[i * 3 + 1], prev[i * 3 + 2], 0)
+        lo = min(lo, min(x, x0))
+        hi = max(hi, max(x, x0))
+    var pad = Vec3(r, r, r, 0)
+    lo -= pad
+    hi += pad
+    var tri: List[Vec3] = [lo, lo, lo]
+    var old: Array[Vec3, 3] = [lo, lo, lo]
+    var nrm = List[Vec3]()  # outward at each particle of the surface, not unit; made when a collider is near
+    for b in range(len(bset.bodies)):
+        if bset.is_removed(b):
+            continue
+        var pose = bset.pose3(b)
+        var box = colliders.fat_aabb(b, pose, Vec3(0, 0, 0, 0), 0)
+        if _apart(box.min, box.max, lo, hi):
+            continue
+        if len(nrm) == 0:
+            nrm.resize(len(soft.pts), Vec3(0, 0, 0, 0))
+            for fc in soft.faces:
+                var a = soft.pts[fc.a].x
+                var m = cross(soft.pts[fc.b].x - a, soft.pts[fc.c].x - a)
+                nrm[fc.a] += m
+                nrm[fc.b] += m
+                nrm[fc.c] += m
+        for f in range(len(soft.faces)):
+            var fc = soft.faces[f]
+            var id: Array[Int, 3] = [fc.a, fc.b, fc.c]
+            for k in range(3):
+                tri[k] = soft.pts[id[k]].x
+            for k in range(3):
+                old[k] = Vec3(prev[id[k] * 3], prev[id[k] * 3 + 1], prev[id[k] * 3 + 2], 0)
+            var tlo = min(min(tri[0], min(tri[1], tri[2])), min(old[0], min(old[1], old[2])))
+            var thi = max(max(tri[0], max(tri[1], tri[2])), max(old[0], max(old[1], old[2])))
+            if _apart(box.min, box.max, tlo - pad, thi + pad):
+                continue
+            var c = cross(tri[1] - tri[0], tri[2] - tri[0])
+            var cl = sqrt(dot(c, c))
+            if cl <= Real(1e-12):
+                continue
+            var out = c / cl
+            var d = shape_distance(colliders, b, pose, tri, 0, reach)[0]
+            var n = d.normal
+            var depth = r - d.dist
+            var at = d.pa
+            var through = d.overlap
+            if not through and d.dist < r and dot(n, out) < 0:
+                # On the inside, and not outside another face round a corner:
+                # the outward direction at the nearest point is the weighted
+                # one of the particles' own.
+                var q = _weights(at, tri[0], tri[1], tri[2])
+                through = dot(n, nrm[id[0]] * q[0] + nrm[id[1]] * q[1] + nrm[id[2]] * q[2]) < 0
+            if not through and d.dist >= r and dot(n, out) < 0:
+                # The edges can pull a triangle right through a small body in
+                # one substep: was the body in front when it began?
+                var was0 = d.pb - bset.bodies[b].velocity_at(d.pb) * h
+                var m = cross(old[1] - old[0], old[2] - old[0])
+                if dot(was0 - old[0], m) > 0 and _over(was0, old[0], old[1], old[2], m):
+                    var q = _weights(at, tri[0], tri[1], tri[2])
+                    through = dot(n, nrm[id[0]] * q[0] + nrm[id[1]] * q[1] + nrm[id[2]] * q[2]) < 0
+            var near = d
+            if through:
+                # the collider is in or behind the triangle, but a solid keeps
+                # it outside: ask again from a triangle moved inwards until it
+                # is clear of the collider and the collider in front of it
+                var back = r + max(d.dist, 0)
+                var far = 9 * back
+                while back < far:
+                    for k in range(3):
+                        tri[k] = soft.pts[id[k]].x - out * back
+                    d = shape_distance(colliders, b, pose, tri, 0, 2 * far)[0]
+                    if not d.overlap and dot(d.normal, out) > 0:
+                        break
+                    back *= 2
+                # No deeper than the two can have come in this substep: a body
+                # that reaches over a corner is beside this face, not in it.
+                var u = _weights(d.pa, tri[0], tri[1], tri[2])
+                var rise = -bset.bodies[b].velocity_at(d.pb) * h
+                for k in range(3):
+                    rise += (soft.pts[id[k]].x - old[k]) * u[k]
+                through = back < far and r + back - d.dist <= 2 * r + max(dot(rise, out), 0)
+                if through:
+                    n = out
+                    depth = r + back - d.dist
+                    at = d.pa
+                elif near.overlap:
+                    continue
+                else:
+                    for k in range(3):
+                        tri[k] = soft.pts[id[k]].x
+            if depth <= slop:
+                continue
+            var w = _weights(at, tri[0], tri[1], tri[2])
+            if not through and max(w[0], max(w[1], w[2])) > Real(1) - Real(1e-3):
+                continue
+            var den = Real(0)
+            var was = Vec3(0, 0, 0, 0)
+            var now = Vec3(0, 0, 0, 0)
+            for k in range(3):
+                den += soft.pts[id[k]].w * w[k] * w[k]
+                was += Vec3(prev[id[k] * 3], prev[id[k] * 3 + 1], prev[id[k] * 3 + 2], 0) * w[k]
+                now += soft.pts[id[k]].x * w[k]
+            if den <= 0:
+                continue
+            var to = now - n * depth
+            if soft.mu > 0:
+                to = soft_fric(bset, b, now, was, to, n, h, soft.mu)
+            var lam = (to - now) / den
+            for k in range(3):
+                soft.pts[id[k]].x += lam * (soft.pts[id[k]].w * w[k])
+            if bset.is_dynamic(b):
+                bset.bodies[b].apply_impulse(lam * (-1 / h), to)
+                if bset.sleeping[b]:
+                    bset.sleeping[b] = False
+                    bset.sleep_mixed = True
+                    bset.sleep_timer[b] = 0
+
+
+@always_inline
+def _apart(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3) -> Bool:
+    for k in range(3):
+        if alo[k] > bhi[k] or blo[k] > ahi[k]:
+            return True
+    return False
+
+
+def _over(p: Vec3, a: Vec3, b: Vec3, c: Vec3, m: Vec3) -> Bool:
+    """Whether `p` is over the triangle, seen along its normal `m` (not unit),
+    with 5 % of a height to spare on each side."""
+    var mm = dot(m, m)
+    if mm <= Real(1e-24):
+        return False
+    var least = Real(-0.05) * mm
+    return (
+        dot(cross(c - b, p - b), m) >= least
+        and dot(cross(a - c, p - c), m) >= least
+        and dot(cross(b - a, p - a), m) >= least
+    )
+
+
+def _weights(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3:
+    """Barycentric weights of `p`, a point of the triangle, none below 0."""
+    var e = b - a
+    var f = c - a
+    var g = p - a
+    var ee = dot(e, e)
+    var ef = dot(e, f)
+    var ff = dot(f, f)
+    var ge = dot(g, e)
+    var gf = dot(g, f)
+    var den = max(ee * ff - ef * ef, Real(1e-30))
+    var v = max((ff * ge - ef * gf) / den, 0)
+    var w = max((ee * gf - ef * ge) / den, 0)
+    var u = max(1 - v - w, 0)
+    var s = u + v + w
+    return Vec3(u / s, v / s, w / s, 0)
 
 
 def softbody_pass[B: Body6](
@@ -360,4 +536,5 @@ def softbody_pass[B: Body6](
                         bset.sleep_mixed = True  # #180: one body's sleep state set
                         bset.sleep_timer[b] = 0
             softs[s].pts[i] = p
+        surface_pass(softs[s], bset, colliders, prev, h)
         softs[s].finish(prev, h)

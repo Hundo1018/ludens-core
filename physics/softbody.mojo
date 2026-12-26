@@ -54,9 +54,22 @@ struct SEdge(Copyable, ImplicitlyCopyable, Movable):
     var lam: Real  # XPBD multiplier (reset each substep)
 
 
+@fieldwise_init
+struct SFace(Copyable, ImplicitlyCopyable, Movable):
+    """One triangle of the lattice's outside, seen from outside a, b, c run
+    counter-clockwise."""
+
+    var a: Int
+    var b: Int
+    var c: Int
+
+
 struct SoftBody(Movable, Deinitable, ContinuumSolver):
     var pts: List[SP]
     var edges: List[SEdge]
+    # The outside, which stops rigid bodies between the particles (#379);
+    # empty: only the particles collide.
+    var faces: List[SFace]
     var alpha: Real  # XPBD compliance (m/N); 0 = hard distance
     var radius: Real  # particle contact radius
     var damp: Real  # velocity retention per substep (1 = lossless)
@@ -69,6 +82,7 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
     def __init__(out self):
         self.pts = List[SP]()
         self.edges = List[SEdge]()
+        self.faces = List[SFace]()
         self.alpha = 0
         self.radius = 0.02
         self.damp = 0.999
@@ -246,6 +260,20 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
                                 sb.edges.append(
                                     SEdge(a, b, sqrt(dot(d, d)), 0)
                                 )
+        # the six sides, two triangles a square; on each side (u, v) and the
+        # outward axis are right-handed
+        for axis in range(3):
+            var su = [1, n, n * n][(axis + 1) % 3]
+            var sv = [1, n, n * n][(axis + 2) % 3]
+            for far in range(2):
+                var base = far * (n - 1) * [1, n, n * n][axis]
+                for v in range(n - 1):
+                    for u in range(n - 1):
+                        var q = base + u * su + v * sv
+                        var p1 = q + su if far == 1 else q + sv
+                        var p2 = q + sv if far == 1 else q + su
+                        sb.faces.append(SFace(q, p1, q + su + sv))
+                        sb.faces.append(SFace(q, q + su + sv, p2))
         return sb^
 
     def top_y(self) -> Real:
