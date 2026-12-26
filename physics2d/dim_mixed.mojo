@@ -4067,6 +4067,18 @@ struct MixedWorld(Movable):
             m.vb = m.vb + self.w2s[pk]._free_part(b, j) * (self.w2s[pk].inv_m[b] * sb)
             m.wb = m.wb + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
 
+    def _mark_across(mut self):
+        """Energy goes from one world to the other through these contacts:
+        `World._limit_gain` leaves the bodies' groups alone."""
+        for k in range(len(self.cross)):
+            self.w3._worked_on[self.cross[k].a] = True
+            if self.cross[k].b >= 0:
+                self.w2s[self.cross[k].plane]._worked_on[self.cross[k].b] = True
+        for k in range(len(self.faces)):
+            self.w3._worked_on[self.faces[k].a] = True
+            if self.faces[k].b >= 0:
+                self.w2s[self.faces[k].plane]._worked_on[self.faces[k].b] = True
+
     def _cross_warm_start(mut self):
         for k in range(len(self.cross)):
             var ct = self.cross[k]
@@ -4237,6 +4249,7 @@ struct MixedWorld(Movable):
             self.w2s[pk]._prepare_joints(dt, h)
         self._cross_prepare()
         self._face_prepare()
+        self._mark_across()
         for _ in range(substeps):
             self.w3._integrate_velocities(h)
             self.w3._warm_start()
@@ -4272,10 +4285,12 @@ struct MixedWorld(Movable):
             if self.events_on:
                 self._book_impulses()
         self.w3._restitution()
+        self.w3._limit_gain()
         self.w3._finish_joints(dt)
         self.w3._end_motion(dt)
         for pk in range(np):
             self.w2s[pk]._restitution()
+            self.w2s[pk]._limit_gain()
             self.w2s[pk]._finish_joints(dt)
             self.w2s[pk]._end_motion(dt)
         self._sweep_across(dt)

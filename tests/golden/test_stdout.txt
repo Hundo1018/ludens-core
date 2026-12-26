@@ -2460,7 +2460,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.32910872
-  scene hash 0x70bae08c39ce742b
+  scene hash 0xf95600e75c56d622
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2486,7 +2486,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross_sweep.mojo ---
 [PASS] dim_cross_sweep - 123 / 123 checks
 --- tests/test_dim_energy.mojo ---
-[PASS] dim_energy - 49 / 49 checks
+[PASS] dim_energy - 59 / 59 checks
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 89 / 89 checks
 --- tests/test_dim_extreme.mojo ---
