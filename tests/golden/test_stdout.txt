@@ -2867,3 +2867,6 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] impact_time - 53 / 53 checks
 --- tests/test_tape.mojo ---
 [PASS] tape - 19 / 19 checks
+--- tests/test_capsule_rest.mojo ---
+  level capsules: 432  without the two outermost points: 0
+[PASS] capsule_rest - 16 / 16 checks
