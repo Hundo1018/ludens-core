@@ -22,7 +22,7 @@ DENSE REFINEMENT. `solve_dense` (f32 elimination) vs `solve_dense_refined`
 diagonally dominant random-ish matrix: the price of the accuracy.
 
 HESSIAN-VECTOR PRODUCT. Sphere A launched at an off-centre sphere B
-(`SphereWorld`, 30 frames), loss = B's z: one `RevReal` gradient vs one
+(`DiffWorld`, 30 frames), loss = B's z: one `RevReal` gradient vs one
 `RevDual` sweep (gradient + H v, forward-over-reverse) vs the 2 gradients a
 central difference of gradients would need for one H v.
 
@@ -41,7 +41,8 @@ from numerics.gmres import gmres
 from numerics.minres import minres
 from numerics.dense import solve_dense, solve_dense_refined, condition_1
 from physics.diffsim import rollout_ctrl_adjoint
-from physics.diffsolver import SphereWorld, V3
+from geometry.field3 import V3
+from physics.diffsolver import DiffWorld
 from geometry.vec import Vec3
 from geometry.field import SolverField, Tape, rev_seed, DualTape, hvp_seed
 from harness.bench import BenchTable, now
@@ -181,7 +182,7 @@ def bench_spmv(mut t: BenchTable, m: Int, reps: Int):
 
 
 def collide[F: SolverField](vx0: F, zoff: F) -> F:
-    var w = SphereWorld[F]()
+    var w = DiffWorld[F]()
     w.mu = F.const(0.3)
     _ = w.add_plane(Vec3(0, 1, 0, 0), 0)
     _ = w.add_sphere(V3[F](F.zero(), F.const(0.5), F.zero()), V3[F](vx0, F.zero(), F.zero()), F.const(0.5), F.const(1))

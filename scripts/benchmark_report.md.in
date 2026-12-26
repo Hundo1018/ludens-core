@@ -1142,12 +1142,14 @@ dispatch became `comptime if` so each instruction expands to its own rule
 alone. Before both, the generated version ran at 19.7ns — the structure was
 already right and the indirection was the whole difference.
 
-The sub-language is restricted on purpose: every operation is linear in the
-register file, so the transpose of the step does not depend on where it was
-evaluated and the backward sweep needs NO intermediate values — one bit per
-step against the tape's one node per operation. `program_is_linear` decides that
-at compile time, so a program containing a variable-times-variable product is
-reported as non-linear instead of being silently differentiated wrongly.
+This step is linear in the register file, so its transpose does not depend on
+where it was evaluated and the backward sweep needs NO intermediate values — one
+bit per step against the tape's one node per operation. `program_is_linear`
+decides that at compile time. A step that multiplies registers keeps the
+operands of its products too, and nothing else (17.84): the last table of the
+rollouts is a flight with drag |v|^2 v, which keeps 8 numbers and one bit a step
+where the tape has a node for each of its operations. The other two rows run the
+same program one instruction at a time, so part of their time is reading it.
 
 @bench benchmarks/bench_diffsim.mojo
 ## Physics — actuators (transmission, force generation, internal dynamics)
@@ -1580,7 +1582,7 @@ matrix the schema faithfully includes.
 `physics/diffsolver.mojo` re-states `ContactScene6`'s per-frame algorithm —
 speculative collection with the warm-start cache rule, then per substep
 gravity, warm start, the soft normal + Coulomb friction sweeps, pose
-integration and the relax sweep — for dynamic spheres on static planes, over
+integration and the relax sweep — for spheres, boxes and capsules, over
 any `SolverField` scalar. Every branch is written with an indicator
 (`positive`), so the same code carries a forward or reverse derivative, or
 steps one world per SIMD lane. Against `ContactScene6` on the same scenes the
@@ -1588,20 +1590,28 @@ steps one world per SIMD lane. Against `ContactScene6` on the same scenes the
 four-lane forward, reverse and finite-difference gradients agree.
 
 **Layout.** One `RealF` world per step costs the same as eight worlds packed
-into the lanes of `BatchReal[8]`, so the batch runs roughly **7x** more
-world-steps per second, and fanning the batches over cores adds another ~3x
-at this machine's core count. The N = 1 control is slightly slower batched,
-as it should be: one world pays for eight lanes. Lane k is not bit-identical
+into the lanes of `BatchReal[8]`, so the batch runs roughly **8x** more
+world-steps per second, and fanning the batches over cores adds another 3.7x
+at this machine's core count. The N = 1 control costs the same either way:
+one world pays for eight lanes. Lane k is not bit-identical
 to scalar world k after contact (~1e-6 over 60 frames): the SIMD and scalar
 lowerings contract multiply-adds differently.
 
 **Gradient.** `DualBatch` (four directions per rollout) is the cheapest
 gradient here at every NP measured. Reverse mode is flat in NP by
 construction, but its tape costs several rollouts' worth up front — the
-ratio to central differences falls from about 6x at NP = 1 to about 2x at
-NP = 16 — so the crossover lies beyond the NP this row sweeps (every sphere
+ratio to central differences falls from about 10x at NP = 1 to about 1.5x at
+NP = 16 (19x and 5x while the tape was a `List` that copied itself to grow,
+17.84) — so the crossover lies beyond the NP this row sweeps (every sphere
 pair is carried every frame, O(NP^2), which also makes large NP expensive
 for everyone).
+
+**Shapes.** The last table prices one more kind of body at a time: the same
+number of moving bodies as balls, boxes and capsules, forward, with four
+derivatives, in reverse, and eight worlds in reverse at once. The narrowphase
+picks the features of a box from plain numbers, so only the chosen contact
+points are on the tape. Boxes hanging on joints cost less than stacked ones:
+they do not touch. A landing with `impact_time` solves its substep twice.
 
 @bench benchmarks/bench_diffsolver.mojo
 ## Physics — reduced-coordinate contact (articulated bodies that can touch)

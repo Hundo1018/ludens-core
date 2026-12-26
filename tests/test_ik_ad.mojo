@@ -9,7 +9,8 @@ from scheduler.rng import SplitMix64, range_f
 from geometry.vec import Real, Vec3, dot, length
 from geometry.field import RealF, RevReal, Tape, rev_seed
 from procedural.ik import two_bone, fabrik, chain_lengths
-from procedural.ik_ad import V3, chain_jacobian, jacobian_ik, two_bone_field, two_bone_grad
+from geometry.field3 import V3
+from procedural.ik_ad import chain_jacobian, jacobian_ik, two_bone_field, two_bone_grad
 
 comptime O = Vec3(0, 0, 0, 0)
 
