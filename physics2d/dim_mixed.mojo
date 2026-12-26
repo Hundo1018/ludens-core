@@ -1260,6 +1260,15 @@ def _living_pairs[D: Int](w: World[D], mut out: List[Tuple[Int, Int]]):
             out.append((w.joints[k].a, w.joints[k].b))
 
 
+def _is_past(a: Poly2, platform: Poly2) -> Bool:
+    """Is `a` too deep in a one-way platform to be held by it?"""
+    var m = collide(a, platform, Real(0))
+    for k in range(m.count):
+        if m.point(k).separation < -ONE_WAY_TOLERANCE:
+            return True
+    return False
+
+
 def _overlap[D: Int](a: World[D].S, b: World[D].S) -> Bool:
     """`World.overlaps` for two placed shapes."""
     var m = shape_collide[D](a, b, Real(0))
@@ -1440,7 +1449,8 @@ struct MixedWorld(Movable):
 
     def lower(mut self, id: EntityId, on: Int = -1) raises -> DimChange:
         """3D -> 2D: replace the body by its shadow on plane `on` (the
-        default plane when negative)."""
+        default plane when negative). Refused where the shadow would overlap
+        a body, a section or a solid tile of the plane."""
         return self._lower_from(id, on, False)
 
     def lower_joined(mut self, id: EntityId, on: Int = -1) raises -> DimChange:
@@ -1488,6 +1498,8 @@ struct MixedWorld(Movable):
             var rules = _Rules(self.w3, i)
             if not rules.sensor:
                 if self.w2s[plane].overlaps(placed) or self._overlaps_section(plane, placed, slots):
+                    return self._refuse(DimChange.refused_overlap)
+                if self._overlaps_tiles(plane, placed, Vec2(0, 0)):
                     return self._refuse(DimChange.refused_overlap)
                 for o in range(k):
                     if plan[o].rules.sensor or self.w3._pass_each_other(slots[o], i):
@@ -1583,6 +1595,26 @@ struct MixedWorld(Movable):
             var m = collide(placed, shape_place[2](section, Vec2(pc[0], pc[1]), Rot2.identity()), Real(0))
             for k in range(m.count):
                 if m.point(k).separation < -LINEAR_SLOP:
+                    return True
+        return False
+
+    def _overlaps_tiles(self, plane: Int, placed: Poly2, by: Vec2) -> Bool:
+        """Does a 2D shape in plane coordinates penetrate a solid cell or a
+        slope of the plane's tile map, moved by `by`? One-way cells let through
+        what is in them already."""
+        if not self._has_tiles(plane):
+            return False
+        ref g = self.w2s[plane].tiles
+        var at = shape_place[2](placed, Vec2(0, 0) - by, Rot2.identity())
+        var b = at.bounds()
+        var c0 = g.cell_of(b[0])
+        var c1 = g.cell_of(b[1])
+        for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
+            for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
+                var kind = g.get(x, y)
+                if kind == Tile.empty or kind == Tile.one_way:
+                    continue
+                if _overlap[2](at, g.cell_shape(x, y)):
                     return True
         return False
 
@@ -1978,9 +2010,10 @@ struct MixedWorld(Movable):
         projected onto the new place: an entity lowered from 3D gets the
         shadow of its 3D shape there (and is raised later to where it is in
         the world, not to where the plane went), an entity made in 2D keeps
-        its shape and angle and its centre is projected. If two of them
-        would then overlap, or one would overlap a moving 3D body's section
-        of the new plane, the move is refused and nothing changes. Sliding
+        its shape and angle and its centre is projected, and so does the
+        tile map. If two of them would then overlap, or one would overlap a
+        cell of the map or a moving 3D body's section of the new plane, the
+        move is refused and nothing changes. Sliding
         the origin within the plane only renumbers coordinates and is never
         refused. 3D joints are lowered anew; a joint made on the plane
         refuses the move (`DimChange.refused_joints`): the distance between what it
@@ -2014,7 +2047,7 @@ struct MixedWorld(Movable):
                     e.c2 = self.w2s[plane].c[j]  # still "not moved by the 2D step": raised with its old bits
                     self.entities[ei] = e
             self.planes[plane] = to
-            self.w2s[plane]._new_map = self.w2s[plane]._new_map or len(self.w2s[plane].tiles.kinds) > 0  # it goes with the axes
+            self.w2s[plane]._shift_map(d)
             return DimChange.ok
         var on = List[EntityId]()
         var slots = List[Int]()
@@ -2088,11 +2121,19 @@ struct MixedWorld(Movable):
                         Vec3(0, 0, 0, 0),
                     )
                 )
+        var map_by = Vec2(0, 0)
+        if self._has_tiles(plane):
+            ref g = self.w2s[plane].tiles
+            var mid = g.origin + Vec2(Real(g.width), Real(g.height)) * (g.cell * Real(0.5))
+            var there = to.to_plane(old.from_plane(mid[0], mid[1], 0))
+            map_by = Vec2(there[0], there[1]) - mid
         if not same_set:
             for a in range(len(moved)):
                 var ba = moved[a].placed.bounds()
                 if moved[a].rules.sensor:
                     continue
+                if not moved[a].is_static and self._overlaps_tiles(plane, moved[a].placed, map_by):
+                    return self._refuse(DimChange.refused_overlap)
                 if not moved[a].is_static and self._overlaps_section_on(to, moved[a].placed, List[Int](), True):
                     return self._refuse(DimChange.refused_overlap)
                 for b in range(a + 1, len(moved)):
@@ -2156,7 +2197,8 @@ struct MixedWorld(Movable):
         self._put_joints_down(records, plane, on, slots)
         self.w2s[plane].gravity = Vec2(dot(self.gravity, to.u), dot(self.gravity, to.v))
         self._forget_contacts(plane)
-        self.w2s[plane]._new_map = self.w2s[plane]._new_map or len(self.w2s[plane].tiles.kinds) > 0
+        self.w2s[plane]._shift_map(map_by)
+        self.w2s[plane]._new_map = self.w2s[plane]._new_map or self._has_tiles(plane)
         return DimChange.ok
 
     def _forget_contacts(mut self, plane: Int):
@@ -2396,6 +2438,10 @@ struct MixedWorld(Movable):
             var sb = s.placed.bounds()
             if not (ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec):
                 m = collide(ws, s.placed, spec).flipped()
+        if self.w2s[pk].one_way[j] or self.w3.one_way[s.a]:
+            if m.count > 0 and not self._one_way_ok(s, j, m):
+                m = Manifold2.empty()
+            over = over and not self._lets_along(pk, s.a, j)
         if over:
             side = self._lies_on(s, j, Plate(ws), met, dt, m, pts)
             if side != 0:
@@ -2406,6 +2452,37 @@ struct MixedWorld(Movable):
                     pts = kept^
                 return Meets.face
         return Meets.across if m.count > 0 else Meets.apart
+
+    def _one_way_ok(self, s: _Slice, j: Int, m: Manifold2) -> Bool:
+        """`World._one_way_ok` for the cross-section of `s` against 2D body j,
+        one of them one-way. Up is y: of the plane for a 2D platform, of the
+        world for a 3D one."""
+        var pk = s.plane
+        var pl = self.planes[pk]
+        var up = pl.dir_from_plane(m.normal[0], m.normal[1], 0)[1] if self.w3.one_way[s.a] else -m.normal[1]
+        if up < Real(0.7) or self._drops(pk, s.a, j):
+            return False
+        for k in range(m.count):
+            if m.point(k).separation < -ONE_WAY_TOLERANCE:
+                # it was above and turned in
+                var was = self.prev_cross_index.get(_cross_key(pk, s.a, j), -1)
+                if was < 0 or was >= len(self.prev_cross):
+                    return False
+                ref c = self.prev_cross[was]
+                return c.gen_a == self.w3.gen[s.a] and c.gen_b == self._gen2(pk, j)
+        return True
+
+    @always_inline
+    def _drops(self, pk: Int, i: Int, j: Int) -> Bool:
+        """Of 3D body i and 2D body j, one of them one-way: was the other asked
+        to drop through?"""
+        return (self.w2s[pk].drop_ticks[j] if self.w3.one_way[i] else self.w3.drop_ticks[i]) > 0
+
+    def _lets_along(self, pk: Int, i: Int, j: Int) -> Bool:
+        """Do 3D body i and 2D body j, one of them one-way, pass each other
+        along the normal? So they do where gravity does not press them
+        together, as with one-way tiles."""
+        return not self._pressed(pk) or self._drops(pk, i, j)
 
     def _lies_on(self, s: _Slice, j: Int, plate: Plate, met: Int, dt: Real, m: Manifold2, mut pts: List[OverPoint]) -> Int:
         """The side of the plane from which the 3D body of `s` lies on the
@@ -2506,6 +2583,8 @@ struct MixedWorld(Movable):
         _ = _resting_near(self.w2s[pk], True, Place.static, AABB[2](b[0], b[1]), near)
         for k in range(len(near)):
             if self.w2s[pk].sensor[near[k]] or not self._filter_ok(pk, s.a, near[k]):
+                continue
+            if self.w2s[pk].one_way[near[k]] and not self._pressed(pk):
                 continue
             if _is_in(there, self.w2s[pk].world_shape[near[k]]):
                 return False
@@ -3467,6 +3546,12 @@ struct MixedWorld(Movable):
         if not held and b >= 0 and self.w2s[pk].inv_m[b] > 0:
             self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * dot(j, self.planes[pk].n)
 
+    @always_inline
+    def _one_way_pair(self, s: _Slice, j: Int) -> Bool:
+        """One-way bodies keep their contacts: of a row of them the next one
+        does not hold what comes to its corner."""
+        return j >= 0 and (self.w2s[s.plane].one_way[j] or self.w3.one_way[s.a])
+
     def _flies_past(self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int) -> Bool:
         """Does a ball pass 2D body j or a tile (-1) without its cross-section
         coming to it in this tick? The contact in the plane takes the
@@ -3529,7 +3614,7 @@ struct MixedWorld(Movable):
         var centre = Vec2(s.centre[0], s.centre[1])
         var a_dyn = self.w3.motion[i] == Motion.dynamic
         var b_dyn = j >= 0 and self.w2s[pk].motion[j] == Motion.dynamic
-        if not stays and self._flies_past(s, j, m, dt, cell):
+        if not stays and not self._one_way_pair(s, j) and self._flies_past(s, j, m, dt, cell):
             return
         var none = Vec3(0, 0, 0, 0)
         var mid2 = Vec2(0, 0)  # a point well inside the cross-section
@@ -4462,6 +4547,10 @@ struct MixedWorld(Movable):
                 var s = self._slice(pk, i, 0)
                 if s.across:
                     var h = self.w2s[pk]._cast_core(core, ball, d, s.placed)
+                    if h.hit and self.w3.one_way[i]:
+                        var up = pl.dir_from_plane(h.normal[0], h.normal[1], 0)[1]
+                        if up < Real(0.7) or self.w2s[pk].drop_ticks[j] > 0 or _is_past(start, s.placed):
+                            continue
                     if h.hit:
                         t = min(t, h.t)
             if t < 1:
@@ -4520,6 +4609,8 @@ struct MixedWorld(Movable):
             var j = near[k]
             if self.w2s[pk].sensor[j] or not self._filter_ok(pk, i, j):
                 continue
+            if (self.w2s[pk].one_way[j] or self.w3.one_way[i]) and self._lets_along(pk, i, j):
+                continue
             # seen from the 2D body, which moves under it; it turns too, and is taken as it stands when the 3D body
             # arrives at the plane
             var by = Vec3(0, 0, 0, 0)
@@ -4572,6 +4663,8 @@ struct MixedWorld(Movable):
             # a centre in the plane, over the 2D body, is on neither side
             if not h.hit or h.t >= best.t or dot(h.normal, h.normal) == 0:
                 continue
+            if j >= 0 and self.w2s[m.plane].one_way[j] and abs(h.normal[2]) < STEEPEST and h.normal[1] < Real(0.7):
+                continue  # the rim of a one-way body holds only what comes from above it
             if j < 0 and self._on_seam(m.plane, cell, Vec2(h.normal[0], h.normal[1]), way.pressed):
                 # where the next cell goes on there is only the face to come down on: a ball that slid over the floor
                 # stopped at every line
@@ -4684,6 +4777,9 @@ struct MixedWorld(Movable):
                 continue
             var h = self.w2s[pk]._cast_core(core, ball, by, self.w2s[pk].world_shape[j])
             if h.hit and h.t < best.t and (h.t > 0 or dot2(by, h.normal) < least_in):
+                if self.w2s[pk].one_way[j]:
+                    if h.normal[1] < Real(0.7) or self.w3.drop_ticks[m.a] > 0 or _is_past(section, self.w2s[pk].world_shape[j]):
+                        continue
                 best = h
         if tiles:
             ref g = self.w2s[pk].tiles

@@ -961,7 +961,8 @@ def drops_free(fast: Real, turned: Bool) raises -> Real:
 
 def plane_slides() raises -> Tuple[Bool, Bool, Real]:
     """The plane with the map under a sleeping crate moves 40 m along itself.
-    Was it asleep, is it awake after a step, how far has it gone in 40?"""
+    Was it asleep, is it awake after a step, how far has it gone in 40 steps?
+    The map stays where it is in the world."""
     var w = MixedWorld(DOWN)
     w.w2s[0].set_tiles(filled(Vec2(-3, -3), 1, 6, 6))
     var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0.1, 0.501, 0), Quat.identity(), Motion.dynamic, 1)
@@ -1346,7 +1347,7 @@ def main() raises:
         var free = 1 - fast * 6 * DT - 10 * 21 * DT * DT
         s.check(fell_to < free + 0.01, "nothing slows a crate that drops through at " + String(fast) + " m/s: y " + String(fell_to) + " (" + String(free) + ")")
     var slid = plane_slides()
-    s.check(slid[0] and slid[1] and slid[2] > 1, "a plane that slides 40 m along itself wakes the crate on it, which falls " + String(slid[2]) + " m")
+    s.check(slid[0] and not slid[1] and slid[2] == 0, "a plane that slides 40 m along itself does not wake the crate on its map, which goes " + String(slid[2]) + " m")
     var there = map_appears()
     s.check(there[0] and there[1], "a map that appears around a sleeping crate wakes it")
     var rocks = rocks_on_seam(DOWN)

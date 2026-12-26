@@ -2120,6 +2120,14 @@ struct World[D: Int](Movable):
         if fits and (at == Place.static or at == Place.sleep) and not self._moves(i):
             self._place(i)
 
+    def _shift_map(mut self, d: Vec2):
+        """The tile map moves by `d`, and the changes to it that the next step
+        looks at with it. Wakes nobody."""
+        self.tiles.origin = self.tiles.origin + d
+        for k in range(len(self._new_squares)):
+            var b = self._new_squares[k]
+            self._new_squares[k] = AABB[2](b.min + d, b.max + d)
+
     def _settle(mut self, dt: Real):
         """Parts the bodies into those that this step computes (`_active`) and
         those at rest, which are in their trees already unless something put
