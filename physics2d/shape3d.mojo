@@ -1,0 +1,108 @@
+"""The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex
+polyhedron (ROADMAP 17.107). Their contacts and casts are in `collide3d` and
+`collide_hull`."""
+
+from geometry.vec import Real, Vec3
+from geometry.quat import Quat
+from collision.collider_set import ShapeKind
+from collision.manifold import Axes3
+from .hull3 import Hull3
+
+comptime HullRef = Pointer[Hull3, MutUnsafeUntrackedOrigin]
+
+
+struct Shape3(Copyable, ImplicitlyCopyable, Movable):
+    """A sphere, an oriented box, a capsule or a hull. Body frame: centre at
+    the origin, axes the unit axes; a capsule's axis is y. World frame
+    (`placed`): `c` and the axes. A hull's vertices are in a `Hull3` that the
+    world owns (`World.hull`)."""
+
+    var kind: ShapeKind  # `sphere`, `box`, `capsule` or `hull`
+    var h: Vec3  # half extents (box); (0, half length of the axis, 0) for a capsule
+    var r: Real  # radius (sphere, capsule); above 0 for a hull: its `core`
+    var _hull: Optional[HullRef]
+    var c: Vec3
+    var a0: Vec3
+    var a1: Vec3
+    var a2: Vec3
+
+    def __init__(out self, kind: ShapeKind, h: Vec3, r: Real):
+        self.kind = kind
+        self.h = h
+        self.r = r
+        self._hull = None
+        self.c = Vec3(0, 0, 0, 0)
+        self.a0 = Vec3(1, 0, 0, 0)
+        self.a1 = Vec3(0, 1, 0, 0)
+        self.a2 = Vec3(0, 0, 1, 0)
+
+    def axes(self) -> Axes3:
+        var ax = Axes3(fill=self.a0)
+        ax[1] = self.a1
+        ax[2] = self.a2
+        return ax^
+
+    @staticmethod
+    def sphere(r: Real) -> Self:
+        return Self(ShapeKind.sphere, Vec3(r, r, r, 0), r)
+
+    @staticmethod
+    def box(hx: Real, hy: Real, hz: Real) -> Self:
+        return Self(ShapeKind.box, Vec3(hx, hy, hz, 0), 0)
+
+    @staticmethod
+    def capsule(r: Real, half_len: Real) -> Self:
+        """What is within `r` of a line along y from -half_len to half_len."""
+        return Self(ShapeKind.capsule, Vec3(0, half_len, 0, 0), r)
+
+    @staticmethod
+    def _of(hull: HullRef) -> Self:
+        var s = Self(ShapeKind.hull, Vec3(0, 0, 0, 0), 0)
+        s._hull = hull
+        return s
+
+    def poly(self) -> ref[MutUnsafeUntrackedOrigin] Hull3:
+        """Of a shape of kind `hull`."""
+        return self._hull.value()[]
+
+    def turned(self, p: Vec3) -> Vec3:
+        """The body vector `p` in world axes."""
+        return self.a0 * p[0] + self.a1 * p[1] + self.a2 * p[2]
+
+    def round(self) -> Real:
+        """The shape is what is within this of its box `h`; a sphere's is not
+        told this way."""
+        return self.r if self.kind == ShapeKind.capsule else 0
+
+    @staticmethod
+    def _with(s: Self, h: Vec3, r: Real) -> Self:
+        var t = s
+        t.h = h
+        t.r = r
+        return t
+
+    def placed(self, origin: Vec3, q: Quat) -> Self:
+        var s = self
+        s.c = origin
+        s.a0 = q.rotate(Vec3(1, 0, 0, 0))
+        s.a1 = q.rotate(Vec3(0, 1, 0, 0))
+        s.a2 = q.rotate(Vec3(0, 0, 1, 0))
+        return s
+
+    def bounds(self) -> Tuple[Vec3, Vec3]:
+        if self.kind == ShapeKind.sphere:
+            var e = Vec3(self.r, self.r, self.r, 0)
+            return (self.c - e, self.c + e)
+        if self.kind == ShapeKind.capsule:
+            var e = abs(self.a1) * self.h[1] + Vec3(self.r, self.r, self.r, 0)
+            return (self.c - e, self.c + e)
+        if self.kind == ShapeKind.hull:
+            var lo = Vec3(Real.max, Real.max, Real.max, 0)
+            var hi = -lo
+            for p in self.poly().v:
+                var x = self.turned(p)
+                lo = min(lo, x)
+                hi = max(hi, x)
+            return (self.c + lo, self.c + hi)
+        var e = abs(self.a0) * self.h[0] + abs(self.a1) * self.h[1] + abs(self.a2) * self.h[2]
+        return (self.c - e, self.c + e)
