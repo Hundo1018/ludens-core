@@ -2767,3 +2767,25 @@ hierarchy script archetype cycles refused 471 entities removed 405
    scene 2 : numbers that differ 0 | largest relative difference of a gradient 1.7462297e-07
    scene 3 : numbers that differ 0 | largest relative difference of a gradient 0.0
 [PASS] diff_restitution - 25 / 25 checks
+--- tests/test_sysid_boxes.mojo ---
+   column of 2, mu 0.35, e 0.5 : largest error of 4 starts 1.3113022e-06 | 71 rollouts
+      with 1 mm of noise 4.5895576e-06 7.110834e-05
+   column of 2, mu 0.6, e 0.45 : largest error of 4 starts 1.0728836e-06 | 66 rollouts
+      with 1 mm of noise 0.00022888184 0.00020650029
+   column of 2, mu 0.2, e 0.7 : largest error of 4 starts 1.0728836e-06 | 52 rollouts
+      with 1 mm of noise 7.157028e-05 2.1636486e-05
+   column of 2, mu 0.9, e 0.95 : largest error of 4 starts 1.0550022e-05 | 93 rollouts
+      with 1 mm of noise 0.0006058812 4.0113926e-05
+   column of 3, mu 0.35, e 0.5 : largest error of 4 starts 4.23193e-06 | 60 rollouts
+      with 1 mm of noise 0.00018462539 5.853176e-05
+   column of 3, mu 0.6, e 0.45 : largest error of 4 starts 5.1259995e-06 | 49 rollouts
+      with 1 mm of noise 0.0006299615 0.00015771389
+   column of 3, mu 0.2, e 0.7 : largest error of 4 starts 1.1920929e-06 | 90 rollouts
+      with 1 mm of noise 6.394088e-05 0.00023162365
+   column of 3, mu 0.9, e 0.95 : largest error of 4 starts 3.5762787e-06 | 64 rollouts
+      with 1 mm of noise 0.00063204765 0.00023001432
+[PASS] sysid_boxes - 24 / 24 checks
+--- tests/test_least_squares.mojo ---
+   valley: x 0.99999976 0.9999996 after 32 evaluations, cost 2.060574e-13
+   decay: k 1.5000035 after 14 evaluations
+[PASS] least_squares - 15 / 15 checks
