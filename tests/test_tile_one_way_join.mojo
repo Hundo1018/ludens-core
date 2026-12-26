@@ -441,11 +441,17 @@ def main() raises:
         s.eqi(off, 0, "100 3D bodies slide over random maps " + ("seen from the side" if side else "seen from above") + ": more than 2 cm from where they get over solid ones, at most " + String(worst))
     var thrown = 0
     var far: Real = 0
+    var seeds = List[Int]()
     for seed in range(1200):
+        seeds.append(seed)
+    # a one-way cell below another one pushed these in the plane
+    for seed in [3226, 3348, 3660, 3865, 4836]:
+        seeds.append(seed)
+    for seed in seeds:
         var d = apart(lands_on(seed, False), lands_on(seed, True))
         thrown += Int(d > 0.05)
         far = max(far, d)
-    s.eqi(thrown, 0, "1200 3D bodies thrown at random maps from above: more than 5 cm from where they get on solid ones, at most " + String(far))
+    s.eqi(thrown, 0, "1205 3D bodies thrown at random maps from above: more than 5 cm from where they get on solid ones, at most " + String(far))
     var mixed = 0
     var all = 0
     for seed in range(250):

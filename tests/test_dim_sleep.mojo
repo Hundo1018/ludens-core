@@ -159,7 +159,7 @@ struct Hall[D: Int](Movable):
             if k % 4 == 0:
                 self.w.restitution[id.slot] = 0.7
             if k % 8 == 1:
-                self.w.v[id.slot] = vec[Self.D](self.r() * 120 - 60, -60)
+                self.w.v[id.slot] = vec[Self.D](self.r() * 120 - 60, Real(-60) if Self.D == 2 else Real(-200))  # fast enough for the sweep
             self.loose.append(id)
 
     def r(mut self) -> Real:
