@@ -32,6 +32,7 @@ from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
+from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.scene_io import SceneDoc, SceneField, check_assets, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
     EmbedWorld,
@@ -53,6 +54,7 @@ from embed.world import (
     PHASE_POST,
 )
 from embed.navigation import EmbedNav
+from physics.body_set import BodyId
 from physics.joint_ext import MotorMode
 from embed.transfer import XFER_OK, transfer_check, transfer_load, transfer_save
 from diag.counters import COUNT as COUNTER_COUNT, counter_name
@@ -2506,3 +2508,120 @@ def ld_world_kept_joint(h: Optional[Handle], old: Int64) abi("C") -> Int64:
     if old < 0 or Int(old) >= len(p[].kept.joints) or p[].kept.joints[Int(old)] < 0:
         return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_joint: it did not stay in the last level change"))
     return Int64(p[].kept.joints[Int(old)])
+
+
+# ------------------------------------------- 0.12: ropes (17.97, slice 7)
+def _rope_end(p: WPtr, hold: Int32, b: Int64, at: Vec3) raises -> RopeEnd:
+    var h = RopeHold.from_code(Int(hold))
+    return p[].w.rope_end(b, at) if h == RopeHold.body else RopeEnd(h, BodyId(-1, 0), at)
+
+
+def _rope_there(p: WPtr, rope: Int64, who: String) -> Int32:
+    if rope >= 0 and Int(rope) < len(p[].w.ropes) and p[].w.ropes[Int(rope)].alive:
+        return Int32(LD_OK)
+    return Int32(_fail(p, LD_ERR_STALE, who + ": unknown or removed rope"))
+
+
+@export
+def ld_rope_add(
+    h: Optional[Handle], hold_a: Int32, a: Int64, ax: Float32, ay: Float32, az: Float32, hold_b: Int32, b: Int64, bx: Float32,
+    by: Float32, bz: Float32, length: Float32, segments: Int32, mass: Float32, radius: Float32, compliance: Float32,
+    break_tension: Float32,
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    for e in [(hold_a, a), (hold_b, b)]:
+        if Int(e[0]) == RopeHold.body.code() and not p[].w.is_alive(e[1]):
+            return Int64(_fail(p, LD_ERR_STALE, "ld_rope_add: stale or unknown body handle"))
+    try:
+        var spec = RopeSpec(Real(length), Int(segments), Real(mass), Real(radius), Real(compliance), Real(break_tension))
+        return Int64(p[].w.add_rope(_rope_end(p, hold_a, a, _v(ax, ay, az)), _rope_end(p, hold_b, b, _v(bx, by, bz)), spec))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_remove(h: Optional[Handle], rope: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_remove")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.remove_rope(Int(rope))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_cut(h: Optional[Handle], rope: Int64, segment: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_cut")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.cut_rope(Int(rope), Int(segment))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_is_cut(h: Optional[Handle], rope: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_is_cut")
+    if there != LD_OK:
+        return there
+    return Int32(Int(p[].w.ropes[Int(rope)].is_cut()))
+
+
+@export
+def ld_rope_get_points(h: Optional[Handle], rope: Int64, out_xyz: Optional[F32Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_get_points")
+    if there != LD_OK:
+        return Int64(there)
+    ref x = p[].w.ropes[Int(rope)].rope.x
+    if not out_xyz and cap == 0:
+        return Int64(len(x))
+    if not out_xyz or cap < 0:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_rope_get_points: null output"))
+    if Int(cap) < len(x):
+        return Int64(_fail(p, LD_ERR_BUFFER, "ld_rope_get_points: need room for " + String(len(x)) + " points"))
+    for i in range(len(x)):
+        for k in range(3):
+            out_xyz.value().unsafe_offset(3 * i + k)[] = Float32(x[i][k])
+    return Int64(len(x))
+
+
+@export
+def ld_world_rope_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(o.value()[].w.rope_count())
+
+
+@export
+def ld_world_kept_rope(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if old < 0 or Int(old) >= len(p[].kept.ropes) or p[].kept.ropes[Int(old)] < 0:
+        return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_rope: it did not stay in the last level change"))
+    return Int64(p[].kept.ropes[Int(old)])

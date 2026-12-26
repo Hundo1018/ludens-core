@@ -20,6 +20,8 @@ ContactEvent = namedtuple("ContactEvent", "tick a b kind feature")
 EntityEvent = namedtuple("EntityEvent", "tick target at other kind code value")
 
 PRE = C.LD_PHASE_PRE
+ROPE_FREE = C.LD_ROPE_FREE  # what holds an end of a rope, where no body does
+ROPE_POINT = C.LD_ROPE_POINT
 POST = C.LD_PHASE_POST
 BEGAN = C.LD_EVENT_BEGAN
 STAY = C.LD_EVENT_STAY
@@ -539,6 +541,42 @@ class World:
     def add_asset(self, asset, pos, rot=(0.0, 0.0, 0.0, 1.0), mass=1.0, static=False):
         """A body made of a defined asset, whose frame goes to pos, rot. A mesh or heightfield must be static (ABI 0.11)."""
         return Body(self, self._check(C.lib.ld_body_add_asset(self._h, int(asset), *_f3(pos, "pos"), *_quat(rot), float(mass), int(bool(static)))))
+
+    def add_rope(self, a, b, length, segments, mass, radius=0.0, compliance=0.0, break_tension=0.0):
+        """A rope between two ends, each (body, point in its frame), (ROPE_POINT, world point) or (ROPE_FREE, where it
+        starts). Returns its number (ABI 0.12). Between two bodies it keeps the points at most length apart. A dynamic body
+        cannot hang from a world point, only from another body. break_tension in N, 0 = never parts."""
+        ends = []
+        for hold, at in (a, b):
+            body = isinstance(hold, Body)
+            ends += [C.LD_ROPE_BODY if body else int(hold), _bh(hold) if body else 0, *_f3(at, "at")]
+        return self._check(C.lib.ld_rope_add(self._h, *ends, float(length), int(segments), float(mass), float(radius), float(compliance), float(break_tension)))
+
+    def remove_rope(self, rope):
+        self._check(C.lib.ld_rope_remove(self._h, int(rope)))
+
+    def cut_rope(self, rope, segment):
+        """Part a rope in one of its segments, 0 at end a. It stops carrying."""
+        self._check(C.lib.ld_rope_cut(self._h, int(rope), int(segment)))
+
+    def rope_is_cut(self, rope):
+        return self._check(C.lib.ld_rope_is_cut(self._h, int(rope))) != 0
+
+    def rope_points(self, rope):
+        """Where the rope is: segments + 1 points."""
+        n = self._check(C.lib.ld_rope_get_points(self._h, int(rope), None, 0))
+        out = (c_float * (3 * n))()
+        self._check(C.lib.ld_rope_get_points(self._h, int(rope), out, n))
+        return [(out[3 * i], out[3 * i + 1], out[3 * i + 2]) for i in range(n)]
+
+    def kept_rope(self, old):
+        """`kept` for the number of a rope."""
+        to = C.lib.ld_world_kept_rope(self._h, int(old))
+        return None if to == C.LD_ERR_STALE else self._check(to)
+
+    @property
+    def rope_count(self):
+        return self._check(C.lib.ld_world_rope_count(self._h))
 
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))

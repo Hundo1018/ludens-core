@@ -4937,7 +4937,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6);未做的是能力開放順序 B 的其餘各項(繩、布、角色控制、世界分區、3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩同日完成(切片 7);未做的是能力開放順序 B 的其餘各項(布、角色控制、世界分區、3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4997,7 +4997,10 @@
 > 素材 id 進存檔與雜湊,沒用素材的世界存檔位元組不變。C-ABI 0.11(5 個函式,綁定 122 → 127)與 Python 入口。`tests/test_scene_assets.mojo` 68 項:
 > 200 個凸殼(4–60 頂點)落在轉過的網格與高度場上,場景路徑與 `load(save())` 在 tick 0 與之後 300 tick 每 tick 雜湊相同;C、Python 與 Mojo 同場景雜湊相同。
 > 對照表 `scene_io` 9 → 11。
-> **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。
+> **進度註(2026-12-27,切片 7:繩)**:`EmbedWorld.add_rope` / `cut_rope` / `remove_rope`;端點記剛體把手,載重走單向的 `JointKind.rope`,張力超限時斷。進存檔、雜湊、
+> 場景列(`rope.N.*`)、換關卡、還原(`touch_rope` / `created_rope`),C-ABI 0.12(7 個函式,綁定 127 → 134)與 Python。`tests/test_world_ropes.mojo` 34 項、
+> `tests/test_undo_ropes.mojo` 10 項;C、Rust、Python 與 Mojo 同場景雜湊相同。100 條會碰撞的繩在 1000 個剛體間每 tick 236 → 1.33 ms。
+> **未做**:能力開放順序 B 的其餘各項(布、角色控制、分區串流)、3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

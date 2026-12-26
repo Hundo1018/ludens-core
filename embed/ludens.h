@@ -1,4 +1,4 @@
-/* ludens-core embedding API (ROADMAP 12.1), ABI v0.11.
+/* ludens-core embedding API (ROADMAP 12.1), ABI v0.12.
  *
  * Build the library with `pixi run capi` -> build/libludens.so.
  * Contract (docs/design/12.1-embedding.md):
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 11
+#define LD_ABI_MINOR 12
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -364,6 +364,26 @@ int32_t ld_asset_define_trimesh(ld_world* w, uint64_t asset, const float* verts_
 int32_t ld_asset_define_heightfield(ld_world* w, uint64_t asset, const float* heights, int32_t nx, int32_t nz, float cell, float ox, float oz);
 ld_body ld_body_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int32_t is_static);
 int32_t ld_body_get_asset(ld_world* w, ld_body b, uint64_t* out);
+
+/* ---- 0.12 (ROADMAP 17.97): ropes. ld_rope_add returns the rope's number, 0, 1, ...; numbers are not used again until the
+ * world is cleared. Each end is held by a body (a or b, the point in its frame), by a world point, or by nothing (the point
+ * is where it starts; a or b is not read then). Slack hangs in an arc. Between two bodies the rope keeps the two points at
+ * most `length` apart and wakes them; it pushes nothing with its particles. A dynamic body on a rope whose other end is a
+ * world point is LD_ERR_ARG: hang the rope from a static body. radius 0: the rope goes through everything; break_tension
+ * (N) 0: it never parts. When the body at an end is removed, that end is free. ld_rope_is_cut is 1 once the rope has parted
+ * or was cut (segment 0 is the one at end a). ld_rope_get_points writes segments + 1 points and returns how many there are;
+ * a cap (in points) that is too small is LD_ERR_BUFFER, NULL with cap 0 only asks. Ropes are in ld_world_save, the hash and
+ * scenes; an uncut rope between persistent bodies survives a level change under the number ld_world_kept_rope gives. */
+#define LD_ROPE_FREE 0
+#define LD_ROPE_POINT 1
+#define LD_ROPE_BODY 2
+int64_t ld_rope_add(ld_world* w, int32_t hold_a, ld_body a, float ax, float ay, float az, int32_t hold_b, ld_body b, float bx, float by, float bz, float length, int32_t segments, float mass, float radius, float compliance, float break_tension);
+int32_t ld_rope_remove(ld_world* w, int64_t rope);
+int32_t ld_rope_cut(ld_world* w, int64_t rope, int32_t segment);
+int32_t ld_rope_is_cut(ld_world* w, int64_t rope);
+int64_t ld_rope_get_points(ld_world* w, int64_t rope, float* out_xyz, int64_t cap);
+int64_t ld_world_rope_count(ld_world* w);
+int64_t ld_world_kept_rope(ld_world* w, int64_t old);
 
 #ifdef __cplusplus
 }

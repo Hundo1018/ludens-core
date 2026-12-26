@@ -32,7 +32,8 @@ from physics.solver6 import ContactScene6, StatePick
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
 from physics.solver_config import SolverConfig, UnitScale
-from physics.serialize import keep_bodies, scene_to_bytes, scene_from_bytes
+from physics.rope import bodies_near
+from physics.serialize import BinReader, BinWriter, keep_bodies, scene_to_bytes, scene_from_bytes
 from physics.capture import Capture
 from physics.fracture import FractureSet
 from physics.flip import FlipWater2
@@ -47,6 +48,7 @@ from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DimChange
+from .ropes import RopeEnd, RopeHold, RopeSpec, WorldRope
 from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
 from .entities import (
     BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
@@ -54,7 +56,7 @@ from .entities import (
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 11
+comptime ABI_MINOR = 12
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -78,6 +80,7 @@ comptime EVENT_ENDED = 2
 comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
 comptime _ASSET_MAGIC = 0x3041444C  # "LDA0": optional asset ids of bodies (ROADMAP 17.97)
+comptime _ROPE_MAGIC = 0x3052444C  # "LDR0": optional rope trailer (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
@@ -284,6 +287,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var assets: Dict[UInt64, ShapeAsset]  # 17.97: what the shape asset ids stand for; the host's, `load` leaves it
     var asset: List[UInt64]  # the asset each body slot was made from (0 = none)
     var asset_gen: List[UInt32]
+    var ropes: List[WorldRope]  # 17.97, by rope number
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
@@ -324,6 +328,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.asset_gen = List[UInt32]()
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
+        self.ropes = List[WorldRope]()
         self.ents = EntityLayer()
         self.loads = 0
 
@@ -916,7 +921,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         sc.track_loads = self.scene.track_loads
         swap(sc.counters, self.scene.counters)
         swap(sc.log, self.scene.log)
+        var stay = List[WorldRope]()
+        for r in self.ropes:
+            var kept = r.kept(out)
+            out.ropes.append(len(stay) if kept else -1)
+            if kept:
+                stay.append(kept.take())
         self.scene = sc^
+        self.ropes = stay^
         self.ents = ents^
         self.user = user^
         self.user_gen = gens.copy()
@@ -1393,6 +1405,57 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.water_on = True
         return self.water.count()
 
+    # ------------------------------------------------------------ ropes (17.97)
+
+    def rope_end(self, h: Int64, local: Vec3) raises -> RopeEnd:
+        """The end of a rope at a point of a body, in the body's frame. `RopeEnd.point` and `RopeEnd.free` make the others."""
+        return RopeEnd.on(self._id(h), local)
+
+    def add_rope(mut self, a: RopeEnd, b: RopeEnd, spec: RopeSpec) raises -> Int:
+        """A rope laid from `a` to `b`, slack hanging down (`embed.ropes`). Returns its number. Between two bodies it keeps their two
+        points at most its length apart, and parts when that takes more than its break tension."""
+        self.ropes.append(WorldRope(self.scene, a, b, spec, self.gravity))
+        return len(self.ropes) - 1
+
+    def _rope(self, r: Int) raises -> Int:
+        if r < 0 or r >= len(self.ropes) or not self.ropes[r].alive:
+            raise Error("rope: no such rope")
+        return r
+
+    def remove_rope(mut self, r: Int) raises:
+        """Its number is not used again."""
+        self.ropes[self._rope(r)].unload(self.scene)
+        self.ropes[r] = WorldRope(gone=True)
+
+    def cut_rope(mut self, r: Int, segment: Int) raises:
+        """Part a rope in one of its segments (0 is the one at end a). It stops carrying."""
+        self.ropes[self._rope(r)].cut(self.scene, segment)
+
+    def rope_count(self) -> Int:
+        var n = 0
+        for r in self.ropes:
+            n += Int(r.alive)
+        return n
+
+    def rope_is_cut(self, r: Int) raises -> Bool:
+        return self.ropes[self._rope(r)].is_cut()
+
+    def rope_points(self, r: Int) raises -> List[Vec3]:
+        """Where its particles are, one more than its segments."""
+        return self.ropes[self._rope(r)].rope.x.copy()
+
+    def _step_ropes(mut self):
+        var solid = False
+        for r in self.ropes:
+            solid = solid or (r.alive and r.spec.radius > 0)
+        var near = bodies_near(self.scene, solid)
+        for k in range(len(self.ropes)):
+            if self.ropes[k].alive:
+                try:
+                    self.ropes[k].step(self.scene, near, Real(self.dt), self.gravity)
+                except e:
+                    self.error = String(e)
+
     def _step_water(mut self) raises:
         var left = Real(self.dt)
         var substeps = 0
@@ -1666,6 +1729,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             except e:
                 self.error = String(e)
         self.scene.step(Real(self.dt), self.gravity, self.cfg)
+        if len(self.ropes) > 0:
+            self._step_ropes()
         if self.ents.on:
             try:
                 self._settle()
@@ -1775,6 +1840,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             _put(out, UInt64(len(words)))
             for w in words:
                 _put(out, w)
+        if len(self.ropes) > 0:
+            var w = BinWriter()
+            for r in self.ropes:
+                r.write(w)
+            _put(out, UInt64(_ROPE_MAGIC))
+            _put(out, UInt64(len(self.ropes)))
+            _put(out, UInt64(len(w.b)))
+            out.extend(w.b.copy())
         # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
@@ -1822,10 +1895,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user = List[UInt64]()
         var user_gen = List[UInt32]()
         var frac_at = -1
-        # trailers, each optional, in the order save writes them: user data, assets, entities, water marker, fracture
+        # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, water marker, fracture
         var stage = 0
         var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
+        var nropes = 0
+        var rope_bytes = List[UInt8]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
             if magic == UInt64(_USER_MAGIC) and stage < 1:
@@ -1862,6 +1937,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     raise Error("load: entity part length mismatch")
                 for _ in range(Int(m)):
                     ent_words.append(_get(data, pos))
+            elif magic == UInt64(_ROPE_MAGIC) and stage < 4:
+                stage = 4
+                var m = _get(data, pos)
+                var size = _get(data, pos)
+                if size > UInt64(len(data) - pos) or m == 0 or m > size // 8:
+                    raise Error("load: rope part length mismatch")
+                nropes = Int(m)
+                rope_bytes.extend(Span(data)[pos : pos + Int(size)])
+                pos += Int(size)
             elif magic == UInt64(_WATER_MAGIC):
                 raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
@@ -1873,6 +1957,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         for a in assets:
             if a[0] >= len(sc.bset) or sc.bset.is_removed(a[0]):
                 raise Error("load: an asset row names a body that is not there")
+        var ropes = List[WorldRope](capacity=nropes)
+        var rr = BinReader(rope_bytes^)
+        for _ in range(nropes):
+            ropes.append(WorldRope.read(sc, rr))
+        if rr.at != len(rr.d):
+            raise Error("load: rope part length mismatch")
         var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
@@ -1914,6 +2004,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.frac_params = List[Float64]()
             self.fracture_on = False
         self.scene = sc^
+        self.ropes = ropes^
         self.ents = ents^
         self.tick = tick
         self.acc = acc

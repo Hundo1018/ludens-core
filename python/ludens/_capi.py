@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 11
+ABI_MINOR = 12
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -51,6 +51,9 @@ LD_EVENT_SENT = 3
 LD_EVENT_STOP = 1
 
 LD_NO_ENTITY = -1
+LD_ROPE_FREE = 0
+LD_ROPE_POINT = 1
+LD_ROPE_BODY = 2
 LD_SPACE_WORLD = 0
 LD_SPACE_LOCAL = 1
 
@@ -202,6 +205,14 @@ PROTOTYPES = {
     "ld_joint_set_motor": (c_int32, [_W, c_int64, c_int32, _F, _F, _F, _F]),
     "ld_joint_set_spring": (c_int32, [_W, c_int64, _F, _F, _F]),
     "ld_joint_set_break": (c_int32, [_W, c_int64, _F, _F]),
+    # 0.12 (17.97 slice 7)
+    "ld_rope_add": (c_int64, [_W, c_int32, c_int64, _F, _F, _F, c_int32, c_int64, _F, _F, _F, _F, c_int32, _F, _F, _F, _F]),
+    "ld_rope_remove": (c_int32, [_W, c_int64]),
+    "ld_rope_cut": (c_int32, [_W, c_int64, c_int32]),
+    "ld_rope_is_cut": (c_int32, [_W, c_int64]),
+    "ld_rope_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
+    "ld_world_rope_count": (c_int64, [_W]),
+    "ld_world_kept_rope": (c_int64, [_W, c_int64]),
     # 0.11 (17.97 slice 6)
     "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
     "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),

@@ -25,6 +25,8 @@ from .world import (
     ENDED,
     POST,
     PRE,
+    ROPE_FREE,
+    ROPE_POINT,
     SENT,
     STAY,
     STOP,

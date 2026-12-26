@@ -29,6 +29,7 @@ from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
 from embed.levels import change_level, instantiate
 from embed.scene_io import export_scene
+from embed.ropes import RopeEnd, RopeSpec
 from embed.world import (
     EmbedWorld,
     ABI_MAJOR,
@@ -195,6 +196,23 @@ def native_assets() raises -> UInt64:
     for i in range(4):
         _ = w.add_asset(rock, _v(0.25 * Real(i), 2.5 + Real(i), 0), Quat(0, 0.6, 0, 0.8), 1.5, False)
     for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_ropes() raises -> UInt64:
+    """The 0.12 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var beam = w.add_box(_v(0, 5, 0), _v(0.5, 0.1, 0.5), 0, True)
+    var crate = w.add_box(_v(1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    var heavy = w.add_box(_v(-1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(crate, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25))
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(heavy, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25, 0, 0, 5))
+    _ = w.add_rope(RopeEnd.point(_v(3, 3, 0)), RopeEnd.free(_v(4, 3, 0)), RopeSpec(1.5, 6, 0.25, 0.0625, 1e-6))
+    for _ in range(60):
+        w.physics_tick()
+    w.cut_rope(0, 3)
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -483,6 +501,18 @@ def main() raises:
             and Int(get(kv, "abi11_err", 7)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 9)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 11)) == LD_ERR_ARG
             and Int(get(kv, "abi11_err", 13)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 15)) == LD_ERR_STALE and Int(get(kv, "abi11_err", 17)) == LD_ERR_ARG,
             "0.11: an asset in use, id 0, null, an undefined id, a dynamic mesh, turned terrain, a removed body")
+    var hr = String(bi.str(bi.int(get(kv, "abi12", 0), 16)))
+    s.check(hr == String(native_ropes()), "0.12: ropes that carry, part and are cut: C host hash == native (" + hr + ")")
+    s.check(get(kv, "abi12", 2) == "0" and get(kv, "abi12", 3) == "1" and get(kv, "abi12", 4) == "2" and get(kv, "abi12", 6) == "0"
+            and get(kv, "abi12", 7) == "1" and get(kv, "abi12", 9) == "11" and get(kv, "abi12", 10) == "11" and get(kv, "abi12", 12) == "3"
+            and get(kv, "abi12", 14) == "1", "0.12: numbers, which one parted, points, count, the same through a scene")
+    s.check(get(kv, "abi12_kept", 0) == "0" and Int(get(kv, "abi12_kept", 1)) == LD_ERR_STALE and get(kv, "abi12_kept", 2) == "1",
+            "0.12: a rope between persistent bodies stays in a level change")
+    s.check(Int(get(kv, "abi12_err", 1)) == LD_ERR_ARG and Int(get(kv, "abi12_err", 2)) == LD_ERR_ARG and Int(get(kv, "abi12_err", 3)) == LD_ERR_ARG
+            and Int(get(kv, "abi12_err", 5)) == LD_ERR_STALE and Int(get(kv, "abi12_err", 7)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi12_err", 9)) == LD_ERR_ARG and get(kv, "abi12_err", 11) == "0" and Int(get(kv, "abi12_err", 12)) == LD_ERR_STALE
+            and Int(get(kv, "abi12_err", 13)) == LD_ERR_STALE and get(kv, "abi12_err", 15) == "1",
+            "0.12: a bad length, hold and world point, a removed body, a short buffer, a bad segment, a removed rope; nothing changed")
     var hl = String(bi.str(bi.int(get(kv, "abi10_level", 0), 16)))
     s.check(hl == String(native_level()), "0.10: level A -> A with a persistent player, 60 ticks: C host hash == native (" + hl + ")")
     s.check(get(kv, "abi10_level", 2) == "3" and get(kv, "abi10_level", 3) == "3" and Int(get(kv, "abi10_level", 5)) == LD_ERR_BUFFER

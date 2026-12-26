@@ -5,6 +5,7 @@ from collision.collider_set import ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.entity import Entity
 from embed.entities import pack_entity
+from embed.ropes import RopeHold, WorldRope
 from embed.undo_rows import (
     due_of, entity_row, EntityRow, field_of, Ground, has_part, joint_at_rest, LOST, MeshPart, Rest, slot_row, SlotRow,
     Tables,
@@ -31,6 +32,12 @@ struct JointBefore(Copyable, Movable):
 
 
 @fieldwise_init
+struct RopeBefore(Copyable, Movable):
+    var number: Int
+    var rope: WorldRope  # of a rope that did not exist: one that is gone
+
+
+@fieldwise_init
 struct EntityBefore(Copyable, ImplicitlyCopyable, Movable):
     var e: Entity
     var existed: Bool
@@ -51,6 +58,8 @@ struct Level(Movable):
     var ground_at: Dict[Int64, Int]  # handle -> index in `grounds`
     var joints: List[JointBefore]
     var joint_at: Dict[Int, Int]
+    var ropes: List[RopeBefore]
+    var rope_at: Dict[Int, Int]
     var ents: List[EntityBefore]
     var ent_at: Dict[Int64, Int]
     # the world when the transaction was opened
@@ -73,6 +82,8 @@ struct Level(Movable):
         self.ground_at = Dict[Int64, Int]()
         self.joints = List[JointBefore]()
         self.joint_at = Dict[Int, Int]()
+        self.ropes = List[RopeBefore]()
+        self.rope_at = Dict[Int, Int]()
         self.ents = List[EntityBefore]()
         self.ent_at = Dict[Int64, Int]()
         self.tick = world.tick
@@ -86,7 +97,7 @@ struct Level(Movable):
         self.watch = world.ents.ecs.rels.watch()
 
     def names_nothing(self) -> Bool:
-        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ents) == 0
+        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.ents) == 0
 
     def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool):
         if h in self.body_at:
@@ -102,6 +113,10 @@ struct Level(Movable):
         self.bodies.append(BodyBefore(h, existed, row^, part))
         if existed:
             self.slot_was[i] = h
+            for r in range(len(world.ropes)):  # they let go of it when it is removed
+                for e in world.ropes[r].ends:
+                    if world.ropes[r].alive and e.hold == RopeHold.body and e.id == unpack_body(h):
+                        self.add_rope(world, r, True)
         if dug:
             ref f = world.scene.colliders.fields[field_of(world, h)]
             self.add_ground(world, h, List(range(f.nbx * f.nbz)))
@@ -157,6 +172,18 @@ struct Level(Movable):
             row.joint.kind = JointKind.broken
         self.joint_at[slot] = len(self.joints)
         self.joints.append(JointBefore(slot, row^))
+        for r in range(len(world.ropes)):  # it parts when its joint goes
+            if existed and world.ropes[r].alive and world.ropes[r].joint == slot:
+                self.add_rope(world, r, True)
+
+    def add_rope(mut self, world: EmbedWorld, r: Int, existed: Bool):
+        """The rope without its joint."""
+        if r in self.rope_at:
+            return
+        var rope = world.ropes[r].copy() if existed else WorldRope(gone=True)
+        rope.settle(world.scene)  # an earlier edit in the same tick can have removed what holds it
+        self.rope_at[r] = len(self.ropes)
+        self.ropes.append(RopeBefore(r, rope^))
 
     def absorb(mut self, var inner: Level):
         """A transaction inside this one was committed: what it named belongs to this one now. For what both named, this
@@ -181,6 +208,10 @@ struct Level(Movable):
             if j.slot not in self.joint_at:
                 self.joint_at[j.slot] = len(self.joints)
                 self.joints.append(j.copy())
+        for r in inner.ropes:
+            if r.number not in self.rope_at:
+                self.rope_at[r.number] = len(self.ropes)
+                self.ropes.append(r.copy())
         for x in inner.ents:
             self._keep_entity(x)
 

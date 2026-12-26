@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 11), "abi_version == (0, 11)")
+check(ludens.abi_version() == (0, 12), "abi_version == (0, 12)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -530,6 +530,33 @@ with asset_world() as aw, asset_world() as bw, ludens.World(dt=1 / 60, gravity=(
     check(err is not None and "@0000000000000003" in str(err) and nw.hash() == h, "a scene whose assets are not defined is refused, by name")
     check(raises(ludens.ArgumentError, lambda: aw.define_hull(ROCK, [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])) is not None,
           "other contents for an asset in use are refused")
+
+# ---------------------------------------- 0.12: ropes (test_python_binding's native_ropes)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as rw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    beam = rw.add_box((0, 5, 0), (0.5, 0.1, 0.5), mass=0, static=True)
+    crate = rw.add_box((1, 4, 0), (0.25, 0.25, 0.25), mass=2)
+    heavy = rw.add_box((-1, 4, 0), (0.25, 0.25, 0.25), mass=2)
+    r0 = rw.add_rope((beam, (0, -0.1, 0)), (crate, (0, 0.25, 0)), 2, 10, 0.25)
+    r1 = rw.add_rope((beam, (0, -0.1, 0)), (heavy, (0, 0.25, 0)), 2, 10, 0.25, break_tension=5)
+    r2 = rw.add_rope((ludens.ROPE_POINT, (3, 3, 0)), (ludens.ROPE_FREE, (4, 3, 0)), 1.5, 6, 0.25, radius=0.0625, compliance=1e-6)
+    sw.instantiate(rw.export_scene())
+    for wx in (rw, sw):
+        wx.step_ticks(60)
+        check((wx.rope_is_cut(r0), wx.rope_is_cut(r1)) == (False, True), "the rope with a break tension parted, the other holds")
+        wx.cut_rope(r0, 3)
+        wx.step_ticks(30)
+    print("rope_hash", rw.hash())
+    check(rw.hash() == sw.hash() and rw.rope_count == 3, "ropes go through a scene")
+    pts = rw.rope_points(r2)
+    check(len(pts) == 7 and pts[0] == (3, 3, 0), "the points of a rope")
+    check(raises(ludens.ArgumentError, lambda: rw.add_rope((ludens.ROPE_POINT, (0, 0, 0)), (crate, (0, 0, 0)), 1, 4, 1)) is not None,
+          "a crate on a world point is refused")
+    rw.remove_rope(r2)
+    check(raises(ludens.LudensError, lambda: rw.rope_points(r2)) is not None and rw.rope_count == 2, "a removed rope is gone")
+    for b in (beam, crate):
+        b.entity.persistent = True
+    rw.clear_level()
+    check((rw.kept_rope(r0), rw.kept_rope(r1)) == (0, None), "a rope between persistent bodies stays")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

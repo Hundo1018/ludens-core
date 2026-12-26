@@ -764,6 +764,57 @@ int main(void) {
         ld_world_destroy(nw);
     }
 
+    /* 0.12 (17.97 slice 7): ropes (native_ropes) */
+    {
+        ld_world *rw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &rw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        ld_body beam = ld_body_add_box(rw, 0, 5, 0, 0.5f, 0.1f, 0.5f, 0, 1);
+        ld_body crate = ld_body_add_box(rw, 1, 4, 0, 0.25f, 0.25f, 0.25f, 2, 0);
+        ld_body heavy = ld_body_add_box(rw, -1, 4, 0, 0.25f, 0.25f, 0.25f, 2, 0);
+        int64_t r0 = ld_rope_add(rw, LD_ROPE_BODY, beam, 0, -0.1f, 0, LD_ROPE_BODY, crate, 0, 0.25f, 0, 2, 10, 0.25f, 0, 0, 0);
+        int64_t r1 = ld_rope_add(rw, LD_ROPE_BODY, beam, 0, -0.1f, 0, LD_ROPE_BODY, heavy, 0, 0.25f, 0, 2, 10, 0.25f, 0, 0, 5);
+        int64_t r2 = ld_rope_add(rw, LD_ROPE_POINT, 0, 3, 3, 0, LD_ROPE_FREE, 0, 4, 3, 0, 1.5f, 6, 0.25f, 0.0625f, 1e-6f, 0);
+        static char rr[65536];
+        int64_t rn = ld_world_export_scene(rw, rr, sizeof rr);
+        ld_world_instantiate(sw, rr, rn, LD_NO_ENTITY, NULL, 0);
+        ld_world* both[] = {rw, sw};
+        int32_t c0 = 0, c1 = 0;
+        uint64_t rh[2] = {0, 0}, was = 0, now = 0;
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            c0 = ld_rope_is_cut(both[k], 0);
+            c1 = ld_rope_is_cut(both[k], 1);
+            ld_rope_cut(both[k], 0, 3);
+            ld_world_step_ticks(both[k], 30);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &rh[k]);
+        }
+        float rp[33];
+        printf("abi12 %016llx add %lld %lld %lld cut %d %d points %lld %lld count %lld same %d\n", (unsigned long long)rh[0], (long long)r0,
+               (long long)r1, (long long)r2, c0, c1, (long long)ld_rope_get_points(rw, r0, NULL, 0), (long long)ld_rope_get_points(rw, r0, rp, 11),
+               (long long)ld_world_rope_count(rw), rh[0] == rh[1]);
+        ld_body_remove(rw, heavy);
+        ld_world_hash(rw, &was);
+        int64_t e0 = ld_rope_add(rw, LD_ROPE_POINT, 0, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0);
+        int64_t e1 = ld_rope_add(rw, 7, 0, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e2 = ld_rope_add(rw, LD_ROPE_POINT, 0, 0, 0, 0, LD_ROPE_BODY, crate, 0, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e3 = ld_rope_add(rw, LD_ROPE_BODY, heavy, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e4 = ld_rope_get_points(rw, r0, rp, 10);
+        int32_t e5 = ld_rope_cut(rw, r0, 10);
+        ld_world_hash(rw, &now);
+        int32_t gone = ld_rope_remove(rw, r2), gone2 = ld_rope_remove(rw, r2), gone3 = ld_rope_is_cut(rw, 99);
+        printf("abi12_err arg %lld %lld %lld stale %lld buffer %lld segment %d remove %d %d %d same %d\n", (long long)e0, (long long)e1,
+               (long long)e2, (long long)e3, (long long)e4, e5, gone, gone2, gone3, was == now);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, beam), 1);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, crate), 1);
+        ld_world_clear_level(sw);
+        int64_t k0 = ld_world_kept_rope(sw, 0), k1 = ld_world_kept_rope(sw, 1);
+        printf("abi12_kept %lld %lld %lld\n", (long long)k0, (long long)k1, (long long)ld_world_rope_count(sw));
+        ld_world_destroy(rw);
+        ld_world_destroy(sw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

@@ -45,16 +45,18 @@ struct EntityEvent(Copyable, ImplicitlyCopyable, Movable):
 
 
 struct LevelMap(Copyable, Movable):
-    """What `clear_level` renumbered: old handle -> new handle of every entity, body and joint that stayed."""
+    """What `clear_level` renumbered: old handle -> new handle of every entity, body, joint and rope that stayed."""
 
     var entities: Dict[Int64, Int64]
     var bodies: Dict[Int64, Int64]
     var joints: List[Int]  # by old index; -1 for a joint that went
+    var ropes: List[Int]  # the same for ropes
 
     def __init__(out self):
         self.entities = Dict[Int64, Int64]()
         self.bodies = Dict[Int64, Int64]()
         self.joints = List[Int]()
+        self.ropes = List[Int]()
 
 
 struct EntityWalk(Movable):

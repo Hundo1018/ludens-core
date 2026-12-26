@@ -266,7 +266,7 @@
 "physics.resources" = { status = "pending", issue = 159 }
 "physics.rigid6" = { status = "exposed" }
 "physics.rigid_air_part" = { status = "pending", issue = 159 }
-"physics.rope" = { status = "pending", issue = 159 }
+"physics.rope" = { status = "exposed" }
 "physics.rope_twist" = { status = "pending", issue = 159 }
 "physics.screw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.sediment" = { status = "pending", issue = 159 }

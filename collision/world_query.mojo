@@ -1235,6 +1235,17 @@ def ray_cast_indexed[S: SceneQuery](
     return _ray_from(cs, idx.poses, idx.ray_candidates(cs, origin, d, max_t, f), origin, d, max_t, f)
 
 
+def overlap_sphere_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], c: Vec3, r: Real, f: QueryFilter
+) -> List[Int]:
+    """`overlap_sphere` with candidates from the index (same answer)."""
+    var out = List[Int]()
+    for i in idx.candidates(cs, _box_around(c, c, r), f):
+        if segment_distance(cs, i, idx.poses[i], c, c, r + _SKIN)[0].dist <= r:
+            out.append(i)
+    return out^
+
+
 # ------------------------------------------------------------ compound children (17.44)
 
 

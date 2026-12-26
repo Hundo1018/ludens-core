@@ -53,7 +53,7 @@ CAPS = [
      r"from physics\.chain"),
     ("破壞", "預先破碎的物件", ["physics/fracture.mojo"], r"def add_fracture_box", r"ld_world_add_fracture_box", r"fracture_save",
      None, r"add_fracture_box|physics\.fracture"),
-    ("可變形", "繩 / 纜", ["physics/rope.mojo"], r"def add_rope", r"ld_world_add_rope", None, None, r"physics\.rope"),
+    ("可變形", "繩 / 纜", ["physics/rope.mojo"], r"def add_rope", r"ld_rope_add", r'"rope"', r"SceneRope", r"physics\.rope"),
     ("可變形", "布料", ["physics/cloth.mojo"], r"def add_cloth", r"ld_world_add_cloth", None, None, r"physics\.cloth"),
     ("可變形", "XPBD 軟體", ["physics/softbody.mojo"], r"def add_soft", r"ld_world_add_soft", None, None, r"physics\.softbody"),
     ("可變形", "FEM 體", ["physics/fem.mojo", "physics/fem_scene.mojo"], r"def add_fem", r"ld_world_add_fem", None, None,

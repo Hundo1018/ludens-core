@@ -10,7 +10,8 @@ from embed.undo_rows import (
 )
 from embed.undo_step import BodyEdit, Extra, GroundEdit, MeshEdit, Step
 from embed.undo_tree import check_tree, moved_by, on_the_way, put_entities, put_fields, take_entities, TreeEdit
-from embed.world import EmbedWorld, unpack_body
+from embed.ropes import RopeHold
+from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.vec import Real, Vec3
 from physics.body_image import settle_flags, write_image
 from physics.body_set import BodySet
@@ -116,6 +117,7 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
         for d in sc.drives:
             if then.gone[d.a] or then.gone[d.b]:
                 raise Error("UndoLog: a drive made outside the log holds a body of this step")
+    _check_ropes(st, then, world, undo)
     if len(st.more) == 0:
         return
     ref x = st.more[0]
@@ -130,6 +132,29 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
     for g in x.grounds:
         if not is_field(world, g.handle, g.nx, g.nz):
             raise Error("UndoLog: a heightfield of this step was removed or replaced since, outside the log")
+
+
+def _check_ropes(st: Step, then: Bodies, world: EmbedWorld, undo: Bool) raises:
+    var named = Dict[Int, Bool]()
+    for r in st.ropes:
+        named[r.number] = True
+        if r.number >= len(world.ropes):
+            raise Error("UndoLog: the world does not have a rope of this step")
+        if world.ropes[r.number].alive != r.side(not undo).alive:
+            raise Error("UndoLog: a rope of this step was removed since, outside the log")
+        var to = r.side(undo)
+        for e in to.ends:
+            if to.alive and e.hold == RopeHold.body and not then.has(world, pack_body(e.id)):
+                raise Error("UndoLog: a body that a rope of this step hangs on is not there any more")
+    if len(then.gone) == 0:
+        return
+    for k in range(len(world.ropes)):
+        ref r = world.ropes[k]
+        if not r.alive or k in named:
+            continue
+        for e in r.ends:
+            if e.hold == RopeHold.body and world.scene.bset.is_valid(e.id) and then.gone[e.id.index()]:
+                raise Error("UndoLog: a rope made outside the log hangs on a body of this step")
 
 
 def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
@@ -177,6 +202,8 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
         if len(st.more[0].drives) > 0:
             _apply_drives(st.more[0].drives[0 if undo else 1], st.more[0].drives[1 if undo else 0], drives, world)
     _apply_joints(st, world, undo, f, True, wake)
+    for r in st.ropes:
+        world.ropes[r.number] = r.side(undo)
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
     if len(cold) > 0 and len(cache) > 0:

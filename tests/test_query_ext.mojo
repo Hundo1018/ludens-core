@@ -42,7 +42,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from collision.world_query import (
-    QueryFilter, QueryShape, Hit, pose3_of, ray_cast, ray_cast_indexed, QueryIndex, QueryIndexOf, query_index,
+    QueryFilter, QueryShape, Hit, pose3_of, ray_cast, ray_cast_indexed, overlap_sphere, overlap_sphere_indexed, QueryIndex, QueryIndexOf, query_index,
 )
 from scheduler.dispatch import Dispatch
 from scheduler.rng import SplitMix64
@@ -316,6 +316,15 @@ def main() raises:
                         eq = False
             if eq:
                 ok_box[b] += 1
+    var ball_same = 0
+    var ball_hits = 0
+    for _ in range(200):
+        var c = Vec3(Real(rng.next_f32()) * 44 - 22, Real(rng.next_f32()) * 12 - 1, Real(rng.next_f32()) * 44 - 22, 0)
+        var r = 0.05 + Real(rng.next_f32()) * 3
+        var want = overlap_sphere(big.colliders, big.query_poses(), c, r, ALL)
+        ball_hits += len(want)
+        ball_same += Int(overlap_sphere_indexed(big.colliders, i_bvh, c, r, ALL) == want)
+    s.check(ball_same == 200 and ball_hits > 50, "overlap_sphere_indexed == overlap_sphere (200 spheres, 300 colliders)")
     s.check(total_cand > 200, "the 200 query boxes touch colliders (" + String(total_cand) + " candidates in all)")
     var names = ["brute force", "BVH", "DBVH", "hash grid", "loose tree"]
     for b in range(5):

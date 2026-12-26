@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 11;
+pub const LD_ABI_MINOR: u32 = 12;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -41,6 +41,9 @@ pub const LD_DIM_REFUSED_NATIVE: i32 = 4;
 pub const LD_DIM_REFUSED_INVALID: i32 = 5;
 pub const LD_EVENT_SENT: i32 = 3;
 pub const LD_EVENT_STOP: i32 = 1;
+pub const LD_ROPE_FREE: i32 = 0;
+pub const LD_ROPE_POINT: i32 = 1;
+pub const LD_ROPE_BODY: i32 = 2;
 
 pub type ld_body = i64;
 pub type ld_entity = i64;
@@ -248,4 +251,11 @@ extern "C" {
     pub fn ld_asset_define_heightfield(w: *mut ld_world, asset: u64, heights: *const f32, nx: i32, nz: i32, cell: f32, ox: f32, oz: f32) -> i32;
     pub fn ld_body_add_asset(w: *mut ld_world, asset: u64, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, mass: f32, is_static: i32) -> ld_body;
     pub fn ld_body_get_asset(w: *mut ld_world, b: ld_body, out: *mut u64) -> i32;
+    pub fn ld_rope_add(w: *mut ld_world, hold_a: i32, a: ld_body, ax: f32, ay: f32, az: f32, hold_b: i32, b: ld_body, bx: f32, by: f32, bz: f32, length: f32, segments: i32, mass: f32, radius: f32, compliance: f32, break_tension: f32) -> i64;
+    pub fn ld_rope_remove(w: *mut ld_world, rope: i64) -> i32;
+    pub fn ld_rope_cut(w: *mut ld_world, rope: i64, segment: i32) -> i32;
+    pub fn ld_rope_is_cut(w: *mut ld_world, rope: i64) -> i32;
+    pub fn ld_rope_get_points(w: *mut ld_world, rope: i64, out_xyz: *mut f32, cap: i64) -> i64;
+    pub fn ld_world_rope_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_kept_rope(w: *mut ld_world, old: i64) -> i64;
 }

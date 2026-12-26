@@ -75,7 +75,7 @@ namespace Ludens
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 11;
+        public const uint LD_ABI_MINOR = 12;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -113,6 +113,9 @@ namespace Ludens
         public const int LD_DIM_REFUSED_INVALID = 5;
         public const int LD_EVENT_SENT = 3;
         public const int LD_EVENT_STOP = 1;
+        public const int LD_ROPE_FREE = 0;
+        public const int LD_ROPE_POINT = 1;
+        public const int LD_ROPE_BODY = 2;
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint ld_abi_version();
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -367,5 +370,19 @@ namespace Ludens
         public static extern long ld_body_add_asset(ld_world* w, ulong asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int is_static);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ld_body_get_asset(ld_world* w, long b, ulong* @out);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_rope_add(ld_world* w, int hold_a, long a, float ax, float ay, float az, int hold_b, long b, float bx, float by, float bz, float length, int segments, float mass, float radius, float compliance, float break_tension);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_rope_remove(ld_world* w, long rope);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_rope_cut(ld_world* w, long rope, int segment);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_rope_is_cut(ld_world* w, long rope);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_rope_get_points(ld_world* w, long rope, float* out_xyz, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_rope_count(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_kept_rope(ld_world* w, long old);
     }
 }

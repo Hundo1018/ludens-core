@@ -21,6 +21,7 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
+from embed.ropes import RopeEnd, RopeSpec
 from embed.world import EmbedWorld, EVENT_BEGAN, EVENT_ENDED
 from embed.navigation import EmbedNav
 
@@ -52,6 +53,23 @@ def native_abi8() raises -> UInt64:
         w.physics_tick()
     w.remove_joint(weld)
     for _ in range(60):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_ropes() raises -> UInt64:
+    """The 0.12 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var beam = w.add_box(_v(0, 5, 0), _v(0.5, 0.1, 0.5), 0, True)
+    var crate = w.add_box(_v(1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    var heavy = w.add_box(_v(-1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(crate, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25))
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(heavy, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25, 0, 0, 5))
+    _ = w.add_rope(RopeEnd.point(_v(3, 3, 0)), RopeEnd.free(_v(4, 3, 0)), RopeSpec(1.5, 6, 0.25, 0.0625, 1e-6))
+    for _ in range(60):
+        w.physics_tick()
+    w.cut_rope(0, 3)
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -227,6 +245,7 @@ def main() raises:
             "0.8: the Python abi8 scene (capsule, kinematic, materials, four joints) hashes like the native run")
     s.check(String(kv.get("asset_hash", Python.list("?"))[0]) == String(native_assets()),
             "0.11: hulls, a mesh and terrain made of assets in Python hash like the native run")
+    s.check(String(kv.get("rope_hash", Python.list("?"))[0]) == String(native_ropes()), "0.12: ropes in Python hash like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)
