@@ -31,6 +31,13 @@ tests/test_constraints.mojo	   elliptic friction: spread #  worst misalignment(d
 tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
 tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
 tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
+tests/test_diff_boxes.mojo	   bounces, e = # : most contact points # | largest distance # m | largest angle # degrees 
+tests/test_diff_boxes_batch.mojo	   eight worlds : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_batch.mojo	   one is not a number : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_batch.mojo	   one overflows : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
+tests/test_diff_boxes_grad.mojo	   a capsule rolls off : gradient / difference (steps used)   # / # (#)  # / # (#)  # / # (#)  # / # (#) | cosine # | ratio # | nodes #
+tests/test_diff_boxes_grad.mojo	   pushes another : gradient / difference (steps used)   # / # (#)  # / # (#)  # / # (#)  # / # (#) | cosine # | ratio # | nodes #
+tests/test_diff_joints.mojo	   chain on the floor : largest distance # m | largest angle # degrees | joints open by # m | contacts #
 tests/test_diffsim.mojo	  gradcheck h # : error #  skipped (branch crossed) #
 tests/test_entity_events.mojo	  random pile: # deliveries, # parent changes, # entities left
 tests/test_erosion.mojo	sloped tile: height change lower quarter #  upper half #  max |change| #
@@ -58,6 +65,7 @@ tests/test_hull_irregular.mojo	   # balls of # corners on a mesh : awake after #
 tests/test_hull_irregular.mojo	   # cubes with their corners moved by up to # on a box : awake after # s # | last asleep at step # | lowest corner # to # mm
 tests/test_hull_irregular.mojo	   # stretched hulls on a grid with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
 tests/test_hull_irregular.mojo	   # stretched hulls on a mesh with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_impact_time.mojo	   box into a row : derivative off the exact one by # %, with # substeps # %, without the option # %
 tests/test_lbm27_poiseuille.mojo	  worst profile error / umax: tau # #  tau # #
 tests/test_lbm_cumulant.mojo	  double shear layer, nu #: BGK survives # steps, cumulant # (of #)
 tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in (#, #]) cumulant # ; Cs #: BGK # cumulant #
@@ -94,6 +102,7 @@ tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke False  bullet
 tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
+tests/test_sysid_boxes.mojo	   column of #, mu #, e # : largest error of # starts # | # rollouts
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #

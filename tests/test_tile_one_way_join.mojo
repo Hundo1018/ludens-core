@@ -22,8 +22,9 @@ from std.math import cos, sqrt
 from harness.runner import Suite
 from geometry.quat import Quat
 from geometry.vec import Real, Vec2, Vec3
+from collision.collider_set import ShapeKind
 from physics2d.dim_mixed import MixedWorld
-from physics2d.dim_world import SHAPE3_SPHERE, Material, Shape3, World
+from physics2d.dim_world import Material, Shape3, World
 from physics2d.motion import Motion
 from physics2d.shape2d import Poly2, Rot2, Xf2
 from physics2d.tile2d import Tile, TileGrid2, collide_tile, lowest_between
@@ -227,7 +228,7 @@ def from_below(seed: Int, drop: Bool, old: Bool) raises -> Tuple[Int, Int]:
 def ride_3d(left: Tile, right: Tile, shape: Shape3, v: Real) raises -> Ride:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     w.w2s[0].set_tiles(joined(left, right))
-    var high = shape.r if shape.kind == SHAPE3_SPHERE else shape.h[1]
+    var high = shape.r if shape.kind == ShapeKind.sphere else shape.h[1]
     var e = w.add_3d(shape, Vec3(-1, high, 0, 0), Quat.identity(), Motion.dynamic, 1)
     for _ in range(60):
         w.step(DT)

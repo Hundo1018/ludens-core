@@ -67,8 +67,9 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from geometry.gjk_distance import convex_distance
+from collision.collider_set import ShapeKind
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.dim_world import Material, Shape3, SHAPE3_SPHERE, shape_place
+from physics2d.dim_world import Material, Shape3, shape_place
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
@@ -951,7 +952,7 @@ def past_rim(mut dice: Dice, rod: Bool) raises -> Bool:
 
 
 def corners3(s: Shape3, at: Vec3) -> List[Vec3]:
-    if s.kind == SHAPE3_SPHERE:
+    if s.kind == ShapeKind.sphere:
         return [at]
     var out = List[Vec3]()
     for k in range(8):
@@ -1005,7 +1006,7 @@ def casts(n: Int) raises -> Tuple[Int, Real, Real, Real]:
         var d = (aim - at) * dice.next(0.5, 2)
         s = s.placed(at, dice.turn() if k % 5 != 1 else Quat.identity())
         var plate = outline(ws)
-        var r = s.r if s.kind == SHAPE3_SPHERE else Real(0)
+        var r = s.r if s.kind == ShapeKind.sphere else Real(0)
 
         def gap(t: Real) {imm} -> Real:
             return convex_distance(plate, 0, corners3(s, at + d * t), r).dist
