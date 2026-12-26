@@ -60,14 +60,14 @@ comptime W_Q = 59  # joint rotation quaternion x, y, z, w
 
 @always_inline
 def _ld3(p: FPtr, o: Int) -> Vec3:
-    return Vec3(p[unsafe_offset=o], p[unsafe_offset=o + 1], p[unsafe_offset=o + 2], 0)
+    return Vec3(p.unsafe_offset(o)[], p.unsafe_offset(o + 1)[], p.unsafe_offset(o + 2)[], 0)
 
 
 @always_inline
 def _st3(p: FPtr, o: Int, v: Vec3):
-    p[unsafe_offset=o] = v[0]
-    p[unsafe_offset=o + 1] = v[1]
-    p[unsafe_offset=o + 2] = v[2]
+    p.unsafe_offset(o)[] = v[0]
+    p.unsafe_offset(o + 1)[] = v[1]
+    p.unsafe_offset(o + 2)[] = v[2]
 
 
 def _ldm(p: FPtr, o: Int) -> _Rows3:
@@ -94,7 +94,7 @@ def _st_abi(p: FPtr, o: Int, ia: _ABI):
 
 @always_inline
 def _ldq(p: FPtr, o: Int) -> Quat:
-    return Quat(p[unsafe_offset=o], p[unsafe_offset=o + 1], p[unsafe_offset=o + 2], p[unsafe_offset=o + 3])
+    return Quat(p.unsafe_offset(o)[], p.unsafe_offset(o + 1)[], p.unsafe_offset(o + 2)[], p.unsafe_offset(o + 3)[])
 
 
 def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: FPtr, gravity: Vec3):
@@ -107,18 +107,18 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var wo = i * WS
         var axis = _ld3(model, mo + M_AXIS)
         var pivot = _ld3(model, mo + M_PIVOT)
-        var prism = model[unsafe_offset=mo + M_KIND] == 1
-        var q = state[unsafe_offset=i]
-        var qd = state[unsafe_offset=n + i]
+        var prism = model.unsafe_offset(mo + M_KIND)[] == 1
+        var q = state.unsafe_offset(i)[]
+        var qd = state.unsafe_offset(n + i)[]
         var rot = Quat.identity() if prism else Quat.from_axis_angle(axis, q)
         var off = pivot + axis * q if prism else pivot
-        ws[unsafe_offset=wo + W_Q] = rot.x
-        ws[unsafe_offset=wo + W_Q + 1] = rot.y
-        ws[unsafe_offset=wo + W_Q + 2] = rot.z
-        ws[unsafe_offset=wo + W_Q + 3] = rot.w
+        ws.unsafe_offset(wo + W_Q)[] = rot.x
+        ws.unsafe_offset(wo + W_Q + 1)[] = rot.y
+        ws.unsafe_offset(wo + W_Q + 2)[] = rot.z
+        ws.unsafe_offset(wo + W_Q + 3)[] = rot.w
         var s_w = zero if prism else axis
         var s_v = axis if prism else zero
-        var pi = Int(parent[unsafe_offset=i])
+        var pi = Int(parent.unsafe_offset(i)[])
         var w_p = _ld3(ws, pi * WS + W_W) if pi >= 0 else zero
         var v_p = _ld3(ws, pi * WS + W_V) if pi >= 0 else zero
         var rt = _rot_rows(rot)
@@ -127,7 +127,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         # c = v ×ₘ S q̇ = (w × s_w q̇, w × s_v q̇ + v × s_w q̇)
         _st3(ws, wo + W_CW, cross(w_here, s_w * qd))
         _st3(ws, wo + W_CV, cross(w_here, s_v * qd) + cross(v_here, s_w * qd))
-        var ii = SpInertia.of_link(model[unsafe_offset=mo + M_MASS], _ld3(model, mo + M_COM), _ld3(model, mo + M_IDIAG))
+        var ii = SpInertia.of_link(model.unsafe_offset(mo + M_MASS)[], _ld3(model, mo + M_COM), _ld3(model, mo + M_IDIAG))
         var mom = ii.apply(w_here, v_here)
         _st3(ws, wo + W_PW, cross(w_here, mom[0]) + cross(v_here, mom[1]))
         _st3(ws, wo + W_PV, cross(w_here, mom[1]))
@@ -140,7 +140,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var mo = i2 * MODEL_STRIDE
         var wo = i2 * WS
         var axis = _ld3(model, mo + M_AXIS)
-        var prism = model[unsafe_offset=mo + M_KIND] == 1
+        var prism = model.unsafe_offset(mo + M_KIND)[] == 1
         var s_w = zero if prism else axis
         var s_v = axis if prism else zero
         var ia = _ld_abi(ws, wo + W_IA)
@@ -150,10 +150,10 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var d = dot(s_w, u_[0]) + dot(s_v, u_[1])
         var pw = _ld3(ws, wo + W_PW)
         var pv = _ld3(ws, wo + W_PV)
-        var u = state[unsafe_offset=2 * n + i2] - dot(s_w, pw) - dot(s_v, pv)
-        ws[unsafe_offset=wo + W_D] = d
-        ws[unsafe_offset=wo + W_U] = u
-        var par = Int(parent[unsafe_offset=i2])
+        var u = state.unsafe_offset(2 * n + i2)[] - dot(s_w, pw) - dot(s_v, pv)
+        ws.unsafe_offset(wo + W_D)[] = d
+        ws.unsafe_offset(wo + W_U)[] = u
+        var par = Int(parent.unsafe_offset(i2)[])
         if par >= 0:
             var inv_d = 1 / d
             var a2 = _msub(ia.a, _outer_scaled(u_[0], u_[0], inv_d))
@@ -165,7 +165,7 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
             var rot = _ldq(ws, wo + W_Q)
             var p = _ld3(model, mo + M_PIVOT)
             if prism:
-                p = p + axis * state[unsafe_offset=i2]
+                p = p + axis * state.unsafe_offset(i2)[]
             var a1 = _rot_mat(rot, a2)
             var b1 = _rot_mat(rot, b2)
             var d1 = _rot_mat(rot, d2)
@@ -185,20 +185,20 @@ def aba_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPtr, ws: 
         var mo = i * MODEL_STRIDE
         var wo = i * WS
         var axis = _ld3(model, mo + M_AXIS)
-        var prism = model[unsafe_offset=mo + M_KIND] == 1
+        var prism = model.unsafe_offset(mo + M_KIND)[] == 1
         var s_w = zero if prism else axis
         var s_v = axis if prism else zero
         var off = _ld3(model, mo + M_PIVOT)
         if prism:
-            off = off + axis * state[unsafe_offset=i]
-        var pi = Int(parent[unsafe_offset=i])
+            off = off + axis * state.unsafe_offset(i)[]
+        var pi = Int(parent.unsafe_offset(i)[])
         var wa_p = _ld3(ws, pi * WS + W_AW) if pi >= 0 else zero
         var va_p = _ld3(ws, pi * WS + W_AV) if pi >= 0 else -gravity
         var rt = _rot_rows(_ldq(ws, wo + W_Q))
         var w_a = _matvec(rt, wa_p) + _ld3(ws, wo + W_CW)
         var v_a = _matvec(rt, va_p + cross(wa_p, off)) + _ld3(ws, wo + W_CV)
-        var a = (ws[unsafe_offset=wo + W_U] - dot(_ld3(ws, wo + W_UW), w_a) - dot(_ld3(ws, wo + W_UV), v_a)) / ws[unsafe_offset=wo + W_D]
-        qdd[unsafe_offset=i] = a
+        var a = (ws.unsafe_offset(wo + W_U)[] - dot(_ld3(ws, wo + W_UW), w_a) - dot(_ld3(ws, wo + W_UV), v_a)) / ws.unsafe_offset(wo + W_D)[]
+        qdd.unsafe_offset(i)[] = a
         _st3(ws, wo + W_AW, w_a + s_w * a)
         _st3(ws, wo + W_AV, v_a + s_v * a)
 
@@ -207,8 +207,8 @@ def artic_step_instance(model: FPtr, parent: IPtr, n: Int, state: FPtr, qdd: FPt
     """One semi-implicit Euler step of one instance (same update as `Chain.step_aba`)."""
     aba_instance(model, parent, n, state, qdd, ws, gravity)
     for i in range(n):
-        state[unsafe_offset=n + i] = state[unsafe_offset=n + i] + qdd[unsafe_offset=i] * dt
-        state[unsafe_offset=i] = state[unsafe_offset=i] + state[unsafe_offset=n + i] * dt
+        state.unsafe_offset(n + i)[] = state.unsafe_offset(n + i)[] + qdd.unsafe_offset(i)[] * dt
+        state.unsafe_offset(i)[] = state.unsafe_offset(i)[] + state.unsafe_offset(n + i)[] * dt
 
 
 def _fp(mut l: List[Real]) -> FPtr:
