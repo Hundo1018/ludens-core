@@ -761,9 +761,13 @@ statement than either structure simply being faster.
 ## Physics — CCD stages (speculative manifold vs swept/TOI cast)
 
 The two tunnelling defenses (zero-overshoot bullet gate in `test_ccd6`): the
-speculative first stage pays an inflated `box_box_manifold` per nearby pair;
-the swept second stage (`collision/toi.mojo`, exact 15-axis interval cast, no
-clipping) prices the TOI clamp that guarantees the surface is never crossed.
+speculative first stage pays a `box_box_manifold` with a margin per nearby
+pair; the swept second stage (`ca_fraction` in `physics/ccd6.mojo`:
+conservative advancement on the exact distance, rotation included) prices the
+TOI clamp that guarantees the surface is never crossed. The last row is the
+exact 15-axis interval cast of boxes that do not turn (`collision/toi.mojo`),
+which the 3D step used until 2026-12-23: it left the rotation out, and a body
+that touched at the start of a substep could be held in mid-air for good.
 
 @bench benchmarks/bench_ccd.mojo
 ## Physics — 6-DOF rigid body (quat+tensor vs motor/screw) & spin integrators
@@ -1769,8 +1773,11 @@ and the block contact solver. Every soft variant holds the ten-box tower at
 the same ~3 cm sag (the soft contacts' equilibrium, not a convergence
 error); the legacy `step` without soft contacts or substeps collapses it.
 The second table clears the cross-frame impulse cache before every step:
-with it, two iterations hold the tower; without it, the tower falls until
-128 iterations. `tests/test_solver_gates.mojo` turns these into checks.
+with it, this tower stands at two iterations; without it, it falls until
+128 iterations. At two iterations a millimetre decides which towers stand
+(of 48 with offsets up to 6 cm, 7 or 8 fall within 300 steps and 45 within
+600, on x86-64 with / without FMA); at four none falls. `tests/test_solver_gates.mojo` turns
+the four-iteration row into a check.
 
 @bench benchmarks/bench_solver_compare.mojo
 
@@ -2442,11 +2449,10 @@ drift apart by the weld error.
 
 ## CCD shape coverage (17.46)
 
-Hull bullets at 60 m/s (1 m per step, 20x the wall's thickness) against a
-thin wall, and the same hulls at rest as a control. Box / sphere / capsule
-pairs keep the closed-form swept box; pairs with a hull, ellipsoid,
-compound or static mesh use conservative advancement on the exact convex
-distance, with candidates from a BVH over swept boxes.
+Bullets at 60 m/s (1 m per step, 20x the wall's thickness) against a thin
+wall, and the same bodies at rest as a control. Every pair uses conservative
+advancement on the exact convex distance, with candidates from a BVH over
+swept boxes.
 
 @bench benchmarks/bench_ccd_shapes.mojo
 

@@ -2,8 +2,8 @@
 
 Each child of a `collision.collider_set.CompoundSpec` contributes its mass,
 centre of mass and inertia tensor (closed forms for box / sphere / capsule /
-ellipsoid; a hull is integrated over tetrahedra fanned from each face to the
-hull's vertex mean). The tensors are turned into the parent frame
+ellipsoid; a hull is integrated over its surface triangles,
+`geometry.polytope`). The tensors are turned into the parent frame
 (R I R^T), moved to the compound's centre of mass (parallel axis theorem:
 I + m (|d|^2 E - d d^T)) and summed; the sum is diagonalised by
 `geometry.mat3.sym_eigen3` (Jacobi), which gives the principal moments and
@@ -14,11 +14,11 @@ L-shaped body has and a diagonal-only sum would drop.
 """
 
 from std.math import sqrt
-from geometry.vec import Real, Vec3, dot, cross
+from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat
 from geometry.mat3 import Mat3x3, sym_eigen3
 from collision.collider_set import CompoundSpec, ShapeKind
-from collision.hull import HullShape
+from geometry.polytope import convex_hull
 from .rigid6 import Inertia3
 
 comptime _PI: Real = 3.14159265358979
@@ -80,89 +80,29 @@ def _diag(a: Real, b: Real, c: Real) -> Mat3x3:
 
 
 def hull_mass(verts: List[Real], density: Real) -> Tuple[Real, Vec3, Mat3x3]:
-    """(mass, centre of mass, inertia tensor about it) of a convex hull of
-    local vertices (flat, stride 3): each face's vertices, ordered around the
-    face centroid, fan into triangles; each triangle with the vertex mean
-    forms a tetrahedron (volume, centroid and second moment in closed form,
-    Tonon 2004)."""
-    var hs = HullShape(verts.copy())
-    var nv = hs.nv()
-    var o = Vec3(0, 0, 0, 0)
-    for v in range(nv):
-        o = o + hs.vert(v)
-    o = o / Real(nv)
-    var vol = Real(0)
-    var mom1 = Vec3(0, 0, 0, 0)
-    var cov = Mat3x3()  # second moment about o
-    for f in range(hs.nf()):
-        var n = hs.face(f)
-        var off = dot(n, hs.vert(0))
-        for v in range(nv):
-            off = max(off, dot(n, hs.vert(v)))
-        var ring = List[Int]()
-        for v in range(nv):
-            if abs(dot(n, hs.vert(v)) - off) < 1e-5:
-                ring.append(v)
-        if len(ring) < 3:
-            continue
-        var fc = Vec3(0, 0, 0, 0)
-        for k in range(len(ring)):
-            fc = fc + hs.vert(ring[k])
-        fc = fc / Real(len(ring))
-        var u = hs.vert(ring[0]) - fc
-        u = u / sqrt(max(dot(u, u), 1e-30))
-        var w = cross(n, u)
-        var ang = List[Real]()
-        for k in range(len(ring)):
-            var dv = hs.vert(ring[k]) - fc
-            ang.append(_pseudo_angle(dot(dv, w), dot(dv, u)))
-        # insertion sort by angle
-        for k in range(1, len(ring)):
-            var a = ang[k]
-            var r = ring[k]
-            var m = k - 1
-            while m >= 0 and ang[m] > a:
-                ang[m + 1] = ang[m]
-                ring[m + 1] = ring[m]
-                m -= 1
-            ang[m + 1] = a
-            ring[m + 1] = r
-        for k in range(1, len(ring) - 1):
-            var a = hs.vert(ring[0]) - o
-            var b = hs.vert(ring[k]) - o
-            var c = hs.vert(ring[k + 1]) - o
-            var tv = dot(a, cross(b, c)) / 6
-            vol += tv
-            var s = a + b + c
-            mom1 = mom1 + s * (tv / 4)
-            for p in range(3):
-                for q in range(3):
-                    var e = a[p] * a[q] + b[p] * b[q] + c[p] * c[q] + s[p] * s[q]
-                    cov.set(p, q, cov.get(p, q) + tv / 20 * e)
-    # faces are ordered counter-clockwise about their outward normal, so
-    # every tetrahedron (vertex mean, a, b, c) has positive volume
-    var m = density * vol
-    var cl = mom1 / vol if vol > 0 else Vec3(0, 0, 0, 0)
-    # second moment about the centroid: C_o - V cl cl^T
+    """(mass, centre of mass, inertia tensor about it) of the convex hull of
+    local vertices (flat, stride 3), from its surface triangles
+    (`geometry.polytope`, exact for a closed mesh). (0, the mean vertex, 0)
+    for vertices that span no volume."""
+    var pts = List[Float64](capacity=len(verts))
+    for x in verts:
+        pts.append(Float64(x))
+    var p = convex_hull(pts)
     var inertia = Mat3x3()
-    var cc = Mat3x3()
-    for p in range(3):
-        for q in range(3):
-            cc.set(p, q, cov.get(p, q) - vol * cl[p] * cl[q])
-    var tr = cc.get(0, 0) + cc.get(1, 1) + cc.get(2, 2)
-    for p in range(3):
-        for q in range(3):
-            inertia.set(p, q, density * ((tr if p == q else 0) - cc.get(p, q)))
-    return (m, o + cl, inertia^)
-
-
-def _pseudo_angle(y: Real, x: Real) -> Real:
-    """A value in [0, 4) that increases with the angle of (x, y): enough to
-    order a face's vertices around its centroid without atan2."""
-    var r = y / (abs(x) + abs(y) + 1e-30)
-    if x >= 0:
-        return r if y >= 0 else 4 + r
-    return 2 - r
+    if p.is_empty():
+        var o = Vec3(0, 0, 0, 0)
+        for v in range(len(verts) // 3):
+            o = o + Vec3(verts[3 * v], verts[3 * v + 1], verts[3 * v + 2], 0)
+        return (Real(0), o / Real(max(len(verts) // 3, 1)), inertia^)
+    var c = p.centroid()
+    var t = p.inertia_tensor()  # xx, yy, zz, xy, xz, yz
+    for k in range(3):
+        inertia.set(k, k, density * Real(t[k]))
+        var a = k // 2  # xy, xz, yz
+        var b = (k + 3) // 2
+        inertia.set(a, b, density * Real(t[3 + k]))
+        inertia.set(b, a, density * Real(t[3 + k]))
+    return (density * Real(p.volume()), Vec3(Real(c[0]), Real(c[1]), Real(c[2]), 0), inertia^)
 
 
 def child_mass(spec: CompoundSpec, k: Int, density: Real) -> Tuple[Real, Vec3, Mat3x3]:

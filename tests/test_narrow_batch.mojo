@@ -3,8 +3,7 @@
 
 2000 random pairs over every kind combination of box / sphere / capsule
 (both orders, so the kind normalisation and normal flip are exercised),
-random orientations, nonzero speculative margin and inflation, centres
-close enough that most pairs touch. Every manifold from `NarrowBatch`
+random orientations, a nonzero speculative margin, centres close enough that most pairs touch. Every manifold from `NarrowBatch`
 (flat records, `narrow_pair`) must equal `ColliderSet.pair_manifold`
 bit-for-bit: hit, count, normal, points, depths. Hull colliders are refused.
 """
@@ -78,30 +77,26 @@ def main() raises:
     var pj = List[Int]()
     var poses_i = List[Pose3]()
     var poses_j = List[Pose3]()
-    var mrs = List[Real]()
-    var infls = List[Vec3]()
+    var reaches = List[Real]()
     var combos = List[Int](length=9, fill=0)
     for _ in range(2000):
         var i = Int(r.next() * 60) % 60
         var j = (i + 1 + Int(r.next() * 59)) % 60
         var a = pose(r)
         var b = pose(r)
-        var mr = r.range(0, 0.05)
-        var e = r.range(0, 0.02)
-        var infl = Vec3(e, e, e, 0)
-        nb.add_pair(cs, i, j, a, b, mr, infl)
+        var reach = r.range(0, 0.05)
+        nb.add_pair(cs, i, j, a, b, reach)
         pi.append(i)
         pj.append(j)
         poses_i.append(a^)
         poses_j.append(b^)
-        mrs.append(mr)
-        infls.append(infl)
+        reaches.append(reach)
         combos[kinds[i] * 3 + kinds[j]] += 1
     nb.run_host()
     var hits = 0
     var diff = 0
     for k in range(nb.count):
-        var want = cs.pair_manifold(pi[k], pj[k], poses_i[k], poses_j[k], mrs[k], infls[k])
+        var want = cs.pair_manifold(pi[k], pj[k], poses_i[k], poses_j[k], reaches[k])
         if want.hit:
             hits += 1
         if not same(nb.manifold(k), want):
@@ -122,7 +117,7 @@ def main() raises:
     _ = hulls.add(Vec3(0.5, 0.5, 0.5, 0))
     var refused = False
     try:
-        nb.add_pair(hulls, 0, 1, pose(r), pose(r), 0, Vec3(0, 0, 0, 0))
+        nb.add_pair(hulls, 0, 1, pose(r), pose(r), 0)
     except:
         refused = True
     s.check(refused, "hull collider refused (stays on the CPU path)")

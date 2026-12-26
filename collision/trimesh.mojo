@@ -60,6 +60,22 @@ def _tri_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3:
     return n / l
 
 
+def _flat_seam(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> Bool:
+    """Whether the triangles (a, b, c) and (a, b, d) are one flat piece cut
+    along `a`-`b`: on either side of it and bent by no more than 2e-4 radians
+    there, or by 0.01 mm at the corners `c` and `d`."""
+    var e = b - a
+    var n1 = cross(e, c - a)
+    var n2 = cross(d - a, e)
+    if dot(n1, n2) <= 0:
+        return False
+    var l1 = length(n1)
+    var l2 = length(n2)
+    # six times the volume of the four corners: over l1 the height of d above (a, b, c), over l2 that of c
+    var v = abs(dot(d - a, n1))
+    return v <= max(Real(2e-4) * l1 * l2 / length(e), Real(1e-5) * min(l1, l2))
+
+
 def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3:
     """Closest point on triangle (a, b, c) to `p` (Ericson, Real-Time
     Collision Detection 5.1.5): region tests via barycentric coordinates
@@ -146,6 +162,11 @@ struct TriMesh(Copyable, Movable, Deinitable):
     # more than `classify_edges`' angle). A body whose closest point is such an
     # edge is beside or above the neighbour, not behind this triangle.
     var convex: List[UInt8]
+    # ROADMAP 17.19: per triangle, bit k set = edge (v_k, v_{k+1}) is a cut
+    # through one flat piece (`_flat_seam`) of one material. A body feels no
+    # such cut (`contact_gen._flat_contact`). Computed with `active`, for the
+    # materials set at the time and again by `set_materials`.
+    var flat: List[UInt8]
     # ROADMAP 17.53: per-triangle surface material id (empty = none set;
     # `ColliderSet.material` then reports -1)
     var material: List[UInt16]
@@ -180,6 +201,7 @@ struct TriMesh(Copyable, Movable, Deinitable):
         for _ in range(nt):
             self.active.append(7)
         self.convex = List[UInt8](length=nt, fill=0)
+        self.flat = List[UInt8](length=nt, fill=0)
         self.material = List[UInt16]()
         self.default_active = False
         self.bvh = BVH[3]()  # before any self method call: all fields must be live
@@ -231,10 +253,11 @@ struct TriMesh(Copyable, Movable, Deinitable):
         return other^
 
     def classify_edges(mut self, angle: Real, active: Bool = True):
-        """Fill `convex`, and `active` unless the caller installs its own
-        flags, from one pass over the edges (`ColliderSet.add_trimesh`)."""
+        """Fill `convex` and `flat`, and `active` unless the caller installs
+        its own flags, from one pass over the edges (`ColliderSet.add_trimesh`)."""
         var other = self._edge_neighbours()
         self._find_convex(other, angle)
+        self._find_flat(other)
         if active:
             self._find_active(other, angle)
 
@@ -262,6 +285,22 @@ struct TriMesh(Copyable, Movable, Deinitable):
                     bits |= UInt8(1) << UInt8(k)
             self.convex[t] = bits
 
+    def _find_flat(mut self, other: List[Int]):
+        for t in range(self.ntri()):
+            var bits = UInt8(0)
+            for k in range(3):
+                var o = other[3 * t + k]
+                if o < 0 or (len(self.material) > 0 and self.material[o] != self.material[t]):
+                    continue
+                var i = self.idx[3 * t + k]
+                var j = self.idx[3 * t + (k + 1) % 3]
+                var c = self._vert(self.idx[3 * t + (k + 2) % 3])
+                for q in range(3):
+                    var far = self.idx[3 * o + q]
+                    if far != i and far != j and _flat_seam(self._vert(i), self._vert(j), c, self._vert(far)):
+                        bits |= UInt8(1) << UInt8(k)
+            self.flat[t] = bits
+
     def set_active_angle(mut self, angle: Real):
         """Compute the active-edge flags from the mesh itself (ROADMAP 17.19):
         an edge shared by exactly two triangles (same vertex indices) whose
@@ -276,7 +315,9 @@ struct TriMesh(Copyable, Movable, Deinitable):
             for t in range(nt):
                 self.active[t] = 7
             return
-        self._find_active(self._edge_neighbours(), angle)
+        var other = self._edge_neighbours()
+        self._find_active(other, angle)
+        self._find_flat(other)
 
     def _find_active(mut self, other: List[Int], angle: Real):
         var nt = self.ntri()
@@ -305,7 +346,12 @@ struct TriMesh(Copyable, Movable, Deinitable):
     def set_materials(mut self, ids: List[Int]) raises:
         """Per-triangle surface material ids (ROADMAP 17.53), 0..65535; an
         empty list clears them."""
-        self.material = _material_ids(ids, self.ntri(), "TriMesh.set_materials")
+        self.put_materials(_material_ids(ids, self.ntri(), "TriMesh.set_materials"))
+
+    def put_materials(mut self, var ids: List[UInt16]):
+        """`set_materials` with ids that are known to fit."""
+        self.material = ids^
+        self._find_flat(self._edge_neighbours())
 
     def _vert(self, i: Int) -> Vec3:
         return Vec3(self.v[3 * i], self.v[3 * i + 1], self.v[3 * i + 2], 0)
@@ -550,21 +596,29 @@ struct HeightField(Copyable, Movable, Deinitable):
             0,
         )
 
-    def _tri_ij(self, t: Int) -> List[Int]:
-        """Grid corners (ix, iz) of triangle t's three vertices, in the order
-        `tri` emits them (flat: x0, z0, x1, z1, x2, z2)."""
-        var per_row = (self.nx - 1) * 2
-        var iz = t // per_row
-        var rem = t - iz * per_row
-        var ix = rem // 2
-        var second = (rem & 1) == 1
-        if ((ix + iz) & 1) == 0:
-            if not second:
-                return [ix, iz, ix, iz + 1, ix + 1, iz + 1]
-            return [ix, iz, ix + 1, iz + 1, ix + 1, iz]
-        if not second:
-            return [ix, iz, ix, iz + 1, ix + 1, iz]
-        return [ix + 1, iz, ix, iz + 1, ix + 1, iz + 1]
+    def _across(self, t: Int, k: Int) -> Int:
+        """The triangle on the other side of edge `k` of triangle `t`, -1 at the
+        border of the field."""
+        var row = self.nx - 1
+        var cell = t // 2
+        var ix = cell % row
+        var iz = cell // row
+        var odd = (ix + iz) & 1
+        # `tri`: the first half of a cell has the corners (00, 01, 11), of an
+        # odd one (00, 01, 10); the second (00, 11, 10), of an odd one (10, 01, 11)
+        if t & 1 == 0:
+            if k == 0:
+                return 2 * cell - 1 if ix > 0 else -1
+            if k == 2 - odd:
+                return t + 1
+        else:
+            if k == 0:
+                return t - 1
+            if k == 1 + odd:
+                return 2 * cell + 2 if ix < row - 1 else -1
+        if t & 1 == odd:  # the side at iz + 1
+            return 2 * (cell + row) + odd if iz < self.nz - 2 else -1
+        return 2 * (cell - row) + 1 - odd if iz > 0 else -1
 
     def set_active_angle(mut self, angle: Real):
         """Edges between triangles whose normals differ by at most `angle`
@@ -577,45 +631,39 @@ struct HeightField(Copyable, Movable, Deinitable):
         """Active-edge bits of triangle t (bit k = edge (v_k, v_k+1))."""
         if self.active_cos > 1:
             return 7
-        var me = self._tri_ij(t)
         var n0 = self._tri_n(t)
-        var per_row = (self.nx - 1) * 2
         var bits = UInt8(0)
         for k in range(3):
-            var ax = me[2 * k]
-            var az = me[2 * k + 1]
-            var bx = me[2 * ((k + 1) % 3)]
-            var bz = me[2 * ((k + 1) % 3) + 1]
-            # the other triangle with both corners lies in a cell touching
-            # the edge: scan the up to 3 x 3 cells around it
-            var found = -1
-            var cx0 = min(ax, bx) - 1
-            var cz0 = min(az, bz) - 1
-            for zz in range(cz0, cz0 + 3):
-                for xx in range(cx0, cx0 + 3):
-                    if xx < 0 or zz < 0 or xx >= self.nx - 1 or zz >= self.nz - 1:
-                        continue
-                    for half in range(2):
-                        var u = zz * per_row + xx * 2 + half
-                        if u == t:
-                            continue
-                        var o = self._tri_ij(u)
-                        var hit = 0
-                        for m in range(3):
-                            if (o[2 * m] == ax and o[2 * m + 1] == az) or (o[2 * m] == bx and o[2 * m + 1] == bz):
-                                hit += 1
-                        if hit == 2:
-                            found = u
-            var act = True
-            if found >= 0:
-                act = dot(n0, self._tri_n(found)) < self.active_cos
-            if act:
+            var o = self._across(t, k)
+            if o < 0 or dot(n0, self._tri_n(o)) < self.active_cos:
                 bits |= UInt8(1) << UInt8(k)
         return bits
 
+    def flat(self, t: Int) -> UInt8:
+        """`TriMesh.flat` of triangle `t`, from the current heights."""
+        var bits = UInt8(0)
+        for k in range(3):
+            if self._cut(t, k):
+                bits |= UInt8(1) << UInt8(k)
+        return bits
+
+    def _cut(self, t: Int, k: Int) -> Bool:
+        """Whether edge `k` of triangle `t` is a cut through a flat piece of one
+        material."""
+        var o = self._across(t, k)
+        if o < 0 or (len(self.material) > 0 and self.material[o] != self.material[t]):
+            return False
+        var me = self._corners(t)
+        var a = me[k]
+        var b = me[(k + 1) % 3]
+        for far in self._corners(o):
+            if far != a and far != b:
+                return _flat_seam(a, b, me[(k + 2) % 3], far)
+        return False
+
     def _tri_n(self, t: Int) -> Vec3:
-        var p = self.tri(t)
-        var n = _tri_normal(p.points[0], p.points[1], p.points[2])
+        var p = self._corners(t)
+        var n = _tri_normal(p[0], p[1], p[2])
         var l = length(n)
         if l <= 0:
             return Vec3(0, 1, 0, 0)
@@ -627,6 +675,11 @@ struct HeightField(Copyable, Movable, Deinitable):
         var p = ConvexPoly[3]()
         if self.nx < 2 or self.nz < 2:
             return p^
+        for q in self._corners(t):
+            p.add(q)
+        return p^
+
+    def _corners(self, t: Int) -> Array[Vec3, 3]:
         var per_row = (self.nx - 1) * 2
         var iz = t // per_row
         var rem = t - iz * per_row
@@ -639,23 +692,11 @@ struct HeightField(Copyable, Movable, Deinitable):
         # Alternating diagonal, so the tessellation carries no net direction.
         if ((ix + iz) & 1) == 0:
             if not second:
-                p.add(v00)
-                p.add(v01)
-                p.add(v11)
-            else:
-                p.add(v00)
-                p.add(v11)
-                p.add(v10)
-        else:
-            if not second:
-                p.add(v00)
-                p.add(v01)
-                p.add(v10)
-            else:
-                p.add(v10)
-                p.add(v01)
-                p.add(v11)
-        return p^
+                return [v00, v01, v11]
+            return [v00, v11, v10]
+        if not second:
+            return [v00, v01, v10]
+        return [v10, v01, v11]
 
     def tri_faces(self, t: Int) -> List[Real]:
         var p = self.tri(t)
