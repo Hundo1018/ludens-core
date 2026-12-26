@@ -1380,6 +1380,8 @@ struct MixedWorld(Movable):
         return self.w3.hull(h^)
 
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Motion, density: Real = 1) raises -> EntityId:
+        if shape.is_ground():
+            raise Error("MixedWorld.add_3d: a mesh or height field has no section with a plane yet; World[3] holds it")
         var b = self.w3.add_body(shape, pos, rot, motion, density)
         var e = _Entity(3, b)
         e.shape = shape

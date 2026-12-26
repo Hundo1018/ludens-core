@@ -303,6 +303,8 @@
 "physics2d.capsule3" = { status = "internal", reason = "MixedWorld 裡膠囊的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
 "physics2d.collide3d" = { status = "internal", reason = "World[3] 的窄相與投射,只經由 dim_world 使用" }
 "physics2d.collide_hull" = { status = "internal", reason = "World[3] 凸包的窄相與投射,只經由 collide3d 使用" }
+"physics2d.collide_ground" = { status = "internal", reason = "World[3] 網格與高度場的窄相與投射,只經由 dim_world 與 collide3d 使用" }
+"physics2d.ground3" = { status = "internal", reason = "World.mesh 與 World.field 的資料,只經由它們使用" }
 "physics2d.hull_plane" = { status = "internal", reason = "凸包在平面上的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
 "physics2d.line3" = { status = "internal", reason = "collide3d 與 collide_hull 共用的線段接觸" }
 "physics2d.hull3" = { status = "pending", issue = 194 }

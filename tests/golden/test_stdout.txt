@@ -2491,6 +2491,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_flyby.mojo ---
 [PASS] dim_flyby - 33 / 33 checks
+--- tests/test_dim_ground.mojo ---
+[PASS] dim_ground - 53 / 53 checks
 --- tests/test_dim_hull.mojo ---
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
