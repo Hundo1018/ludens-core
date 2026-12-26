@@ -16,7 +16,7 @@ from geometry.vec import Real, Vec3, dot, cross
 from geometry.field import SolverField
 from geometry.field3 import V3, clamp01, clamp_sym
 from .manifold import (
-    Axes3, BoxAxis, ContactManifold, box_box_axis, box_box_manifold, capsule_box_probed, incident_face,
+    Axes3, BoxAxis, ContactManifold, box_box_axis, box_box_manifold, AxisPoint, capsule_box_probed, incident_face,
     _seg_seg_closest,
 )
 
@@ -372,7 +372,7 @@ def capsule_box_field[F: SolverField](
     var l0 = _to_local(cb, axb, p0)
     var ld = V3[F](d.dot(axb[0]), d.dot(axb[1]), d.dot(axb[2]))
     var counts = List[Int]()
-    var at = List[Array[Real, 2]]()
+    var at = List[Array[AxisPoint, 2]]()
     for k in range(F.LANES):
         var got = capsule_box_probed(
             cc.lane(k), cax.lane(k), hl.lane(k), r.lane(k), cb.lane(k), axes_lane(axb, k), hb.lane(k)
@@ -391,15 +391,21 @@ def capsule_box_field[F: SolverField](
         var fixed = List[Real]()
         var moving = List[Bool]()
         var region = List[Vec3]()
+        var planes = List[Int]()
+        var faces = List[Int]()
         for k in range(F.LANES):
-            var t = at[k][p] if p < counts[k] else Real(0)
+            var from_ = at[k][p] if p < counts[k] else AxisPoint(0, 0, 0)
+            var t = from_.t
             fixed.append(t)
+            planes.append(from_.plane)
+            faces.append(from_.face)
             var g = _region(l0.lane(k) + ld.lane(k) * t, hb.lane(k))
             region.append(g)
             var along = ld.lane(k) * g
             var den = dot(along, along)
             moving.append(
-                t > Real(1e-5) and t < Real(1) - Real(1e-5) and dot(g, g) >= 2
+                from_.plane == 0 and from_.face == 0
+                and t > Real(1e-5) and t < Real(1) - Real(1e-5) and dot(g, g) >= 2
                 and den > _PARALLEL * dot(ld.lane(k), ld.lane(k))
                 and abs(dot(along, hb.lane(k) - g * l0.lane(k)) / den - t) < Real(1e-2)
             )
@@ -414,11 +420,34 @@ def capsule_box_field[F: SolverField](
                 num = num + gi * ld.at(i) * (hb.at(i) - gi * l0.at(i))
                 den = den + gi * gi * ld.at(i) * ld.at(i)
             t = F.pick([t, num * den.recip()], [1 if m else 0 for m in moving])
-        var m = sphere_box_field(p0 + d * t, r, cb, axb, hb)
+        # An end cut off by a side of the box stays on that side's plane.
+        var cut = [1 if i != 0 else 0 for i in planes]
+        if 1 in cut:
+            var which = [max(abs(i) - 1, 0) for i in planes]
+            var side = F.lanes([Real(-1) if i < 0 else Real(1) for i in planes])
+            var slope = F.pick([ld.x, ld.y, ld.z], which)
+            var start = F.pick([l0.x, l0.y, l0.z], which)
+            var h = F.pick([hb.x, hb.y, hb.z], which)
+            t = F.pick([t, (side * h - start) * F.pick([F.const(1), slope], cut).recip()], cut)
+        var c = p0 + d * t
+        var m = sphere_box_field(c, r, cb, axb, hb)
+        var normal = m.normal
+        var point = m.points[0]
+        var depth = m.depths[0]
+        var pressed = [1 if i != 0 else 0 for i in faces]
+        if 1 in pressed:
+            var which = [max(abs(i) - 1, 0) for i in faces]
+            var up = F.lanes([Real(-1) if i < 0 else Real(1) for i in faces])
+            var axis = V3[F].pick([axb[0], axb[1], axb[2]], which) * up
+            var gap = (c - cb).dot(axis) - F.pick([hb.x, hb.y, hb.z], which)
+            var outside = gap * gap.positive()
+            normal = V3[F].pick([normal, axis * F.const(-1)], pressed)
+            point = V3[F].pick([point, c - axis * outside], pressed)
+            depth = F.pick([depth, r - gap], pressed)
         if p == 0:
-            out.normal = m.normal
-        out.points[p] = m.points[0]
-        out.depths[p] = m.depths[0]
+            out.normal = normal
+        out.points[p] = point
+        out.depths[p] = depth
     out.count = counts^
     return out^
 
