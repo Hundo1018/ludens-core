@@ -367,7 +367,26 @@ def _turning(mut s: Suite, floor: String) raises:
             all += count
             worst = min(worst, low)
     print("  ", all, "hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep", deep, "| lowest corner", worst * 1000, "mm")
-    s.check(deep * 20 <= all and worst > -0.05, "...in five steps at most 1 in 20 gets 5 mm deep, none 50 mm")
+    s.check(deep * 40 <= all and worst > -0.05, "...in five steps at most 1 in 40 gets 5 mm deep, none 50 mm")
+
+
+def _anchors(mut s: Suite, floor: String) raises:
+    """The points where a cube is about to touch a floor turn with the cube:
+    they lie on its own lower face, not on the floor or past it."""
+    for up in range(1, 6):
+        var sc = ContactScene6[QuatBody6]()
+        _floor(sc, floor)
+        var at = QuatBody6.at_rest(Vec3(0, 0.25 + 0.01 * Real(up), 0, 0), Inertia3.box(5, 0.25, 0.25, 0.25))
+        at.vel = Vec3(0, -9, 0, 0)
+        _ = sc.add_hull(at^, _jittered_cube(1, 0.0), False)
+        sc.step_soft(DT, G, ccd=True)
+        var n = 0
+        var off = Real(0)
+        for pr in sc.cache:
+            for k in range(pr.m.count):
+                n += 1
+                off = max(off, abs(pr.ra[k][1] + 0.25))
+        s.check(n > 0 and off < 1e-4, "a cube " + String(up) + " cm above a " + floor + ": its contact points lie on its own face")
 
 
 def main() raises:
@@ -396,6 +415,8 @@ def main() raises:
     _stretched(s, "grid", True, True)
     for floor in ["box", "hull", "mesh", "grid"]:
         _turning(s, String(floor))
+        if floor != "box" and floor != "hull":  # there the cube is the second body
+            _anchors(s, String(floor))
 
     # ---- extreme: speculative contact at the manifold ---------------------
     var a = _jittered_cube(1, 0.0)  # a clean cube, +-0.25

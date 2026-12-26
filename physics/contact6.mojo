@@ -461,6 +461,7 @@ def make_contact[B: Body6](
     var kid_b = -1
     var sa = colliders.shape[rc.a]
     var sb0 = colliders.shape[rc.b]
+    var on_mesh = sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield
     if sa == ShapeKind.compound or sb0 == ShapeKind.compound:
         if sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield:
             kid_a = rc.feat >> 16
@@ -486,7 +487,7 @@ def make_contact[B: Body6](
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
-        elif rc.m.depths[k] < 0 and (sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield):
+        elif rc.m.depths[k] < 0 and on_mesh:
             # A point on a mesh lies on the triangle; the corner that comes
             # down on it is still a gap away, up to 10 cm for a fast body.
             # That corner is the anchor: a body that turns by 0.4 rad in the
@@ -496,12 +497,13 @@ def make_contact[B: Body6](
         if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)
-        elif rc.m.depths[k] < 0 and not cb and (sa == ShapeKind.hull or sb0 == ShapeKind.hull):
+        elif rc.m.depths[k] < 0 and not cb and not on_mesh and (sa == ShapeKind.hull or sb0 == ShapeKind.hull):
             # A point between two hulls lies on `b`. While there is a gap, the
             # point of `a` that comes to it is that far off, and what turns
             # with `a` is that point: with the one on `b` a cube that hit a
             # block at 8 m/s had an arm 16 % too long as `b`, 8 % as `a` (#401).
             # The rest of the way is along the normal, so it has no arm.
+            # Not on a mesh: there `p` is on `a` already (above).
             var gap = rc.m.normal * rc.m.depths[k]
             pr.ra[k] = bset.bodies[rc.a].to_local(p + gap)
             pr.oa[k] = -gap
