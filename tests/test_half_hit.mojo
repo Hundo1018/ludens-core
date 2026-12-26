@@ -132,12 +132,7 @@ def main() raises:
                 print("  ", name, ": lever arm / right one", lo, "to", hi)
                 if v > 8:
                     continue  # the cube turns by more than a radian in the step of the blow
-                # A hull contact keeps its point on the surface of the body
-                # added second. When that is the block, the point is off the
-                # cube by the gap, and its arm grows as the cube turns: 16 %
-                # at 8 m/s.
-                var most = Real(1.2) if h == 1 and v == 8 else Real(1.1)
-                s.check(lo > 0.9 and hi < most, name + ": the blow acts at the block's edge")
+                s.check(lo > 0.9 and hi < 1.1, name + ": the blow acts at the block's edge")
 
     # ---- 2. past the edge of a block, and over it on the way down
     for h in range(2):
