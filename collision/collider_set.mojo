@@ -1206,7 +1206,8 @@ struct ColliderSet(Movable, Deinitable):
             m = self.ellipsoid_pair_d(db, pb, da, pa, reach)
             m.normal = -m.normal
         elif ka == ShapeKind.box and kb == ShapeKind.box:
-            m = box_box_manifold(pa.position, pa.axes, da.half, pb.position, pb.axes, db.half, half)
+            m = box_box_manifold(pa.position, pa.axes, da.half, pb.position, pb.axes, db.half, half,
+                move.reversed() if flip else move)
         elif ka == ShapeKind.box and kb == ShapeKind.sphere:
             # sphere_box normal is sphere->box == b->a: flip once more
             m = sphere_box_manifold(pb.position, db.half[0] + reach, pa.position, pa.axes, da.half)

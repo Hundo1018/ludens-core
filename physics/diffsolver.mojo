@@ -67,7 +67,7 @@ from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeDesc, Sha
 from collision.contact_gen import TOUCH_SHARE, shapes_reach
 from collision.manifold import StepMotion, incident_face
 from collision.manifold_field import (
-    AxesF, FieldManifold, axes_lane, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field,
+    ApproachF, AxesF, FieldManifold, StepMotionF, axes_lane, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field,
     sphere_box_field,
 )
 
@@ -652,7 +652,9 @@ struct DiffWorld[F: SolverField](Movable):
         var half = margin * Self.F.const(0.5)
         var m: FieldManifold[Self.F]
         if A.kind == ShapeKind.box and B.kind == ShapeKind.box:
-            m = box_box_field(A.pos, A.ax, A.half, B.pos, B.ax, B.half, half)
+            m = box_box_field(
+                A.pos, A.ax, A.half, B.pos, B.ax, B.half, half, ApproachF(self._motion_f(i, dt), self._motion_f(j, dt))
+            )
         elif A.kind == ShapeKind.box:
             m = _round_box(B, A, margin).flipped()
         elif B.kind == ShapeKind.box:
@@ -701,6 +703,14 @@ struct DiffWorld[F: SolverField](Movable):
     def _pose(self, i: Int, k: Int) -> Pose3:
         ref b = self.bodies[i]
         return Pose3(b.pos.lane(k), axes_lane(b.ax, k))
+
+    def _motion_f(self, i: Int, dt: Real) -> StepMotionF[Self.F]:
+        """What body `i` does in the step, over `F`."""
+        ref b = self.bodies[i]
+        if b.fixed:
+            return StepMotionF(b.pos, V3[Self.F].zero(), V3[Self.F].zero())
+        var h = Self.F.const(dt)
+        return StepMotionF(b.pos, b.vel * h, b.omega * h)
 
     def _motion(self, i: Int, k: Int, dt: Real) -> StepMotion:
         ref b = self.bodies[i]

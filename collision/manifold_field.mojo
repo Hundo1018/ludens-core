@@ -16,8 +16,8 @@ from geometry.vec import Real, Vec3, dot, cross
 from geometry.field import SolverField
 from geometry.field3 import V3, clamp01, clamp_sym
 from .manifold import (
-    Axes3, BoxAxis, ContactManifold, box_box_axis, box_box_manifold, AxisPoint, capsule_box_probed, incident_face,
-    _seg_seg_closest,
+    Approach, Axes3, BoxAxis, ContactManifold, box_box_axis, box_box_manifold, AxisPoint, capsule_box_probed, incident_face,
+    _seg_seg_closest, side_room, StepMotion,
 )
 
 
@@ -100,8 +100,87 @@ def _choose_sides(
     return best
 
 
+struct StepMotionF[F: SolverField](Copyable, Movable):
+    """`StepMotion` over `F`."""
+
+    var at: V3[Self.F]
+    var disp: V3[Self.F]
+    var rot: V3[Self.F]
+
+    def __init__(out self, at: V3[Self.F], disp: V3[Self.F], rot: V3[Self.F]):
+        self.at = at
+        self.disp = disp
+        self.rot = rot
+
+    def goes(self, p: V3[Self.F]) -> V3[Self.F]:
+        return self.disp + self.rot.cross(p - self.at)
+
+    def lane(self, k: Int) -> StepMotion:
+        return StepMotion(self.at.lane(k), self.disp.lane(k), self.rot.lane(k))
+
+
+struct ApproachF[F: SolverField](Copyable, Movable):
+    """`Approach` over `F`: how a moves relative to b."""
+
+    var own: StepMotionF[Self.F]
+    var other: StepMotionF[Self.F]
+
+    def __init__(out self, var own: StepMotionF[Self.F], var other: StepMotionF[Self.F]):
+        self.own = own^
+        self.other = other^
+
+    def goes(self, p: V3[Self.F]) -> V3[Self.F]:
+        return self.own.goes(p) - self.other.goes(p)
+
+    def lane(self, k: Int) -> Approach:
+        return Approach(self.own.lane(k), self.other.lane(k))
+
+
+def _side_rooms[F: SolverField](
+    move: ApproachF[F], rc: V3[F], corners: List[V3[F]], nf: V3[F], rn: F, wu: V3[F], wv: V3[F], incident_b: List[Real],
+) -> List[F]:
+    """`side_room` of the four sides (+u, -u, +v, -v) over `F`: each lane has
+    its own corner that comes in the farthest. `corners` are from `rc`;
+    `incident_b` is -1 in a lane whose touching face is b's."""
+    var ways = List[V3[F]]()
+    var gaps = List[F]()
+    for c in corners:
+        ways.append(move.goes(rc + c) * F.lanes(incident_b))
+        gaps.append(nf.dot(c) - rn)
+    var rooms = List[F]()
+    for s in range(4):
+        var out = (wu if s < 2 else wv) * F.const(Real(1) if s % 2 == 0 else Real(-1))
+        var who = List[Int]()
+        var kind = List[Int]()  # 0: none, 1: the whole way, 2: until it arrives
+        var some = False
+        for k in range(F.LANES):
+            var best = Real(0)
+            var i_best = 0
+            var how = 0
+            for i in range(4):
+                var r = side_room(gaps[i].lane(k), ways[i].lane(k), nf.lane(k), out.lane(k))
+                if r[0] > best:
+                    best = r[0]
+                    i_best = i
+                    how = 2 if r[1] else 1
+            who.append(i_best)
+            kind.append(how)
+            some = some or how != 0
+        if not some:
+            rooms.append(F.zero())
+            continue
+        var way = V3[F].pick(ways, who)
+        var inward = F.zero() - way.dot(out)
+        # a lane that does not divide gets 1 to divide by
+        var closing = F.pick([F.const(1), F.zero() - way.dot(nf)], [1 if h == 2 else 0 for h in kind])
+        var part = inward * F.pick(gaps, who) * closing.recip()
+        rooms.append(F.pick([F.zero(), inward, part], kind))
+    return rooms^
+
+
 def box_box_field[F: SolverField](
     ca: V3[F], axa: AxesF[F], ha: V3[F], cb: V3[F], axb: AxesF[F], hb: V3[F], spec: F,
+    move: Optional[ApproachF[F]] = None,
 ) -> FieldManifold[F]:
     """`box_box_manifold` over `F`."""
     comptime L = F.LANES
@@ -131,7 +210,10 @@ def box_box_field[F: SolverField](
         var xa = axes_lane(axa, k)
         var xb = axes_lane(axb, k)
         var sp = spec.lane(k)
-        var m = box_box_manifold(pa, xa, ha.lane(k), pb, xb, hb.lane(k), sp)
+        var mk: Optional[Approach] = None
+        if move:
+            mk = move.value().lane(k)
+        var m = box_box_manifold(pa, xa, ha.lane(k), pb, xb, hb.lane(k), sp, mk)
         var f = BoxAxis(False, True, 0, 0, xa[0], 0)
         if m.hit:
             f = box_box_axis(pa, xa, ha.lane(k), pb, xb, hb.lane(k), sp).value()
@@ -177,22 +259,31 @@ def box_box_field[F: SolverField](
         var fc = ic + V3[F].pick(ax6, ik) * (F.pick(h6, ik) * F.lanes(isign)) - rc
         out.normal = nf * F.lanes(out_sign)
         # The touching face is fc + x eu + y ev (from the reference centre); its
-        # own four sides and those of the reference face, moved out by `spec`,
+        # own four sides and those of the reference face, moved out by `rooms`,
         # are the lines a1 x + a2 y = b.
+        var rooms = List[F](length=4, fill=spec)
+        if move:
+            var corners: List[V3[F]] = [
+                fc + eu * hu + ev * hv, fc + eu * hu - ev * hv, fc - eu * hu + ev * hv, fc - eu * hu - ev * hv,
+            ]
+            rooms = _side_rooms(
+                move.value(), rc, corners, nf, rn, V3[F].pick(ax6, ju), V3[F].pick(ax6, jv),
+                [Real(-1) if s == 0 else Real(1) for s in side],
+            )
         var zero = F.zero()
         var a1: List[F] = [one, one, zero, zero]
         var a2: List[F] = [zero, zero, one, one]
         var b: List[F] = [hu, zero - hu, hv, zero - hv]
         for r in range(2):
             var w = V3[F].pick(ax6, ju if r == 0 else jv)
-            var reach = F.pick(h6, ju if r == 0 else jv) + spec
+            var reach = F.pick(h6, ju if r == 0 else jv)
             var wx = w.dot(eu)
             var wy = w.dot(ev)
             var off = w.dot(fc)
             for s in range(2):
                 a1.append(wx)
                 a2.append(wy)
-                b.append((reach if s == 0 else zero - reach) - off)
+                b.append((reach + rooms[2 * r] if s == 0 else zero - reach - rooms[2 * r + 1]) - off)
         var slots = 0
         for k in range(L):
             if face[k]:

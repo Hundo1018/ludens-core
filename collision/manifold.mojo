@@ -361,6 +361,10 @@ struct Approach(Copyable, ImplicitlyCopyable, Movable):
         deep as it is: a contact beside it may stop it."""
         return now + max(dot(self.own.goes(p) - self.other.goes(p), n), 0)
 
+    def goes(self, p: Vec3) -> Vec3:
+        """How far the body's point `p` would go in the step, seen from the other."""
+        return self.own.goes(p) - self.other.goes(p)
+
     def after(self, p: Vec3, t: Real) -> Vec3:
         """Where the body's point `p` is after the fraction `t` of the step."""
         return self.other.before(self.own.after(p, t), t)
@@ -706,6 +710,21 @@ def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Real]:
     return (best_k, best_sign)
 
 
+def side_room(gap: Real, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Real, Bool]:
+    """How far outside a side of the reference face (its outward direction is
+    `side`) a corner may be and still be over the face when it arrives: what it
+    moves inward until then. The corner is `gap` above the face, whose normal
+    is `nf`, and moves by `way` relative to it in the step. The flag says that
+    it arrives within the step. Zero for a corner that touches already."""
+    var inward = -dot(way, side)
+    var closing = -dot(way, nf)
+    if gap <= 0 or closing <= 0 or inward <= 0:
+        return (Real(0), False)
+    if gap < closing:
+        return (inward * (gap / closing), True)
+    return (inward, False)
+
+
 def _face_manifold(
     rc: Vec3,
     rax: Axes3,
@@ -717,13 +736,19 @@ def _face_manifold(
     sign: Real,
     n_out: Vec3,
     spec: Real = 0,
+    move: Optional[Approach] = None,
 ) -> ContactManifold[3]:
     """Clip the incident box's most anti-parallel face against reference face
     `j` of the reference box; `n_out` is the manifold normal (a -> b).
 
     `spec` > 0 (speculative margin, `box_box_manifold`): the incident face is
-    the real one, so the points lie on the body; the reference side planes
-    are moved out by `spec`, and each depth is the real one plus `2 spec`."""
+    the real one, so the points lie on the body, and each depth is the real
+    one plus `2 spec`. `move` is how the incident box moves relative to the
+    reference one: a side plane goes out by what the corners come in over it
+    until they arrive (`side_room`). Without `move` all four go out by `spec`,
+    and a box that meets a block with its upper half only, straight on, was
+    pushed up to `spec` beside the block: at 4 m/s it turned at 9 to 14 rad/s
+    instead of 22 (#397)."""
     var nf = rax[j] * sign  # reference face outward normal (toward incident)
     # incident face: axis of the incident box most anti-parallel to nf
     var inc = incident_face(iax, nf)
@@ -735,22 +760,29 @@ def _face_manifold(
     # clip against the reference face's 4 side planes
     var u = (j + 1) % 3
     var v = (j + 2) % 3
-    var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + spec)
+    var face_off = dot(nf, rc + rax[j] * (rh[j] * sign))
+    var room = Array[Real, 4](fill=spec)  # +u, -u, +v, -v
+    if move and spec > 0:
+        for s in range(4):
+            var side = rax[u if s < 2 else v] * (Real(1) if s % 2 == 0 else Real(-1))
+            room[s] = 0
+            for i in range(4):
+                room[s] = max(room[s], side_room(dot(nf, quad4[i]) - face_off, move.value().goes(quad4[i]), nf, side)[0])
+    var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + room[0])
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, -rax[u], -(dot(rax[u], rc) - rh[u] - spec))
+    r = _clip_poly_plane(pts, count, -rax[u], -(dot(rax[u], rc) - rh[u] - room[1]))
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, rax[v], dot(rax[v], rc) + rh[v] + spec)
+    r = _clip_poly_plane(pts, count, rax[v], dot(rax[v], rc) + rh[v] + room[2])
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, -rax[v], -(dot(rax[v], rc) - rh[v] - spec))
+    r = _clip_poly_plane(pts, count, -rax[v], -(dot(rax[v], rc) - rh[v] - room[3]))
     pts = r[0].copy()
     count = r[1]
     if count == 0:
         return ContactManifold[3].miss()
     # keep points behind the reference face; depth = distance behind
-    var face_off = dot(nf, rc + rax[j] * (rh[j] * sign))
     var m = ContactManifold[3].hit_along(n_out)
     # the points behind the face (depth > 4e-6 of the reference box's half
     # extent along the normal: 1e-6 for a 0.25 m box; relative so a scene
@@ -906,6 +938,12 @@ def box_box_axis(
     return BoxAxis(False, best_is_a, best_j, 0, best_axis, best_overlap)
 
 
+def _reversed(move: Optional[Approach]) -> Optional[Approach]:
+    if move:
+        return move.value().reversed()
+    return None
+
+
 def box_box_manifold(
     ca: Vec3,
     axa: Axes3,
@@ -914,6 +952,7 @@ def box_box_manifold(
     axb: Axes3,
     hb: Vec3,
     spec: Real = 0,
+    move: Optional[Approach] = None,
 ) -> ContactManifold[3]:
     """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
 
@@ -924,7 +963,9 @@ def box_box_manifold(
     1.73 times), so a box on its edge or corner was held off the floor (#325),
     and it moves the points sideways: a 0.1 m box at 50 m/s (margin 0.85 m)
     got contact points 0.527 m from its centre, and a head-on hit left it
-    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25)."""
+    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25).
+
+    `move` is how a moves relative to b in the step; see `_face_manifold`."""
     var t = cb - ca
     var found = box_box_axis(ca, axa, ha, cb, axb, hb, spec)
     if not found:
@@ -955,12 +996,12 @@ def box_box_manifold(
     if f.on_a:
         var sign = Real(1) if dot(t, f.axis) >= 0 else Real(-1)
         var n = f.axis * sign  # a -> b
-        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec)
+        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec, _reversed(move))
     else:
         # reference face on B; its outward normal points toward A (= -n).
         var sign = Real(1) if dot(-t, f.axis) >= 0 else Real(-1)
         var n = f.axis * (-sign)  # a -> b
-        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec)
+        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec, move)
 
 
 # --- sphere / capsule manifolds ----------------------------------------------

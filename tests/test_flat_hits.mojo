@@ -131,11 +131,11 @@ def main() raises:
     var mean = Real(0)
     var shots = 0
     for w in [Real(5), 10, 20, 40]:
-        for k in range(20):
+        for k in range(200):
             var sc = ContactScene6[QuatBody6]()
             _ = sc.add(QuatBody6.at_rest(Vec3(1.5, 0.6, 0, 0), Inertia3.box(1, 0.5, 0.5, 0.5)), Vec3(0.5, 0.5, 0.5, 0), True)
             var b = QuatBody6.at_rest(Vec3(0, -0.3, 0, 0), Inertia3.box(4, 2, 0.05, 0.2))
-            b.q = Quat.from_axis_angle(Vec3(0, 0, 1, 0), -0.3 - w * DT * Real(k) / 20)
+            b.q = Quat.from_axis_angle(Vec3(0, 0, 1, 0), -0.3 - w * DT * Real(k) / 200)
             b.omega = Vec3(0, 0, w, 0)
             _ = sc.add(b^, Vec3(2, 0.05, 0.2, 0), False)
             var deep = Real(0)

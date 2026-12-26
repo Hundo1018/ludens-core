@@ -5,9 +5,10 @@ A thin static wall (0.05 thick, at x = 0) and a bullet moving 1 m per step
 toward it (60 m/s, 20x the wall's thickness) from x = -2.5.
 
   1. Ordinary: a hull, an ellipsoid and a compound bullet stop at the wall
-     with CCD on (their centre never passes x = 0). At 60 m/s their speculative
-     contact stops them without CCD as well; between 1500 and 3000 m/s it does
-     not (the control: the defect is real), and CCD still does.
+     with CCD on (their centre never passes x = 0). Their speculative contact
+     stops them without CCD as well, up to 3000 m/s. A hull that another one
+     strikes 0.9 m before the wall has no such contact (the control: without
+     CCD it is past the wall at 200 to 3000 m/s), and CCD stops it.
   2. Integration: a box bullet against a one-quad trimesh wall (triangle
      candidates); a spinning compound plank (two arms, 6 rad/step tip speed
      beyond its thickness) hitting a thin post is stopped where linear CCD
@@ -83,6 +84,25 @@ def _shoot(kind: Int, ccd: Bool, speed: Real = 60, mode: Optional[CcdMode] = Non
     return mx
 
 
+def _struck(ccd: Bool, speed: Real, mode: Optional[CcdMode] = None) raises -> Real:
+    """Largest x of a hull that lies still 0.875 before the wall and is struck
+    by another at `speed`. It gets its speed inside the step, so there is no
+    speculative contact with the wall."""
+    var sc = ContactScene6[QuatBody6]()
+    _wall(sc)
+    _ = sc.add_hull(QuatBody6.at_rest(Vec3(-1, 0, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1)), _cube_verts(0.1), False)
+    var b = QuatBody6.at_rest(Vec3(-1.5, 0, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1))
+    b.vel = Vec3(speed, 0, 0, 0)
+    _ = sc.add_hull(b^, _cube_verts(0.1), False)
+    if case .some(m) = mode:
+        sc.set_ccd_mode(sc.bset.id_of(1), m)
+    var mx = Real(-1e9)
+    for _ in range(60):
+        sc.step_soft(DT, ZERO, ccd=ccd)
+        mx = max(mx, sc.bset.bodies[1].pos[0])
+    return mx
+
+
 def _sdf_shot(ccd: Bool) raises -> Real:
     """A 0.1 m hull cube at 300 m/s (5 m a step) against a static SDF slab
     |x| <= 0.1 (grid cell 0.25 with a node on x = 0, so the kink is
@@ -132,14 +152,19 @@ def main() raises:
         print("  ", names[k], "bullet at 60 m/s: max x with CCD", on, " without", off)
         s.check(on < 0, names[k] + " bullet stops at the wall with CCD")
         if k == 0:
-            # the speculative contact (its margin grows with the speed)
-            # catches a bullet at 60 m/s, so the control is a faster one
-            var far = Real(-1e9)
+            # the speculative contact (its margin grows with the speed) holds
+            # a bullet that flies straight at the wall, 3000 m/s included
+            # (#358); a hull that another one strikes has none, and is the
+            # control
             var held = Real(-1e9)
             for v in [Real(1500), 2000, 2500, 3000]:
-                far = max(far, _shoot(k, False, v))
                 held = max(held, _shoot(k, True, v))
-            print("   hull bullets at 1500 .. 3000 m/s: max x with CCD", held, " without", far)
+            print("   hull bullets at 1500 .. 3000 m/s: max x with CCD", held)
+            var far = Real(1e9)
+            for v in [Real(200), 300, 600, 1500, 3000]:
+                far = min(far, _struck(False, v))
+                held = max(held, _struck(True, v))
+            print("   a hull struck at 200 .. 3000 m/s: max x with CCD", held, " without: past the wall", far > 0.5)
             s.check(far > 0.5, "hull bullet tunnels without CCD (control)")
             s.check(held < 0, "and stops at the wall with it")
 
@@ -248,8 +273,8 @@ def main() raises:
 
     # ---- per-body modes (17.46) ----
     var bullet_only = _shoot(0, False, 60, CcdMode.bullet)
-    var off_in_on = _shoot(0, True, 2000, CcdMode.off)
-    print("  per-body CCD: BULLET with cfg.ccd off -> max x", bullet_only, "; OFF with cfg.ccd on, 2000 m/s ->", off_in_on)
+    var off_in_on = _struck(True, 2000, CcdMode.off)
+    print("  per-body CCD: BULLET with cfg.ccd off -> max x", bullet_only, "; OFF with cfg.ccd on, struck at 2000 m/s -> past the wall", off_in_on > 0.5)
     s.check(bullet_only < 0, "a CcdMode.bullet hull stops at the wall with the scene's CCD off")
     s.check(off_in_on > 0.5, "a CcdMode.off hull tunnels with the scene's CCD on")
     var ms = ContactScene6[QuatBody6]()
