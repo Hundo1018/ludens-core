@@ -2104,7 +2104,7 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
   60 dominoes after 15 s: fallen 60
   box teleported 10 cm into a stack: max speed 0.25712582  horizontal separation after 1 s 0.49909568
   two boxes at the same point: separation after 2 s 0.49982366
-[PASS] solver_stress - 11 / 11 checks
+[PASS] solver_stress - 13 / 13 checks
 --- tests/test_solvers.mojo ---
   Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 4.10527e-06 ;  IC(0)-PCG 22 iterations error 5.170703e-06 shifted 0
   shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1324883e-06 1.1324883e-06
