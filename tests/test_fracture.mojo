@@ -70,6 +70,37 @@ def _cells(src: Polytope, n: Int, seed: Int, minv: Float64) -> FragmentSet:
 
 
 # --------------------------------------------------------------- ORDINARY
+def _bonds_left(x: Real, y: Real) raises -> Int:
+    """The wall and the ball of `case_wall`, the ball aimed at (x, y): the
+    bonds that are left."""
+    var sc = ContactScene6[QuatBody6]()
+    var ground = sc.add(
+        QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 30, 1, 30)),
+        Vec3(30, 1, 30, 0),
+        True,
+    )
+    var wall = Polytope.box(0, 1.0, 0, 1.5, 1.0, 0.15)
+    var seeds = scatter_seeds(wall.bounds(), 40, 5, 0.0, 1.0, -0.15, 0.5)
+    var fs = FragmentSet(List[Polytope](), List[Int](), List[Int]())
+    voronoi_fracture(wall, seeds, 0, 1e-5, fs)
+    var set = FractureSet(2000, 0)
+    var first = set.spawn(sc, fs, ZERO, Quat.identity(), ZERO, ZERO)
+    _ = set.bond_neighbors(sc, first, 5e4)
+    _ = set.anchor(sc, first, ground, ZERO, Quat.identity(), 0.0, -1.0, 0.0, 0.0, 1e-6, 5e4)
+    for _ in range(90):
+        sc.step_soft(DT, G)
+        _ = set.poll(sc)
+    _ = sc.add_sphere(
+        QuatBody6(Vec3(x, y, -3, 0), Quat.identity(), Vec3(0, 0, 50, 0), ZERO, Inertia3.sphere(100, 0.3)),
+        0.3,
+        False,
+    )
+    for _ in range(240):
+        sc.step_soft(DT, G)
+        _ = set.poll(sc)
+    return set.live_bonds()
+
+
 def case_wall(mut s: Suite) raises:
     var sc = ContactScene6[QuatBody6]()
     var ground = sc.add(
@@ -132,7 +163,16 @@ def case_wall(mut s: Suite) raises:
     s.eqi(set.live_bonds(), bonds0 - broken, "events account for every released bond")
     s.check(thrown >= 10, "fragments are driven through the wall")
     s.eqi(in_line_after, 0, "the wall is punched open along the line of the shot")
-    s.check(set.live_bonds() >= 5 and set.live_bonds() < bonds0, "part of the structure survives")
+    # how many bonds one shot leaves is chance (3 to 11 over 48 shots a few
+    # millimetres apart), so the mean of nine decides
+    var least = set.live_bonds()
+    var sum = least
+    for k in range(1, 9):
+        var left = _bonds_left(0.002 * Real(k % 3 - 1), 1 + 0.002 * Real(k // 3 - 1))
+        least = min(least, left)
+        sum += left
+    print("  nine shots: live bonds", Float64(sum) / 9, "on average, at least", least)
+    s.check(least >= 1 and sum >= 5 * 9 and set.live_bonds() < bonds0, "part of the structure survives")
     s.check(finite, "every fragment pose is finite")
 
 
