@@ -12,7 +12,8 @@ it lies on them as on a plate. Before, it fell through both.
   2. Side view: box and ball slide over 20 seams and more at 1 to 40 m/s
      without friction, and keep their height and speed; so they do on one plate.
   3. Side view: walls, stairs, slopes, one-way tiles and `drop_through`: where
-     a 2D body of the same cross-section goes in a `World[2]`.
+     a 2D body of the same cross-section goes in a `World[2]`. Balls that come
+     slanting down on one-way tiles stay on them.
   4. Seen from above: on a seam, a corner of four cells, at the rim with the
      centre over it and beside it, on a one-way and a slope tile, over holes
      wider and narrower than the body.
@@ -245,6 +246,21 @@ def one_way_row(kind: Tile, tilt: Real, vz: Real) raises -> Tuple[Real, Real]:
         w.step(DT)
         low = min(low, w.position3(e)[1])
     return (low, w.position3(e)[1])
+
+
+def slants_through(mut dice: Dice) raises -> Bool:
+    """Seen from the side, a ball comes slanting down at up to 60 m/s on a row
+    of one-way cells: does it get through?"""
+    var w = MixedWorld(SIDE)
+    var cell = [Real(0.1), Real(0.25), Real(0.5), Real(1)][dice.below(4)]
+    var g = filled(Vec2(-10, -cell), cell, Int(Real(80) / cell), 1, Tile.one_way)
+    g.friction = 0
+    w.w2s[0].set_tiles(g^)
+    var r = dice.next(0.05, 0.4)
+    var e = w.add_3d(Shape3.sphere(r), Vec3(dice.next(-1, 1), r + dice.next(0.01, 1), 0, 0), Quat.identity(), Motion.dynamic, 1)
+    w.w3.v[w.body(e).slot] = Vec3(exp_between(dice, 2, 60), -exp_between(dice, 2, 60), 0, 0)
+    run(w, 40)
+    return w.position3(e)[1] < 0
 
 
 def past_wall(cell: Real, ball: Bool, fast: Real, turn: Real) raises -> Bool:
@@ -1095,6 +1111,12 @@ def main() raises:
             for turn in range(6):
                 past += Int(past_wall(cell, turn == 5, fast, Real(turn) * 17))
     s.eqi(past, 0, "54 bodies fly in the plane at a wall one cell thick, at 40 to 2000 m/s: none gets through")
+
+    var slant = Dice(363)
+    var fell = 0
+    for _ in range(1500):
+        fell += Int(slants_through(slant))
+    s.eqi(fell, 0, "1500 balls come slanting down on one-way cells: get through")
 
     # 4. seen from above
     var crate = Shape3.box(0.5, 0.5, 0.5)
