@@ -333,7 +333,7 @@ def main() raises:
         var missed = 0
         var other = 0
         for _ in range(3000):
-            var f = (Real(0), False)
+            var f: Tuple[Real, Bool]
             if kind < 4:
                 var g = random_2d(dice, kind)
                 f = (g[0], g[1])
