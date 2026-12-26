@@ -1,4 +1,4 @@
-# tier: component
+# tier: integration
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.aabb import AABB, AABB3
@@ -33,6 +33,97 @@ def _keys(p: List[Pair], n: Int) -> List[Int]:
         k.append(min(p[i].a, p[i].b) * n + max(p[i].a, p[i].b))
     sort(k)
     return k^
+
+
+def _box(x: Real, y: Real, z: Real, half: Real) -> AABB[3]:
+    return AABB[3].from_center(Vec3(x, y, z, 0), Vec3(half, half, half, 0))
+
+
+def _agree(mut tree: DbvhBroadPhase[3], items: List[BoxProxy[3]], n: Int) raises -> Bool:
+    """The pairs of `items` and what overlaps every 97th box, against
+    `BruteForce`; proxies are below `n`."""
+    var brute = BruteForce[3]()
+    tree.rebuild(items)
+    brute.rebuild(items)
+    var pt = List[Pair]()
+    var pb = List[Pair]()
+    tree.pairs(pt)
+    brute.pairs(pb)
+    var ok = _keys(pt, n) == _keys(pb, n)
+    for i in range(0, len(items), 97):
+        var qt = List[Int]()
+        var qb = List[Int]()
+        tree.query_region(items[i].box, qt)
+        brute.query_region(items[i].box, qb)
+        sort(qt)
+        sort(qb)
+        ok = ok and qt == qb
+    return ok
+
+
+def _sorted_arrivals(mut s: Suite) raises:
+    """Bodies often join in the order of their place: a floor, a wall, a
+    track. Without rotations each made the tree a chain as deep as it had
+    boxes, and the first `rebuild` took 723 ms for 10,000 (issue #310)."""
+    comptime N = 10000
+    for shape in range(4):
+        var name: String
+        var items = List[BoxProxy[3]]()
+        for i in range(N):
+            var x = 3 * Real(i)
+            if shape == 0:
+                items.append(BoxProxy[3](i, _box(x, 0, 0, 1)))
+            elif shape == 1:
+                items.append(BoxProxy[3](i, _box(-x, 0, 0, 1.6)))  # neighbours overlap
+            elif shape == 2:
+                items.append(BoxProxy[3](i, _box(3 * Real(i % 100), 0, 3 * Real(i // 100), 1)))
+            else:
+                # the same row over one floor as long as all of it
+                items.append(BoxProxy[3](i, _box(x, 0, 0, 1) if i > 0 else AABB[3](Vec3(-9, -2, -9, 0), Vec3(3 * N, -0.5, 9, 0))))
+        if shape == 0:
+            name = "a row"
+        elif shape == 1:
+            name = "a row backwards, neighbours overlapping"
+        elif shape == 2:
+            name = "100 rows of 100"
+        else:
+            name = "a row on one floor"
+        var tree = DbvhBroadPhase[3]()
+        var ok = _agree(tree, items, N)
+        var high = tree.height()
+        # every box moves out of its margin, then every other one leaves
+        for i in range(N):
+            var b = items[i].box
+            items[i].box = AABB[3](b.min + Vec3(0.5, 0, 0.7, 0), b.max + Vec3(0.5, 0, 0.7, 0))
+        ok = _agree(tree, items, N) and ok
+        high = max(high, tree.height())
+        var half = List[BoxProxy[3]]()
+        for i in range(0, N, 2):
+            half.append(items[i])
+        ok = _agree(tree, half, N) and ok and tree.leaf_count() == N // 2
+        ok = _agree(tree, items, N) and ok and tree.leaf_count() == N
+        high = max(high, tree.height())
+        s.check(ok, name + ": pairs and overlaps equal BruteForce after a move, half leaving and coming back")
+        # 14 levels hold 10,000 boxes at best
+        s.check(high <= 40, name + ": " + String(high) + " levels for 10,000 boxes, at most 40")
+
+
+def _odd_boxes(mut s: Suite) raises:
+    """Boxes a scene can hold that say nothing about surface: all in one
+    place, no size, as large as a number can be."""
+    var tree = DbvhBroadPhase[3]()
+    var items = List[BoxProxy[3]]()
+    s.check(_agree(tree, items, 1) and tree.height() == 0, "no boxes")
+    for i in range(600):
+        items.append(BoxProxy[3](i, _box(0, 0, 0, 1)))
+    s.check(_agree(tree, items, 1000) and tree.height() <= 40, "600 equal boxes: " + String(tree.height()) + " levels")
+    for i in range(600, 800):
+        items.append(BoxProxy[3](i, _box(Real(i), 0, 0, 0)))
+    for i in range(800, 803):
+        items.append(BoxProxy[3](i, _box(0, 0, 0, 1e30)))
+    s.check(_agree(tree, items, 1000) and tree.leaf_count() == 803, "with points and three boxes of 1e30 m")
+    items.clear()
+    s.check(_agree(tree, items, 1) and tree.leaf_count() == 0 and tree.height() == 0, "all of them gone")
 
 
 def main() raises:
@@ -170,4 +261,6 @@ def main() raises:
     print("  1e4 boxes, 5 frames: brute-force pairs", pairs_seen)
     s.check(big_ok and pairs_seen > 1000, "1e4 boxes, 5 jitter frames and a teleport: pair keys equal BruteForce")
 
+    _sorted_arrivals(s)
+    _odd_boxes(s)
     s.finish()
