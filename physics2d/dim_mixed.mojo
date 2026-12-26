@@ -1348,6 +1348,8 @@ struct MixedWorld(Movable):
         return True
 
     def add_3d(mut self, shape: Shape3, pos: Vec3, rot: Quat, motion: Motion, density: Real = 1) raises -> EntityId:
+        if shape.kind == ShapeKind.hull:
+            raise Error("MixedWorld.add_3d: a hull has no shadow and no section yet")
         var b = self.w3.add_body(shape, pos, rot, motion, density)
         var e = _Entity(3, b)
         e.shape = shape

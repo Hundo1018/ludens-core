@@ -10,7 +10,7 @@ A capsule is a line grown by a radius, so its contact is that of the line.
     least overlap out of the 3 faces and the 3 cross products.
   * With a capsule: the nearest points, or the two ends of the part where the
     capsules run beside each other. Lines at an angle are beside each other
-    only as far as they stay in line with the normal (`_IN_LINE`), so the two
+    only as far as they stay in line with the normal (`line3`), so the two
     points close up into one as the angle grows.
 
 References: Gregorius, "Robust Contact Creation for Physics Simulations" (GDC
@@ -18,101 +18,19 @@ References: Gregorius, "Robust Contact Creation for Physics Simulations" (GDC
 """
 
 from std.math import sqrt
-from geometry.vec import Real, Vec3, dot, cross, tangent_basis
+from geometry.vec import Real, Vec3, dot, cross
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
 from collision.collider_set import ShapeKind
 from collision.manifold import ContactManifold, box_box_manifold, sphere_box_manifold, sphere_sphere_manifold
 from collision.toi import swept_box_toi
 from .distance2d import CAST_TOLERANCE
+from .collide_hull import cast_hull, collide_hull
+from .line3 import FACE_FIRST, Line3, line_line, nearest_lines
 from .shape3d import Shape3
 
 comptime _FLAT: Real = 0.9962  # cosine of 5 degrees: a normal so near a face's is that face's contact
-comptime _IN_LINE: Real = 0.1  # two lines are beside each other up to this sideways distance, relative to their distance
-comptime _FACE_FIRST: Real = 0.95  # an edge's overlap has to be this much smaller than a face's
 comptime _CAST_ITERS = 32
-
-
-@fieldwise_init
-struct _Line(Copyable, ImplicitlyCopyable, Movable):
-    """The axis of a capsule, or an edge of a box: `c` +- `u` `hl`, grown by `r`."""
-
-    var c: Vec3
-    var u: Vec3
-    var hl: Real
-    var r: Real
-
-
-def _nearest_lines(a: _Line, b: _Line) -> Tuple[Real, Real]:
-    """Where on each line, from its centre, it is nearest the other."""
-    var d = b.c - a.c
-    var ab = dot(a.u, b.u)
-    var ad = dot(a.u, d)
-    var bd = dot(b.u, d)
-    var den = 1 - ab * ab
-    var s: Real
-    if den > 1e-6:
-        s = min(max((ad - ab * bd) / den, -a.hl), a.hl)
-    else:  # parallel: the middle of the part where they are side by side
-        var reach = abs(ab) * b.hl
-        s = Real(0.5) * (min(max(ad - reach, -a.hl), a.hl) + min(max(ad + reach, -a.hl), a.hl))
-    var t = min(max(ab * s - bd, -b.hl), b.hl)
-    s = min(max(ad + ab * t, -a.hl), a.hl)
-    return (s, t)
-
-
-def _line_line(a: _Line, b: _Line, spec: Real) -> ContactManifold[3]:
-    """From a to b, for the real radii; depths negative when apart."""
-    var st = _nearest_lines(a, b)
-    var pa = a.c + a.u * st[0]
-    var pb = b.c + b.u * st[1]
-    var d = pb - pa
-    var gap = sqrt(dot(d, d))
-    var both = a.r + b.r
-    if gap - both > spec:
-        return ContactManifold[3].miss()
-    var n: Vec3
-    if gap > Real(1e-5) * both:
-        n = d * (Real(1) / gap)
-    else:  # the lines meet
-        n = cross(a.u, b.u)
-        var l = sqrt(dot(n, n))
-        n = n * (Real(1) / l) if l > 1e-4 else tangent_basis(a.u)[0]
-        if dot(n, b.c - a.c) < 0:
-            n = -n
-    var m = ContactManifold[3].hit_along(n)
-    var ab = dot(a.u, b.u)
-    if abs(ab) > 0.5:
-        # b's ends, along a, and how fast b goes sideways from there
-        var ad = dot(a.u, b.c - a.c)
-        var lo = max(ad - abs(ab) * b.hl, -a.hl)
-        var hi = min(ad + abs(ab) * b.hl, a.hl)
-        var side = abs(dot(b.u, cross(n, a.u))) / abs(ab)
-        if side * (hi - lo) > _IN_LINE * gap:
-            var far = _IN_LINE * gap / side
-            lo = max(lo, st[0] - far)
-            hi = min(hi, st[0] + far)
-        if hi - lo > Real(0.1) * max(a.r, b.r):
-            var deepest = spec - 1e30
-            var nearest = 0
-            var off: Real = 1e30
-            for at in [lo, hi]:
-                var qa = a.c + a.u * at
-                var qb = b.c + b.u * ((at - ad) / ab)
-                var sep = dot(qb - qa, n) - both
-                if sep <= spec:
-                    if abs(at - st[0]) < off:
-                        off = abs(at - st[0])
-                        nearest = m.count
-                    deepest = max(deepest, -sep)
-                    m.add(Real(0.5) * (qa + n * a.r + qb - n * b.r), -sep)
-            if m.count > 0:
-                if deepest < both - gap:  # the normal leans along the lines: neither end is the nearest place
-                    m.points[nearest] = Real(0.5) * (pa + n * a.r + pb - n * b.r)
-                    m.depths[nearest] = both - gap
-                return m
-    m.add(Real(0.5) * (pa + n * a.r + pb - n * b.r), both - gap)
-    return m
 
 
 def _nearest_t(p: Vec3, d: Vec3, h: Vec3) -> Real:
@@ -245,8 +163,8 @@ def _capsule_box(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
             var ax = b.a0 if j == 0 else (b.a1 if j == 1 else b.a2)
             var c = on
             c[j] = 0
-            var edge = _Line(b.c + b.a0 * c[0] + b.a1 * c[1] + b.a2 * c[2], ax, b.h[j], 0)
-            return _line_line(_Line(a.c, a.a1, a.h[1], a.r), edge, spec)
+            var edge = Line3(b.c + b.a0 * c[0] + b.a1 * c[1] + b.a2 * c[2], ax, b.h[j], 0)
+            return line_line(Line3(a.c, a.a1, a.h[1], a.r), edge, spec)
     var m = ContactManifold[3].hit_along(-out)
     var corner = on + n * (Real(0.5) * (gap - a.r))
     m.add(b.c + b.a0 * corner[0] + b.a1 * corner[1] + b.a2 * corner[2], a.r - gap)
@@ -277,7 +195,7 @@ def _capsule_in_box(a: Shape3, b: Shape3, p: Vec3, u: Vec3, spec: Real) -> Conta
         if dot(l, p) < 0:
             l = -l
         var deep = dot(abs(l), b.h) - dot(l, p)
-        if deep < best * _FACE_FIRST:
+        if deep < best * FACE_FIRST:
             best = deep
             edge = j
             across = l
@@ -310,8 +228,8 @@ def _capsule_in_box(a: Shape3, b: Shape3, p: Vec3, u: Vec3, spec: Real) -> Conta
     )
     c[edge] = 0
     var ax = b.a0 if edge == 0 else (b.a1 if edge == 1 else b.a2)
-    var rim = _Line(b.c + b.a0 * c[0] + b.a1 * c[1] + b.a2 * c[2], ax, b.h[edge], 0)
-    var st = _nearest_lines(_Line(a.c, a.a1, hl, a.r), rim)
+    var rim = Line3(b.c + b.a0 * c[0] + b.a1 * c[1] + b.a2 * c[2], ax, b.h[edge], 0)
+    var st = nearest_lines(Line3(a.c, a.a1, hl, a.r), rim)
     var m = ContactManifold[3].hit_along(-out)
     m.add(Real(0.5) * (a.c + a.a1 * st[0] - out * a.r + rim.c + rim.u * st[1]), best + a.r)
     return m
@@ -331,6 +249,8 @@ def _ball_on_line(ball: Shape3, a: Shape3) -> Vec3:
 def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
     """Normal from a to b; `depths[k]` is the penetration of the real shapes
     (negative = apart). Points up to `spec` apart are kept."""
+    if a.kind == ShapeKind.hull or b.kind == ShapeKind.hull:
+        return collide_hull(a, b, spec)
     var hs = spec * Real(0.5)
     var m: ContactManifold[3]
     match a.kind:
@@ -338,7 +258,7 @@ def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
             if b.kind == ShapeKind.box:
                 return _capsule_box(a, b, spec)
             if b.kind == ShapeKind.capsule:
-                return _line_line(_Line(a.c, a.a1, a.h[1], a.r), _Line(b.c, b.a1, b.h[1], b.r), spec)
+                return line_line(Line3(a.c, a.a1, a.h[1], a.r), Line3(b.c, b.a1, b.h[1], b.r), spec)
             m = sphere_sphere_manifold(_ball_on_line(b, a), a.r + hs, b.c, b.r + hs)
         case .sphere:
             if b.kind == ShapeKind.box:
@@ -416,6 +336,8 @@ def _cast_round(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
 
 def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
     """First fraction of `d` at which `a` touches `b`; no rotation."""
+    if a.kind == ShapeKind.hull or b.kind == ShapeKind.hull:
+        return cast_hull(a, d, b)
     if a.kind == ShapeKind.sphere:
         return _cast_ball(a.c, a.r, d, b)
     if b.kind == ShapeKind.sphere:

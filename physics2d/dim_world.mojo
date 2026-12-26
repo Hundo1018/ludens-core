@@ -40,7 +40,7 @@ position (`match_points`).
 """
 
 from std.math import sqrt, isfinite
-from std.memory import bitcast
+from std.memory import ArcPointer, bitcast
 from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross, tangent_basis
 from geometry.quat import Quat
 from geometry.aabb import AABB
@@ -114,7 +114,9 @@ from .dim_joint import (
     SHORTEST,
 )
 from .distance2d import cast, distance
-from .shape3d import Shape3
+from .collide_hull import hull_over
+from .hull3 import Hull3
+from .shape3d import HullRef, Shape3
 from .collide3d import cast3, collide3
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
@@ -166,6 +168,9 @@ def shape_mass[D: Int](s: ShapeT[D], density: Real) -> Tuple[Real, VT[D], BT[D]]
         return (md.mass, rebind[VT[D]](md.center), rebind[BT[D]](md.inertia))
     else:
         var p = rebind[Shape3](s)
+        if p.kind == ShapeKind.hull:
+            ref h = p.poly()
+            return (density * h.volume, rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](h.inertia * density))
         if p.kind == ShapeKind.capsule:
             var hl = p.h[1]
             var rr = p.r * p.r
@@ -224,7 +229,7 @@ struct _SweepHit(Copyable, ImplicitlyCopyable, Movable):
 
 @fieldwise_init
 struct _Past3(Way):
-    """Past a sphere, a box or a capsule that turns about its centre."""
+    """Past a sphere, a box, a capsule or a hull that turns about its centre."""
 
     var shape: Shape3
     var arm: Vec3  # from its centre to the ball's at the start
@@ -238,6 +243,8 @@ struct _Past3(Way):
             return sqrt(dot(p, p)) - self.shape.r
         if self.spin != 0:
             p = Quat.from_axis_angle(self.axis, -self.spin * t).rotate(p)
+        if self.shape.kind == ShapeKind.hull:
+            return hull_over(self.shape, p)
         var off = Vec3(0, 0, 0, 0)
         off[0] = max(abs(dot(p, self.shape.a0)) - self.shape.h[0], Real(0))
         off[1] = max(abs(dot(p, self.shape.a1)) - self.shape.h[1], Real(0))
@@ -282,6 +289,8 @@ def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
         var o = p - s.c
         if s.kind == ShapeKind.sphere:
             return dot(o, o) > s.r * s.r
+        if s.kind == ShapeKind.hull:
+            return hull_over(s, o) > 0
         if s.kind == ShapeKind.capsule:
             var off = o - s.a1 * min(max(dot(o, s.a1), -s.h[1]), s.h[1])
             return dot(off, off) > s.r * s.r
@@ -303,6 +312,8 @@ def shape_inner_radius[D: Int](s: ShapeT[D], center: VT[D]) -> Real:
         return r + p.radius
     else:
         var b = rebind[Shape3](s)
+        if b.kind == ShapeKind.hull:
+            return b.poly().inner
         return b.r if b.kind != ShapeKind.box else min(b.h[0], min(b.h[1], b.h[2]))
 
 
@@ -326,6 +337,8 @@ def shape_inset[D: Int](s: ShapeT[D], by: Real) -> ShapeT[D]:
         return rebind[ShapeT[D]](q)
     else:
         var b = rebind[Shape3](s)
+        if b.kind == ShapeKind.hull:
+            return rebind[ShapeT[D]](Shape3._with(b, b.h, by))  # `Hull3.core`, whatever `by` is
         if b.kind != ShapeKind.box:
             return rebind[ShapeT[D]](Shape3._with(b, b.h, b.r - by))
         return rebind[ShapeT[D]](Shape3._with(b, b.h - Vec3(by, by, by, 0), 0))
@@ -686,6 +699,10 @@ struct JointId(Copyable, ImplicitlyCopyable, Movable):
     var gen: UInt32
 
 
+def _address(h: ArcPointer[Hull3]) -> HullRef:
+    return Pointer(to=h[]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+
+
 struct World[D: Int](Movable):
     comptime V = VT[Self.D]
     comptime B = BT[Self.D]
@@ -724,6 +741,7 @@ struct World[D: Int](Movable):
     var gen: List[UInt32]
     var motion: List[Motion]
     var shape: List[Self.S]  # body frame
+    var hulls: List[ArcPointer[Hull3]]  # what shapes of kind `hull` point to; never removed
     var local_center: List[Self.V]
     var c: List[Self.V]  # world centre of mass
     var q: List[Self.R]
@@ -851,6 +869,7 @@ struct World[D: Int](Movable):
         self.gen = List[UInt32]()
         self.motion = List[Motion]()
         self.shape = List[Self.S]()
+        self.hulls = List[ArcPointer[Hull3]]()
         self.local_center = List[Self.V]()
         self.c = List[Self.V]()
         self.q = List[Self.R]()
@@ -945,6 +964,21 @@ struct World[D: Int](Movable):
     # ------------------------------------------------------------------
     # bodies
 
+    def hull(mut self, var h: Hull3) -> Shape3:
+        """A shape for `add_body`, for as many bodies as wanted. Its vertices
+        live as long as this world."""
+        comptime assert Self.D == 3, "a hull is 3D; in 2D: Poly2.polygon"
+        self.hulls.append(ArcPointer(h^))
+        return Shape3._of(_address(self.hulls[len(self.hulls) - 1]))
+
+    def _has(self, s: Shape3) -> Bool:
+        if s.kind != ShapeKind.hull:
+            return True
+        for h in self.hulls:
+            if _address(h) == s._hull.value():
+                return True
+        return False
+
     def add_body(mut self, shape: Self.S, pos: Self.V, rot: Self.R, motion: Motion, density: Real = 1) raises -> BodyId:
         """A body whose `shape` is in its own frame, origin at `pos`. Mass
         and inertia come from `density` (kg / m^D)."""
@@ -952,6 +986,9 @@ struct World[D: Int](Movable):
             raise Error("World.add_body: density must be finite and > 0")
         if not vfinite[Self.D](pos):
             raise Error("World.add_body: position is not finite")
+        comptime if Self.D == 3:
+            if not self._has(rebind[Shape3](shape)):
+                raise Error("World.add_body: a hull of another world (World.hull)")
         var md = shape_mass[Self.D](shape, density)
         var zero = Self.V(0)
         var slot: Int
