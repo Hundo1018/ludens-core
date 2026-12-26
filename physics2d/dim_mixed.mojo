@@ -2395,7 +2395,7 @@ struct MixedWorld(Movable):
             var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j]
             var sb = s.placed.bounds()
             if not (ob[0][0] > sb[1][0] + spec or ob[1][0] < sb[0][0] - spec or ob[0][1] > sb[1][1] + spec or ob[1][1] < sb[0][1] - spec):
-                m = collide(s.placed, ws, spec)
+                m = collide(ws, s.placed, spec).flipped()
         if over:
             side = self._lies_on(s, j, Plate(ws), met, dt, m, pts)
             if side != 0:
