@@ -3455,13 +3455,17 @@ struct MixedWorld(Movable):
         if m2 > cap * cap:
             roll = roll * (cap / sqrt(m2))
         var now = roll + n * spin
-        var j = now - had
+        self._push_turn(pk, a, b, held, sa, sb, now - had)
+        return now
+
+    @always_inline
+    def _push_turn(mut self, pk: Int, a: Int, b: Int, held: Bool, sa: Real, sb: Real, j: Vec3):
+        """Angular impulse -j on 3D body a, +j on 2D body b (`held`: none)."""
         # an infinite limit times no inverse mass is NaN (`World._apply`)
         if self.w3.inv_m[a] > 0:
             self.w3.w[a] = self.w3.w[a] - self.w3.inv_i[a].matvec(j) * sa
-        if b >= 0 and self.w2s[pk].inv_m[b] > 0:
-            self.w2s[pk].w[b] = self.w2s[pk].w[b] + ib * dot(j, pn)
-        return now
+        if not held and b >= 0 and self.w2s[pk].inv_m[b] > 0:
+            self.w2s[pk].w[b] = self.w2s[pk].w[b] + self.w2s[pk].inv_i[b] * sb * dot(j, self.planes[pk].n)
 
     def _flies_past(self, s: _Slice, j: Int, m: Manifold2, dt: Real, cell: Int) -> Bool:
         """Does a ball pass 2D body j or a tile (-1) without its cross-section
@@ -3733,6 +3737,7 @@ struct MixedWorld(Movable):
                         var keep = min(min(old.scale_a / new.scale_a, old.scale_b / new.scale_b), Real(1))
                         new.normal_impulse = old.normal_impulse * keep
                         new.tangent_impulse = old.tangent_impulse * keep
+                        new.turn = old.turn * keep
                         if f.b < 0 and old.cell != new.cell:
                             # on a seam it stays with the cell that it had: its touch goes on
                             var p = self.planes[f.plane].to_plane(self.w3.c[f.a] + new.r)
@@ -3761,9 +3766,9 @@ struct MixedWorld(Movable):
             var a = self.faces[k].a
             var b = self.faces[k].b
             var m = self._moving(pk, a, b)
+            var first = k
             while k < len(self.faces) and self.faces[k].of_pair(pk, a, b):
                 ref f = self.faces[k]
-                f.turn = Vec3(0, 0, 0, 0)
                 # the 3D body takes the normal impulse and -tangent; the 2D body the reverse
                 var j3 = f.normal * f.normal_impulse - f.t1 * f.tangent_impulse[0] - f.t2 * f.tangent_impulse[1]
                 var j2 = f.tangent_impulse
@@ -3772,6 +3777,10 @@ struct MixedWorld(Movable):
                 self._face_push(f, j3, j2, m)
                 k += 1
             self._moved(pk, a, b, m)
+            for i in range(first, k):
+                var f = self.faces[i]
+                if f.mat.rolling > 0 or f.mat.spinning > 0:
+                    self._push_turn(pk, a, b, f.held_still, f.scale_a, f.scale_b, f.turn)
 
     def _face_solve(mut self, inv_h: Real, s: Soft, use_bias: Bool):
         """The rows of a pair follow each other: where its bodies are, and
@@ -4002,6 +4011,7 @@ struct MixedWorld(Movable):
             if old >= 0:
                 var oc = self.prev_cross[old]
                 from_points = match_points(self.cross_points, ct.first, ct.count, self.prev_cross_points, oc.first, oc.count)
+                self.cross[k].turn = oc.turn * keep
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
                 var q = Int(from_points[p - ct.first])
@@ -4059,8 +4069,9 @@ struct MixedWorld(Movable):
 
     def _cross_warm_start(mut self):
         for k in range(len(self.cross)):
-            self.cross[k].turn = Vec3(0, 0, 0, 0)
             var ct = self.cross[k]
+            if ct.mat.rolling > 0 or ct.mat.spinning > 0:
+                self._push_turn(ct.plane, ct.a, ct.b, ct.b < 0, self.w3._cs(ct.a), self._scale2(ct.plane, ct.b), ct.turn)
             var pl = self.planes[ct.plane]
             var t = right_perp(ct.normal)
             var m = self._moving(ct.plane, ct.a, ct.b)
