@@ -72,7 +72,8 @@ from physics2d.dim_world import Material, Shape3, SHAPE3_SPHERE, shape_place
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
-from physics2d.dim_over import outside, plate_cast
+from physics2d.dim_over import plate_cast
+from physics2d.flyby import outside
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0

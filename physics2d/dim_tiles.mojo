@@ -28,7 +28,8 @@ from geometry.vec import Real, Vec2, dot
 from .shape2d import Poly2, dot2, len2
 from .collide2d import LINEAR_SLOP
 from .dim_world import Shape3
-from .dim_over import FACE_DEPTH, RIM_SLACK, Above, OverPoint, Sheet, flies_past, top_over, _Span
+from .dim_over import FACE_DEPTH, RIM_SLACK, Above, OverPoint, Sheet, top_over, _Span
+from .flyby import flies_past
 from .tile2d import Side, Tile, TileGrid2, _covers, floor_real, outer_corner, solid_around
 
 comptime _HAIR: Real = 1e-4  # m: two ways to compute one place are no farther apart, for bodies up to 100 m
