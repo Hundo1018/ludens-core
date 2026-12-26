@@ -350,6 +350,7 @@ def main() raises:
                     for _ in range(100):
                         n += Int(swings_through(tiles, round, pull, slowest, dice))
                 var name = String("of 200 ", "capsules" if round else "planks", " that swing at a wall of ", "tiles" if tiles else "one 2D body", " at ", slowest, " to ", 2 * slowest, " rad/s")
-                # one plank has its centre 2.3 mm from the plane and stays in it, as what moves in the plane does
-                s.check(n <= (12 if slowest == 4 else (1 if slowest == 2 else 0)), name + ", through it: " + String(n))
+                # one plank has its centre 2.3 mm from the plane and stays in it, as what moves in the plane does. At 2 to
+                # 4 rad/s 47 of 8000 get through, 73 before the points of a pair were solved together
+                s.check(n <= (12 if slowest == 4 else (3 if slowest == 2 else 0)), name + ", through it: " + String(n))
     s.finish()

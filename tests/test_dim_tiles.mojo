@@ -1256,7 +1256,8 @@ def main() raises:
             var r = plank_in_hole(cell, p[0], p[1])
             worst = max(worst, r[0])
             asleep += Int(r[1])
-    s.check(worst < 1e-4 and asleep == 15, "15 planks stuck in a hole lie as between four plates: " + String(worst) + " m apart, " + String(asleep) + " asleep")
+    # one body in a pair with all its tiles, against four pairs
+    s.check(worst < 1e-3 and asleep == 15, "15 planks stuck in a hole lie as between four plates: " + String(worst) + " m apart, " + String(asleep) + " asleep")
     past = 0
     for cell in [Real(1), Real(0.25)]:
         for pull in [Real(0), Real(-10)]:

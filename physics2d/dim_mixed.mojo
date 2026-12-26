@@ -167,6 +167,7 @@ from .hull3 import Hull3
 from .hull_plane import few_corners, hull_chord, hull_extent, hull_section_points, hull_shadow_points
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
+from .dim_math import SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .dim_world import (
     World,
     Shape3,
@@ -835,6 +836,7 @@ struct _CrossPoint(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var approach: Real  # closing speed when the tick began
     var total: Real  # normal and tangent impulse of the tick so far
     var total_t: Real
+    var aim: SolverAim  # of this substep
 
     @always_inline
     def anchor(self) -> Vec3:
@@ -1006,6 +1008,10 @@ struct _Cross(Copyable, ImplicitlyCopyable, Movable):
     var gen_b: UInt32
     var scale_a: Real  # contact mass scales of this tick (`World._cs`)
     var scale_b: Real
+
+    @always_inline
+    def of_pair(self, plane: Int, a: Int, b: Int) -> Bool:
+        return self.b == b and self.a == a and self.plane == plane
 
 
 @always_inline
@@ -2424,7 +2430,7 @@ struct MixedWorld(Movable):
         # thin or standing on a corner there: the side of its centre first
         for turn in range(2):
             var side = s.side if turn == 0 else (ABOVE + BELOW) - s.side
-            if sides & side != 0 and points_over(self.w3.world_shape[s.a], self._above(s, j, side, dt), plate, pts):
+            if sides & side != 0 and points_over(self.w3.world_shape[s.a], self._arriving(s, j, side, dt), plate, pts):
                 return side
             if s.tips & ~sides & side != 0 and (met == 0 or met == STOOD) and self._tips_on(s, j, side, plate, m, dt, pts):
                 return side
@@ -2553,7 +2559,15 @@ struct MixedWorld(Movable):
         var w2 = self.w2s[s.plane].w[j] if j >= 0 else Real(0)
         var r = _reach(self.w3.shape[s.a])
         var fast = sqrt(dot(v, v)) + sqrt(dot(w, w)) * r + len2(v2) + abs(w2) * (len2(at - at2) + r)
-        return Above(pl.u, pl.v, pl.n * up, at, up * s.centre[2], v, w, at2, v2, w2, dt, fast * dt)
+        return Above(pl.u, pl.v, pl.n * up, at, up * s.centre[2], v, w, at2, v2, w2, dt, fast * dt, Vec2(0, 0), 0)
+
+    def _arriving(self, s: _Slice, j: Int, side: Int, dt: Real) -> Above:
+        """`_above` where a box or a hull comes down."""
+        var look = self._above(s, j, side, dt)
+        ref ws = self.w3.world_shape[s.a]
+        if ws.kind != ShapeKind.box and ws.kind != ShapeKind.hull:
+            return look
+        return look.arriving(_extent(ws, look.toward * -1))
 
     def _met(self, s: _Slice, j: Int) -> Int:
         """How the 3D body of `s` and 2D body j met in the last tick, or when
@@ -3216,15 +3230,16 @@ struct MixedWorld(Movable):
         var pts = List[OverPoint]()
         var on = List[CellMark]()
         if sides != 0:
-            if lay == 0:
+            var comes = lay == 0
+            if comes:
                 lay = s.side if sides & s.side != 0 else (ABOVE + BELOW) - s.side
-            self._over_tiles(me, sides, lay, sunk != 0, cells^, dt, pts, on)
+            self._over_tiles(me, sides, lay, sunk != 0, comes, cells^, dt, pts, on)
         var in_plane = s.aside and abs(s.centre[2]) <= FACE_DEPTH
         if len(pts) == 0 and s.across and not in_plane and self._in_tiles(s):
             # it came into the tiles where no rule let it land, and has no way out in the plane: a box that turned under
             # the rim of a hole went on through the floor beside it. One that starts in a wall and moves in the plane
             # stays there, as a 2D body does
-            self._over_tiles(me, s.side, s.side, True, List[CellMark](), dt, pts, on)
+            self._over_tiles(me, s.side, s.side, True, False, List[CellMark](), dt, pts, on)
         if len(pts) <= OVER_MAX:
             for k in range(len(pts)):
                 self._face_add(s, -1, on[k].side, pts[k], on[k].cell)
@@ -3321,6 +3336,7 @@ struct MixedWorld(Movable):
         sides: Int,
         rest: Int,
         sunk: Bool,
+        comes: Bool,
         var cells: List[CellMark],
         dt: Real,
         mut pts: List[OverPoint],
@@ -3330,16 +3346,19 @@ struct MixedWorld(Movable):
         normal, and for each the cell and the side of the plane. `sides` are
         those on which it may lie, `rest` the one on cells that are deep in
         it and not one of `cells`. `sunk`: its cross-section is in the
-        tiles."""
+        tiles. `comes`: it did not lie on them in the last tick."""
         var pk = s.plane
         ref g = self.w2s[pk].tiles
-        var sheet = TileSheet(g, Vec2(s.centre[0], s.centre[1]), s.half, self._pressed(pk), cells^, rest, s.across, sunk)
+        var at = Vec2(s.centre[0], s.centre[1])
+        if comes:
+            at = at + self._arriving(s, -1, rest, dt).go
+        var sheet = TileSheet(g, at, s.half, self._pressed(pk), cells^, rest, s.across, sunk)
         var found = List[OverPoint]()
         for turn in range(2 if s.across else 1):
             sheet.side = rest if turn == 0 else (ABOVE + BELOW) - rest
             if sides & sheet.side == 0:
                 continue
-            var look = self._above(s, -1, sheet.side, dt)
+            var look = self._arriving(s, -1, sheet.side, dt) if comes else self._above(s, -1, sheet.side, dt)
             look.at = Vec2(0, 0)
             look.at2 = Vec2(0, 0)
             # through the plane: `keeps` says of each point whether it holds, however deep it is
@@ -3553,10 +3572,10 @@ struct MixedWorld(Movable):
                         # not in the 2D body yet: an end that is already beyond its
                         # face stops, and is pushed back once the section touches
                         nearer = min(nearer, cp.separation)
-                    self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0))
+                    self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0, SolverAim(0, 1, 0)))
                 npts += 2
             else:
-                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, single, False, 0, 0, 0))
+                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, single, False, 0, 0, 0, SolverAim(0, 1, 0)))
                 npts += 1
         if a_dyn != b_dyn and (j < 0 or self.w3.motion[i] == Motion.static or self.w2s[pk].motion[j] == Motion.static):
             var deepest: Real = 0
@@ -3594,7 +3613,7 @@ struct MixedWorld(Movable):
         var pl = self.planes[pk]
         var up: Real = 1 if side == ABOVE else -1
         var q3 = pl.to_plane(self.w3.c[i] + p.r)
-        var rb = Vec2(q3[0], q3[1]) - self.w2s[pk].c[j] if j >= 0 else Vec2(0, 0)
+        var rb = Vec2(q3[0], q3[1]) + p.go - self.w2s[pk].c[j] if j >= 0 else Vec2(0, 0)
         if p.sep < -SWEEP_INSET * shape_inner_radius[3](self.w3.shape[i], self.w3.local_center[i]):
             self._deep3.append(i)
         var approach = -dot(self.w3.v[i] + cross(self.w3.w[i], p.r), p.normal)
@@ -3768,18 +3787,36 @@ struct MixedWorld(Movable):
             var dca = self.w3.c[a] - self.w3.c0[a]
             var dqb = rot_delta[2](self.w2s[pk].q[b], self.w2s[pk].q0[b]) if b >= 0 else Rot2.identity()
             var dcb = self.w2s[pk].c[b] - self.w2s[pk].c0[b] if b >= 0 else Vec2(0, 0)
+            var first = k
+            var hit = False
             while k < len(self.faces) and self.faces[k].of_pair(pk, a, b):
+                var had = self.faces[k].normal_impulse
                 self._face_normal(k, m, dqa, dca, dqb, dcb, inv_h, s, use_bias, max_push)
-                if self.faces[k].mat.rolling > 0 or self.faces[k].mat.spinning > 0:
-                    var f = self.faces[k]
+                hit = hit or abs(self.faces[k].normal_impulse - had) > PAIR_IMPACT * self.faces[k].normal_mass
+                k += 1
+            # `World._even_out`, for a body that lies on a plate or on tiles
+            for _ in range(PAIR_ROUNDS if hit and k - first > 1 else 0):
+                var load: Real = 0
+                var most: Real = 0
+                for i in range(first, k):
+                    var had = self.faces[i].normal_impulse
+                    self._face_normal(i, m, dqa, dca, dqb, dcb, inv_h, s, use_bias, max_push)
+                    load += self.faces[i].normal_impulse
+                    most = max(most, abs(self.faces[i].normal_impulse - had))
+                if not (most > PAIR_EVEN * load):
+                    break
+            # friction after all normal rows: held by an impulse that the
+            # rounds take back, it turned the body
+            for i in range(first, k):
+                if self.faces[i].mat.rolling > 0 or self.faces[i].mat.spinning > 0:
+                    var f = self.faces[i]
                     self._moved(pk, a, b, m)
                     var turn = self._turn_rows(
                         pk, a, b, f.held_still, f.scale_a, f.scale_b, f.normal, f.mat, f.normal_impulse, f.turn
                     )
-                    self.faces[k].turn = turn
+                    self.faces[i].turn = turn
                     m = self._moving(pk, a, b)
-                self._face_friction(k, m)
-                k += 1
+                self._face_friction(i, m)
             self._moved(pk, a, b, m)
 
     @always_inline
@@ -4034,12 +4071,14 @@ struct MixedWorld(Movable):
             self._moved(ct.plane, ct.a, ct.b, m)
 
     def _cross_solve(mut self, inv_h: Real, use_bias: Bool):
-        for k in range(len(self.cross)):
+        """A body that stands on several cells of a tile map has a row for
+        each: they are solved together, as the points of one pair."""
+        var k = 0
+        while k < len(self.cross):
             var ct = self.cross[k]
             var pk = ct.plane
             var a = ct.a
             var b = ct.b
-            var n = ct.normal
             var s = self.softs[pk * 2 + 1] if ct.static_pair else self.softs[pk * 2]
             var pl = self.planes[pk]
             var d3 = pl.dir_to_plane(self.w3.c[a] - self.w3.c0[a])
@@ -4049,54 +4088,91 @@ struct MixedWorld(Movable):
             var dqa = rot_delta[3](self.w3.q[a], self.w3.q0[a])
             var max_push = self.w2s[pk].max_push
             var m = self._moving(pk, a, b)
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.cross_points[p]
-                var tb = shape_core_arm[2](self.w2s[pk].world_shape[b], sp.rb, -n) if b >= 0 else sp.rb
-                var prb = dqb.rotate(tb)
-                var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
-                var t3 = shape_core_arm[3](self.w3.world_shape[a], r3, pl.u * n[0] + pl.v * n[1])
-                var m3 = dqa.rotate(t3) - t3  # how the 3D body's turn moved its anchor
-                var d = (dcb - dca) + (prb - tb) - Vec2(dot(m3, pl.u), dot(m3, pl.v))
-                var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
-                var bias: Real = 0
-                var mass_scale: Real = 1
-                var impulse_scale: Real = 0
-                if sep > 0:
-                    bias = sep * inv_h
-                elif use_bias:
-                    bias = max(s.bias_rate * sep, -max_push)
-                    mass_scale = s.mass_scale
-                    impulse_scale = s.impulse_scale
-                var vn = dot2(m.apart(pl, r3, sp.rb), n)
-                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                self._cross_push(pk, a, b, r3, sp.rb, n * imp, m)
-                self.cross_points[p] = sp
-            if ct.mat.rolling > 0 or ct.mat.spinning > 0:
+            var from_row = k
+            var points = 0
+            var hit = False
+            while k < len(self.cross) and self.cross[k].of_pair(pk, a, b):
+                var n = self.cross[k].normal
+                points += self.cross[k].count
+                for p in range(self.cross[k].first, self.cross[k].first + self.cross[k].count):
+                    var sp = self.cross_points[p]
+                    var tb = shape_core_arm[2](self.w2s[pk].world_shape[b], sp.rb, -n) if b >= 0 else sp.rb
+                    var prb = dqb.rotate(tb)
+                    var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
+                    var t3 = shape_core_arm[3](self.w3.world_shape[a], r3, pl.u * n[0] + pl.v * n[1])
+                    var m3 = dqa.rotate(t3) - t3  # how the 3D body's turn moved its anchor
+                    var d = (dcb - dca) + (prb - tb) - Vec2(dot(m3, pl.u), dot(m3, pl.v))
+                    var sep = dot2(d, n) + sp.adjusted_sep + dot2(sp.rb - sp.ra, n)
+                    sp.aim = SolverAim(0, 1, 0)
+                    if sep > 0:
+                        sp.aim.bias = sep * inv_h
+                    elif use_bias:
+                        sp.aim = SolverAim(max(s.bias_rate * sep, -max_push), s.mass_scale, s.impulse_scale)
+                    self.cross_points[p].aim = sp.aim
+                    var imp = self._cross_normal(p, pk, a, b, n, m)
+                    hit = hit or abs(imp) > PAIR_IMPACT * sp.normal_mass
+                k += 1
+            # `World._even_out`, for a body beside a 2D body or tiles
+            for _ in range(PAIR_ROUNDS if hit and points > 1 else 0):
                 var load: Real = 0
-                for p in range(ct.first, ct.first + ct.count):
-                    load += self.cross_points[p].normal_impulse
-                self._moved(pk, a, b, m)
-                var turn = self._turn_rows(
-                    pk, a, b, b < 0, self.w3._cs(a), self._scale2(pk, b), pl.u * n[0] + pl.v * n[1], ct.mat, load, ct.turn
-                )
-                self.cross[k].turn = turn
-                m = self._moving(pk, a, b)
-            var t = right_perp(n)
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.cross_points[p]
-                var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
-                var vt = dot2(m.apart(pl, r3, sp.rb) + ct.belt, t)
-                var imp = -sp.tangent_mass * vt
-                var max_f = (ct.mat.static_friction if sp.stick else ct.mat.friction) * sp.normal_impulse
-                var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
-                imp = new_imp - sp.tangent_impulse
-                sp.tangent_impulse = new_imp
-                self._cross_push(pk, a, b, r3, sp.rb, t * imp, m)
-                self.cross_points[p] = sp
+                var most: Real = 0
+                for i in range(from_row, k):
+                    var n = self.cross[i].normal
+                    for p in range(self.cross[i].first, self.cross[i].first + self.cross[i].count):
+                        most = max(most, abs(self._cross_normal(p, pk, a, b, n, m)))
+                        load += self.cross_points[p].normal_impulse
+                if not (most > PAIR_EVEN * load):
+                    break
+            for i in range(from_row, k):
+                self._cross_friction(i, m)
             self._moved(pk, a, b, m)
+
+    @always_inline
+    def _cross_normal(mut self, p: Int, pk: Int, a: Int, b: Int, n: Vec2, mut m: _Moving) -> Real:
+        """Solves the normal row of point p for its `aim` and returns how much
+        its impulse changed."""
+        ref sp = self.cross_points[p]
+        var pl = self.planes[pk]
+        var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
+        var rb = sp.rb
+        var imp = -sp.normal_mass * sp.aim.mass_scale * (dot2(m.apart(pl, r3, rb), n) + sp.aim.bias) - sp.aim.impulse_scale * sp.normal_impulse
+        var new_imp = max(sp.normal_impulse + imp, Real(0))
+        imp = new_imp - sp.normal_impulse
+        sp.normal_impulse = new_imp
+        self._cross_push(pk, a, b, r3, rb, n * imp, m)
+        return imp
+
+    @always_inline
+    def _cross_friction(mut self, k: Int, mut m: _Moving):
+        """The rolling, spin and friction rows of contact k."""
+        var ct = self.cross[k]
+        var pk = ct.plane
+        var a = ct.a
+        var b = ct.b
+        var n = ct.normal
+        var pl = self.planes[pk]
+        if ct.mat.rolling > 0 or ct.mat.spinning > 0:
+            var load: Real = 0
+            for p in range(ct.first, ct.first + ct.count):
+                load += self.cross_points[p].normal_impulse
+            self._moved(pk, a, b, m)
+            var turn = self._turn_rows(
+                pk, a, b, b < 0, self.w3._cs(a), self._scale2(pk, b), pl.u * n[0] + pl.v * n[1], ct.mat, load, ct.turn
+            )
+            self.cross[k].turn = turn
+            m = self._moving(pk, a, b)
+        var t = right_perp(n)
+        for p in range(ct.first, ct.first + ct.count):
+            var sp = self.cross_points[p]
+            var r3 = pl.u * sp.ra[0] + pl.v * sp.ra[1] + pl.n * sp.ha
+            var vt = dot2(m.apart(pl, r3, sp.rb) + ct.belt, t)
+            var imp = -sp.tangent_mass * vt
+            var max_f = (ct.mat.static_friction if sp.stick else ct.mat.friction) * sp.normal_impulse
+            var new_imp = min(max(sp.tangent_impulse + imp, -max_f), max_f)
+            imp = new_imp - sp.tangent_impulse
+            sp.tangent_impulse = new_imp
+            self._cross_push(pk, a, b, r3, sp.rb, t * imp, m)
+            self.cross_points[p] = sp
 
     def step(mut self, dt: Real):
         """One tick of the 3D world and every plane's 2D world, their phases
