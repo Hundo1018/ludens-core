@@ -75,7 +75,7 @@ namespace Ludens
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 10;
+        public const uint LD_ABI_MINOR = 11;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -357,5 +357,15 @@ namespace Ludens
         public static extern long ld_world_kept_body(ld_world* w, long old);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_world_kept_joint(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_asset_define_hull(ld_world* w, ulong asset, float* verts_xyz, long nverts);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_asset_define_trimesh(ld_world* w, ulong asset, float* verts_xyz, long nverts, int* tris, long nidx);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_asset_define_heightfield(ld_world* w, ulong asset, float* heights, int nx, int nz, float cell, float ox, float oz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_body_add_asset(ld_world* w, ulong asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int is_static);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_body_get_asset(ld_world* w, long b, ulong* @out);
     }
 }

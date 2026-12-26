@@ -1202,6 +1202,23 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[2])
             self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
 
+    def set_kinematic_mesh(mut self, id: BodyId, local: List[Real]) raises:
+        """`set_kinematic` of a triangle mesh whose vertices in the body's frame the caller has. Without them they are
+        worked out from the ones in the world, with a rounding; with them the mesh is `local` at the body's pose to the
+        bit, wherever it goes. Vertices that are not those of the mesh now, or not the first ones, are not taken."""
+        if not self.bset.is_valid(id):
+            raise Error("ContactScene6.set_kinematic_mesh: invalid BodyId")
+        var i = id.index()
+        var first = self.colliders.shape[i] == ShapeKind.trimesh and self._kin_index(i) < 0
+        self.set_kinematic(id)
+        if first and self.colliders.meshes[self.colliders.mesh_id[i]].v == placed_vertices(self.bset.bodies[i], local):
+            self._put_kin(i, local.copy(), Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def kinematic_mesh(self, i: Int) -> List[Real]:
+        """The vertices of the kinematic mesh in slot `i` in the body's frame; none for any other body."""
+        var k = self._kin_index(i)
+        return self.kin_local[k].copy() if k >= 0 else List[Real]()
+
     def _kin_index(self, i: Int) -> Int:
         """Body `i`'s place in the kinematic-mesh lists, or -1."""
         for k in range(len(self.kin_mesh)):

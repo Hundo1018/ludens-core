@@ -3953,7 +3953,7 @@
 
 > **整理(2026-11-22)**:🔶(2026-11-22 整理):檔案格式已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 定義(v2,2026-11-22 合併)。core 端剩下的切片隨 17.97 一起做。
 
-> **狀態**:🔶 部分完成(2026-11-02 改為排程;2026-11-06 第一片完成:方塊 / 球體物體、設定、列級 diff / apply;第二片:膠囊、運動學;第三片:材質表;第四片:關節;凸殼、網格為後續片)
+> **狀態**:🔶 部分完成(2026-11-02 改為排程;2026-11-06 第一片完成:方塊 / 球體物體、設定、列級 diff / apply;第二片:膠囊、運動學;第三片:材質表;第四片:關節;2026-12-27 凸殼、網格、高度場,見 17.97 切片 6)
 > **決定(2026-10-09,已被取代)**:平台方向 C → 場景格式跟宿主走(glTF / USD 匯入),不自訂檔案格式;場景(作者資料)與決定論快照分開,以 parity 連結。屬編輯器相關,本輪不做。
 > **決定(2026-11-02)**:編輯器放在 ludens-engine;場景檔案格式由 ludens-engine 定義(ludens-engine #9)。引擎只提供 schema 讀寫、列級 diff / apply 與和決定論快照的 parity,不自訂檔案格式,也不綁 glTF / USD(匯入屬資產管線,ludens-engine #12)。
 > **現況**:`physics/serialize.mojo` = 全狀態 f32 bit-pattern 決定論快照(自註「非 asset reference」)。
@@ -4937,7 +4937,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;未做的是 17.12 剩下的凸殼與網格場景列、能力開放順序 B 的其餘各項。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6);未做的是能力開放順序 B 的其餘各項(繩、布、角色控制、世界分區、3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -4992,6 +4992,11 @@
 > (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 72/72(A → B → A,每次之後 300 tick
 > 每 tick 雜湊相同;隨機關卡 12 次)、`test_capi` 129/129(C 與 Mojo 雜湊相同)、`test_python_binding` 16/16、wasm gate 新場景 `levels` 原生等於 wasm64。
 > 替換 1000 / 10000 個剛體的關卡 2.2 / 24.4 ms(同場景一個 tick 8.3 / 89 ms)。
+> **進度註(2026-12-27,切片 6:凸殼、網格、高度場的場景列)**:場景列只寫素材 id(`asset = @<16 位十六進位>`),頂點由宿主以 `define_hull` / `define_trimesh` /
+> `define_heightfield` 先填進世界的素材表,`add_asset` 以 id 建物體;沒有定義、種類不符的 id 在世界改變前拒絕並寫出 id,`instantiate`、`change_level` 同。
+> 素材 id 進存檔與雜湊,沒用素材的世界存檔位元組不變。C-ABI 0.11(5 個函式,綁定 122 → 127)與 Python 入口。`tests/test_scene_assets.mojo` 68 項:
+> 200 個凸殼(4–60 頂點)落在轉過的網格與高度場上,場景路徑與 `load(save())` 在 tick 0 與之後 300 tick 每 tick 雜湊相同;C、Python 與 Mojo 同場景雜湊相同。
+> 對照表 `scene_io` 9 → 11。
 > **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈

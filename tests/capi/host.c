@@ -716,6 +716,54 @@ int main(void) {
         ld_world_destroy(lw);
     }
 
+    /* 0.11 (17.97 slice 6): shape assets, through a scene (native_assets) */
+    {
+        float cv[24], ground[25];
+        int32_t mt[] = {0, 2, 1, 0, 3, 2};
+        float mv[] = {-2, 0, -2, 2, 0.5f, -2, 2, 0.5f, 2, -2, 0, 2};
+        for (int i = 0; i < 8; i++) { cv[3 * i] = (i & 1) ? 0.7f : -0.3f; cv[3 * i + 1] = (i & 2) ? 0.4f : -0.4f; cv[3 * i + 2] = (i & 4) ? 0.25f : -0.25f; }
+        for (int i = 0; i < 25; i++) ground[i] = 0.125f * (float)(i % 3);
+        ld_world *aw = NULL, *bw = NULL, *nw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &aw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &bw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &nw);
+        ld_world* both[] = {aw, bw};
+        int32_t d = 0;
+        for (int k = 0; k < 2; k++)
+            d |= ld_asset_define_hull(both[k], 0x9c1d22aa5e0b7f31ull, cv, 8) | ld_asset_define_trimesh(both[k], 2, mv, 4, mt, 6)
+                 | ld_asset_define_heightfield(both[k], 3, ground, 5, 5, 2, -4, -4);
+        ld_body f = ld_body_add_asset(aw, 3, 0, 0, 0, 0, 0, 0, 1, 0, 1);
+        ld_body_add_asset(aw, 2, 1, 1, 0, 0, 0, 0, 1, 0, 1);
+        ld_body c = 0;
+        for (int i = 0; i < 4; i++) c = ld_body_add_asset(aw, 0x9c1d22aa5e0b7f31ull, 0.25f * (float)i, 2.5f + (float)i, 0, 0, 0.6f, 0, 0.8f, 1.5f, 0);
+        uint64_t id = 0, fid = 0, h1 = 0, h2 = 0, n0 = 0, n1 = 0;
+        int32_t g = ld_body_get_asset(aw, c, &id) | ld_body_get_asset(aw, f, &fid);
+        static char ar[65536];
+        int64_t an = ld_world_export_scene(aw, ar, sizeof ar);
+        ld_world_hash(nw, &n0);
+        int64_t none = ld_world_instantiate(nw, ar, an, LD_NO_ENTITY, NULL, 0);
+        int64_t none2 = ld_world_change_level(nw, ar, an, NULL, NULL, 0);
+        ld_world_hash(nw, &n1);
+        int64_t in = ld_world_instantiate(bw, ar, an, LD_NO_ENTITY, NULL, 0);
+        ld_world_step_ticks(aw, 120);
+        ld_world_hash(aw, &h1);
+        ld_world_step_ticks(bw, 120);
+        for (int k = 0; k < 2; k++) ld_world_entity_count(both[k]);
+        ld_world_hash(bw, &h2);
+        printf("abi11 %016llx same %d define %d ids %d %d in %lld none %lld %lld %d\n", (unsigned long long)h1, h1 == h2, d, g,
+               id == 0x9c1d22aa5e0b7f31ull && fid == 3, (long long)in, (long long)none, (long long)none2, n0 == n1);
+        cv[0] = -0.5f;
+        int32_t used = ld_asset_define_hull(aw, 0x9c1d22aa5e0b7f31ull, cv, 8), fresh = ld_asset_define_hull(nw, 0x9c1d22aa5e0b7f31ull, cv, 8);
+        ld_body_remove(aw, c);
+        printf("abi11_err used %d fresh %d zero %d null %d undefined %lld dynamic %lld turned %lld stale %d out %d\n", used, fresh,
+               ld_asset_define_hull(aw, 0, cv, 8), ld_asset_define_hull(aw, 9, NULL, 8),
+               (long long)ld_body_add_asset(aw, 9, 0, 0, 0, 0, 0, 0, 1, 1, 0), (long long)ld_body_add_asset(aw, 2, 0, 0, 0, 0, 0, 0, 1, 1, 0),
+               (long long)ld_body_add_asset(aw, 3, 0, 0, 0, 0, 0.6f, 0, 0.8f, 0, 1), ld_body_get_asset(aw, c, &id), ld_body_get_asset(aw, f, NULL));
+        ld_world_destroy(aw);
+        ld_world_destroy(bw);
+        ld_world_destroy(nw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,
