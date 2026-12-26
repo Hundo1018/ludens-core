@@ -204,8 +204,8 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   target past the end (x 20.000086 ): camera x 11.999986  s 24.00001 of 24.00002
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (134 functions);  rust host hash 897a6cf02aec8130  c host hash 897a6cf02aec8130
-[PASS] capi - 137 / 137 checks
+  gen_bindings: up to date (143 functions);  rust host hash 897a6cf02aec8130  c host hash 897a6cf02aec8130
+[PASS] capi - 142 / 142 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63088 bytes ( 516 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -1658,7 +1658,7 @@ falloff: health 960 975 990  total 75  events 3
   lead: direction [0.9949875, 0.0, 0.1, 0.0]  closest approach 0.00075149536 m;  outrun: [0.0, 0.0, 0.0, 0.0]
 [PASS] projectile_pen - 9 / 9 checks
 --- tests/test_python_binding.mojo ---
-[PASS] python_binding - 18 / 18 checks
+[PASS] python_binding - 19 / 19 checks
 --- tests/test_quad_tree.mojo ---
 [PASS] quad_tree - 7 / 7 checks
 --- tests/test_quat.mojo ---
@@ -1873,10 +1873,14 @@ entity_group : hash differs | save -> load restores
 entity_sent : hash differs | save -> load restores
 contact_rule : hash differs | save -> load restores
 rope : hash differs | save -> load restores
+cloth : hash differs | save -> load restores
 water : hash differs after one more tick
-[PASS] save_coverage - 27 / 27 checks
+[PASS] save_coverage - 28 / 28 checks
 --- tests/test_scene_assets.mojo ---
 [PASS] scene_assets - 68 / 68 checks
+--- tests/test_scene_cloths.mojo ---
+  fastest vertex after the import m/s 6.8775883
+[PASS] scene_cloths - 8 / 8 checks
 --- tests/test_scene_io.mojo ---
 [PASS] scene_io - 44 / 44 checks
 --- tests/test_scene_joints.mojo ---
@@ -2348,6 +2352,12 @@ observer at x = 100: proxies 13
 [PASS] tween - 359 / 359 checks
 --- tests/test_undo.mojo ---
 [PASS] undo - 52 / 52 checks
+--- tests/test_undo_cloths.mojo ---
+   UndoLog, at once edits 470  wrong 0
+   SnapshotUndo, at once edits 470  wrong 0
+   UndoLog, later edits 470  wrong 0
+  fastest vertex after the undo 1.7813542 m/s
+[PASS] undo_cloths - 7 / 7 checks
 --- tests/test_undo_joints.mojo ---
 [PASS] undo_joints - 18 / 18 checks
 --- tests/test_undo_ropes.mojo ---
@@ -2465,6 +2475,22 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   farthest 3.0002723  rests at 0.79972786
   ropes 109  parted 26  points lost 0  differing hashes 0
 [PASS] world_ropes - 34 / 34 checks
+--- tests/test_world_cloths.mojo ---
+  on a turning box : deepest m 4.8428774e-08  energy gained in a tick, at most, J/kg 0.04585713  fastest m/s 12.928884
+  on a sphere : deepest m 4.8428774e-08  energy gained in a tick, at most, J/kg 0.10660601  fastest m/s 9.413189
+  on a capsule : deepest m 4.8428774e-08  energy gained in a tick, at most, J/kg 0.14189649  fastest m/s 11.05398
+  on a hull : deepest m 2.4214387e-08  energy gained in a tick, at most, J/kg 0.15427351  fastest m/s 10.773227
+  on a mesh floor : deepest m 3.7252903e-08  energy gained in a tick, at most, J/kg 1.1920929e-07  fastest m/s 4.0948815
+  teleported, held by one body : fastest m/s 4.5466204  off its shape m 0.0052032587
+  teleported, held by two bodies : fastest m/s 4.941584  off its shape m 0.003463262
+  teleported, held by a body and the world : fastest m/s 0.0  off its shape m 0.0
+  pins 1.3 times as far apart as the cloth reaches: after 4 s, fastest m/s 0.09615244
+  pins 2.0 times as far apart as the cloth reaches: after 4 s, fastest m/s 0.041602194
+  pins 5.0 times as far apart as the cloth reaches: after 4 s, fastest m/s 0.060752828
+  pins 100.0 times as far apart as the cloth reaches: after 4 s, fastest m/s 6.226955
+  momentum after a push -0.40000385  of -0.4; the crate's -0.40519887
+  yard: bodies 201  cloths 27  torn 5  fastest m/s 2.3700109
+[PASS] world_cloths - 44 / 44 checks
 --- tests/test_world.mojo ---
 [PASS] world - 15 / 15 checks
 --- tests/test_world2d.mojo ---

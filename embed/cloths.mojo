@@ -204,9 +204,7 @@ struct WorldCloth(Copyable, Movable):
                 self.cloth.x[p.vertex] = p.at
             pin.at[3] = 0
             self.pins.append(pin)
-        self._hold()
-        self._mark(sc)
-        self.made = self.last.copy()
+        self._start(sc)
 
     def __init__(out self, var cloth: MeshCloth, verts: List[Vec3], spec: ClothSpec):
         """Nothing held."""
@@ -234,6 +232,12 @@ struct WorldCloth(Copyable, Movable):
         var out = Self(_mesh(v.copy(), [0, 1, 2], spec), v.copy(), spec)
         out.alive = False
         return out^
+
+    def _start[BP: BroadPhase](mut self, sc: ContactScene6[QuatBody6, BP]):
+        """Hold the pinned vertices, from where their bodies are now."""
+        self._hold()
+        self._mark(sc)
+        self.made = self.last.copy()
 
     def _hold(mut self):
         """Tell the mesh which vertices are held."""
