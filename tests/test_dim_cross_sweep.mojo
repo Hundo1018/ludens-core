@@ -1154,7 +1154,8 @@ def main() raises:
     s.eqi(into_2d.bad + into_3d.bad + into_plate.bad, 0, "trains: every position finite")
     # one body may get faster than the train: the others give it their energy
     s.check(max(into_2d.energy, max(into_3d.energy, into_plate.energy)) < 1.001, "trains: the energy never exceeds the start")
-    var without = [train_side(100, 0.05, True, False).past, train_side(100, 0.05, False, False).past, train_down(100, 0.05, Motion.static, 1, Quat.identity(), False).past]
+    # 300: contacts alone hold all of 100 2D boxes since they look as far as a body can turn
+    var without = [train_side(300, 0.05, True, False).past, train_side(300, 0.05, False, False).past, train_down(300, 0.05, Motion.static, 1, Quat.identity(), False).past]
     s.check(without[0] > 0 and without[1] > 0 and without[2] > 0, "control: with the sweep off bodies do cross")
 
     # 2. one body

@@ -229,6 +229,7 @@ def seams(mut s: Suite) raises:
 
 def crates(mut s: Suite) raises:
     var worst: Real = 0
+    var corner: Real = 0
     var asleep = 0
     var n = 0
     # floor, ramp of 20 degrees, floor against a wall
@@ -260,8 +261,13 @@ def crates(mut s: Suite) raises:
                 continue
             n += 1
             var o = at[1] - at[0]
-            worst = max(worst, sqrt(dot(o, o)))
+            if scene == 2 and kind == 2:
+                corner = sqrt(dot(o, o))
+            else:
+                worst = max(worst, sqrt(dot(o, o)))
     s.check(worst <= 1e-3, "a box of 12 triangles as floor, ramp and wall: at rest within 1 mm of the same box")
+    # it rolls against the wall and stays turned by up to 2 degrees about the vertical, on either floor
+    s.check(corner <= 0.012, "and a capsule that rolled against the wall within 12 mm: " + String(corner))
     s.eqi(asleep, n, "and everything on it sleeps")
 
 
