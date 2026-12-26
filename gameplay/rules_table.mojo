@@ -228,8 +228,7 @@ def load_records[T: Copyable & Deinitable](
                 raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
             var key = String(kv[0])
             var v = String(kv[1])
-            var j = schema.find(key)
-            if j < 0:
+            guard case .some(j) = schema.find(key) else:
                 raise Error("rules_table: line " + String(line) + ": unknown key '" + key + "'")
             ref f = schema.fields[j]
             if f.size != 8:

@@ -19,15 +19,16 @@ bandwidth alone. The obstacle rows price bounce-back against clear flow, and the
 tunnel rows price the inlet/outlet conditions -- both are per-cell costs on a
 subset of the domain, so they scale with surface rather than volume.
 
-WHERE THIS SITS. 3.7 MLUPS is a defensible figure for a straightforward scalar
-implementation and is NOT close to the best published CPU numbers, which reach
-tens of MLUPS using SIMD across cells, a fused collide-stream, and an in-place
-pattern that avoids the second buffer entirely. None of those are done here. Two
-things that WERE done are worth recording because they were worth 20x between
-them: the velocity set is materialised once into the solver instead of being
-rebuilt by a function call 19 times per cell per step (the first run of this
-benchmark read 0.18 MLUPS, and all of the difference was allocation), and
-streaming swaps its two buffers instead of copying one into the other.
+WHERE THIS SITS. The BGK collision takes one SIMD vector of cells at a time and
+streaming copies whole x rows where no solid cell is near, with the bits of the
+one-cell-at-a-time method (`test_lbm_lanes`, issue #376). Published CPU codes also
+fuse collide with stream, stream in place to avoid the second buffer, and use
+every core; none of those are done here. Two older changes are worth recording
+because they were worth 20x between them: the velocity set is materialised once
+into the solver instead of being rebuilt by a function call 19 times per cell per
+step (the first run of this benchmark read 0.18 MLUPS, and all of the difference
+was allocation), and streaming swaps its two buffers instead of copying one into
+the other.
 
 Run with: `mojo run -I build benchmarks/bench_lbm.mojo`.
 """

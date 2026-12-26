@@ -3703,9 +3703,10 @@ struct MixedWorld(Movable):
                 if self.faces[k].mat.rolling > 0 or self.faces[k].mat.spinning > 0:
                     var f = self.faces[k]
                     self._moved(pk, a, b, m)
-                    self.faces[k].turn = self._turn_rows(
+                    var turn = self._turn_rows(
                         pk, a, b, f.held_still, f.scale_a, f.scale_b, f.normal, f.mat, f.normal_impulse, f.turn
                     )
+                    self.faces[k].turn = turn
                     m = self._moving(pk, a, b)
                 self._face_friction(k, m)
                 k += 1
@@ -4005,9 +4006,10 @@ struct MixedWorld(Movable):
                 for p in range(ct.first, ct.first + ct.count):
                     load += self.cross_points[p].normal_impulse
                 self._moved(pk, a, b, m)
-                self.cross[k].turn = self._turn_rows(
+                var turn = self._turn_rows(
                     pk, a, b, b < 0, self.w3._cs(a), self._scale2(pk, b), pl.u * n[0] + pl.v * n[1], ct.mat, load, ct.turn
                 )
+                self.cross[k].turn = turn
                 m = self._moving(pk, a, b)
             var t = right_perp(n)
             for p in range(ct.first, ct.first + ct.count):

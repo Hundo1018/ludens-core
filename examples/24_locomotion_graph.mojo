@@ -21,7 +21,7 @@ from geometry.skinning import skin_motor
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from gameplay.character import CharacterController
-from procedural.fsm import StateMachine
+from procedural.fsm import EventId, StateMachine
 from procedural.anim import AnimClip
 from procedural.anim_graph import Pose, BlendSpace1D, sample_phase, layer, root_motion, strip_root
 from procedural.ik import foot_plant
@@ -29,8 +29,8 @@ from procedural.ik_pose import two_bone_pose
 from collision.world_query import QueryFilter
 
 comptime DT: Real = 1.0 / 60.0
-comptime EV_GO = 0
-comptime EV_STOP = 1
+comptime EV_GO = EventId(0)
+comptime EV_STOP = EventId(1)
 
 
 def _qy(deg: Real) -> Quat:

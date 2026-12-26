@@ -25,7 +25,7 @@ from geometry.quat import Quat
 from geometry.motor import Motor3
 from geometry.skinning import skin_motor
 from procedural.anim import AnimClip, AnimPlayer, blend_poses, pose_to_motors, PoseBlend
-from procedural.fsm import StateMachine
+from procedural.fsm import EventId, StateMachine
 
 comptime BONES = 3
 
@@ -214,8 +214,8 @@ def main() raises:
     var fsm = StateMachine()
     var idle = fsm.add_state()
     var walk = fsm.add_state()
-    fsm.add_transition(idle, 0, walk)
-    fsm.add_transition(walk, 1, idle)
+    fsm.add_transition(idle, EventId(0), walk)
+    fsm.add_transition(walk, EventId(1), idle)
     fsm.start(idle)
 
     var clips = List[AnimClip]()
@@ -224,7 +224,7 @@ def main() raises:
 
     var player = AnimPlayer(BONES, PoseBlend.dlb)
     s.eqi(player.current, 0, "the player starts on clip 0")
-    _ = fsm.fire(0)
+    _ = fsm.fire(EventId(0))
     if fsm.is_in(walk):
         player.play(1, 0.1)
     s.eqi(player.current, 1, "firing the transition switched the clip")

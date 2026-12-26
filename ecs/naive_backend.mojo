@@ -12,19 +12,17 @@ typed `List[Optional[C]]`). `Optional` lets us pad new ids without requiring
 components to be `Defaultable`.
 """
 
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import HeapPtr, HeapSlots
 from .retired import Retired
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
-
 
 struct NaiveBackend[*CTs: ComponentType](StorageBackend):
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap List[Optional[CTs[i]]], indexed by id
+    var slots: HeapSlots  # slot i -> heap List[Optional[CTs[i]]], indexed by id
     var live: List[Bool]  # live[id] -> is entity id alive
     var n_live: Int
     # Generational recycling (see ArchetypeBackend): `gens[id]` outlives the
@@ -36,24 +34,15 @@ struct NaiveBackend[*CTs: ComponentType](StorageBackend):
 
     def __init__(out self):
         check_pack[*Self.CTs]()
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[Optional[T]]](Layout[List[Optional[T]]](length=1)).unsafe_leak()
-            p.unsafe_write(List[Optional[T]]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(List[Optional[T]]())
         self.live = List[Bool]()
         self.n_live = 0
         self.free_ids = List[Int]()
         self.gens = List[Int]()
         self.retired = Retired()
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[List[Optional[T]]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
 
     @staticmethod
     def _slot_of[C: ComponentType]() -> Int:
@@ -62,8 +51,8 @@ struct NaiveBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[List[Optional[C]]](Layout[List[Optional[C]]](length=1)).unsafe_leak()):
-        return self.slots[Self._slot_of[C]()].unsafe_bitcast[List[Optional[C]]]()
+    def _store[C: ComponentType](self) -> HeapPtr[List[Optional[C]]]:
+        return self.slots.at[List[Optional[C]]](Self._slot_of[C]())
 
     # --- lifecycle ---
     def _ensure_gen(mut self, id: Int):
