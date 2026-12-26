@@ -17,6 +17,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
+from physics.solver_config import SolverConfig
 from gameplay.vehicle_seat import Seat
 
 
@@ -41,7 +42,7 @@ def main() raises:
     s.check(not far and near and not second and seat.occupant == 7, "enter: refused far, accepted near, refused when taken")
     var q = Quat.from_axis_angle(Vec3(0, 1, 0, 0), 1.5707963)
     scene.move_to(seat.vehicle, Pose6(Vec3(0, 0.7, 5, 0), q), 1.0 / 60.0)
-    scene.step(1.0 / 60.0, Vec3(0, -9.8, 0, 0), 8)
+    scene.step(1.0 / 60.0, Vec3(0, -9.8, 0, 0), SolverConfig())
     var sp = seat.seat_pose(scene)
     var cp = scene.pose(seat.vehicle)
     var want = cp.pos + cp.rot.rotate(Vec3(-0.4, 0.2, 0.3, 0))

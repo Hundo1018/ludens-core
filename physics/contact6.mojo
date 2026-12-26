@@ -24,8 +24,6 @@ from .rigid6 import Body6, InvInertiaW
 from .body_set import BodySet
 from collision.material import combine
 
-comptime _BETA: Real = 0.2  # Baumgarte position-correction gain
-comptime _SLOP: Real = 0.005  # allowed penetration
 # ROADMAP 17.50: a contact point whose tangential speed at prep is below
 # this grips with the static coefficient (m/s). Prep runs before the frame's
 # gravity is integrated, so a resting point reads ~0 here.
@@ -720,61 +718,6 @@ def warm_start_prepared[B: Body6](
                 bset.bodies[pr.a].apply_angular_impulse(-l)
             if bset.is_dynamic(pr.b):
                 bset.bodies[pr.b].apply_angular_impulse(l)
-
-
-def solve_point[B: Body6](
-    mut bset: BodySet[B],
-    ia: Int,
-    ib: Int,
-    n: Vec3,
-    p: Vec3,
-    depth: Real,
-    dt: Real,
-    acc: Real,
-) -> Real:
-    """One accumulated-impulse Gauss-Seidel update; returns the new
-    accumulated normal impulse (clamped >= 0, so later sweeps can remove
-    an earlier over-push — without this the solve order injects a net
-    torque and resting boxes slowly rotate)."""
-    # `moves` (velocity read: dynamic OR kinematic) vs `is_dynamic` (mass
-    # term + impulse: dynamic only) -- ROADMAP 17.24's whole solver-side
-    # split, see `BodySet.moves`'s docstring. A zero-velocity kinematic
-    # body takes the exact same `moves=True, is_dynamic=False` branches a
-    # static body takes `moves=False`, both landing on `va=0, ka=0` --
-    # the bit-identity the KEY PARITY TEST requires.
-    var va = Vec3(0, 0, 0, 0)
-    var ka = Real(0)
-    if bset.moves(ia):
-        va = bset.bodies[ia].velocity_at(p)
-    if bset.is_dynamic(ia):
-        ka = bset.bodies[ia].inv_mass() + bset.bodies[ia].angular_factor(
-            p - bset.bodies[ia].position(), n
-        )
-    var vb = Vec3(0, 0, 0, 0)
-    var kb = Real(0)
-    if bset.moves(ib):
-        vb = bset.bodies[ib].velocity_at(p)
-    if bset.is_dynamic(ib):
-        kb = bset.bodies[ib].inv_mass() + bset.bodies[ib].angular_factor(
-            p - bset.bodies[ib].position(), n
-        )
-    ka *= _cs(bset, ia)
-    kb *= _cs(bset, ib)
-    var denom = ka + kb
-    if denom <= 0:
-        return acc
-    var vn = dot(vb - va, n)  # >0 means separating (n points a -> b)
-    var bias = _BETA / dt * max(depth - _SLOP, 0)
-    var new_acc = max(acc + (bias - vn) / denom, 0)
-    var dl = new_acc - acc
-    if dl == 0:
-        return acc
-    var j = n * dl
-    if bset.is_dynamic(ia):
-        bset.bodies[ia].apply_impulse(-j * _cs(bset, ia), p)
-    if bset.is_dynamic(ib):
-        bset.bodies[ib].apply_impulse(j * _cs(bset, ib), p)
-    return new_acc
 
 
 struct SweepCache(Movable):
