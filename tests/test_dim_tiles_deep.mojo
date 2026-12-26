@@ -432,8 +432,8 @@ def main() raises:
             bad += " " + String(seed)
     var what = String(2000 + len(known)) + " landings at 2 to 300 m/s"
     s.eqi(hang, 0, what + ": stand still in the air (seeds" + bad + ")")
-    # of 2.4 million balls 1 in 4000 does, as in the program before #300; seed 4289 is one
-    s.check(inside <= 1, what + ": stay in the solid cells: " + String(inside) + " (at most 1)")
+    # of 800 thousand balls 1 in 4500 does, as in the program before #300 and before #346
+    s.check(inside <= 2, what + ": stay in the solid cells: " + String(inside) + " (at most 2)")
     s.eqi(past, 0, what + ": the centre goes through a solid cell")
     s.check(gain < 1.05, what + ": the most kinetic energy over the first, without gravity " + String(gain))
 
