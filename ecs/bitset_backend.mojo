@@ -13,14 +13,12 @@ in the other backends; the bitsets are homogeneous `UInt64` and need no erasure.
 """
 
 from std.bit import count_trailing_zeros
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import HeapPtr, HeapSlots
 from .retired import Retired
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
-
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 def _word(i: Int) -> Int:
@@ -33,7 +31,7 @@ def _bit(i: Int) -> UInt64:
 
 struct BitsetBackend[*CTs: ComponentType](StorageBackend):
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap List[Optional[CTs[i]]], indexed by id
+    var slots: HeapSlots  # slot i -> heap List[Optional[CTs[i]]], indexed by id
     var masks: List[List[UInt64]]  # masks[slot][word] -> component presence bits
     var live_mask: List[UInt64]  # liveness bits
     var counter: Int
@@ -47,12 +45,10 @@ struct BitsetBackend[*CTs: ComponentType](StorageBackend):
 
     def __init__(out self):
         check_pack[*Self.CTs]()
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[Optional[T]]](Layout[List[Optional[T]]](length=1)).unsafe_leak()
-            p.unsafe_write(List[Optional[T]]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(List[Optional[T]]())
         self.masks = List[List[UInt64]]()
         comptime for i in range(Self.N):
             self.masks.append(List[UInt64]())
@@ -63,13 +59,6 @@ struct BitsetBackend[*CTs: ComponentType](StorageBackend):
         self.retired = Retired()
         self.n_live = 0
 
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[List[Optional[T]]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
-
     @staticmethod
     def _slot_of[C: ComponentType]() -> Int:
         comptime for i in range(Self.N):
@@ -77,8 +66,8 @@ struct BitsetBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _store[C: ComponentType](self) -> type_of(alloc[List[Optional[C]]](Layout[List[Optional[C]]](length=1)).unsafe_leak()):
-        return self.slots[Self._slot_of[C]()].unsafe_bitcast[List[Optional[C]]]()
+    def _store[C: ComponentType](self) -> HeapPtr[List[Optional[C]]]:
+        return self.slots.at[List[Optional[C]]](Self._slot_of[C]())
 
     def _set_mask(mut self, slot: Int, id: Int):
         var w = _word(id)

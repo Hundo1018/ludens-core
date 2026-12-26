@@ -10,7 +10,7 @@ at the top of this file, each a `comptime if D == 2 ... else ...`:
     inverse inertia (a number / a 3 x 3 matrix);
   * the rotation: `Rot2` / `Quat` (the rotors of the two dimensions);
   * the shapes and their contact manifolds: `Poly2` + `collide2d.collide`
-    in 2D, `Shape3` (sphere, box, capsule) + `collide3d.collide3` in 3D.
+    in 2D, `Shape3` + `collide3d.collide3` in 3D.
 
 Those that the joints need too are in `dim_math`; the joints are in
 `dim_joint`.
@@ -34,7 +34,7 @@ into or through static geometry.
 `World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6` yet: no gyroscopic term; spheres, boxes and capsules only.
+replacement for `solver6` yet: no gyroscopic term.
 Its manifold points have no feature ids; warm starting matches them by
 position (`match_points`).
 """
@@ -51,8 +51,11 @@ from collision.collider_set import ShapeKind
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from spatial.dyn_tree import DynTree
 from collision.material import combine, Combine
+from collision.trimesh import HeightField, TriMesh
 from .shape2d import (
     Poly2,
+    core_arm,
+    core_reach,
     Rot2,
     Xf2,
     mass_of,
@@ -114,9 +117,11 @@ from .dim_joint import (
     SHORTEST,
 )
 from .distance2d import cast, distance
+from .collide_ground import GroundTouch, touch_ground
 from .collide_hull import hull_over
+from .ground3 import Ground3
 from .hull3 import Hull3
-from .shape3d import HullRef, Shape3
+from .shape3d import Shape3
 from .collide3d import cast3, collide3
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
@@ -168,6 +173,8 @@ def shape_mass[D: Int](s: ShapeT[D], density: Real) -> Tuple[Real, VT[D], BT[D]]
         return (md.mass, rebind[VT[D]](md.center), rebind[BT[D]](md.inertia))
     else:
         var p = rebind[Shape3](s)
+        if p.is_ground():  # never falls
+            return (Real(1), rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](Vec3(1, 1, 1, 0)))
         if p.kind == ShapeKind.hull:
             ref h = p.poly()
             return (density * h.volume, rebind[VT[D]](Vec3(0, 0, 0, 0)), rebind[BT[D]](h.inertia * density))
@@ -261,6 +268,8 @@ def ball_passes[D: Int](ball: ShapeT[D], at: VT[D], v: VT[D], m: ManT[D], shape:
         )
     else:
         var b = rebind[Shape3](ball)
+        if rebind[Shape3](shape).is_ground():
+            return False
         if b.kind != ShapeKind.sphere or man_count[D](m) != 1 or man_sep[D](m, 0) <= 0:
             return False
         var p = rebind[Vec3](man_point[D](m, 0))
@@ -287,6 +296,8 @@ def ball_center_outside[D: Int](ball: ShapeT[D], b: ShapeT[D]) -> Bool:
         var p = rebind[Shape3](ball).c
         var s = rebind[Shape3](b)
         var o = p - s.c
+        if s.is_ground():
+            return True  # `cast_ground` stops only what comes nearer to a triangle
         if s.kind == ShapeKind.sphere:
             return dot(o, o) > s.r * s.r
         if s.kind == ShapeKind.hull:
@@ -315,6 +326,48 @@ def shape_inner_radius[D: Int](s: ShapeT[D], center: VT[D]) -> Real:
         if b.kind == ShapeKind.hull:
             return b.poly().inner
         return b.r if b.kind != ShapeKind.box else min(b.h[0], min(b.h[1], b.h[2]))
+
+
+@always_inline
+def shape_is_round[D: Int](s: ShapeT[D]) -> Bool:
+    """Whether the shape is what lies within a radius of a point, a line or a
+    polygon."""
+    comptime if D == 2:
+        return rebind[Poly2](s).radius > 0
+    else:
+        var b = rebind[Shape3](s)
+        return b.kind == ShapeKind.sphere or b.kind == ShapeKind.capsule
+
+
+@always_inline
+def shape_core_arm[D: Int](s: ShapeT[D], arm: VT[D], out_n: VT[D]) -> VT[D]:
+    """The part of `arm`, a place on or near the surface seen from the centre
+    of mass, that goes round when the body turns: up to the point, line or
+    polygon inside a round shape. The rest, the radius along the contact's
+    normal, stays where it is: a ball that rolls touches the floor below its
+    centre however far it has turned. `out_n` points out of the shape."""
+    comptime if D == 2:
+        return rebind[VT[D]](core_arm(rebind[Poly2](s), rebind[Vec2](arm), rebind[Vec2](out_n)))
+    else:
+        var b = rebind[Shape3](s)
+        if b.kind == ShapeKind.sphere:
+            return VT[D](0)
+        if b.kind == ShapeKind.capsule:
+            return rebind[VT[D]](b.a1 * min(max(dot(rebind[Vec3](arm), b.a1), -b.h[1]), b.h[1]))
+        return arm
+
+
+@always_inline
+def shape_core_reach[D: Int](s: ShapeT[D], outer: Real) -> Real:
+    """How far from the centre of mass the farthest point is that goes round
+    when the body turns (`shape_core_arm`), of a shape within `outer` of it."""
+    comptime if D == 2:
+        return core_reach(rebind[Poly2](s), outer)
+    else:
+        var b = rebind[Shape3](s)
+        if b.kind == ShapeKind.sphere:
+            return 0
+        return b.h[1] if b.kind == ShapeKind.capsule else outer
 
 
 def shape_inset[D: Int](s: ShapeT[D], by: Real) -> ShapeT[D]:
@@ -352,6 +405,33 @@ def shape_ball[D: Int](center: VT[D], r: Real) -> ShapeT[D]:
         var b = Shape3.sphere(r)
         b.c = rebind[Vec3](center)
         return rebind[ShapeT[D]](b)
+
+
+def way_along[D: Int](d: VT[D], touched: List[VT[D]]) -> VT[D]:
+    """What is left of the way `d` of a body that touches surfaces with these
+    normals, and may not go into any of them: the longest of `d`, its part
+    along one of them and (D = 3) its part along the line in which two of them
+    meet that they all allow, or none."""
+    var most = Real(-5e-6) * sqrt(vdot[D](d, d))
+    var best = VT[D](0)
+    for a in range(-1, len(touched)):
+        for b in range(-1, a if a > 0 and D == 3 else 0):
+            var go = d
+            if b >= 0:
+                comptime if D == 3:
+                    var line = cross(rebind[Vec3](touched[a]), rebind[Vec3](touched[b]))
+                    var l2 = dot(line, line)
+                    go = rebind[VT[D]](line * (dot(rebind[Vec3](d), line) / l2)) if l2 > 1e-6 else VT[D](0)
+            elif a >= 0:
+                go = d - touched[a] * vdot[D](d, touched[a])
+            if vdot[D](go, go) <= vdot[D](best, best):
+                continue
+            var free = True
+            for k in range(len(touched)):
+                free = free and vdot[D](go, touched[k]) >= most
+            if free:
+                best = go
+    return best
 
 
 def shape_cast[D: Int](a: ShapeT[D], d: VT[D], b: ShapeT[D]) -> _SweepHit:
@@ -596,6 +676,7 @@ struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
     var friction: Real
     var restitution: Real
     var static_pair: Bool
+    var round: Bool  # A or B is round: its anchors do not all go round with it (`shape_core_arm`)
     # the rest is set only in a world with `_rich` surfaces
     var static_friction: Real
     var rolling: Real
@@ -631,6 +712,7 @@ struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
         self.turn = BT[Self.D](0)
         self.restitution = restitution
         self.static_pair = static_pair
+        self.round = False
 
 
 enum Place(Equatable, ImplicitlyCopyable, Writable):
@@ -699,8 +781,17 @@ struct JointId(Copyable, ImplicitlyCopyable, Movable):
     var gen: UInt32
 
 
-def _address(h: ArcPointer[Hull3]) -> HullRef:
+def _address[T: Movable](h: ArcPointer[T]) -> Pointer[T, MutUnsafeUntrackedOrigin]:
     return Pointer(to=h[]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
+
+
+@always_inline
+def shape_is_ground[D: Int](s: ShapeT[D]) -> Bool:
+    """A triangle mesh or height field: a body touches it with several normals."""
+    comptime if D == 2:
+        return False
+    else:
+        return rebind[Shape3](s).is_ground()
 
 
 struct World[D: Int](Movable):
@@ -742,6 +833,8 @@ struct World[D: Int](Movable):
     var motion: List[Motion]
     var shape: List[Self.S]  # body frame
     var hulls: List[ArcPointer[Hull3]]  # what shapes of kind `hull` point to; never removed
+    var grounds: List[ArcPointer[Ground3]]  # and those of a mesh or height field
+    var _touch: GroundTouch
     var local_center: List[Self.V]
     var c: List[Self.V]  # world centre of mass
     var q: List[Self.R]
@@ -804,6 +897,10 @@ struct World[D: Int](Movable):
     var one_way: List[Bool]
     var c0: List[Self.V]
     var q0: List[Self.R]
+    var turn: List[Real]  # how far its turning can carry a corner in this tick
+    var way: List[Self.V]  # how far its velocity would carry it, when the bounds were made
+    var _fast_pairs: List[Tuple[Int, Int]]  # of two that move: the other, and the next of the same body
+    var _fast_head: List[Int]  # the first of body i in it, -1 for none
     var lo: List[Self.V]
     var hi: List[Self.V]
     var free: List[Int]
@@ -870,6 +967,8 @@ struct World[D: Int](Movable):
         self.motion = List[Motion]()
         self.shape = List[Self.S]()
         self.hulls = List[ArcPointer[Hull3]]()
+        self.grounds = List[ArcPointer[Ground3]]()
+        self._touch = GroundTouch()
         self.local_center = List[Self.V]()
         self.c = List[Self.V]()
         self.q = List[Self.R]()
@@ -928,6 +1027,10 @@ struct World[D: Int](Movable):
         self.one_way = List[Bool]()
         self.c0 = List[Self.V]()
         self.q0 = List[Self.R]()
+        self.turn = List[Real]()
+        self.way = List[Self.V]()
+        self._fast_pairs = List[Tuple[Int, Int]]()
+        self._fast_head = List[Int]()
         self.lo = List[Self.V]()
         self.hi = List[Self.V]()
         self.free = List[Int]()
@@ -971,11 +1074,33 @@ struct World[D: Int](Movable):
         self.hulls.append(ArcPointer(h^))
         return Shape3._of(_address(self.hulls[len(self.hulls) - 1]))
 
+    def mesh(mut self, var m: TriMesh) raises -> Shape3:
+        """A triangle mesh as the shape of static and kinematic bodies: a
+        sheet that holds from both sides. Its triangles live as long as this
+        world. An edge that two triangles share, by the place of its ends, is
+        no obstacle where the surface is flat; for a T-junction (a corner in
+        the middle of a side) that is not found out."""
+        comptime assert Self.D == 3, "a mesh is 3D; in 2D: static polygons or a tile grid"
+        self.grounds.append(ArcPointer(Ground3(m^)))
+        return Shape3._on(_address(self.grounds[len(self.grounds) - 1]))
+
+    def field(mut self, var h: HeightField) raises -> Shape3:
+        """A height field as the shape of static and kinematic bodies. It
+        holds from above (its own y axis) and is solid below."""
+        comptime assert Self.D == 3, "a height field is 3D; in 2D: static polygons or a tile grid"
+        self.grounds.append(ArcPointer(Ground3(h^)))
+        return Shape3._on(_address(self.grounds[len(self.grounds) - 1]))
+
     def _has(self, s: Shape3) -> Bool:
+        if s.is_ground():
+            for g in self.grounds:
+                if _address(g) == s.ground_ref():
+                    return True
+            return False
         if s.kind != ShapeKind.hull:
             return True
         for h in self.hulls:
-            if _address(h) == s._hull.value():
+            if _address(h) == s.hull_ref():
                 return True
         return False
 
@@ -988,7 +1113,9 @@ struct World[D: Int](Movable):
             raise Error("World.add_body: position is not finite")
         comptime if Self.D == 3:
             if not self._has(rebind[Shape3](shape)):
-                raise Error("World.add_body: a hull of another world (World.hull)")
+                raise Error("World.add_body: a hull, mesh or height field of another world (World.hull, mesh, field)")
+        if motion == Motion.dynamic and shape_is_ground[Self.D](shape):
+            raise Error("World.add_body: a mesh or height field is static or kinematic")
         var md = shape_mass[Self.D](shape, density)
         var zero = Self.V(0)
         var slot: Int
@@ -1037,6 +1164,9 @@ struct World[D: Int](Movable):
             self.one_way.append(False)
             self.c0.append(zero)
             self.q0.append(rot_identity[Self.D]())
+            self.turn.append(0)
+            self.way.append(zero)
+            self._fast_head.append(-1)
             self.lo.append(zero)
             self.hi.append(zero)
             self.world_shape.append(shape)
@@ -1939,12 +2069,16 @@ struct World[D: Int](Movable):
         var lo = b[0]
         var hi = b[1]
         var ok = self._finite_pose(i)
+        self.turn[i] = 0
+        self.way[i] = Self.V(0)
         if self._moves(i):
+            self.turn[i] = self._turn_reach(i, b, dt)
             ok = ok and vfinite[Self.D](self.v[i]) and ang_finite[Self.D](self.w[i])
             var d = self.v[i] * dt
+            self.way[i] = d
             lo = min(lo, lo + d)
             hi = max(hi, hi + d)
-        var m = vsplat[Self.D](SPECULATIVE)
+        var m = vsplat[Self.D](SPECULATIVE + self.turn[i])
         lo = lo - m
         hi = hi + m
         if not ok or not vfinite[Self.D](lo) or not vfinite[Self.D](hi):
@@ -2132,6 +2266,9 @@ struct World[D: Int](Movable):
         """Do two bodies touch now, or within this tick? (A body at 40 m/s
         went through a sleeping box 0.5 m thick when only the first counted:
         `test_dim_extreme` 9.)"""
+        comptime if Self.D == 3:
+            if shape_is_ground[Self.D](self.world_shape[a]) or shape_is_ground[Self.D](self.world_shape[b]):
+                return self._reaches_ground(a, b, dt)
         var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
         var mc = man_count[Self.D](m)
         if mc == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
@@ -2143,6 +2280,32 @@ struct World[D: Int](Movable):
             if man_sep[Self.D](m, k) + closing < LINEAR_SLOP:
                 return True
         return False
+
+    def _reaches_ground(self, a: Int, b: Int, dt: Real) -> Bool:
+        var g = a if shape_is_ground[Self.D](self.world_shape[a]) else b
+        var i = b if g == a else a
+        var w = GroundTouch()
+        touch_ground(rebind[Shape3](self.world_shape[i]), rebind[Shape3](self.world_shape[g]), self._speculative(a, b, dt), w)
+        for m in w.out:
+            var closing = min(vdot[Self.D](rebind[Self.V](m.normal), self.v[i] - self.v[g]), Real(0)) * dt
+            for k in range(m.count):
+                if closing - m.depths[k] < LINEAR_SLOP:
+                    return True
+        return False
+
+    def _meet_ground(mut self, a: Int, b: Int, dt: Real):
+        """A contact per normal, all with the pair's key."""
+        var g = a if shape_is_ground[Self.D](self.world_shape[a]) else b
+        var i = b if g == a else a
+        touch_ground(rebind[Shape3](self.world_shape[i]), rebind[Shape3](self.world_shape[g]), self._speculative(a, b, dt), self._touch)
+        for k in range(len(self._touch.out)):
+            var m = self._touch.out[k]
+            if g == b:
+                m.normal = -m.normal
+            var man = rebind[Self.M](m)
+            if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, man):
+                continue
+            self._add_contact(a, b, -1, (a << 32) | (b + 1), man)
 
     # -- pairs
 
@@ -2212,6 +2375,10 @@ struct World[D: Int](Movable):
     def _meet(mut self, i: Int, j: Int, dt: Real):
         var a = min(i, j)
         var b = max(i, j)
+        comptime if Self.D == 3:
+            if shape_is_ground[Self.D](self.world_shape[a]) or shape_is_ground[Self.D](self.world_shape[b]):
+                self._meet_ground(a, b, dt)
+                return
         var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
         if man_count[Self.D](m) == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
             return
@@ -2228,6 +2395,9 @@ struct World[D: Int](Movable):
         var later = List[_Key]()
         var firsts = List[_Key]()  # static bodies that come before a partner
         self._links.clear()
+        for k in range(len(self._fast_pairs)):
+            self._fast_head[self._fast_pairs[k][0]] = -1
+        self._fast_pairs.clear()
         for k in range(len(self.order) if len(self._statics) > 0 else 0):
             var i = self.order[k]
             if self.motion[i] != Motion.dynamic or self.sensor[i]:
@@ -2286,6 +2456,9 @@ struct World[D: Int](Movable):
                 if self._head[i] >= 0:
                     self._meet_links(i, self._key(j), dt)
                 self._meet(i, j, dt)
+                var apart_by = self.way[i] - self.way[j]
+                if vdot[Self.D](apart_by, apart_by) > LINEAR_SLOP * LINEAR_SLOP:
+                    self._fast_pair(i, j)
             self._meet_links(i, last, dt)
         if self._sensors and self._tally:
             self._sense_resting(zones)
@@ -2299,16 +2472,34 @@ struct World[D: Int](Movable):
         var spec = self._speculative(i, -1, dt)
         var one_way = self.drop_ticks[i] == 0
         for y in range(max(c0[1], 0), min(c1[1], self.tiles.height - 1) + 1):
+            var depth = Real(-1)  # not looked up yet
             for x in range(max(c0[0], 0), min(c1[0], self.tiles.width - 1) + 1):
                 if self.tiles.kinds[y * self.tiles.width + x] == Tile.empty:
                     continue
-                var tm = collide_tile(self.tiles, x, y, rebind[Poly2](self.world_shape[i]), spec, one_way)
+                if depth < 0:
+                    depth = Real.max if one_way and self._stood_on_row(i, y, c0[0], c1[0]) else ONE_WAY_TOLERANCE
+                var tm = collide_tile(self.tiles, x, y, rebind[Poly2](self.world_shape[i]), spec, one_way, depth)
                 if tm.count > 0 and not circle_passes_tile(
                     self.tiles, x, y, rebind[Poly2](self.world_shape[i]), rebind[Vec2](self.c[i]), rebind[Vec2](self._on_the_way(i, dt)), tm,
                     rebind[Vec2](self.lo[i]), rebind[Vec2](self.hi[i]), spec, one_way, dt
                 ):
                     var cell = y * self.tiles.width + x
                     self._add_contact(-1, i, cell, (i << 32) | _TILE_BIT | cell, rebind[Self.M](tm))
+
+    def _stood_on_row(self, i: Int, y: Int, x0: Int, x1: Int) -> Bool:
+        """Did a cell of row y, one-way or solid, hold body i up in the last
+        tick? Then the body is above the row's one-way cells however deep it
+        is in them now: the end of a long one that turns goes down more than
+        `ONE_WAY_TOLERANCE` in a tick, and is not below them for that."""
+        for x in range(max(x0, 0), min(x1, self.tiles.width - 1) + 1):
+            var cell = y * self.tiles.width + x
+            var kind = self.tiles.kinds[cell]
+            if kind != Tile.one_way and kind != Tile.solid:
+                continue
+            var was = self.prev_index.get((i << 32) | _TILE_BIT | cell, -1)
+            if was >= 0 and self.prev_contacts[was].normal[1] > Real(0.7):
+                return True
+        return False
 
     def _sense_resting(mut self, mut zones: List[_KeyPair]):
         """Sensor overlaps: adds the pairs with a body at rest to those of the
@@ -2359,7 +2550,13 @@ struct World[D: Int](Movable):
 
     def _speculative(self, i: Int, j: Int, dt: Real) -> Real:
         var dv = self.v[j] - self.v[i] if j >= 0 else -self.v[i]
-        return SPECULATIVE + vlen[Self.D](dv) * dt
+        return SPECULATIVE + vlen[Self.D](dv) * dt + self.turn[i] + (self.turn[j] if j >= 0 else 0)
+
+    def _turn_reach(self, i: Int, b: Tuple[Self.V, Self.V], dt: Real) -> Real:
+        """At most how far turning carries a point of body `i` in the tick. The
+        round part of a shape does not go round with it."""
+        var far = shape_core_reach[Self.D](self.shape[i], vlen[Self.D](max(b[1] - self.c[i], self.c[i] - b[0])))
+        return min(ang_speed[Self.D](self.w[i]) * dt, Real(1)) * far
 
     def _on_the_way(self, i: Int, dt: Real) -> Self.V:
         """The mean velocity of body i in the tick when nothing touches it."""
@@ -2386,7 +2583,8 @@ struct World[D: Int](Movable):
             return False
         for k in range(man_count[Self.D](m)):
             if man_sep[Self.D](m, k) < -ONE_WAY_TOLERANCE:
-                return False
+                # it was above and turned in, as in `_stood_on_row`
+                return ((min(a, b) << 32) | (max(a, b) + 1)) in self.prev_index
         return True
 
     def _add_contact(mut self, a: Int, b: Int, cell: Int, key: Int, m: Self.M):
@@ -2408,6 +2606,7 @@ struct World[D: Int](Movable):
                 SolverPoint[Self.D](ra, rb, man_sep[Self.D](m, k) - vdot[Self.D](rb - ra, n), man_id[Self.D](m, k))
             )
         var ct = Contact[Self.D](a, b, cell, key, n, first, count, sqrt(fr_a * fr_b), max(re_a, re_b), static_pair)
+        ct.round = (a >= 0 and shape_is_round[Self.D](self.shape[a])) or (b >= 0 and shape_is_round[Self.D](self.shape[b]))
         if self._rich:
             var m = PairMaterial(self._material(a), self._material(b))
             ct.friction = m.friction
@@ -2432,7 +2631,7 @@ struct World[D: Int](Movable):
         self.points.clear()
         self._sensed.clear()
         self.prev_index.clear()
-        for k in range(len(self.prev_contacts)):
+        for k in reversed(range(len(self.prev_contacts))):  # the first of several with one key
             self.prev_index[self.prev_contacts[k].key] = k
         self.pair_tests = 0
         self._settle(dt)
@@ -2609,7 +2808,7 @@ struct World[D: Int](Movable):
                     keep = min(keep, prev_scale[a] / sa)
                 if b >= 0 and b < len(prev_scale) and sb > prev_scale[b]:
                     keep = min(keep, prev_scale[b] / sb)
-            var old = self.prev_index.get(ct.key, -1)
+            var old = self._old_contact(ct)
             var va = self._vel(a)
             var vb = self._vel(b)
             comptime if Self.D != 2:
@@ -2654,6 +2853,20 @@ struct World[D: Int](Movable):
             for k in range(len(self._active)):
                 self._lost[self._active[k]] = 0
             self._take_energy()
+
+    @always_inline
+    def _old_contact(self, ct: Contact[Self.D]) -> Int:
+        """Last tick's contact of the pair, -1 for none; of several (a body on
+        a mesh) the one with the nearest normal."""
+        var old = self.prev_index.get(ct.key, -1)
+        comptime if Self.D == 3:
+            if old >= 0:
+                var k = old + 1
+                while k < len(self.prev_contacts) and self.prev_contacts[k].key == ct.key:
+                    if vdot[Self.D](self.prev_contacts[k].normal, ct.normal) > vdot[Self.D](self.prev_contacts[old].normal, ct.normal):
+                        old = k
+                    k += 1
+        return old
 
     @always_inline
     def _old_points(self, old: Int, ct: Contact[Self.D]) -> SIMD[DType.int32, MANIFOLD_MAX]:
@@ -2827,9 +3040,16 @@ struct World[D: Int](Movable):
                 dqb = rot_delta[Self.D](self.q[b], self.q0[b])
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
-                var pra = rot_rotate[Self.D](dqa, sp.ra)
-                var prb = rot_rotate[Self.D](dqb, sp.rb)
-                var d = (dcb - dca) + (prb - sp.rb) - (pra - sp.ra)
+                var ta = sp.ra
+                var tb = sp.rb
+                if ct.round:
+                    if a >= 0:
+                        ta = shape_core_arm[Self.D](self.world_shape[a], ta, n)
+                    if b >= 0:
+                        tb = shape_core_arm[Self.D](self.world_shape[b], tb, -n)
+                var pra = rot_rotate[Self.D](dqa, ta)
+                var prb = rot_rotate[Self.D](dqb, tb)
+                var d = (dcb - dca) + (prb - tb) - (pra - ta)
                 var sep = vdot[Self.D](d, n) + sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, n)
                 var bias: Real = 0
                 var mass_scale: Real = 1
@@ -3026,6 +3246,7 @@ struct World[D: Int](Movable):
                     var inner = shape_inner_radius[Self.D](self.shape[i], self.local_center[i])
                     if sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, ct.normal) < -SWEEP_INSET * inner:
                         deep[i] = True
+        self._pair_thrown()
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic or self.sensor[i]:
@@ -3037,12 +3258,141 @@ struct World[D: Int](Movable):
             var inner = shape_inner_radius[Self.D](self.shape[i], self.local_center[i])
             if not deep[i] and d2 <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
                 continue
-            var t = self._sweep_fraction(i, d, inner)
-            if t < 1:
-                self.c[i] = self.c0[i] + d * t
+            var go = self._sweep_along(i, d, inner)
+            if d2 > (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner) and self._fast_head[i] >= 0:
+                go = self._sweep_moving(i, go, inner)
+            if go != d:
+                self.c[i] = self.c0[i] + go
                 self.sweep_hits += 1
 
+    def _sweep_along(mut self, i: Int, d: Self.V, inner: Real) -> Self.V:
+        """How far body i gets on its way `d` past static bodies and tiles.
+        What it touches already does not end its way: it goes on along that.
+        A thin board across the edge of a thin wall had no contact that took
+        its speed, and was put back to where the tick began 65 times."""
+        var go = d
+        var touched = List[Self.V]()
+        for turn in range(4):
+            var at = Self.V(0)
+            var t = self._sweep_fraction(i, go, inner, at)
+            if t > 0 or vdot[Self.D](at, at) == 0 or turn == 3:
+                return go * t
+            touched.append(at)
+            go = way_along[Self.D](d, touched)
+            if vdot[Self.D](go, go) == 0:
+                break
+        return go
+
+    def _pushed_apart(self, i: Int, j: Int) -> Bool:
+        """Did a contact push bodies i and j apart in the last tick already?"""
+        var was = self.prev_index.get((min(i, j) << 32) | (max(i, j) + 1), -1)
+        if was < 0:
+            return False
+        ref ct = self.prev_contacts[was]
+        for p in range(ct.first, ct.first + ct.count):
+            if self.prev_points[p].normal_impulse > 0:
+                return True
+        return False
+
+    @always_inline
+    def _fast_pair(mut self, i: Int, j: Int):
+        self._fast_pairs.append((j, self._fast_head[i]))
+        self._fast_head[i] = len(self._fast_pairs) - 1
+        self._fast_pairs.append((i, self._fast_head[j]))
+        self._fast_head[j] = len(self._fast_pairs) - 1
+
+    def _pair_thrown(mut self):
+        """Adds the pairs of bodies that a push in this tick carried out of the
+        bounds in which `_find_pairs` looked."""
+        var none = Self.V(0)
+        var m = Self.V(SPECULATIVE)
+        var thrown = List[Int]()
+        var out = List[Self.V](length=len(self.alive), fill=none)
+        var wide: Real = 0
+        var most: Real = 0
+        for k in range(len(self.order)):
+            var j = self.order[k]
+            var by = self.c[j] - self.c0[j]
+            wide = max(wide, self.hi[j][0] - self.lo[j][0])
+            if self.motion[j] != Motion.dynamic:
+                continue
+            var over = by - min(max(by, min(self.way[j], none) - m), max(self.way[j], none) + m)
+            if over != none:
+                out[j] = over
+                most = max(most, abs(over[0]))
+                thrown.append(j)
+        for t in range(len(thrown)):
+            var i = thrown[t]
+            var lo = self.lo[i] + min(out[i], none)
+            var hi = self.hi[i] + max(out[i], none)
+            var a = 0
+            var b = len(self.order)
+            while a < b:
+                var mid = (a + b) // 2
+                if self.lo[self.order[mid]][0] > hi[0] + most:
+                    b = mid
+                else:
+                    a = mid + 1
+            while a > 0:
+                a -= 1
+                var j = self.order[a]
+                if self.lo[j][0] < lo[0] - most - wide:
+                    break
+                if out[j] != none and j <= i:
+                    continue  # itself, or found from the other
+                var low = self.lo[j] + min(out[j], none)
+                var high = self.hi[j] + max(out[j], none)
+                if AABB[Self.D](lo, hi).overlaps(AABB[Self.D](low, high)) and not (
+                    AABB[Self.D](self.lo[i], self.hi[i]).overlaps(AABB[Self.D](self.lo[j], self.hi[j]))
+                    and vdot[Self.D](self.way[i] - self.way[j], self.way[i] - self.way[j]) > LINEAR_SLOP * LINEAR_SLOP
+                ):
+                    self._fast_pair(i, j)
+
+    def _sweep_moving(mut self, i: Int, d: Self.V, inner: Real) -> Self.V:
+        """`d` cut where the core of body i gets into a body that moves, seen
+        from that body. The solver parts the two in 4 substeps, and a fast
+        ball could end the tick with its centre in a slab: 27 of 1000 shots
+        at 5 to 2000 m/s."""
+        var start = shape_place[Self.D](
+            self.shape[i], self.c0[i] - rot_rotate[Self.D](self.q[i], self.local_center[i]), self.q[i]
+        )
+        var core = shape_inset[Self.D](start, SWEEP_INSET * inner)
+        var ball = shape_ball[Self.D](self.c0[i], SWEEP_INSET * inner)
+        var b0 = shape_bounds[Self.D](start)
+        var lo = min(b0[0], b0[0] + d)
+        var hi = max(b0[1], b0[1] + d)
+        var go = d
+        var least = SWEEP_MIN_MOVE * inner
+        var e = self._fast_head[i]
+        while e >= 0:
+            var j = self._fast_pairs[e][0]
+            e = self._fast_pairs[e][1]
+            var by = self.c[j] - self.c0[j]
+            if vdot[Self.D](go - by, go - by) <= least * least:
+                continue  # side by side: neither comes far into the other
+            if not AABB[Self.D](min(lo, lo - by), max(hi, hi - by)).overlaps(self._box(j)):
+                continue
+            if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or self._pushed_apart(i, j) or not self._pair_ok(i, j):
+                continue
+            var target = shape_place[Self.D](
+                self.shape[j], self.c0[j] - rot_rotate[Self.D](self.q[j], self.local_center[j]), self.q[j]
+            )
+            var h = self._cast_core(core, ball, go - by, target)
+            if h.hit and h.t < 1:
+                go = by + (go - by) * max(h.t, Real(0))
+        if go != d:
+            # it may not be put into a wall for that
+            var back = Self.V(0)
+            go = go * self._sweep_fraction(i, go, inner, back)
+        return go
+
     def _sweep_fraction(mut self, i: Int, d: Self.V, inner: Real) -> Real:
+        var at = Self.V(0)
+        return self._sweep_fraction(i, d, inner, at)
+
+    def _sweep_fraction(mut self, i: Int, d: Self.V, inner: Real, mut at: Self.V) -> Real:
+        """The part of `d` that body i goes before a static body or a tile
+        stops it. Where that is 0, `at` is the normal there, toward it."""
         var start = shape_place[Self.D](
             self.shape[i], self.c0[i] - rot_rotate[Self.D](self.q[i], self.local_center[i]), self.q[i]
         )
@@ -3071,6 +3421,8 @@ struct World[D: Int](Movable):
                     if inside:
                         continue
                 best = h.t
+                if best <= 0:
+                    at = self._normal_at(ball, self.world_shape[j])
         comptime if Self.D == 2:
             ref g = self.tiles
             if g.width > 0 and g.height > 0:
@@ -3085,7 +3437,14 @@ struct World[D: Int](Movable):
                         var h = self._cast_core(core, ball, d, rebind[Self.S](g.cell_shape(x, y)))
                         if h.hit and h.t < best:
                             best = h.t
+                            if best <= 0:
+                                at = self._normal_at(ball, rebind[Self.S](g.cell_shape(x, y)))
         return best
+
+    def _normal_at(self, ball: Self.S, target: Self.S) -> Self.V:
+        """The normal of `target` where a ball touches it, toward the ball."""
+        var m = shape_collide[Self.D](target, ball, SPECULATIVE)
+        return man_normal[Self.D](m) if man_count[Self.D](m) > 0 else Self.V(0)
 
     @always_inline
     def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> _SweepHit:

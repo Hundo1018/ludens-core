@@ -30,14 +30,13 @@ commercial implementations this mirrors, with a floor so tiny components do not
 produce absurdly long pages.
 """
 
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import HeapPtr, HeapSlots
 from .retired import Retired
 from .storage import StorageBackend, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 # 16 KB target page, matching Unity DOTS' chunk size.
 comptime CHUNK_BYTES = 16384
@@ -117,7 +116,7 @@ struct _Column[C: ComponentType](Movable, Deinitable):
 
 struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
     comptime N: Int = len(Self.CTs)
-    var slots: List[Slot]  # slot i -> heap _Column[CTs[i]]
+    var slots: HeapSlots  # slot i -> heap _Column[CTs[i]]
     var live: List[Bool]
     var n_live: Int
     var free_ids: List[Int]
@@ -126,24 +125,15 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
 
     def __init__(out self):
         check_pack[*Self.CTs]()
-        self.slots = List[Slot](capacity=Self.N)
+        self.slots = HeapSlots(Self.N)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[_Column[T]](Layout[_Column[T]](length=1)).unsafe_leak()
-            p.unsafe_write(_Column[T]())
-            self.slots.append(p.unsafe_bitcast[NoneType]())
+            self.slots.add(_Column[T]())
         self.live = List[Bool]()
         self.n_live = 0
         self.free_ids = List[Int]()
         self.gens = List[Int]()
         self.retired = Retired()
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.slots[i].unsafe_bitcast[_Column[T]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
 
     @staticmethod
     def _slot_of[C: ComponentType]() -> Int:
@@ -152,8 +142,8 @@ struct ChunkedBackend[*CTs: ComponentType](StorageBackend):
                 return i
         return -1
 
-    def _col[C: ComponentType](self) -> type_of(alloc[_Column[C]](Layout[_Column[C]](length=1)).unsafe_leak()):
-        return self.slots[Self._slot_of[C]()].unsafe_bitcast[_Column[C]]()
+    def _col[C: ComponentType](self) -> HeapPtr[_Column[C]]:
+        return self.slots.at[_Column[C]](Self._slot_of[C]())
 
     def compact(mut self):
         """Release every page whose whole id range is dead.

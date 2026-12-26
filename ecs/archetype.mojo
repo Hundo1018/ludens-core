@@ -33,23 +33,15 @@ the heap-allocated column `List` pointers directly, enabling contiguous SoA
 iteration without per-entity `get()` overhead.
 """
 
-from std.memory import alloc, Layout
 from .component import ComponentType
 from .entity import Entity
+from .heap import HeapPtr, HeapSlots, Slot
 from .retired import Retired
 from .sparse_set import SparseSet
 from .storage import StorageBackend, Record, Filter, resolve_filter, check_pack
 from std.sys import size_of
 
 comptime MAX_ARCH = 256  # initial archetype-table capacity; it grows past this (test_ecs_query: 300 signatures)
-# The count-taking `alloc` overload is deprecated in favour of a Layout-based
-# one that returns a LINEAR `Allocation[T]` -- it must be consumed with
-# `dealloc(a^)` or leaked deliberately, so a forgotten free becomes a compile
-# error. This file manages its column storage by hand and stores raw pointers
-# in a list, which a linear type cannot express, so it takes the pointer out
-# with `unsafe_leak()`. Same type as the old overload returned; the ownership
-# model here is unchanged, just no longer riding a deprecated path.
-comptime Slot = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 
 
 struct ArchView2[A: ComponentType, B: ComponentType](Copyable, ImplicitlyCopyable, Movable):
@@ -95,27 +87,27 @@ struct ArchView2[A: ComponentType, B: ComponentType](Copyable, ImplicitlyCopyabl
     # lets the hot loop inline + vectorize (no panic scaffolding). See WS2.
     @always_inline
     def get_a(self, i: Int) -> Self.A:
-        return self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr()[unsafe_offset=i]
+        return self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr().unsafe_offset(i)[]
 
     @always_inline
     def get_b(self, i: Int) -> Self.B:
-        return self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr()[unsafe_offset=i]
+        return self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr().unsafe_offset(i)[]
 
     @always_inline
     def set_a(self, i: Int, value: Self.A):
-        self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr()[unsafe_offset=i] = value
+        self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr().unsafe_offset(i)[] = value
 
     @always_inline
     def set_b(self, i: Int, value: Self.B):
-        self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr()[unsafe_offset=i] = value
+        self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr().unsafe_offset(i)[] = value
 
     @always_inline
-    def unsafe_col_a(self) -> type_of(alloc[Self.A](Layout[Self.A](length=1)).unsafe_leak()):
+    def unsafe_col_a(self) -> HeapPtr[Self.A]:
         """Raw pointer to A's contiguous column buffer (for SIMD / bulk ops)."""
         return self._col_a.unsafe_bitcast[List[Self.A]]()[].unsafe_ptr()
 
     @always_inline
-    def unsafe_col_b(self) -> type_of(alloc[Self.B](Layout[Self.B](length=1)).unsafe_leak()):
+    def unsafe_col_b(self) -> HeapPtr[Self.B]:
         """Raw pointer to B's contiguous column buffer (for SIMD / bulk ops)."""
         return self._col_b.unsafe_bitcast[List[Self.B]]()[].unsafe_ptr()
 
@@ -124,28 +116,19 @@ struct Archetype[*CTs: ComponentType](Movable, Deinitable):
     comptime N: Int = len(Self.CTs)
     var mask: Int  # bit i set => component slot i present
     var entities: List[Int]  # row -> entity id
-    var cols: List[Slot]  # slot i -> heap List[CTs[i]] (used iff bit i in mask)
+    var cols: HeapSlots  # slot i -> heap List[CTs[i]] (used iff bit i in mask)
     var add_edges: Array[Int, Self.N]     # slot -> target archetype index on add  (-1 = unset)
     var remove_edges: Array[Int, Self.N]  # slot -> target archetype index on remove (-1 = unset)
 
     def __init__(out self, mask: Int):
         self.mask = mask
         self.entities = List[Int]()
-        self.cols = List[Slot](capacity=Self.N)
+        self.cols = HeapSlots(Self.N)
         self.add_edges = Array[Int, Self.N](fill=-1)
         self.remove_edges = Array[Int, Self.N](fill=-1)
         comptime for i in range(Self.N):
             comptime T = Self.CTs[i]
-            var p = alloc[List[T]](Layout[List[T]](length=1)).unsafe_leak()
-            p.unsafe_write(List[T]())
-            self.cols.append(p.unsafe_bitcast[NoneType]())
-
-    def __deinit__(deinit self):
-        comptime for i in range(Self.N):
-            comptime T = Self.CTs[i]
-            var p = self.cols[i].unsafe_bitcast[List[T]]()
-            p.unsafe_deinit_pointee()
-            p.unsafe_free()
+            self.cols.add(List[T]())
 
 
 struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
@@ -220,10 +203,10 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
         return target
 
     @always_inline
-    def col[C: ComponentType](self, arch: Int) -> type_of(alloc[List[C]](Layout[List[C]](length=1)).unsafe_leak()):
+    def col[C: ComponentType](self, arch: Int) -> HeapPtr[List[C]]:
         """Type-erased pointer to archetype `arch`'s `C` column, bitcast to
         `List[C]`. Public for the same reason as `slot_of` (audit F18)."""
-        return self.archetypes[arch].cols[Self.slot_of[C]()].unsafe_bitcast[List[C]]()
+        return self.archetypes[arch].cols.at[List[C]](Self.slot_of[C]())
 
     def _swap_remove(mut self, arch: Int, row: Int):
         """Remove `row` from `arch`, moving the last row into the hole."""
@@ -232,7 +215,7 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
         comptime for i in range(Self.N):
             if (mask & (1 << i)) != 0:
                 comptime T = Self.CTs[i]
-                var col = self.archetypes[arch].cols[i].unsafe_bitcast[List[T]]()
+                var col = self.archetypes[arch].cols.at[List[T]](i)
                 col[][row] = col[][last]
                 _ = col[].pop()
         var moved_id = self.archetypes[arch].entities[last]
@@ -302,8 +285,8 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
         comptime for i in range(Self.N):
             if (old_mask & (1 << i)) != 0:
                 comptime T = Self.CTs[i]
-                var ov = self.archetypes[old_arch].cols[i].unsafe_bitcast[List[T]]()[][old_row]
-                self.archetypes[target].cols[i].unsafe_bitcast[List[T]]()[].append(ov)
+                var ov = self.archetypes[old_arch].cols.at[List[T]](i)[][old_row]
+                self.archetypes[target].cols.at[List[T]](i)[].append(ov)
         var new_row = len(self.archetypes[target].entities)
         self.archetypes[target].entities.append(e.id)
         self.col[C](target)[].append(value)
@@ -333,8 +316,8 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
         comptime for i in range(Self.N):
             if (new_mask & (1 << i)) != 0:
                 comptime T = Self.CTs[i]
-                var ov = self.archetypes[old_arch].cols[i].unsafe_bitcast[List[T]]()[][old_row]
-                self.archetypes[target].cols[i].unsafe_bitcast[List[T]]()[].append(ov)
+                var ov = self.archetypes[old_arch].cols.at[List[T]](i)[][old_row]
+                self.archetypes[target].cols.at[List[T]](i)[].append(ov)
         var new_row = len(self.archetypes[target].entities)
         self.archetypes[target].entities.append(e.id)
         self._swap_remove(old_arch, old_row)
@@ -407,7 +390,7 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
                 var pa = self.col[A](k)[].unsafe_ptr()
                 var pb = self.col[B](k)[].unsafe_ptr()
                 for i in range(n):
-                    func(pa[unsafe_offset=i], pb[unsafe_offset=i])
+                    func(pa.unsafe_offset(i)[], pb.unsafe_offset(i)[])
 
     def for_each3[
         A: ComponentType,
@@ -423,7 +406,7 @@ struct ArchetypeBackend[*CTs: ComponentType](StorageBackend):
                 var pb = self.col[B](k)[].unsafe_ptr()
                 var pc = self.col[C](k)[].unsafe_ptr()
                 for i in range(n):
-                    func(pa[unsafe_offset=i], pb[unsafe_offset=i], pc[unsafe_offset=i])
+                    func(pa.unsafe_offset(i)[], pb.unsafe_offset(i)[], pc.unsafe_offset(i)[])
 
     def query2_views[A: ComponentType, B: ComponentType](mut self) -> List[ArchView2[A, B]]:
         """Return zero-copy column views for all archetypes matching A+B.

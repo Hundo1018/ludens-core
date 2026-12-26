@@ -95,12 +95,11 @@ struct Flags(Copyable, Movable):
         self.changed = List[Int]()
         self.index = Dict[String, Int]()
 
-    def find(self, name: String) -> Int:
-        return self.index.get(name, -1)
+    def find(self, name: String) -> Optional[Int]:
+        return self.index.get(name)
 
     def declare(mut self, name: String, kind: FlagKind, initial: Int = 0) raises -> Int:
-        var i = self.find(name)
-        if i >= 0:
+        if case .some(i) = self.find(name):
             if self.kinds[i] != kind:
                 raise Error("Flags.declare: '" + name + "' already declared with another kind")
             return i

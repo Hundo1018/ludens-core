@@ -1,9 +1,9 @@
 # tier: unit
 from harness.runner import Suite
-from procedural.fsm import StateMachine
+from procedural.fsm import EventId, StateId, StateMachine
 
 
-def _eq_list(a: List[Int], b: List[Int]) -> Bool:
+def _eq_list(a: List[StateId], b: List[StateId]) -> Bool:
     if len(a) != len(b):
         return False
     for i in range(len(a)):
@@ -16,11 +16,11 @@ def main() raises:
     var s = Suite("fsm")
 
     # events
-    comptime GO = 0
-    comptime STOP = 1
-    comptime SPRINT = 2
-    comptime JUMP = 3
-    comptime LAND = 4
+    comptime GO = EventId(0)
+    comptime STOP = EventId(1)
+    comptime SPRINT = EventId(2)
+    comptime JUMP = EventId(3)
+    comptime LAND = EventId(4)
 
     # ---- 1. Flat FSM: idle -> walk -> run -> idle ----
     var m = StateMachine()
@@ -68,10 +68,10 @@ def main() raises:
 
     # exit/enter bookkeeping on that JUMP: exited g_walk then grounded,
     # entered airborne then a_jump.
-    var want_exit = List[Int]()
+    var want_exit = List[StateId]()
     want_exit.append(g_walk)
     want_exit.append(grounded)
-    var want_enter = List[Int]()
+    var want_enter = List[StateId]()
     want_enter.append(airborne)
     want_enter.append(a_jump)
     s.check(_eq_list(h.exited, want_exit), "exited g_walk then grounded")
@@ -79,7 +79,7 @@ def main() raises:
 
     # ---- 3. Shallow history: grounded resumes its last child ----
     var hh = StateMachine()
-    var gr = hh.add_state(-1, -1, True)  # composite WITH history
+    var gr = hh.add_state(history=True)  # composite WITH history
     var gi = hh.add_state(gr)
     var gw = hh.add_state(gr)
     var air = hh.add_state()
@@ -96,17 +96,17 @@ def main() raises:
     s.check(hh.is_in(gw), "history resumes last child (gw, not initial gi)")
 
     # ---- 4. Determinism: same events from same start -> same path ----
-    var seq = List[Int]()
+    var seq = List[EventId]()
     seq.append(GO)
     seq.append(JUMP)
     seq.append(LAND)
     seq.append(JUMP)
 
-    def _run_path(mut sm: StateMachine, events: List[Int]) -> List[Int]:
-        var path = List[Int]()
+    def _run_path(mut sm: StateMachine, events: List[EventId]) -> List[StateId]:
+        var path = List[StateId]()
         for i in range(len(events)):
             _ = sm.fire(events[i])
-            path.append(sm.current)
+            path.append(sm.current.value())
         return path^
 
     var m1 = StateMachine()
@@ -114,7 +114,7 @@ def main() raises:
     # build the same HSM twice
     for build in range(2):
         var sm = StateMachine()
-        var G = sm.add_state(-1, -1, True)
+        var G = sm.add_state(history=True)
         var Gi = sm.add_state(G)
         var Gw = sm.add_state(G)
         var A = sm.add_state()

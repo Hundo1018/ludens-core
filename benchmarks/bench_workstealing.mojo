@@ -63,11 +63,11 @@ def _run_serial(kind: Int) raises -> Int:
     for _ in range(REPS):
         var t0 = Int(perf_counter_ns())
         for i in range(N):
-            p[unsafe_offset=i] = _spin(i, kind)
+            p.unsafe_offset(i)[] = _spin(i, kind)
         var t1 = Int(perf_counter_ns())
         if t1 - t0 < best:
             best = t1 - t0
-    keep(p[unsafe_offset=0])
+    keep(p.unsafe_offset(0)[])
     return best
 
 
@@ -78,7 +78,7 @@ def _run_static(kind: Int, workers: Int) raises -> Int:
     var p = sink.unsafe_ptr()
 
     def body(i: Int) {imm p, imm kind}:
-        p[unsafe_offset=i] = _spin(i, kind)
+        p.unsafe_offset(i)[] = _spin(i, kind)
 
     var best = Int.max
     for _ in range(REPS):
@@ -87,7 +87,7 @@ def _run_static(kind: Int, workers: Int) raises -> Int:
         var t1 = Int(perf_counter_ns())
         if t1 - t0 < best:
             best = t1 - t0
-    keep(p[unsafe_offset=0])
+    keep(p.unsafe_offset(0)[])
     return best
 
 
@@ -98,7 +98,7 @@ def _run_steal(kind: Int, workers: Int) raises -> Int:
     var p = sink.unsafe_ptr()
 
     def body(i: Int) {imm p, imm kind}:
-        p[unsafe_offset=i] = _spin(i, kind)
+        p.unsafe_offset(i)[] = _spin(i, kind)
 
     var best = Int.max
     for _ in range(REPS):
@@ -107,7 +107,7 @@ def _run_steal(kind: Int, workers: Int) raises -> Int:
         var t1 = Int(perf_counter_ns())
         if t1 - t0 < best:
             best = t1 - t0
-    keep(p[unsafe_offset=0])
+    keep(p.unsafe_offset(0)[])
     return best
 
 
@@ -124,11 +124,11 @@ def _warmup() raises:
         var acc = 0
         for k in range(2000):
             acc += (i + k) & 3
-        jp[unsafe_offset=i] = acc
+        jp.unsafe_offset(i)[] = acc
 
     for _ in range(3):
         parallelize(w_body, 64, 16)
-    keep(jp[unsafe_offset=0])
+    keep(jp.unsafe_offset(0)[])
 
 
 def main() raises:
