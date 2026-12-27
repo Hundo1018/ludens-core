@@ -1,7 +1,8 @@
 """A 3D body that turns freely, for one step."""
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
 from geometry.quat import Quat
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot
 
 comptime FINEST: Real = 0.25

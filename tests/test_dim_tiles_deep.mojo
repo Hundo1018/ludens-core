@@ -18,7 +18,7 @@ wide, stands on seams and over holes, and the sides of cells are nearer than the
   4. Bodies that move in the plane, centred on it, in random maps, also from a place where only their centre is free:
      none leaves the plane.
   5. A body that starts inside a wall stays in the plane, as a 2D body does there.
-  6. 25 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
+  6. 21 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
      and of boxes that a block pushes at a wall: each goes wrong when one rule is left out.
 """
 
@@ -437,11 +437,10 @@ def main() raises:
     s.eqi(past, 0, what + ": the centre goes through a solid cell")
     s.check(gain < 1.05, what + ": the most kinetic energy over the first, without gravity " + String(gain))
 
-    # 6. scenes that go wrong without one of the rules. 5309 and 5518, long boxes that spin, were in the list until
-    # such boxes precessed (#463); of 1000 of them 384 go wrong, 386 before: the 500 below count that
+    # 6. scenes that go wrong without one of the rules
     var scenes: List[Int] = [
-        1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3501, 4027, 4251, 4280, 4635, 5006,
-        5500,
+        1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3298, 3501, 4027, 4251, 4280, 4635, 5006,
+        5126, 5500,
     ]
     bad = ""
     for which in scenes:
