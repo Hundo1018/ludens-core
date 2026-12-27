@@ -42,19 +42,19 @@ from geometry.fracture_cut import FragmentSet, scatter_seeds, voronoi_fracture
 from collision.world_query import QueryFilter, QueryShape, pose3_of
 from collision.collider_set import CompoundSpec, ShapeKind
 from physics.joint_ext import MotorMode
-from physics.mass_props import hull_mass
 from collision.contact_events import ContactEvent
 from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DimChange
+from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
 from .entities import (
     BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
     NO_ENTITY, check_dim, pack_entity,
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 10
+comptime ABI_MINOR = 11
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -77,6 +77,7 @@ comptime EVENT_ENDED = 2
 
 comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
+comptime _ASSET_MAGIC = 0x3041444C  # "LDA0": optional asset ids of bodies (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
@@ -149,6 +150,15 @@ def pack_body(id: BodyId) -> Int64:
 
 def unpack_body(h: Int64) -> BodyId:
     return BodyId(Int(h & 0xFFFFFFFF), UInt32(h >> 32))
+
+
+def asset_text(asset: UInt64) -> String:
+    """How a scene names an asset: `@` and 16 hexadecimal digits."""
+    var digits = "0123456789abcdef".as_bytes()
+    var out = String("@")
+    for k in range(16):
+        out += chr(Int(digits[Int((asset >> UInt64(60 - 4 * k)) & 15)]))
+    return out^
 
 
 def fnv1a(data: List[UInt8]) -> UInt64:
@@ -271,6 +281,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var user_gen: List[UInt32]
     var material: List[UInt32]  # 17.90 host material id per body slot (0 = none)
     var material_gen: List[UInt32]
+    var assets: Dict[UInt64, ShapeAsset]  # 17.97: what the shape asset ids stand for; the host's, `load` leaves it
+    var asset: List[UInt64]  # the asset each body slot was made from (0 = none)
+    var asset_gen: List[UInt32]
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
@@ -306,6 +319,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.error = String()
         self.user = List[UInt64]()
         self.user_gen = List[UInt32]()
+        self.assets = Dict[UInt64, ShapeAsset]()
+        self.asset = List[UInt64]()
+        self.asset_gen = List[UInt32]()
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
         self.ents = EntityLayer()
@@ -374,53 +390,96 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         from the hull at uniform density, so the body's origin moves to the centre of mass; `state(h).pos` is that
         centre (17.97). 4..4096 vertices."""
         self._check_new(pos, mass, is_static)
-        if len(verts) < 4 or len(verts) > 4096:
-            raise Error("add_hull: need 4 to 4096 vertices")
-        var flat = List[Real]()
-        for v in verts:
-            if not _finite3(v):
-                raise Error("add_hull: vertices must be finite")
-            flat.append(v[0])
-            flat.append(v[1])
-            flat.append(v[2])
-        var vol = hull_mass(flat, Real(1))[0]
-        if not (vol > Real(1e-12)):
-            raise Error("add_hull: the vertices span no volume")
+        var a = hull_asset("add_hull", verts)
         var spec = CompoundSpec()
-        spec.hull(flat, Vec3(0), Quat.identity())
-        var density = (mass if not is_static else Real(1)) / vol
+        spec.hull(a.values, Vec3(0), Quat.identity())
+        var density = (mass if not is_static else Real(1)) / a.volume
         var id = self.scene.add_compound(QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1)), spec, density, is_static)
         return pack_body(id)
 
     def add_trimesh(mut self, pos: Vec3, verts: List[Vec3], tris: List[Int]) raises -> Int64:
         """A static triangle mesh; `verts` in the body frame at `pos`, `tris` three vertex indices per triangle."""
         self._check_new(pos, 1, True)
-        if len(verts) < 3 or len(tris) < 3 or len(tris) % 3 != 0:
-            raise Error("add_trimesh: need >= 3 vertices and a multiple of 3 indices")
-        var flat = List[Real]()
-        for v in verts:
-            if not _finite3(v):
-                raise Error("add_trimesh: vertices must be finite")
-            flat.append(v[0])
-            flat.append(v[1])
-            flat.append(v[2])
-        for i in tris:
-            if i < 0 or i >= len(verts):
-                raise Error("add_trimesh: an index is outside the vertex list")
-        var id = self.scene.add_trimesh(QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1)), flat, tris, List[UInt8](), True)
+        var a = mesh_asset("add_trimesh", verts, tris)
+        var id = self.scene.add_trimesh(QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1)), a.values, tris, List[UInt8](), True)
         return pack_body(id)
 
     def add_heightfield(mut self, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises -> Int64:
         """A static heightfield: nx x nz samples `cell` apart, row-major by z, sample (i, k) at (ox + i cell, h, oz + k cell)."""
-        if nx < 2 or nz < 2 or len(heights) != nx * nz:
-            raise Error("add_heightfield: need nx, nz >= 2 and nx * nz heights")
-        if not (cell > 0) or not isfinite(cell) or not isfinite(ox) or not isfinite(oz):
-            raise Error("add_heightfield: cell must be > 0 and the origin finite")
-        for h in heights:
-            if not isfinite(h):
-                raise Error("add_heightfield: heights must be finite")
+        _ = field_asset("add_heightfield", heights, nx, nz, cell, ox, oz)
         var id = self.scene.add_heightfield(QuatBody6.at_rest(Vec3(0), Inertia3.box(Real(1), 1, 1, 1)), heights, nx, nz, cell, ox, oz)
         return pack_body(id)
+
+    # -- bodies made from assets (17.97 slice 6)
+
+    def define_hull(mut self, asset: UInt64, verts: List[Vec3]) raises:
+        """Say what asset id `asset` is: the convex hull of `verts` (4..4096), as for `add_hull`. The same contents again
+        are fine; others are, too, while no body is made of it, and raise otherwise."""
+        self._define(asset, hull_asset("define_hull", verts))
+
+    def define_trimesh(mut self, asset: UInt64, verts: List[Vec3], tris: List[Int]) raises:
+        """`define_hull` for a triangle mesh, as for `add_trimesh`."""
+        self._define(asset, mesh_asset("define_trimesh", verts, tris))
+
+    def define_heightfield(mut self, asset: UInt64, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises:
+        """`define_hull` for a height field, as for `add_heightfield`."""
+        self._define(asset, field_asset("define_heightfield", heights, nx, nz, cell, ox, oz))
+
+    def _define(mut self, asset: UInt64, var a: ShapeAsset) raises:
+        if asset == 0:
+            raise Error("define asset: id 0 means no asset")
+        if asset in self.assets:
+            if self.assets[asset].same(a):
+                return
+            for i in range(len(self.asset)):
+                if self.asset[i] == asset and not self.scene.bset.is_removed(i) and self.asset_of(i) == asset:
+                    raise Error("define asset: " + asset_text(asset) + " has other contents and a body is made of it")
+        self.assets[asset] = a^
+
+    def add_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, mass: Real, is_static: Bool) raises -> Int64:
+        """A body made of a defined asset, whose frame goes to `pos`, `rot` (unit). For a hull `state(h)` is its centre of
+        mass and principal axes, not the frame, as with `add_hull`. A mesh or height field must be static, and a height
+        field cannot be turned. A scene can hold such a body; one made with `add_hull` and the like it cannot."""
+        self._check_new(pos, mass, is_static)
+        var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
+        if not isfinite(n2) or n2 < Real(0.99) or n2 > Real(1.01):
+            raise Error("add_asset: rotation must be a unit quaternion")
+        if asset not in self.assets:
+            raise Error("add_asset: " + asset_text(asset) + " is not defined")
+        if not is_static and self.assets[asset].kind != AssetKind.hull:
+            raise Error("add_asset: a " + self.assets[asset].kind.word() + " must be static")
+        var id = place_asset(self.scene, self.assets[asset], pos, rot, mass, is_static)
+        self._set_asset(id, asset)
+        return pack_body(id)
+
+    def _set_asset(mut self, id: BodyId, asset: UInt64):
+        var i = id.index()
+        while len(self.asset) <= i:
+            self.asset.append(0)
+            self.asset_gen.append(0)
+        self.asset[i] = asset
+        self.asset_gen[i] = id.gen
+
+    def asset_of(self, slot: Int) -> UInt64:
+        """The asset the live body in `slot` was made from (0 if none)."""
+        if slot < len(self.asset) and self.asset_gen[slot] == self.scene.bset.id_of(slot).gen:
+            return self.asset[slot]
+        return 0
+
+    def get_asset(self, h: Int64) raises -> UInt64:
+        """The asset a body was made from (0 if none)."""
+        return self.asset_of(self._id(h).index())
+
+    def set_asset(mut self, h: Int64, asset: UInt64) raises:
+        """Say what a body was made from, for one that is put back as it was (`embed.undo`). 0 for nothing."""
+        self._set_asset(self._id(h), asset)
+
+    def _make_kinematic(mut self, id: BodyId) raises:
+        var asset = self.asset_of(id.index())
+        if asset != 0 and asset in self.assets and self.assets[asset].kind == AssetKind.mesh:
+            self.scene.set_kinematic_mesh(id, self.assets[asset].values)
+        else:
+            self.scene.set_kinematic(id)
 
     def set_kinematic(mut self, h: Int64) raises:
         """Make a live body kinematic (ROADMAP 17.24): moved by its velocity, unaffected by forces."""
@@ -428,7 +487,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if not self.scene.bset.is_valid(id):
             raise Error("set_kinematic: the handle is not a live body")
         var e = self._carried_slot(id)
-        self.scene.set_kinematic(id)
+        self._make_kinematic(id)
         if e.id >= 0:  # its own choice now, so it stays kinematic when let go
             var b = self.ents.ecs.get[BodyLocal](e)
             b.fixed = False
@@ -836,6 +895,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var ids = List[BodyId]()
         var user = List[UInt64](length=len(slots), fill=0)
         var material = List[UInt32](length=len(slots), fill=0)
+        var asset = List[UInt64](length=len(slots), fill=0)
         var gens = List[UInt32](length=len(slots), fill=sc.bset.gen_new)
         for old in olds:
             if old.slot < 0:
@@ -846,6 +906,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             ids.append(now)
             out.bodies[pack_body(old)] = pack_body(now)
             user[k] = self.get_user(pack_body(old))
+            asset[k] = self.asset_of(old.index())
             material[k] = self._material_of(old.index())
         var ents = self.ents.kept(keep, ids)
         for k in range(len(keep)):
@@ -859,6 +920,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.ents = ents^
         self.user = user^
         self.user_gen = gens.copy()
+        self.asset = asset^
+        self.asset_gen = gens.copy()
         self.material = material^
         self.material_gen = gens^
         self.fracture = FractureSet(Real(1000), 0)
@@ -1094,7 +1157,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.error = "a heightfield or distance field cannot follow its parent: body slot " + String(slot) + " stays where it is"
             return False
         if self.scene.bset.is_static(slot):
-            self.scene.set_kinematic(self.scene.bset.id_of(slot))
+            self._make_kinematic(self.scene.bset.id_of(slot))
         return True
 
     def _carry_below(mut self, e: Entity) raises:
@@ -1694,6 +1757,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 _put(out, UInt64(i))
                 _put(out, UInt64(self.user_gen[i]))
                 _put(out, self.user[i])
+        # 17.97: which asset each body was made from, only when some was
+        live.clear()
+        for i in range(len(self.asset)):
+            if self.asset[i] != 0 and not self.scene.bset.is_removed(i) and self.asset_of(i) != 0:
+                live.append(i)
+        if len(live) > 0:
+            _put(out, UInt64(_ASSET_MAGIC))
+            _put(out, UInt64(len(live)))
+            for i in live:
+                _put(out, UInt64(i))
+                _put(out, self.asset[i])
         # 17.97: entities, unless one per body in slot order is all there is
         if not self.ents.is_plain(self.scene.bset):
             var words = self.ents.to_words(self.scene.bset)
@@ -1748,8 +1822,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user = List[UInt64]()
         var user_gen = List[UInt32]()
         var frac_at = -1
-        # trailers, each optional, in the order save writes them: user data, entities, water marker, fracture
+        # trailers, each optional, in the order save writes them: user data, assets, entities, water marker, fracture
         var stage = 0
+        var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
@@ -1769,8 +1844,19 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                         user_gen.append(0)
                     user[i] = u
                     user_gen[i] = g
-            elif magic == UInt64(_ENT_MAGIC) and stage < 2:
+            elif magic == UInt64(_ASSET_MAGIC) and stage < 2:
                 stage = 2
+                var m = _get(data, pos)
+                if m == 0 or m > UInt64((len(data) - pos) // 16):
+                    raise Error("load: asset part length mismatch")
+                for _ in range(Int(m)):
+                    var i = _get(data, pos)
+                    var a = _get(data, pos)
+                    if a == 0 or i > UInt64(1 << 31) or (len(assets) > 0 and Int(i) <= assets[len(assets) - 1][0]):
+                        raise Error("load: bad asset row")
+                    assets.append((Int(i), a))
+            elif magic == UInt64(_ENT_MAGIC) and stage < 3:
+                stage = 3
                 var m = _get(data, pos)
                 if m == 0 or m > UInt64((len(data) - pos) // 8):
                     raise Error("load: entity part length mismatch")
@@ -1784,6 +1870,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 raise Error("load: unknown trailer")
         var sc = scene_from_bytes[Self.BP](body^)
         sc.events_on = True
+        for a in assets:
+            if a[0] >= len(sc.bset) or sc.bset.is_removed(a[0]):
+                raise Error("load: an asset row names a body that is not there")
         var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
@@ -1830,6 +1919,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.acc = acc
         self.user = user^
         self.user_gen = user_gen^
+        self.asset.clear()
+        self.asset_gen.clear()
+        for a in assets:
+            self._set_asset(self.scene.bset.id_of(a[0]), a[1])
         self.frame_events.clear()
         self.frame_fracture.clear()
         self.frame_bubbles.clear()
