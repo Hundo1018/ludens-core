@@ -2512,7 +2512,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_impact.mojo ---
 [PASS] dim_impact - 13 / 13 checks
 --- tests/test_dim_joint.mojo ---
-[PASS] dim_joint - 141 / 141 checks
+[PASS] dim_joint - 163 / 163 checks
 --- tests/test_dim_joint_group.mojo ---
 [PASS] dim_joint_group - 270 / 270 checks
 --- tests/test_dim_joint_kinds.mojo ---
