@@ -369,7 +369,7 @@ struct _WaterMic(Preconditioner, Movable):
         self.sides = m
         self.off = a.off.copy()
         self.coef = List[Float64](length=len(a.coef), fill=0)
-        self.inv = List[Float64](length=n, fill=1)
+        self.inv = List[Float64](length=n, fill=0)
         var diag = List[Real](length=n, fill=0)
         a.diagonal(diag)
         for s in range(len(a.coef)):
@@ -388,8 +388,7 @@ struct _WaterMic(Preconditioner, Movable):
                 e -= c * (c + Self.KEEP * rest) * self.inv[o]
             if e < Self.SAFE * Float64(diag[q]):
                 e = Float64(diag[q])
-            if e > 0:
-                self.inv[q] = 1 / e
+            self.inv[q] = 1 / e if e > 0 else 0  # a cell closed on every side has an empty row
 
     def solve(self, r: List[Float64], mut z: List[Float64]):
         var m = self.sides
@@ -414,6 +413,36 @@ struct _WaterMic(Preconditioner, Movable):
                 if o >= 0:
                     t += coef.unsafe_offset(s)[] * to.unsafe_offset(o)[]
             to.unsafe_offset(q)[] += t * inv.unsafe_offset(q)[]
+
+
+def _balance(op: _WaterLaplacian, airy: List[Bool], mut rhs: List[Real]):
+    """Water shut in by solids can only move about inside: each region of cells without an `airy` one gets its mean taken
+    off `rhs`. Left in, the equations have no solution, and the solver gives up on all of the water."""
+    var seen = List[Bool](length=len(rhs), fill=False)
+    var todo = List[Int]()
+    for first in range(len(rhs)):
+        if seen[first]:
+            continue
+        todo.clear()
+        todo.append(first)
+        seen[first] = True
+        var out = False
+        var sum = Float64(0)
+        var head = 0
+        while head < len(todo):
+            var q = todo[head]
+            head += 1
+            out = out or airy[q]
+            sum += Float64(rhs[q])
+            for s in range(op.sides * q, op.sides * (q + 1)):
+                var o = op.off[s]
+                if o >= 0 and op.coef[s] > 0 and not seen[o]:
+                    seen[o] = True
+                    todo.append(o)
+        if not out:
+            var mean = sum / Float64(len(todo))
+            for q in todo:
+                rhs[q] = Real(Float64(rhs[q]) - mean) if len(todo) > 1 else Real(0)
 
 
 # -- the water --------------------------------------------------------------------------
@@ -949,6 +978,7 @@ struct FlipWater[D: Int](Copyable, Movable):
         var op = _WaterLaplacian(2 * Self.D, nw)
         var rhs = List[Real](length=nw, fill=0)
         var most = Real(0)
+        var airy = List[Bool](length=nw, fill=False)
         for q in range(nw):
             var c = cell_of[q]
             var i = c % nx
@@ -972,6 +1002,7 @@ struct FlipWater[D: Int](Copyable, Movable):
                     else:
                         diag += o / self._theta(phi[nb])
                         deep = deep and o <= 0
+            airy[q] = not deep
             op.diag[q] = diag
             var over = fill[c] + min(part[c], Real(1)) - 1
             if not deep:
@@ -981,6 +1012,7 @@ struct FlipWater[D: Int](Copyable, Movable):
             most = max(most, abs(rhs[q]))
         if most < 0.01:
             return
+        _balance(op, airy, rhs)
         var x = List[Real](length=nw, fill=0)
         _ = pcg_with(op, _WaterMic(op), rhs, x, 1e-2, 100)
         var psi = List[Real](length=nc, fill=0)

@@ -9,7 +9,8 @@ from std.os import getenv
 from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
-from physics.flip_water import FlipWater, FluidBody, FluidSolids, _Cover
+from numerics.cg import pcg_with
+from physics.flip_water import FlipWater, FluidBody, FluidSolids, _Cover, _WaterLaplacian, _WaterMic, _balance
 
 comptime G: Real = 9.8
 
@@ -457,6 +458,36 @@ def extreme[D: Int](mut s: Suite) raises:
     s.check(ok, name + "fast entry, half outside, filling the tank, no water, density 0.001: all finite, water in the tank")
 
 
+def shut_in(mut s: Suite) raises:
+    """A row of 40 cells with air at its end, two cells and one cell shut in by solids, all with more in them than fits:
+    without `_balance` there is no solution, and the row's part of it is lost too."""
+    var n = 43
+    var op = _WaterLaplacian(4, n)
+    var airy = List[Bool](length=n, fill=False)
+    airy[39] = True
+    op.diag[39] = 1
+    for q in range(n - 2):
+        if q == 39:
+            continue
+        op.off[4 * q + 1] = q + 1
+        op.coef[4 * q + 1] = 1
+        op.off[4 * (q + 1)] = q
+        op.coef[4 * (q + 1)] = 1
+        op.diag[q] += 1
+        op.diag[q + 1] += 1
+    var rhs = List[Real](length=n, fill=0.25)
+    rhs[40] = 0.05
+    _balance(op, airy, rhs)
+    var x = List[Real](length=n, fill=0)
+    var r = pcg_with(op, _WaterMic(op), rhs, x, 1e-5, 200)
+    # the row: x falls by 0.25 more in every cell towards the air
+    var worst = Real(0)
+    for q in range(40):
+        worst = max(worst, abs(x[q] - 0.25 * Real(40 * 41 - q * (q + 1)) / 2))
+    s.check(r.converged and worst < 0.01, "water shut in by solids does not keep the rest of it from spreading")
+    s.check(abs(x[41] - x[40] - 0.1) < 1e-4 and x[42] == 0 and rhs[42] == 0, "it evens out inside its pocket, and a lone cell stays")
+
+
 def main() raises:
     var s = Suite("flip_solids")
     var only = Int(getenv("PART", "-1"))
@@ -482,4 +513,5 @@ def main() raises:
         dam_break[3](s)
         paddle[2](s)
         paddle[3](s)
+    shut_in(s)
     s.finish()

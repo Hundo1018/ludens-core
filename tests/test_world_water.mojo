@@ -98,6 +98,14 @@ def outside(w: EmbedWorld) -> Int:
     return n
 
 
+def mean_height(w: EmbedWorld) -> Real:
+    ref f = w.tanks[0].water
+    var sum = Float64(0)
+    for q in range(f.count()):
+        sum += Float64(f.py[q])
+    return Real(sum / Float64(f.count()))
+
+
 def deepest(w: EmbedWorld) raises -> Real:
     """How far inside a body a particle is at most, in cells."""
     var poses = w.scene.query_poses()
@@ -347,6 +355,7 @@ def crowd(mut s: Suite) raises:
     var out = 0
     var iters = 0
     var solved = True
+    var sunk = Real(1e9)
     for t in range(1800):
         w.physics_tick()
         iters += w.tanks[0].water.last.iters
@@ -355,6 +364,8 @@ def crowd(mut s: Suite) raises:
             ok = ok and finite(w)
             deep = max(deep, deepest(w))
             out += outside(w)
+            sunk = min(sunk, mean_height(w))
+    s.check(sunk > 0.345, "and the water keeps its volume: its mean height never falls below the 0.35 m it started with")
     var low = Real(1e9)
     var fast = Real(0)
     for h in w.bodies():
