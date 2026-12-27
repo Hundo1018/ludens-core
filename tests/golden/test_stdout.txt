@@ -2563,7 +2563,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_ground.mojo ---
 [PASS] dim_ground - 54 / 54 checks
 --- tests/test_dim_ground_mixed.mojo ---
-[PASS] dim_ground_mixed - 39 / 39 checks
+[PASS] dim_ground_mixed - 49 / 49 checks
 --- tests/test_dim_hull.mojo ---
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
