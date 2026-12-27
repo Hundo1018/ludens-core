@@ -3625,6 +3625,13 @@ struct World[D: Int](Movable):
             if self.sensor[j] or not self._pair_ok(i, j):
                 continue
             var h = self._cast_core(core, ball, d, self.world_shape[j])
+            if not h.hit and best > 0 and not self.one_way[j]:
+                # it turned into it since the last tick: it goes on along that
+                var n = self._turned_into(core, ball, d, self.world_shape[j])
+                if n != Self.V(0):
+                    best = 0
+                    at = n
+                    continue
             if h.hit and h.t < best:
                 if self.one_way[j]:
                     if h.normal[1] < Real(0.7) or self.drop_ticks[i] > 0:
@@ -3660,6 +3667,18 @@ struct World[D: Int](Movable):
         """The normal of `target` where a ball touches it, toward the ball."""
         var m = shape_collide[Self.D](target, ball, SPECULATIVE)
         return man_normal[Self.D](m) if man_count[Self.D](m) > 0 else Self.V(0)
+
+    def _turned_into(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> Self.V:
+        """The normal toward a body whose core overlaps `target` where its way
+        `d` begins, and goes deeper; 0 for any other. The core touched it at
+        the end of the last tick, and the body has turned since."""
+        if not ball_center_outside[Self.D](ball, target):
+            return Self.V(0)
+        var m = shape_collide[Self.D](target, core, Real(0))
+        if man_count[Self.D](m) == 0:
+            return Self.V(0)
+        var n = man_normal[Self.D](m)
+        return n if vdot[Self.D](n, d) < 0 else Self.V(0)
 
     @always_inline
     def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> _SweepHit:
