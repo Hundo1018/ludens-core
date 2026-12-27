@@ -1,4 +1,4 @@
-/* ludens-core embedding API (ROADMAP 12.1), ABI v0.10.
+/* ludens-core embedding API (ROADMAP 12.1), ABI v0.11.
  *
  * Build the library with `pixi run capi` -> build/libludens.so.
  * Contract (docs/design/12.1-embedding.md):
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 10
+#define LD_ABI_MINOR 11
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -351,6 +351,19 @@ int32_t ld_world_clear_level(ld_world* w);
 int64_t ld_world_kept_entity(ld_world* w, ld_entity old);
 int64_t ld_world_kept_body(ld_world* w, ld_body old);
 int64_t ld_world_kept_joint(ld_world* w, int64_t old);
+
+/* ---- 0.11 (ROADMAP 17.97): shape assets. A scene names the asset of a hull, mesh or heightfield (`asset` row, "@" and 16
+ * hexadecimal digits) and holds no vertices. Define the ids a scene uses before adding it, in any world: an id that is not
+ * defined, or is of another kind, is LD_ERR_ARG and changes nothing. The table is the host's: it is not in
+ * ld_world_save, and ld_world_load leaves it. Defining an id again with the same contents is fine, with others only while
+ * no body is made of it. 0 is no asset. The arguments are those of ld_body_add_hull, _trimesh and _heightfield.
+ * ld_body_add_asset puts the asset's frame at the pose (unit quaternion): a hull's body is at its centre of mass, a mesh
+ * and a heightfield must be static, a heightfield cannot be turned. Bodies made without an asset cannot go in a scene. */
+int32_t ld_asset_define_hull(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts);
+int32_t ld_asset_define_trimesh(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts, const int32_t* tris, int64_t nidx);
+int32_t ld_asset_define_heightfield(ld_world* w, uint64_t asset, const float* heights, int32_t nx, int32_t nz, float cell, float ox, float oz);
+ld_body ld_body_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int32_t is_static);
+int32_t ld_body_get_asset(ld_world* w, ld_body b, uint64_t* out);
 
 #ifdef __cplusplus
 }

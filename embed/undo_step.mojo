@@ -94,6 +94,7 @@ struct Image(Copyable, Movable):
     var kept: ColliderRow
     var user: UInt64
     var material: UInt32
+    var asset: UInt64
 
 
 @fieldwise_init
@@ -178,7 +179,7 @@ struct Extra(Movable):
             self.shelf.set_surface_of(kept, p.surface)
             im.kin = p.kin.copy()
             im.kin_at = p.kin_at
-        self.images.append(Image(im^, kept, row.user, row.material))
+        self.images.append(Image(im^, kept, row.user, row.material, row.asset))
         return len(self.images) - 1
 
     def put_heights(mut self, k: Int, g: Ground):

@@ -162,3 +162,8 @@ int32_t ld_world_clear_level(ld_world* w);
 int64_t ld_world_kept_entity(ld_world* w, ld_entity old);
 int64_t ld_world_kept_body(ld_world* w, ld_body old);
 int64_t ld_world_kept_joint(ld_world* w, int64_t old);
+int32_t ld_asset_define_hull(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts);
+int32_t ld_asset_define_trimesh(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts, const int32_t* tris, int64_t nidx);
+int32_t ld_asset_define_heightfield(ld_world* w, uint64_t asset, const float* heights, int32_t nx, int32_t nz, float cell, float ox, float oz);
+ld_body ld_body_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int32_t is_static);
+int32_t ld_body_get_asset(ld_world* w, ld_body b, uint64_t* out);

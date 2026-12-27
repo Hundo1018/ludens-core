@@ -32,7 +32,7 @@ from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
-from embed.scene_io import SceneDoc, SceneField, export_scene, scene_from_fields, scene_to_fields, validate_scene
+from embed.scene_io import SceneDoc, SceneField, check_assets, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
     EmbedWorld,
     TickEvent,
@@ -1836,6 +1836,99 @@ def ld_joint_set_break(h: Optional[Handle], j: Int64, force: Float32, torque: Fl
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))
 
+# ------------------------------------------- 0.11: shape assets (17.97, slice 6)
+
+
+def _int_list(a: Optional[I32Ptr], n: Int64) -> List[Int]:
+    var out = List[Int](capacity=Int(n))
+    if case .some(p) = a:
+        for i in range(Int(n)):
+            out.append(Int(p.unsafe_offset(i)[]))
+    return out^
+
+
+@export
+def ld_asset_define_hull(h: Optional[Handle], asset: UInt64, verts_xyz: Optional[F32Ptr], nverts: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not verts_xyz or nverts < 0:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_hull: vertices are null"))
+    try:
+        p[].w.define_hull(asset, _vec_list(verts_xyz, nverts))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_asset_define_trimesh(
+    h: Optional[Handle], asset: UInt64, verts_xyz: Optional[F32Ptr], nverts: Int64, tris: Optional[I32Ptr], nidx: Int64
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not verts_xyz or not tris or nverts < 0 or nidx < 0:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_trimesh: vertices or indices are null"))
+    try:
+        p[].w.define_trimesh(asset, _vec_list(verts_xyz, nverts), _int_list(tris, nidx))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_asset_define_heightfield(
+    h: Optional[Handle], asset: UInt64, heights: Optional[F32Ptr], nx: Int32, nz: Int32, cell: Float32, ox: Float32, oz: Float32
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not heights or nx < 2 or nz < 2:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_heightfield: need heights and nx, nz >= 2"))
+    var hs = List[Real](capacity=Int(nx) * Int(nz))
+    for i in range(Int(nx) * Int(nz)):
+        hs.append(Real(heights.value().unsafe_offset(i)[]))
+    try:
+        p[].w.define_heightfield(asset, hs, Int(nx), Int(nz), Real(cell), Real(ox), Real(oz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_body_add_asset(
+    h: Optional[Handle], asset: UInt64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32,
+    qw: Float32, mass: Float32, is_static: Int32,
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.add_asset(asset, _v(px, py, pz), Quat(Real(qx), Real(qy), Real(qz), Real(qw)), Real(mass), is_static != 0)
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_body_get_asset(h: Optional[Handle], b: Int64, dst: Optional[U64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_body_get_asset: null output"))
+    try:
+        dst.value()[] = p[].w.get_asset(b)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+
+
 # ------------------------------------------- 0.10: entities (17.97, step 2)
 
 
@@ -2357,6 +2450,7 @@ def ld_world_change_level(
         var doc = _scene_doc(rows, n)
         if dst and Int(cap) < _spawn_count(doc):
             return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_change_level: capacity below the number of entities in the scene"))
+        check_assets(p[].w, doc)
         code = LD_ERR_STATE
         var got = change_level(p[].w, doc)
         if out_root:
