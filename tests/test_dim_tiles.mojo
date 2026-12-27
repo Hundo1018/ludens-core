@@ -701,10 +701,10 @@ def over_small_hole(mut dice: Dice, row: Bool, pull: Real) raises -> Int:
     return most
 
 
-def in_corridor(n: Int, over: Real, fast: Real) raises -> Real:
+def in_corridor(n: Int, over: Real, fast: Real) raises -> Tuple[Real, Real]:
     """A box slides in the plane, without gravity or friction, through a row
     without tiles to its end. It is `over` wider than the row on each side. How
-    far does it leave the plane?"""
+    far does it leave the plane, and what is its top speed over the first?"""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
     var g = filled(Vec2(-6, -2.5), 1, 14, 5)
     for x in range(11):
@@ -717,10 +717,12 @@ def in_corridor(n: Int, over: Real, fast: Real) raises -> Real:
     w.w3.set_material(w.body(e), Material(friction=0))
     w.w3.v[i] = Vec3(fast, 0, 0, 0)
     var off: Real = 0
+    var top: Real = 0
     for _ in range(200):
         w.step(DT)
         off = max(off, abs(w.position3(e)[2] - up))
-    return off
+        top = max(top, sqrt(dot(w.w3.v[i], w.w3.v[i])))
+    return (off, top / fast)
 
 
 def plank_in_hole(cell: Real, deg: Real, shift: Real) raises -> Tuple[Real, Bool]:
@@ -959,7 +961,8 @@ def drops_free(fast: Real, turned: Bool) raises -> Real:
 
 def plane_slides() raises -> Tuple[Bool, Bool, Real]:
     """The plane with the map under a sleeping crate moves 40 m along itself.
-    Was it asleep, is it awake after a step, how far has it gone in 40?"""
+    Was it asleep, is it awake after a step, how far has it gone in 40 steps?
+    The map stays where it is in the world."""
     var w = MixedWorld(DOWN)
     w.w2s[0].set_tiles(filled(Vec2(-3, -3), 1, 6, 6))
     var e = w.add_3d(Shape3.box(0.5, 0.5, 0.5), Vec3(0.2, 0.1, 0.501, 0), Quat.identity(), Motion.dynamic, 1)
@@ -1243,9 +1246,13 @@ def main() raises:
         s.check(hang <= 3, "300 spinning boxes that begin in a " + ("missing row" if row == 1 else "hole") + " narrower than they are: none hangs there, at most " + String(hang) + " ticks")
     # the end turns some of them over the rim, as it does all of them between 3D walls (#344)
     var left = [0, 0, 0]
+    var quick: Real = 0
     for k in range(144):
         var r = k // 24 % 3
-        left[r] += Int(in_corridor(k % 24, [Real(0), Real(0.03), Real(0.06)][r], Real(12) if k < 72 else Real(60)) > 1e-3)
+        var went = in_corridor(k % 24, [Real(0), Real(0.03), Real(0.06)][r], Real(12) if k < 72 else Real(60))
+        left[r] += Int(went[0] > 1e-3)
+        quick = max(quick, went[1])
+    s.check(quick <= 1.01, String("144 boxes in a row up to 12 cm narrower than they are do not speed up (#404), top speed over the first: ", quick))
     s.check(left[0] <= 2 and left[1] <= 2, String("boxes that slide along a row as wide as they are, or 6 cm narrower, into its end stay in the plane: ", left[0], " and ", left[1], " of 48 leave it"))
     s.check(left[2] <= 9, String("12 cm narrower: at most 9 of 48 leave it: ", left[2]))
 
@@ -1340,7 +1347,7 @@ def main() raises:
         var free = 1 - fast * 6 * DT - 10 * 21 * DT * DT
         s.check(fell_to < free + 0.01, "nothing slows a crate that drops through at " + String(fast) + " m/s: y " + String(fell_to) + " (" + String(free) + ")")
     var slid = plane_slides()
-    s.check(slid[0] and slid[1] and slid[2] > 1, "a plane that slides 40 m along itself wakes the crate on it, which falls " + String(slid[2]) + " m")
+    s.check(slid[0] and not slid[1] and slid[2] == 0, "a plane that slides 40 m along itself does not wake the crate on its map, which goes " + String(slid[2]) + " m")
     var there = map_appears()
     s.check(there[0] and there[1], "a map that appears around a sleeping crate wakes it")
     var rocks = rocks_on_seam(DOWN)

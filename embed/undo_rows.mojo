@@ -40,6 +40,7 @@ struct SlotRow(Copyable, Movable):
     var tier: Int
     var user: UInt64
     var material: UInt32
+    var asset: UInt64
 
 
 def slot_row(world: EmbedWorld, i: Int) -> SlotRow:
@@ -47,7 +48,7 @@ def slot_row(world: EmbedWorld, i: Int) -> SlotRow:
     var gen = sc.bset.generation[i]
     var user = world.user[i] if i < len(world.user) and world.user_gen[i] == gen else UInt64(0)
     var material = world.material[i] if i < len(world.material) and world.material_gen[i] == gen else UInt32(0)
-    return SlotRow(sc.bset.row(i), sc.colliders.row(i), sc.body_tier(i), user, material)
+    return SlotRow(sc.bset.row(i), sc.colliders.row(i), sc.body_tier(i), user, material, world.asset_of(i))
 
 
 @fieldwise_init
@@ -92,7 +93,7 @@ def entity_row(world: EmbedWorld, e: Entity) -> EntityRow:
 
 
 def _wants(path: String) -> Int:
-    if path == "user" or path == "material":
+    if path == "user" or path == "material" or path == "asset":
         return W_HOST
     if path == "tier":
         return W_TIER

@@ -333,6 +333,13 @@ class Body:
         self.world._check(C.lib.ld_body_set_user(self.world._h, self.handle, int(value)))
 
     @property
+    def asset(self):
+        """The shape asset the body is made of, 0 for none (ABI 0.11)."""
+        out = c_uint64(0)
+        self.world._check(C.lib.ld_body_get_asset(self.world._h, self.handle, byref(out)))
+        return out.value
+
+    @property
     def material(self):
         """Host material id (0 = none), reported on contact events (ABI 0.6); not saved."""
         out = c_uint32(0)
@@ -510,6 +517,28 @@ class World:
         """A static heightfield, heights row-major by z (ABI 0.9)."""
         ha = (c_float * len(heights))(*[float(h) for h in heights])
         return Body(self, self._check(C.lib.ld_body_add_heightfield(self._h, ha, int(nx), int(nz), float(cell), float(origin[0]), float(origin[1]))))
+
+    def define_hull(self, asset, verts):
+        """Say what shape asset id `asset` (1 to 2^64 - 1) is: the hull of verts. A scene names assets by id (ABI 0.11)."""
+        flat = [float(c) for v in verts for c in _f3(v, "vertex")]
+        self._check(C.lib.ld_asset_define_hull(self._h, int(asset), (c_float * len(flat))(*flat), len(flat) // 3))
+
+    def define_trimesh(self, asset, verts, tris):
+        """`define_hull` for a triangle mesh, as for `add_trimesh` (ABI 0.11)."""
+        flat = [float(c) for v in verts for c in _f3(v, "vertex")]
+        ta = (c_int32 * len(tris))(*[int(i) for i in tris])
+        self._check(C.lib.ld_asset_define_trimesh(self._h, int(asset), (c_float * len(flat))(*flat), len(flat) // 3, ta, len(tris)))
+
+    def define_heightfield(self, asset, heights, nx, nz, cell, origin=(0.0, 0.0)):
+        """`define_hull` for a heightfield, as for `add_heightfield` (ABI 0.11)."""
+        if len(heights) != int(nx) * int(nz):
+            raise ArgumentError("define_heightfield: need nx * nz heights")
+        ha = (c_float * len(heights))(*[float(h) for h in heights])
+        self._check(C.lib.ld_asset_define_heightfield(self._h, int(asset), ha, int(nx), int(nz), float(cell), float(origin[0]), float(origin[1])))
+
+    def add_asset(self, asset, pos, rot=(0.0, 0.0, 0.0, 1.0), mass=1.0, static=False):
+        """A body made of a defined asset, whose frame goes to pos, rot. A mesh or heightfield must be static (ABI 0.11)."""
+        return Body(self, self._check(C.lib.ld_body_add_asset(self._h, int(asset), *_f3(pos, "pos"), *_quat(rot), float(mass), int(bool(static)))))
 
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))

@@ -690,11 +690,11 @@ def over_gap(mut dice: Dice, plates: Int, pull: Real, from_above: Bool, spin: Re
     return (held.most, goes)
 
 
-def in_corridor(n: Int, over: Real, fast: Real) raises -> Real:
+def in_corridor(n: Int, over: Real, fast: Real) raises -> Tuple[Real, Real]:
     """A 3D box slides in the plane, without gravity or friction, through a
     corridor of 1 m between two static plates to a third one at its end. It is
     `over` wider than the corridor on each side. How far does it leave the
-    plane?"""
+    plane, and what is its top speed over the first?"""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
     for side in [Real(-1), Real(1)]:
         var j = w.add_2d(Poly2.box(6, 1), Vec2(0, side * 1.5), Rot2.identity(), Motion.static, 1)
@@ -706,10 +706,12 @@ def in_corridor(n: Int, over: Real, fast: Real) raises -> Real:
     w.w3.set_material(box, Material(friction=0))
     w.w3.v[box.slot] = Vec3(fast, 0, 0, 0)
     var off: Real = 0
+    var top: Real = 0
     for _ in range(200):
         w.step(DT)
         off = max(off, abs(w.w3.c[box.slot][2] - up))
-    return off
+        top = max(top, sqrt(dot(w.w3.v[box.slot], w.w3.v[box.slot])))
+    return (off, top / fast)
 
 
 def pressed_on_wall(p: List[Real]) raises -> Real:
@@ -1404,8 +1406,12 @@ def main() raises:
     s.eqi(n8, 0, "and none hangs over it")
     # its end turns some of the fast ones over the rim; between 3D walls all 72 leave (#344)
     var left = [0, 0, 0]
+    var quick: Real = 0
     for n in range(72):
-        left[n // 24] += Int(in_corridor(n % 24, Real(0.03) if n % 2 == 0 else Real(0.06), [Real(3), Real(12), Real(60)][n // 24]) > 1e-3)
+        var went = in_corridor(n % 24, Real(0.03) if n % 2 == 0 else Real(0.06), [Real(3), Real(12), Real(60)][n // 24])
+        left[n // 24] += Int(went[0] > 1e-3)
+        quick = max(quick, went[1])
+    s.check(quick <= 1.01, String("72 boxes in a corridor 6 to 12 cm narrower than they are do not speed up (#404), top speed over the first: ", quick))
     s.eqi(left[0], 0, "24 boxes that slide at 3 m/s through a corridor 6 to 12 cm narrower than they are, into its end, stay in the plane")
     s.check(left[1] + left[2] <= 6, String("at 12 and 60 m/s at most 6 of 48 leave it: ", left[1] + left[2]))
     # a crate that can move does not make a gap. Each scene with others that are up to 0.5 % off

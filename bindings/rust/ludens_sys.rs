@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 10;
+pub const LD_ABI_MINOR: u32 = 11;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -243,4 +243,9 @@ extern "C" {
     pub fn ld_world_kept_entity(w: *mut ld_world, old: ld_entity) -> i64;
     pub fn ld_world_kept_body(w: *mut ld_world, old: ld_body) -> i64;
     pub fn ld_world_kept_joint(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_asset_define_hull(w: *mut ld_world, asset: u64, verts_xyz: *const f32, nverts: i64) -> i32;
+    pub fn ld_asset_define_trimesh(w: *mut ld_world, asset: u64, verts_xyz: *const f32, nverts: i64, tris: *const i32, nidx: i64) -> i32;
+    pub fn ld_asset_define_heightfield(w: *mut ld_world, asset: u64, heights: *const f32, nx: i32, nz: i32, cell: f32, ox: f32, oz: f32) -> i32;
+    pub fn ld_body_add_asset(w: *mut ld_world, asset: u64, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, mass: f32, is_static: i32) -> ld_body;
+    pub fn ld_body_get_asset(w: *mut ld_world, b: ld_body, out: *mut u64) -> i32;
 }
