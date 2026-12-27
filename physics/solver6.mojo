@@ -1740,7 +1740,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """Force at the centre of mass. FORCE (N) and ACCELERATION (m/s^2)
         accumulate and act over the next step; IMPULSE (N s) and
         VELOCITY_CHANGE (m/s) act now. Static and kinematic bodies ignore it;
-        the body's island wakes (sleep timer restarted, as `wake(id)`)."""
+        the body's island wakes (sleep timer restarted, as `wake(id)`).
+
+        The step's force acts whole before the first substep. A force worked
+        out from the position (a spring, buoyancy) then neither gains nor
+        loses energy; spread over 4 substeps, a 2 Hz spring grew 127-fold in
+        10 s. The price: gravity IS spread, so a force that cancels it leaves
+        a body rising by g dt (1 - 1/substeps) / 2, 6 cm/s at 60 Hz, though
+        its speed reads 0. To hold a body up use `set_gravity_scale(id, 0)`
+        (#432, `tests/test_force_timing.mojo`)."""
         var i = self._check_id(id, "add_force")
         if not self.bset.is_dynamic(i):
             return
