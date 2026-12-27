@@ -81,6 +81,11 @@ them on a plane of any orientation, on either side of it.
  17. The same floors, 600 plates 4 to 12 cm thick. One that turns on a corner
      which is a little past the plane does not lie on the floor's face with
      that corner: at most 1 of the 2400 leaves the plane (#449).
+ 18. Plates 2 to 5 cm thick that turn on such a floor until they are parallel
+     to the plane: they stand on it all the same. 500 on one long block: none
+     leaves the plane. 40 throws that went wrong before, on a row of blocks and
+     on a row of loose ones: at most 6 do. Those stick in the joint between
+     two blocks, which hold them from the sides only (#449).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -286,6 +291,35 @@ def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
             near = min(near, dot(u, u) + dot(v, v))
         apart = max(apart, sqrt(near))
     return (apart, Real(len(way) - 1) * DT, Real(ticks) * DT)
+
+
+def thin_leaves(floor: Int, seed: Int) raises -> Bool:
+    """Does a plate 2 to 4 cm thick (from seed 10000 on, 4 to 5 cm), dropped
+    turned any way on a floor in a plane seen from the side, leave the plane?"""
+    var d = Dice(UInt64(seed) * 7919)
+    for _ in range(3):
+        _ = d.next(0, 1)
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    if floor == 0:
+        _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    elif floor == 1:
+        for x in range(-7, 8):
+            _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
+    else:
+        for x in range(-5, 6):
+            _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+        _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
+    var lo: Real = 0.01 if seed < 10000 else 0.02
+    var hi: Real = 0.02 if seed < 10000 else 0.025
+    var thin = Vec3(d.next(0.4, 0.8), d.next(lo, hi), d.next(0.2, 0.6), 0)
+    var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
+    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
+    var b = w.body(e).slot
+    for _ in range(200):
+        w.step(DT)
+        if abs(w.w3.c[b][0]) > 5.2 and w.w3.c[b][1] > -0.2:
+            return False  # past the end of the floor
+    return not (w.w3.c[b][1] > -0.2) or abs(w.w3.c[b][2]) > 1.5
 
 
 def main() raises:
@@ -750,4 +784,20 @@ def main() raises:
                 continue
             s.check(gone == 0, "200 " + String(["boxes", "hulls", "capsules"][body]) + " on " + String(name) + ": out of the plane " + String(gone))
     s.check(plates <= 1, "2400 thin plates on the four floors: out of the plane " + String(plates))
+
+    # 18. thinner ones, which turn until they are parallel to the plane
+    var out = 0
+    for k in range(500):
+        out += Int(thin_leaves(0, k))
+    s.eqi(out, 0, "500 plates 2 to 4 cm thick on one long block: out of the plane")
+    out = 0
+    for k in [
+        10, 284, 324, 553, 632, 743, 836, 866, 1160, 1332, 1380, 1393, 1406, 1417, 10673, 11318, 11366, 11367, 11527, 12737
+    ]:
+        out += Int(thin_leaves(1, k))
+    for k in [
+        104, 169, 189, 324, 341, 479, 668, 698, 834, 835, 855, 911, 942, 1045, 10087, 10218, 10542, 11112, 11561, 12512
+    ]:
+        out += Int(thin_leaves(2, k))
+    s.check(out <= 6, "40 throws of them on rows of blocks: out of the plane " + String(out) + " (at most 6)")
     s.finish()
