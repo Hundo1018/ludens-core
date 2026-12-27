@@ -45,8 +45,9 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from .dim_math import SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
+from .dim_math import kinetic, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .flyby import circle_passes, circle_passes_tile
+from .gain import root, shrink_gain
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, ONE_WAY_TOLERANCE
 
@@ -583,13 +584,21 @@ struct World2(Movable):
         var soft = _Soft.make(hz, self.contact_zeta, h)
         var static_soft = _Soft.make(Real(2) * hz, self.contact_zeta, h)
         self._prepare()
+        var given = self._energies()  # and what gravity and forces add
+        var pushed = List[Bool](capacity=len(self.contacts))
+        for k in range(len(self.contacts)):
+            var push = False
+            for p in range(self.contacts[k].first, self.contacts[k].first + self.contacts[k].count):
+                push = push or self.points[p].normal_impulse > 0
+            pushed.append(push)
         for _ in range(self.substeps):
-            self._integrate_velocities(h)
+            self._integrate_velocities(h, given)
             self._warm_start()
             self._solve(inv_h, soft, static_soft, True)
             self._integrate_positions(h)
             self._solve(inv_h, soft, static_soft, False)
         self._restitution()
+        self._limit_gain(given, pushed)
         self._finalize(dt)
         self.step_count += 1
 
@@ -834,11 +843,13 @@ struct World2(Movable):
                             sp.tangent_impulse = self.prev_points[q].tangent_impulse
                 self.points[p] = sp
 
-    def _integrate_velocities(mut self, h: Real):
+    def _integrate_velocities(mut self, h: Real, mut given: List[Float64]):
         for i in range(len(self.alive)):
             if not self.alive[i] or not self.awake[i] or self.motion[i] != Motion.dynamic:
                 continue
-            var v = self.v[i] + (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            var dv = (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            given[i] += Float64(self.mass[i] * dot2(dv, self.v[i] + dv * Real(0.5)))
+            var v = self.v[i] + dv
             var w = self.w[i] + h * self.inv_i[i] * self.torque[i]
             v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
@@ -1002,6 +1013,58 @@ struct World2(Movable):
                 sp.normal_impulse = new_imp
                 self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
                 self.points[p] = sp
+
+    def _energies(self) -> List[Float64]:
+        var e = List[Float64](length=len(self.alive), fill=0)
+        for i in range(len(self.alive)):
+            if self.alive[i] and self.awake[i] and self.motion[i] == Motion.dynamic:
+                e[i] = kinetic[2](self.mass[i], self.inertia[i], self.q0[i], self.v[i], self.w[i])
+        return e^
+
+    def _limit_gain(mut self, given: List[Float64], pushed: List[Bool]):
+        """`World._limit_gain`."""
+        var tol = Float64(self.lin_sleep_tol) * Float64(self.lin_sleep_tol)
+        var n = len(self.alive)
+        var now = self._energies()
+        var bodies = List[Int](capacity=n)
+        var some = False
+        for i in range(n):
+            if not self.alive[i] or not self.awake[i] or self.motion[i] != Motion.dynamic:
+                continue
+            bodies.append(i)
+            some = some or (now[i] > 0.5 * Float64(self.mass[i]) * tol and now[i] > given[i])
+        if not some:
+            return
+        var parent = List[Int](length=n, fill=0)
+        for i in range(n):
+            parent[i] = i
+        var fixed = List[Bool](length=n, fill=False)
+        var driven = List[Bool](length=n, fill=False)
+        var touched = List[Bool](length=n, fill=False)
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var hit = pushed[k]
+            for p in range(ct.first, ct.first + ct.count):
+                hit = hit or self.points[p].max_normal_impulse > 0
+            if not hit:
+                continue
+            var da = ct.a >= 0 and self.motion[ct.a] == Motion.dynamic
+            var db = ct.b >= 0 and self.motion[ct.b] == Motion.dynamic
+            var i = ct.a if da else ct.b
+            touched[i] = True
+            if da and db:
+                var ra = root(parent, ct.a)
+                var rb = root(parent, ct.b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+            else:
+                fixed[i] = True
+                var o = ct.b if da else ct.a
+                if o >= 0 and self.motion[o] == Motion.kinematic and not (dot2(self.v[o], self.v[o]) == 0 and self.w[o] == 0):
+                    driven[i] = True
+        for k in range(len(bodies)):
+            driven[bodies[k]] = driven[bodies[k]] or self.torque[bodies[k]] != 0
+        shrink_gain[2](bodies, given, parent, touched, fixed, driven, tol, self.mass, self.inertia, self.q0, self.v, self.w)
 
     def _find(mut self, i: Int) -> Int:
         var r = i

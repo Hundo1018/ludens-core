@@ -11,7 +11,7 @@ rows are, over what the table holds.
 """
 
 from embed.entities import EntityPose, LevelMap, NO_ENTITY
-from embed.scene_io import SceneDoc, fill_scene, validate_scene
+from embed.scene_io import SceneDoc, check_assets, fill_scene, validate_scene
 from embed.world import EmbedWorld
 from gameplay.level_flow import LevelDirector, LoadLevel
 from gameplay.objectives import ObjectiveLog
@@ -37,6 +37,7 @@ def instantiate(mut world: EmbedWorld, doc: SceneDoc, parent: Int64 = NO_ENTITY)
     var at = EntityPose(Vec3(0, 0, 0, 0), Quat.identity())
     if parent != NO_ENTITY:
         at = world.entity_pose(parent)
+    check_assets(world, doc, at.rot)
     return fill_scene(world, doc, parent, at, True)
 
 
@@ -44,6 +45,7 @@ def change_level(mut world: EmbedWorld, doc: SceneDoc) raises -> LevelChange:
     """Replace everything that is not persistent by `doc`. Raises, with nothing changed, for a bad document and where
     `clear_level` does. Every handle from before is stale; `kept` has the new ones."""
     validate_scene(doc)
+    check_assets(world, doc)
     var kept = world.clear_level()
     var root = world.spawn_entity(NO_ENTITY, Vec3(0, 0, 0, 0), Quat.identity())
     var spawned = instantiate(world, doc, root)

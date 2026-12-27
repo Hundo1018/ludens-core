@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 10
+ABI_MINOR = 11
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -202,6 +202,12 @@ PROTOTYPES = {
     "ld_joint_set_motor": (c_int32, [_W, c_int64, c_int32, _F, _F, _F, _F]),
     "ld_joint_set_spring": (c_int32, [_W, c_int64, _F, _F, _F]),
     "ld_joint_set_break": (c_int32, [_W, c_int64, _F, _F]),
+    # 0.11 (17.97 slice 6)
+    "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
+    "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),
+    "ld_asset_define_heightfield": (c_int32, [_W, c_uint64, POINTER(_F), c_int32, c_int32, _F, _F, _F]),
+    "ld_body_add_asset": (c_int64, [_W, c_uint64, _F, _F, _F, _F, _F, _F, _F, _F, c_int32]),
+    "ld_body_get_asset": (c_int32, [_W, c_int64, POINTER(c_uint64)]),
     # 0.10 (17.97)
     "ld_body_entity": (c_int64, [_W, c_int64]),
     "ld_entity_spawn": (c_int64, [_W, c_int64, _F, _F, _F, _F, _F, _F, _F, c_int32, c_int32]),

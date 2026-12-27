@@ -261,7 +261,7 @@ def _apply_bodies(mut st: Step, mut world: EmbedWorld, undo: Bool, mut cold: Lis
         var shape = _shape_data(world, x, k)
         x.images[k].im.shape = shape
         write_image(world.scene, unpack_body(e.handle), x.images[k].im)
-        _put_host(world, e.handle, x.images[k].user, x.images[k].material)
+        _put_host(world, e.handle, x.images[k].user, x.images[k].material, x.images[k].asset)
         cold.append(i)
         wake.append(i)
 
@@ -301,11 +301,13 @@ def _in_use(world: EmbedWorld, r: ColliderRow) -> Bool:
     return False
 
 
-def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32) raises:
+def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32, asset: UInt64) raises:
     if user != world.get_user(h):
         world.set_user(h, user)
     if material != world.get_material(h):
         world.set_material(h, material)
+    if asset != world.get_asset(h):
+        world.set_asset(h, asset)
 
 
 def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut cold: List[Int], mut wake: List[Int]) raises:
@@ -324,7 +326,7 @@ def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut co
         if (wants & W_TIER) != 0 and row.tier < len(world.scene.tier_period):
             world.scene._set_tier(i, row.tier)
         if (wants & W_HOST) != 0:
-            _put_host(world, e.handle, row.user, row.material)
+            _put_host(world, e.handle, row.user, row.material, row.asset)
         if (wants & W_COLD) != 0:
             cold.append(i)
         if (wants & W_WAKE) != 0:
