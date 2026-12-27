@@ -138,5 +138,6 @@ tests/test_world_cloths.mojo	  teleported, held by two bodies : fastest m/s #  o
 tests/test_world_cloths.mojo	  yard: bodies #  cloths #  torn #  fastest m/s #
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm
 tests/test_world_water.mojo	  # floaters after # s: lowest # m, fastest # m/s, deepest particle # cells
+tests/test_world_water.mojo	  asleep for # ticks, then hit: fastest # m/s
 tests/test_world_water.mojo	  height of the floats less what it should be, in cells: # # # #
 tests/test_world_water.mojo	  raft: fastest particle # m/s, the raft # m/s, lowest cosine of its tilt #
