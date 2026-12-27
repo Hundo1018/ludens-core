@@ -1005,7 +1005,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 26 modules, 226 public declarations
+## collision (layer 3) — 26 modules, 230 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1128,11 +1128,12 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - struct `BoxAxis` — 0 methods
 - struct `ContactManifold` — 5 methods
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
+- struct `LastCorners` — 0 methods
 - struct `OBBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
 - struct `StepMotion` — 5 methods
 - `def box_box_axis(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> Optional[BoxAxis]`
-- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0"), move: Optional[Approach] = None) -> ContactManifold[Int(3)]`
+- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0"), move: Optional[Approach] = None, last: Optional[LastCorners] = None) -> ContactManifold[Int(3)]`
 - `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[AxisPoint, Int(2)]]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
@@ -1144,7 +1145,7 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
 - `def spread4(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], n: Vec3, move: Approach = Approach()) -> LocalList[Int, Int(4)]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
-- aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `dim`
+- aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `STAY_AREA`, `STAY_DEPTH`, `STAY_MOVE`, `dim`
 
 ### `collision/manifold_field.mojo`
 Contact manifolds over any `SolverField` scalar: the shape pairs of `collision.manifold`, with derivatives and in batches (ROADMAP 17.84).
@@ -1574,7 +1575,7 @@ Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `Bod
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyRow` — 0 methods
-- struct `BodySet` : Sized — 19 methods
+- struct `BodySet` : Sized — 21 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
@@ -2270,7 +2271,7 @@ A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, 
 ### `physics2d/collide3d.mojo`
 Contacts and casts of the 3D shapes (`shape3d`), the 3D side of `collide2d` and `distance2d` (ROADMAP 17.107).
 - `def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Float32]`
-- `def collide3(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+- `def collide3(a: Shape3, b: Shape3, spec: Float32, last: Optional[LastCorners] = None) -> ContactManifold[Int(3)]`
 
 ### `physics2d/collide_ground.mojo`
 Contacts and casts of a ball, box, capsule or hull with a triangle mesh or a height field (`ground3`, ROADMAP 17.107).

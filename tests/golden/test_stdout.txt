@@ -2556,6 +2556,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_flat_on_edge - 11 / 11 checks
 --- tests/test_dim_flyby.mojo ---
 [PASS] dim_flyby - 33 / 33 checks
+--- tests/test_dim_force_once.mojo ---
+[PASS] dim_force_once - 47 / 47 checks
 --- tests/test_dim_ground.mojo ---
 [PASS] dim_ground - 54 / 54 checks
 --- tests/test_dim_hull.mojo ---
@@ -3055,5 +3057,17 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] snapshot_switches - 48 / 48 checks
 --- tests/test_wake_lost_support.mojo ---
 [PASS] wake_lost_support - 57 / 57 checks
+--- tests/test_ccd_locks.mojo ---
+  one free axis, serial : off the line by at most 0.0
+  side-on heap, serial : out of the plane by at most 0.0  tipped 0.0
+  one free axis, colored : off the line by at most 0.0
+  side-on heap, colored : out of the plane by at most 0.0  tipped 0.0
+  one free axis, islands in parallel : off the line by at most 0.0
+  side-on heap, islands in parallel : out of the plane by at most 0.0  tipped 0.0
+  one free axis, collision in parallel : off the line by at most 0.0
+  side-on heap, collision in parallel : out of the plane by at most 0.0  tipped 0.0
+  a slow locked box beside a bullet: slides down the slope by 0.0
+  40 locked bodies that start touching or inside a wall: off the line by at most 0.0
+[PASS] ccd_locks - 18 / 18 checks
 --- tests/test_force_timing.mojo ---
 [PASS] force_timing - 20 / 20 checks
