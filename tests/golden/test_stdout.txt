@@ -2752,7 +2752,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 --- tests/test_undo_shapes.mojo ---
 [PASS] undo_shapes - 90 / 90 checks
 --- tests/test_undo_terrain.mojo ---
-  one small dig on 1024 x 1024 corners: 9171 bytes
+  one small dig on 1024 x 1024 corners: 9195 bytes
 [PASS] undo_terrain - 39 / 39 checks
 --- tests/test_undo_entities.mojo ---
 [PASS] undo_entities - 353 / 353 checks
