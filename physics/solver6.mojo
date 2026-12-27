@@ -200,6 +200,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     # collide flag (`physics.joint_ext`); `any_ext` gates the extra pass.
     var jext: List[JointExt]
     var any_ext: Bool
+    var ext_changed: Bool  # `any_ext` is to be counted again
     # ROADMAP 17.45: kinematic triangle meshes -- body index and the mesh's
     # vertices in that body's frame; re-placed at the body pose every step
     var kin_mesh: List[Int]
@@ -323,6 +324,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.joints = List[Joint6]()
         self.jext = List[JointExt]()
         self.any_ext = False
+        self.ext_changed = False
         self.kin_mesh = List[Int]()
         self.kin_local = List[List[Real]]()
         self.kin_at = List[Pose6]()
@@ -593,10 +595,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         )
 
     def _ensure_ext(mut self):
-        """Keep `jext` as long as `joints` (joints added by any path) and
-        `any_ext` current."""
+        """Keep `jext` as long as `joints` (joints added by any path), and have the next step count `any_ext` again:
+        counted here, it made adding or changing n joints cost n^2 (#459)."""
         while len(self.jext) < len(self.joints):
             self.jext.append(self._new_ext(self.joints[len(self.jext)]))
+        self.ext_changed = True
+
+    def _count_ext(mut self):
+        """`any_ext` for the step about to run."""
+        if not self.ext_changed:
+            return
+        self.ext_changed = False
         var any = False
         for c in range(len(self.joints)):
             var k = self.joints[c].kind
@@ -3252,6 +3261,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 self._refresh_kinematic_meshes()
             except:
                 pass  # rebuilding a mesh that was valid at add cannot raise
+        self._count_ext()
         self._step_impl(dt, gravity, cfg)
         self.bset.clear_pushes()
         if self.bset.any_props:
