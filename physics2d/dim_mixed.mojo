@@ -4621,13 +4621,16 @@ struct MixedWorld(Movable):
             for turn in range(2):
                 rims = turn == 0
                 touched.clear()
+                var out = Vec3(0, 0, 0, 0)
                 d = self._sweep_sections(i, came, is_deep, touched)
                 h = self._sweep_planes(i, d, came, is_deep, rims, spread, dt)
                 for _ in range(3):
                     if not h.hit or h.t > 0:
                         break
                     touched.append(h.normal)
-                    d = self._sweep_sections(i, way_along[3](came, touched), is_deep, touched)
+                    if dot(h.out, h.out) > 0 and not self._meets_3d(i):
+                        out = out + h.out
+                    d = self._sweep_sections(i, way_along[3](came, touched) + out, is_deep, touched)
                     h = self._sweep_planes(i, d, came, is_deep, rims, spread, dt)
                 # a slope beside a rim takes 7 % of its way at most. One that loses more is held by several bodies, and
                 # stood still between them: only its contacts hold it there
@@ -4656,6 +4659,13 @@ struct MixedWorld(Movable):
                 self.w3.c[i] = self.w3.c0[i] + d * h.t
                 self.sweep_hits += 1
 
+    def _meets_3d(self, i: Int) -> Bool:
+        """Does 3D body i have a contact with another 3D body in this tick?"""
+        for k in range(len(self.w3.contacts)):
+            if self.w3.contacts[k].a == i or self.w3.contacts[k].b == i:
+                return True
+        return False
+
     def _sweep_planes(mut self, i: Int, d: Vec3, came: Vec3, deep: Bool, rims: Bool, spread: List[Vec2], dt: Real) -> PlateHit:
         """How far 3D body i, which moved by `came` in this tick, gets on its
         way `d` before a 2D body stops it, as a part of `d`, and the normal
@@ -4675,6 +4685,7 @@ struct MixedWorld(Movable):
                         var into = -dot(m.value().go, h.normal)
                         best.t = max(h.t - RIM_GAP / max(into, Real(1e-6)), Real(1e-6))
                     best.normal = pl.dir_from_plane(h.normal[0], h.normal[1], h.normal[2])
+                    best.out = pl.dir_from_plane(h.out[0], h.out[1], h.out[2])
         return best
 
     def _sweep_sections(self, i: Int, d: Vec3, deep: Bool, mut touched: List[Vec3]) -> Vec3:
@@ -4829,8 +4840,9 @@ struct MixedWorld(Movable):
         before `best`, that is the new `best`. The plate moves `by` in the tick
         and turns by `turn`."""
         var lies = self._lies(_cross_key(m.plane, m.a, j)) if j >= 0 else self._lies_on_cell(m.plane, m.a, cell)
-        if lies == ABOVE + BELOW - way.side:
-            # its centre is behind a plate that ran in from beside it, and the contact brings it back
+        if lies == ABOVE + BELOW - way.side and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) <= 0:
+            # its centre is behind a plate that ran in from beside it, and the contact brings it back. A board that turns
+            # over the rim has its centre past the plane too, but beside the plate
             return False
         var lands = False
         if way.enters and lies == 0:
@@ -4853,6 +4865,7 @@ struct MixedWorld(Movable):
         var held = self._held_beside(_cross_key(m.plane, m.a, j), cell)
         var comes = way.above or ((way.pressed or goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1]) and not held)
         var ends = m.at + m.go - by
+        var beside = (lies != 0 or held) and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) > 0
         # its core, and then its middle: when the core is in the plate already, or meets it from beside while the
         # centre goes through the plane
         for part in range(2):
@@ -4860,10 +4873,16 @@ struct MixedWorld(Movable):
             var h = plate_cast(way.ball if part == 1 else way.core, m.go - by, ps)
             # a rim that the core touches, or that a turn put into it: the way goes on along the surface
             var along_rim = False
-            if way.rims and part == 0 and h.hit and h.t <= 0 and lies == 0:
+            if way.rims and part == 0 and h.hit and h.t <= 0:
                 if dot(h.normal, h.normal) == 0:
-                    h.normal = self._normal_before(m, self._plate(m.plane, j, cell, 0))
-                along_rim = dot(h.normal, h.normal) > 0 and _falls_in(m.go, h.normal) and dot(m.go, h.normal) < way.least
+                    var by_turn = self._turned_in(m, way.core, ps, self._plate(m.plane, j, cell, 0))
+                    h.normal = by_turn[1]
+                    var clear = dot(m.go, h.normal)  # what its way takes it out by
+                    if by_turn[0] > clear + CAST_TOLERANCE:
+                        # in the plane only: a body that moves in the plane stays in it
+                        var flat = Vec3(h.normal[0], h.normal[1], 0, 0)
+                        h.out = flat * ((by_turn[0] - max(clear, Real(0))) / max(dot(flat, flat), Real(0.25)))
+                along_rim = dot(h.normal, h.normal) > 0 and (beside or _falls_in(m.go, h.normal)) and (dot(h.out, h.out) > 0 or dot(m.go, h.normal) < way.least)
             # a centre in the plane, over the 2D body, is on neither side
             if not h.hit or h.t >= best.t or dot(h.normal, h.normal) == 0:
                 continue
@@ -4902,6 +4921,25 @@ struct MixedWorld(Movable):
             if dot(n, n) > 0:
                 return n
         return Vec3(0, 0, 0, 0)
+
+    def _turned_in(self, m: _Move, core: Shape3, ps: Poly2, was: Poly2) -> Tuple[Real, Vec3]:
+        """How deep the turn of this tick put the core of a body into the plate
+        `ps`, which stood as `was` when the tick began, and the direction out:
+        that of the start (`_normal_before`), or as it turned with the body,
+        whichever is shorter. No direction when it is unknown."""
+        var n = self._normal_before(m, was)
+        if dot(n, n) == 0:
+            return (Real(0), n)
+        var q0 = self.planes[m.plane].rel(self.w3.q0[m.a])
+        var n1 = m.q.rotate(q0.conjugate().rotate(n))
+        var before = shape_inset[3](self.w3.shape[m.a].placed(m.at - q0.rotate(self.w3.local_center[m.a]), q0), SWEEP_INSET * m.inner)
+        var deep = max(_overlap(before, m.at, was, n), Real(0))
+        var less = _overlap(core, m.at, ps, n)
+        var with_body = _overlap(core, m.at, ps, n1)
+        if with_body < less:
+            less = with_body
+            n = n1
+        return (max(less - deep, Real(0)), n)
 
     def _on_seam(self, pk: Int, cell: Int, n: Vec2, pressed: Bool) -> Bool:
         """Does a body that touches this cell of the tile map with the normal
@@ -5410,6 +5448,15 @@ def _reach(s: Shape3) -> Real:
     if s.kind == ShapeKind.hull:
         return s.poly().outer
     return sqrt(s.h[0] * s.h[0] + s.h[1] * s.h[1] + s.h[2] * s.h[2]) + s.round()
+
+
+def _overlap(s: Shape3, at: Vec3, ws: Poly2, n: Vec3) -> Real:
+    """How far the placed 3D shape `s`, moved to `at`, has to go along `n` until
+    it is past the plate `ws`; below 0 when it is that far past it."""
+    var far = Real.min
+    for k in range(ws.count):
+        far = max(far, dot2(ws.vert(k), Vec2(n[0], n[1])))
+    return far + ws.radius * sqrt(n[0] * n[0] + n[1] * n[1]) + _extent(s, -n) - dot(at, n)
 
 
 def _falls_in(go: Vec3, n: Vec3) -> Bool:
