@@ -2606,7 +2606,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
-[PASS] dim_sweep - 28 / 28 checks
+[PASS] dim_sweep - 29 / 29 checks
 --- tests/test_dim_tiles.mojo ---
 [PASS] dim_tiles - 141 / 141 checks
 --- tests/test_dim_tiles_deep.mojo ---
@@ -2616,7 +2616,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 that fly into such a row: stand still 0 | lose half of their speed 108
 [PASS] dim_tiles_deep - 44 / 44 checks
 --- tests/test_dim_turning.mojo ---
-[PASS] dim_turning - 36 / 36 checks
+[PASS] dim_turning - 40 / 40 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3000001 1.2999289 max vy on the floor 0.0
   box over the step: max x 9.35552 max y 2.764137

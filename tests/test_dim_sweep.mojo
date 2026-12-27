@@ -29,9 +29,13 @@ centre in both.
      sweep, until they are too fast for `Real` (its own issue).
   7. Filtered pairs are not swept; a body resting on the floor and hit by
      nothing is not touched by the sweep.
+  8. 600 long boards that lean by 1 to 40 degrees fall at 5 to 80 m/s past the
+     rim of a 3D plate 1 cm thick. The rim turns them, so their core overlaps
+     it when the next tick begins: they go along it, not through it. At most
+     4 have the rim more than 5 cm behind the core's face (#455).
 """
 
-from std.math import isfinite
+from std.math import cos, isfinite, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
@@ -203,6 +207,42 @@ def room3(seed: Int, e: Real) raises -> Tuple[Int, UInt64]:
     return (out, w.hash())
 
 
+def between(mut rng: Pcg32, lo: Real, hi: Real) -> Real:
+    return lo + (hi - lo) * Real(rng.next_f32())
+
+
+def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bool) raises -> Tuple[Real, Real]:
+    """How deep the rim x = 0 of a plate at z = 0 gets behind the face of a
+    falling board that looks to it, and where that face was when the board's
+    lower end went through z = 0."""
+    var w = World[3](Vec3(0, 0, -pull, 0))
+    if plate:
+        _ = w.add_body(Shape3.box(1, 1, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), Motion.static, 1)
+    var i = w.add_body(Shape3.box(h[0], h[1], h[2]), at, q, Motion.dynamic, 1).slot
+    w.v[i] = v
+    w.w[i] = Vec3(0, spin, 0, 0)
+    var far: Real = -10
+    var first: Real = -10
+    var was = Vec2(0, -10)
+    for t in range(-1, 40):
+        if t >= 0:
+            w.step(DT)
+        var axis = w.q[i].rotate(Vec3(0, 0, 1, 0))
+        var side = abs(w.q[i].rotate(Vec3(1, 0, 0, 0))[0])
+        if abs(axis[2]) < 0.3 or side < 0.3:
+            break
+        var along = -w.c[i][2] / axis[2]
+        var x = w.c[i][0] + axis[0] * along + h[0] / side
+        if along > h[2]:
+            break
+        if along >= -h[2]:
+            if first == -10:
+                first = was[0] + (x - was[0]) * (-h[2] - was[1]) / max(along - was[1], Real(1e-6))
+            far = max(far, x * side)
+        was = Vec2(x, along)
+    return (far, first)
+
+
 def main() raises:
     var s = Suite("dim_sweep")
 
@@ -309,4 +349,26 @@ def main() raises:
     s.check(abs(q.c[qb][0] - 10) < 1e-3, "filter: a body that does not collide with the wall passes it")
     s.eqi(q.sweep_hits, 0, "filter: and is not counted as swept")
     s.eqi(f.sweep_hits + g.sweep_hits + h.sweep_hits, 0, "slide: the sweep never stopped the sliding boxes")
+
+    # 8. leaning boards past the rim of a thin plate
+    var rng = Pcg32.seeded(455)
+    var boards = 0
+    var deep = 0
+    var most: Real = 0
+    while boards < 600:
+        var h = Vec3(between(rng, 0.04, 0.12), between(rng, 0.1, 0.4), between(rng, 0.5, 2), 0)
+        var tilt = between(rng, 1, 40) * Real(3.14159265 / 180.0)
+        var turn = Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt)
+        var at = Vec3(h[2] * sin(tilt) - h[0] / cos(tilt) - between(rng, 0.01, 0.2), 0, h[2] * cos(tilt) + 0.2, 0)
+        var v = Vec3(between(rng, -1, 3), 0, -between(rng, 5, 80), 0)
+        var spin = between(rng, -3, 3)
+        var pull: Real = 10 if between(rng, 0, 1) < 0.5 else 0
+        var free = rim_depth(h, at, turn, v, spin, pull, False)
+        if free[1] > -0.005 or free[0] < 0.02:
+            continue  # it comes down on the plate, or passes beside it
+        boards += 1
+        var past = rim_depth(h, at, turn, v, spin, pull, True)[0] - h[0] * 0.25
+        deep += Int(past > 0.05)
+        most = max(most, past)
+    s.check(deep <= 4, "600 leaning boards past a thin rim: more than 5 cm into them " + String(deep) + " (at most 4)")
     s.finish()
