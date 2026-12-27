@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 10), "abi_version == (0, 10)")
+check(ludens.abi_version() == (0, 11), "abi_version == (0, 11)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -500,6 +500,36 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as jw:
           "a joint to a removed body raises StaleBodyError")
     check(raises(ludens.ArgumentError, lambda: jw.add_distance_joint(ja, jb, (0, 0, 0), (0, 0, 0), -1)) is not None,
           "a negative rest length raises ArgumentError")
+
+# ---------------------------------------- 0.11: shape assets (test_python_binding's native_assets)
+ROCK = 0x9C1D22AA5E0B7F31
+
+
+def asset_world():
+    out = ludens.World(dt=1 / 60, gravity=(0, -9.8, 0))
+    out.define_hull(ROCK, [(0.7 if i & 1 else -0.3, 0.4 if i & 2 else -0.4, 0.25 if i & 4 else -0.25) for i in range(8)])
+    out.define_trimesh(2, [(-2, 0, -2), (2, 0.5, -2), (2, 0.5, 2), (-2, 0, 2)], [0, 2, 1, 0, 3, 2])
+    out.define_heightfield(3, [0.125 * (i % 3) for i in range(25)], 5, 5, 2, origin=(-4, -4))
+    return out
+
+
+with asset_world() as aw, asset_world() as bw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as nw:
+    aw.add_asset(3, (0, 0, 0), static=True)
+    aw.add_asset(2, (1, 1, 0), static=True)
+    for i in range(4):
+        rock = aw.add_asset(ROCK, (0.25 * i, 2.5 + i, 0), (0, 0.6, 0, 0.8), mass=1.5)
+    rows = aw.export_scene()
+    bw.instantiate(rows)
+    aw.step_ticks(120)
+    bw.step_ticks(120)
+    print("asset_hash", aw.hash())
+    check(aw.hash() == bw.hash(), "hulls, a mesh and terrain made of assets go through a scene")
+    check(rock.asset == ROCK and ("body.5.asset", "@9c1d22aa5e0b7f31") in rows, "the asset of a body, and of its row")
+    h = nw.hash()
+    err = raises(ludens.ArgumentError, lambda: nw.instantiate(rows))
+    check(err is not None and "@0000000000000003" in str(err) and nw.hash() == h, "a scene whose assets are not defined is refused, by name")
+    check(raises(ludens.ArgumentError, lambda: aw.define_hull(ROCK, [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])) is not None,
+          "other contents for an asset in use are refused")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

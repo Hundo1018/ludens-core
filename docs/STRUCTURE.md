@@ -2119,7 +2119,7 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 119 methods
+- struct `ContactScene6` — 121 methods
 - struct `ForceMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
@@ -2224,7 +2224,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 23 modules, 285 public declarations
+## physics2d (layer 4) — 24 modules, 288 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2405,6 +2405,12 @@ Balls that pass a shape in the air within a tick (ROADMAP 17.107, #300).
 - `def outside(s: Poly2, p: Vec2) -> Real`
 - `def stays_off[W: Way](way: W, fast: Float32, turns: Bool, within: Float32, dt: Float32) -> Bool`
 - aliases: `GRAZE`, `PUSHES`
+
+### `physics2d/gain.mojo`
+A group of touching bodies ends a tick with no more kinetic energy than it had and gravity and forces gave it (ROADMAP 17.107, issue #354).
+- `def root(parent: List[Int], i: Int) -> Int`
+- `def shrink_gain[D: Int](bodies: List[Int], given: List[Float64], parent: List[Int], mut touched: List[Bool], mut fixed: List[Bool], mut driven: List[Bool], tol: Float64, mass: List[Float32], inertia: List[SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]], q0: List[Rot2 if (D == Int(2)) else Quat], mut v: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]], mut w: List[SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]])`
+- aliases: `GAIN_SLACK`
 
 ### `physics2d/ground3.mojo`
 Static level geometry of `World[3]`: a triangle mesh or a height field, and what lies across each edge of its triangles (ROADMAP 17.107).
@@ -2934,11 +2940,26 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 15 modules, 334 public declarations
+## embed (layer 6) — 16 modules, 354 public declarations
+
+### `embed/assets.mojo`
+Shape assets: the hulls, triangle meshes and height fields a world makes bodies from by id (ROADMAP 17.12, 17.97).
+- struct `AssetKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
+- struct `ShapeAsset` — 1 methods
+- `def field_asset(who: String, heights: List[Float32], nx: Int, nz: Int, cell: Float32, ox: Float32, oz: Float32) -> ShapeAsset`
+- `def hull_asset(who: String, verts: List[SIMD[.float32, 4]]) -> ShapeAsset`
+- `def mesh_asset(who: String, verts: List[SIMD[.float32, 4]], tris: List[Int]) -> ShapeAsset`
+- `def place_asset[BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], a: ShapeAsset, pos: Vec3, rot: Quat, mass: Float32, is_static: Bool) -> BodyId`
+- `def turned(q: Quat) -> Bool`
+- aliases: `heightfield`, `hull`, `mesh`
 
 ### `embed/capi.mojo`
 C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_abi_version() -> UInt32`
+- `def ld_asset_define_heightfield(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], asset: UInt64, heights: Optional[Pointer[Float32, MutAnyOrigin]], nx: Int32, nz: Int32, cell: Float32, ox: Float32, oz: Float32) -> Int32`
+- `def ld_asset_define_hull(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], asset: UInt64, verts_xyz: Optional[Pointer[Float32, MutAnyOrigin]], nverts: Int64) -> Int32`
+- `def ld_asset_define_trimesh(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], asset: UInt64, verts_xyz: Optional[Pointer[Float32, MutAnyOrigin]], nverts: Int64, tris: Optional[Pointer[Int32, MutAnyOrigin]], nidx: Int64) -> Int32`
+- `def ld_body_add_asset(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], asset: UInt64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, mass: Float32, is_static: Int32) -> Int64`
 - `def ld_body_add_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, mass: Float32, is_static: Int32) -> Int64`
 - `def ld_body_add_capsule(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, r: Float32, half_len: Float32, mass: Float32, is_static: Int32) -> Int64`
 - `def ld_body_add_heightfield(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], heights: Optional[Pointer[Float32, MutAnyOrigin]], nx: Int32, nz: Int32, cell: Float32, ox: Float32, oz: Float32) -> Int64`
@@ -2948,6 +2969,7 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_body_alive(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int32`
 - `def ld_body_apply_impulse(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, jx: Float32, jy: Float32, jz: Float32) -> Int32`
 - `def ld_body_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int64`
+- `def ld_body_get_asset(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_material(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_state(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, out13: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_user(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
@@ -3103,7 +3125,7 @@ A ragdoll built through an EmbedWorld (ludens-engine#74): `gameplay.ragdoll.Ragd
 
 ### `embed/scene_io.mojo`
 Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
-- struct `BodyKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
+- struct `BodyKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyProps` — 1 methods
 - struct `ChangeKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SceneBody` — 1 methods
@@ -3117,6 +3139,7 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - `def add_body_record(mut world: EmbedWorld, s: SceneBody) -> Int64`
 - `def body_equal(a: SceneBody, b: SceneBody) -> Bool`
 - `def body_record(world: EmbedWorld, h: Int64) -> SceneBody`
+- `def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity())`
 - `def export_body(world: EmbedWorld, i: Int) -> SceneBody`
 - `def export_scene(world: EmbedWorld) -> SceneDoc`
 - `def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPose, entities: Bool) -> List[Int64]`
@@ -3130,7 +3153,7 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - `def scene_to_fields(doc: SceneDoc) -> List[SceneField]`
 - `def validate_scene(doc: SceneDoc)`
 - `def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True)`
-- aliases: `SCENE_FORMAT_VERSION`, `added`, `box`, `capsule`, `changed`, `removed`, `sphere`
+- aliases: `SCENE_FORMAT_VERSION`, `added`, `box`, `capsule`, `changed`, `heightfield`, `hull`, `mesh`, `removed`, `sphere`
 
 ### `embed/transfer.mojo`
 Hand a world to a new module instance (ROADMAP 17.91, ludens-core #84).
@@ -3232,11 +3255,12 @@ The entities in a step of `embed.undo.UndoLog` (ROADMAP 17.43): which came and w
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
 - struct `BodyState` — 0 methods
 - struct `BubbleRec` — 0 methods
-- struct `EmbedWorldOf` — 93 methods
+- struct `EmbedWorldOf` — 100 methods
 - struct `FractureRec` — 0 methods
 - struct `RayResult` — 0 methods
 - struct `SweepResult` — 0 methods
 - struct `TickEvent` — 0 methods
+- `def asset_text(asset: UInt64) -> String`
 - `def dequantize_rotation(r: List[Int], scale: Float32 = 1.0E+6) -> Quat`
 - `def fnv1a(data: List[UInt8]) -> UInt64`
 - `def pack_body(id: BodyId) -> Int64`
