@@ -22,8 +22,9 @@ from geometry.vec import Real, Vec3, dot, cross
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
 from collision.collider_set import ShapeKind
-from collision.manifold import ContactManifold, box_box_manifold, sphere_box_manifold, sphere_sphere_manifold
+from collision.manifold import ContactManifold, box_box_manifold, flat_on_edge, sphere_box_manifold, sphere_sphere_manifold
 from collision.toi import swept_box_toi
+from .collide2d import LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
 from .collide_ground import cast_ground, collide_ground
 from .collide_hull import cast_hull, collide_hull
@@ -277,6 +278,7 @@ def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
                 m.normal = -m.normal
             else:
                 m = box_box_manifold(a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs)
+                m = flat_on_edge(m, a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs, _FLAT, LINEAR_SLOP)
     if not m.hit:
         m.count = 0
     for k in range(m.count):

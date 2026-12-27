@@ -343,6 +343,26 @@ def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> 
     return Bool(ways) and max(dot2(ways.value()[0], n), dot2(ways.value()[1], n)) < _CORNER_SLACK
 
 
+def _flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int:
+    """The edge of cell (x, y) whose normal a contact along `n` has to take:
+    one that is exposed and less than 8 degrees from `n`, when the body
+    touches the cell where the ground goes straight on into the next one.
+    A box that was turned by 0.1 degrees got its own side's normal there from
+    one cell and the wall's from the next, and pressed between two walls it
+    went faster at every tick (#342). -1: none, as at a corner of the ground."""
+    var j = 0
+    for i in range(1, tile.count):
+        if dot2(tile.vert(i) - tile.vert(j), n) > 0:
+            j = i
+    for i in range(tile.count):
+        var d = dot2(tile.norm(i), n)
+        if _SAME_WAY < d < Real(0.9999999) and grid.edge_exposed(x, y, tile, i, under):
+            var ways = _corner_at(grid, x, y, tile.vert(j), under)
+            if ways and dot2(ways.value()[0], ways.value()[1]) < Real(-0.9999):
+                return i
+    return -1
+
+
 def _separation(body: Poly2, p: Vec2, n: Vec2) -> Real:
     """Of the body from the line through `p` with normal `n`."""
     var out = Real.max
@@ -367,6 +387,9 @@ def _any_exposed(grid: TileGrid2, x: Int, y: Int, tile: Poly2, under: Int) -> Bo
         if grid.edge_exposed(x, y, tile, i, under):
             return True
     return False
+
+
+comptime _SAME_WAY: Real = 0.99026807  # cosine of 8 degrees
 
 
 def collide_tile(
@@ -408,6 +431,11 @@ def collide_tile(
     var m = collide(tile, body, speculative)
     if m.count == 0:
         return m
+    var way = _flat_way(grid, x, y, tile, m.normal, under)
+    if way >= 0:
+        var on_it = collide_face(tile.vert(way), tile.vert((way + 1) % tile.count), body, speculative)
+        if on_it.count > 0:
+            return on_it
     if holds(grid, x, y, tile, m.normal, under):
         return m
     # the exposed edge the body penetrates least, among the edges the
