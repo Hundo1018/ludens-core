@@ -3051,3 +3051,15 @@ hierarchy script archetype cycles refused 471 entities removed 405
    boxes on the floor, with and without: at most m apart 4.097142e-07
    a column on a 5 Hz box is lower by m 0.06391537
 [PASS] tall_stacks - 24 / 24 checks
+--- tests/test_ccd_locks.mojo ---
+  one free axis, serial : off the line by at most 0.0
+  side-on heap, serial : out of the plane by at most 0.0  tipped 0.0
+  one free axis, colored : off the line by at most 0.0
+  side-on heap, colored : out of the plane by at most 0.0  tipped 0.0
+  one free axis, islands in parallel : off the line by at most 0.0
+  side-on heap, islands in parallel : out of the plane by at most 0.0  tipped 0.0
+  one free axis, collision in parallel : off the line by at most 0.0
+  side-on heap, collision in parallel : out of the plane by at most 0.0  tipped 0.0
+  a slow locked box beside a bullet: slides down the slope by 0.0
+  40 locked bodies that start touching or inside a wall: off the line by at most 0.0
+[PASS] ccd_locks - 18 / 18 checks
