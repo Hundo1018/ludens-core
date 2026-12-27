@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 15;
+pub const LD_ABI_MINOR: u32 = 16;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -192,6 +192,18 @@ pub struct ld_stream_spec {
     pub vertical: i32,
     pub reserved: i32,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_water_tank_spec {
+    pub lo_x: f32,
+    pub lo_y: f32,
+    pub lo_z: f32,
+    pub cell: f32,
+    pub density: f32,
+    pub nx: i32,
+    pub ny: i32,
+    pub nz: i32,
+}
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
 pub type ld_entity_event_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_entity_event, *mut core::ffi::c_void) -> i32>;
@@ -357,4 +369,8 @@ extern "C" {
     pub fn ld_world_unloaded_count(w: *mut ld_world) -> i64;
     pub fn ld_stream_event_get(w: *mut ld_world, i: i64, out_parcel: *mut i64, out_loaded: *mut i32) -> i32;
     pub fn ld_stream_event_list(w: *mut ld_world, i: i64, what: i32, out: *mut i64, cap: i64) -> i64;
+    pub fn ld_water_tank_add(w: *mut ld_world, spec: *const ld_water_tank_spec, fills: *const i32, nfills: i64) -> i64;
+    pub fn ld_water_tank_remove(w: *mut ld_world, tank: i64) -> i32;
+    pub fn ld_water_tank_get_points(w: *mut ld_world, tank: i64, out_xyz: *mut f32, cap: i64) -> i64;
+    pub fn ld_world_water_tank_count(w: *mut ld_world) -> i64;
 }

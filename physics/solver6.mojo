@@ -2601,7 +2601,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 var i = members[m]
                 if self.bset.is_dynamic(i) and not self.bset.sleeping[i]:
                     var f = self.bset.gravity_for(i, gravity) / self.bset.bodies[i].inv_mass()
-                    self.bset.bodies[i].integrate_force(h, f, Vec3(0, 0, 0, 0))
+                    var turn = Vec3(0, 0, 0, 0)
+                    if i < len(self.bset.spread_force):
+                        f += self.bset.spread_force[i]
+                        turn = self.bset.spread_torque[i]
+                    self.bset.bodies[i].integrate_force(h, f, turn)
             warm_start_prepared(self.bset, pairs, scp[], plo, phi)
             warm_start_joints(self.bset, self.joints, label)
             if self.any_ext:
@@ -3005,6 +3009,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var m = Real(1) / self.bset.bodies[i].inv_mass()
             var mc = m / self.bset.cscale[i]
             var a = gravity + self.bset.force[i] * (Real(1) / m)
+            if i < len(self.bset.spread_force):
+                a += self.bset.spread_force[i] * (Real(1) / m)
             own[i] = (mc - m) * (Real(0) - dot(a, up))
         return own
 
@@ -3235,6 +3241,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             except:
                 pass  # rebuilding a mesh that was valid at add cannot raise
         self._step_impl(dt, gravity, cfg)
+        self.bset.clear_pushes()
         if self.bset.any_props:
             self._props_post()
         if len(self.kin_mesh) > 0:
@@ -3420,7 +3427,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             for i in range(len(self.bset.bodies)):
                 if self.bset.is_dynamic(i) and not self.bset.sleeping[i]:
                     var f = self.bset.gravity_for(i, gravity) / self.bset.bodies[i].inv_mass()
-                    self.bset.bodies[i].integrate_force(h, f, Vec3(0, 0, 0, 0))
+                    var turn = Vec3(0, 0, 0, 0)
+                    if i < len(self.bset.spread_force):
+                        f += self.bset.spread_force[i]
+                        turn = self.bset.spread_torque[i]
+                    self.bset.bodies[i].integrate_force(h, f, turn)
             # Warm start: re-apply accumulated impulses; the soft solve's
             # -impulseScale·acc decay is the matching counter-term.
             if colored:

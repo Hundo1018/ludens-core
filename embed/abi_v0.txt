@@ -200,3 +200,7 @@ int64_t ld_world_store_scene(ld_world* w, const char* rows, int64_t n, const dou
 int64_t ld_world_unloaded_count(ld_world* w);
 int32_t ld_stream_event_get(ld_world* w, int64_t i, int64_t* out_parcel, int32_t* out_loaded);
 int64_t ld_stream_event_list(ld_world* w, int64_t i, int32_t what, int64_t* out, int64_t cap);
+int64_t ld_water_tank_add(ld_world* w, const ld_water_tank_spec* spec, const int32_t* fills, int64_t nfills);
+int32_t ld_water_tank_remove(ld_world* w, int64_t tank);
+int64_t ld_water_tank_get_points(ld_world* w, int64_t tank, float* out_xyz, int64_t cap);
+int64_t ld_world_water_tank_count(ld_world* w);

@@ -232,7 +232,7 @@
 "physics.fem_visco" = { status = "pending", issue = 159 }
 "physics.fields" = { status = "exposed" }
 "physics.flip" = { status = "exposed" }
-"physics.flip_water" = { status = "pending", issue = 159 }
+"physics.flip_water" = { status = "exposed" }
 "physics.flip_apic" = { status = "pending", issue = 159 }
 "physics.flip_diffuse" = { status = "exposed" }
 "physics.floating" = { status = "pending", issue = 159 }

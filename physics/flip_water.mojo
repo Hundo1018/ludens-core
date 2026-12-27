@@ -57,6 +57,7 @@ from geometry.vec import Real, Vec3, cross, dot, length
 from numerics.sparse import LinearOperator
 from numerics.cg import pcg, CgResult
 
+comptime _SEEP: Real = 0.02  # how open a closed gap between a body that can move and what it lies on is to the pressure
 comptime _AIR = 0
 comptime _WATER = 1
 comptime _SKIN: Real = 0.05  # cells
@@ -84,6 +85,7 @@ struct FluidBody(Copyable, ImplicitlyCopyable, Movable):
     var spin: Vec3  # angular impulse about the centre
     var pos0: Vec3
     var turn: Vec3  # rotation vector since the shape was given
+    var fall: Vec3  # acceleration it has on top of the water's gravity
 
     def __init__(out self, pos: Vec3, vel: Vec3 = Vec3(0), omega: Vec3 = Vec3(0), inv_mass: Real = 0, ix: Vec3 = Vec3(0), iy: Vec3 = Vec3(0), iz: Vec3 = Vec3(0)):
         self.pos = pos
@@ -97,6 +99,7 @@ struct FluidBody(Copyable, ImplicitlyCopyable, Movable):
         self.spin = Vec3(0)
         self.pos0 = pos
         self.turn = Vec3(0)
+        self.fall = Vec3(0)
 
     def at(self, p: Vec3) -> Vec3:
         return self.vel + cross(self.omega, p - self.pos)
@@ -355,7 +358,7 @@ struct _Cover(ImplicitlyCopyable, Movable):
     var s: Real
 
 
-struct FlipWater[D: Int](Movable):
+struct FlipWater[D: Int](Copyable, Movable):
     var nx: Int
     var ny: Int
     var nz: Int
@@ -636,6 +639,22 @@ struct FlipWater[D: Int](Movable):
                         var n = (k * (nj + 1) + j) * (ni + 1) + i
                         var c = (ck * self.ny + cj) * self.nx + ci
                         solid[c] = min(solid[c] + self._part(dist, n, sj, sk), Real(1))
+            if body.inv_mass > 0:
+                # Lying flat on the tank's floor or on another solid it would have no water under it and be held down by
+                # what is above. Water does get there, so the side faces of the lowest layer let the pressure through.
+                for e in range(first, len(covers)):
+                    var a = covers[e].axis
+                    var q = covers[e].face
+                    if a == 1 or open[a][q] > 0:
+                        continue
+                    var c = self._face_cell(a, q)
+                    var on = c[0] if a == 0 else c[2]
+                    if on == 0 or on == size[a]:
+                        continue
+                    var low = self._face(1, c[0], c[1], c[2])
+                    var beside = low - (1 if a == 0 else self.nx * (self.ny + 1))
+                    if c[1] == 0 or covers[e].s < 1 or (open[1][low] > 0 and open[1][beside] > 0):
+                        open[a][q] = _SEEP
             if whole and sum > 0:
                 var fix = min(max(vol / (sum * cell), Real(0.5)), Real(2))
                 for e in range(first, len(covers)):
@@ -745,8 +764,10 @@ struct FlipWater[D: Int](Movable):
                 phi[c] = Real(sqrt(near[c])) - _REACH
         return phi^
 
-    def _flood(mut self, open: List[List[Real]], mut phi: List[Real]):
-        """Cells a quarter or more covered, or alone in the water, that hold no particle become water when the water beside or above reaches them."""
+    def _flood(mut self, open: List[List[Real]], solid: List[Real], mut phi: List[Real]):
+        """Cells a quarter or more covered or filled by solids, or alone in the water, that hold no particle become water when the water beside
+        or above reaches them; from below only a gap of half a cell or less under something that closes it above. Left as
+        air, such a gap under a hull has p = 0, and the water below it shoots up at the hull with g."""
         var need = List[Bool](length=len(self.mark), fill=False)
         var todo = List[Int]()
         for k in range(self.nz):
@@ -773,7 +794,7 @@ struct FlipWater[D: Int](Movable):
                     if wet == all:
                         self.mark[c] = _WATER
                         todo.append(c)
-                    elif sum < 1.5 * Real(Self.D) and sum > 0:
+                    elif sum > 0 and (sum < 1.5 * Real(Self.D) or solid[c] > 0.25):
                         need[c] = True
         var head = 0
         while head < len(todo):
@@ -783,8 +804,10 @@ struct FlipWater[D: Int](Movable):
             var j = (c // self.nx) % self.ny
             var k = c // (self.nx * self.ny)
             for s in range(2 * Self.D):
-                if s == 3:
-                    continue  # never up
+                if s == 3 and j < self.ny - 1:
+                    var up1 = c + self.nx
+                    if solid[up1] < 0.5 or open[1][self._face(1, i, j + 1, k) + self.nx] > 0:
+                        continue
                 var a = s // 2
                 var up = s & 1
                 var at = i if a == 0 else (j if a == 1 else k)
@@ -1060,11 +1083,11 @@ struct FlipWater[D: Int](Movable):
             op.bodies.append(c^)
 
     def _solid_faces(mut self, open: List[List[Real]], covers: List[_Cover], bodies: List[FluidBody]):
-        """A face with no open part moves with what covers it."""
+        """A face with no open part, or one that only lets the pressure through, moves with what covers it."""
         for e in range(len(covers)):
             var a = covers[e].axis
             var q = covers[e].face
-            if open[a][q] > 0:
+            if open[a][q] > _SEEP:
                 continue
             var at = self._face_cell(a, q)
             var v = bodies[covers[e].body].at(self._face_point(a, at[0], at[1], at[2]))
@@ -1097,7 +1120,7 @@ struct FlipWater[D: Int](Movable):
             self._push_out(solids, bodies, covers)
             self._mark()
             var gap = self._surface()
-            self._flood(open, gap)
+            self._flood(open, solid, gap)
             self._spread(open, solid, gap)
             self._push_out(solids, bodies, covers)
         self._to_grid()
@@ -1109,12 +1132,13 @@ struct FlipWater[D: Int](Movable):
         for b in range(len(bodies)):
             if bodies[b].inv_mass > 0:
                 bodies[b].vel[1] -= self.gravity * dt
+                bodies[b].vel += bodies[b].fall * dt
         self._walls()
         self._mark()
         var phi = List[Real]()
         if len(bodies) > 0:
             phi = self._surface()
-            self._flood(open, phi)
+            self._flood(open, solid, phi)
         self.last = self._project(dt, open, covers, phi, bodies)
         self._walls()
         if len(bodies) > 0:

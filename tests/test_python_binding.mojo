@@ -25,6 +25,7 @@ from embed.entities import NO_ENTITY
 from embed.characters import CharacterSpec
 from embed.partition import set_streaming, store_scene, stream
 from embed.stream_rows import StreamSpec
+from embed.water_tanks import TankSpec, WaterFill
 from gameplay.large_world import WorldPos
 from embed.scene_io import export_scene
 from embed.cloths import ClothPin, ClothSpec
@@ -91,6 +92,22 @@ def native_characters() raises -> UInt64:
         w.physics_tick()
     w.get_off(b, _v(0, 1, 2))
     for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_water() raises -> UInt64:
+    """The 0.16 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = w.add_box(_v(0.75, -0.25, 0.75), _v(2, 0.25, 2), 0, True)
+    _ = w.add_box(_v(0.5, 1, 0.75), _v(0.1875, 0.125, 0.25), 12, False)
+    _ = w.add_sphere(_v(1.125, 0.75, 0.75), 0.1875, 60, False)
+    _ = w.add_water_tank(TankSpec(_v(0, 0, 0), 12, 12, 12, 0.125, [WaterFill(0, 0, 0, 12, 5, 12)]))
+    var gone = w.add_water_tank(TankSpec(_v(8, 0, 0), 4, 4, 4, 0.25, [WaterFill(0, 0, 0, 2, 4, 4), WaterFill(2, 0, 0, 4, 1, 4)], 800))
+    for _ in range(30):
+        w.physics_tick()
+    w.remove_water_tank(gone)
+    for _ in range(60):
         w.physics_tick()
     return w.hash()
 
@@ -346,6 +363,7 @@ def main() raises:
     s.check(String(kv.get("cloth_hash", Python.list("?"))[0]) == String(native_cloths()), "0.13: cloths in Python hash like the native run")
     s.check(String(kv.get("character_hash", Python.list("?"))[0]) == String(native_characters()), "0.14: characters in Python hash like the native run")
     s.check(String(kv.get("stream_hash", Python.list("?"))[0]) == String(native_stream()), "0.15: a partitioned world in Python hashes like the native run")
+    s.check(String(kv.get("water_hash", Python.list("?"))[0]) == String(native_water()), "0.16: bodies in 3-D water in Python hash like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)

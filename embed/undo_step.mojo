@@ -17,6 +17,7 @@
   a character                               the whole character, when what an editor sets of it, or it itself, changed; its
                                             capsule is a body like the others
   a cloth                                   the whole cloth, when its pins, wind, tears or the cloth itself changed
+  a water tank                              the tank with its water, when it was added or removed
   sleep                                     every body whose sleep state changed: an edit wakes a whole island
   the scene-wide switches                   both values
 
@@ -29,6 +30,7 @@ from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs
 from embed.characters import WorldCharacter
 from embed.cloths import WorldCloth
+from embed.water_tanks import WorldTank
 from embed.ropes import WorldRope
 from embed.undo_level import BodyBefore, Level
 from embed.undo_rows import (
@@ -251,6 +253,15 @@ struct ClothEdit(Copyable, Movable):
 
 
 @fieldwise_init
+struct TankEdit(Copyable, Movable):
+    """A tank that was added or removed, with its water."""
+
+    var number: Int
+    var before: WorldTank
+    var after: WorldTank
+
+
+@fieldwise_init
 struct CharacterEdit(Copyable, Movable):
     """The character of body `handle`; nothing on a side where the body is not there."""
 
@@ -264,11 +275,13 @@ struct SoftEdits(Copyable, Movable):
 
     var ropes: List[RopeEdit]
     var cloths: List[ClothEdit]
+    var tanks: List[TankEdit]
     var characters: List[CharacterEdit]
 
     def __init__(out self):
         self.ropes = List[RopeEdit]()
         self.cloths = List[ClothEdit]()
+        self.tanks = List[TankEdit]()
         self.characters = List[CharacterEdit]()
 
     def bytes(self) -> Int:
@@ -277,6 +290,8 @@ struct SoftEdits(Copyable, Movable):
             n += r.before.bytes() + r.after.bytes()
         for c in self.cloths:
             n += c.before.bytes() + c.after.bytes()
+        for t in self.tanks:
+            n += t.before.bytes() + t.after.bytes()
         for c in self.characters:
             n += size_of[CharacterEdit]()
             for x in [c.before.copy(), c.after.copy()]:
@@ -387,6 +402,11 @@ def close(level: Level, world: EmbedWorld, f: Fields) raises -> Step:
         if not now.same_edit(c.cloth):
             st.need_soft()
             st.soft[0].cloths.append(ClothEdit(c.number, c.cloth.copy(), now^))
+    for t in level.tanks:
+        ref now = world.tanks[t.number]
+        if now.alive != t.tank.alive:
+            st.need_soft()
+            st.soft[0].tanks.append(TankEdit(t.number, t.tank.copy(), now.copy()))
     for b in level.bodies:
         var was = Optional[WorldCharacter](None)
         if b.handle in level.characters:
