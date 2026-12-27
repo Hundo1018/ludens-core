@@ -1084,6 +1084,13 @@ struct PlateHit(Copyable, ImplicitlyCopyable, Movable):
     var hit: Bool
     var t: Real  # part of the displacement
     var normal: Vec3  # from the plate to the body there (unit); 0 when they overlap from the start
+    var rim: Bool  # beside the plate, not on its face
+
+    def __init__(out self, hit: Bool, t: Real, normal: Vec3):
+        self.hit = hit
+        self.t = t
+        self.normal = normal
+        self.rim = False
 
     @staticmethod
     def miss() -> Self:

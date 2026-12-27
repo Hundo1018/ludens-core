@@ -269,7 +269,7 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04-arm", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 180
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
         with:
@@ -281,7 +281,9 @@ jobs:
       - name: gate (x86-64 golden by tolerance)
         env:
           LUDENS_TEST_JOBS: 3
-          GATE_TIMEOUT: 8400
+          # macOS took 108 min on 2026-12-24 (540 files, arm 74 min) and ran out of 140 min on
+          # 2026-12-26 (565 files, arm 84 min; issue #417)
+          GATE_TIMEOUT: 10200
         run: |
           pixi run gate || { tail -120 build/agent_gate.log; exit 1; }
       # ROADMAP 17.76: this platform's three probe scenes after 300 steps,
