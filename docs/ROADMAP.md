@@ -1246,6 +1246,8 @@
 > **進度(2026-12-27,轉了角度的方塊疊;#293)** ✅:`World[3]` 的方塊對沿用上一步的四個接觸角,只要它們仍一樣深、一樣寬(`collision/manifold.mojo` 的 `_stay`);隨機疊法 200 個在 60 秒內移動超過 5 mm 的由 60 降到 0,最多 322 → 3.2 mm。測試 `tests/test_dim_extreme.mojo` 第 15 項。
 >
 > **進度(2026-12-27,轉進 2D 物體邊緣的斜板;#419)** 🔶:3D 物體在一步內轉進 2D 物體或 tile 的邊緣時,在平面內退回轉進去的量(`dim_mixed._turned_in`);隨機斜板 3000 塊多陷 5 cm 以上的由 61 降到 3,2 cm 以上由 143 降到 13。沒有歸零,#419 留著。測試 `tests/test_dim_rim.mojo`、`tests/test_dim_hull_mixed.mojo`(1200 個凸包落在 2D 方塊上)。
+>
+> **進度(2026-12-27,外力在一步開始時一次給足;#434)** ✅:`add_force`、`add_torque` 不再分到每個子步,用它做的彈簧不會越盪越大(4 子步、2 Hz、10 秒的振幅由 127 倍變 1.002 倍);重力照舊分攤。`World[D]`、`World2`、`MixedWorld` 一起改,和 `solver6` 相同。測試 `tests/test_dim_force_once.mojo`。
 
 ---
 
