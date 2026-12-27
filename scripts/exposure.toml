@@ -28,6 +28,7 @@
 "collision.gpu_narrow" = { status = "pending", issue = 159 }
 "collision.gpu_raycast" = { status = "pending", issue = 159 }
 "collision.hull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.key_sort" = { status = "internal", reason = "候選對的鍵值排序，宿主不會用到" }
 "collision.manifold_field" = { status = "internal", reason = "由 physics.diffsolver 呼叫：可微的接觸面" }
 "collision.manifold" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.narrow_batch" = { status = "pending", issue = 159 }
@@ -43,6 +44,7 @@
 "diag.draw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.invariant" = { status = "pending", issue = 159 }
 "diag.level" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"diag.local_list" = { status = "internal", reason = "碰撞程式每對物體的暫存清單，宿主不會用到" }
 "diag.log" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.outbox" = { status = "pending", issue = 159 }
 "diag.trace" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -242,6 +244,7 @@
 "physics.gpu_cloth" = { status = "pending", issue = 159 }
 "physics.gpu_contact" = { status = "pending", issue = 159 }
 "physics.integrator6" = { status = "pending", issue = 159 }
+"physics.island_work" = { status = "internal", reason = "求解器每步的分組暫存，宿主不會用到" }
 "physics.islands" = { status = "exposed" }
 "physics.joint_ext" = { status = "exposed" }
 "physics.joints6" = { status = "exposed" }

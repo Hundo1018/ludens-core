@@ -98,8 +98,8 @@ def case_face_face() -> List[Real]:
     var ez = Vec3(0, 0, 1, 0)
     var pa = ha.world(Vec3(0, 0, 0, 0), ex, ey, ez)
     var pb = hb.world(Vec3(0, 0, 0, 0), ex, ey, ez)
-    var na = ha.world_normals(ex, ey, ez)
-    var nb = hb.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
+    var nb = hb.world_normals(ex, ey, ez).to_list()
     var m = hull_manifold(pa, pb, na, nb)
     var out = List[Real](capacity=4)
     out.append(Real(1) if m.hit else Real(0))
@@ -132,8 +132,8 @@ def case_separated() -> Real:
     var ex = Vec3(1, 0, 0, 0)
     var ey = Vec3(0, 1, 0, 0)
     var ez = Vec3(0, 0, 1, 0)
-    var na = ha.world_normals(ex, ey, ez)
-    var nb = hb.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
+    var nb = hb.world_normals(ex, ey, ez).to_list()
     var m = hull_manifold(
         ha.world(Vec3(0, 0, 0, 0), ex, ey, ez),
         hb.world(Vec3(0, 0, 0, 0), ex, ey, ez),
@@ -239,7 +239,7 @@ def case_collinear() -> Real:
     var seg = ConvexPoly[3]()
     seg.add(Vec3(-0.4, 0.45, 0, 0))
     seg.add(Vec3(0.4, 0.45, 0, 0))
-    var na = ha.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
     var none = List[Real](capacity=1)
     var m = hull_manifold(ha.world(Vec3(0, 0, 0, 0), ex, ey, ez), seg, na, none)
     return Real(m.count)
@@ -258,8 +258,8 @@ def case_duplicates() -> Real:
     var ex = Vec3(1, 0, 0, 0)
     var ey = Vec3(0, 1, 0, 0)
     var ez = Vec3(0, 0, 1, 0)
-    var na = ha.world_normals(ex, ey, ez)
-    var nb = hb.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
+    var nb = hb.world_normals(ex, ey, ez).to_list()
     var m = hull_manifold(
         ha.world(Vec3(0, 0, 0, 0), ex, ey, ez),
         hb.world(Vec3(0, 0, 0, 0), ex, ey, ez),
@@ -276,8 +276,8 @@ def case_coincident() -> Real:
     var ex = Vec3(1, 0, 0, 0)
     var ey = Vec3(0, 1, 0, 0)
     var ez = Vec3(0, 0, 1, 0)
-    var na = ha.world_normals(ex, ey, ez)
-    var nb = hb.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
+    var nb = hb.world_normals(ex, ey, ez).to_list()
     var m = hull_manifold(
         ha.world(Vec3(0, 0, 0, 0), ex, ey, ez),
         hb.world(Vec3(0, 0, 0, 0), ex, ey, ez),
@@ -313,8 +313,8 @@ def case_cloud() -> List[Real]:
     var m = hull_manifold(
         ha.world(Vec3(0, 0, 0, 0), ex, ey, ez),
         hb.world(Vec3(0, 0, 0, 0), ex, ey, ez),
-        ha.world_normals(ex, ey, ez),
-        hb.world_normals(ex, ey, ez),
+        ha.world_normals(ex, ey, ez).to_list(),
+        hb.world_normals(ex, ey, ez).to_list(),
     )
     var out = List[Real](capacity=4)
     out.append(Real(ha.nv()))
@@ -338,8 +338,8 @@ def case_flat() -> List[Real]:
     var ex = Vec3(1, 0, 0, 0)
     var ey = Vec3(0, 1, 0, 0)
     var ez = Vec3(0, 0, 1, 0)
-    var na = ha.world_normals(ex, ey, ez)
-    var nb = hb.world_normals(ex, ey, ez)
+    var na = ha.world_normals(ex, ey, ez).to_list()
+    var nb = hb.world_normals(ex, ey, ez).to_list()
     var m = hull_manifold(
         ha.world(Vec3(0, 0, 0, 0), ex, ey, ez),
         hb.world(Vec3(0, 0, 0, 0), ex, ey, ez),
@@ -374,8 +374,8 @@ def case_box_fast() -> List[Int]:
         var ax2 = q.rotate(Vec3(0, 0, 1, 0))
         var pos = Vec3(r[6] * 10 - 5, r[7] * 10 - 5, r[8] * 10 - 5, 0)
         var hull = HullShape.box(half)
-        var want_n = hull.world_normals(ax0, ax1, ax2)
-        var got_n = HullShape.box_world_normals(ax0, ax1, ax2)
+        var want_n = hull.world_normals(ax0, ax1, ax2).to_list()
+        var got_n = HullShape.box_world_normals(ax0, ax1, ax2).to_list()
         compared += len(want_n)
         if len(got_n) != len(want_n):
             differ += len(want_n)
@@ -472,7 +472,7 @@ def _edges_apart(a: List[Vec3], b: List[Vec3]) -> Real:
 
 
 def _hull_of(c: Vec3, ax: Axes3, h: Vec3) -> Tuple[ConvexPoly[3], List[Real]]:
-    return (HullShape.box_world(h, c, ax[0], ax[1], ax[2]), HullShape.box_world_normals(ax[0], ax[1], ax[2]))
+    return (HullShape.box_world(h, c, ax[0], ax[1], ax[2]), HullShape.box_world_normals(ax[0], ax[1], ax[2]).to_list())
 
 
 def _deepest(m: ContactManifold[3]) -> Real:
@@ -625,7 +625,7 @@ def case_distance(triangle: Bool) -> List[Float64]:
             var pb = _hull_of(Vec3(0, 0, 0, 0), b, hb)
             m = hull_manifold(pa[0], pb[0], pa[1], pb[1], margin)
             other = pb[0].copy()
-        if far < 1e-4 or far > 0.3 or abs(far - margin) < 1e-5 or _least_overlap(pa[0].points, other.points) >= 0:
+        if far < 1e-4 or far > 0.3 or abs(far - margin) < 1e-5 or _least_overlap(pa[0].points.to_list(), other.points.to_list()) >= 0:
             continue
         out[0] += 1
         if far < margin:
@@ -650,7 +650,7 @@ def case_near_edge(size: Real) -> List[Float64]:
         var body = _hull_of(Vec3(0, 0, 0, 0), ax, Vec3(0.3 + 0.2 * _rnd(), 0.3 + 0.2 * _rnd(), 0.3, 0))
         var n = _turned()[0]
         var corner = body[0].points[0]
-        for p in body[0].points:
+        for p in body[0].points.items():
             if dot(p, n) > dot(corner, n):
                 corner = p
         var at = corner + n * gap
@@ -671,9 +671,9 @@ def case_near_edge(size: Real) -> List[Float64]:
         out[2] = max(out[2], Float64(abs(_deepest(m) + gap) - 0.05 * gap))
         var top = Real.min
         var low = Real.max
-        for p in body[0].points:
+        for p in body[0].points.items():
             top = max(top, dot(p, m.normal))
-        for p in tri.points:
+        for p in tri.points.items():
             low = min(low, dot(p, m.normal))
         out[3] = max(out[3], Float64(gap - (low - top) - 0.05 * gap))
     return out^
@@ -705,7 +705,7 @@ def _random_hull(kind: Int) -> Tuple[ConvexPoly[3], List[Real]]:
         var x = Vec3(1, 0, 0, 0)
         var y = Vec3(0, 1, 0, 0)
         var z = Vec3(0, 0, 1, 0)
-        return (h.world(c, x, y, z), h.world_normals(x, y, z))
+        return (h.world(c, x, y, z), h.world_normals(x, y, z).to_list())
 
 
 def case_inside(kind_a: Int, kind_b: Int) -> List[Float64]:
@@ -719,15 +719,15 @@ def case_inside(kind_a: Int, kind_b: Int) -> List[Float64]:
         var b = _random_hull(kind_b)
         if kind_b == 2:  # as `contact_gen` turns it: the body's middle is in front
             var mid = Vec3(0, 0, 0, 0)
-            for p in a[0].points:
+            for p in a[0].points.items():
                 mid = mid + p
             mid = mid / Real(len(a[0].points))
             if dot(mid - b[0].points[0], Vec3(b[1][0], b[1][1], b[1][2], 0)) < 0:
                 for k in range(3):
                     b[1][k] = -b[1][k]
-        if not convex_distance(a[0].points, 0, b[0].points, 0).overlap:
+        if not convex_distance(a[0].points.items(), 0, b[0].points.items(), 0).overlap:
             continue
-        var way = _least_overlap(a[0].points, b[0].points)
+        var way = _least_overlap(a[0].points.to_list(), b[0].points.to_list())
         if way < 1e-4:
             continue
         out[0] += 1
@@ -737,9 +737,9 @@ def case_inside(kind_a: Int, kind_b: Int) -> List[Float64]:
             continue
         var deep = _deepest(m)
         var moved = List[Vec3]()
-        for p in b[0].points:
+        for p in b[0].points.items():
             moved.append(p + m.normal * (deep * Real(1.11) + 1e-3))
-        if convex_distance(a[0].points, 0, moved, 0).overlap:
+        if convex_distance(a[0].points.items(), 0, moved, 0).overlap:
             out[2] += 1
         if way > 5e-3:
             out[3] = max(out[3], Float64(deep / way))
@@ -794,7 +794,7 @@ def case_ridge(ridge_first: Bool) -> List[Int]:
     var y = Vec3(0, 1, 0, 0)
     var z = Vec3(0, 0, 1, 0)
     var roof = ridge.world(Vec3(0, 0, 0, 0), x, y, z)
-    var roof_faces = ridge.world_normals(x, y, z)
+    var roof_faces = ridge.world_normals(x, y, z).to_list()
     var tried = 0
     var short = 0
     for _ in range(2000):
@@ -816,7 +816,7 @@ def case_ridge(ridge_first: Bool) -> List[Int]:
         var yb = (dot(x * hi - at, ax[1]) + half[1]) / ax[1][1]
         at[1] = max(ya, yb) - (0.00175 + _rnd() * 0.00125)
         var body = slab.world(at, ax[0], ax[1], ax[2])
-        var faces = slab.world_normals(ax[0], ax[1], ax[2])
+        var faces = slab.world_normals(ax[0], ax[1], ax[2]).to_list()
         var m = hull_manifold(roof, body, roof_faces, faces, 0.03) if ridge_first else hull_manifold(
             body, roof, faces, roof_faces, 0.03
         )
@@ -936,7 +936,7 @@ def case_across(triangle: Bool, moved: Real) -> List[Float64]:
         var hull = HullShape(flat)
         var ax: Axes3 = [q.rotate(Vec3(1, 0, 0, 0)), q.rotate(Vec3(0, 1, 0, 0)), q.rotate(Vec3(0, 0, 1, 0))]
         var plate = hull.world(at, ax[0], ax[1], ax[2])
-        var faces = hull.world_normals(ax[0], ax[1], ax[2])
+        var faces = hull.world_normals(ax[0], ax[1], ax[2]).to_list()
         var m = hull_manifold(plate, floor[0], faces, floor[1], 0.02)
         out[2] += Float64(Int(not m.hit or m.count < 3))
         for k in range(m.count if m.hit else 0):
@@ -947,7 +947,7 @@ def case_across(triangle: Bool, moved: Real) -> List[Float64]:
                 if n[1] > -0.5:
                     continue
                 var level = dot(plate.points[0], n)
-                for p in plate.points:
+                for p in plate.points.items():
                     level = max(level, dot(p, n))
                 low = max(low, m.points[k][1] + (level - dot(m.points[k], n)) / n[1])
             out[3] = max(out[3], abs(Float64(m.depths[k] + low)))
@@ -994,7 +994,7 @@ def case_count(corners: Int, gap: Real, floor_first: Bool) -> Int:
         var cube = _hull_of(Vec3(0, high + gap, 0, 0), ax, h)
         var m = hull_manifold(floor[0], cube[0], floor[1], cube[1], 0.02) if floor_first else hull_manifold(cube[0], floor[0], cube[1], floor[1], 0.02)
         var right = m.hit and m.count == corners
-        for p in cube[0].points:
+        for p in cube[0].points.items():
             if p[1] > gap + 1e-4:
                 continue
             var at = 0
@@ -1076,11 +1076,11 @@ def case_fast(kind: Int, triangle: Bool, body_first: Bool, far: Real) -> List[Fl
         var shape = HullShape(_random_points(8, Real(0.06) if kind == 2 else 0, 0.1))
         var c = Vec3(_rnd(), 0, _rnd(), 0) * 0.3
         var low = Real.max
-        for p in shape.world(c, ax[0], ax[1], ax[2]).points:
+        for p in shape.world(c, ax[0], ax[1], ax[2]).points.items():
             low = min(low, p[1])
         c[1] = far * (0.5 + 0.4 * _rnd()) - low
         var body = shape.world(c, ax[0], ax[1], ax[2])
-        var faces = shape.world_normals(ax[0], ax[1], ax[2])
+        var faces = shape.world_normals(ax[0], ax[1], ax[2]).to_list()
         var floor = ConvexPoly[3]()
         var up: List[Real] = [0, 1, 0]
         if triangle:
@@ -1090,7 +1090,7 @@ def case_fast(kind: Int, triangle: Bool, body_first: Bool, far: Real) -> List[Fl
         else:
             var slab = HullShape.box(Vec3(2, 0.5, 2, 0))
             floor = slab.world(Vec3(0, -0.5, 0, 0), Vec3(1, 0, 0, 0), Vec3(0, 1, 0, 0), Vec3(0, 0, 1, 0))
-            up = slab.world_normals(Vec3(1, 0, 0, 0), Vec3(0, 1, 0, 0), Vec3(0, 0, 1, 0))
+            up = slab.world_normals(Vec3(1, 0, 0, 0), Vec3(0, 1, 0, 0), Vec3(0, 0, 1, 0)).to_list()
         var way = Approach(StepMotion(c, n * far, Vec3(0, 0, 0, 0)))
         var m = hull_manifold(body, floor, faces, up, far, way) if body_first else hull_manifold(floor, body, up, faces, far, way.reversed())
         out[0] += Float64(m.count)
@@ -1098,7 +1098,7 @@ def case_fast(kind: Int, triangle: Bool, body_first: Bool, far: Real) -> List[Fl
         for k in range(m.count):
             var x = m.points[k] + m.normal * m.depths[k] if body_first else m.points[k]
             var hidden = False
-            for p in body.points:
+            for p in body.points.items():
                 var e = p - x
                 hidden = hidden or (dot(e, n) > 1e-3 and 2 * dot(e, n) * dot(e, n) > dot(e, e) * 1.001)
             out[1] += Float64(Int(hidden))

@@ -5,7 +5,8 @@
 from std.collections import Dict
 from harness.runner import Suite
 from scheduler.rng import Pcg32, Rng
-from physics.contact6 import KeyIndex, sort_keys
+from collision.key_sort import sort_keys
+from physics.contact6 import KeyIndex
 from diag.arena import FrameArena
 
 

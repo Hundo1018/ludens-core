@@ -387,7 +387,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   SAP: 1500 boxes, candidate pairs serial 1889  parallel 1889
   hash grid: 1500 boxes, candidate pairs serial 72826  parallel 72826
   octree: 1500 boxes, candidate pairs serial 1889  parallel 1889
-[PASS] collide_par - 25 / 25 checks
+[PASS] collide_par - 31 / 31 checks
 --- tests/test_colored.mojo ---
   colored vs serial GS worst position delta: 0.0016567409038543701
   pyramid top y: 2.747781276702881 expected settled: 2.75
@@ -2546,7 +2546,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 89 / 89 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 59 / 59 checks
+[PASS] dim_extreme - 63 / 63 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_flat_on_edge.mojo ---
@@ -2562,11 +2562,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_hull.mojo ---
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
-[PASS] dim_hull_mixed - 41 / 41 checks
+[PASS] dim_hull_mixed - 42 / 42 checks
 --- tests/test_dim_impact.mojo ---
 [PASS] dim_impact - 13 / 13 checks
 --- tests/test_dim_joint.mojo ---
-[PASS] dim_joint - 163 / 163 checks
+[PASS] dim_joint - 171 / 171 checks
 --- tests/test_dim_joint_group.mojo ---
 [PASS] dim_joint_group - 270 / 270 checks
 --- tests/test_dim_joint_kinds.mojo ---
@@ -2596,7 +2596,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
-[PASS] dim_plate - 63 / 63 checks
+[PASS] dim_plate - 77 / 77 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
@@ -2989,6 +2989,8 @@ hierarchy script archetype cycles refused 471 entities removed 405
    hull on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
    planks: mean depth 0.4963589 mm
 [PASS] flat_hits - 59 / 59 checks
+--- tests/test_local_list.mojo ---
+[PASS] local_list - 43 / 43 checks
 --- tests/test_landing_stack.mojo ---
    5 boxes landing at 4.427189 m/s: aside by 0.38922688 mm; 0.1 mm off: mean 0.521009 worst 0.89639837
    5 boxes landing at 4.857983 m/s: aside by 0.05095481 mm; 0.1 mm off: mean 0.43813002 worst 1.0788107
@@ -3101,3 +3103,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 2-D  paddle: water in front 0.834049  behind 0.17763142  far ahead 0.5414584
 3-D  paddle: water in front 0.8343188  behind 0.1686949  far ahead 0.54185236
 [PASS] flip_solids - 30 / 30 checks
+--- tests/test_force_timing.mojo ---
+[PASS] force_timing - 20 / 20 checks

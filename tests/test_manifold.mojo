@@ -117,7 +117,7 @@ def _between_takes_no_place(mut s: Suite):
                 pts.swap_elements(i, j)
                 dep.swap_elements(i, j)
         var found = 0
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             for q in range(4):
                 found += Int(length(pts[i] - corners[q]) == 0)
         short += Int(found < 4)
@@ -147,7 +147,7 @@ def _the_deepest_stays(mut s: Suite):
             pts.append(Vec3(0.05, 0, -0.02, 0))
             dep.append(Real(1e-3))
         var found = False
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             found = found or i == at
         lost += Int(not found)
     s.eqi(lost, 0, "300 rings of corners around a deeper one: the deeper one is picked")
@@ -178,7 +178,7 @@ def _those_that_touch_come_first(mut s: Suite):
             pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
             dep.append(-Real(random_float64(4e-3, 1e-2)))
         var got = 0
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             got += Int(i < low)
         lost += Int(got < low)
     s.eqi(lost, 0, "600 rings of corners that do not touch around two or three that do: those are all picked")
@@ -199,7 +199,7 @@ def _those_that_touch_come_first(mut s: Suite):
             pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
             dep.append(-Real(random_float64(4e-3, 1e-2)))
         var got = 0
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             got += Int(i < 3)
         lost += Int(got < 3)
     s.eqi(lost, 0, "300 of them around three that do, one of these below the line between the others: all three are picked")
@@ -221,7 +221,7 @@ def _those_that_touch_come_first(mut s: Suite):
             pts.append(Vec3(Real(cos(t)), 0, Real(sin(t)) * 0.6, 0))
             dep.append(-Real(random_float64(4e-3, 1e-2)))
         var got = 0
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             got += Int(i < 3)
         lost += Int(got < 3)
     s.eqi(lost, 0, "600 of them around three, one of these up to 0.05 mm above the floor: all three are picked")
@@ -250,7 +250,7 @@ def _all_in_a_line(mut s: Suite):
             pts.append(along * Real(x[q] + (x[q + 1] - x[q]) * t) + beside * Real(random_float64(-1, 1)))
             dep.append(dep[q] + (dep[q + 1] - dep[q]) * Real(t) - Real(random_float64(1e-3, 5e-3)))
         var got = 0
-        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)):
+        for i in spread4(pts, dep, Vec3(0, -1, 0, 0)).items():
             got += Int(i < 4)
         lost += Int(got < 4)
     s.eqi(lost, 0, "3000 rows of points in a line: the four that hold up the others are picked")
@@ -288,7 +288,7 @@ def _the_lower_edge_lands(mut s: Suite):
                 edge.append(pts[k])
         var move = Approach(StepMotion(Vec3(0, 0, 0, 0), Vec3(0, -fall, 0, 0), Vec3(0, 0, 0, 0)))
         var got = 0
-        for i in spread4(under, dep, n, move):
+        for i in spread4(under, dep, n, move).items():
             got += Int(length(under[i] - edge[0]) == 0 or length(under[i] - edge[1]) == 0)
         lost += Int(got < 2)
     s.eqi(lost, 0, "600 boxes that come down on an edge, all of their under side within the step: both ends of the edge are picked")
@@ -330,7 +330,7 @@ def _the_lower_edge_lands(mut s: Suite):
                 dep.swap_elements(i, j)
         var move = Approach(StepMotion(Vec3(0, 0, 0, 0), Vec3(0, -1.5, 0, 0), Vec3(0, 0, 0, 0)))
         var got = 0
-        for i in spread4(under, dep, Vec3(0, -1, 0, 0), move):
+        for i in spread4(under, dep, Vec3(0, -1, 0, 0), move).items():
             got += Int(length(under[i] - pts[0]) == 0 or length(under[i] - pts[4]) == 0)
         lost += Int(got < 2)
     s.eqi(lost, 0, "20000 of them on a level edge, their corners in any order: both ends of the edge are picked")

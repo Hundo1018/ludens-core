@@ -37,7 +37,7 @@ from collision.bp_sap import SapBroadPhase
 from collision.bp_hashgrid import SpatialHashBroadPhase
 from collision.bp_tree import OctreeBroadPhase
 from collision.broadphase import Pair
-from collision.contact_gen import collect_bp_pairs
+from collision.contact_gen import PairWork, collect_bp_pairs
 from geometry.aabb import AABB
 from physics.collide_par import pairs_parallel, BP_PAR_MIN
 
@@ -161,19 +161,22 @@ def _boxes(n: Int) -> List[AABB[3]]:
 def _backend[BP: BroadPhase](name: String, mut s: Suite) raises:
     # the candidate list itself: parallel query == serial `collect_bp_pairs`
     var b3 = _boxes(1500)
-    var boxes = List[AABB[BP.dim]]()
+    var w1 = PairWork[BP.dim]()
+    var w2 = PairWork[BP.dim]()
     for k in range(len(b3)):
-        boxes.append(rebind[AABB[BP.dim]](b3[k]))
-    var st = List[Bool]()
-    for k in range(1500):
-        st.append(k % 7 == 0)
-    var p1 = List[Pair]()
-    var p2 = List[Pair]()
+        w1.boxes.append(rebind[AABB[BP.dim]](b3[k]))
+        w1.statics.append(k % 7 == 0)
+        w1.skip.append(False)
+        w2.boxes.append(rebind[AABB[BP.dim]](b3[k]))
+        w2.statics.append(k % 7 == 0)
+        w2.skip.append(False)
     var bp1 = BP()
     var bp2 = BP()
-    collect_bp_pairs[BP](bp1, boxes, st, p1)
-    var noskip = List[Bool]()
-    pairs_parallel[BP](bp2, boxes, st, p2, 4, Dispatch.parallel(), noskip)
+    collect_bp_pairs[BP](bp1, w1)
+    pairs_parallel[BP](bp2, w2, 4, Dispatch.parallel())
+    var p1 = w1.pairs.copy()
+    var p2 = w2.pairs.copy()
+    var n_all = len(p1)
     var same = len(p1) == len(p2)
     if same:
         for c in range(len(p1)):
@@ -181,6 +184,22 @@ def _backend[BP: BroadPhase](name: String, mut s: Suite) raises:
                 same = False
     print("  " + name + ": 1500 boxes, candidate pairs serial", len(p1), " parallel", len(p2))
     s.check(same and len(p1) > 1000, name + " broadphase: parallel candidate list == serial (same pairs, same order)")
+    # skipped slots: in no pair, and every other pair stays, serial and parallel
+    var want = List[Pair]()
+    for c in range(len(p1)):
+        if p1[c].a % 11 != 0 and p1[c].b % 11 != 0:
+            want.append(p1[c])
+    for k in range(1500):
+        w1.skip[k] = k % 11 == 0
+        w2.skip[k] = k % 11 == 0
+    collect_bp_pairs[BP](bp1, w1)
+    pairs_parallel[BP](bp2, w2, 4, Dispatch.parallel())
+    same = len(want) == len(w1.pairs) and len(want) == len(w2.pairs)
+    if same:
+        for c in range(len(want)):
+            var x = want[c]
+            same = same and x.a == w1.pairs[c].a and x.b == w1.pairs[c].b and x.a == w2.pairs[c].a and x.b == w2.pairs[c].b
+    s.check(same and len(want) < n_all, name + " broadphase: skipped slots are in no pair, the others stay")
     # a whole scene above the cut-off (33 x 33 + floor = 1090 bodies)
     var a = ContactScene6[QuatBody6, BP]()
     var b = ContactScene6[QuatBody6, BP]()

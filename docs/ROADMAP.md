@@ -1236,6 +1236,16 @@
 > **進度(2026-12-27,平面兩側的接觸點一起解;#344)** ✅:3D 物體與 2D 物體的接觸在平面兩側各有一點,改成兩點一起解(`dim_math.push_both`、`rub_both`),撞擊不再把物體推歪。issue 的探針在 2–8 rad/s 全部是 0;各 1500 根隨機的桿,穿過 2D 牆與 3D 薄牆的由 13 / 21 降到 0 / 1。只在平面內動的方塊被推歪的,1000 個由 607 個降到 1 個。每 tick 耗時差 −1 % 到 +2 %。測試 `tests/test_dim_turning.mojo` 第 8–10 項。
 >
 > **進度(2026-12-27,滑軌的橫向、轉角與行程一起解;#307)** ✅:`World[D]` 的滑軌撞到 8 m 外的端點時,最大偏離由 253 降到 0.8 mm;隨機拋出的滑軌,2D 與 3D 各 200 個,偏離超過 1 cm 的由 132 / 161 降到 0(`Joint._solve_slider`)。測試 `tests/test_dim_joint.mojo` 第 15 項。
+>
+> **進度(2026-12-27,斜放的方塊由最低的稜支撐;#319)** ✅:3D 方塊斜著落在側視的 2D 地板上,不再停在 40 到 53 度;issue 的 27 種擺法躺平的由 21 增為 27,2D 方塊排成的地板上 3000 個隨機方塊停在稜上的由 246 降到 13(`dim_mixed._lowest_edge`)。測試 `tests/test_dim_plate.mojo` 第 12 項。接縫處離開平面由 #427 修。
+>
+> **進度(2026-12-27,分塊的地板;#427)** ✅:3D 方塊落在側視的、由 2D 方塊或 tile 接成的地板上,不再從接縫旁被推出平面;1500 個隨機方塊中由 57 個降到 1 個,可動的 2D 方塊由 35 降到 0(`dim_mixed._foot`)。測試 `tests/test_dim_plate.mojo` 第 16 項。
+>
+> **進度(2026-12-27,頂著端點的馬達;#424)** ✅:關節的馬達或彈簧力遠大於物體重量時,物體不再越過行程或角度的端點;隨機滑軌 800 個中偏離超過 1 cm 的由 152 降到 1(`AxisDrive._side`)。測試 `tests/test_dim_joint.mojo` 第 16 項。
+>
+> **進度(2026-12-27,轉了角度的方塊疊;#293)** ✅:`World[3]` 的方塊對沿用上一步的四個接觸角,只要它們仍一樣深、一樣寬(`collision/manifold.mojo` 的 `_stay`);隨機疊法 200 個在 60 秒內移動超過 5 mm 的由 60 降到 0,最多 322 → 3.2 mm。測試 `tests/test_dim_extreme.mojo` 第 15 項。
+>
+> **進度(2026-12-27,轉進 2D 物體邊緣的斜板;#419)** 🔶:3D 物體在一步內轉進 2D 物體或 tile 的邊緣時,在平面內退回轉進去的量(`dim_mixed._turned_in`);隨機斜板 3000 塊多陷 5 cm 以上的由 61 降到 3,2 cm 以上由 143 降到 13。沒有歸零,#419 留著。測試 `tests/test_dim_rim.mojo`、`tests/test_dim_hull_mixed.mojo`(1200 個凸包落在 2D 方塊上)。
 
 ---
 
@@ -4159,6 +4169,15 @@
 > 逐位不變:36 組情境(循序 / 不限質量比例 / 寬相 / 著色 / 平行 / CCD × 3 種偏移 × 睡眠開關,含刪除與生成物體,400 步)新舊建置的事件與快照雜湊相同。
 > 宿主區塊:`ContactScene6.use_scratch_block(span)`;不足時計入 `ARENA_OVERFLOW` 並改用一般配置。`test_scratch_block` 52/52:0 / 1 / 4097 bytes(未對齊的起點)/ 4 MB × 四種步進路徑
 > 皆與預設逐位相同、只有不足時計數、區塊外未被寫入。`test_key_index` 8/8(對 `Dict` 與 `sort`)、`test_diag_arena` 29/29。
+> **進度(2026-12-26,凸包與網格 #308)**:一對物體的暫存清單(面的角、裁切多邊形、候選三角形、EPA 的頂點與面)改用
+> `diag/local_list.mojo` 的 `LocalList[T, N]`:前 N 個放在清單本身,超過才配置,不需要傳入區塊,worker 也能用。
+> 每步配置:40 個凸包在方塊地板 1833.9 → 0,在網格地板 2781.2 → 0,兩者加入 `alloc-probe --check`。結果逐位元組相同
+> (18 個測試檔的輸出,x86-64 與 skylake);`hull_probe`(40 個凸包、60 步)352.6 M → 314.0 M 指令(−10.9 %)。
+> 角超過 32 個的凸包、附近超過 64 個三角形的物體仍會配置。
+> 其餘步進路徑(200 箱)每步:寬相 23 → 0(`collision.contact_gen.PairWork`)、著色 238 → 0、island 分組 126 → 0
+> (`physics/island_work.mojo`,以 `Dispatch.serial()` 量;用 `Dispatch.parallel` 時另有約 70 次是標準庫 `parallelize` 自己的)。
+> 1000 箱 20 步的指令數:寬相 1832.1 M → 1834.4 M(+0.1 %)、island 1858.5 M → 1862.4 M(+0.2 %)、著色 2454.5 M → 2266.0 M(−7.7 %)。
+
 > **進度(2026-10-18,穩態配置)**:`scripts/alloc_probe.py`(`pixi run alloc-probe`,selftest 1/1)以 LD_PRELOAD 的 C 計數器量每步配置次數:
 > Mojo 的 `List` 不經 libc malloc,而是 `KGEN_CompilerRT_AlignedAlloc` → 執行期 tcmalloc,所以只攔 malloc 時量到 0.1 次 / 步(對照組也 0.1,證明沒攔到)——
 > 改攔該符號後對照組(每步新建一個 List)為 1.4。`--sites <場景>` 以 backtrace + addr2line 列出前 15 個呼叫點。200 箱(睡眠關,暖機 60 步後量 30 步),每步配置次數:

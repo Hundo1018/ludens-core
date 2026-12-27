@@ -425,7 +425,7 @@ def main() raises:
     var ey = Vec3(0, 1, 0, 0)
     var ez = Vec3(0, 0, 1, 0)
     var zero = Vec3(0, 0, 0, 0)
-    var na = fa.world_normals(ex, ey, ez)
+    var na = fa.world_normals(ex, ey, ez).to_list()
     var pa = fa.world(zero, ex, ey, ez)
     # upper cube, 1 cm above the lower one's top face (0.25): gap = 0.01
     var pb = fa.world(Vec3(0, 0.51, 0, 0), ex, ey, ez)

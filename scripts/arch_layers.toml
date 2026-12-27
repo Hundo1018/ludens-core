@@ -46,4 +46,5 @@ modules = [
     "geometry.ray",    # the ray value type -- ubiquitous query-input helper
     "geometry.shape",  # generic shape/polygon container -- ubiquitous test-fixture helper
     "scheduler.rng",   # deterministic PRNG -- ubiquitous fuzzing input source, not a scheduler seam
+    "diag.local_list", # a list type for temporaries -- the collision code returns it (#308)
 ]

@@ -302,18 +302,18 @@ built once and instanced, not authored per frame.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 2d aabb bool hits=1749 | 2000 | boolean | 5.84 | 171.20 | 0.01 |
-| 2d aabb manifold pts=3498 | 2000 | manifold | 23.18 | 43.13 | 0.04 |
-| 2d sat bool hits=1749 | 2000 | boolean | 178.19 | 5.61 | 0.31 |
-| 2d sat manifold pts=3498 | 2000 | manifold | 674.37 | 1.48 | 1.18 |
-| 2d obb bool hits=1749 | 2000 | boolean | 68.55 | 14.59 | 0.12 |
-| 2d obb manifold pts=3498 | 2000 | manifold | 837.59 | 1.19 | 1.46 |
-| 3d aabb bool hits=2201 | 2000 | boolean | 9.05 | 110.54 | 0.02 |
-| 3d aabb manifold pts=8804 | 2000 | manifold | 71.25 | 14.03 | 0.16 |
-| 3d gjk+epa bool hits=2201 | 2000 | boolean | 2186.74 | 0.46 | 4.81 |
-| 3d gjk+epa manifold pts=2201 | 2000 | manifold | 2058.97 | 0.49 | 4.53 |
-| 3d hull face enumeration | 2000 | build | 3523.26 | 0.28 | 7.05 |
-| 3d hull manifold pts=8804 | 2000 | manifold | 6331.11 | 0.16 | 13.93 |
+| 2d aabb bool hits=1749 | 2000 | boolean | 7.55 | 132.42 | 0.01 |
+| 2d aabb manifold pts=3498 | 2000 | manifold | 15.79 | 63.33 | 0.03 |
+| 2d sat bool hits=1749 | 2000 | boolean | 131.43 | 7.61 | 0.23 |
+| 2d sat manifold pts=3498 | 2000 | manifold | 377.37 | 2.65 | 0.66 |
+| 2d obb bool hits=1749 | 2000 | boolean | 43.40 | 23.04 | 0.08 |
+| 2d obb manifold pts=3498 | 2000 | manifold | 455.16 | 2.20 | 0.80 |
+| 3d aabb bool hits=2201 | 2000 | boolean | 13.09 | 76.39 | 0.03 |
+| 3d aabb manifold pts=8804 | 2000 | manifold | 45.59 | 21.93 | 0.10 |
+| 3d gjk+epa bool hits=2201 | 2000 | boolean | 796.98 | 1.25 | 1.75 |
+| 3d gjk+epa manifold pts=2201 | 2000 | manifold | 672.00 | 1.49 | 1.48 |
+| 3d hull face enumeration | 2000 | build | 6621.41 | 0.15 | 13.24 |
+| 3d hull manifold pts=8804 | 2000 | manifold | 3488.56 | 0.29 | 7.68 |
 
 
 ## Collision — static level geometry (midphase)
@@ -5293,49 +5293,49 @@ where the segment's bounding box held 1,457,456.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| linear scan | 16 | ray | 612.61 | 1.63 | 0.63 |
-| QueryIndex (incl. build) | 16 | ray | 296.62 | 3.37 | 0.30 |
-| linear scan | 256 | ray | 7793.61 | 0.13 | 7.98 |
-| QueryIndex (incl. build) | 256 | ray | 1219.83 | 0.82 | 1.25 |
-| linear scan | 1024 | ray | 30615.28 | 0.03 | 31.35 |
-| QueryIndex (incl. build) | 1024 | ray | 1721.00 | 0.58 | 1.76 |
-| linear scan | 4096 | ray | 115642.58 | 0.01 | 118.42 |
-| QueryIndex (incl. build) | 4096 | ray | 3972.01 | 0.25 | 4.07 |
+| linear scan | 16 | ray | 360.68 | 2.77 | 0.37 |
+| QueryIndex (incl. build) | 16 | ray | 187.42 | 5.34 | 0.19 |
+| linear scan | 256 | ray | 5000.09 | 0.20 | 5.12 |
+| QueryIndex (incl. build) | 256 | ray | 539.29 | 1.85 | 0.55 |
+| linear scan | 1024 | ray | 19405.19 | 0.05 | 19.87 |
+| QueryIndex (incl. build) | 1024 | ray | 959.99 | 1.04 | 0.98 |
+| linear scan | 4096 | ray | 72728.63 | 0.01 | 74.47 |
+| QueryIndex (incl. build) | 4096 | ray | 2229.81 | 0.45 | 2.28 |
 
 
 ### Prefilter backends (17.53): N = 4096 colliders, 1024 rays of 16 m, median of 7
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| brute force: index build | 4096 | ray | 181.19 | 5.52 | 0.19 |
-| brute force: 1024 rays | 4096 | ray | 11877.51 | 0.08 | 12.16 |
-| BVH (median split): index build | 4096 | ray | 4516.97 | 0.22 | 4.63 |
-| BVH (median split): 1024 rays | 4096 | ray | 1323.58 | 0.76 | 1.36 |
-| DBVH: index build | 4096 | ray | 19128.22 | 0.05 | 19.59 |
-| DBVH: 1024 rays | 4096 | ray | 9357.93 | 0.11 | 9.58 |
-| hash grid (1 m cells): index build | 4096 | ray | 3038.26 | 0.33 | 3.11 |
-| hash grid (1 m cells): 1024 rays | 4096 | ray | 25288.44 | 0.04 | 25.90 |
-| loose tree: index build | 4096 | ray | 1211.32 | 0.83 | 1.24 |
-| loose tree: 1024 rays | 4096 | ray | 4639.29 | 0.22 | 4.75 |
+| brute force: index build | 4096 | ray | 100.86 | 9.92 | 0.10 |
+| brute force: 1024 rays | 4096 | ray | 9763.24 | 0.10 | 10.00 |
+| BVH (median split): index build | 4096 | ray | 3096.12 | 0.32 | 3.17 |
+| BVH (median split): 1024 rays | 4096 | ray | 743.46 | 1.35 | 0.76 |
+| DBVH: index build | 4096 | ray | 3594.48 | 0.28 | 3.68 |
+| DBVH: 1024 rays | 4096 | ray | 2062.28 | 0.48 | 2.11 |
+| hash grid (1 m cells): index build | 4096 | ray | 1969.21 | 0.51 | 2.02 |
+| hash grid (1 m cells): 1024 rays | 4096 | ray | 16994.67 | 0.06 | 17.40 |
+| loose tree: index build | 4096 | ray | 806.52 | 1.24 | 0.83 |
+| loose tree: 1024 rays | 4096 | ray | 2796.92 | 0.36 | 2.86 |
 
 
 ### ray_cast_batch (17.53): N = 4096 colliders, median of 7, warm thread pool
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| 1024 rays, serial (index built per batch) | 4096 | ray | 3080.38 | 0.32 | 3.15 |
-| 1024 rays, parallel (index built per batch) | 4096 | ray | 1824.01 | 0.55 | 1.87 |
-| index build, SAH (old default) | 4096 | ray | 3976.63 | 0.25 | 4.07 |
-| index build, LBVH (default) | 4096 | ray | 912.53 | 1.10 | 0.93 |
-| 16384 rays, prebuilt index, serial | 4096 | ray | 2075.85 | 0.48 | 34.01 |
-| 16384 rays, prebuilt index, parallel | 4096 | ray | 597.63 | 1.67 | 9.79 |
+| 1024 rays, serial (index built per batch) | 4096 | ray | 1790.26 | 0.56 | 1.83 |
+| 1024 rays, parallel (index built per batch) | 4096 | ray | 1303.54 | 0.77 | 1.33 |
+| index build, SAH (old default) | 4096 | ray | 2801.49 | 0.36 | 2.87 |
+| index build, LBVH (default) | 4096 | ray | 531.21 | 1.88 | 0.54 |
+| 16384 rays, prebuilt index, serial | 4096 | ray | 1082.60 | 0.92 | 17.74 |
+| 16384 rays, prebuilt index, parallel | 4096 | ray | 348.17 | 2.87 | 5.70 |
 
 
 ### Heightfield ray traversal (17.53): 1 km diagonal ray, 1024 x 1024 cells
 
 | candidates from segment AABB | candidates from DDA | ray_cast ns (DDA) | hit t |
 |---:|---:|---:|---:|
-| 1457456 | 88 | 58916 | 1376.8608 |
+| 1457456 | 88 | 33117 | 1376.8608 |
 
 ### CGA hypothesis (17.53): sphere-sphere surface distance, 4096 random pairs, median of 7
 

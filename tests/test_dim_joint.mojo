@@ -31,6 +31,8 @@ Every section runs in both dimensions unless it says otherwise.
  15. Long sliders (#307): thrown pairs that reach an end up to 8 m from
      both bodies stay on the axis; so do bodies of 1 cm to 0.1 mm; a motor
      off the centre of a light body reaches its speed and keeps it.
+ 16. A motor (#424) or a spring with 2 to 2000 times the weight of the body it
+     drives holds it at an end of the travel or of the angle, not past it.
 """
 
 from std.math import sqrt, sin, cos, isfinite
@@ -275,6 +277,32 @@ def long_slider[D: Int](mut s: Suite, d: String) raises:
             high = max(high, w.v[b.slot][0])
     s.check(low > 2.97 and high < 3.03, d + "motor 0.5 m off the centre: " + String(low) + " to " + String(high) + " m/s (3)")
     s.check(w.joint_error(j) < 1e-3, d + "and stays on the axis: " + String(w.joint_error(j)))
+
+
+def pressed_on_an_end[D: Int](mut s: Suite, d: String) raises:
+    """40 N or N m against an end: the body stays there."""
+    for sprung in range(2):
+        for turns in range(2):
+            var worst: Real = 0
+            var least = Real.max
+            for m in [Real(2), 0.2, 0.04, 0.002]:
+                for back in [Real(1), -1]:
+                    var w = make[D](-9.81)
+                    var p = post(w, vec[D](0, 0))
+                    var b = solid(w, 0.2, 0.2, vec[D](0, 0), m, 0.027 * m)
+                    var drive = AxisDrive(-0.3, 0.3, speed=3 * back, max_force=40)
+                    if sprung == 1:
+                        drive = AxisDrive(-0.3, 0.3, hertz=20, rest=5 * back, max_spring=40)
+                    var j = w.add_joint(p, b, JointDef[D].hinge(vec[D](0, 0), z_axis[D](), drive) if turns == 1 else JointDef[D].slider(vec[D](0, 0), vec[D](1, 0), drive))
+                    run(w, 60)
+                    for _ in range(60):
+                        w.step(DT)
+                        var c = w.joint_coordinates(j)
+                        var at = (c[1] if turns == 1 else c[0]) * back
+                        worst = max(worst, at - 0.3)
+                        least = min(least, at)
+            var name = d + ("spring" if sprung == 1 else "motor") + " that presses on an end of the " + ("angle" if turns == 1 else "travel")
+            s.check(least > 0.299 and worst < 1e-3, name + ": " + String(worst) + " past it, " + String(0.3 - least) + " short of it")
 
 
 def rope[D: Int](mut s: Suite, d: String) raises:
@@ -656,6 +684,7 @@ def both[D: Int](mut s: Suite, d: String) raises:
     hinge[D](s, d)
     slider[D](s, d)
     long_slider[D](s, d)
+    pressed_on_an_end[D](s, d)
     rope[D](s, d)
     car[D](s, d)
     flight[D](s, d)
