@@ -361,6 +361,10 @@ struct Approach(Copyable, ImplicitlyCopyable, Movable):
         deep as it is: a contact beside it may stop it."""
         return now + max(dot(self.own.goes(p) - self.other.goes(p), n), 0)
 
+    def goes(self, p: Vec3) -> Vec3:
+        """How far the body's point `p` would go in the step, seen from the other."""
+        return self.own.goes(p) - self.other.goes(p)
+
     def after(self, p: Vec3, t: Real) -> Vec3:
         """Where the body's point `p` is after the fraction `t` of the step."""
         return self.other.before(self.own.after(p, t), t)
@@ -706,6 +710,28 @@ def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Real]:
     return (best_k, best_sign)
 
 
+comptime SIDE_SLACK: Real = 0.001
+"""Share of the reference face's smaller half width that its sides are moved
+out by at least (0.25 mm for a 0.5 m box). Boxes stacked flush have their
+corners on the sides, and the last bit decided which were cut off: two throws
+at a column of boxes 1e-6 m apart ended 59 mm apart, with this 0.2 mm."""
+
+
+def side_room(gap: Real, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Real, Bool]:
+    """How far outside a side of the reference face (its outward direction is
+    `side`) a corner may be and still be over the face when it arrives: what it
+    moves inward until then. The corner is `gap` above the face, whose normal
+    is `nf`, and moves by `way` relative to it in the step. The flag says that
+    it arrives within the step. Zero for a corner that touches already."""
+    var inward = -dot(way, side)
+    var closing = -dot(way, nf)
+    if gap <= 0 or closing <= 0 or inward <= 0:
+        return (Real(0), False)
+    if gap < closing:
+        return (inward * (gap / closing), True)
+    return (inward, False)
+
+
 def _face_manifold(
     rc: Vec3,
     rax: Axes3,
@@ -717,13 +743,19 @@ def _face_manifold(
     sign: Real,
     n_out: Vec3,
     spec: Real = 0,
+    move: Optional[Approach] = None,
 ) -> ContactManifold[3]:
     """Clip the incident box's most anti-parallel face against reference face
     `j` of the reference box; `n_out` is the manifold normal (a -> b).
 
     `spec` > 0 (speculative margin, `box_box_manifold`): the incident face is
-    the real one, so the points lie on the body; the reference side planes
-    are moved out by `spec`, and each depth is the real one plus `2 spec`."""
+    the real one, so the points lie on the body, and each depth is the real
+    one plus `2 spec`. `move` is how the incident box moves relative to the
+    reference one: a side plane goes out by what the corners come in over it
+    until they arrive (`side_room`), and by `SIDE_SLACK`. Without `move` all four go out by `spec`,
+    and a box that meets a block with its upper half only, straight on, was
+    pushed up to `spec` beside the block: at 4 m/s it turned at 9 to 14 rad/s
+    instead of 22 (#397)."""
     var nf = rax[j] * sign  # reference face outward normal (toward incident)
     # incident face: axis of the incident box most anti-parallel to nf
     var inc = incident_face(iax, nf)
@@ -735,22 +767,44 @@ def _face_manifold(
     # clip against the reference face's 4 side planes
     var u = (j + 1) % 3
     var v = (j + 2) % 3
-    var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + spec)
+    var face_off = dot(nf, rc + rax[j] * (rh[j] * sign))
+    var room = Array[Real, 4](fill=spec)  # +u, -u, +v, -v
+    if move and spec > 0:
+        room = Array[Real, 4](fill=min(spec, SIDE_SLACK * min(rh[u], rh[v])))
+        for i in range(4):
+            var gap = dot(nf, quad4[i]) - face_off
+            if gap <= 0:
+                continue  # touches already: no room (`side_room`)
+            var way = move.value().goes(quad4[i])
+            for s in range(4):
+                var side = rax[u if s < 2 else v] * (Real(1) if s % 2 == 0 else Real(-1))
+                room[s] = max(room[s], side_room(gap, way, nf, side)[0])
+    var r = _clip_poly_plane(pts, count, rax[u], dot(rax[u], rc) + rh[u] + room[0])
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, -rax[u], -(dot(rax[u], rc) - rh[u] - spec))
+    r = _clip_poly_plane(pts, count, -rax[u], -(dot(rax[u], rc) - rh[u] - room[1]))
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, rax[v], dot(rax[v], rc) + rh[v] + spec)
+    r = _clip_poly_plane(pts, count, rax[v], dot(rax[v], rc) + rh[v] + room[2])
     pts = r[0].copy()
     count = r[1]
-    r = _clip_poly_plane(pts, count, -rax[v], -(dot(rax[v], rc) - rh[v] - spec))
+    r = _clip_poly_plane(pts, count, -rax[v], -(dot(rax[v], rc) - rh[v] - room[3]))
     pts = r[0].copy()
     count = r[1]
     if count == 0:
         return ContactManifold[3].miss()
+    # A side that cuts a whole edge off leaves the polygon starting at another
+    # corner. Points equally deep are solved in this order, and a hit comes out
+    # differently: start at the one nearest to the face's first corner.
+    var start = 0
+    if move:
+        var near = Real(1e30)
+        for i in range(count):
+            var d = pts[i] - quad4[0]
+            if dot(d, d) < near:
+                near = dot(d, d)
+                start = i
     # keep points behind the reference face; depth = distance behind
-    var face_off = dot(nf, rc + rax[j] * (rh[j] * sign))
     var m = ContactManifold[3].hit_along(n_out)
     # the points behind the face (depth > 4e-6 of the reference box's half
     # extent along the normal: 1e-6 for a 0.25 m box; relative so a scene
@@ -763,10 +817,11 @@ def _face_manifold(
     var cdep = Array[Real, 8](fill=0)
     var nc = 0
     var behind = Real(4e-6) * rh[j]
-    for i in range(count):
-        var dd = face_off - dot(nf, pts[i]) + 2 * spec  # >0 means behind the face
+    for q in range(count):
+        ref p = pts[(start + q) % count]
+        var dd = face_off - dot(nf, p) + 2 * spec  # >0 means behind the face
         if dd > behind:
-            cand[nc] = pts[i]
+            cand[nc] = p
             cdep[nc] = dd
             nc += 1
     var picked = spread4_core(Span(cand), Span(cdep), nc, nf)
@@ -906,6 +961,12 @@ def box_box_axis(
     return BoxAxis(False, best_is_a, best_j, 0, best_axis, best_overlap)
 
 
+def _reversed(move: Optional[Approach]) -> Optional[Approach]:
+    if move:
+        return move.value().reversed()
+    return None
+
+
 def box_box_manifold(
     ca: Vec3,
     axa: Axes3,
@@ -914,6 +975,7 @@ def box_box_manifold(
     axb: Axes3,
     hb: Vec3,
     spec: Real = 0,
+    move: Optional[Approach] = None,
 ) -> ContactManifold[3]:
     """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
 
@@ -924,7 +986,9 @@ def box_box_manifold(
     1.73 times), so a box on its edge or corner was held off the floor (#325),
     and it moves the points sideways: a 0.1 m box at 50 m/s (margin 0.85 m)
     got contact points 0.527 m from its centre, and a head-on hit left it
-    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25)."""
+    spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25).
+
+    `move` is how a moves relative to b in the step; see `_face_manifold`."""
     var t = cb - ca
     var found = box_box_axis(ca, axa, ha, cb, axb, hb, spec)
     if not found:
@@ -955,12 +1019,12 @@ def box_box_manifold(
     if f.on_a:
         var sign = Real(1) if dot(t, f.axis) >= 0 else Real(-1)
         var n = f.axis * sign  # a -> b
-        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec)
+        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec, _reversed(move))
     else:
         # reference face on B; its outward normal points toward A (= -n).
         var sign = Real(1) if dot(-t, f.axis) >= 0 else Real(-1)
         var n = f.axis * (-sign)  # a -> b
-        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec)
+        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec, move)
 
 
 def flat_on_edge(
@@ -1116,18 +1180,109 @@ def _seg_box_closest_t(
     return (lo + hi) * 0.5
 
 
+@fieldwise_init
+struct AxisPoint(Copyable, ImplicitlyCopyable, Movable):
+    """Where a contact point of a capsule comes from (`capsule_box_probed`)."""
+
+    var t: Real
+    """Along the axis: 0 = its lower end, 1 = its upper end."""
+    var plane: Int
+    """Where the axis crosses the plane of a side of the box: +-(1 + box axis), 0 = it does not."""
+    var face: Int
+    """The face it presses on, +-(1 + box axis); 0 = the nearest point of the box, whatever it is."""
+
+
+@always_inline
+def _clip_slab(l0: Real, ld: Real, h: Real, axis: Int, mut lo: AxisPoint, mut hi: AxisPoint):
+    """Keeps the part of the segment `l0 + t ld` that is within +-h."""
+    if abs(ld) <= 1e-6 * h:
+        return  # beside the slab or in it, all along
+    var up = 1 if ld > 0 else -1
+    var a = (-Real(up) * h - l0) / ld
+    var b = (Real(up) * h - l0) / ld
+    if a > lo.t:
+        lo.t = a
+        lo.plane = -up * (axis + 1)
+    if b < hi.t:
+        hi.t = b
+        hi.plane = up * (axis + 1)
+
+
 def capsule_box_probed(
     cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
-) -> Tuple[ContactManifold[3], Array[Real, 2]]:
-    """`capsule_box_manifold`, and where along the axis each point came from
-    (0 = its lower end, 1 = its upper end)."""
+) -> Tuple[ContactManifold[3], Array[AxisPoint, 2]]:
+    """`capsule_box_manifold`, and where on the axis each point came from.
+
+    Over a face the points are the two ends of the part of the axis that is
+    over it (as a face of a hull is clipped); along an edge, those of the part
+    beside it. Every point of an axis level with the face is equally near, so
+    the nearest one is a matter of rounding, and with an end it could leave
+    both points in one half (#357: the capsule tipped 0.25 degrees)."""
     var p0 = cc - cax * hl
     var p1 = cc + cax * hl
+    var l0 = _box_to_local(cb, axb, p0)
+    var ld = _box_to_local(cb, axb, p1) - l0
+    var near = _seg_box_closest_t(p0, p1, cb, axb, hb)
+    var lp = l0 + ld * near
+    var out = 0  # sides of the box the nearest point is beyond
+    var face = 0
+    var least = Real(1e30)
+    var free = 0
+    for k in range(3):
+        var beyond = abs(lp[k]) - hb[k]
+        if beyond > 1e-3 * r:
+            out += 1
+        else:
+            free = k
+        if -beyond < least:
+            least = -beyond
+            face = k
     var m = ContactManifold[3].miss()
+    var at = Array[AxisPoint, 2](fill=AxisPoint(0, 0, 0))
+    if out <= 2:
+        var lo = AxisPoint(0, 0, 0)
+        var hi = AxisPoint(1, 0, 0)
+        for k in range(3):
+            if (out <= 1 and k != face) or (out == 2 and k == free):
+                _clip_slab(l0[k], ld[k], hb[k], k, lo, hi)
+        if lo.t <= hi.t and out <= 1:
+            var sgn = Real(1) if lp[face] >= 0 else Real(-1)
+            lo.face = Int(sgn) * (face + 1)
+            hi.face = lo.face
+            var gap_lo = (l0[face] + ld[face] * lo.t) * sgn - hb[face]
+            var gap_hi = (l0[face] + ld[face] * hi.t) * sgn - hb[face]
+            if gap_hi < gap_lo:
+                swap(lo, hi)
+                swap(gap_lo, gap_hi)
+            if gap_lo > r:
+                return (m, at^)
+            m = ContactManifold[3].hit_along(axb[face] * -sgn)
+            # (a point of the axis inside the box is the contact point itself)
+            m.add(p0 + (p1 - p0) * lo.t - axb[face] * (sgn * max(gap_lo, 0)), r - gap_lo)
+            at[0] = lo
+            var apart = (p1 - p0) * (hi.t - lo.t)
+            if gap_hi <= r and dot(apart, apart) > r * r * 0.04:
+                m.add(p0 + (p1 - p0) * hi.t - axb[face] * (sgn * max(gap_hi, 0)), r - gap_hi)
+                at[1] = hi
+            return (m, at^)
+        if lo.t < hi.t and out == 2:
+            var here = sphere_box_manifold(p0 + (p1 - p0) * near, r, cb, axb, hb)
+            var a = sphere_box_manifold(p0 + (p1 - p0) * lo.t, r, cb, axb, hb)
+            var b = sphere_box_manifold(p0 + (p1 - p0) * hi.t, r, cb, axb, hb)
+            var apart = (p1 - p0) * (hi.t - lo.t)
+            if (
+                here.hit and a.hit and b.hit and dot(apart, apart) > r * r * 0.04
+                and min(a.depths[0], b.depths[0]) > here.depths[0] - 1e-3 * r
+            ):
+                m = ContactManifold[3].hit_along(a.normal)
+                m.add(a.points[0], a.depths[0])
+                m.add(b.points[0], b.depths[0])
+                at[0] = lo
+                at[1] = hi
+                return (m, at^)
     var have = False
-    var at = Array[Real, 2](fill=0)
     var probes = Array[Real, 3](fill=0)
-    probes[0] = _seg_box_closest_t(p0, p1, cb, axb, hb)
+    probes[0] = near
     probes[1] = 0
     probes[2] = 1
     for pi in range(3):
@@ -1140,13 +1295,13 @@ def capsule_box_probed(
             m = ContactManifold[3].hit_along(sm.normal)
             m.add(sm.points[0], sm.depths[0])
             have = True
-            at[0] = t
+            at[0] = AxisPoint(t, 0, 0)
         else:
             # keep distinct probe points only (avoid t*==endpoint dupes)
             var dpt = sm.points[0] - m.points[0]
             if dot(dpt, dpt) > r * r * 0.04:
                 m.add(sm.points[0], sm.depths[0])
-                at[1] = t
+                at[1] = AxisPoint(t, 0, 0)
         if m.count >= 2:
             break
     return (m, at^)
@@ -1155,7 +1310,8 @@ def capsule_box_probed(
 def capsule_box_manifold(
     cc: Vec3, cax: Vec3, hl: Real, r: Real, cb: Vec3, axb: Axes3, hb: Vec3
 ) -> ContactManifold[3]:
-    """Up to 2 points (deepest segment point + a penetrating endpoint);
+    """Up to 2 points: the ends of what lies over a face or along an edge of
+    the box, else the deepest point of the axis and a penetrating end;
     normal points CAPSULE -> BOX."""
     return capsule_box_probed(cc, cax, hl, r, cb, axb, hb)[0]
 

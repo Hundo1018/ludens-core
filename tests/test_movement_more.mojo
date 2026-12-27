@@ -32,6 +32,7 @@ from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3, Pose6
 from physics.solver6 import ContactScene6
+from physics.solver_config import SolverConfig
 from physics.fields import WaterVolume
 from gameplay.character import CharacterController, CharacterConfig
 from gameplay.movement import Mover, Ladder, MoveMode
@@ -155,6 +156,7 @@ def main() raises:
     cr.set_velocity(lift, Vec3(0, 1, 0, 0), Vec3(0, 0, 0, 0))
     var c = CharacterController(Vec3(0, 0.2 + 0.9 + 0.01, 0, 0))
     var first_crush_gap = Real(-1)
+    var cr_cfg = SolverConfig()
     var early = False
     var worst_head = Real(0)
     for _ in range(150):
@@ -165,7 +167,7 @@ def main() raises:
         if c.crushed and gap > 1.8 + 0.02:
             early = True
         worst_head = max(worst_head, c.foot()[1] + 1.8)
-        cr.step(DT, G)
+        cr.step(DT, G, cr_cfg)
     print("crush: first crushed at gap", first_crush_gap, " (character 1.8 m)  highest head", worst_head, " ceiling top 3.5")
     s.check(not early and first_crush_gap > 1.8 - 0.05 and first_crush_gap <= 1.8 + 0.01, "crushed from the first tick the gap is shorter than the character")
     s.check(worst_head < 3.5, "never pushed through the ceiling")

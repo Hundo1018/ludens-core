@@ -135,7 +135,7 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
 @fieldwise_init
 struct BodyRow[B: Body6](Copyable, Movable):
     """One body: its place in the per-body lists of `BodySet` (ROADMAP 17.43). Not here: `sleeping`, `sleep_timer` and
-    `island`, which belong to the whole island, the slot's generation, and `cscale`, which every step sets.
+    `island`, which belong to the whole island, the slot's generation, and `cscale` and `struck`, which every step sets.
     `test_body_image` fails when `BodySet` has a list that is neither here nor in that list of exceptions."""
 
     var body: Self.B
@@ -257,6 +257,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var adhesion: List[Real]
     var cone: ConeModel
     var block: Bool  # ROADMAP 17.50: `ContactSolve.block`
+    var struck: List[Bool]  # took a blow in this step (`contact6._strike`)
+    var block_hit_speed: Real  # `SolverConfig.block_hit_speed`, 0 = never
     # ROADMAP 17.19: contact mass ratio limit of the current step (0 = off)
     # and each body's contact / joint inverse-mass scale (<= 1), set by `step`
     var mass_ratio: Real
@@ -318,6 +320,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.adhesion = List[Real]()
         self.cone = .pyramidal
         self.block = False
+        self.block_hit_speed = 0
+        self.struck = List[Bool]()
         self.mass_ratio = 0
         self.cscale = List[Real]()
         self.any_contact_model = False
@@ -413,6 +417,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.adhesion.append(0)
         self.generation.append(self.gen_new)
         self.gen_hwm.append(self.gen_new)
+        self.struck.append(False)
         return BodyId(slot, self.gen_new)
 
     def _fresh(mut self, slot: Int):
