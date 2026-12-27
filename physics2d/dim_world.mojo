@@ -46,7 +46,7 @@ from geometry.quat import Quat
 from geometry.aabb import AABB
 from geometry.mat3 import Mat3x3
 from diag.counters import Counters, NAN_QUARANTINED
-from collision.manifold import ContactManifold
+from collision.manifold import ContactManifold, LastCorners
 from collision.collider_set import ShapeKind
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from spatial.dyn_tree import DynTree
@@ -2387,6 +2387,20 @@ struct World[D: Int](Movable):
             self._head[i] = l.next
             self._meet(i, l.partner, dt)
 
+    def _last_corners(self, a: Int, b: Int) -> Optional[LastCorners]:
+        """Last tick's four points of two boxes, where they are on body `a` now."""
+        var sa = rebind[Shape3](self.world_shape[a])
+        if sa.kind != ShapeKind.box or rebind[Shape3](self.world_shape[b]).kind != ShapeKind.box:
+            return None
+        var was = self.prev_index.get((a << 32) | (b + 1), -1)
+        if was < 0 or self.prev_contacts[was].count != 4:
+            return None
+        var at = Array[Vec3, 4](fill=Vec3(0, 0, 0, 0))
+        var q = rebind[Quat](self.q[a])
+        for k in range(4):
+            at[k] = sa.c + q.rotate(self.prev_points[self.prev_contacts[was].first + k].anchor())
+        return LastCorners(at)
+
     @always_inline
     def _meet(mut self, i: Int, j: Int, dt: Real):
         var a = min(i, j)
@@ -2395,7 +2409,11 @@ struct World[D: Int](Movable):
             if shape_is_ground[Self.D](self.world_shape[a]) or shape_is_ground[Self.D](self.world_shape[b]):
                 self._meet_ground(a, b, dt)
                 return
-        var m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
+        var m: Self.M
+        comptime if Self.D == 3:
+            m = rebind[Self.M](collide3(rebind[Shape3](self.world_shape[a]), rebind[Shape3](self.world_shape[b]), self._speculative(a, b, dt), self._last_corners(a, b)))
+        else:
+            m = shape_collide[Self.D](self.world_shape[a], self.world_shape[b], self._speculative(a, b, dt))
         if man_count[Self.D](m) == 0 or self._passes(a, b, m, dt) or self._passes(b, a, m, dt):
             return
         if (self.one_way[a] or self.one_way[b]) and not self._one_way_ok(a, b, m):
