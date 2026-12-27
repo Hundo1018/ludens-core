@@ -73,6 +73,11 @@ them on a plane of any orientation, on either side of it.
  15. A plank that tips over the rim without sliding (friction 20) turns as fast
      as a rigid body about a hinge there, by its energy: within 3 % at 60 Hz
      and 1 % at 240 Hz, from 5 to 40 degrees.
+ 16. A floor in pieces, seen from the side: 200 boxes, 200 hulls and 200 capsules
+     turned any way, their centres up to 0.6 of the smallest half extent off the plane,
+     dropped on a row of static 2D blocks, of loose ones, and on tiles that a
+     block goes on from. None leaves the plane at a joint, as none does on one
+     long block (#427).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -83,6 +88,8 @@ from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Material, Shape3, World
 from physics2d.motion import Motion
 from physics2d.dim_mixed import MixedWorld, Plane3, EntityId
+from physics2d.hull3 import Hull3
+from physics2d.tile2d import Tile, TileGrid2
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0
@@ -689,4 +696,47 @@ def main() raises:
             "a plank " + String(2 * a) + " m long, its centre " + String(d) + " m past the rim, at " + String(hz)
             + " Hz: turned " + String(turned / DEG) + " degrees, its rate off that about a hinge by " + String(worst * 100) + " %",
         )
+
+    # 16. a floor in pieces
+    for kind in range(4):
+        var name = ["one long block", "a row of blocks", "a row of loose blocks", "tiles and a block"][kind]
+        for body in range(3):
+            var gone = 0
+            var d = Dice(427)
+            for _ in range(200):
+                var w = MixedWorld(Vec3(0, -10, 0, 0))
+                if kind == 0:
+                    _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+                elif kind == 1:
+                    for x in range(-6, 7):
+                        _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
+                elif kind == 2:
+                    for x in range(-5, 6):
+                        _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+                    _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
+                else:
+                    var g = TileGrid2(Vec2(-6, -0.5), 0.5, 12, 1)
+                    for x in range(12):
+                        g.set(x, 0, Tile.solid)
+                    w.w2s[0].set_tiles(g^)
+                    _ = w.add_2d(Poly2.box(3, 0.5), Vec2(3, -0.5), Rot2.identity(), Motion.static)
+                var h = Vec3(d.next(0.1, 0.5), d.next(0.1, 0.5), d.next(0.1, 0.5), 0)
+                var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
+                var off = d.next(-0.6, 0.6) * min(h[0], min(h[1], h[2]))
+                var shape = Shape3.box(h[0], h[1], h[2])
+                if body == 2:
+                    shape = Shape3.capsule(h[0], h[1])
+                elif body == 1:
+                    var cloud = List[Vec3]()
+                    for _ in range(12):
+                        var p = Vec3(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), 0)
+                        cloud.append(p * h * (1 / sqrt(dot(p, p) + 1e-6)))
+                    shape = w.w3.hull(Hull3(cloud))
+                    off *= 0.5
+                var e = w.add_3d(shape, Vec3(0, 1.2, off, 0), q, Motion.dynamic, 1)
+                for _ in range(200):
+                    w.step(DT)
+                var c = w.w3.c[w.body(e).slot]
+                gone += Int((not (c[1] > -0.2) or abs(c[2]) > 1.5) and not abs(c[0]) > 5)  # a capsule may roll off the end
+            s.check(gone == 0, "200 " + String(["boxes", "hulls", "capsules"][body]) + " on " + String(name) + ": out of the plane " + String(gone))
     s.finish()

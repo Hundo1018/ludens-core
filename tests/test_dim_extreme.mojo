@@ -64,12 +64,18 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      (`World[3]`), 40 offsets each, 10 s: none moves 5 cm. The contact keeps
      4 of the 8 corners of the overlap and changes between two sets of 4. On
      the solver before this case 75 of these 240 stacks moved further.
-"""
+ 15. 40 random stacks: a light cube, on it four cubes up to 8 times as heavy,
+     each turned by its own angle and up to 0.1 m off the middle, never
+     asleep. From 1 s to 30 s no cube moves 5 mm sideways (#293: before the
+     corners of the last tick were kept, 37 of 100 did in 60 s, up to
+     0.22 m). And `box_box_manifold` keeps the last corners only while they
+     are as deep as the best."""
 
 from std.math import isfinite, nan
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3
+from geometry.vec import Real, Vec2, Vec3, length
 from geometry.quat import Quat
+from collision.manifold import Axes3, LastCorners, box_box_manifold
 from diag.counters import NAN_QUARANTINED
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.world2d import World2
@@ -85,6 +91,10 @@ def w2(g: Real) -> World[2]:
 
 def w3(g: Real) -> World[3]:
     return World[3](Vec3(0, -g, 0, 0))
+
+
+def axes(q: Quat) -> Axes3:
+    return [q.rotate(Vec3(1, 0, 0, 0)), q.rotate(Vec3(0, 1, 0, 0)), q.rotate(Vec3(0, 0, 1, 0))]
 
 
 def box2(mut w: World[2], x: Real, y: Real, hx: Real, hy: Real, motion: Motion, density: Real = 1) raises -> Int:
@@ -513,4 +523,62 @@ def main() raises:
                 if not (m < 0.05):
                     moved += 1
             s.check(moved == 0, "4 boxes turned by " + String(yaw) + " on " + String(under) + " lighter ones stay within 5 cm, moved " + String(moved) + " of 40, most " + String(most))
+
+    # 15. random stacks on a light cube, each cube turned on its own: from
+    # 1 s to 30 s none moves by more than 5 mm (#293)
+    var state: UInt64 = 293
+
+    def rnd() {mut} -> Real:
+        state = state * 6364136223846793005 + 1442695040888963407
+        return Real((state >> 40).cast[DType.float32]()) / Real(16777216)
+
+    var slid = 0
+    var farthest: Real = 0
+    for _ in range(40):
+        var w = w3(10)
+        _ = w.add_body(Shape3.box(20, 0.5, 20), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static)
+        _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, 0.5, 0, 0), Quat.identity(), Motion.dynamic)
+        var density = 1 + 7 * rnd()
+        for i in range(4):
+            var turn = Quat.from_axis_angle(Vec3(0, 1, 0, 0), rnd() * 1.5707964)
+            _ = w.add_body(Shape3.box(0.5, 0.5, 0.5), Vec3(0, Real(i) + 1.5, (rnd() - 0.5) * 0.2, 0), turn, Motion.dynamic, density)
+        for i in range(1, 6):
+            w.can_sleep[i] = False
+        for _ in range(60):
+            w.step(DT)
+        var at = [w.c[i] for i in range(6)]
+        for _ in range(1740):
+            w.step(DT)
+        var m: Real = 0
+        for i in range(1, 6):
+            m = max(m, abs(w.c[i][0] - at[i][0]), abs(w.c[i][2] - at[i][2]))
+        farthest = max(farthest, m)
+        slid += Int(not (m < 0.005))
+    s.check(slid == 0, "40 random stacks on a light cube: none slides 5 mm in 29 s, slid " + String(slid) + ", most " + String(farthest))
+
+    # the corners of the last tick stay only while they are as good as any
+    var flat = axes(Quat.identity())
+    var h = Vec3(0.5, 0.5, 0.5, 0)
+    var turned = Quat.from_axis_angle(Vec3(0, 1, 0, 0), 0.7853982)
+    var top = Vec3(0, 0.999, 0, 0)
+    var fresh = box_box_manifold(Vec3(0), flat, h, top, axes(turned), h)
+    var others = Array[Vec3, 4](fill=Vec3(0, 0, 0, 0))
+    for k in range(4):
+        others[k] = turned.rotate(fresh.points[k])
+    var kept = box_box_manifold(Vec3(0), flat, h, top, axes(turned), h, 0, None, LastCorners(others))
+    var same = 0
+    for k in range(4):
+        for q in range(4):
+            same += Int(length(kept.points[k] - others[q]) < 1e-4)
+    s.eqi(fresh.count, 4, "two boxes at 45 degrees: four of eight corners")
+    s.eqi(same, 4, "the four of the last tick stay when the other four are as good")
+    var tilted = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 0.02) * turned
+    var new = box_box_manifold(Vec3(0), flat, h, top, axes(tilted), h)
+    kept = box_box_manifold(Vec3(0), flat, h, top, axes(tilted), h, 0, None, LastCorners(others))
+    var low: Real = 0
+    var low_kept: Real = 0
+    for k in range(4):
+        low = max(low, new.depths[k])
+        low_kept = max(low_kept, kept.depths[k])
+    s.check(low_kept > low - 0.002, "tilted by 0.02: the deepest corner is among them, " + String(low_kept) + " of " + String(low))
     s.finish()
