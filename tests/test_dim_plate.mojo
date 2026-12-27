@@ -78,6 +78,9 @@ them on a plane of any orientation, on either side of it.
      dropped on a row of static 2D blocks, of loose ones, and on tiles that a
      block goes on from. None leaves the plane at a joint, as none does on one
      long block (#427).
+ 17. The same floors, 600 plates 4 to 12 cm thick. One that turns on a corner
+     which is a little past the plane does not lie on the floor's face with
+     that corner: at most 1 of the 2400 leaves the plane (#449).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -697,13 +700,14 @@ def main() raises:
             + " Hz: turned " + String(turned / DEG) + " degrees, its rate off that about a hinge by " + String(worst * 100) + " %",
         )
 
-    # 16. a floor in pieces
+    # 16, 17. a floor in pieces
+    var plates = 0
     for kind in range(4):
         var name = ["one long block", "a row of blocks", "a row of loose blocks", "tiles and a block"][kind]
-        for body in range(3):
+        for body in range(4):
             var gone = 0
-            var d = Dice(427)
-            for _ in range(200):
+            var d = Dice(UInt64(449) if body == 3 else UInt64(427))
+            for _ in range(600 if body == 3 else 200):
                 var w = MixedWorld(Vec3(0, -10, 0, 0))
                 if kind == 0:
                     _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
@@ -723,6 +727,9 @@ def main() raises:
                 var h = Vec3(d.next(0.1, 0.5), d.next(0.1, 0.5), d.next(0.1, 0.5), 0)
                 var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
                 var off = d.next(-0.6, 0.6) * min(h[0], min(h[1], h[2]))
+                if body == 3:
+                    h = Vec3(h[0] + 0.3, h[1] * 0.1 + 0.01, h[2], 0)
+                    off *= 0.1
                 var shape = Shape3.box(h[0], h[1], h[2])
                 if body == 2:
                     shape = Shape3.capsule(h[0], h[1])
@@ -738,5 +745,9 @@ def main() raises:
                     w.step(DT)
                 var c = w.w3.c[w.body(e).slot]
                 gone += Int((not (c[1] > -0.2) or abs(c[2]) > 1.5) and not abs(c[0]) > 5)  # a capsule may roll off the end
+            if body == 3:
+                plates += gone
+                continue
             s.check(gone == 0, "200 " + String(["boxes", "hulls", "capsules"][body]) + " on " + String(name) + ": out of the plane " + String(gone))
+    s.check(plates <= 1, "2400 thin plates on the four floors: out of the plane " + String(plates))
     s.finish()

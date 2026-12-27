@@ -68,6 +68,7 @@ from .shape2d import (
 )
 from .gain import root, shrink_gain
 from .dim_math import (
+    rebound_passes,
     BivW,
     TanW,
     VT,
@@ -218,7 +219,7 @@ def shape_collide[D: Int](a: ShapeT[D], b: ShapeT[D], spec: Real) -> ManT[D]:
 # over tile seams, touching it all the time, is not held.
 comptime MATCH_DISTANCE: Real = 0.02  # metres (`match_points`)
 comptime MANIFOLD_MAX = 8  # no manifold has more points than this
-comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`_limit_rebound`)
+comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`Rebounds.scale`)
 comptime SWEEP_INSET: Real = 0.25
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
@@ -567,6 +568,44 @@ struct Material(Copyable, Equatable, ImplicitlyCopyable, Movable):
         ok = ok and isfinite(self.rolling) and self.rolling >= 0
         ok = ok and isfinite(self.spinning) and self.spinning >= 0
         return ok
+
+
+struct Rebounds(Movable):
+    """The groups of bodies that touched in a tick, and what their rebounds
+    may give back (`World._restitution`)."""
+
+    var parent: List[Int]
+    var e2: List[Float64]  # the largest restitution squared
+    var driven: List[Bool]  # a body that nothing slows does work on it
+    # energy of the group at rebound s: solved + s * lin + s^2 * quad
+    var lost: List[Float64]
+    var lin: List[Float64]
+    var quad: List[Float64]
+
+    def __init__(out self, n: Int):
+        self.parent = List[Int](length=n, fill=0)
+        self.e2 = List[Float64](length=n, fill=0)
+        self.driven = List[Bool](length=n, fill=False)
+        self.lost = List[Float64](length=n, fill=0)
+        self.lin = List[Float64](length=n, fill=0)
+        self.quad = List[Float64](length=n, fill=0)
+
+    def bounce(mut self, i: Int, restitution: Real):
+        self.e2[i] = max(self.e2[i], Float64(restitution) * Float64(restitution))
+
+    def join(mut self, a: Int, b: Int):
+        var ra = root(self.parent, a)
+        var rb = root(self.parent, b)
+        if ra != rb:
+            self.parent[max(ra, rb)] = min(ra, rb)
+
+    def scale(self, r: Int) -> Optional[Real]:
+        """By how much the rebound of group r is made smaller, if it is."""
+        var allowed = self.e2[r] * max(self.lost[r], Float64(0))
+        if self.driven[r] or not (self.quad[r] > 0) or self.lin[r] + self.quad[r] <= allowed * (1 + REBOUND_SLACK):
+            return None
+        var s = Real((sqrt(self.lin[r] * self.lin[r] + 4 * self.quad[r] * allowed) - self.lin[r]) / (2 * self.quad[r]))
+        return min(max(s, Real(0)), Real(1))
 
 
 struct PairMaterial(Copyable, ImplicitlyCopyable, Movable):
@@ -2890,11 +2929,7 @@ struct World[D: Int](Movable):
                     self.contacts[k].turn = Self.B(0)
                 self.points[p] = sp
         if self._impact:
-            self._lost.resize(len(self.alive), 0)
-            self._energy.resize(len(self.alive), 0)
-            for k in range(len(self._active)):
-                self._lost[self._active[k]] = 0
-            self._take_energy()
+            self._begin_loss()
         self._begin_gain()
 
     @always_inline
@@ -2933,6 +2968,13 @@ struct World[D: Int](Movable):
     def _kinetic(self, i: Int) -> Float64:
         # q0: the inertia of the tick is the one at its start
         return kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], self.v[i], self.w[i])
+
+    def _begin_loss(mut self):
+        self._lost.resize(len(self.alive), 0)
+        self._energy.resize(len(self.alive), 0)
+        for k in range(len(self._active)):
+            self._lost[self._active[k]] = 0
+        self._take_energy()
 
     def _book_loss(mut self):
         """Adds what each body lost since `_energy` was taken to `_lost`."""
@@ -3220,27 +3262,35 @@ struct World[D: Int](Movable):
         self._book_loss()
         var v0 = self.v.copy()
         var w0 = self.w.copy()
+        self._rebound()
+        var g = Rebounds(len(self.alive))
+        self._join_rebounds(g, 0)
+        self._sum_rebounds(g, 0, v0, w0)
+        self._scale_rebounds(g, 0, v0, w0)
+
+    def _rebound(mut self):
+        """The rebound of every contact on its own (`rebound_passes`)."""
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             if ct.restitution == 0:
                 continue
             var n = ct.normal
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
-                    continue
-                var va = self._vel(ct.a)
-                var vb = self._vel(ct.b)
-                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
-                var vn = vdot[Self.D](dv, n)
-                var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                sp.total += imp
-                self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
-                self.points[p] = sp
-        self._limit_rebound(v0, w0)
+            for _ in range(rebound_passes(ct.count)):
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.points[p]
+                    if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
+                        continue
+                    var va = self._vel(ct.a)
+                    var vb = self._vel(ct.b)
+                    var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                    var vn = vdot[Self.D](dv, n)
+                    var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
+                    var new_imp = max(sp.normal_impulse + imp, Real(0))
+                    imp = new_imp - sp.normal_impulse
+                    sp.normal_impulse = new_imp
+                    sp.total += imp
+                    self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
+                    self.points[p] = sp
 
     def _begin_gain(mut self):
         var n = len(self.alive)
@@ -3315,13 +3365,11 @@ struct World[D: Int](Movable):
             driven[i] = driven[i] or self._worked_on[i] or bdot[Self.D](self.torque[i], self.torque[i]) > 0
         shrink_gain[Self.D](bodies, self._given, parent, touched, fixed, driven, tol, self.mass, self.inertia, self.q0, self.v, self.w)
 
-    def _limit_rebound(mut self, v0: List[Self.V], w0: List[Self.B]):
-        var n = len(self.alive)
-        var parent = List[Int](length=n, fill=0)
+    def _join_rebounds(self, mut g: Rebounds, at: Int):
+        """Joins the bodies that touch, or that a joint holds, into groups.
+        Body i is entry `at` + i of `g`."""
         for k in range(len(self._active)):
-            parent[self._active[k]] = self._active[k]
-        var e2 = List[Float64](length=n, fill=0)
-        var driven = List[Bool](length=n, fill=False)
+            g.parent[at + self._active[k]] = at + self._active[k]
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var hit = False
@@ -3332,17 +3380,14 @@ struct World[D: Int](Movable):
             var da = ct.a >= 0 and self.motion[ct.a] == Motion.dynamic
             var db = ct.b >= 0 and self.motion[ct.b] == Motion.dynamic
             var i = ct.a if da else ct.b
-            e2[i] = max(e2[i], Float64(ct.restitution) * Float64(ct.restitution))
+            g.bounce(at + i, ct.restitution)
             if da and db:
-                var ra = root(parent, ct.a)
-                var rb = root(parent, ct.b)
-                if ra != rb:
-                    parent[max(ra, rb)] = min(ra, rb)
+                g.join(at + ct.a, at + ct.b)
             else:
                 # a moving kinematic body does work on what it hits
                 var o = ct.b if da else ct.a
                 if o >= 0 and self._moves(o):
-                    driven[i] = True
+                    g.driven[at + i] = True
         # A joint carries energy from one of its bodies to the other: only the
         # sum over both is lost.
         for k in range(len(self.joints)):
@@ -3351,38 +3396,31 @@ struct World[D: Int](Movable):
             var a = self.joints[k].a
             var b = self.joints[k].b
             if self.motion[a] == Motion.dynamic and self.motion[b] == Motion.dynamic:
-                var ra = root(parent, a)
-                var rb = root(parent, b)
-                if ra != rb:
-                    parent[max(ra, rb)] = min(ra, rb)
-        # energy of the group at rebound s: solved + s * lin + s^2 * quad
-        var lost = List[Float64](length=n, fill=0)
-        var lin = List[Float64](length=n, fill=0)
-        var quad = List[Float64](length=n, fill=0)
+                g.join(at + a, at + b)
+
+    def _sum_rebounds(self, mut g: Rebounds, at: Int, v0: List[Self.V], w0: List[Self.B]):
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var r = root(parent, i)
-            lost[r] += self._lost[i]
-            driven[r] = driven[r] or driven[i]
-            e2[r] = max(e2[r], e2[i])
+            var r = root(g.parent, at + i)
+            g.lost[r] += self._lost[i]
+            g.driven[r] = g.driven[r] or g.driven[at + i]
+            g.e2[r] = max(g.e2[r], g.e2[at + i])
             var q = kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], self.v[i] - v0[i], self.w[i] - w0[i])
             if q > 0:
-                quad[r] += q
-                lin[r] += self._kinetic(i) - kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], v0[i], w0[i]) - q
+                g.quad[r] += q
+                g.lin[r] += self._kinetic(i) - kinetic[Self.D](self.mass[i], self.inertia[i], self.q0[i], v0[i], w0[i]) - q
+
+    def _scale_rebounds(mut self, g: Rebounds, at: Int, v0: List[Self.V], w0: List[Self.B]):
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var r = root(parent, i)
-            var allowed = e2[r] * max(lost[r], Float64(0))
-            if driven[r] or not (quad[r] > 0) or lin[r] + quad[r] <= allowed * (1 + REBOUND_SLACK):
-                continue
-            var s = Real((sqrt(lin[r] * lin[r] + 4 * quad[r] * allowed) - lin[r]) / (2 * quad[r]))
-            s = min(max(s, Real(0)), Real(1))
-            self.v[i] = v0[i] + (self.v[i] - v0[i]) * s
-            self.w[i] = w0[i] + (self.w[i] - w0[i]) * s
+            var s = g.scale(root(g.parent, at + i))
+            if s:
+                self.v[i] = v0[i] + (self.v[i] - v0[i]) * s.value()
+                self.w[i] = w0[i] + (self.w[i] - w0[i]) * s.value()
 
     def _find(mut self, i: Int) -> Int:
         var r = i
