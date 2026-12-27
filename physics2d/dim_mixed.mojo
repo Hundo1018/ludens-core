@@ -2450,7 +2450,7 @@ struct MixedWorld(Movable):
         var reach = _reach(self.w3.shape[i])
         ref ws = self.w3.world_shape[i]
         var ext = _extent(ws, _toward(pl.n, pc[2]))
-        if far < reach and (zone or ext - far >= FACE_DEPTH):
+        if far < reach and (zone or ext - far >= FACE_DEPTH or (lies and ext > far and self._stood(pk, i))):
             var section: Poly2
             try:
                 section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
@@ -2484,6 +2484,31 @@ struct MixedWorld(Movable):
         if out.sides | out.tips != 0:
             out.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
         return out
+
+    def _stood(self, pk: Int, i: Int) -> Bool:
+        """Was 3D body i held with its cross-section in the last tick, on a
+        plane that gravity does not press it on? Then it stands for as long as
+        the plane cuts it. A plate less than two `FACE_DEPTH` thick that turned
+        until it was parallel to the plane counted as lying on the side of the
+        floor that it stood on, and was pushed out of the plane."""
+        var g = self.w3.gravity
+        var down = dot(g, self.planes[pk].n)
+        if Real(2) * down * down > dot(g, g):
+            return False
+        # the rows are in the order of their keys
+        var key = _cross_key(pk, i, 0)
+        var a = 0
+        var b = len(self.prev_cross)
+        while a < b:
+            var mid = (a + b) // 2
+            if _cross_key(self.prev_cross[mid].plane, self.prev_cross[mid].a, self.prev_cross[mid].b) < key:
+                a = mid + 1
+            else:
+                b = mid
+        if a >= len(self.prev_cross):
+            return False
+        ref c = self.prev_cross[a]
+        return c.plane == pk and c.a == i and c.gen_a == self.w3.gen[i]
 
     def _footprint(self, s: _Slice, fast: Real, dt: Real) -> AABB[2]:
         """Where in its plane a 2D body no faster than `fast` has to be for
@@ -3619,10 +3644,36 @@ struct MixedWorld(Movable):
                 continue
             var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j] + _UNDERFOOT
             foot = min(foot, self._level(s, collide(self.w2s[pk].world_shape[j], s.placed, spec).flipped()))
+            foot = min(foot, self._stood_on(s, j))
         if self._has_tiles(pk):
             for t in self._touched_cells(s, False, dt, _UNDERFOOT):
                 foot = min(foot, self._level(s, t.m))
         return foot
+
+    def _stood_on(self, s: _Slice, j: Int) -> Real:
+        """`_Slice.foot` for 2D body j when gravity pressed the body of `s` on
+        an edge of it in the last tick; `Real.max` otherwise. The section of a
+        thin body that turns until it is parallel to the plane grows by tens
+        of centimetres in a tick. The shortest way out of the floor is then to
+        the side, and the contact of this tick does not show the floor."""
+        var was = self.prev_cross_index.get(_cross_key(s.plane, s.a, j), -1)
+        if was < 0 or was >= len(self.prev_cross):
+            return Real.max
+        ref c = self.prev_cross[was]
+        if c.plane != s.plane or c.a != s.a or c.b != j or c.gen_a != self.w3.gen[s.a] or c.gen_b != self._gen2(s.plane, j):
+            return Real.max
+        var pl = self.planes[s.plane]
+        var g = self.w3.gravity
+        var on = dot(g, pl.u) * c.normal[0] + dot(g, pl.v) * c.normal[1]
+        if on <= 0 or Real(2) * on * on <= dot(g, g):
+            return Real.max
+        # straight down from its centre to that edge
+        ref ws = self.w2s[s.plane].world_shape[j]
+        var top = -Real.max
+        for k in range(ws.count):
+            top = max(top, -dot2(ws.vert(k), c.normal))
+        var high = -dot2(Vec2(s.centre[0], s.centre[1]), c.normal) - top - ws.radius
+        return high * dot(g, g) / on - LINEAR_SLOP * sqrt(dot(g, g))
 
     def _level(self, s: _Slice, m: Manifold2) -> Real:
         """`_Slice.foot` for what the cross-section of `s` touches with `m`;
@@ -5334,6 +5385,8 @@ struct MixedWorld(Movable):
                 by = Vec3(c[0], c[1], 0, 0)
                 turn = self._turned(pk, j, dt)
             if self._sweep_plate(m, way, j, -1, by, turn, best):
+                if abs(came[2] - by[2]) <= _COMES * dt and self._beside_now(_cross_key(pk, i, j)):
+                    continue  # it only turned, beside the plate
                 self._landed.append(_Landed(pk, i, j, side, self.w3.gen[i], self.w2s[pk].gen[j]))
         if self._has_tiles(pk):
             self._sweep_cells(m, way, best)
@@ -5640,6 +5693,11 @@ struct MixedWorld(Movable):
                 return self.faces[a].side
             a += 1
         return 0
+
+    def _beside_now(self, key: Int) -> Bool:
+        """Does the pair have a contact in the plane in this tick, pressed or not?"""
+        var a = self._first_cross(key)
+        return a < len(self.cross) and _cross_key(self.cross[a].plane, self.cross[a].a, self.cross[a].b) == key
 
     def _held_beside(self, key: Int, cell: Int = -1) -> Bool:
         """Did the rim push the pair with this `_cross_key` apart in this tick,
