@@ -6307,6 +6307,19 @@ range. The three worlds take their ticks in turn; times are medians.
 
 An unloaded body takes 608 bytes.
 
+## 3-D water that carries bodies (17.97)
+
+One tick of an `EmbedWorld` whose water tank (32 x 16 x 32 cells, 65,536
+particles) is solved together with the bodies in it, on one thread. Compare the
+floats with the sloshing tank: level water starts from the last tick's pressure
+and needs few iterations.
+
+| tank | ms per tick | slowest | solves |
+|---|---:|---:|---:|
+| still | 8.9 | 9.5 | 10 |
+| sloshing | 14.4 | 15.6 | 80 |
+| 20 floats | 27.6 | 37.1 | 85 |
+
 ## FMA off vs on (17.89)
 
 The reference build targets `x86-64`, which has no FMA, so the native result

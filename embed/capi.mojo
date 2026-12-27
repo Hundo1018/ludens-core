@@ -33,6 +33,7 @@ from nav.heightfield import NavBakeConfig
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
 from embed.cloths import ClothPin, ClothSpec
+from embed.water_tanks import TankSpec, WaterFill
 from embed.characters import CharacterSpec
 from embed.partition import set_streaming, stop_streaming, store_scene, stream
 from embed.stream_rows import StreamSpec
@@ -3094,3 +3095,83 @@ def ld_stream_event_list(h: Optional[Handle], i: Int64, what: Int32, dst: Option
     for x in [e.joints.copy(), e.ropes.copy(), e.cloths.copy()][Int(what) - 1]:
         out.append(Int64(x))
     return _write_handles(p, out, dst, cap, "ld_stream_event_list")
+
+
+# ------------------------------------------- 3-D water (0.16)
+def _tank_there(p: WPtr, tank: Int64, who: String) -> Int32:
+    if tank >= 0 and Int(tank) < len(p[].w.tanks) and p[].w.tanks[Int(tank)].alive:
+        return Int32(LD_OK)
+    return Int32(_fail(p, LD_ERR_STALE, who + ": unknown or removed water tank"))
+
+
+@export
+def ld_water_tank_add(h: Optional[Handle], spec: Optional[F32Ptr], fills: Optional[I32Ptr], nfills: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if not spec or nfills < 0 or (nfills > 0 and not fills):
+        return Int64(_fail(p, LD_ERR_ARG, "ld_water_tank_add: spec or fills are null"))
+    var f = spec.value()  # `ld_water_tank_spec`: 5 floats and 3 int32
+    var n = f.unsafe_offset(5).unsafe_bitcast[Int32]()
+    var boxes = List[WaterFill]()
+    for i in range(Int(nfills)):
+        var b = fills.value().unsafe_offset(6 * i)
+        boxes.append(WaterFill(
+            Int(b[]), Int(b.unsafe_offset(1)[]), Int(b.unsafe_offset(2)[]),
+            Int(b.unsafe_offset(3)[]), Int(b.unsafe_offset(4)[]), Int(b.unsafe_offset(5)[]),
+        ))
+    try:
+        return Int64(p[].w.add_water_tank(TankSpec(
+            _v(f[], f.unsafe_offset(1)[], f.unsafe_offset(2)[]), Int(n[]), Int(n.unsafe_offset(1)[]), Int(n.unsafe_offset(2)[]),
+            Real(f.unsafe_offset(3)[]), boxes^, Real(f.unsafe_offset(4)[]),
+        )))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_water_tank_remove(h: Optional[Handle], tank: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _tank_there(p, tank, "ld_water_tank_remove")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.remove_water_tank(Int(tank))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_water_tank_get_points(h: Optional[Handle], tank: Int64, out_xyz: Optional[F32Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var there = _tank_there(p, tank, "ld_water_tank_get_points")
+    if there != LD_OK:
+        return Int64(there)
+    var n = p[].w.tanks[Int(tank)].water.count()
+    if not out_xyz and cap == 0:
+        return Int64(n)
+    if not out_xyz or cap < 0:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_water_tank_get_points: null output"))
+    if Int(cap) < n:
+        return Int64(_fail(p, LD_ERR_BUFFER, "ld_water_tank_get_points: need room for " + String(n) + " points"))
+    var x = p[].w.tanks[Int(tank)].points()
+    for i in range(n):
+        for k in range(3):
+            out_xyz.value().unsafe_offset(3 * i + k)[] = Float32(x[i][k])
+    return Int64(n)
+
+
+@export
+def ld_world_water_tank_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(o.value()[].w.water_tank_count())

@@ -957,7 +957,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
+        var flagged = self.bset.report[i] or self.bset.ccd_mode[i] == .bullet
         self.bset.remove(id)
+        if flagged:
+            self.bset.refresh_flagged()
         self.colliders.clear_slot(i)
         # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
         self._drop_kin(i)
@@ -1529,22 +1532,14 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         projectiles only)."""
         var i = self._check_id(id, "set_ccd_mode")
         self.bset.ccd_mode[i] = mode
-        var any = False
-        for k in range(len(self.bset.ccd_mode)):
-            if self.bset.ccd_mode[k] == CcdMode.bullet and not self.bset.is_removed(k):
-                any = True
-        self.bset.any_bullet = any
+        self.bset.refresh_flagged()
 
     def set_contact_reporting(mut self, id: BodyId, on: Bool) raises:
         """Report contact events only for flagged bodies' pairs once any body
         is flagged (with none flagged, every pair is reported, as before)."""
         var i = self._check_id(id, "set_contact_reporting")
         self.bset.report[i] = on
-        var any = False
-        for k in range(len(self.bset.report)):
-            if self.bset.report[k]:
-                any = True
-        self.bset.any_report = any
+        self.bset.refresh_flagged()
 
     def _hold_loads(self, mut pairs: List[ContactConstraint]):
         """ROADMAP 17.19 (5): snapshot the loads of every pair the solver
@@ -1751,7 +1746,15 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         """Force at the centre of mass. FORCE (N) and ACCELERATION (m/s^2)
         accumulate and act over the next step; IMPULSE (N s) and
         VELOCITY_CHANGE (m/s) act now. Static and kinematic bodies ignore it;
-        the body's island wakes (sleep timer restarted, as `wake(id)`)."""
+        the body's island wakes (sleep timer restarted, as `wake(id)`).
+
+        The step's force acts whole before the first substep. A force worked
+        out from the position (a spring, buoyancy) then neither gains nor
+        loses energy; spread over 4 substeps, a 2 Hz spring grew 127-fold in
+        10 s. The price: gravity IS spread, so a force that cancels it leaves
+        a body rising by g dt (1 - 1/substeps) / 2, 6 cm/s at 60 Hz, though
+        its speed reads 0. To hold a body up use `set_gravity_scale(id, 0)`
+        (#432, `tests/test_force_timing.mojo`)."""
         var i = self._check_id(id, "add_force")
         if not self.bset.is_dynamic(i):
             return
@@ -1828,17 +1831,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var i = self._check_id(id, "pose")
         return Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation())
 
-    def _apply_locks(mut self, i: Int):
-        var bits = self.bset.locks[i]
-        var v = self.bset.bodies[i].linear_velocity()
-        var w = self.bset.bodies[i].omega_world()
-        for a in range(3):
-            if (bits >> a) & 1:
-                v[a] = 0
-            if (bits >> (a + 3)) & 1:
-                w[a] = 0
-        self.bset.bodies[i].set_velocity(v, w)
-
     def _props_pre(mut self, dt: Real):
         """Damping, then accumulated forces become this step's impulses.
 
@@ -1873,7 +1865,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if not self.bset.is_dynamic(i):
                 continue
             if self.bset.locks[i] != 0:
-                self._apply_locks(i)
+                self.bset.apply_locks(i)
             var ml = self.bset.max_lin[i]
             var ma = self.bset.max_ang[i]
             if ml <= 0 and ma <= 0:
@@ -2555,7 +2547,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         bits), and reused across steps: an island no longer allocates a cache
         per sweep. The caller sizes `island_sweeps` before a fan-out; each
         island writes only its own slot."""
-        # an untracked pointer: `self` methods below (`_apply_locks`) would
+        # an untracked pointer: `self` methods below (`_report_substep`) would
         # otherwise invalidate a reference into `self.island_sweeps`
         var scp = Pointer(to=self.island_sweeps[slot]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         prepare_into(scp[], self.bset, pairs, plo, phi)
@@ -2568,7 +2560,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 var i = members[m]
                 if self.bset.is_dynamic(i) and not self.bset.sleeping[i]:
                     var f = self.bset.gravity_for(i, gravity) / self.bset.bodies[i].inv_mass()
-                    self.bset.bodies[i].integrate_force(h, f, Vec3(0, 0, 0, 0))
+                    var turn = Vec3(0, 0, 0, 0)
+                    if i < len(self.bset.spread_force):
+                        f += self.bset.spread_force[i]
+                        turn = self.bset.spread_torque[i]
+                    self.bset.bodies[i].integrate_force(h, f, turn)
             warm_start_prepared(self.bset, pairs, scp[], plo, phi)
             warm_start_joints(self.bset, self.joints, label)
             if self.any_ext:
@@ -2594,7 +2590,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     var i = members[m]
                     if not self.bset.inactive(i):
                         if self.bset.any_props and self.bset.locks[i] != 0:
-                            self._apply_locks(i)
+                            self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, label)
             if self.any_ext:
@@ -2973,6 +2969,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var m = Real(1) / self.bset.bodies[i].inv_mass()
             var mc = m / self.bset.cscale[i]
             var a = gravity + self.bset.force[i] * (Real(1) / m)
+            if i < len(self.bset.spread_force):
+                a += self.bset.spread_force[i] * (Real(1) / m)
             own[i] = (mc - m) * (Real(0) - dot(a, up))
         return own
 
@@ -3250,6 +3248,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             except:
                 pass  # rebuilding a mesh that was valid at add cannot raise
         self._step_impl(dt, gravity, cfg)
+        self.bset.clear_pushes()
         if self.bset.any_props:
             self._props_post()
         if len(self.kin_mesh) > 0:
@@ -3437,7 +3436,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             for i in range(len(self.bset.bodies)):
                 if self.bset.is_dynamic(i) and not self.bset.sleeping[i]:
                     var f = self.bset.gravity_for(i, gravity) / self.bset.bodies[i].inv_mass()
-                    self.bset.bodies[i].integrate_force(h, f, Vec3(0, 0, 0, 0))
+                    var turn = Vec3(0, 0, 0, 0)
+                    if i < len(self.bset.spread_force):
+                        f += self.bset.spread_force[i]
+                        turn = self.bset.spread_torque[i]
+                    self.bset.bodies[i].integrate_force(h, f, turn)
             # Warm start: re-apply accumulated impulses; the soft solve's
             # -impulseScale·acc decay is the matching counter-term.
             if colored:
@@ -3472,7 +3475,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 for i in range(len(self.bset.bodies)):
                     if not self.bset.inactive(i):
                         if self.bset.any_props and self.bset.locks[i] != 0:
-                            self._apply_locks(i)
+                            self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
             # soft bodies: XPBD lattice + particle-vs-body coupling, at the
             # substep's POST-integration poses (rigid impulses land next substep)
