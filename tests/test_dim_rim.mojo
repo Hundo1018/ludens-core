@@ -128,8 +128,8 @@ def main() raises:
                 s.check(got[0] < 0.02, "a board " + String(Int(tilt)) + " degrees off, falling at " + String(Int(down)) + " m/s with gravity " + String(Int(pull)) + ": the rim stays within 2 cm of its face")
 
     # at random: tilt, thickness, length, speed, drift and spin. The core that is swept lies a quarter of the half
-    # thickness inside the face. Boards whose lower end comes down on the plate are left out. Before the fix 151 and 94,
-    # now 32 and 10.
+    # thickness inside the face. Boards whose lower end comes down on the plate are left out. Of 3000 boards 61 went more
+    # than 5 cm in and 143 more than 2 cm before a turn was taken back in the plane (#419), now 3 and 13.
     var dice = Dice(3)
     var all = 0
     var sunk = 0
@@ -149,6 +149,6 @@ def main() raises:
         var over_inset = board(size, at, q, v, spin, pull, True)[0] - size[0] * 0.25
         sunk += Int(over_inset > 0.02)
         far += Int(over_inset > 0.05)
-    s.check(sunk <= 50, "700 boards at random: the rim is more than 2 cm behind the core's face for at most 50 (" + String(sunk) + ")")
-    s.check(far <= 20, "more than 5 cm for at most 20 (" + String(far) + ")")
+    s.check(sunk <= 7, "700 boards at random: the rim is more than 2 cm behind the core's face for at most 7 (" + String(sunk) + ")")
+    s.check(far <= 2, "more than 5 cm for at most 2 (" + String(far) + ")")
     s.finish()
