@@ -2564,7 +2564,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_ground.mojo ---
 [PASS] dim_ground - 54 / 54 checks
 --- tests/test_dim_ground_mixed.mojo ---
-[PASS] dim_ground_mixed - 39 / 39 checks
+[PASS] dim_ground_mixed - 49 / 49 checks
 --- tests/test_dim_hull.mojo ---
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
@@ -2602,7 +2602,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
-[PASS] dim_plate - 78 / 78 checks
+[PASS] dim_plate - 80 / 80 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
@@ -3109,6 +3109,8 @@ hierarchy script archetype cycles refused 471 entities removed 405
 2-D  paddle: water in front 0.834049  behind 0.17763142  far ahead 0.5414584
 3-D  paddle: water in front 0.8343188  behind 0.1686949  far ahead 0.54185236
 [PASS] flip_solids - 30 / 30 checks
+--- tests/test_snapshot_switches.mojo ---
+[PASS] snapshot_switches - 48 / 48 checks
 --- tests/test_ccd_locks.mojo ---
   one free axis, serial : off the line by at most 0.0
   side-on heap, serial : out of the plane by at most 0.0  tipped 0.0

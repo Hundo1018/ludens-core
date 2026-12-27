@@ -472,6 +472,15 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.generation[slot] = max(self.generation[slot], self.gen_hwm[slot]) + 1
         self.free.append(slot)
 
+    def refresh_flagged(mut self):
+        """`any_report` and `any_bullet` mean "some live body is flagged"."""
+        self.any_report = False
+        self.any_bullet = False
+        for i in range(len(self.report)):
+            if not self.is_removed(i):
+                self.any_report = self.any_report or self.report[i]
+                self.any_bullet = self.any_bullet or self.ccd_mode[i] == .bullet
+
     # ---------------------------------------------------------------- rows (undo, ROADMAP 17.43)
 
     def row(self, i: Int) -> BodyRow[Self.B]:
