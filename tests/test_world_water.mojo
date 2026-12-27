@@ -99,7 +99,7 @@ def outside(w: EmbedWorld) -> Int:
 
 
 def deepest(w: EmbedWorld) raises -> Real:
-    """How far inside a body a particle is at most, in cells. The bodies moved after the water did, by a tick."""
+    """How far inside a body a particle is at most, in cells."""
     var poses = w.scene.query_poses()
     var worst = Real(0)
     for p in w.water_points(0):
@@ -314,7 +314,18 @@ def extremes(mut s: Suite) raises:
         out += outside(w)
     s.check(ok, "20 m/s, a lid over the tank, no water, all solid, tilted gravity: finite")
     s.check(out == 0, "and no particle leaves the tank")
-    print("  20 m/s: deepest particle in the body", round(deep, 2), "cells")
+    s.check(deep < 0.5, "at 20 m/s no particle gets deeper than half a cell into the box")
+    # and onto the bottom, which a box heavier than water reaches: only the tick it lands in can go deeper
+    var late = 0
+    for k in range(2):
+        var w = EmbedWorld(DT, v(0, -G, 0))
+        basin(w, 12, 16, 12, 8, 0.1)
+        var h = w.add_box(v(0.6, 1.1, 0.6), v(0.2, 0.2, 0.2), 192, False)
+        w.set_velocity(h, v(0, Real(-5) if k == 0 else Real(-20), 0), v(5, 3, 1))
+        for _ in range(90):
+            w.physics_tick()
+            late += 1 if deepest(w) > 0.5 else 0
+    s.check(late <= 1, "a box of 3 times the density thrown to the bottom: deeper for one tick at most")
 
 
 def crowd(mut s: Suite) raises:

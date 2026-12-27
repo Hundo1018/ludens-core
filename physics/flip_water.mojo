@@ -37,6 +37,7 @@ One `step(dt)`:
     they moved, a second solve on the same grid spreads them: cells holding
     more than their share push particles out, by position only (Kugelstadt et
     al. 2019, "Implicit density projection for volume conserving liquids").
+  * The particles take over the pressure's momentum exactly: `_owed`.
   * Both fractions are taken from the solid drawn in by `_SKIN` cells, so a
     body lying on the floor keeps a thin film under it: the pressure reaches
     its underside and it can lift off. They add up to one on every side face,
@@ -62,6 +63,8 @@ comptime _AIR = 0
 comptime _WATER = 1
 comptime _SKIN: Real = 0.05  # cells
 comptime _THETA_MIN: Real = 0.1
+comptime _NEAR = 2  # cells: how far a face's owed momentum is spread
+comptime _CALM: Real = 0.98  # with solids `flip` is this much less: `_owed` ends a leak of momentum that also calmed still water
 comptime _REACH: Real = 0.33  # cells: how far past the nearest particle the water goes, seen from an air cell's centre
 
 
@@ -462,7 +465,8 @@ struct FlipWater[D: Int](Copyable, Movable):
             comptime if Self.D == 3:
                 self.pz[k] = min(max(self.pz[k] + dt * vm[2], lo), hz)
 
-    def _to_grid(mut self):
+    def _to_grid(mut self) -> List[List[Real]]:
+        """The particles' velocities on the faces; returns the weight of the particles at each face, one list per axis."""
         var nx = self.nx
         var ny = self.ny
         var nz = self.nz
@@ -489,6 +493,7 @@ struct FlipWater[D: Int](Copyable, Movable):
         for q in range(len(self.w)):
             if ww[q] > 0:
                 self.w[q] /= ww[q]
+        return [wu^, wv^, ww^]
 
     def _walls(mut self):
         var nx = self.nx
@@ -711,6 +716,26 @@ struct FlipWater[D: Int](Copyable, Movable):
                 self.py[q] = min(max(self.py[q] + out[1], lo), hy)
                 comptime if Self.D == 3:
                     self.pz[q] = min(max(self.pz[q] + out[2], lo), hz)
+                var p = Vec3(self.px[q], self.py[q], self.pz[q], 0)
+                if solids.probe(b, bodies[b].to_shape(p))[0] > -0.1 * self.dx:
+                    continue
+                # the nearest side is against a wall of the tank: out along the axis that gets there first
+                var step = 0.5 * self.dx
+                var top = Vec3(hx, hy, hz, 0)
+                var found = False
+                for n in range(1, 2 * max(self.nx, max(self.ny, self.nz))):
+                    for s in range(2 * Self.D):
+                        var to = p
+                        to[s // 2] += step * Real(n if s & 1 == 1 else -n)
+                        if to[s // 2] < lo or to[s // 2] > top[s // 2] or solids.probe(b, bodies[b].to_shape(to))[0] < 0:
+                            continue
+                        self.px[q] = to[0]
+                        self.py[q] = to[1]
+                        self.pz[q] = to[2]
+                        found = True
+                        break
+                    if found:
+                        break
 
     def _surface(self) -> List[Real]:
         """For air cells beside water, how far the water of the nearest particle is from the cell's centre, in cells; 1e9
@@ -1100,6 +1125,84 @@ struct FlipWater[D: Int](Copyable, Movable):
             else:
                 self.w[q] = v[2]
 
+    def _blur(self, axis: Int, mut f: List[Real]):
+        """Every face of `axis` becomes the sum over the faces up to `_NEAR` away from it, along each direction in turn."""
+        comptime W = 4
+        var size = [self.nx + (1 if axis == 0 else 0), self.ny + (1 if axis == 1 else 0), self.nz + (1 if axis == 2 else 0)]
+        var was = f.copy()
+        var step = 1
+        for a in range(Self.D):
+            if a > 0:
+                for q in range(len(f)):
+                    was[q] = f[q]
+            var line = step * size[a]
+            for q in range(len(f)):
+                f[q] = 0
+            var to = f.unsafe_ptr()
+            var of = was.unsafe_ptr()
+            for first in range(0, len(f), line):
+                for o in range(-min(_NEAR, size[a] - 1), min(_NEAR, size[a] - 1) + 1):
+                    var q = first + max(-o, 0) * step
+                    var end = first + (size[a] - max(o, 0)) * step
+                    while q + W <= end:
+                        to.unsafe_store(q, to.unsafe_load[width=W](q) + of.unsafe_load[width=W](q + o * step))
+                        q += W
+                    while q < end:
+                        to.unsafe_store(q, to.unsafe_load[width=1](q) + of.unsafe_load[width=1](q + o * step))
+                        q += 1
+            step = line
+
+    def _owed(self, axis: Int, dt: Real, open: List[List[Real]], phi: List[Real], weight: List[Real], was: List[Real], now: List[Real]) -> List[Real]:
+        """`now`, the velocities at the faces across `axis`, plus what makes the particles get what the pressure gave the water.
+
+        A face's change of velocity acts on the open part of the face in the solve, but on the weight of the particles
+        around it when they take it over. The difference, summed over the faces, is momentum from nowhere: 3 % of a thrown
+        box of 12 cells, 19 % of one of 6 in 3-D, 80 % of a light slow one. It is handed to the water within `_NEAR` cells
+        in proportion to its weight, so the sum is exact. What gravity did is left out: still and falling water owe nothing."""
+        var n = len(now)
+        if axis >= Self.D:
+            return now.copy()
+        var due = List[Real](length=n, fill=0)
+        var takes = List[Real](length=n, fill=0)
+        var w = self.nx + (1 if axis == 0 else 0)
+        var h = self.ny + (1 if axis == 1 else 0)
+        var last = self.nx if axis == 0 else (self.ny if axis == 1 else self.nz)
+        var back = self._cell_step(axis)
+        var pull = self.gravity * dt if axis == 1 else Real(0)
+        for k in range(self.nz + (1 if axis == 2 else 0)):
+            for j in range(h):
+                for i in range(w):
+                    var q = (k * h + j) * w + i
+                    var got = weight[q] * self.share
+                    var on = i if axis == 0 else (j if axis == 1 else k)
+                    var wall = on == 0 or on == last
+                    var a = Real(0) if wall else open[axis][q]
+                    if a > _SEEP:
+                        takes[q] = got
+                    else:
+                        a = 0
+                    # along gravity what goes beyond one step of it either way: 0 for still and for falling water
+                    var d = now[q] - was[q]
+                    d = min(d + pull, Real(0)) + max(d - pull, Real(0))
+                    if d == 0:
+                        continue
+                    if a > 0:
+                        var hi = (k * self.ny + j) * self.nx + i
+                        var lo = hi - back
+                        if self.mark[hi] != self.mark[lo]:
+                            a *= self._theta(phi[lo] if self.mark[hi] == _WATER else phi[hi])
+                        elif self.mark[hi] != _WATER:
+                            a *= got  # no pressure acts here: only the covered part owes
+                    due[q] = (a - got) * d
+        var near = takes.copy()
+        self._blur(axis, near)
+        for q in range(n):
+            due[q] = due[q] / near[q] if near[q] > 1e-6 else Real(0)
+        self._blur(axis, due)
+        for q in range(n):
+            due[q] = now[q] + (due[q] if takes[q] > 0 else Real(0))
+        return due^
+
     # -- step --------------------------------------------------------------------------------
 
     def step(mut self, dt: Real) raises:
@@ -1125,7 +1228,7 @@ struct FlipWater[D: Int](Copyable, Movable):
             self._flood(open, solid, gap)
             self._spread(open, solid, gap)
             self._push_out(solids, bodies, covers)
-        self._to_grid()
+        var weight = self._to_grid()
         var u0 = self.u.copy()
         var v0 = self.v.copy()
         var w0 = self.w.copy()
@@ -1145,13 +1248,24 @@ struct FlipWater[D: Int](Copyable, Movable):
         self._walls()
         if len(bodies) > 0:
             self._solid_faces(open, covers, bodies)
+        var told = List[List[Real]]()
+        if len(bodies) > 0:
+            told = [
+                self._owed(0, dt, open, phi, weight[0], u0, self.u),
+                self._owed(1, dt, open, phi, weight[1], v0, self.v),
+                self._owed(2, dt, open, phi, weight[2], w0, self.w),
+            ]
+        var flip = self.flip * _CALM if len(bodies) > 0 else self.flip
         for k in range(len(self.px)):
-            var g = self._gather(self.u, self.v, self.w, self.px[k], self.py[k], self.pz[k])
-            var o = self._gather(u0, v0, w0, self.px[k], self.py[k], self.pz[k])
-            self.pu[k] = self.flip * (self.pu[k] + g[0] - o[0]) + (1 - self.flip) * g[0]
-            self.pv[k] = self.flip * (self.pv[k] + g[1] - o[1]) + (1 - self.flip) * g[1]
+            var x = self.px[k]
+            var y = self.py[k]
+            var z = self.pz[k]
+            var g = self._gather(told[0], told[1], told[2], x, y, z) if len(told) > 0 else self._gather(self.u, self.v, self.w, x, y, z)
+            var o = self._gather(u0, v0, w0, x, y, z)
+            self.pu[k] = flip * (self.pu[k] + g[0] - o[0]) + (1 - flip) * g[0]
+            self.pv[k] = flip * (self.pv[k] + g[1] - o[1]) + (1 - flip) * g[1]
             comptime if Self.D == 3:
-                self.pw[k] = self.flip * (self.pw[k] + g[2] - o[2]) + (1 - self.flip) * g[2]
+                self.pw[k] = flip * (self.pw[k] + g[2] - o[2]) + (1 - flip) * g[2]
 
     def max_dt(self, cfl: Real = 1.0) -> Real:
         var m = Real(0)
