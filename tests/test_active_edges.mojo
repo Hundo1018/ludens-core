@@ -252,7 +252,7 @@ def _case_cut_floor(kind: Int, reduce: Bool, edge: Bool) raises -> List[Float64]
             for sign in [Real(-1), Real(1)]:
                 for e in range(3):
                     faces.append(sign * ax[j][e])
-        var cd = convex_distance(poly.points, 0, rect.points, 0)
+        var cd = convex_distance(poly.points.items(), 0, rect.points.items(), 0)
         var whole = hull_manifold(poly, rect, faces, up, MARGIN)
         var best = Real(-1e30)
         for i in range(len(out)):
@@ -641,7 +641,7 @@ def _on_a_cut(kind: Int, origin: Real, gap: Real) raises -> List[Int]:
         )
         var ax: Axes3 = [q.rotate(Vec3(1, 0, 0, 0)), q.rotate(Vec3(0, 1, 0, 0)), q.rotate(Vec3(0, 0, 1, 0))]
         var low = Vec3(0, 1, 0, 0)
-        for p in cs.hulls[cs.hull_id[at]].world(Vec3(0, 0, 0, 0), ax[0], ax[1], ax[2]).points:
+        for p in cs.hulls[cs.hull_id[at]].world(Vec3(0, 0, 0, 0), ax[0], ax[1], ax[2]).points.items():
             if p[1] < low[1]:
                 low = p
         var foot = Vec3(origin + beside[k % 9], 0, origin + w * Real(k % 5) - (0 if k % 2 == 0 else _rnd(0, w)), 0)

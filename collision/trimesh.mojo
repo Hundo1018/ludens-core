@@ -30,6 +30,7 @@ silently loses its tail elements the moment it crosses a function boundary —
 `collision/hull.mojo` carries the reduced probe.
 """
 
+from diag.local_list import LocalList
 from std.math import sqrt, floor
 from geometry.trig import cos, sin
 from std.collections import Dict
@@ -131,6 +132,10 @@ def _material_ids(ids: List[Int], ntri: Int, who: String) raises -> List[UInt16]
             raise Error(who + ": material id must be in 0 .. 65535")
         out.append(UInt16(ids[t]))
     return out^
+
+
+comptime Triangles = LocalList[Int, 64]
+"""The triangles of a mesh near a body, by number."""
 
 
 struct TriMesh(Copyable, Movable, Deinitable):
@@ -366,14 +371,14 @@ struct TriMesh(Copyable, Movable, Deinitable):
         p.add(self._vert(self.idx[3 * t + 2]))
         return p^
 
-    def tri_faces(self, t: Int) -> List[Real]:
+    def tri_faces(self, t: Int) -> LocalList[Real, 3]:
         """The triangle's single face normal, flat — the `faces_b` the hull
         narrowphase expects. EMPTY for a zero-area triangle, which is how the
         solver is told to skip it: such a triangle is still a perfectly valid
         convex object (a segment or a point), so GJK will happily report a hit
         against it and a crate will come to rest balanced on a mathematical
         line. Having no surface, it must contribute no contact."""
-        var f = List[Real](capacity=3)
+        var f = LocalList[Real, 3]()
         var n = Vec3(self.nrm[3 * t], self.nrm[3 * t + 1], self.nrm[3 * t + 2], 0)
         if length(n) < 0.5:  # stored normals are unit or exactly zero
             return f^
@@ -383,6 +388,13 @@ struct TriMesh(Copyable, Movable, Deinitable):
         return f^
 
     def candidates(self, box: AABB[3], mut out: List[Int]):
+        """The same, added to a `List`."""
+        var tris = Triangles()
+        self.candidates(box, tris)
+        for t in tris.items():
+            out.append(t)
+
+    def candidates(self, box: AABB[3], mut out: Triangles):
         self.bvh.query_region(box, out)
 
     def ray_candidates(self, o: Vec3, d: Vec3, max_t: Real, mut out: List[Int]):
@@ -698,9 +710,9 @@ struct HeightField(Copyable, Movable, Deinitable):
             return [v00, v01, v10]
         return [v10, v01, v11]
 
-    def tri_faces(self, t: Int) -> List[Real]:
+    def tri_faces(self, t: Int) -> LocalList[Real, 3]:
         var p = self.tri(t)
-        var f = List[Real](capacity=3)
+        var f = LocalList[Real, 3]()
         if len(p.points) < 3:
             return f^
         var n = _tri_normal(p.points[0], p.points[1], p.points[2])
@@ -781,6 +793,13 @@ struct HeightField(Copyable, Movable, Deinitable):
                 return
 
     def candidates(self, box: AABB[3], mut out: List[Int]):
+        """The same, added to a `List`."""
+        var tris = Triangles()
+        self.candidates(box, tris)
+        for t in tris.items():
+            out.append(t)
+
+    def candidates(self, box: AABB[3], mut out: Triangles):
         """Cells overlapping the query box, as triangle indices. No tree: the
         box's x/z range maps directly onto cell indices."""
         if self.nx < 2 or self.nz < 2:

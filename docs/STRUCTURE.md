@@ -10,7 +10,7 @@ Underscore-prefixed names are package-private and are not listed. Methods are
 counted, not listed. The line under each module heading is the first sentence
 of its docstring.
 
-## diag (layer 0) — 8 modules, 63 public declarations
+## diag (layer 0) — 9 modules, 64 public declarations
 
 ### `diag/arena.mojo`
 `FrameArena`: a bump allocator over one allocation, reset per frame (Phase 17.34).
@@ -39,6 +39,10 @@ Compile-time log level and trace switches (Phase 17.32 / 17.10 foundation).
 - struct `Level` — 0 methods
 - `def level_name(level: Int) -> String`
 - aliases: `DEBUG`, `DEBUG_DRAW_ON`, `ERROR`, `INFO`, `LOG_LEVEL`, `OFF`, `TRACE`, `TRACE_ON`, `WARN`
+
+### `diag/local_list.mojo`
+`LocalList`: a list whose first N elements lie in the list itself (#308).
+- struct `LocalList` : Sized — 6 methods
 
 ### `diag/log.mojo`
 Leveled + categorized log ring, fixed capacity, drop counting (Phase 17.32).
@@ -221,7 +225,7 @@ GJK boolean intersection for convex shapes in 2D and 3D.
 ### `geometry/gjk_distance.mojo`
 Separation distance and closest points of two convex shapes (ROADMAP 17.53).
 - struct `ConvexDistance` — 0 methods
-- `def convex_distance(a: List[SIMD[.float32, 4]], ra: Float32, b: List[SIMD[.float32, 4]], rb: Float32) -> ConvexDistance`
+- `def convex_distance[oa: ImmOrigin, ob: ImmOrigin](a: Span[SIMD[.float32, 4], oa], ra: Float32, b: Span[SIMD[.float32, 4], ob], rb: Float32) -> ConvexDistance`
 - `def support_distance[A: Support3, B: Support3](a: A, ra: Float32, b: B, rb: Float32) -> ConvexDistance`
 
 ### `geometry/gmv.mojo`
@@ -964,7 +968,7 @@ Easing curves and a generic value tween, screw-interpolated for motors.
 
 ### `spatial/bvh.mojo`
 A static bounding-volume hierarchy over `AABB[dim]`, dimension-generic.
-- struct `BVH` : Defaultable — 10 methods
+- struct `BVH` : Defaultable — 11 methods
 - `def morton_order[D: Int](boxes: List[AABB[D]]) -> List[Int]`
 - aliases: `SAH_BINS`
 
@@ -1001,7 +1005,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 25 modules, 222 public declarations
+## collision (layer 3) — 26 modules, 226 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1075,9 +1079,10 @@ Contact events: began/stay/ended diff over two frames' contact sets (audit clust
 
 ### `collision/contact_gen.mojo`
 Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
+- struct `PairWork` — 2 methods
 - struct `RawContact` — 0 methods
 - `def capsule_triangle_manifold(p0: Vec3, p1: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
-- `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
+- `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim])`
 - `def pose_after(m: StepMotion, p: Pose3, t: Float32) -> Pose3`
 - `def reach_spin(omega: Vec3, half: Vec3) -> Real`
 - `def shapes_reach(colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Float32, rj: Float32, pose_i: Pose3, pose_j: Pose3, mi: StepMotion, mj: StepMotion, gap: Float32) -> Bool`
@@ -1105,9 +1110,14 @@ Convex-hull contact: arbitrary convex shapes in the production solver.
 - struct `HullCorners` — 3 methods
 - struct `HullShape` — 12 methods
 - struct `HullTouch` — 2 methods
-- `def hull_manifold(a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], margin: Float32 = Float32("0"), move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
-- `def hull_patch(a: ConvexPoly[Int(3)], b: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], t: HullTouch, margin: Float32, move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
-- `def hull_touch(a: HullCorners, b: HullCorners, faces_a: List[Float32], faces_b: List[Float32], margin: Float32) -> Optional[HullTouch]`
+- `def hull_manifold[oa: ImmOrigin, ob: ImmOrigin](a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: Span[Float32, oa], faces_b: Span[Float32, ob], margin: Float32 = Float32("0"), move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_patch(a: ConvexPoly[Int(3)], b: ConvexPoly[Int(3)], faces_a: Span[Float32], faces_b: Span[Float32], t: HullTouch, margin: Float32, move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_touch(a: HullCorners, b: HullCorners, faces_a: Span[Float32], faces_b: Span[Float32], margin: Float32) -> Optional[HullTouch]`
+- aliases: `FaceNormals`
+
+### `collision/key_sort.mojo`
+`sort_keys`: an ascending sort of packed pair keys that allocates nothing (ROADMAP 17.79, #308).
+- `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
 
 ### `collision/manifold.mojo`
 Contact manifolds: multi-point contact geometry for angular dynamics.
@@ -1132,7 +1142,7 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - `def side_room(gap: Float32, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Float32, Bool]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
-- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3, move: Approach = Approach()) -> List[Int]`
+- `def spread4(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], n: Vec3, move: Approach = Approach()) -> LocalList[Int, Int(4)]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
 - aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `dim`
 
@@ -1203,10 +1213,10 @@ Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 
 ### `collision/trimesh.mojo`
 Static level geometry: triangle meshes and heightfields.
-- struct `HeightField` — 19 methods
-- struct `TriMesh` — 11 methods
+- struct `HeightField` — 20 methods
+- struct `TriMesh` — 12 methods
 - `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
-- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`
+- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`, `Triangles`
 
 ### `collision/world_query.mojo`
 World queries against the REAL collider geometry (ROADMAP 17.13).
@@ -1510,7 +1520,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 93 modules, 551 public declarations
+## physics (layer 4) — 94 modules, 551 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1641,7 +1651,7 @@ Cloth <-> 2-D grid gas, two-way (ROADMAP 17.61: cloth's reaction on the `MacFlui
 ### `physics/collide_par.mojo`
 Parallel narrowphase and contact prep (ROADMAP 17.54).
 - `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: ScratchList[Int], mut cj: ScratchList[Int], spec_dt: Float32, margin_base: Float32, mut raws: ScratchList[RawContact], mut sraws: ScratchList[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut omegas: List[SIMD[.float32, 4]])`
-- `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut boxes: List[AABB[BP.dim]], mut statics: List[Bool], mut out: List[Pair], workers: Int, dispatch: Dispatch, mut skip: List[Bool])`
+- `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim], workers: Int, dispatch: Dispatch)`
 - `def prep_parallel[B: Body6](mut bset: BodySet[B], mut colliders: ColliderSet, mut cache: List[ContactConstraint], mut cidx: KeyIndex, mut raws: ScratchList[RawContact], warm: Bool, workers: Int, dispatch: Dispatch, match_scale: Float32, mut out: List[ContactConstraint])`
 - aliases: `BP_PAR_MIN`, `NARROW_PAR_MIN`
 
@@ -1685,8 +1695,7 @@ Contact constraints and their sequential-impulse solve (audit F11, cluster 1 + 8
 - `def soft_sweep_prepared[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, max_push: Float32 = Float32("4"))`
 - `def solve_color_parallel[B: Body6, F: Int](mut bset: BodySet[B], mut pairs2: List[ContactConstraint], mut cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def solve_contact[B: Body6, F: Int](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, c: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, max_push: Float32 = Float32("4"))`
-- `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
-- `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
+- `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], mut cache: SweepCache, clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def warm_start_contacts[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int)`
 - `def warm_start_prepared[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int)`
 - aliases: `CF_BLOCK`, `CF_ELLIPTIC`, `CF_MODEL`
@@ -1892,6 +1901,10 @@ Free-rotation integrator seam: how to advance a tumbling rigid body.
 - `def run_spin[I: SpinIntegrator](var pose: Motor3, var wb: Vec3, inertia: Inertia3, dt: Float32, steps: Int) -> Tuple[Motor3, SIMD[.float32, 4]]`
 - `def spin_energy(wb: Vec3, inertia: Inertia3) -> Real`
 - `def spin_momentum_world(pose: Motor3, wb: Vec3, inertia: Inertia3) -> Vec3`
+
+### `physics/island_work.mojo`
+`IslandWork`: a step's contacts grouped by island, for the island-parallel and tiered solves (ROADMAP 17.100 item 6).
+- struct `IslandWork` — 1 methods
 
 ### `physics/islands.mojo`
 Islands, sleep and wake (audit F11, cluster 10): union-find over the constraint graph, the island-wide wake rule, the per-body still timers that put a whole island to sleep together.

@@ -145,7 +145,7 @@ def _debris(k: Int) raises -> Tuple[Int, Real, Real]:
             for f in range(set.fragments()):
                 var b = set.body[f]
                 var w = sc.colliders.hull_world(b, sc.bset.pose3(b))
-                for p in w.points:
+                for p in w.points.items():
                     if _inside(sc.softs[0], p) > 0:
                         corners += 1
     return (corners, stored, length(_centre(sc) - at))
