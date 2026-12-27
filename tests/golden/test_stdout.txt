@@ -3109,6 +3109,8 @@ hierarchy script archetype cycles refused 471 entities removed 405
 2-D  paddle: water in front 0.834049  behind 0.17763142  far ahead 0.5414584
 3-D  paddle: water in front 0.8343188  behind 0.1686949  far ahead 0.54185236
 [PASS] flip_solids - 30 / 30 checks
+--- tests/test_snapshot_switches.mojo ---
+[PASS] snapshot_switches - 48 / 48 checks
 --- tests/test_ccd_locks.mojo ---
   one free axis, serial : off the line by at most 0.0
   side-on heap, serial : out of the plane by at most 0.0  tipped 0.0
