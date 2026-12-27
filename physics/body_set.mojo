@@ -613,6 +613,22 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         transform, and nothing else -- collision never sees a `Body6`."""
         return Pose3(self.bodies[i].position(), self.axes(i))
 
+    def free_part(self, i: Int, v: Vec3) -> Vec3:
+        """`v` without what lies along the locked linear axes of body `i`."""
+        var out = v
+        for a in range(3):
+            if (self.locks[i] >> a) & 1:
+                out[a] = 0
+        return out
+
+    def apply_locks(mut self, i: Int):
+        """Take the velocity along the locked axes of body `i` away. Whatever advances a pose calls it first."""
+        var w = self.bodies[i].omega_world()
+        for a in range(3):
+            if (self.locks[i] >> (a + 3)) & 1:
+                w[a] = 0
+        self.bodies[i].set_velocity(self.free_part(i, self.bodies[i].linear_velocity()), w)
+
     def gravity_for(self, i: Int, g: Vec3) -> Vec3:
         """The gravity body `i` feels: its override, or the step's `g`."""
         var out = g
