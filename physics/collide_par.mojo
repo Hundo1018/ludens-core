@@ -24,8 +24,8 @@ from std.os import abort
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 from geometry.vec import Real, Vec3
 from collision.collider_set import ColliderSet, Pose3
-from collision.contact_gen import RawContact, try_pair
-from collision.broadphase import BroadPhase, BoxProxy, Pair
+from collision.contact_gen import PairWork, RawContact, try_pair
+from collision.broadphase import BroadPhase, Pair
 from geometry.aabb import AABB
 from .rigid6 import Body6
 from .body_set import BodySet
@@ -232,7 +232,7 @@ struct _BpTask[BP: BroadPhase](Task):
         var o = List[Pair]()
         var cands = List[Int]()
         for i in range(lo, hi):
-            if i < len(self.skip[]) and self.skip[][i]:
+            if self.skip[][i]:
                 continue
             cands.clear()
             try:
@@ -253,28 +253,21 @@ struct _BpTask[BP: BroadPhase](Task):
 
 def pairs_parallel[BP: BroadPhase](
     mut bp: BP,
-    mut boxes: List[AABB[BP.dim]],
-    mut statics: List[Bool],
-    mut out: List[Pair],
+    mut w: PairWork[BP.dim],
     workers: Int,
     dispatch: Dispatch,
-    mut skip: List[Bool],
 ) raises:
     """ROADMAP 17.54: `collect_bp_pairs` with the candidate query fanned out.
-    `bp` is rebuilt from `boxes` (proxy = index), then each item's box is
+    `bp` is rebuilt from `w.boxes` (proxy = index), then each item's box is
     queried in chunks; item i keeps the others j > i (deduplicated, sorted),
     static-static pairs dropped. Chunks hold ascending i, so concatenating
     them in chunk order is already the canonical (a, b) ascending order --
     the same list `collect_bp_pairs` builds, for every backend whose
     `query_region` reports the same overlaps as its `pairs`
     (`test_collide_par` checks all six)."""
-    var n = len(boxes)
-    var items = List[BoxProxy[BP.dim]](capacity=n)
-    for i in range(n):
-        if i < len(skip) and skip[i]:
-            continue  # removed slot (`collect_bp_pairs`' `skip`)
-        items.append(BoxProxy[BP.dim](i, boxes[i]))
-    bp.rebuild(items)
+    var n = len(w.boxes)
+    bp.rebuild(w.proxies())
+    w.pairs.clear()
     if n == 0:
         return
     var chunk = max(_CHUNK_MIN, n // 256)
@@ -282,8 +275,8 @@ def pairs_parallel[BP: BroadPhase](
     var outs = List[List[Pair]](capacity=nchunk)
     for _ in range(nchunk):
         outs.append(List[Pair]())
-    var task = _BpTask[BP](bp, boxes, statics, outs, skip, chunk)
+    var task = _BpTask[BP](bp, w.boxes, w.statics, outs, w.skip, chunk)
     dispatch_for(dispatch, task, nchunk, workers)
     for k in range(nchunk):
         for c in range(len(outs[k])):
-            out.append(outs[k][c])
+            w.pairs.append(outs[k][c])

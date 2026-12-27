@@ -96,17 +96,17 @@ trait _Src:
         ...
 
 
-struct _Cloud(_Src):
+struct _Cloud[o: ImmOrigin](_Src):
     """A borrowed point cloud: argmax of the Float64 dot, so a list behaves
     exactly as before the 17.52 generalisation."""
 
-    var p: Pointer[List[Vec3], ImmUnsafeUntrackedOrigin]
+    var p: Span[Vec3, Self.o]
 
-    def __init__(out self, pts: List[Vec3]):
-        self.p = Pointer(to=pts).unsafe_origin_cast[ImmUnsafeUntrackedOrigin]()
+    def __init__(out self, pts: Span[Vec3, Self.o]):
+        self.p = pts
 
     def sup(self, d: _D3) -> _D3:
-        ref pts = self.p[]
+        var pts = self.p
         var best = 0
         var bd = _dot(_D3.of(pts[0]), d)
         for i in range(1, len(pts)):
@@ -117,7 +117,7 @@ struct _Cloud(_Src):
         return _D3.of(pts[best])
 
     def first(self) -> _D3:
-        return _D3.of(self.p[][0])
+        return _D3.of(self.p[0])
 
     def tol(self) -> Float64:
         return _REL_EPS
@@ -390,7 +390,7 @@ def _distance[A: _Src, B: _Src](a: A, ra: Real, b: B, rb: Real) -> ConvexDistanc
     return ConvexDistance(dist, pa.vec(), pb.vec(), n, inside or dist <= 0)
 
 
-def convex_distance(a: List[Vec3], ra: Real, b: List[Vec3], rb: Real) -> ConvexDistance:
+def convex_distance[oa: ImmOrigin, ob: ImmOrigin](a: Span[Vec3, oa], ra: Real, b: Span[Vec3, ob], rb: Real) -> ConvexDistance:
     """Distance between conv(a) + ball(ra) and conv(b) + ball(rb). Both clouds
     non-empty."""
     return _distance(_Cloud(a), ra, _Cloud(b), rb)

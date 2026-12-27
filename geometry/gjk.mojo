@@ -13,6 +13,7 @@ products of the simplex lose the gap in Float32 (3319 of 4000 boxes 1 mm above a
 Perpendicular search directions use the triple product tprod(a,b,c)=b*(a.c)-c*(a.b).
 """
 
+from diag.local_list import LocalList
 from .vec import WorldType, Real, Vec3, dot, PadW
 
 
@@ -43,10 +44,10 @@ struct ConvexPoly[dim: Int](Copyable, Movable, Support3):
     Build with `add()`.
     """
 
-    var points: List[_Vec[Self.dim]]
+    var points: LocalList[_Vec[Self.dim], 32]
 
     def __init__(out self):
-        self.points = List[_Vec[Self.dim]]()
+        self.points = LocalList[_Vec[Self.dim], 32]()
 
     def add(mut self, p: _Vec[Self.dim]):
         self.points.append(p)

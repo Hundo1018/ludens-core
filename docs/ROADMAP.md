@@ -4171,6 +4171,15 @@
 > 逐位不變:36 組情境(循序 / 不限質量比例 / 寬相 / 著色 / 平行 / CCD × 3 種偏移 × 睡眠開關,含刪除與生成物體,400 步)新舊建置的事件與快照雜湊相同。
 > 宿主區塊:`ContactScene6.use_scratch_block(span)`;不足時計入 `ARENA_OVERFLOW` 並改用一般配置。`test_scratch_block` 52/52:0 / 1 / 4097 bytes(未對齊的起點)/ 4 MB × 四種步進路徑
 > 皆與預設逐位相同、只有不足時計數、區塊外未被寫入。`test_key_index` 8/8(對 `Dict` 與 `sort`)、`test_diag_arena` 29/29。
+> **進度(2026-12-26,凸包與網格 #308)**:一對物體的暫存清單(面的角、裁切多邊形、候選三角形、EPA 的頂點與面)改用
+> `diag/local_list.mojo` 的 `LocalList[T, N]`:前 N 個放在清單本身,超過才配置,不需要傳入區塊,worker 也能用。
+> 每步配置:40 個凸包在方塊地板 1833.9 → 0,在網格地板 2781.2 → 0,兩者加入 `alloc-probe --check`。結果逐位元組相同
+> (18 個測試檔的輸出,x86-64 與 skylake);`hull_probe`(40 個凸包、60 步)352.6 M → 314.0 M 指令(−10.9 %)。
+> 角超過 32 個的凸包、附近超過 64 個三角形的物體仍會配置。
+> 其餘步進路徑(200 箱)每步:寬相 23 → 0(`collision.contact_gen.PairWork`)、著色 238 → 0、island 分組 126 → 0
+> (`physics/island_work.mojo`,以 `Dispatch.serial()` 量;用 `Dispatch.parallel` 時另有約 70 次是標準庫 `parallelize` 自己的)。
+> 1000 箱 20 步的指令數:寬相 1832.1 M → 1834.4 M(+0.1 %)、island 1858.5 M → 1862.4 M(+0.2 %)、著色 2454.5 M → 2266.0 M(−7.7 %)。
+
 > **進度(2026-10-18,穩態配置)**:`scripts/alloc_probe.py`(`pixi run alloc-probe`,selftest 1/1)以 LD_PRELOAD 的 C 計數器量每步配置次數:
 > Mojo 的 `List` 不經 libc malloc,而是 `KGEN_CompilerRT_AlignedAlloc` → 執行期 tcmalloc,所以只攔 malloc 時量到 0.1 次 / 步(對照組也 0.1,證明沒攔到)——
 > 改攔該符號後對照組(每步新建一個 List)為 1.4。`--sites <場景>` 以 backtrace + addr2line 列出前 15 個呼叫點。200 箱(睡眠關,暖機 60 步後量 30 步),每步配置次數:
