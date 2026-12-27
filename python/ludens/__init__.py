@@ -48,6 +48,7 @@ from .world import (
     NavMesh,
     StaleBodyError,
     StateError,
+    StreamEvent,
     ThreadError,
     World,
     abi_version,

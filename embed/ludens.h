@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 14
+#define LD_ABI_MINOR 15
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -476,6 +476,44 @@ int32_t ld_character_ride(ld_world* w, ld_body c, ld_body vehicle, float sx, flo
 int32_t ld_character_get_off(ld_world* w, ld_body c, float x, float y, float z);
 int32_t ld_character_get_state(ld_world* w, ld_body c, int32_t* out_mode, int32_t* out_on_ground, ld_body* out_ground);
 int64_t ld_world_character_count(ld_world* w);
+
+/* ---- 0.15 (ROADMAP 17.97): worlds larger than float positions and memory. The scene's origin has a double place in the
+ * world. ld_world_shift_origin moves the origin by (dx, dy, dz) of the scene: every position that the other calls give or
+ * take is less by that from then on, and the simulation goes on alike. Shift by whole numbers, best by powers of two.
+ * LD_ERR_STATE with a water tank.
+ *
+ * With ld_world_set_streaming, ld_world_stream (once per tick, between steps) takes out what every observer has left and
+ * brings back what one has come near; observers are x y z triples in the world, not in the scene. It works on groups:
+ * what is tied by entity parents, joints, ropes, cloth pins and seats comes and goes as one, and never goes when one of it
+ * is persistent. A small group of dynamic bodies loads within load_radius and goes beyond unload_radius; with gap = the
+ * difference, all others, which may be what it stands on, load within unload_radius + gap and go beyond unload_radius +
+ * 2 gap. ld_world_save keeps what is unloaded. spec NULL loads everything and stops. No observer: nothing changes.
+ * ld_world_stream returns how many groups came or went; ld_stream_event_get says which (a parcel number is given when a
+ * group goes, and is the same when it comes back) and ld_stream_event_list gives, in the same order both times, the
+ * handles or numbers the group had until then or has now: every one is new after a return. They last until the next call.
+ * ld_world_store_scene adds a scene with its frame at `at` (rot NULL: not turned) as unloaded groups and returns their
+ * number; those with a persistent entity are loaded at once. ld_world_export_scene is LD_ERR_STATE while something is
+ * unloaded. Not from a callback. */
+typedef struct ld_stream_spec {
+    double load_radius;   /* m, > 0 */
+    double unload_radius; /* m, > load_radius */
+    int64_t budget;       /* bodies loaded per call at most (a group is never split), 0: no limit */
+    int32_t vertical;     /* 1: distances count height, 0: only x and z */
+    int32_t reserved;     /* 0 */
+} ld_stream_spec;
+#define LD_STREAM_ENTITIES 0
+#define LD_STREAM_JOINTS 1
+#define LD_STREAM_ROPES 2
+#define LD_STREAM_CLOTHS 3
+int32_t ld_world_shift_origin(ld_world* w, float dx, float dy, float dz);
+int32_t ld_world_get_origin(ld_world* w, double* out_xyz);
+int32_t ld_body_get_world_position(ld_world* w, ld_body b, double* out_xyz);
+int32_t ld_world_set_streaming(ld_world* w, const ld_stream_spec* spec);
+int64_t ld_world_stream(ld_world* w, const double* observers_xyz, int64_t n);
+int64_t ld_world_store_scene(ld_world* w, const char* rows, int64_t n, const double* at_xyz, const float* rot_xyzw);
+int64_t ld_world_unloaded_count(ld_world* w);
+int32_t ld_stream_event_get(ld_world* w, int64_t i, int64_t* out_parcel, int32_t* out_loaded);
+int64_t ld_stream_event_list(ld_world* w, int64_t i, int32_t what, int64_t* out, int64_t cap);
 
 #ifdef __cplusplus
 }

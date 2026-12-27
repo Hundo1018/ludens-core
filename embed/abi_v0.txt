@@ -191,3 +191,12 @@ int32_t ld_character_ride(ld_world* w, ld_body c, ld_body vehicle, float sx, flo
 int32_t ld_character_get_off(ld_world* w, ld_body c, float x, float y, float z);
 int32_t ld_character_get_state(ld_world* w, ld_body c, int32_t* out_mode, int32_t* out_on_ground, ld_body* out_ground);
 int64_t ld_world_character_count(ld_world* w);
+int32_t ld_world_shift_origin(ld_world* w, float dx, float dy, float dz);
+int32_t ld_world_get_origin(ld_world* w, double* out_xyz);
+int32_t ld_body_get_world_position(ld_world* w, ld_body b, double* out_xyz);
+int32_t ld_world_set_streaming(ld_world* w, const ld_stream_spec* spec);
+int64_t ld_world_stream(ld_world* w, const double* observers_xyz, int64_t n);
+int64_t ld_world_store_scene(ld_world* w, const char* rows, int64_t n, const double* at_xyz, const float* rot_xyzw);
+int64_t ld_world_unloaded_count(ld_world* w);
+int32_t ld_stream_event_get(ld_world* w, int64_t i, int64_t* out_parcel, int32_t* out_loaded);
+int64_t ld_stream_event_list(ld_world* w, int64_t i, int32_t what, int64_t* out, int64_t cap);

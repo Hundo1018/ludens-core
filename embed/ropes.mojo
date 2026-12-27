@@ -294,13 +294,25 @@ struct WorldRope(Copyable, Movable):
         if self.rope.health().nonfinite > 0:
             _ = self.rope.quarantine()
 
-    def kept(self, m: LevelMap) raises -> Optional[Self]:
-        """This rope after `clear_level` renumbered the bodies, or nothing when one of its ends is not on a body that stayed."""
+    def shift(mut self, d: Vec3):
+        """The world's origin moved by `d`."""
+        for i in range(len(self.rope.x)):
+            self.rope.x[i] = self.rope.x[i] - d
+            self.rope.prev[i] = self.rope.prev[i] - d
+        for e in range(2):
+            if self.ends[e].hold != RopeHold.body:
+                self.ends[e].at = self.ends[e].at - d
+
+    def kept(self, m: LevelMap, loose: Bool = False) raises -> Optional[Self]:
+        """This rope with the bodies renumbered by `m`, or nothing when one of its ends is not on a body that is in `m`;
+        with `loose` an end may also be free or at a point of the world."""
         if not self.alive:
             return None
         var out = self.copy()
         for e in range(2):
             var h = Int64(self.ends[e].id.slot) | (Int64(self.ends[e].id.gen) << 32)
+            if loose and self.ends[e].hold != RopeHold.body:
+                continue
             if self.ends[e].hold != RopeHold.body or h not in m.bodies:
                 return None
             var now = m.bodies[h]

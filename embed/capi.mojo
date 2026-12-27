@@ -34,6 +34,9 @@ from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
 from embed.cloths import ClothPin, ClothSpec
 from embed.characters import CharacterSpec
+from embed.partition import set_streaming, stop_streaming, store_scene, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
 from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.scene_io import SceneDoc, SceneField, check_assets, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
@@ -64,6 +67,7 @@ from diag.counters import COUNT as COUNTER_COUNT, counter_name
 comptime Handle = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 comptime F32Ptr = Pointer[Float32, MutAnyOrigin]
 comptime I64Ptr = Pointer[Int64, MutAnyOrigin]
+comptime F64Ptr = Pointer[Float64, MutAnyOrigin]
 comptime I32Ptr = Pointer[Int32, MutAnyOrigin]
 comptime U8Ptr = Pointer[UInt8, MutAnyOrigin]
 comptime U64Ptr = Pointer[UInt64, MutAnyOrigin]
@@ -2930,3 +2934,163 @@ def ld_world_character_count(h: Optional[Handle]) abi("C") -> Int64:
     if not o:
         return Int64(_why(h))
     return Int64(len(o.value()[].w.characters))
+
+
+# ------------------------------------------- origin and partition (0.15)
+
+def _put_place(at: F64Ptr, p: WorldPos):
+    at.unsafe_offset(0)[] = p.x
+    at.unsafe_offset(1)[] = p.y
+    at.unsafe_offset(2)[] = p.z
+
+
+def _place(at: F64Ptr) -> WorldPos:
+    return WorldPos(at.unsafe_offset(0)[], at.unsafe_offset(1)[], at.unsafe_offset(2)[])
+
+
+@export
+def ld_world_shift_origin(h: Optional[Handle], dx: Float32, dy: Float32, dz: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if p[].in_step or p[].w.water_on:
+        return Int32(_fail(p, LD_ERR_STATE, "ld_world_shift_origin: called from a callback, or the world has a water tank"))
+    try:
+        p[].w.shift_origin(_v(dx, dy, dz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_get_origin(h: Optional[Handle], dst: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_world_get_origin: out is null"))
+    _put_place(dst.value(), p[].w.origin)
+    return Int32(LD_OK)
+
+
+@export
+def ld_body_get_world_position(h: Optional[Handle], b: Int64, dst: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_body_get_world_position: out is null"))
+    try:
+        _put_place(dst.value(), p[].w.world_position(b))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, b, e))
+
+
+@export
+def ld_world_set_streaming(h: Optional[Handle], spec: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if p[].in_step or (spec and p[].w.water_on):
+        return Int32(_fail(p, LD_ERR_STATE, "ld_world_set_streaming: called from a callback, or the world has a water tank"))
+    try:
+        if not spec:
+            if p[].w.stream.on:
+                stop_streaming(p[].w)
+            return Int32(LD_OK)
+        var at = spec.value()
+        var flags = at.unsafe_offset(3).unsafe_bitcast[Int32]()
+        var budget = Int(at.unsafe_offset(2).unsafe_bitcast[Int64]()[])
+        set_streaming(p[].w, StreamSpec(at.unsafe_offset(0)[], at.unsafe_offset(1)[], budget, flags[] != 0))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_stream(h: Optional[Handle], at: Optional[F64Ptr], n: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if p[].in_step or not p[].w.stream.on:
+        return Int64(_fail(p, LD_ERR_STATE, "ld_world_stream: called from a callback, or before ld_world_set_streaming"))
+    if n < 0 or (n > 0 and not at):
+        return Int64(_fail(p, LD_ERR_ARG, "ld_world_stream: no observers"))
+    var eyes = List[WorldPos](capacity=Int(n))
+    for k in range(Int(n)):
+        eyes.append(_place(at.value().unsafe_offset(3 * k)))
+    try:
+        stream(p[].w, eyes)
+        return Int64(len(p[].w.stream.events))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_store_scene(
+    h: Optional[Handle], rows: Optional[U8Ptr], n: Int64, at: Optional[F64Ptr], rot: Optional[F32Ptr]
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if p[].in_step or not p[].w.stream.on:
+        return Int64(_fail(p, LD_ERR_STATE, "ld_world_store_scene: called from a callback, or before ld_world_set_streaming"))
+    if not at:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_world_store_scene: at is null"))
+    try:
+        var turn = Quat.identity()
+        if rot:
+            var q = rot.value()
+            turn = _q(q.unsafe_offset(0)[], q.unsafe_offset(1)[], q.unsafe_offset(2)[], q.unsafe_offset(3)[])
+        return Int64(len(store_scene(p[].w, _scene_doc(rows, n), _place(at.value()), turn)))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_unloaded_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    return Int64(len(p[].w.stream.parcels))
+
+
+@export
+def ld_stream_event_get(h: Optional[Handle], i: Int64, out_parcel: Optional[I64Ptr], out_loaded: Optional[I32Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if i < 0 or Int(i) >= len(p[].w.stream.events):
+        return Int32(_fail(p, LD_ERR_ARG, "ld_stream_event_get: no such event"))
+    ref e = p[].w.stream.events[Int(i)]
+    if out_parcel:
+        out_parcel.value()[] = Int64(e.parcel)
+    if out_loaded:
+        out_loaded.value()[] = Int32(1 if e.loaded else 0)
+    return Int32(LD_OK)
+
+
+@export
+def ld_stream_event_list(h: Optional[Handle], i: Int64, what: Int32, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if i < 0 or Int(i) >= len(p[].w.stream.events) or what < 0 or what > 3:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_stream_event_list: no such event or list"))
+    ref e = p[].w.stream.events[Int(i)]
+    if what == 0:
+        return _write_handles(p, e.entities, dst, cap, "ld_stream_event_list")
+    var out = List[Int64]()
+    for x in [e.joints.copy(), e.ropes.copy(), e.cloths.copy()][Int(what) - 1]:
+        out.append(Int64(x))
+    return _write_handles(p, out, dst, cap, "ld_stream_event_list")

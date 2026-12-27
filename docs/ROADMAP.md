@@ -3929,7 +3929,8 @@
 >   小世界 f32 / f64 慢速物體皆 < 1e-5 m,箱堆頂盒差 0.85 mm。
 > - 量測(`bench_large_world`,0.5 m/s 物體 1 s 的行程誤差):1 m:f32 7.6e-6 / f32 位移 7.6e-6 / f64 2.5e-14 m;1e4 m:3.1e-2 / 1.2e-4 / 1.2e-10;
 >   1e5 m:0.5(不動)/ 1.2e-4 / 1.6e-9;1e7 m:0.5 / 3.9e-7 / 3.0e-8。`shift_origin` 每 body 5.3–8.3 ns;`WorldPartition.update` 1024 body / 64 cell 每次 16.1 µs(含 607 次載入 / 卸載)。
-> **遺留待辦**:`Runtime` / `EmbedWorld` / C-ABI 接上位移與分區(目前在 `ContactScene6` 層使用);導航(17.14)與 AI 的世界座標資料隨位移移動、cluster graph 接分區;
+> **接上宿主(2026-12-27,17.97 切片 10)**:`EmbedWorld` 與 C-ABI 有位移與分區(`embed/partition.mojo`),形狀不限,關節相連的整組一起進出。`WorldPartition` 留給直接用 `ContactScene6` 的呼叫端。
+> **遺留待辦**:`Runtime` 接上位移與分區;導航(17.14)與 AI 的世界座標資料隨位移移動、cluster graph 接分區;
 > 分區 cell 只依 xz;分區載入的 body 形狀只有 box / sphere;關節跨 cell 的 body 尚未處理(卸載時需整組);f64 完整精度曲線以外的 f64 效能量測。
 > **決定(2026-10-09)**:先做 f32 + origin rebasing + world partition;f64 只做到 `WorldType` 參數化與小世界 parity,完整精度曲線視代價再補。
 > **現況**:全部使用 `f32`(`WorldType`),以維持 bit-identical 決定論。世界尺度上限約為單一關卡。
@@ -4937,7 +4938,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩與布同日完成(切片 7、8);未做的是能力開放順序 B 的其餘各項(角色控制、世界分區、3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩、布、角色控制、分區串流同日完成(切片 7–10);未做的是能力開放順序 B 的其餘各項(3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -5007,7 +5008,12 @@
 > **進度註(2026-12-27,切片 9:角色控制)**:`EmbedWorld.add_character`:一個運動學膠囊剛體加一個 `Mover`,剛體把手就是角色的名字;輸入、蹲下、乘坐、跟隨父實體。
 > 進存檔、雜湊、場景列(`character.N.*`)、換關卡、還原,C-ABI 0.14(8 個函式,綁定 143 → 151)與 Python(`Character`)。靜止的感測區現在會回報運動學物體。
 > `tests/test_world_characters.mojo` 33 項、`tests/test_scene_characters.mojo` 5 項、`tests/test_undo_characters.mojo` 6 項;C、Python 與 Mojo 同場景雜湊相同。200 個角色在 1000 個物體中每 tick 14.4 → 2.14 ms。
-> **未做**:能力開放順序 B 的世界分區串流、3D 水與剛體耦合。
+
+> **進度註(2026-12-27,切片 10:分區串流與世界原點)**:`embed/partition.mojo` 的 `set_streaming` / `stream`:由父子、關節、繩、布、乘坐相連的一整組依觀察者的距離進出,
+> 出去時存成一個小世界的位元組;`EmbedWorld.shift_origin` 以 f64 原點移動整個世界。進存檔、雜湊,C-ABI 0.15(9 個函式,綁定 151 → 160)與 Python。
+> `tests/test_world_stream.mojo` 72 項、`tests/test_world_origin.mojo` 21 項;故意改壞 39 處,抓到 37 處,其餘 2 處改了行為也相同。
+> 10,240 個物體每 tick 66.6 ms,開分區後 946 個在世界裡,4.93 ms 加 `stream` 0.50 ms(只有這些物體的世界是 5.46 ms / 1,000 個)。
+> **未做**:能力開放順序 B 的 3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

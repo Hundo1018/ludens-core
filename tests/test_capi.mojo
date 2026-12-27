@@ -31,6 +31,9 @@ from embed.entities import NO_ENTITY
 from embed.levels import change_level, instantiate
 from embed.scene_io import export_scene
 from embed.characters import CharacterSpec
+from embed.partition import set_streaming, store_scene, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
 from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
 from embed.world import (
@@ -229,6 +232,31 @@ def native_characters() raises -> UInt64:
     for _ in range(30):
         w.physics_tick()
     w.get_off(b, _v(0, 1, 2))
+    for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_stream() raises -> UInt64:
+    """The 0.15 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var part = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = part.add_box(_v(0, -0.5, 0), _v(4, 0.5, 4), 0, True)
+    _ = part.add_box(_v(0, 0.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    var crates = List[Int64]()
+    for i in range(10):
+        _ = w.add_box(_v(Real(8 * i), -0.5, 0), _v(4, 0.5, 4), 0, True)
+        crates.append(w.add_box(_v(Real(8 * i), 0.5, 0), _v(0.5, 0.5, 0.5), 1, False))
+    var top = w.add_box(_v(64, 1.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    _ = w.add_ball_joint(crates[8], top, _v(0, 0.5, 0), _v(0, -0.5, 0))
+    set_streaming(w, StreamSpec(10, 14, 6, False))
+    _ = store_scene(w, export_scene(part), WorldPos(200, 0, 0))
+    for t in range(200):
+        stream(w, [WorldPos(Float64(t) * 0.5, 0, 0)])
+        w.physics_tick()
+        if t == 60:
+            w.shift_origin(_v(32, 0, 0))
+    stream(w, [WorldPos(200, 0, 0), WorldPos(0, 0, 0)])
     for _ in range(30):
         w.physics_tick()
     return w.hash()
@@ -602,6 +630,18 @@ def main() raises:
         args = args and Int(get(kv, "abi14_err", i)) == LD_ERR_ARG
     s.check(args and Int(get(kv, "abi14_err", 8)) == LD_ERR_STALE and Int(get(kv, "abi14_err", 9)) == LD_ERR_STALE and get(kv, "abi14_err", 11) == "1",
             "0.14: a bad radius, model and wish, a box, riding nobody's car, a removed one; nothing changed")
+    var pw = String(bi.str(bi.int(get(kv, "abi15", 0), 16)))
+    s.check(pw == String(native_stream()), "0.15: a partitioned world with a moved origin: C host hash == native (" + pw + ")")
+    s.check(get(kv, "abi15", 2) == "32" and get(kv, "abi15", 4) == "1" and get(kv, "abi15", 6) == "1",
+            "0.15: the origin, a body's place in the world, one stored scene of two groups")
+    s.check(get(kv, "abi15_events", 1) == get(kv, "abi15_events", 3) and get(kv, "abi15_events", 5) == "1",
+            "0.15: what went came back with as many entities and joints, and nothing twice: went "
+            + get(kv, "abi15_events", 1) + ", came " + get(kv, "abi15_events", 3))
+    var bad = 0
+    for i in range(1, 7):
+        bad += Int(Int(get(kv, "abi15_err", i)) == LD_ERR_ARG)
+    s.check(bad == 6 and Int(get(kv, "abi15_err", 8)) == LD_ERR_STATE and Int(get(kv, "abi15_err", 9)) == LD_ERR_STATE
+            and get(kv, "abi15_err", 11) == "1", "0.15: bad radii, observer, shift, event, list and rotation; a call before its time; nothing changed")
     var refused = True
     for i in [1, 2, 3, 4, 5, 6, 7]:
         refused = refused and Int(get(kv, "abi13_err", i)) == LD_ERR_ARG

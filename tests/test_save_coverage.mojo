@@ -14,6 +14,9 @@ from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from embed.entities import NO_ENTITY
 from embed.cloths import ClothSpec
+from embed.partition import set_streaming, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
 from embed.ropes import RopeSpec
 from embed.world import EmbedWorld, save_excludes, unpack_body
 from physics.contact6 import ContactRule
@@ -44,14 +47,16 @@ comptime K_RULE = 22
 comptime K_ROPE = 23
 comptime K_CLOTH = 24
 comptime K_CHARACTER = 25
-comptime K_COUNT = 26
+comptime K_ORIGIN = 26
+comptime K_UNLOADED = 27
+comptime K_COUNT = 28
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
                                "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break",
-                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character"]
+                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character", "origin", "unloaded"]
     return names[k]
 
 
@@ -116,6 +121,12 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
         _ = w.add_cloth(sheet, faces, [w.cloth_pin(0, hs[2])], ClothSpec(0.2))
     elif k == K_CHARACTER:
         w.set_character_input(w.add_character(Vec3(3, 1.2, 0, 0)), Vec3(-2, 0, 0, 0), True)
+    elif k == K_ORIGIN:
+        w.shift_origin(Vec3(8, 0, 0, 0))
+    elif k == K_UNLOADED:
+        _ = w.add_box(Vec3(900, 0, 0, 0), Vec3(1, 1, 1, 0), 1, False)
+        set_streaming(w, StreamSpec(200, 300))
+        stream(w, [WorldPos(0, 0, 0)])
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:

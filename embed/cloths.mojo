@@ -167,7 +167,7 @@ def _mesh(verts: List[Vec3], tris: List[Int], spec: ClothSpec) raises -> MeshClo
 
 struct WorldCloth(Copyable, Movable):
     var spec: ClothSpec
-    var rest: List[Vec3]  # the vertices as they were given, in the world
+    var rest: List[Vec3]  # the vertices as they were given; read for the distances between them, so `shift` leaves them
     var asset: UInt64  # the mesh it was made from, 0 for none
     var mesh: ClothFrame  # where that mesh was put
     var pins: List[ClothPin]
@@ -370,13 +370,29 @@ struct WorldCloth(Copyable, Movable):
                 return False
         return self.spec.wind == o.spec.wind and self.cloth.torn == o.cloth.torn
 
-    def kept(self, m: LevelMap) -> Optional[Self]:
-        """This cloth after `clear_level` renumbered the bodies, or nothing unless it hangs on bodies that all stayed."""
-        if not self.alive or len(self.pins) == 0:
+    def shift(mut self, d: Vec3):
+        """The world's origin moved by `d`."""
+        for i in range(len(self.cloth.x)):
+            self.cloth.x[i] = self.cloth.x[i] - d
+            self.cloth.prev[i] = self.cloth.prev[i] - d
+        self.mesh.pos = self.mesh.pos - d
+        for k in range(len(self.pins)):
+            if self.pins[k].on_body():
+                self.made[k].pos = self.made[k].pos - d
+                self.last[k].pos = self.last[k].pos - d
+            else:
+                self.pins[k].at = self.pins[k].at - d
+
+    def kept(self, m: LevelMap, loose: Bool = False) -> Optional[Self]:
+        """This cloth with the bodies renumbered by `m`, or nothing unless it hangs on bodies that are all in `m`; with
+        `loose` it may also hang on nothing or on points of the world."""
+        if not self.alive or (len(self.pins) == 0 and not loose):
             return None
         var out = self.copy()
         for k in range(len(self.pins)):
             var h = Int64(self.pins[k].id.slot) | (Int64(self.pins[k].id.gen) << 32)
+            if loose and not self.pins[k].on_body():
+                continue
             if not self.pins[k].on_body() or h not in m.bodies:
                 return None
             var now = m.bodies.get(h, 0)

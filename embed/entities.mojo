@@ -341,6 +341,23 @@ struct EntityLayer(Movable):
             p = p.then(chain[i])
         return p
 
+    def shift(mut self, d: Vec3, bset: BodySet[QuatBody6]) raises:
+        """The world's origin moved by `d`, the bodies already have. A carried body that was where its parent has it is
+        there still: what `local` gives now is its place, although the last bits of the body may be others."""
+        for e in self.ecs.query1[Transform]():
+            if self.ecs.parent_of(e).id < 0:
+                var t = self.ecs.get[Transform](e)
+                self.set_local(e, EntityPose(t.translation - d, t.rotation))
+        for e in self.ecs.query1[BodyLocal]():
+            var b = self.ecs.get[BodyLocal](e)
+            var up = self.ecs.parent_of(e)
+            if up.id >= 0 and self.follows(e, bset):
+                b.at = self.world_pose(e, bset)
+            else:
+                b.at.pos = b.at.pos - d
+            self.ecs.set(e, b)
+        self.plan.ok = False
+
     def _live_events(self) -> Int:
         """How many of `sent` will be delivered: an event whose target was removed since is dropped, and is not saved."""
         var n = 0

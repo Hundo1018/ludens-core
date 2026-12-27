@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 14
+ABI_MINOR = 15
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -130,6 +130,12 @@ class CharacterSpecC(Structure):
         ("max_slides", c_int32), ("mask", c_uint32),
         *[(n, c_int32) for n in ("move_model", "coyote_ticks", "buffer_ticks", "max_jumps")],
     ]
+
+
+class StreamSpecC(Structure):
+    """ld_stream_spec (ABI 0.15)."""
+
+    _fields_ = [("load_radius", c_double), ("unload_radius", c_double), ("budget", c_int64), ("vertical", c_int32), ("reserved", c_int32)]
 
 
 class BubbleEventC(Structure):
@@ -253,6 +259,15 @@ PROTOTYPES = {
     "ld_character_get_off": (c_int32, [_W, c_int64, _F, _F, _F]),
     "ld_character_get_state": (c_int32, [_W, c_int64, POINTER(c_int32), POINTER(c_int32), POINTER(c_int64)]),
     "ld_world_character_count": (c_int64, [_W]),
+    "ld_world_shift_origin": (c_int32, [_W, _F, _F, _F]),
+    "ld_world_get_origin": (c_int32, [_W, POINTER(c_double)]),
+    "ld_body_get_world_position": (c_int32, [_W, c_int64, POINTER(c_double)]),
+    "ld_world_set_streaming": (c_int32, [_W, POINTER(StreamSpecC)]),
+    "ld_world_stream": (c_int64, [_W, POINTER(c_double), c_int64]),
+    "ld_world_store_scene": (c_int64, [_W, c_char_p, c_int64, POINTER(c_double), POINTER(_F)]),
+    "ld_world_unloaded_count": (c_int64, [_W]),
+    "ld_stream_event_get": (c_int32, [_W, c_int64, POINTER(c_int64), POINTER(c_int32)]),
+    "ld_stream_event_list": (c_int64, [_W, c_int64, c_int32, POINTER(c_int64), c_int64]),
     # 0.11 (17.97 slice 6)
     "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
     "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),

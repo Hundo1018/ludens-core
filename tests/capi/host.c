@@ -991,6 +991,80 @@ int main(void) {
         ld_world_destroy(sw);
     }
 
+    /* 0.15 (17.97 slice 10): origin and partition (native_stream) */
+    {
+        ld_world *pw = NULL, *part = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &pw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &part);
+        ld_body_add_box(part, 0, -0.5f, 0, 4, 0.5f, 4, 0, 1);
+        ld_body_add_box(part, 0, 0.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        static char pr[65536];
+        int64_t pn = ld_world_export_scene(part, pr, sizeof pr);
+        ld_body crate[10];
+        for (int i = 0; i < 10; i++) {
+            ld_body_add_box(pw, (float)(8 * i), -0.5f, 0, 4, 0.5f, 4, 0, 1);
+            crate[i] = ld_body_add_box(pw, (float)(8 * i), 0.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        }
+        ld_body top = ld_body_add_box(pw, 64, 1.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        ld_joint_add_ball(pw, crate[8], top, 0, 0.5f, 0, 0, -0.5f, 0);
+        double at[3] = {200, 0, 0}, eye[6] = {0, 0, 0, 0, 0, 0}, og[3] = {0, 0, 0}, wp[3] = {0, 0, 0};
+        int64_t early = ld_world_stream(pw, eye, 1), early2 = ld_world_store_scene(pw, pr, pn, at, NULL);
+        ld_stream_spec sp = {10, 14, 6, 0, 0};
+        ld_world_set_streaming(pw, &sp);
+        int64_t stored = ld_world_store_scene(pw, pr, pn, at, NULL);
+        int64_t size[64], went = 0, came = 0, list[16], parcel = -1;
+        int32_t in = -1, right = 1;
+        for (int i = 0; i < 64; i++) size[i] = -1;
+        for (int t = 0; t < 200; t++) {
+            eye[0] = t * 0.5;
+            int64_t n = ld_world_stream(pw, eye, 1);
+            for (int64_t i = 0; i < n; i++) {
+                ld_stream_event_get(pw, i, &parcel, &in);
+                int64_t ents = ld_stream_event_list(pw, i, LD_STREAM_ENTITIES, list, 16);
+                int64_t what = 100 * ents + ld_stream_event_list(pw, i, LD_STREAM_JOINTS, NULL, 0);
+                for (int64_t k = 0; k < ents; k++) right &= ld_entity_alive(pw, list[k]) == in;
+                if (in == 0) {
+                    size[parcel] = what;
+                } else if (size[parcel] >= 0) { /* not one of the stored scene */
+                    went += size[parcel];
+                    came += what;
+                    size[parcel] = -1;
+                } else {
+                    right = 0;
+                }
+            }
+            ld_world_step_ticks(pw, 1);
+            if (t == 60) ld_world_shift_origin(pw, 32, 0, 0);
+        }
+        eye[0] = 200;
+        ld_world_stream(pw, eye, 2);
+        ld_world_step_ticks(pw, 30);
+        uint64_t ph = 0, was = 0, now = 0;
+        ld_world_hash(pw, &ph);
+        ld_world_get_origin(pw, og);
+        ld_body bs[64];
+        int64_t nb = ld_world_get_bodies(pw, bs, NULL, 64);
+        int found = 0;
+        for (int64_t i = 0; i < nb; i++) {
+            ld_body_get_world_position(pw, bs[i], wp);
+            found |= wp[0] == 200;
+        }
+        printf("abi15 %016llx origin %g place %d stored %d\n", (unsigned long long)ph, og[0], found, stored == 2);
+        printf("abi15_events went %lld came %lld right %d\n", (long long)went, (long long)came, right);
+        ld_world_hash(pw, &was);
+        ld_stream_spec narrow = {10, 10, 0, 0, 0};
+        double nowhere[3] = {NAN, 0, 0};
+        float flat[4] = {0, 0, 0, 0};
+        int32_t e0 = ld_world_set_streaming(pw, &narrow), e2 = ld_world_shift_origin(pw, INFINITY, 0, 0);
+        int64_t e1 = ld_world_stream(pw, nowhere, 1), e3 = ld_stream_event_get(pw, 99, NULL, NULL);
+        int64_t e4 = ld_stream_event_list(pw, 0, 4, NULL, 0), e5 = ld_world_store_scene(pw, pr, pn, at, flat);
+        ld_world_hash(pw, &now);
+        printf("abi15_err arg %d %lld %d %lld %lld %lld state %lld %lld same %d\n", e0, (long long)e1, e2, (long long)e3, (long long)e4,
+               (long long)e5, (long long)early, (long long)early2, was == now);
+        ld_world_destroy(pw);
+        ld_world_destroy(part);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

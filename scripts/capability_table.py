@@ -89,8 +89,8 @@ CAPS = [
      None, None, r"phys_character"),
     ("gameplay", "載具 / 船 / 飛行器", ["gameplay/vehicle.mojo", "gameplay/watercraft.mojo", "gameplay/aircraft.mojo"],
      r"def add_vehicle", r"ld_\w*vehicle", None, None, r"vehicle"),
-    ("gameplay", "世界分區串流", ["gameplay/large_world.mojo"], r"WorldPartition|def add_partition", r"ld_\w*partition", None, None,
-     r"large_world"),
+    ("gameplay", "世界分區串流", ["embed/partition.mojo", "gameplay/large_world.mojo"], r"stream: StreamState", r"ld_world_stream",
+     r"set_streaming|K_UNLOADED", "N/A", r"large_world|embed\.partition"),
     ("導航", "navmesh 烘焙與尋路", ["nav/"], r"struct EmbedNav", r"ld_nav_bake", None, None, r"from nav\."),
 ]
 

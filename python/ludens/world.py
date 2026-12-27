@@ -9,7 +9,7 @@ world driven from Python is bit-identical to one driven from C or Mojo.
 from collections import namedtuple
 import ctypes
 import struct
-from ctypes import POINTER, byref, c_float, c_int32, c_int64, c_uint8, c_uint32, c_uint64, c_void_p
+from ctypes import POINTER, byref, c_double, c_float, c_int32, c_int64, c_uint8, c_uint32, c_uint64, c_void_p
 
 from . import _capi as C
 
@@ -18,6 +18,7 @@ BodyState = namedtuple("BodyState", "pos rot vel omega")
 Hit = namedtuple("Hit", "body t point normal")
 ContactEvent = namedtuple("ContactEvent", "tick a b kind feature")
 EntityEvent = namedtuple("EntityEvent", "tick target at other kind code value")
+StreamEvent = namedtuple("StreamEvent", "parcel loaded entities joints ropes cloths")
 
 PRE = C.LD_PHASE_PRE
 ROPE_FREE = C.LD_ROPE_FREE  # what holds an end of a rope, where no body does
@@ -706,6 +707,60 @@ class World:
     @property
     def character_count(self):
         return self._check(C.lib.ld_world_character_count(self._h))
+
+    # -- places in a large world, and loading by distance (ABI 0.15)
+
+    @property
+    def origin(self):
+        """Where the scene's origin is in the world (doubles)."""
+        out = (c_double * 3)()
+        self._check(C.lib.ld_world_get_origin(self._h, out))
+        return tuple(out)
+
+    def shift_origin(self, d):
+        """Move the scene's origin by d: every position is less by d from then on. Use whole numbers."""
+        self._check(C.lib.ld_world_shift_origin(self._h, *_f3(d, "d")))
+
+    def world_position(self, body):
+        """Where a body is in the world (doubles)."""
+        out = (c_double * 3)()
+        self._check(C.lib.ld_body_get_world_position(self._h, _bh(body), out))
+        return tuple(out)
+
+    def set_streaming(self, load_radius, unload_radius, budget=0, vertical=False):
+        """Let `stream` unload what is far from every observer and load it again (ld_world_set_streaming in ludens.h)."""
+        spec = C.StreamSpecC(float(load_radius), float(unload_radius), int(budget), int(bool(vertical)), 0)
+        self._check(C.lib.ld_world_set_streaming(self._h, byref(spec)))
+
+    def stop_streaming(self):
+        """Load everything."""
+        self._check(C.lib.ld_world_set_streaming(self._h, None))
+
+    def stream(self, observers):
+        """Unload and load for observers, a list of places in the world. Once per tick. Returns a `StreamEvent` for every
+        group that went (with what it had: stale now) or came (with what it has now, in the same order)."""
+        flat = [x for o in observers for x in _f3(o, "observer")]
+        n = self._check(C.lib.ld_world_stream(self._h, (c_double * max(1, len(flat)))(*flat), len(observers)))
+        out = []
+        for i in range(n):
+            parcel, loaded, lists = c_int64(), c_int32(), []
+            self._check(C.lib.ld_stream_event_get(self._h, i, byref(parcel), byref(loaded)))
+            for what in range(4):
+                k = self._check(C.lib.ld_stream_event_list(self._h, i, what, None, 0))
+                buf = (c_int64 * max(1, k))()
+                self._check(C.lib.ld_stream_event_list(self._h, i, what, buf, k))
+                lists.append(list(buf[:k]))
+            out.append(StreamEvent(parcel.value, loaded.value == 1, [Entity(self, h) for h in lists[0]], *lists[1:]))
+        return out
+
+    def store_scene(self, rows, at, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Add a scene with its frame at `at` in the world without loading it. Returns the number of groups."""
+        data, _ = self._scene(rows)
+        return self._check(C.lib.ld_world_store_scene(self._h, data, len(data), (c_double * 3)(*_f3(at, "at")), (c_float * 4)(*_quat(rot))))
+
+    @property
+    def unloaded_count(self):
+        return self._check(C.lib.ld_world_unloaded_count(self._h))
 
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))

@@ -23,6 +23,10 @@ from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
 from embed.characters import CharacterSpec
+from embed.partition import set_streaming, store_scene, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
+from embed.scene_io import export_scene
 from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
 from embed.world import EmbedWorld, EVENT_BEGAN, EVENT_ENDED
@@ -86,6 +90,31 @@ def native_characters() raises -> UInt64:
     for _ in range(30):
         w.physics_tick()
     w.get_off(b, _v(0, 1, 2))
+    for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_stream() raises -> UInt64:
+    """The 0.15 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var part = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = part.add_box(_v(0, -0.5, 0), _v(4, 0.5, 4), 0, True)
+    _ = part.add_box(_v(0, 0.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    var crates = List[Int64]()
+    for i in range(10):
+        _ = w.add_box(_v(Real(8 * i), -0.5, 0), _v(4, 0.5, 4), 0, True)
+        crates.append(w.add_box(_v(Real(8 * i), 0.5, 0), _v(0.5, 0.5, 0.5), 1, False))
+    var top = w.add_box(_v(64, 1.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    _ = w.add_ball_joint(crates[8], top, _v(0, 0.5, 0), _v(0, -0.5, 0))
+    set_streaming(w, StreamSpec(10, 14, 6, False))
+    _ = store_scene(w, export_scene(part), WorldPos(200, 0, 0))
+    for t in range(200):
+        stream(w, [WorldPos(Float64(t) * 0.5, 0, 0)])
+        w.physics_tick()
+        if t == 60:
+            w.shift_origin(_v(32, 0, 0))
+    stream(w, [WorldPos(200, 0, 0), WorldPos(0, 0, 0)])
     for _ in range(30):
         w.physics_tick()
     return w.hash()
@@ -316,6 +345,7 @@ def main() raises:
     s.check(String(kv.get("rope_hash", Python.list("?"))[0]) == String(native_ropes()), "0.12: ropes in Python hash like the native run")
     s.check(String(kv.get("cloth_hash", Python.list("?"))[0]) == String(native_cloths()), "0.13: cloths in Python hash like the native run")
     s.check(String(kv.get("character_hash", Python.list("?"))[0]) == String(native_characters()), "0.14: characters in Python hash like the native run")
+    s.check(String(kv.get("stream_hash", Python.list("?"))[0]) == String(native_stream()), "0.15: a partitioned world in Python hashes like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)

@@ -122,11 +122,20 @@ namespace Ludens
         public int buffer_ticks;
         public int max_jumps;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ld_stream_spec
+    {
+        public double load_radius;
+        public double unload_radius;
+        public long budget;
+        public int vertical;
+        public int reserved;
+    }
     public static unsafe class Native
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 14;
+        public const uint LD_ABI_MINOR = 15;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -176,6 +185,10 @@ namespace Ludens
         public const int LD_MOVE_LADDER = 6;
         public const int LD_MOVE_SLIDE = 7;
         public const int LD_MOVE_GLIDE = 8;
+        public const int LD_STREAM_ENTITIES = 0;
+        public const int LD_STREAM_JOINTS = 1;
+        public const int LD_STREAM_ROPES = 2;
+        public const int LD_STREAM_CLOTHS = 3;
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint ld_abi_version();
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -478,5 +491,23 @@ namespace Ludens
         public static extern int ld_character_get_state(ld_world* w, long c, int* out_mode, int* out_on_ground, long* out_ground);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_world_character_count(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_shift_origin(ld_world* w, float dx, float dy, float dz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_get_origin(ld_world* w, double* out_xyz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_body_get_world_position(ld_world* w, long b, double* out_xyz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_world_set_streaming(ld_world* w, ld_stream_spec* spec);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_stream(ld_world* w, double* observers_xyz, long n);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_store_scene(ld_world* w, byte* rows, long n, double* at_xyz, float* rot_xyzw);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_unloaded_count(ld_world* w);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_stream_event_get(ld_world* w, long i, long* out_parcel, int* out_loaded);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_stream_event_list(ld_world* w, long i, int what, long* @out, long cap);
     }
 }

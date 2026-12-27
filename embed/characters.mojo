@@ -266,6 +266,17 @@ struct WorldCharacter(Copyable, Movable):
             and self.wish == o.wish and self.held == o.held and self.pressed == o.pressed
         )
 
+    def shift(mut self, d: Vec3):
+        """The world's origin moved by `d`."""
+        ref m = self.mover
+        m.cc.position = m.cc.position - d
+        m.climb_from = m.climb_from - d
+        m.climb_mid = m.climb_mid - d
+        m.climb_to = m.climb_to - d
+        for k in range(len(m.ladders)):
+            m.ladders[k].lo = m.ladders[k].lo - d
+            m.ladders[k].hi = m.ladders[k].hi - d
+
     def kept(self, m: LevelMap) raises -> Optional[Self]:
         """This character after `clear_level` renumbered the bodies, or nothing when its capsule went."""
         var id = _moved(self.id, m)

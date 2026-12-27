@@ -1975,6 +1975,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for s in range(len(self.softs)):
             self.softs[s].shift(dd)
         self.colliders.shift_static(dd)
+        for k in range(len(self.kin_at)):
+            self.kin_at[k] = Pose6(self.kin_at[k].pos - dd, self.kin_at[k].rot)
 
     def _pose(self, i: Int) -> Pose3:
         """The seam value: everything `ColliderSet` needs from body `i`'s

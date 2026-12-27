@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 14), "abi_version == (0, 14)")
+check(ludens.abi_version() == (0, 15), "abi_version == (0, 15)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -612,6 +612,40 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60
     check(raises(ludens.ArgumentError, lambda: cw.character(floor)) is not None, "a box is no character")
     check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), radius=0)) is not None, "no radius is refused")
     check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), size=1)) is not None, "an unknown field is refused")
+
+# ---------------------------------------- 0.15: partition (test_python_binding's native_stream)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as pw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as part:
+    part.add_box((0, -0.5, 0), (4, 0.5, 4), mass=0, static=True)
+    part.add_box((0, 0.5, 0), (0.5, 0.5, 0.5), mass=1)
+    crates = []
+    for i in range(10):
+        pw.add_box((8 * i, -0.5, 0), (4, 0.5, 4), mass=0, static=True)
+        crates.append(pw.add_box((8 * i, 0.5, 0), (0.5, 0.5, 0.5), mass=1))
+    top = pw.add_box((64, 1.5, 0), (0.5, 0.5, 0.5), mass=1)
+    pw.add_ball_joint(crates[8], top, (0, 0.5, 0), (0, -0.5, 0))
+    check(raises(ludens.StateError, lambda: pw.stream([(0, 0, 0)])) is not None, "stream before set_streaming is refused")
+    pw.set_streaming(10, 14, budget=6)
+    check(pw.store_scene(part.export_scene(), (200, 0, 0)) == 2 and pw.unloaded_count == 2, "a scene is stored in two groups")
+    had, ok_events = {}, True
+    for t in range(200):
+        for e in pw.stream([(t * 0.5, 0, 0)]):
+            ok_events &= all(x.alive == e.loaded for x in e.entities)
+            if e.loaded:
+                ok_events &= had.pop(e.parcel) == (len(e.entities), len(e.joints))
+            else:
+                had[e.parcel] = (len(e.entities), len(e.joints))
+        pw.step_ticks(1)
+        if t == 60:
+            pw.shift_origin((32, 0, 0))
+    check(ok_events, "what comes back has as many entities and joints, all alive")
+    pw.stream([(200, 0, 0), (0, 0, 0)])
+    pw.step_ticks(30)
+    print("stream_hash", pw.hash())
+    check(pw.origin == (32.0, 0.0, 0.0) and any(pw.world_position(b)[0] == 200 for b in pw.bodies()[0]), "places in the world")
+    check(raises(ludens.StateError, pw.export_scene) is not None, "a half-loaded world does not export")
+    pw.stop_streaming()
+    check(pw.unloaded_count == 0 and len(pw.bodies()[0]) == 23, "stopping loads everything")
+    check(raises(ludens.ArgumentError, lambda: pw.set_streaming(5, 5)) is not None, "equal radii are refused")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

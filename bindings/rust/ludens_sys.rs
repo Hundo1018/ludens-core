@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 14;
+pub const LD_ABI_MINOR: u32 = 15;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -53,6 +53,10 @@ pub const LD_MOVE_DRIVE: i32 = 5;
 pub const LD_MOVE_LADDER: i32 = 6;
 pub const LD_MOVE_SLIDE: i32 = 7;
 pub const LD_MOVE_GLIDE: i32 = 8;
+pub const LD_STREAM_ENTITIES: i32 = 0;
+pub const LD_STREAM_JOINTS: i32 = 1;
+pub const LD_STREAM_ROPES: i32 = 2;
+pub const LD_STREAM_CLOTHS: i32 = 3;
 
 pub type ld_body = i64;
 pub type ld_entity = i64;
@@ -178,6 +182,15 @@ pub struct ld_character_spec {
     pub coyote_ticks: i32,
     pub buffer_ticks: i32,
     pub max_jumps: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_stream_spec {
+    pub load_radius: f64,
+    pub unload_radius: f64,
+    pub budget: i64,
+    pub vertical: i32,
+    pub reserved: i32,
 }
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
@@ -335,4 +348,13 @@ extern "C" {
     pub fn ld_character_get_off(w: *mut ld_world, c: ld_body, x: f32, y: f32, z: f32) -> i32;
     pub fn ld_character_get_state(w: *mut ld_world, c: ld_body, out_mode: *mut i32, out_on_ground: *mut i32, out_ground: *mut ld_body) -> i32;
     pub fn ld_world_character_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_shift_origin(w: *mut ld_world, dx: f32, dy: f32, dz: f32) -> i32;
+    pub fn ld_world_get_origin(w: *mut ld_world, out_xyz: *mut f64) -> i32;
+    pub fn ld_body_get_world_position(w: *mut ld_world, b: ld_body, out_xyz: *mut f64) -> i32;
+    pub fn ld_world_set_streaming(w: *mut ld_world, spec: *const ld_stream_spec) -> i32;
+    pub fn ld_world_stream(w: *mut ld_world, observers_xyz: *const f64, n: i64) -> i64;
+    pub fn ld_world_store_scene(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, at_xyz: *const f64, rot_xyzw: *const f32) -> i64;
+    pub fn ld_world_unloaded_count(w: *mut ld_world) -> i64;
+    pub fn ld_stream_event_get(w: *mut ld_world, i: i64, out_parcel: *mut i64, out_loaded: *mut i32) -> i32;
+    pub fn ld_stream_event_list(w: *mut ld_world, i: i64, what: i32, out: *mut i64, cap: i64) -> i64;
 }

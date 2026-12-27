@@ -2776,6 +2776,15 @@ position, velocity and solver value.
 
 @bench benchmarks/bench_large_world.mojo
 
+## Loading and unloading parts of a world (17.97)
+
+`EmbedWorld` keeps only the groups near an observer (bodies joined by parents,
+joints, ropes, cloths and riding go together). The row `parted` should cost
+what `small`, a world of only the bodies in range, costs; `whole` is the same
+world with everything resident.
+
+@bench benchmarks/bench_world_stream.mojo
+
 ## FMA off vs on (17.89)
 
 The reference build targets `x86-64`, which has no FMA, so the native result

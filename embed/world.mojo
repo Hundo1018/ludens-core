@@ -48,10 +48,12 @@ from ecs.entity import Entity
 from ecs.relations import MEMBER_OF
 from ecs.transform import Transform
 from physics2d.dim_mixed import DimChange
+from gameplay.large_world import WorldPos
 from gameplay.movement import MoveMode
 from .characters import CharacterSpec, WorldCharacter
 from .cloths import ClothFrame, ClothPin, ClothSpec, WorldCloth
 from .ropes import RopeEnd, RopeHold, RopeSpec, WorldRope
+from embed.stream_rows import StreamState
 from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
 from .entities import (
     BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
@@ -59,7 +61,7 @@ from .entities import (
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 14
+comptime ABI_MINOR = 15
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -87,6 +89,8 @@ comptime _ROPE_MAGIC = 0x3052444C  # "LDR0": optional rope trailer (ROADMAP 17.9
 comptime _CHAR_INDEX = 4  # from so many characters, one index per tick costs less than a pass over the bodies per query
 comptime _CHAR_MAGIC = 0x3048434C  # "LCH0": optional character trailer (ROADMAP 17.97)
 comptime _CLOTH_MAGIC = 0x3043444C  # "LDC0": optional cloth trailer (ROADMAP 17.97)
+comptime _STREAM_MAGIC = 0x3053444C  # "LDS0": optional unloaded parts (ROADMAP 17.97)
+comptime _ORIGIN_MAGIC = 0x304F444C  # "LDO0": optional world origin (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
@@ -266,6 +270,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var cfg: SolverConfig
     var per_meter: Real  # host length units per meter (17.78; `set_unit_scale`)
     var gravity: Vec3
+    var origin: WorldPos  # 17.97: where the scene's (0, 0, 0) is in the world; `shift_origin` moves it
     var dt: Float64
     var acc: Float64
     var max_steps: Int
@@ -296,6 +301,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var ropes: List[WorldRope]  # 17.97, by rope number
     var cloths: List[WorldCloth]  # 17.97, by cloth number
     var characters: List[WorldCharacter]  # 17.97, by the slot of their capsule
+    var stream: StreamState  # 17.97: what is not loaded (`embed.partition`)
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
@@ -312,6 +318,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.capture = Capture(60)
         self.cfg = SolverConfig()
         self.per_meter = 1
+        self.origin = WorldPos(0, 0, 0)
         self.cfg.broadphase = True
         self.gravity = gravity
         self.dt = dt
@@ -334,6 +341,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.assets = Dict[UInt64, ShapeAsset]()
         self.asset = List[UInt64]()
         self.asset_gen = List[UInt32]()
+        self.stream = StreamState()
         self.material = List[UInt32]()
         self.material_gen = List[UInt32]()
         self.ropes = List[WorldRope]()
@@ -701,9 +709,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self.ents.adopt(self.scene.bset.id_of(slot))
 
     def _despawn_tree(mut self, e: Entity) raises:
-        """Remove `e` and its descendants with their bodies and every joint of those bodies. Raises before the first
-        change when a drive or the fractured object holds one of the bodies."""
-        var gone = self.ents.ecs.rels.subtree(e)
+        """`_despawn_trees` for one."""
+        self._despawn_trees([e])
+
+    def _despawn_trees(mut self, tops: List[Entity]) raises:
+        """Remove `tops`, none below another, and their descendants with their bodies and every joint of those bodies.
+        Raises before the first change when a drive or the fractured object holds one of the bodies."""
+        var gone = List[Entity]()
+        for e in tops:
+            gone.extend(self.ents.ecs.rels.subtree(e))
         var ids = List[BodyId]()
         var hit = List[Bool](length=len(self.scene.bset.bodies), fill=False)
         for x in gone:
@@ -730,7 +744,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             var id = self.ents.body(x)
             if id.slot >= 0:
                 self.ents.unlink(id.index())
-        self.ents.ecs.despawn(e)
+        for e in tops:
+            self.ents.ecs.despawn(e)
         self.ents.plan.ok = False
 
     def _ent(self, h: Int64) raises -> Entity:
@@ -866,6 +881,63 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             x = self.ents.ecs.parent_of(x)
         return False
 
+    def part(self, keep: List[Entity], ropes: List[Int], cloths: List[Int], loose: Bool, mut out: LevelMap) raises -> Self:
+        """A world of only the entities `keep` (parents before their children) with their bodies, what ties those to each
+        other, and what of `ropes` and `cloths` hangs on nothing else; with `loose`, a rope end or a cloth may be free or
+        at a point of the world. `keep[k]` is entity k there, bodies are numbered in the same order, everything is awake
+        and has no contacts. `out` gets the new handles."""
+        var slots = List[Int]()
+        var olds = List[BodyId]()
+        for e in keep:
+            olds.append(self.ents.body(e))
+            if olds[len(olds) - 1].slot >= 0:
+                slots.append(olds[len(olds) - 1].slot)
+        var pick = StatePick(self.scene, slots.copy())
+        var w = Self(self.dt, self.gravity)
+        w.origin = self.origin
+        w.scene = keep_bodies(self.scene, slots.copy())
+        out.joints = List[Int](length=len(self.scene.joints), fill=-1)
+        for k in range(len(pick.joints)):
+            out.joints[pick.joints[k]] = k
+        var ids = List[BodyId]()
+        w.user = List[UInt64](length=len(slots), fill=0)
+        w.material = List[UInt32](length=len(slots), fill=0)
+        w.asset = List[UInt64](length=len(slots), fill=0)
+        w.user_gen = List[UInt32](length=len(slots), fill=w.scene.bset.gen_new)
+        w.material_gen = w.user_gen.copy()
+        w.asset_gen = w.user_gen.copy()
+        for old in olds:
+            if old.slot < 0:
+                ids.append(old)
+                continue
+            var k = pick.to[old.index()]
+            var now = w.scene.bset.id_of(k)
+            ids.append(now)
+            out.bodies[pack_body(old)] = pack_body(now)
+            w.user[k] = self.get_user(pack_body(old))
+            w.asset[k] = self.asset_of(old.index())
+            w.material[k] = self._material_of(old.index())
+        w.ents = self.ents.kept(keep, ids)
+        for k in range(len(keep)):
+            out.entities[pack_entity(keep[k])] = pack_entity(Entity(k, w.ents.ecs.backend.gens[k]))
+        out.ropes = List[Int](length=len(self.ropes), fill=-1)
+        for k in ropes:
+            var kept = self.ropes[k].kept(out, loose)
+            if kept:
+                out.ropes[k] = len(w.ropes)
+                w.ropes.append(kept.take())
+        out.cloths = List[Int](length=len(self.cloths), fill=-1)
+        for k in cloths:
+            var kept = self.cloths[k].kept(out, loose)
+            if kept:
+                out.cloths[k] = len(w.cloths)
+                w.cloths.append(kept.take())
+        for c in self.characters:
+            var kept = c.kept(out)
+            if kept:
+                w._put_character(kept.take())
+        return w^
+
     def clear_level(mut self) raises -> LevelMap:
         """Remove everything that is not persistent: entities, bodies, joints, relations, soft bodies, the fractured
         object, water. What stays is renumbered from 0 in a fixed order (marked entities in id order, each followed by
@@ -886,14 +958,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var keep = List[Entity]()
         for id in order:
             keep.extend(self.ents.ecs.rels.subtree(Entity(id, self.ents.ecs.backend.gens[id])))
-        var slots = List[Int]()
-        var olds = List[BodyId]()
         for e in keep:
             var id = self.ents.body(e)
-            olds.append(id)
             if id.slot < 0:
                 continue
-            slots.append(id.slot)
             if self.fracture_on:
                 for f in range(len(self.fracture.bid)):
                     if self.fracture.alive[f] and self.fracture.nbond[f] > 0 and self.fracture.bid[f] == id:
@@ -907,66 +975,31 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self.ents.set_local(e, p)
             self._let_go(e)
 
-        var pick = StatePick(self.scene, slots.copy())
-        var sc = keep_bodies(self.scene, slots.copy())
         var out = LevelMap()
-        out.joints = List[Int](length=len(self.scene.joints), fill=-1)
-        for k in range(len(pick.joints)):
-            out.joints[pick.joints[k]] = k
-        var ids = List[BodyId]()
-        var user = List[UInt64](length=len(slots), fill=0)
-        var material = List[UInt32](length=len(slots), fill=0)
-        var asset = List[UInt64](length=len(slots), fill=0)
-        var gens = List[UInt32](length=len(slots), fill=sc.bset.gen_new)
-        for old in olds:
-            if old.slot < 0:
-                ids.append(old)
-                continue
-            var k = pick.to[old.index()]
-            var now = sc.bset.id_of(k)
-            ids.append(now)
-            out.bodies[pack_body(old)] = pack_body(now)
-            user[k] = self.get_user(pack_body(old))
-            asset[k] = self.asset_of(old.index())
-            material[k] = self._material_of(old.index())
-        var ents = self.ents.kept(keep, ids)
-        for k in range(len(keep)):
-            out.entities[pack_entity(keep[k])] = pack_entity(Entity(k, ents.ecs.backend.gens[k]))
+        var all_ropes = List[Int]()
+        for k in range(len(self.ropes)):
+            all_ropes.append(k)
+        var all_cloths = List[Int]()
+        for k in range(len(self.cloths)):
+            all_cloths.append(k)
+        var part = self.part(keep, all_ropes, all_cloths, False, out)
         # a snapshot does not hold these, and they are not the level's
-        sc.events_on = self.scene.events_on
-        sc.track_loads = self.scene.track_loads
-        swap(sc.counters, self.scene.counters)
-        swap(sc.log, self.scene.log)
-        var stay = List[WorldRope]()
-        for r in self.ropes:
-            var kept = r.kept(out)
-            out.ropes.append(len(stay) if kept else -1)
-            if kept:
-                stay.append(kept.take())
-        var sheets = List[WorldCloth]()
-        for c in self.cloths:
-            var kept = c.kept(out)
-            out.cloths.append(len(sheets) if kept else -1)
-            if kept:
-                sheets.append(kept.take())
-        var walkers = List[WorldCharacter]()
-        for c in self.characters:
-            var kept = c.kept(out)
-            if kept:
-                walkers.append(kept.take())
-        self.characters = List[WorldCharacter]()
-        self.scene = sc^
-        for c in walkers:
-            self._put_character(c.copy())
-        self.ropes = stay^
-        self.cloths = sheets^
-        self.ents = ents^
-        self.user = user^
-        self.user_gen = gens.copy()
-        self.asset = asset^
-        self.asset_gen = gens.copy()
-        self.material = material^
-        self.material_gen = gens^
+        part.scene.events_on = self.scene.events_on
+        part.scene.track_loads = self.scene.track_loads
+        swap(part.scene.counters, self.scene.counters)
+        swap(part.scene.log, self.scene.log)
+        swap(self.scene, part.scene)
+        swap(self.ropes, part.ropes)
+        swap(self.cloths, part.cloths)
+        swap(self.characters, part.characters)
+        swap(self.ents, part.ents)
+        swap(self.user, part.user)
+        swap(self.user_gen, part.user_gen)
+        swap(self.asset, part.asset)
+        swap(self.asset_gen, part.asset_gen)
+        swap(self.material, part.material)
+        swap(self.material_gen, part.material_gen)
+        self.stream = StreamState()
         self.fracture = FractureSet(Real(1000), 0)
         self.frac_params = List[Float64]()
         self.fracture_on = False
@@ -1603,11 +1636,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self.error = String(e)
         self.scene.release_queries()
         if gone > 0:
-            var stay = List[WorldCharacter](capacity=len(self.characters) - gone)
-            for c in self.characters:
-                if self.scene.bset.is_valid(c.id):
-                    stay.append(c.copy())
-            self.characters = stay^
+            self._drop_characters()
+
+    def _drop_characters(mut self):
+        """Forget those whose body is gone."""
+        var stay = List[WorldCharacter](capacity=len(self.characters))
+        for c in self.characters:
+            if self.scene.bset.is_valid(c.id):
+                stay.append(c.copy())
+        self.characters = stay^
 
     def _settle_characters(mut self):
         for k in range(len(self.characters)):
@@ -2025,6 +2062,41 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Stop recording; the capture stays readable until the next begin."""
         self.capturing = False
 
+    # ------------------------------------------------------------ origin (17.97)
+
+    def shift_origin(mut self, d: Vec3) raises:
+        """Move the origin by `d`: every place becomes `p - d` and nothing else changes. Exact where the places and `d` are
+        multiples of a common power of two (`ContactScene6.shift_origin`), so take `d` from a grid
+        (`gameplay.large_world.RebasedF32`). Raises, with nothing changed, for a `d` that is not finite and while the
+        world has a water tank, whose cells are where they are."""
+        if not _finite3(d):
+            raise Error("shift_origin: the shift must be finite")
+        if self.water_on:
+            raise Error("shift_origin: the world has a water tank")
+        var by = Vec3(d[0], d[1], d[2], 0)
+        self.scene.shift_origin(by)
+        for i in range(len(self.scene.bset.bodies)):
+            if self.scene.colliders.shape[i] == ShapeKind.heightfield and not self.scene.bset.is_removed(i) and self.asset_of(i) == 0:
+                # made from coordinates (`add_heightfield`), its body is at the scene's origin and stays there: contacts are
+                # measured from the body, and after 1.6e7 m of shifts a box on such a field did not come to rest
+                self.scene.bset.bodies[i].set_pose(Pose6(self.scene.bset.bodies[i].position() + by, self.scene.bset.bodies[i].rotation()))
+        for k in range(len(self.ropes)):
+            self.ropes[k].shift(by)
+        for k in range(len(self.cloths)):
+            self.cloths[k].shift(by)
+        for k in range(len(self.characters)):
+            self.characters[k].shift(by)
+        self.ents.shift(by, self.scene.bset)
+        self.origin = WorldPos.from_local(by, self.origin)
+
+    def world_position(self, h: Int64) raises -> WorldPos:
+        """Where the body is in the world."""
+        return WorldPos.from_local(self.scene.bset.bodies[self._id(h).index()].position(), self.origin)
+
+    def local_of(self, p: WorldPos) -> Vec3:
+        """A place in the world as the scene has it."""
+        return p.to_local(self.origin)
+
     # -------------------------------------------------------- save / load
 
     def save(self) -> List[UInt8]:
@@ -2094,6 +2166,16 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 _put(out, UInt64(there))
                 _put(out, UInt64(len(w.b)))
                 out.extend(w.b.copy())
+        if self.origin.x != 0 or self.origin.y != 0 or self.origin.z != 0:
+            _put(out, UInt64(_ORIGIN_MAGIC))
+            for c in [self.origin.x, self.origin.y, self.origin.z]:
+                _put(out, UInt64(c.to_bits()))
+        if not self.stream.is_empty():
+            var w = BinWriter()
+            self.stream.write(w)
+            _put(out, UInt64(_STREAM_MAGIC))
+            _put(out, UInt64(len(w.b)))
+            out.extend(w.b.copy())
         # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
@@ -2142,7 +2224,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user_gen = List[UInt32]()
         var frac_at = -1
         # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths,
-        # characters, water marker, fracture
+        # characters, origin, unloaded parts, water marker, fracture
         var stage = 0
         var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
@@ -2151,6 +2233,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var ncloths = 0
         var cloth_bytes = List[UInt8]()
         var nchars = 0
+        var origin = WorldPos(0, 0, 0)
+        var stream_bytes = List[UInt8]()
         var char_bytes = List[UInt8]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
@@ -2215,6 +2299,22 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 nchars = Int(m)
                 char_bytes.extend(Span(data)[pos : pos + Int(size)])
                 pos += Int(size)
+            elif magic == UInt64(_ORIGIN_MAGIC) and stage < 7:
+                stage = 7
+                var at = List[Float64]()
+                for _ in range(3):
+                    var bits = _get(data, pos)
+                    at.append(Pointer(to=bits).unsafe_bitcast[Float64]()[])
+                    if not isfinite(at[len(at) - 1]):
+                        raise Error("load: bad origin")
+                origin = WorldPos(at[0], at[1], at[2])
+            elif magic == UInt64(_STREAM_MAGIC) and stage < 8:
+                stage = 8
+                var size = _get(data, pos)
+                if size > UInt64(len(data) - pos) or size == 0:
+                    raise Error("load: length mismatch of the unloaded parts")
+                stream_bytes.extend(Span(data)[pos : pos + Int(size)])
+                pos += Int(size)
             elif magic == UInt64(_WATER_MAGIC):
                 raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
@@ -2247,6 +2347,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             chars.append(c^)
         if hr.at != len(hr.d):
             raise Error("load: character part length mismatch")
+        var stream = StreamState()
+        if len(stream_bytes) > 0:
+            var sr = BinReader(stream_bytes^)
+            stream = StreamState.read(sr, len(sc.joints), nropes, ncloths)
+            if sr.at != len(sr.d):
+                raise Error("load: length mismatch of the unloaded parts")
         var ents = EntityLayer.from_words(ent_words, sc.bset) if len(ent_words) > 0 else EntityLayer()
         if frac_at >= 0:
             var fp = frac_at + 8
@@ -2294,6 +2400,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.ents = ents^
         self.tick = tick
         self.acc = acc
+        self.origin = origin
+        self.stream = stream^
         self.user = user^
         self.user_gen = user_gen^
         self.asset.clear()

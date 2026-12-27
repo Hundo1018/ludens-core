@@ -99,7 +99,7 @@
 "gameplay.interpolation" = { status = "pending", issue = 159 }
 "gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
-"gameplay.large_world" = { status = "pending", issue = 159 }
+"gameplay.large_world" = { status = "exposed" }
 "gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
 "gameplay.movement" = { status = "exposed" }
