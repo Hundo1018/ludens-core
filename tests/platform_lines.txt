@@ -32,6 +32,7 @@ tests/test_crowd.mojo	  crowd: door/force time # min sep # late #
 tests/test_crowd.mojo	  crowd: door/rvo time # min sep # late #
 tests/test_crowd.mojo	  crowd: swap/force time # min sep # late #
 tests/test_diff_boxes.mojo	   bounces, e = # : most contact points # | largest distance # m | largest angle # degrees 
+tests/test_diff_boxes.mojo	   dropped on a corner, spinning : most contact points # | largest distance # m | largest angle # degrees 
 tests/test_diff_boxes_batch.mojo	   eight worlds : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
 tests/test_diff_boxes_batch.mojo	   one is not a number : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
 tests/test_diff_boxes_batch.mojo	   one overflows : numbers that differ # | largest relative difference of a gradient # | frames with another number of points than world #: # | nodes #
@@ -53,19 +54,28 @@ tests/test_fluid_momentum.mojo	  k # default: residual #  k # default: #  k # fi
 tests/test_fracture.mojo	  L chain: bonds within parts # across parts #
 tests/test_fracture.mojo	  L grouped: cells # -> bodies # ( # compounds ) vs # hull bodies; mass # vs # ; bonds within parts # across parts # (hulls: # )
 tests/test_fracture.mojo	  bricks: # fragments, asleep # of # on rigid bodies, islands # , on crate # , on ledge # , lowest centre # , soft top moved # , crate sag # , max speed #
+tests/test_fracture.mojo	  nine shots: live bonds # on average, at least #
 tests/test_fracture.mojo	  shards: # fragments, asleep # of # on rigid bodies, islands # , on crate # , on ledge # , lowest centre # , soft top moved # , crate sag # , max speed #
 tests/test_fracture.mojo	  shot: broke # bonds, thrown through # , left in line # , live bonds # of # , ball z #
+tests/test_fracture.mojo	  snapshot: bonds broken after restore # vs # , live # vs #
 tests/test_fracture_save.mojo	after # more ticks: events # / # live welds # / #
 tests/test_fracture_save.mojo	saved at tick #: # bytes, # fracture events so far, # welds live
 tests/test_fsi.mojo	  density ratio # : launched at # m/s, after # s v = #  max |v| #  finite True
 tests/test_fsi_added_mass.mojo	  ratio # at # m/s, # s: plain max |v| # finite True ;  implicit: v # max |v| #
 tests/test_hull.mojo	  edge across edge, hulls against boxes: pairs # apart # missed # | worst normal # deg, depth # m, point # m
 tests/test_hull_irregular.mojo	   # balls of # corners on a box : awake after # s # | last asleep at step # | lowest corner # to # mm
+tests/test_hull_irregular.mojo	   # balls of # corners on a hull : awake after # s # | last asleep at step # | lowest corner # to # mm
 tests/test_hull_irregular.mojo	   # balls of # corners on a mesh : awake after # s # | last asleep at step # | lowest corner # to # mm
 tests/test_hull_irregular.mojo	   # cubes with their corners moved by up to # on a box : awake after # s # | last asleep at step # | lowest corner # to # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a box with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a box without CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
 tests/test_hull_irregular.mojo	   # stretched hulls on a grid with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a grid with CCD, their own inertia : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_hull_irregular.mojo	   # stretched hulls on a hull with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
 tests/test_hull_irregular.mojo	   # stretched hulls on a mesh with CCD : awake after # s # | a corner under the floor # | last asleep at step # | lowest corner # mm
+tests/test_impact_time.mojo	     ball hinged to a box : off the differences by #
 tests/test_impact_time.mojo	   box into a row : derivative off the exact one by # %, with # substeps # %, without the option # %
+tests/test_landing_stack.mojo	   # boxes landing at # m/s: aside by # mm; # mm off: mean # worst #
 tests/test_lbm27_poiseuille.mojo	  worst profile error / umax: tau # #  tau # #
 tests/test_lbm_cumulant.mojo	  double shear layer, nu #: BGK survives # steps, cumulant # (of #)
 tests/test_lbm_cumulant.mojo	  with Cs #: energy ratio BGK # (diverged unless in (#, #]) cumulant # ; Cs #: BGK # cumulant #
@@ -98,11 +108,24 @@ tests/test_serialize.mojo	  blob bytes: #
 tests/test_sim_cache.mojo	  cloth # points x # frames: cache # bytes vs raw # ( # % )  max error #
 tests/test_sim_cache_pack.mojo	  # mm plain # bytes (test_sim_cache records # on x## (no FMA) and # where the compiler contracts to FMA (aarch#)), version # ;  packed version #
 tests/test_skin_vectors.mojo	checksum DLB #  LBS #
+tests/test_soft_surface.mojo	  debris offset # corners inside # stored J # moved m #
+tests/test_softcouple.mojo	  capsule drape: min gap # mean x #
+tests/test_softcouple.mojo	  sphere drape: min gap # cube top # mean x #
+tests/test_softfriction.mojo	  bump perch: off the axis, height mu=# # #  mu=# # #
+tests/test_solver_stress.mojo	  # / # / # tower: worst overlap off #  ratio # #   top drop off #  ratio # #
 tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke False  bullet max x #  worst sink #  asleep again #
+tests/test_solver_stress.mojo	  (ratio off) asleep at step #  woke True  bullet max x #  worst sink #  asleep again #
 tests/test_solver_stress.mojo	  box teleported # cm into a stack: max speed #  horizontal separation after # s #
 tests/test_solvers.mojo	*   convection-diffusion n #: GMRES(#) # steps error # ;  + Jacobi # error # ;  BiCGStab + Jacobi converged True error #
 tests/test_sph.mojo	  dt=#/# -> rho/rest: #  max|v|: #
 tests/test_sysid_boxes.mojo	   column of #, mu #, e # : largest error of # starts # | # rollouts
+tests/test_tall_stacks.mojo	   # x # x # : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   # x # x # coloured : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   # x # x # islands in parallel : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   # x # x # touching : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   # x # x #, # cm apart : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   # x # x #, # substeps : all asleep at step # drift m # top lower by m #
+tests/test_tall_stacks.mojo	   one column of # : all asleep at step # drift m # top lower by m #
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #
