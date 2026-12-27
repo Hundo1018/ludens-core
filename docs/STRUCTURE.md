@@ -1001,7 +1001,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 25 modules, 212 public declarations
+## collision (layer 3) — 25 modules, 217 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1083,10 +1083,10 @@ Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
 - `def shapes_reach(colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Float32, rj: Float32, pose_i: Pose3, pose_j: Pose3, mi: StepMotion, mj: StepMotion, gap: Float32) -> Bool`
 - `def speculative_margin(vel_a: Vec3, vel_b: Vec3, spec_dt: Float32, base: Float32 = 0.02) -> Real`
 - `def sphere_triangle_manifold(c: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
-- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
+- `def try_compound_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach(), keep: Float32 = 0.02)`
 - `def try_mesh_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], keep: Float32 = 0.02, move: Approach = Approach(), sweep: Bool = False)`
 - `def try_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, vel_i: Vec3, vel_j: Vec3, spec_dt: Float32, mut out: ScratchList[RawContact], mut sensors: ScratchList[RawContact], margin_base: Float32 = 0.02, omega_i: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")), omega_j: Vec3 = SIMD(Float32("0"), Float32("0"), Float32("0"), Float32("0")))`
-- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach())`
+- `def try_sdf_pair(colliders: ColliderSet, i: Int, j: Int, pose_i: Pose3, pose_j: Pose3, margin: Float32, mut out: ScratchList[RawContact], move: Approach = Approach(), keep: Float32 = 0.02)`
 - aliases: `TOUCH_SHARE`
 
 ### `collision/gpu_narrow.mojo`
@@ -1113,7 +1113,8 @@ Convex-hull contact: arbitrary convex shapes in the production solver.
 Contact manifolds: multi-point contact geometry for angular dynamics.
 - trait `ManifoldNarrowPhase` — 0 methods
 - struct `AABBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
-- struct `Approach` — 5 methods
+- struct `Approach` — 6 methods
+- struct `AxisPoint` — 0 methods
 - struct `BoxAxis` — 0 methods
 - struct `ContactManifold` — 5 methods
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
@@ -1121,24 +1122,27 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
 - struct `StepMotion` — 5 methods
 - `def box_box_axis(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> Optional[BoxAxis]`
-- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> ContactManifold[Int(3)]`
+- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0"), move: Optional[Approach] = None) -> ContactManifold[Int(3)]`
 - `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
-- `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[Float32, Int(2)]]`
+- `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[AxisPoint, Int(2)]]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
 - `def capsule_sphere_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cs: Vec3, rs: Float32) -> ContactManifold[Int(3)]`
 - `def flat_on_edge(m: ContactManifold[Int(3)], ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32, level: Float32, slop: Float32) -> ContactManifold[Int(3)]`
 - `def incident_face(iax: Axes3, nf: Vec3) -> Tuple[Int, Float32]`
+- `def side_room(gap: Float32, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Float32, Bool]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
 - `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3, move: Approach = Approach()) -> List[Int]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
-- aliases: `Axes3`, `MAX`, `dim`
+- aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `dim`
 
 ### `collision/manifold_field.mojo`
 Contact manifolds over any `SolverField` scalar: the shape pairs of `collision.manifold`, with derivatives and in batches (ROADMAP 17.84).
+- struct `ApproachF` — 2 methods
 - struct `FieldManifold` — 2 methods
+- struct `StepMotionF` — 2 methods
 - `def axes_lane[F: SolverField](ax: AxesF[F], k: Int) -> Axes3`
-- `def box_box_field[F: SolverField](ca: V3[F], axa: AxesF[F], ha: V3[F], cb: V3[F], axb: AxesF[F], hb: V3[F], spec: F) -> FieldManifold[F]`
+- `def box_box_field[F: SolverField](ca: V3[F], axa: AxesF[F], ha: V3[F], cb: V3[F], axb: AxesF[F], hb: V3[F], spec: F, move: Optional[ApproachF[F]] = None) -> FieldManifold[F]`
 - `def capsule_box_field[F: SolverField](cc: V3[F], cax: V3[F], hl: F, r: F, cb: V3[F], axb: AxesF[F], hb: V3[F]) -> FieldManifold[F]`
 - `def capsule_capsule_field[F: SolverField](ca: V3[F], axa: V3[F], ha: F, ra: F, cb: V3[F], axb: V3[F], hb: F, rb: F) -> FieldManifold[F]`
 - `def capsule_sphere_field[F: SolverField](cc: V3[F], cax: V3[F], hl: F, r: F, cs: V3[F], rs: F) -> FieldManifold[F]`
@@ -1501,7 +1505,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 93 modules, 549 public declarations
+## physics (layer 4) — 93 modules, 550 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1676,7 +1680,6 @@ Contact constraints and their sequential-impulse solve (audit F11, cluster 1 + 8
 - `def soft_sweep_prepared[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, max_push: Float32 = Float32("4"))`
 - `def solve_color_parallel[B: Body6, F: Int](mut bset: BodySet[B], mut pairs2: List[ContactConstraint], mut cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def solve_contact[B: Body6, F: Int](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, c: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, max_push: Float32 = Float32("4"))`
-- `def solve_point[B: Body6](mut bset: BodySet[B], ia: Int, ib: Int, n: Vec3, p: Vec3, depth: Float32, dt: Float32, acc: Float32) -> Real`
 - `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
 - `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def warm_start_contacts[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int)`
@@ -2104,6 +2107,7 @@ Point caches: lossy, seekable per-frame point arrays (ROADMAP 17.63).
 Soft-body substep and its two-way coupling with rigid bodies (audit F11, cluster 12): XPBD lattice predict / edge solve / velocity finalize, and the particle-vs-collider pushout with sweep, Coulomb friction and the eq...
 - `def soft_fric[B: Body6](bset: BodySet[B], b: Int, x0: Vec3, pv: Vec3, nw: Vec3, nrm: Vec3, h: Float32, mu: Float32) -> Vec3`
 - `def softbody_pass[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, h_step: Float32, gravity: Vec3, iters: Int, ccd: Bool, step: Int = Int(0), mesh_lead: Float32 = Float32("0"), kin_mesh: List[Int] = List(), kin_at: List[Pose6] = List())`
+- `def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Float32], h: Float32)`
 
 ### `physics/soft_water.mojo`
 Soft bodies and cloth in still water (ROADMAP 17.59): the analytic `WaterVolume` of `physics.fields` (a horizontal surface, a footprint, a density), applied to particles instead of rigid shapes.
@@ -2113,13 +2117,14 @@ Soft bodies and cloth in still water (ROADMAP 17.59): the analytic `WaterVolume`
 ### `physics/softbody.mojo`
 Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 - struct `SEdge` — 0 methods
+- struct `SFace` — 0 methods
 - struct `SP` — 0 methods
 - struct `SoftBody` : ContinuumSolver — 14 methods
 
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 121 methods
+- struct `ContactScene6` — 120 methods
 - struct `ForceMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
