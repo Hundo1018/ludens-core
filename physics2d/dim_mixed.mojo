@@ -77,8 +77,10 @@ anything. One that reaches farther lies on a 2D body when
 
 So on a plane seen from the side, and without gravity, what leans through the
 plane stands on the 2D bodies with its cross-section, unless it swings down on them
-(`_tips_on`). A pair that lay on each
-other in the last tick goes on doing so while the second holds, however deep
+(`_tips_on`). What hangs in front of the floor that it stands on, below the
+floor's top, does not swing down on the next block or tile of that floor
+(`_foot`, #427), and nothing swings down on an edge that gravity presses it on.
+A pair that lay on each other in the last tick goes on doing so while the second holds, however deep
 the plate is, until the way out in the plane is the shorter one. In a gap that
 is narrower than the body, that way leads into the next 2D body: it goes on
 lying on both, and one that rims hold from opposite sides comes down on them.
@@ -214,6 +216,7 @@ from .dim_over import (
     points_over,
     plate_cast,
     plate_gap,
+    nearest_on,
     FACE_DEPTH,
     OVER_MAX,
     STEEPEST,
@@ -1092,6 +1095,7 @@ struct _Slice(Copyable, ImplicitlyCopyable, Movable):
     var placed: Poly2  # the cross-section, plane coordinates
     var v: Vec2  # the body's velocity in the plane
     var half: Vec2  # of its shadow's bounds, about `centre`
+    var foot: Real  # how far down along gravity from its centre it stands on a 2D body with its cross-section; `Real.max` when it does not
 
     def misses(self) -> Bool:
         return not self.across and self.sides == 0
@@ -2357,7 +2361,7 @@ struct MixedWorld(Movable):
         var pl = self.planes[pk]
         var pc = pl.to_plane(self.w3.c[i])
         var side = ABOVE if pc[2] > 0 else BELOW
-        var out = _Slice(pk, i, False, False, 0, 0, 0, pc, side, Poly2(), Vec2(0, 0), Vec2(0, 0))
+        var out = _Slice(pk, i, False, False, 0, 0, 0, pc, side, Poly2(), Vec2(0, 0), Vec2(0, 0), Real.max)
         var zone = self.w3.sensor[i]
         var lies = not zone and self.w3.motion[i] == Motion.dynamic
         var far = abs(pc[2])
@@ -2575,6 +2579,27 @@ struct MixedWorld(Movable):
             near = min(near, mp.separation)
             if closing > 0:
                 beside = min(beside, max(mp.separation, Real(0)) / closing)
+        # below the top of the floor that it stands on it hangs in front of that
+        # floor, and does not come down on the next piece of it; and where
+        # gravity presses it on an edge of the plate its cross-section comes to
+        # stand on that
+        var g = self.w3.gravity
+        var down = Vec2(dot(g, look.u), dot(g, look.v))
+        var kept = List[OverPoint](capacity=len(pts))
+        for p in pts:
+            var press = -dot2(p.n2, down)
+            if not p.level and press > 0 and Real(2) * press * press > dot2(p.n2, p.n2) * dot(g, g):
+                continue
+            if s.foot < Real.max:
+                var at = look.at + Vec2(dot(p.r, look.u), dot(p.r, look.v))
+                if not plate.holds(at):
+                    at = nearest_on(plate.s[], at)
+                if dot2(at - look.at, down) >= s.foot:
+                    continue
+            kept.append(p)
+        pts = kept^
+        if len(pts) == 0:
+            return False
         if near <= LINEAR_SLOP:
             # it touches that: only a surface that is almost in the plane lies on it
             for p in pts:
@@ -3220,6 +3245,8 @@ struct MixedWorld(Movable):
                 if self.w3.alive[i]:
                     self.pair_tests += len(all)
                     var s = self._slice(pk, i, dt)
+                    if s.across and s.tips != 0:
+                        s.foot = self._foot(s, all, dt)
                     self._meet_plane(s, all, dt)
                     if self._has_tiles(pk):
                         self._meet_map(s, dt)
@@ -3276,6 +3303,8 @@ struct MixedWorld(Movable):
                 if sensing and (self.w3.sensor[i] or self.w2s[pk]._sensors):
                     self.pair_tests += _resting_near(self.w2s[pk], True, Place.sleep, box, near)
                 sort(near)
+            if s.across and s.tips != 0:
+                s.foot = self._foot(s, near, dt)
             self._meet_plane(s, near, dt)
             if tiles and sees:
                 self._meet_map(s, dt)
@@ -3480,6 +3509,39 @@ struct MixedWorld(Movable):
                 var p = found[k]
                 pts.append(p)
                 on.append(CellMark(max(sheet.cell_at(look.down(p.r) - p.n2 * p.sep, g.cell), 0), sheet.side))
+
+    def _foot(self, s: _Slice, near: List[Int], dt: Real) -> Real:
+        """`_Slice.foot`, of the highest of the 2D bodies `near` and tiles that
+        it stands on or can come to stand on in this tick."""
+        var pk = s.plane
+        var foot = Real.max
+        for k in range(len(near)):
+            var j = near[k]
+            if self.w2s[pk].sensor[j] or not self._filter_ok(pk, s.a, j):
+                continue
+            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j]
+            foot = min(foot, self._level(s, collide(self.w2s[pk].world_shape[j], s.placed, spec).flipped()))
+        if self._has_tiles(pk):
+            for t in self._touched_cells(s, False, dt):
+                foot = min(foot, self._level(s, t.m))
+        return foot
+
+    def _level(self, s: _Slice, m: Manifold2) -> Real:
+        """`_Slice.foot` for what the cross-section of `s` touches with `m`;
+        `Real.max` when gravity does not press it on that."""
+        var pl = self.planes[s.plane]
+        var g = self.w3.gravity
+        var down = Vec2(dot(g, pl.u), dot(g, pl.v))
+        var on = dot2(down, m.normal)
+        var out = Real.max
+        if m.count == 0 or on <= 0 or Real(2) * on * on <= dot(g, g):
+            return out
+        for q in range(m.count):
+            var p = m.point(q)
+            # at the surface of the floor, not where the body has sunk in to
+            var at = dot2(p.point - Vec2(s.centre[0], s.centre[1]), down) - max(-p.separation, Real(0)) * on
+            out = min(out, at - LINEAR_SLOP * sqrt(dot(g, g)))
+        return out
 
     def _meet_plane(mut self, s: _Slice, near: List[Int], dt: Real):
         """The contacts of a 3D body with those of the 2D bodies `near` that it
