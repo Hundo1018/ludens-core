@@ -521,7 +521,8 @@ struct World2(Movable):
         self.one_way[i] = on
 
     def add_force(mut self, id: BodyId2, f: Vec2) raises:
-        """Applied at the centre of mass during the next step, then cleared."""
+        """Applied at the centre of mass, whole at the start of the next
+        step (`World.add_force`), then cleared."""
         var i = self._check(id, "add_force")
         self.force[i] = self.force[i] + f
         self._wake(i)
@@ -591,8 +592,8 @@ struct World2(Movable):
             for p in range(self.contacts[k].first, self.contacts[k].first + self.contacts[k].count):
                 push = push or self.points[p].normal_impulse > 0
             pushed.append(push)
-        for _ in range(self.substeps):
-            self._integrate_velocities(h, given)
+        for k in range(self.substeps):
+            self._integrate_velocities(h, dt if k == 0 else 0, given)
             self._warm_start()
             self._solve(inv_h, soft, static_soft, True)
             self._integrate_positions(h)
@@ -658,8 +659,8 @@ struct World2(Movable):
         """The mean velocity of body i in the tick when nothing touches it."""
         if self.motion[i] != Motion.dynamic:
             return self.v[i]
-        var g = self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]
-        return self.v[i] + g * (dt * Real(self.substeps + 1) / Real(2 * self.substeps))
+        var dv = self.gravity * self.gravity_scale[i] * (dt * Real(self.substeps + 1) / Real(2 * self.substeps)) + self.force[i] * (self.inv_m[i] * dt)
+        return self.v[i] + dv
 
     def _passes(self, i: Int, j: Int, m: Manifold2, dt: Real) -> Bool:
         """Is body i a circle that goes by body j in this tick? A one-way
@@ -843,14 +844,15 @@ struct World2(Movable):
                             sp.tangent_impulse = self.prev_points[q].tangent_impulse
                 self.points[p] = sp
 
-    def _integrate_velocities(mut self, h: Real, mut given: List[Float64]):
+    def _integrate_velocities(mut self, h: Real, push: Real, mut given: List[Float64]):
+        """`push` as in `World._integrate_velocities`."""
         for i in range(len(self.alive)):
             if not self.alive[i] or not self.awake[i] or self.motion[i] != Motion.dynamic:
                 continue
-            var dv = (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            var dv = self.gravity * self.gravity_scale[i] * h + self.force[i] * (self.inv_m[i] * push)
             given[i] += Float64(self.mass[i] * dot2(dv, self.v[i] + dv * Real(0.5)))
             var v = self.v[i] + dv
-            var w = self.w[i] + h * self.inv_i[i] * self.torque[i]
+            var w = self.w[i] + push * self.inv_i[i] * self.torque[i]
             v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
             self.v[i] = v

@@ -1474,6 +1474,10 @@ struct World[D: Int](Movable):
 
     def add_force(mut self, id: BodyId, f: Self.V, wake: Bool = True) raises:
         """A force at the centre of mass during the next step (N, world axes).
+        It acts whole at the start of the step, gravity in every substep: a
+        spring made with it keeps its amplitude, and a force that cancels
+        gravity lets the body rise by g dt (1 - 1/substeps) / 2 a second. To
+        hover, set the gravity scale to 0.
         With `wake=False` a sleeping body ignores it, here and in the three
         functions below, and an awake one can fall asleep under it: for a
         controller that pushes its body in every step."""
@@ -1917,8 +1921,8 @@ struct World[D: Int](Movable):
         var static_soft = Soft.make(Real(2) * hz, self.contact_zeta, h)
         self._prepare()
         self._prepare_joints(dt, h)
-        for _ in range(self.substeps):
-            self._integrate_velocities(h)
+        for k in range(self.substeps):
+            self._integrate_velocities(h, dt if k == 0 else 0)
             self._warm_start()
             self._warm_start_joints()
             self._solve_joints(h, True)
@@ -2596,10 +2600,10 @@ struct World[D: Int](Movable):
         """The mean velocity of body i in the tick when nothing touches it."""
         if self.motion[i] != Motion.dynamic:
             return self.v[i]
-        var g = self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]
+        var dv = self.gravity * self.gravity_scale[i] * (dt * Real(self.substeps + 1) / Real(2 * self.substeps)) + self.force[i] * (self.inv_m[i] * dt)
         if self._locks and self.locked[i]:
-            g = g * self.free_lin[i]
-        return self.v[i] + g * (dt * Real(self.substeps + 1) / Real(2 * self.substeps))
+            dv = dv * self.free_lin[i]
+        return self.v[i] + dv
 
     def _passes(self, i: Int, j: Int, m: Self.M, dt: Real) -> Bool:
         """Is body i a ball that goes by body j in this tick? A one-way
@@ -2943,17 +2947,21 @@ struct World[D: Int](Movable):
             if self.motion[i] == Motion.dynamic:
                 self._energy[i] = self._kinetic(i)
 
-    def _integrate_velocities(mut self, h: Real):
+    def _integrate_velocities(mut self, h: Real, push: Real):
+        """`push`: the time for which the forces and torques of the tick act
+        here. All of the tick in the first substep, none in the others: a
+        spring that a game makes with them gains energy when they are spread
+        (#434). Gravity is spread."""
         if self._impact:
             self._book_loss()
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var dv = (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            var dv = self.gravity * self.gravity_scale[i] * h + self.force[i] * (self.inv_m[i] * push)
             self._given[i] += Float64(self.mass[i] * vdot[Self.D](dv, self.v[i] + dv * Real(0.5)))
             var v = self.v[i] + dv
-            var w = self.w[i] + ang_accel[Self.D](self.inv_i[i], self.torque[i], h)
+            var w = self.w[i] + ang_accel[Self.D](self.inv_i[i], self.torque[i], push)
             v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
             if self._locks and self.locked[i]:
