@@ -33,6 +33,14 @@ impacts took: x 4e18 after 120 ticks at restitution 1.
      the plate, and a row left with up to 79 times its momentum). The plate
      against a static wall: no tick adds more than a quarter of the first
      energy (3.1 times before).
+  8. The same rows without the option, free and at a wall (issue #354): no
+     tick adds more than 1e-3 of the first energy (up to 0.095 before: the
+     impulses of the impact were still on the contacts in the ticks after it
+     and pushed the row apart), and a free row keeps its momentum.
+  9. A box that starts up to 0.15 m inside a smooth 45 degree slope is as
+     fast as gravity makes it, within 0.05 m/s after 0.25 s. A limit that took
+     the work of gravity from how far the box moved counted the push out of
+     the slope as a climb: 0.14 to 0.61 m/s instead of 1.77.
 """
 
 from std.memory import bitcast
@@ -306,16 +314,40 @@ def main() raises:
         var free = Row()
         var held = Row()
         var other = 0
+        var bare = Row()
         for seed in range(500):
             var r = row_into_plate[2](seed, False, 10) if d == 2 else row_into_plate[3](seed, False, 10)
             var plain = row_into_plate[2](seed, False, 0) if d == 2 else row_into_plate[3](seed, False, 0)
             other += Int(r.hash != plain.hash)
             free.join(r)
+            bare.join(plain)
+            if seed < 250:
+                bare.rise = max(bare.rise, (row_into_plate[2](seed, True, 0) if d == 2 else row_into_plate[3](seed, True, 0)).rise)
             held.join(row_into_plate[2](seed, True, 10) if d == 2 else row_into_plate[3](seed, True, 10))
         for seed in [745, 935, 1452, 2056, 2138, 2823, 3100, 3640]:
             held.join(row_into_plate[2](seed, True, 10) if d == 2 else row_into_plate[3](seed, True, 10))
         var tag = String(d) + "D, rows of light boxes into a heavy plate: "
         s.eqi(other, 0, tag + "of 500 free ones differ from a world without max_mass_ratio")
         s.check(free.low > 0.9999 and free.high < 1.0001, tag + "the momentum over the first: " + String(free.low) + " to " + String(free.high))
+        s.check(bare.rise < 1e-3, tag + "without max_mass_ratio no tick adds energy (#354), most over the first: " + String(bare.rise))
+        s.check(bare.low > 0.9999 and bare.high < 1.0001, tag + "and the momentum over the first: " + String(bare.low) + " to " + String(bare.high))
         s.check(held.rise < 0.25, tag + "at a wall, the most energy one tick adds, over the first: " + String(held.rise))
+
+    # 9. pushed out of a smooth slope while sliding (the slope lies along x, gravity is tilted)
+    var g9: Real = 7.0710678
+    for deep in [Real(0), Real(0.05), Real(0.15)]:
+        var a = World[2](Vec2(g9, -g9))
+        a.friction[a.add_body(Poly2.box(100, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static).slot] = 0
+        var ab = a.add_body(Poly2.box(0.3, 0.2), Vec2(0, 0.2 - deep), Rot2.identity(), Motion.dynamic).slot
+        a.friction[ab] = 0
+        var b = World[3](Vec3(g9, -g9, 0, 0))
+        b.friction[b.add_body(Shape3.box(100, 0.5, 5), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static).slot] = 0
+        var bb = b.add_body(Shape3.box(0.3, 0.2, 0.2), Vec3(0, 0.2 - deep, 0, 0), Quat.identity(), Motion.dynamic).slot
+        b.friction[bb] = 0
+        for _ in range(15):
+            a.step(DT)
+            b.step(DT)
+        var tag = " m inside a smooth slope: after 0.25 s as fast as gravity makes it"
+        s.almost(Float64(a.v[ab][0]), Float64(g9) * 0.25, "2D, " + String(deep) + tag, tol=0.05)
+        s.almost(Float64(b.v[bb][0]), Float64(g9) * 0.25, "3D, " + String(deep) + tag, tol=0.05)
     s.finish()
