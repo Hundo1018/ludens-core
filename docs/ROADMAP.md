@@ -4972,7 +4972,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩、布、角色控制、分區串流同日完成(切片 7–10);未做的是能力開放順序 B 的其餘各項(3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩、布、角色控制、分區串流同日完成(切片 7–10),3D 水與剛體耦合也在同日完成(切片 11)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -5047,7 +5047,11 @@
 > 出去時存成一個小世界的位元組;`EmbedWorld.shift_origin` 以 f64 原點移動整個世界。進存檔、雜湊,C-ABI 0.15(9 個函式,綁定 151 → 160)與 Python。
 > `tests/test_world_stream.mojo` 72 項、`tests/test_world_origin.mojo` 21 項;故意改壞 39 處,抓到 37 處,其餘 2 處改了行為也相同。
 > 10,240 個物體每 tick 63.4 ms;開分區後平均 963 個在世界裡,5.29 ms 加 `stream` 0.38 ms,比只有同一批物體的世界(5.39 ms)多 5.3 %。
-> **未做**:能力開放順序 B 的 3D 水與剛體耦合。
+
+> **進度註(2026-12-27,切片 11:3D 水與剛體耦合)**:`EmbedWorld.add_water_tank`:FLIP 粒子水,壓力與剛體的質量在同一個方程裡解(Batty 2007),任何形狀都能浮、沉、被水推走。
+> 進存檔、雜湊、場景列(`tank.N.*`,寫初始水)、還原(`touch_water_tank` / `created_water_tank`),C-ABI 0.16(4 個函式,綁定 160 → 164)與 Python。`physics/flip_water.mojo` 改成
+> `FlipWater[D]`,2D 與 3D 同一份。`tests/test_flip_solids.mojo` 30 項、`tests/test_world_water.mojo` 48 項;六種形狀的浮力都是 ρ g V 的 1.0 倍,C、Python 與 Mojo 同場景雜湊相同。
+> 65,536 粒子加 20 個浮體每 tick 51.4 → 26.2 ms。沒達到的兩項:粒子接手後的動量交換誤差 3–19 %(目標 1 %,隨格子變細縮小)、20 m/s 砸進水面時粒子短暫陷入物體 1.77 格(目標 0.5)。
 
 ## 工程、測試、效能與工具鏈
 
