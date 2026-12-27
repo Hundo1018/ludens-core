@@ -1087,6 +1087,10 @@ comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld.
 
 comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
 comptime _RISE: Real = _STEEP * FACE_DEPTH
+comptime _UNDERFOOT: Real = 0.08
+"""How far below a cross-section the floor is still the one under the body. A
+body that turns on one corner has that corner a little past the plane, below
+the floor's top, while its cross-section is off the floor."""
 comptime _TURNS: Real = 0.5  # radians per tick
 comptime _FLAT: Real = 0.866  # a surface this near to the plane lies on what it touches
 comptime _COMES: Real = 0.1  # m/s: a 3D body slower than this does not come along a plane's normal
@@ -3458,15 +3462,16 @@ struct MixedWorld(Movable):
         for k in range(len(kept)):
             self._face_add(s, -1, on[kept[k]].side, pts[kept[k]], on[kept[k]].cell)
 
-    def _touched_cells(self, s: _Slice, lies: Bool, dt: Real) -> List[_Touched]:
+    def _touched_cells(self, s: _Slice, lies: Bool, dt: Real, more: Real = 0) -> List[_Touched]:
         """The cells of the tile map that the cross-section of `s` touches, or
         can reach within this tick. A body that `lies` on the map or comes
-        down on it, pressed on it, is on the one-way cells too, however deep it came down."""
+        down on it, pressed on it, is on the one-way cells too, however deep it came down.
+        `more`: how much farther to look."""
         ref g = self.w2s[s.plane].tiles
-        var spec = SPECULATIVE + len2(s.v) * dt + self.w3.turn[s.a]
+        var spec = SPECULATIVE + len2(s.v) * dt + self.w3.turn[s.a] + more
         var b = s.placed.bounds()
         var by = s.v * dt
-        var near = self._cells_in(s.plane, min(b[0], b[0] + by) - SPECULATIVE - self.w3.turn[s.a], max(b[1], b[1] + by) + SPECULATIVE + self.w3.turn[s.a])
+        var near = self._cells_in(s.plane, min(b[0], b[0] + by) - SPECULATIVE - self.w3.turn[s.a] - more, max(b[1], b[1] + by) + SPECULATIVE + self.w3.turn[s.a] + more)
         var one_way = self.w3.drop_ticks[s.a] == 0
         # the body's centre where its cross-section has it, whose own middle jumps when the body turns
         var mid = Vec2(s.centre[0], s.centre[1])
@@ -3580,17 +3585,18 @@ struct MixedWorld(Movable):
 
     def _foot(self, s: _Slice, near: List[Int], dt: Real) -> Real:
         """`_Slice.foot`, of the highest of the 2D bodies `near` and tiles that
-        it stands on or can come to stand on in this tick."""
+        it stands on, can come to stand on in this tick, or is less than
+        `_UNDERFOOT` above."""
         var pk = s.plane
         var foot = Real.max
         for k in range(len(near)):
             var j = near[k]
             if self.w2s[pk].sensor[j] or not self._filter_ok(pk, s.a, j):
                 continue
-            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j]
+            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j] + _UNDERFOOT
             foot = min(foot, self._level(s, collide(self.w2s[pk].world_shape[j], s.placed, spec).flipped()))
         if self._has_tiles(pk):
-            for t in self._touched_cells(s, False, dt):
+            for t in self._touched_cells(s, False, dt, _UNDERFOOT):
                 foot = min(foot, self._level(s, t.m))
         return foot
 
