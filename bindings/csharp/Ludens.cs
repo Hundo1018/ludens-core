@@ -131,11 +131,23 @@ namespace Ludens
         public int vertical;
         public int reserved;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ld_water_tank_spec
+    {
+        public float lo_x;
+        public float lo_y;
+        public float lo_z;
+        public float cell;
+        public float density;
+        public int nx;
+        public int ny;
+        public int nz;
+    }
     public static unsafe class Native
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 15;
+        public const uint LD_ABI_MINOR = 16;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -509,5 +521,13 @@ namespace Ludens
         public static extern int ld_stream_event_get(ld_world* w, long i, long* out_parcel, int* out_loaded);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_stream_event_list(ld_world* w, long i, int what, long* @out, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_water_tank_add(ld_world* w, ld_water_tank_spec* spec, int* fills, long nfills);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_water_tank_remove(ld_world* w, long tank);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_water_tank_get_points(ld_world* w, long tank, float* out_xyz, long cap);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_water_tank_count(ld_world* w);
     }
 }

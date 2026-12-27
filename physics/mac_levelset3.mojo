@@ -9,7 +9,7 @@ liquid cells next to it). phi at the
 cell centres is a signed distance, negative in the liquid. u on the x
 faces ((n + 1) x n x n), v on the y faces (n x (n + 1) x n), w on the z
 faces (n x n x (n + 1)); the wall faces stay zero. Gravity acts along -y,
-as in `physics.flip3.FlipWater3`. One `step(dt)`:
+as in `physics.flip_water.FlipWater3`. One `step(dt)`:
 
   1. advect phi, u, v and w semi-Lagrangian (RK2, trilinear, clamped to
      the box);

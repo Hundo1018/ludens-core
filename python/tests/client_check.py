@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 15), "abi_version == (0, 15)")
+check(ludens.abi_version() == (0, 16), "abi_version == (0, 16)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -646,6 +646,26 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as pw, ludens.World(dt=1 / 60
     pw.stop_streaming()
     check(pw.unloaded_count == 0 and len(pw.bodies()[0]) == 23, "stopping loads everything")
     check(raises(ludens.ArgumentError, lambda: pw.set_streaming(5, 5)) is not None, "equal radii are refused")
+
+# ---------------------------------------- 0.16: 3-D water (test_python_binding's native_water)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as ww, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    ww.add_box((0.75, -0.25, 0.75), (2, 0.25, 2), mass=0, static=True)
+    raft = ww.add_box((0.5, 1, 0.75), (0.1875, 0.125, 0.25), mass=12)
+    ball = ww.add_sphere((1.125, 0.75, 0.75), 0.1875, mass=60)
+    pool = ww.add_water_tank((0, 0, 0), (12, 12, 12), 0.125, [((0, 0, 0), (12, 5, 12))])
+    oil = ww.add_water_tank((8, 0, 0), (4, 4, 4), 0.25, [((0, 0, 0), (2, 4, 4)), ((2, 0, 0), (4, 1, 4))], density=800)
+    ww.step_ticks(30)
+    ww.remove_water_tank(oil)
+    ww.step_ticks(60)
+    print("water_hash", ww.hash())
+    check(raft.state().pos[1] > 0.5 and ball.state().pos[1] < 0.3, "the raft floats, the ball sinks")
+    drops = ww.water_points(pool)
+    check(len(drops) == 5760 and all(0 <= x <= 1.5 and 0 <= y and 0 <= z <= 1.5 for x, y, z in drops), "the water stays in its tank")
+    sw.instantiate(ww.export_scene())
+    check(ww.water_tank_count == 1 and sw.water_tank_count == 1 and len(sw.water_points(0)) == 5760, "a tank goes through a scene")
+    check(raises(ludens.StaleBodyError, lambda: ww.water_points(oil)) is not None, "a removed tank is refused")
+    check(raises(ludens.ArgumentError, lambda: ww.add_water_tank((0, 0, 0), (4, 4, 4), 0, [])) is not None, "a cell of 0 is refused")
+    check(raises(ValueError, lambda: ww.add_water_tank((0, 0, 0), (4, 4), 0.1, [])) is not None, "two counts are refused")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

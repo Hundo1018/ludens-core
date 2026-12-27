@@ -1521,7 +1521,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 94 modules, 551 public declarations
+## physics (layer 4) — 94 modules, 555 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1575,7 +1575,7 @@ Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `Bod
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyRow` — 0 methods
-- struct `BodySet` : Sized — 21 methods
+- struct `BodySet` : Sized — 24 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
@@ -1820,10 +1820,6 @@ Force fields and water volumes (ROADMAP 17.27 / 17.28).
 FLIP free-surface water on a 2-D MAC grid with walls (ROADMAP 17.60; Zhu & Bridson 2005).
 - struct `FlipWater2` — 6 methods
 
-### `physics/flip3.mojo`
-FLIP free-surface water on a 3-D MAC grid with walls (ROADMAP 17.60; Zhu & Bridson 2005): `FlipWater2` in three dimensions.
-- struct `FlipWater3` — 6 methods
-
 ### `physics/flip_apic.mojo`
 APIC transfers for `FlipWater2` (ROADMAP 17.60; Jiang et al.
 - struct `ApicState` — 0 methods
@@ -1834,6 +1830,14 @@ Spray, foam and bubbles for the FLIP water (ROADMAP 17.60; after Ihmsen et al.
 - struct `DiffuseKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `DiffuseParticles` — 4 methods
 - aliases: `bubble`, `foam`, `spray`
+
+### `physics/flip_water.mojo`
+FLIP free-surface water on a MAC grid with walls, in D = 2 or 3 dimensions, with rigid bodies in it (ROADMAP 17.60, 17.97; Zhu & Bridson 2005; Batty, Bertails & Bridson 2007).
+- trait `FluidSolids` — 0 methods
+- struct `FlipWater` — 7 methods
+- struct `FluidBody` — 5 methods
+- struct `NoSolids` : FluidSolids — 4 methods
+- aliases: `FlipWater3`
 
 ### `physics/floating.mojo`
 A floating base: six unconstrained degrees of freedom at the root.
@@ -2249,7 +2253,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 24 modules, 291 public declarations
+## physics2d (layer 4) — 25 modules, 301 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2318,6 +2322,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
 - `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
 - `def push_both(k: Vec3, free: Vec2) -> Vec2`
+- `def rebound_passes(points: Int) -> Int`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
@@ -2339,7 +2344,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def vsplat[D: Int](s: Float32) -> VT[D]`
 - `def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]`
 - `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
-- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `RotT`, `TT`, `TanW`, `VT`
+- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `REBOUND_PASSES`, `RotT`, `TT`, `TanW`, `VT`
 
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
@@ -2347,12 +2352,12 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `EntityId` — 0 methods
 - struct `Meets` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `MixedJointId` — 0 methods
-- struct `MixedWorld` — 43 methods
+- struct `MixedWorld` — 45 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `EDGE_SPEED`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2390,6 +2395,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `Material` : Equatable — 2 methods
 - struct `PairMaterial` — 0 methods
 - struct `Place` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Rebounds` — 3 methods
 - struct `SolverPoint` : Anchored — 1 methods
 - struct `World` — 47 methods
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
@@ -2443,6 +2449,15 @@ A group of touching bodies ends a tick with no more kinetic energy than it had a
 Static level geometry of `World[3]`: a triangle mesh or a height field, and what lies across each edge of its triangles (ROADMAP 17.107).
 - struct `Ground3` — 3 methods
 - struct `Tri3` — 2 methods
+
+### `physics2d/ground_section.mojo`
+What a plane cuts from a triangle mesh or a height field, and the contacts of a 2D body with it (`dim_mixed`, ROADMAP 17.107).
+- struct `CutPlane` — 2 methods
+- struct `GroundSection` — 6 methods
+- struct `Segment` — 1 methods
+- `def covers(ground: Shape3, p: Vec3) -> Bool`
+- `def side_left(ground: Shape3, pl: CutPlane, at: Vec3) -> Int`
+- aliases: `MAX_ROWS`
 
 ### `physics2d/hull3.mojo`
 Convex polyhedra for `World[3]` (ROADMAP 17.107): vertices, flat faces and edges, built once and shared by every body of that shape.
@@ -2967,7 +2982,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 21 modules, 438 public declarations
+## embed (layer 6) — 22 modules, 450 public declarations
 
 ### `embed/assets.mojo`
 Shape assets: the hulls, triangle meshes and height fields a world makes bodies from by id (ROADMAP 17.12, 17.97).
@@ -3069,6 +3084,9 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_rope_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64) -> Int32`
 - `def ld_stream_event_get(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, out_parcel: Optional[Pointer[Int64, MutAnyOrigin]], out_loaded: Optional[Pointer[Int32, MutAnyOrigin]]) -> Int32`
 - `def ld_stream_event_list(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, what: Int32, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_water_tank_add(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], spec: Optional[Pointer[Float32, MutAnyOrigin]], fills: Optional[Pointer[Int32, MutAnyOrigin]], nfills: Int64) -> Int64`
+- `def ld_water_tank_get_points(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], tank: Int64, out_xyz: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_water_tank_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], tank: Int64) -> Int32`
 - `def ld_world_add_fracture_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, pieces: Int32, seed: Int32, stress: Float32, density: Float32, first: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int64`
 - `def ld_world_add_system(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], phase: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], Float64, Int64, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_add_water(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], nx: Int32, ny: Int32, cell: Float32, x0: Float32, y0: Float32, x1: Float32, y1: Float32, seed: Int32) -> Int64`
@@ -3142,6 +3160,7 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_unloaded_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_unsubscribe(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
 - `def ld_world_unsubscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
+- `def ld_world_water_tank_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - aliases: `ContactFn`, `EntityEventFn`, `F32Ptr`, `F64Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `LD_EVENT_STOP`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
 
 ### `embed/characters.mojo`
@@ -3282,9 +3301,9 @@ Undo and redo for edits to a world (ROADMAP 17.43, ludens-core #83).
 - struct `Outcome` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Snapshot` : Equatable — 2 methods
 - struct `SnapshotStep` — 0 methods
-- struct `SnapshotUndo` : EditLog — 22 methods
-- struct `UndoLog` : EditLog — 25 methods
-- aliases: `NAMED_BODY`, `NAMED_CLOTH`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NAMED_ROPE`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
+- struct `SnapshotUndo` : EditLog — 24 methods
+- struct `UndoLog` : EditLog — 27 methods
+- aliases: `NAMED_BODY`, `NAMED_CLOTH`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NAMED_ROPE`, `NAMED_TANK`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
 
 ### `embed/undo_apply.mojo`
 Putting the world on one side of a step of `embed.undo.UndoLog` (ROADMAP 17.43).
@@ -3299,8 +3318,9 @@ An open transaction of `embed.undo.UndoLog` (ROADMAP 17.43): what was named to i
 - struct `ClothBefore` — 0 methods
 - struct `EntityBefore` — 0 methods
 - struct `JointBefore` — 0 methods
-- struct `Level` — 11 methods
+- struct `Level` — 12 methods
 - struct `RopeBefore` — 0 methods
+- struct `TankBefore` — 0 methods
 
 ### `embed/undo_rows.mojo`
 What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a body, of a joint, of a contact rule, the heights of a piece of terrain.
@@ -3346,6 +3366,7 @@ One step of `embed.undo.UndoLog` (ROADMAP 17.43): what it holds and how it is ma
 - struct `SleepEdit` — 0 methods
 - struct `SoftEdits` — 1 methods
 - struct `Step` — 6 methods
+- struct `TankEdit` — 0 methods
 - `def close(level: Level, world: EmbedWorld, f: Fields) -> Step`
 - `def join(mut a: Step, b: Step, f: Fields) -> Bool`
 - `def mark_rest(mut st: Step, world: EmbedWorld, f: Fields)`
@@ -3367,11 +3388,18 @@ The entities in a step of `embed.undo.UndoLog` (ROADMAP 17.43): which came and w
 - `def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, undo: Bool) -> List[ListEntry]`
 - aliases: `NONE`
 
+### `embed/water_tanks.mojo`
+3-D water in an `EmbedWorld` (ROADMAP 17.97): `physics.flip_water` tanks that push the world's bodies and are pushed.
+- struct `TankSpec` — 1 methods
+- struct `WaterFill` — 2 methods
+- struct `WorldTank` — 7 methods
+- aliases: `MAX_TANK_CELLS`, `TANK_WAKE`
+
 ### `embed/world.mojo`
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
 - struct `BodyState` — 0 methods
 - struct `BubbleRec` — 0 methods
-- struct `EmbedWorldOf` — 129 methods
+- struct `EmbedWorldOf` — 133 methods
 - struct `FractureRec` — 0 methods
 - struct `RayResult` — 0 methods
 - struct `SweepResult` — 0 methods
