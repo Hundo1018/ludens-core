@@ -68,6 +68,7 @@ from .shape2d import (
 )
 from .gain import root, shrink_gain
 from .dim_math import (
+    rebound_passes,
     BivW,
     TanW,
     VT,
@@ -3268,27 +3269,28 @@ struct World[D: Int](Movable):
         self._scale_rebounds(g, 0, v0, w0)
 
     def _rebound(mut self):
-        """The rebound of every contact on its own."""
+        """The rebound of every contact on its own (`rebound_passes`)."""
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             if ct.restitution == 0:
                 continue
             var n = ct.normal
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
-                    continue
-                var va = self._vel(ct.a)
-                var vb = self._vel(ct.b)
-                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
-                var vn = vdot[Self.D](dv, n)
-                var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                sp.total += imp
-                self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
-                self.points[p] = sp
+            for _ in range(rebound_passes(ct.count)):
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.points[p]
+                    if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
+                        continue
+                    var va = self._vel(ct.a)
+                    var vb = self._vel(ct.b)
+                    var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                    var vn = vdot[Self.D](dv, n)
+                    var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
+                    var new_imp = max(sp.normal_impulse + imp, Real(0))
+                    imp = new_imp - sp.normal_impulse
+                    sp.normal_impulse = new_imp
+                    sp.total += imp
+                    self._apply[True](ct.a, ct.b, sp.ra, sp.rb, n * imp)
+                    self.points[p] = sp
 
     def _begin_gain(mut self):
         var n = len(self.alive)

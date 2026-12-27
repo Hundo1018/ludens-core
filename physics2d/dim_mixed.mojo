@@ -180,7 +180,7 @@ from .hull3 import Hull3
 from .hull_plane import few_corners, hull_chord, hull_extent, hull_section_points, hull_shadow_points
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
-from .dim_math import push_both, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
+from .dim_math import push_both, rebound_passes, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .dim_world import (
     World,
     Shape3,
@@ -4690,43 +4690,54 @@ struct MixedWorld(Movable):
                 continue
             var thr = self.w2s[ct.plane].restitution_threshold
             var m = self._moving(ct.plane, ct.a, ct.b)
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.cross_points[p]
-                var hits = sp.rel_vel <= -thr and sp.struck
-                sp.aim = SolverAim(ct.mat.restitution * sp.rel_vel if hits else Real(0), 1, 0)
-                self.cross_points[p].aim = sp.aim
-                if sp.ends:
-                    continue  # with the next point
-                var with_last = p > ct.first and self.cross_points[p - 1].ends
-                if not hits and not (with_last and self.cross_points[p - 1].aim.bias != 0):
-                    continue
-                var had = sp.normal_impulse
-                var had_last = self.cross_points[p - 1].normal_impulse if with_last else Real(0)
-                _ = self._cross_normal(p, ct.plane, ct.a, ct.b, ct.normal, m)
-                self.cross_points[p].total += self.cross_points[p].normal_impulse - had
-                if with_last:
-                    self.cross_points[p - 1].total += self.cross_points[p - 1].normal_impulse - had_last
+            for _ in range(rebound_passes(ct.count)):
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.cross_points[p]
+                    var hits = sp.rel_vel <= -thr and sp.struck
+                    sp.aim = SolverAim(ct.mat.restitution * sp.rel_vel if hits else Real(0), 1, 0)
+                    self.cross_points[p].aim = sp.aim
+                    if sp.ends:
+                        continue  # with the next point
+                    var with_last = p > ct.first and self.cross_points[p - 1].ends
+                    if not hits and not (with_last and self.cross_points[p - 1].aim.bias != 0):
+                        continue
+                    var had = sp.normal_impulse
+                    var had_last = self.cross_points[p - 1].normal_impulse if with_last else Real(0)
+                    _ = self._cross_normal(p, ct.plane, ct.a, ct.b, ct.normal, m)
+                    self.cross_points[p].total += self.cross_points[p].normal_impulse - had
+                    if with_last:
+                        self.cross_points[p - 1].total += self.cross_points[p - 1].normal_impulse - had_last
             self._moved(ct.plane, ct.a, ct.b, m)
 
     def _face_rebound(mut self):
-        for k in range(len(self.faces)):
-            ref f = self.faces[k]
-            if not f.struck or not self._face_bounces(f):
-                continue
-            var m = self._moving(f.plane, f.a, f.b)
-            var vn = dot(m.va + cross(m.wa, f.r), f.normal)
-            if not f.level:
-                vn -= dot2(m.vb + cross_sv(m.wb, f.rb), f.n2)
-            var imp = -f.normal_mass * (vn - f.mat.restitution * f.approach)
-            imp = max(f.normal_impulse + imp, Real(0)) - f.normal_impulse
-            f.normal_impulse += imp
-            f.total += imp
-            if f.level:
-                m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
-                m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
-            else:
-                self._face_push(f, f.normal * imp, f.n2 * -imp, m)
-            self._moved(f.plane, f.a, f.b, m)
+        var first = 0
+        while first < len(self.faces):
+            var count = 1
+            while first + count < len(self.faces) and self.faces[first + count].same_pair(self.faces[first]):
+                count += 1
+            for _ in range(rebound_passes(count)):
+                for k in range(first, first + count):
+                    self._bounce_face(k)
+            first += count
+
+    def _bounce_face(mut self, k: Int):
+        ref f = self.faces[k]
+        if not f.struck or not self._face_bounces(f):
+            return
+        var m = self._moving(f.plane, f.a, f.b)
+        var vn = dot(m.va + cross(m.wa, f.r), f.normal)
+        if not f.level:
+            vn -= dot2(m.vb + cross_sv(m.wb, f.rb), f.n2)
+        var imp = -f.normal_mass * (vn - f.mat.restitution * f.approach)
+        imp = max(f.normal_impulse + imp, Real(0)) - f.normal_impulse
+        f.normal_impulse += imp
+        f.total += imp
+        if f.level:
+            m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
+            m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
+        else:
+            self._face_push(f, f.normal * imp, f.n2 * -imp, m)
+        self._moved(f.plane, f.a, f.b, m)
 
     def step(mut self, dt: Real):
         """One tick of the 3D world and every plane's 2D world, their phases
