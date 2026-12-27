@@ -1177,7 +1177,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   thrown up at 4 m/s: peak 3.807562  free flight 3.8163266
   jointed overlapping boxes, collide False : top moved 0.0
   jointed overlapping boxes, collide True : top moved 0.099346116
-[PASS] joints_ext - 18 / 18 checks
+[PASS] joints_ext - 19 / 19 checks
 --- tests/test_joints_lib.mojo ---
   prismatic along gravity: q = -4.910215  qd = -9.799982
   prismatic across gravity: q = 0.0

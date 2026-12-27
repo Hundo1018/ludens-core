@@ -26,6 +26,7 @@
 """
 
 from std.math import sqrt, pi, atan2
+from std.time import perf_counter_ns
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat
@@ -47,6 +48,17 @@ def _st(p: Vec3) -> QuatBody6:
 def _pivot(mut sc: ContactScene6[QuatBody6], p: Vec3) -> Int:
     var id = sc.add(_st(p), Vec3(0.05, 0.05, 0.05, 0), True)
     return id.index()
+
+
+def build_chain(n: Int) raises -> Float64:
+    var sc = ContactScene6[QuatBody6]()
+    for i in range(n + 1):
+        _ = sc.add_sphere(QuatBody6.at_rest(Vec3(Real(i), 0, 0, 0), Inertia3.sphere(1, 0.2)), 0.2, False)
+    var a = perf_counter_ns()
+    for i in range(n):
+        var j = sc.add_joint(Joint6.hinge(i, i + 1, Vec3(0.5, 0, 0, 0), Vec3(-0.5, 0, 0, 0), Vec3(0, 0, 1, 0)))
+        sc.set_joint_limits(j, -1, 1)
+    return Float64(perf_counter_ns() - a)
 
 
 def main() raises:
@@ -246,4 +258,12 @@ def main() raises:
     for _ in range(30):
         sz.step_soft(DT, ZERO)
     s.check(sz.angular_velocity(w3)[2] == 0, "motor with zero torque applies nothing")
+
+    # 4. Many: adding and changing joints costs the same for each, however many there are (#459)
+    var few = Float64.max
+    var many = Float64.max
+    for _ in range(3):
+        few = min(few, build_chain(2000))
+        many = min(many, build_chain(16000))
+    s.check(many < 24 * few, "8 times the joints take less than 24 times as long to add and limit (64 when each looks at all)")
     s.finish()
