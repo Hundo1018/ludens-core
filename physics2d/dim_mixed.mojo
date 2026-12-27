@@ -1107,7 +1107,7 @@ comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld.
 comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
 comptime _RISE: Real = _STEEP * FACE_DEPTH
 comptime EDGE_SPEED: Real = 30
-"""m/s: `_edge_speeds` takes no edge for faster. The edge of a face parallel to
+"""In m/s: `_edge_speeds` takes no edge for faster. The edge of a face parallel to
 the plane has no speed at all; what it takes in all the same is let out again."""
 comptime _UNDERFOOT: Real = 0.08
 """How far below a cross-section the floor is still the one under the body. A
