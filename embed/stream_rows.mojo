@@ -7,6 +7,7 @@ from ecs.relations import CHILD_OF
 from gameplay.large_world import WorldPos
 from physics.serialize import BinReader, BinWriter
 from std.math import isfinite
+from std.memory import OwnedPointer
 
 
 @fieldwise_init
@@ -57,10 +58,10 @@ struct WorldBox(Copyable, ImplicitlyCopyable, Movable):
         return (x * x + y * y + z * z) ** 0.5
 
     def finite(self) -> Bool:
-        for c in [self.lo.x, self.lo.y, self.lo.z, self.hi.x, self.hi.y, self.hi.z]:
-            if not isfinite(c):
-                return False
-        return True
+        return (
+            isfinite(self.lo.x) and isfinite(self.lo.y) and isfinite(self.lo.z)
+            and isfinite(self.hi.x) and isfinite(self.hi.y) and isfinite(self.hi.z)
+        )
 
 
 enum GroupKind(Equatable, ImplicitlyCopyable, Writable):
@@ -101,32 +102,48 @@ struct ParcelLink(Copyable, ImplicitlyCopyable, Movable):
     var other: Int64  # its place in that parcel, or its handle
 
 
-struct Parcel(Copyable, Movable):
-    """A group that is not loaded: a small world of its own, saved."""
-
-    var id: Int
-    var kind: GroupKind
-    var box: WorldBox
-    var bodies: Int
+struct ParcelContents(Copyable, Movable):
     var origin: WorldPos  # of the world the bytes were saved from
     var bytes: List[UInt8]  # `EmbedWorld.save`
     var material: List[UInt32]  # by body: what `save` does not carry
     var links: List[ParcelLink]
     # where the vertices of its bodies are in the scene's tables, when it was in this scene: they are used again. Not saved
     var rows: List[ColliderRow]
+
+    def __init__(out self, origin: WorldPos, var bytes: List[UInt8]):
+        self.origin = origin
+        self.bytes = bytes^
+        self.material = List[UInt32]()
+        self.links = List[ParcelLink]()
+        self.rows = List[ColliderRow]()
+
+
+struct Parcel(Copyable, Movable):
+    """A group that is not loaded: a small world of its own, saved. Every call looks at the box of every parcel, so the
+    rest is behind a pointer."""
+
+    var id: Int
+    var kind: GroupKind
+    var box: WorldBox
+    var bodies: Int
     var back: Bool  # loaded in this very call; `StreamState.settle` takes it off the list
+    var has: OwnedPointer[ParcelContents]
 
     def __init__(out self, id: Int, kind: GroupKind, box: WorldBox, origin: WorldPos, var bytes: List[UInt8]):
         self.id = id
         self.kind = kind
         self.box = box
         self.bodies = 0
-        self.origin = origin
-        self.bytes = bytes^
-        self.material = List[UInt32]()
-        self.links = List[ParcelLink]()
-        self.rows = List[ColliderRow]()
         self.back = False
+        self.has = OwnedPointer(ParcelContents(origin, bytes^))
+
+    def __init__(out self, *, copy: Self):
+        self.id = copy.id
+        self.kind = copy.kind
+        self.box = copy.box
+        self.bodies = copy.bodies
+        self.back = copy.back
+        self.has = OwnedPointer(copy.has[].copy())
 
 
 @fieldwise_init
@@ -188,7 +205,7 @@ struct StreamState(Copyable, Movable):
         """After a call: links name what went (handle -> parcel and place) by its parcel, and what came (parcel -> its
         event) by its handle; what came is off the list."""
         for ref p in self.parcels:
-            for ref l in p.links:
+            for ref l in p.has[].links:
                 if l.parcel < 0:
                     if case .some(to) = went.find(l.other):
                         l.parcel = to[0]
@@ -208,7 +225,7 @@ struct StreamState(Copyable, Movable):
     def bytes(self) -> Int:
         var n = 0
         for p in self.parcels:
-            n += len(p.bytes) + 4 * len(p.material)
+            n += len(p.has[].bytes) + 4 * len(p.has[].material)
         return n
 
     def write(self, mut w: BinWriter):
@@ -226,22 +243,22 @@ struct StreamState(Copyable, Movable):
             w.wi(p.id)
             w.wi(p.kind.code())
             w.wi(p.bodies)
-            for q in [p.box.lo, p.box.hi, p.origin]:
+            for q in [p.box.lo, p.box.hi, p.has[].origin]:
                 _wd(w, q.x)
                 _wd(w, q.y)
                 _wd(w, q.z)
-            w.wi(len(p.material))
-            for m in p.material:
+            w.wi(len(p.has[].material))
+            for m in p.has[].material:
                 w.wi(Int(m))
-            w.wi(len(p.links))
-            for l in p.links:
+            w.wi(len(p.has[].links))
+            for l in p.has[].links:
                 w.wi(l.rel)
                 w.wi(l.mine)
                 w.wi(Int(l.outgoing))
                 w.wi(l.parcel)
                 w.wi(Int(l.other))
-            w.wi(len(p.bytes))
-            w.b.extend(p.bytes.copy())
+            w.wi(len(p.has[].bytes))
+            w.b.extend(p.has[].bytes.copy())
 
     @staticmethod
     def read(mut r: BinReader, joints: Int, ropes: Int, cloths: Int) raises -> Self:
@@ -285,7 +302,7 @@ struct StreamState(Copyable, Movable):
                 raise Error("load: an unloaded part is nowhere")
             p.bodies = n
             for _ in range(_count(r, 8)):
-                p.material.append(UInt32(_below(r, 1 << 32)))
+                p.has[].material.append(UInt32(_below(r, 1 << 32)))
             for _ in range(_count(r, 40)):
                 var rel = _below(r, 1 << 28)
                 if rel == CHILD_OF:
@@ -295,10 +312,10 @@ struct StreamState(Copyable, Movable):
                 var parcel = r.ri()
                 if parcel < -1 or parcel >= out.next_id:
                     raise Error("load: bad link of an unloaded part")
-                p.links.append(ParcelLink(rel, mine, outgoing, parcel, Int64(r.ri())))
+                p.has[].links.append(ParcelLink(rel, mine, outgoing, parcel, Int64(r.ri())))
             var size = _count(r, 1)
-            p.bytes = List[UInt8](capacity=size)
-            p.bytes.extend(Span(r.d)[r.at : r.at + size])
+            p.has[].bytes = List[UInt8](capacity=size)
+            p.has[].bytes.extend(Span(r.d)[r.at : r.at + size])
             r.at += size
             out.parcels.append(p^)
         return out^

@@ -204,8 +204,8 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
   target past the end (x 20.000086 ): camera x 11.999986  s 24.00001 of 24.00002
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
-  gen_bindings: up to date (151 functions);  rust host hash 897a6cf02aec8130  c host hash 897a6cf02aec8130
-[PASS] capi - 147 / 147 checks
+  gen_bindings: up to date (160 functions);  rust host hash 897a6cf02aec8130  c host hash 897a6cf02aec8130
+[PASS] capi - 151 / 151 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63088 bytes ( 516 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -1658,7 +1658,7 @@ falloff: health 960 975 990  total 75  events 3
   lead: direction [0.9949875, 0.0, 0.1, 0.0]  closest approach 0.00075149536 m;  outrun: [0.0, 0.0, 0.0, 0.0]
 [PASS] projectile_pen - 9 / 9 checks
 --- tests/test_python_binding.mojo ---
-[PASS] python_binding - 20 / 20 checks
+[PASS] python_binding - 21 / 21 checks
 --- tests/test_quad_tree.mojo ---
 [PASS] quad_tree - 7 / 7 checks
 --- tests/test_quat.mojo ---
@@ -1875,8 +1875,10 @@ contact_rule : hash differs | save -> load restores
 rope : hash differs | save -> load restores
 cloth : hash differs | save -> load restores
 character : hash differs | save -> load restores
+origin : hash differs | save -> load restores
+unloaded : hash differs | save -> load restores
 water : hash differs after one more tick
-[PASS] save_coverage - 29 / 29 checks
+[PASS] save_coverage - 31 / 31 checks
 --- tests/test_scene_assets.mojo ---
 [PASS] scene_assets - 68 / 68 checks
 --- tests/test_scene_characters.mojo ---
@@ -2940,3 +2942,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   carried: least hold m 1.1920929e-07
   crowd: deepest in the floor m 0.0  wrong hashes 0  farthest x 22.589241
 [PASS] world_characters - 33 / 33 checks
+--- tests/test_world_origin.mojo ---
+[PASS] world_origin - 21 / 21 checks
+--- tests/test_world_stream.mojo ---
+[PASS] world_stream - 72 / 72 checks

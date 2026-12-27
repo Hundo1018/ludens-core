@@ -182,7 +182,7 @@ def test_trip(mut s: Suite) raises:
     for e in b.stream.events:
         gone[e.parcel] = e.entities.copy()
     for p in b.stream.parcels:
-        first.append(p.bytes.copy())
+        first.append(p.has[].bytes.copy())
     b.physics_tick()
     a.tick += 1
     stream(b, at(0, 0))
@@ -213,7 +213,7 @@ def test_trip(mut s: Suite) raises:
     var same = 0
     for p in b.stream.parcels:
         for f in first:
-            if len(f) == len(p.bytes):
+            if len(f) == len(p.has[].bytes):
                 same += 1
                 break
     s.check(same == groups, "unloaded again: " + String(same) + " of " + String(groups) + " as long as before")
@@ -609,7 +609,7 @@ def test_undo(mut s: Suite) raises:
     log.commit(w)
     set_streaming(w, StreamSpec(10, 14))
     stream(w, at(100, 0))
-    var said = False
+    var said: Bool
     var before = w.hash()
     try:
         said = not log.undo(w)
@@ -685,8 +685,8 @@ def test_damaged(mut s: Suite) raises:
         said = True
     s.check(said, "parts out of order are refused")
     # one whose inside is damaged: the other comes, it stays where it is
-    w.stream.parcels[1].bytes[30] ^= 255
-    w.stream.parcels[1].bytes.shrink(300)
+    w.stream.parcels[1].has[].bytes[30] ^= 255
+    w.stream.parcels[1].has[].bytes.shrink(300)
     said = False
     try:
         stop_streaming(w)

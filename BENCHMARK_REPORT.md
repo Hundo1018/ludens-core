@@ -6288,6 +6288,26 @@ position, velocity and solver value.
 
 
 
+## Loading and unloading parts of a world (17.97)
+
+`EmbedWorld` keeps only the groups near an observer (bodies joined by parents,
+joints, ropes, cloths and riding go together). Tick plus `stream` of the last
+row should be within 10 % of the first, a world that has only the bodies in
+range. The three worlds take their ticks in turn; times are medians.
+
+| world | bodies, mean | tick (ms) | `stream` (ms) | slowest `stream` (ms) | groups moved |
+|---|---:|---:|---:|---:|---:|
+| only what is in range | 980 | 5.385 | 0.0 | 0.0 | 0 |
+| all 10,240 resident | 10240 | 63.385 | 0.0 | 0.0 | 0 |
+| 10,240, partition on | 963 | 5.291 | 0.379 | 1.681 | 34 |
+
+| 10,240 bodies in 10,240 groups | total (ms) | per body (us) |
+|---|---:|---:|
+| unload all | 560.1 | 54.7 |
+| load all | 101.2 | 9.88 |
+
+An unloaded body takes 608 bytes.
+
 ## FMA off vs on (17.89)
 
 The reference build targets `x86-64`, which has no FMA, so the native result

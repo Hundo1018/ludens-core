@@ -49,7 +49,9 @@ from physics.rigid6 import Inertia3, QuatBody6
 
 
 struct Group(Copyable, Movable):
-    var tops: List[Entity]  # roots of the entity trees in it
+    # roots of the entity trees in it: the first, and the others. Most groups are one body, and they are found anew every call
+    var top: Entity
+    var more: List[Entity]
     var ropes: List[Int]
     var cloths: List[Int]
     var bodies: Int
@@ -60,7 +62,8 @@ struct Group(Copyable, Movable):
     var hi: Vec3
 
     def __init__(out self):
-        self.tops = List[Entity]()
+        self.top = Entity(-1, 0)
+        self.more = List[Entity]()
         self.ropes = List[Int]()
         self.cloths = List[Int]()
         self.bodies = 0
@@ -69,6 +72,13 @@ struct Group(Copyable, Movable):
         self.pinned = False
         self.lo = Vec3(Real.max, Real.max, Real.max, 0)
         self.hi = Vec3(-Real.max, -Real.max, -Real.max, 0)
+
+    def tops(self) -> List[Entity]:
+        var out = List[Entity]()
+        if self.top.id >= 0:
+            out.append(self.top)
+            out.extend(self.more.copy())
+        return out^
 
     def take(mut self, lo: Vec3, hi: Vec3):
         for k in range(3):
@@ -114,7 +124,7 @@ def groups_of(mut world: EmbedWorld) raises -> List[Group]:
     for i in range(n):
         up.append(i)
     var top = List[Bool](length=n, fill=False)
-    var alive = List[Entity]()
+    var alive = List[Entity](capacity=len(sc.bset.bodies))
     for id in range(n):
         var e = Entity(id, ecs.backend.gens[id])
         if not ecs.is_alive(e):
@@ -167,7 +177,7 @@ def groups_of(mut world: EmbedWorld) raises -> List[Group]:
             if c.rides() and sc.bset.is_valid(c.seat):
                 _join(up, ent(c.id.index()), ent(c.seat.index()))
 
-    var out = List[Group]()
+    var out = List[Group](capacity=len(alive))
     var place = List[Int](length=n, fill=-1)
     for e in alive:
         var r = _find(up, e.id)
@@ -176,7 +186,10 @@ def groups_of(mut world: EmbedWorld) raises -> List[Group]:
             out.append(Group())
         ref g = out[place[r]]
         if top[e.id]:
-            g.tops.append(e)
+            if g.top.id < 0:
+                g.top = e
+            else:
+                g.more.append(e)
         g.pinned = g.pinned or held[e.id] or ecs.has[EntityPersistent](e)
         var id = world.ents.body(e)
         if id.slot < 0:
@@ -352,7 +365,7 @@ def store_scene(mut world: EmbedWorld, doc: SceneDoc, at: WorldPos, rot: Quat = 
     _detach_all(there, groups, kinds, boxes, all_)
     world.stream.next_id = there.stream.next_id
     for ref p in there.stream.parcels:
-        p.rows.clear()  # of the other scene
+        p.has[].rows.clear()  # of the other scene
         world.stream.parcels.append(p.copy())
     for m in doc.materials:
         if m.mu >= 0:
@@ -371,7 +384,7 @@ def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKin
     var tops = List[Entity]()
     for k in which:
         _detach(world, groups[k], kinds[k], boxes[k], went)
-        tops.extend(groups[k].tops.copy())
+        tops.extend(groups[k].tops())
     # what was used last is used first again: from the end, so that a group that comes back finds the order it had
     tops.reverse()
     world._despawn_trees(tops)
@@ -382,7 +395,7 @@ def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKin
 def _detach(mut world: EmbedWorld, g: Group, kind: GroupKind, box: WorldBox, mut went: Dict[Int64, Tuple[Int, Int]]) raises:
     """Put a copy of `g` into a new parcel and take its ropes and cloths; its entities are left for the caller."""
     var keep = List[Entity]()
-    for t in g.tops:
+    for t in g.tops():
         keep.extend(world.ents.ecs.rels.subtree(t))
     var id = world.stream.next_id
     var handles = List[Int64](capacity=len(keep))
@@ -394,11 +407,11 @@ def _detach(mut world: EmbedWorld, g: Group, kind: GroupKind, box: WorldBox, mut
     part.tick = 0
     var p = Parcel(id, kind, box, world.origin, part.save())
     p.bodies = g.bodies
-    p.material = part.material.copy()
+    p.has[].material = part.material.copy()
     for e in keep:
         var b = world.ents.body(e)
         if b.slot >= 0:
-            p.rows.append(world.scene.colliders.row(b.index()))
+            p.has[].rows.append(world.scene.colliders.row(b.index()))
         _links_of(world, e, went, p)
     var joints = List[Int]()
     for k in range(len(map.joints)):
@@ -424,10 +437,10 @@ def _links_of(world: EmbedWorld, e: Entity, went: Dict[Int64, Tuple[Int, Int]], 
     for rel in rels.rel_ids:
         for o in rels.targets(rel, e):
             if pack_entity(o) not in went:
-                p.links.append(ParcelLink(rel, k, True, -1, pack_entity(o)))
+                p.has[].links.append(ParcelLink(rel, k, True, -1, pack_entity(o)))
         for o in rels.sources(rel, e):
             if pack_entity(o) not in went:
-                p.links.append(ParcelLink(rel, k, False, -1, pack_entity(o)))
+                p.has[].links.append(ParcelLink(rel, k, False, -1, pack_entity(o)))
 
 
 def _attach_all(mut world: EmbedWorld, ids: List[Int]) raises:
@@ -453,8 +466,8 @@ def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises:
     before the first change."""
     var at_ = world.stream.find(id)
     var part = EmbedWorld(world.dt, world.gravity)
-    part.load(world.stream.parcels[at_].bytes)
-    for l in world.stream.parcels[at_].links:
+    part.load(world.stream.parcels[at_].has[].bytes)
+    for l in world.stream.parcels[at_].has[].links:
         if l.mine < 0 or l.mine >= part.entity_count():
             raise Error("a link of an entity it does not have")
     if len(part.scene.drives) > 0 or len(part.scene.softs) > 0 or not part.stream.is_empty():
@@ -463,7 +476,7 @@ def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises:
     swap(p, world.stream.parcels[at_])
     world.stream.parcels[at_].back = True
     var d = Vec3(
-        Real(world.origin.x - p.origin.x), Real(world.origin.y - p.origin.y), Real(world.origin.z - p.origin.z), 0
+        Real(world.origin.x - p.has[].origin.x), Real(world.origin.y - p.has[].origin.y), Real(world.origin.z - p.has[].origin.z), 0
     )
     if d != Vec3(0, 0, 0, 0):
         part.shift_origin(d)
@@ -473,8 +486,8 @@ def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises:
     for i in range(len(part.scene.bset)):
         var im = read_image(part.scene, i, True)
         var last: Optional[ColliderRow] = None
-        if i < len(p.rows):
-            last = p.rows[i]
+        if i < len(p.has[].rows):
+            last = p.has[].rows[i]
         im.shape = _shape_data(world, part, im.shape, last)
         var now = world.scene.add_sphere(QuatBody6.at_rest(Vec3(0, 0, 0, 0), Inertia3(1, 1, 1, 1)), 1, im.row.motion != .dynamic)
         write_image(world.scene, now, im, True)
@@ -489,8 +502,8 @@ def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises:
             world.set_user(h, part.get_user(was))
         if part.asset_of(i) != 0:
             world._set_asset(now, part.asset_of(i))
-        if i < len(p.material) and p.material[i] != 0:
-            world.set_material(h, p.material[i])
+        if i < len(p.has[].material) and p.has[].material[i] != 0:
+            world.set_material(h, p.has[].material[i])
     for r in part.scene.rules:
         if r.body >= 0:
             _ = world.scene.add_contact_rule(ContactRule(ids[r.body].index(), r.effect))
@@ -610,7 +623,7 @@ def _attach_entities(mut world: EmbedWorld, part: EmbedWorld, ids: List[BodyId])
 def _tie(mut world: EmbedWorld, p: Parcel, now: List[Int64], came: Dict[Int, Int]) raises:
     """Put back the edges between parcel `p`, whose entities are `now`, and the rest: what is loaded at once, what is not
     when it comes."""
-    for l in p.links:
+    for l in p.has[].links:
         var other = l.other
         if l.parcel >= 0:
             if case .some(k) = came.find(l.parcel):
@@ -618,7 +631,7 @@ def _tie(mut world: EmbedWorld, p: Parcel, now: List[Int64], came: Dict[Int, Int
             else:
                 var at = world.stream.find(l.parcel)
                 if at >= 0:
-                    world.stream.parcels[at].links.append(ParcelLink(l.rel, Int(l.other), not l.outgoing, -1, now[l.mine]))
+                    world.stream.parcels[at].has[].links.append(ParcelLink(l.rel, Int(l.other), not l.outgoing, -1, now[l.mine]))
                 continue
         if other != NO_ENTITY and world.entity_alive(other):
             var a = world.ents.unpack(now[l.mine])
