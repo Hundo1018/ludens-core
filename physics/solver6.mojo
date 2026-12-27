@@ -63,6 +63,10 @@ from collision.world_query import (
     ray_cast_all as wq_ray_cast_all,
     ray_cast_any as wq_ray_cast_any,
     ray_cast_indexed as wq_ray_cast_indexed,
+    capsule_cast_indexed as wq_capsule_cast_indexed,
+    capsule_penetrations_indexed as wq_capsule_penetrations_indexed,
+    shape_cast_indexed as wq_shape_cast_indexed,
+    shape_penetrations_indexed as wq_shape_penetrations_indexed,
     shape_cast as wq_shape_cast,
     overlap_shape as wq_overlap_shape,
     shape_penetrations as wq_shape_penetrations,
@@ -222,6 +226,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var load_torque: List[Real]
     var rules: List[ContactRule]  # ROADMAP 17.26: per-contact modification
     var softs: List[SoftBody]
+    var _held: List[QueryIndex]  # none, or the index of `hold_queries`
     var colliders: ColliderSet  # shape kinds, hull/mesh tables, filters (F1)
     var counters: Counters  # diag counters (F23: parallel fallback to serial)
     var max_push: Real  # this step's SolverConfig.max_push_speed, for the island path (17.75)
@@ -333,6 +338,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.load_torque = List[Real]()
         self.rules = List[ContactRule]()
         self.softs = List[SoftBody]()
+        self._held = List[QueryIndex]()
         self.colliders = ColliderSet()
         self.counters = Counters()
         self.max_push = 4
@@ -1987,6 +1993,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         return out^
 
     def ray_cast(self, origin: Vec3, dir: Vec3, max_t: Real, f: QueryFilter) -> Hit:
+        if len(self._held) > 0:
+            return wq_ray_cast_indexed(self.colliders, self._held[0], origin, dir, max_t, f)
         return wq_ray_cast(self.colliders, self.query_poses(), origin, dir, max_t, f)
 
     def sphere_cast(
@@ -1997,6 +2005,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def capsule_cast(
         self, a: Vec3, b: Vec3, r: Real, dir: Vec3, max_t: Real, f: QueryFilter
     ) -> Hit:
+        if len(self._held) > 0:
+            return wq_capsule_cast_indexed(self.colliders, self._held[0], a, b, r, dir, max_t, f)
         return wq_capsule_cast(
             self.colliders, self.query_poses(), a, b, r, dir, max_t, f
         )
@@ -2007,6 +2017,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def capsule_penetrations(
         self, a: Vec3, b: Vec3, r: Real, f: QueryFilter
     ) -> List[Penetration]:
+        if len(self._held) > 0:
+            return wq_capsule_penetrations_indexed(self.colliders, self._held[0], a, b, r, f)
         return wq_capsule_penetrations(self.colliders, self.query_poses(), a, b, r, f)
 
     def closest_point(self, i: Int, p: Vec3) -> Probe:
@@ -2025,12 +2037,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def shape_cast(
         self, shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Real, f: QueryFilter
     ) -> Hit:
+        if len(self._held) > 0:
+            return wq_shape_cast_indexed(self.colliders, self._held[0], shape, pose, dir, max_t, f)
         return wq_shape_cast(self.colliders, self.query_poses(), shape, pose, dir, max_t, f)
 
     def overlap_shape(self, shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Int]:
         return wq_overlap_shape(self.colliders, self.query_poses(), shape, pose, f)
 
     def shape_penetrations(self, shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]:
+        if len(self._held) > 0:
+            return wq_shape_penetrations_indexed(self.colliders, self._held[0], shape, pose, f)
         return wq_shape_penetrations(self.colliders, self.query_poses(), shape, pose, f)
 
     def closest_points(self, a: BodyId, b: BodyId, search: Real = 1e30) raises -> ConvexDistance:
@@ -2045,6 +2061,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         in one frame (rebuild after bodies move)."""
         return wq_query_index(self.colliders, self.query_poses())
 
+    def hold_queries(mut self):
+        """Until `release_queries`, the ray, capsule and shape casts and penetrations take their candidates from one index
+        of the bodies as they are now: the same answers, without a pass over all bodies per query. For many queries in a
+        row; no body may be moved, added or removed in between."""
+        self._held.clear()
+        self._held.append(self.query_index())
+
+    def release_queries(mut self):
+        self._held.clear()
+
     def ray_cast_batch(
         self,
         origins: List[Vec3],
@@ -2056,6 +2082,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     ) -> List[Hit]:
         """Many rays against one index built for the batch; each ray is an
         independent item, so any `dispatch` gives the same list."""
+        if len(self._held) > 0:
+            return self.ray_cast_batch_in(self._held[0], origins, dirs, max_t, f, dispatch, workers)
         var idx = self.query_index()
         var out = self.ray_cast_batch_in(idx, origins, dirs, max_t, f, dispatch, workers)
         _ = idx^

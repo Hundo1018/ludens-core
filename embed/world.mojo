@@ -84,6 +84,7 @@ comptime _SAVE_MAGIC = 0x3057444C  # "LDW0" little-endian
 comptime _USER_MAGIC = 0x3055444C  # "LDU0": optional host user-data trailer
 comptime _ASSET_MAGIC = 0x3041444C  # "LDA0": optional asset ids of bodies (ROADMAP 17.97)
 comptime _ROPE_MAGIC = 0x3052444C  # "LDR0": optional rope trailer (ROADMAP 17.97)
+comptime _CHAR_INDEX = 4  # from so many characters, one index per tick costs less than a pass over the bodies per query
 comptime _CHAR_MAGIC = 0x3048434C  # "LCH0": optional character trailer (ROADMAP 17.97)
 comptime _CLOTH_MAGIC = 0x3043444C  # "LDC0": optional cloth trailer (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
@@ -1587,6 +1588,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def _step_characters(mut self):
         var gone = 0
+        if len(self.characters) >= _CHAR_INDEX:
+            self.scene.hold_queries()  # characters move no body before the scene's tick
         for k in range(len(self.characters)):
             var id = self.characters[k].id
             if not self.scene.bset.is_valid(id):
@@ -1598,6 +1601,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self.characters[k].step(self.scene, Real(self.dt), self.gravity)
             except e:
                 self.error = String(e)
+        self.scene.release_queries()
         if gone > 0:
             var stay = List[WorldCharacter](capacity=len(self.characters) - gone)
             for c in self.characters:

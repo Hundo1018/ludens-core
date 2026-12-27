@@ -413,8 +413,12 @@ def capsule_penetrations(
 ) -> List[Penetration]:
     """Every collider the capsule a-b (radius r) overlaps, with the direction
     that pushes the capsule out and by how much."""
+    return _capsule_pens(cs, poses, _candidates(cs, poses, _box_around(a, b, r), f), a, b, r)
+
+
+def _capsule_pens(cs: ColliderSet, poses: List[Pose3], cands: List[Int], a: Vec3, b: Vec3, r: Real) -> List[Penetration]:
     var out = List[Penetration]()
-    for i in _candidates(cs, poses, _box_around(a, b, r), f):
+    for i in cands:
         var res = segment_distance(cs, i, poses[i], a, b, r + _SKIN)
         ref pr = res[0]
         if pr.dist < r:
@@ -438,9 +442,16 @@ def capsule_cast(
     """First contact of a capsule (segment a-b, radius r) moving along unit
     `dir` for up to `max_t`, by conservative advancement."""
     var u = _unit_or_up(dir)
-    var cands = _candidates(
-        cs, poses, _box_around(a, b, r).merge(_box_around(a + u * max_t, b + u * max_t, r)), f
-    )
+    return _capsule_cast(cs, poses, _candidates(cs, poses, _swept_box(a, b, r, u * max_t), f), a, b, r, u, max_t)
+
+
+def _swept_box(a: Vec3, b: Vec3, r: Real, by: Vec3) -> AABB[3]:
+    return _box_around(a, b, r).merge(_box_around(a + by, b + by, r))
+
+
+def _capsule_cast(
+    cs: ColliderSet, poses: List[Pose3], cands: List[Int], a: Vec3, b: Vec3, r: Real, u: Vec3, max_t: Real
+) -> Hit:
     if len(cands) == 0:
         return Hit.miss()
     var t = Real(0)
@@ -1052,8 +1063,14 @@ def shape_penetrations(
     sharp box (rounding 0) or hull then reports depth 0 -- use a rounded
     box when the push-out matters (a character controller does)."""
     var core = shape.core(pose)
+    return _shape_pens(cs, poses, _candidates(cs, poses, _cloud_box(core[0], core[1] + _SKIN), f), core)
+
+
+def _shape_pens(
+    cs: ColliderSet, poses: List[Pose3], cands: List[Int], core: Tuple[List[Vec3], Real]
+) -> List[Penetration]:
     var out = List[Penetration]()
-    for i in _candidates(cs, poses, _cloud_box(core[0], core[1] + _SKIN), f):
+    for i in cands:
         var dd = shape_distance(cs, i, poses[i], core[0], core[1], core[1] + _SKIN)[0]
         if dd.dist < 0 or (dd.overlap and core[1] == 0):
             out.append(Penetration(i, -dd.normal, -dd.dist, dd.pb))
@@ -1102,13 +1119,23 @@ def shape_cast(
     surface, `point` is on it, `start_solid` when touching at t = 0."""
     var u = _unit_or_up(dir)
     var core = shape.core(pose)
+    var sweep = _swept_cloud(core, u * max_t)
+    return _shape_cast(cs, poses, _candidates(cs, poses, sweep, f), core, sweep, u, max_t)
+
+
+def _swept_cloud(core: Tuple[List[Vec3], Real], by: Vec3) -> AABB[3]:
     var moved = List[Vec3](capacity=len(core[0]))
     for k in range(len(core[0])):
-        moved.append(core[0][k] + u * max_t)
-    var sweep = _cloud_box(core[0], core[1] + _SKIN).merge(_cloud_box(moved, core[1] + _SKIN))
+        moved.append(core[0][k] + by)
+    return _cloud_box(core[0], core[1] + _SKIN).merge(_cloud_box(moved, core[1] + _SKIN))
+
+
+def _shape_cast(
+    cs: ColliderSet, poses: List[Pose3], cands: List[Int], core: Tuple[List[Vec3], Real], sweep: AABB[3], u: Vec3, max_t: Real
+) -> Hit:
     var best = Hit.miss()
     best.t = max_t
-    for i in _candidates(cs, poses, sweep, f):
+    for i in cands:
         var k = cs.shape[i]
         if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
             var tris = List[Int]()
@@ -1244,6 +1271,39 @@ def overlap_sphere_indexed[S: SceneQuery](
         if segment_distance(cs, i, idx.poses[i], c, c, r + _SKIN)[0].dist <= r:
             out.append(i)
     return out^
+
+
+def capsule_penetrations_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], a: Vec3, b: Vec3, r: Real, f: QueryFilter
+) -> List[Penetration]:
+    """`capsule_penetrations` with candidates from the index (same answer)."""
+    return _capsule_pens(cs, idx.poses, idx.candidates(cs, _box_around(a, b, r), f), a, b, r)
+
+
+def capsule_cast_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], a: Vec3, b: Vec3, r: Real, dir: Vec3, max_t: Real, f: QueryFilter
+) -> Hit:
+    """`capsule_cast` with candidates from the index (same answer)."""
+    var u = _unit_or_up(dir)
+    return _capsule_cast(cs, idx.poses, idx.candidates(cs, _swept_box(a, b, r, u * max_t), f), a, b, r, u, max_t)
+
+
+def shape_penetrations_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], shape: QueryShape, pose: Pose3, f: QueryFilter
+) -> List[Penetration]:
+    """`shape_penetrations` with candidates from the index (same answer)."""
+    var core = shape.core(pose)
+    return _shape_pens(cs, idx.poses, idx.candidates(cs, _cloud_box(core[0], core[1] + _SKIN), f), core)
+
+
+def shape_cast_indexed[S: SceneQuery](
+    cs: ColliderSet, idx: QueryIndexOf[S], shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Real, f: QueryFilter
+) -> Hit:
+    """`shape_cast` with candidates from the index (same answer)."""
+    var u = _unit_or_up(dir)
+    var core = shape.core(pose)
+    var sweep = _swept_cloud(core, u * max_t)
+    return _shape_cast(cs, idx.poses, idx.candidates(cs, sweep, f), core, sweep, u, max_t)
 
 
 # ------------------------------------------------------------ compound children (17.44)

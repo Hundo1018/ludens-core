@@ -42,7 +42,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from collision.world_query import (
-    QueryFilter, QueryShape, Hit, pose3_of, ray_cast, ray_cast_indexed, overlap_sphere, overlap_sphere_indexed, QueryIndex, QueryIndexOf, query_index,
+    QueryFilter, QueryShape, Hit, Penetration, pose3_of, ray_cast, ray_cast_indexed, overlap_sphere, overlap_sphere_indexed, QueryIndex, QueryIndexOf, query_index,
 )
 from scheduler.dispatch import Dispatch
 from scheduler.rng import SplitMix64
@@ -52,6 +52,20 @@ comptime ALL = QueryFilter(0xFFFFFFFF, -1, False)
 
 def _st(p: Vec3) -> QuatBody6:
     return QuatBody6.at_rest(p, Inertia3.box(1, 1, 1, 1))
+
+
+def _same(a: Hit, b: Hit) -> Bool:
+    return (a.hit == b.hit and a.body == b.body and a.t == b.t and a.point == b.point and a.normal == b.normal
+            and a.start_solid == b.start_solid and a.feat == b.feat and a.bary == b.bary)
+
+
+def _same(a: List[Penetration], b: List[Penetration]) -> Bool:
+    if len(a) != len(b):
+        return False
+    for i in range(len(a)):
+        if a[i].body != b[i].body or a[i].normal != b[i].normal or a[i].depth != b[i].depth or a[i].point != b[i].point:
+            return False
+    return True
 
 
 def _ray_tri(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Real:
@@ -325,6 +339,31 @@ def main() raises:
         ball_hits += len(want)
         ball_same += Int(overlap_sphere_indexed(big.colliders, i_bvh, c, r, ALL) == want)
     s.check(ball_same == 200 and ball_hits > 50, "overlap_sphere_indexed == overlap_sphere (200 spheres, 300 colliders)")
+    var held_same = 0
+    var held_hits = 0
+    for k in range(400):
+        var a = Vec3(Real(rng.next_f32()) * 44 - 22, Real(rng.next_f32()) * 12 - 1, Real(rng.next_f32()) * 44 - 22, 0)
+        var b = a + Vec3(0.2, 0.9, 0.1, 0)
+        var d = Vec3(Real(rng.next_f32()) * 2 - 1, Real(rng.next_f32()) * 2 - 1, Real(rng.next_f32()) * 2 - 1, 0)
+        var r = 0.05 + Real(rng.next_f32())
+        var f = QueryFilter(0xFFFFFFFF, k % 300, k % 2 == 0)
+        var box = QueryShape.rounded_box(Vec3(r, 0.4, 0.3, 0), 0.05)
+        var at = pose3_of(a, Quat.identity())
+        big.release_queries()
+        var c0 = big.capsule_cast(a, b, r, d, 9, f)
+        var p0 = big.capsule_penetrations(a, b, r, f)
+        var c1 = big.shape_cast(box, at, d, 9, f)
+        var p1 = big.shape_penetrations(box, at, f)
+        var c2 = big.ray_cast(a, d, 9, f)
+        big.hold_queries()
+        held_hits += Int(c0.hit) + len(p0) + Int(c1.hit) + len(p1) + Int(c2.hit)
+        held_same += Int(
+            _same(c0, big.capsule_cast(a, b, r, d, 9, f)) and _same(c1, big.shape_cast(box, at, d, 9, f))
+            and _same(c2, big.ray_cast(a, d, 9, f)) and _same(c2, big.ray_cast_batch([a], [d], 9, f)[0])
+            and _same(p0, big.capsule_penetrations(a, b, r, f)) and _same(p1, big.shape_penetrations(box, at, f))
+        )
+    big.release_queries()
+    s.check(held_same == 400 and held_hits > 400, "hold_queries: 400 capsule and box casts, penetrations and rays == the linear scan, bit for bit")
     s.check(total_cand > 200, "the 200 query boxes touch colliders (" + String(total_cand) + " candidates in all)")
     var names = ["brute force", "BVH", "DBVH", "hash grid", "loose tree"]
     for b in range(5):
