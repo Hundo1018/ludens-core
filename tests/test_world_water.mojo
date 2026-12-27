@@ -345,8 +345,12 @@ def crowd(mut s: Suite) raises:
     var ok = True
     var deep = Real(0)
     var out = 0
+    var iters = 0
+    var solved = True
     for t in range(1800):
         w.physics_tick()
+        iters += w.tanks[0].water.last.iters
+        solved = solved and w.tanks[0].water.last.converged
         if t % 60 == 59:
             ok = ok and finite(w)
             deep = max(deep, deepest(w))
@@ -357,6 +361,7 @@ def crowd(mut s: Suite) raises:
         if not w.scene.bset.is_static(slot(h)):
             low = min(low, w.state(h).pos[1])
             fast = max(fast, length(w.state(h).vel))
+    s.check(solved and iters < 30 * 1800, "the pressure converges in every tick, in under 30 iterations on average (80 with the diagonal alone)")
     print("  50 floaters after 30 s: lowest", round(low, 3), "m, fastest", round(fast, 3), "m/s, deepest particle", round(deep, 2), "cells")
     s.check(ok and out == 0, "50 mixed floaters for 30 s: finite, no particle outside")
     s.check(deep < 0.5, "no particle deeper than half a cell in a body")
