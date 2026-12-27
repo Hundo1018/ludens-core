@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 13), "abi_version == (0, 13)")
+check(ludens.abi_version() == (0, 14), "abi_version == (0, 14)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -586,6 +586,32 @@ with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60
     pole.entity.persistent = True
     cw.clear_level()
     check((cw.kept_cloth(c0), cw.kept_cloth(c1)) == (0, None), "a cloth on a persistent body stays")
+
+# ---------------------------------------- 0.14: characters (test_python_binding's native_characters)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    floor = cw.add_box((0, -0.5, 0), (20, 0.5, 20), mass=0, static=True)
+    cw.add_box((2, 0.125, 0), (1, 0.125, 1), mass=0, static=True)
+    car = cw.add_box((-3, 0.5, 0), (1, 0.5, 1), mass=2)
+    a = cw.add_character((0, 1, 0))
+    b = cw.add_character((0, 1, 3), radius=0.25, half_height=0.5, move_model=1, jump_speed=4, max_jumps=2)
+    a.set_input((3, 0, 0))
+    b.set_input((0, 0, -2), jump=True)
+    cw.step_ticks(40)
+    check((a.mode, a.on_ground) == ("walk", True) and a.ground is not None and cw.character_count == 2, "a character walks")
+    check(a.crouch(0.25), "and crouches")
+    cw.step_ticks(20)
+    b.ride(car, (0, 1.25, 0))
+    car.set_velocity((2, 0, 0))
+    cw.step_ticks(30)
+    check(b.mode == "drive" and b.ground is None and raises(ludens.LudensError, cw.export_scene) is not None, "one that rides cannot go in a scene")
+    b.get_off((0, 1, 2))
+    cw.step_ticks(30)
+    print("character_hash", cw.hash())
+    sw.instantiate(cw.export_scene())
+    check(sw.character_count == 2 and cw.character(a.handle) == a, "characters go through a scene")
+    check(raises(ludens.ArgumentError, lambda: cw.character(floor)) is not None, "a box is no character")
+    check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), radius=0)) is not None, "no radius is refused")
+    check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), size=1)) is not None, "an unknown field is refused")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

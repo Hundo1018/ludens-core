@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 13;
+pub const LD_ABI_MINOR: u32 = 14;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -44,6 +44,15 @@ pub const LD_EVENT_STOP: i32 = 1;
 pub const LD_ROPE_FREE: i32 = 0;
 pub const LD_ROPE_POINT: i32 = 1;
 pub const LD_ROPE_BODY: i32 = 2;
+pub const LD_MOVE_WALK: i32 = 0;
+pub const LD_MOVE_FALL: i32 = 1;
+pub const LD_MOVE_SWIM: i32 = 2;
+pub const LD_MOVE_FLY: i32 = 3;
+pub const LD_MOVE_CLIMB: i32 = 4;
+pub const LD_MOVE_DRIVE: i32 = 5;
+pub const LD_MOVE_LADDER: i32 = 6;
+pub const LD_MOVE_SLIDE: i32 = 7;
+pub const LD_MOVE_GLIDE: i32 = 8;
 
 pub type ld_body = i64;
 pub type ld_entity = i64;
@@ -135,6 +144,40 @@ pub struct ld_cloth_spec {
     pub wind_y: f32,
     pub wind_z: f32,
     pub pushes: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_character_spec {
+    pub radius: f32,
+    pub half_height: f32,
+    pub max_slope_cos: f32,
+    pub step_height: f32,
+    pub skin: f32,
+    pub snap_distance: f32,
+    pub push_strength: f32,
+    pub accel: f32,
+    pub decel: f32,
+    pub friction: f32,
+    pub air_control: f32,
+    pub jump_speed: f32,
+    pub jump_cut: f32,
+    pub swim_enter: f32,
+    pub swim_exit: f32,
+    pub buoyancy: f32,
+    pub water_drag: f32,
+    pub ext_decay: f32,
+    pub climb_height: f32,
+    pub climb_time: f32,
+    pub vault_depth: f32,
+    pub slide_angle: f32,
+    pub slide_friction: f32,
+    pub glide_sink: f32,
+    pub max_slides: i32,
+    pub mask: u32,
+    pub move_model: i32,
+    pub coyote_ticks: i32,
+    pub buffer_ticks: i32,
+    pub max_jumps: i32,
 }
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
@@ -284,4 +327,12 @@ extern "C" {
     pub fn ld_cloth_get_points(w: *mut ld_world, cloth: i64, out_xyz: *mut f32, cap: i64) -> i64;
     pub fn ld_world_cloth_count(w: *mut ld_world) -> i64;
     pub fn ld_world_kept_cloth(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_character_spec_default(out: *mut ld_character_spec) -> i32;
+    pub fn ld_character_add(w: *mut ld_world, px: f32, py: f32, pz: f32, spec: *const ld_character_spec) -> ld_body;
+    pub fn ld_character_set_input(w: *mut ld_world, c: ld_body, vx: f32, vy: f32, vz: f32, jump: i32) -> i32;
+    pub fn ld_character_crouch(w: *mut ld_world, c: ld_body, half_height: f32) -> i32;
+    pub fn ld_character_ride(w: *mut ld_world, c: ld_body, vehicle: ld_body, sx: f32, sy: f32, sz: f32) -> i32;
+    pub fn ld_character_get_off(w: *mut ld_world, c: ld_body, x: f32, y: f32, z: f32) -> i32;
+    pub fn ld_character_get_state(w: *mut ld_world, c: ld_body, out_mode: *mut i32, out_on_ground: *mut i32, out_ground: *mut ld_body) -> i32;
+    pub fn ld_world_character_count(w: *mut ld_world) -> i64;
 }

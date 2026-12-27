@@ -20,7 +20,7 @@ from geometry.quat import Quat
 from geometry.vec import cross, dot, length, Real, Vec3
 from physics.body_set import BodyId
 from physics.fields import WaterVolume
-from physics.rigid6 import Pose6, QuatBody6
+from physics.rigid6 import Inertia3, Pose6, QuatBody6
 from physics.serialize import BinReader, BinWriter
 from physics.solver6 import ContactScene6
 
@@ -254,6 +254,7 @@ struct WorldCharacter(Copyable, Movable):
         var i = self.id.index()
         sc.colliders.half[i][1] = half_height
         sc.colliders.epoch += 1
+        sc.bset.bodies[i].inertia = Inertia3.capsule(1, self.mover.cc.cfg.radius, half_height)  # as `add_character` makes it
         self.settle(sc)
         return True
 

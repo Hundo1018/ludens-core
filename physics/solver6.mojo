@@ -2112,6 +2112,23 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         _ = len(dirs)
         return out^
 
+    def _has_zones(self, n: Int) -> Bool:
+        """Is there a sensor that is not dynamic, and a kinematic body that could enter it?"""
+        var zone = False
+        var mover = False
+        for i in range(n):
+            if not self.bset.is_dynamic(i) and not self.bset.is_removed(i):
+                zone = zone or self.colliders.sensor[i]
+                mover = mover or self.bset.is_kinematic(i)
+        return zone and mover
+
+    def _meets(self, i: Int, j: Int) -> Bool:
+        """Can bodies `i` and `j`, both live, make a pair? One is dynamic; or one is a sensor and one is kinematic: a zone
+        reports a lift or a character (17.97)."""
+        if self.bset.is_dynamic(i) or self.bset.is_dynamic(j):
+            return True
+        return (self.colliders.sensor[i] or self.colliders.sensor[j]) and (self.bset.is_kinematic(i) or self.bset.is_kinematic(j))
+
     def _constraint_edges(mut self, pairs: List[ContactConstraint]) -> Span[Int, MutUnsafeUntrackedOrigin]:
         """The flat `(a, b)` edge list `islands.refresh_islands` takes:
         this step's contacts first, then the joints -- the order the island
@@ -2317,8 +2334,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # a contact), with no change needed in `collision.contact_gen`
             # itself, which only ever sees this bool, never a motion type.
             var is_static_bool = List[Bool](capacity=n)
+            var zones = self._has_zones(n)
             for i in range(n):
-                is_static_bool.append(not self.bset.is_dynamic(i))
+                is_static_bool.append(not self.bset.is_dynamic(i) and not (zones and self.colliders.sensor[i]))
             # `collect_bp_pairs` is `raises` only because `SpatialHashBroadPhase`
             # (one of the dim-3 backends `Self.BP` can be) wraps
             # `SpatialHashGrid`, whose own methods raise. That is a broken-
@@ -2349,6 +2367,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 if self.bset.is_removed(i) or self.bset.is_removed(j):
                     continue
                 if has_weld and self._weld.get(min(i, j) * n + max(i, j), 0) == 1:
+                    continue
+                if zones and not self._meets(i, j):
                     continue
                 self.counters.incr(NARROWPHASE_PAIRS)
                 ci.append(i)
@@ -2388,8 +2408,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     # same rule as the broadphase branch above: skip only
                     # when NEITHER side is dynamic (static-static,
                     # static-kinematic, kinematic-kinematic all produce no
-                    # contact -- ROADMAP 17.24).
-                    if not self.bset.is_dynamic(i) and not self.bset.is_dynamic(j):
+                    # contact -- ROADMAP 17.24), unless one is a sensor (`_meets`).
+                    if not self._meets(i, j):
                         continue
                     self.counters.incr(NARROWPHASE_PAIRS)
                     ci.append(i)

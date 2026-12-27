@@ -17,10 +17,12 @@
 
 from std.python import Python, PythonObject
 from harness.runner import Suite
+from gameplay.movement import MoveModel
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
+from embed.characters import CharacterSpec
 from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
 from embed.world import EmbedWorld, EVENT_BEGAN, EVENT_ENDED
@@ -54,6 +56,37 @@ def native_abi8() raises -> UInt64:
         w.physics_tick()
     w.remove_joint(weld)
     for _ in range(60):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_characters() raises -> UInt64:
+    """The 0.14 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = w.add_box(_v(0, -0.5, 0), _v(20, 0.5, 20), 0, True)
+    _ = w.add_box(_v(2, 0.125, 0), _v(1, 0.125, 1), 0, True)
+    var car = w.add_box(_v(-3, 0.5, 0), _v(1, 0.5, 1), 2, False)
+    var a = w.add_character(_v(0, 1, 0))
+    var sp = CharacterSpec()
+    sp.cfg.radius = 0.25
+    sp.cfg.half_height = 0.5
+    sp.move.model = MoveModel.accel
+    sp.move.jump_speed = 4
+    sp.move.max_jumps = 2
+    var b = w.add_character(_v(0, 1, 3), sp)
+    w.set_character_input(a, _v(3, 0, 0), False)
+    w.set_character_input(b, _v(0, 0, -2), True)
+    for _ in range(40):
+        w.physics_tick()
+    _ = w.crouch(a, 0.25)
+    for _ in range(20):
+        w.physics_tick()
+    w.ride(b, car, _v(0, 1.25, 0))
+    w.set_velocity(car, _v(2, 0, 0), _v(0, 0, 0))
+    for _ in range(30):
+        w.physics_tick()
+    w.get_off(b, _v(0, 1, 2))
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -282,6 +315,7 @@ def main() raises:
             "0.11: hulls, a mesh and terrain made of assets in Python hash like the native run")
     s.check(String(kv.get("rope_hash", Python.list("?"))[0]) == String(native_ropes()), "0.12: ropes in Python hash like the native run")
     s.check(String(kv.get("cloth_hash", Python.list("?"))[0]) == String(native_cloths()), "0.13: cloths in Python hash like the native run")
+    s.check(String(kv.get("character_hash", Python.list("?"))[0]) == String(native_characters()), "0.14: characters in Python hash like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)

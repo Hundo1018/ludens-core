@@ -59,7 +59,7 @@ from .entities import (
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 13
+comptime ABI_MINOR = 14
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0

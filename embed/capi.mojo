@@ -33,6 +33,7 @@ from nav.heightfield import NavBakeConfig
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
 from embed.cloths import ClothPin, ClothSpec
+from embed.characters import CharacterSpec
 from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.scene_io import SceneDoc, SceneField, check_assets, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
@@ -2804,3 +2805,128 @@ def ld_world_kept_cloth(h: Optional[Handle], old: Int64) abi("C") -> Int64:
     if old < 0 or Int(old) >= len(p[].kept.cloths) or p[].kept.cloths[Int(old)] < 0:
         return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_cloth: it did not stay in the last level change"))
     return Int64(p[].kept.cloths[Int(old)])
+
+
+# ------------------------------------------------------------- characters (0.14)
+
+@export
+def ld_character_spec_default(out_spec: Optional[F32Ptr]) abi("C") -> Int32:
+    if not out_spec:
+        return Int32(LD_ERR_ARG)
+    var spec = CharacterSpec()
+    var at = out_spec.value()
+    var n = spec.numbers()
+    for i in range(len(n)):
+        at.unsafe_offset(i)[] = Float32(n[i])
+    var c = spec.counts()
+    var ints = at.unsafe_offset(len(n)).unsafe_bitcast[UInt32]()
+    for i in range(len(c)):
+        ints.unsafe_offset(i)[] = UInt32(c[i])
+    return Int32(LD_OK)
+
+
+def _character_spec(at: F32Ptr) raises -> CharacterSpec:
+    """`ld_character_spec`: 24 floats and six 32-bit integers, of which only the mask has no sign."""
+    var n = List[Real](capacity=24)
+    for i in range(24):
+        n.append(Real(at.unsafe_offset(i)[]))
+    var ints = at.unsafe_offset(24).unsafe_bitcast[Int32]()
+    var c = List[Int](capacity=6)
+    for i in range(6):
+        c.append(Int(ints.unsafe_offset(i)[]))
+    c[1] = Int(at.unsafe_offset(25).unsafe_bitcast[UInt32]()[])
+    return CharacterSpec.of(n, c)
+
+
+@export
+def ld_character_add(h: Optional[Handle], px: Float32, py: Float32, pz: Float32, spec: Optional[F32Ptr]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.add_character(_v(px, py, pz), _character_spec(spec.value()) if spec else CharacterSpec())
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_character_set_input(h: Optional[Handle], c: Int64, vx: Float32, vy: Float32, vz: Float32, jump: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_character_input(c, _v(vx, vy, vz), jump != 0)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_crouch(h: Optional[Handle], c: Int64, half_height: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        return Int32(1 if p[].w.crouch(c, Real(half_height)) else 0)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_ride(h: Optional[Handle], c: Int64, vehicle: Int64, sx: Float32, sy: Float32, sz: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        if p[].w.is_alive(c) and not p[].w.is_alive(vehicle):
+            return Int32(_fail(p, LD_ERR_STALE, "ld_character_ride: the vehicle is not a body"))
+        p[].w.ride(c, vehicle, _v(sx, sy, sz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_get_off(h: Optional[Handle], c: Int64, x: Float32, y: Float32, z: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.get_off(c, _v(x, y, z))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_get_state(
+    h: Optional[Handle], c: Int64, out_mode: Optional[I32Ptr], out_on_ground: Optional[I32Ptr], out_ground: Optional[I64Ptr]
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        var mode = p[].w.character_mode(c).code()
+        if out_mode:
+            out_mode.value()[] = Int32(mode)
+        if out_on_ground:
+            out_on_ground.value()[] = Int32(1 if p[].w.character_on_ground(c) else 0)
+        if out_ground:
+            out_ground.value()[] = p[].w.character_ground(c)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_world_character_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(len(o.value()[].w.characters))

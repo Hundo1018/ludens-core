@@ -353,6 +353,52 @@ class Body:
         self.world._check(C.lib.ld_body_set_material(self.world._h, self.handle, int(value)))
 
 
+MOVE_MODES = ("walk", "fall", "swim", "fly", "climb", "drive", "ladder", "slide", "glide")
+
+
+class Character(Body):
+    """The capsule of a character that walks by itself (ABI 0.14): a `Body` with input."""
+
+    __slots__ = ()
+
+    def set_input(self, wish, jump=False):
+        """The velocity it is to walk with and whether jump is down, until the next call."""
+        w = self.world
+        w._check(C.lib.ld_character_set_input(w._h, self.handle, *_f3(wish, "wish"), int(bool(jump))))
+
+    def crouch(self, half_height):
+        """Another half height with the feet where they are; False when there is no room to stand up."""
+        return self.world._check(C.lib.ld_character_crouch(self.world._h, self.handle, float(half_height))) == 1
+
+    def ride(self, vehicle, seat):
+        """Sit at seat, in the vehicle's frame, until `get_off`."""
+        self.world._check(C.lib.ld_character_ride(self.world._h, self.handle, _bh(vehicle), *_f3(seat, "seat")))
+
+    def get_off(self, at):
+        """Leave the seat for at, in the vehicle's frame."""
+        self.world._check(C.lib.ld_character_get_off(self.world._h, self.handle, *_f3(at, "at")))
+
+    def _state(self):
+        mode, stands, on = c_int32(), c_int32(), c_int64(-1)
+        self.world._check(C.lib.ld_character_get_state(self.world._h, self.handle, byref(mode), byref(stands), byref(on)))
+        return mode.value, stands.value == 1, on.value
+
+    @property
+    def mode(self):
+        """One of `MOVE_MODES`."""
+        return MOVE_MODES[self._state()[0]]
+
+    @property
+    def on_ground(self):
+        return self._state()[1]
+
+    @property
+    def ground(self):
+        """The body it stands on, or None."""
+        b = self._state()[2]
+        return None if b < 0 else Body(self.world, b)
+
+
 class World:
     """One simulation. Use as a context manager or call `close()`.
 
@@ -638,6 +684,28 @@ class World:
     @property
     def cloth_count(self):
         return self._check(C.lib.ld_world_cloth_count(self._h))
+
+    def add_character(self, pos, **spec):
+        """A `Character` whose capsule has its centre at pos (ABI 0.14). The keywords are the fields of ld_character_spec
+        in ludens.h (radius, half_height, jump_speed, max_jumps, ...); one that is not given has its usual value."""
+        c = C.CharacterSpecC()
+        self._check(C.lib.ld_character_spec_default(byref(c)))
+        names = {n: t for n, t in C.CharacterSpecC._fields_}
+        for k, v in spec.items():
+            if k not in names:
+                raise ArgumentError("add_character: no field %r" % k)
+            setattr(c, k, float(v) if names[k] is c_float else int(v))
+        return Character(self, self._check(C.lib.ld_character_add(self._h, *_f3(pos, "pos"), byref(c))))
+
+    def character(self, body):
+        """The `Character` a body is; `ArgumentError` when it is none."""
+        out = Character(self, _bh(body))
+        _ = out.mode
+        return out
+
+    @property
+    def character_count(self):
+        return self._check(C.lib.ld_world_character_count(self._h))
 
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))

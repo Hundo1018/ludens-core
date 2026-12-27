@@ -917,6 +917,80 @@ int main(void) {
         ld_world_destroy(fw);
     }
 
+    /* 0.14 (17.97 slice 9): characters (native_characters) */
+    {
+        ld_world *cw = NULL, *fw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &cw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &fw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        ld_body floor = ld_body_add_box(cw, 0, -0.5f, 0, 20, 0.5f, 20, 0, 1);
+        ld_body_add_box(cw, 2, 0.125f, 0, 1, 0.125f, 1, 0, 1);
+        ld_body car = ld_body_add_box(cw, -3, 0.5f, 0, 1, 0.5f, 1, 2, 0);
+        ld_character_spec sp;
+        ld_character_spec_default(&sp);
+        ld_body a = ld_character_add(cw, 0, 1, 0, NULL);
+        ld_character_spec sb = sp;
+        sb.radius = 0.25f;
+        sb.half_height = 0.5f;
+        sb.move_model = 1;
+        sb.jump_speed = 4;
+        sb.max_jumps = 2;
+        ld_body b = ld_character_add(cw, 0, 1, 3, &sb);
+        ld_character_set_input(cw, a, 3, 0, 0, 0);
+        ld_character_set_input(cw, b, 0, 0, -2, 1);
+        ld_world_step_ticks(cw, 40);
+        int32_t m0 = -1, g0 = -1, m1 = -1, g1 = -1;
+        ld_body under = -1, none = 0;
+        ld_character_get_state(cw, a, &m0, &g0, &under);
+        int32_t low = ld_character_crouch(cw, a, 0.25f);
+        ld_world_step_ticks(cw, 20);
+        ld_character_ride(cw, b, car, 0, 1.25f, 0);
+        ld_body_set_velocity(cw, car, 2, 0, 0, 0, 0, 0);
+        ld_world_step_ticks(cw, 30);
+        ld_character_get_state(cw, b, &m1, &g1, &none);
+        static char cr[65536];
+        int64_t no = ld_world_export_scene(cw, cr, sizeof cr);
+        ld_character_get_off(cw, b, 0, 1, 2);
+        ld_world_step_ticks(cw, 30);
+        uint64_t ch = 0, was = 0, now = 0;
+        ld_world_hash(cw, &ch);
+        printf("abi14 %016llx mode %d %d crouch %d ride %d %d %d count %lld\n", (unsigned long long)ch, m0, g0 && under != -1, low, m1, g1,
+               none == -1, (long long)ld_world_character_count(cw));
+
+        ld_body_add_box(fw, 0, -0.5f, 0, 20, 0.5f, 20, 0, 1);
+        ld_character_add(fw, 0, 2, 0, &sp);
+        ld_character_add(fw, 3, 2, 0, &sb);
+        int64_t rn = ld_world_export_scene(fw, cr, sizeof cr);
+        int32_t rc = ld_world_instantiate(sw, cr, rn, LD_NO_ENTITY, NULL, 0) < 0;
+        ld_world* both[] = {fw, sw};
+        uint64_t sh[2] = {0, 0};
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &sh[k]);
+        }
+        printf("abi14_scene refused %lld in %d same %d\n", (long long)no, rc, sh[0] == sh[1] && ld_world_character_count(sw) == 2);
+
+        ld_body gone = ld_character_add(cw, 9, 3, 9, NULL);
+        ld_body_remove(cw, gone);
+        ld_world_hash(cw, &was);
+        ld_character_spec thin = sp, odd = sp;
+        thin.radius = 0;
+        odd.move_model = 3;
+        int64_t e0 = ld_character_add(cw, 0, 5, 0, &thin), e1 = ld_character_add(cw, 0, 5, 0, &odd);
+        int32_t e2 = ld_character_set_input(cw, a, NAN, 0, 0, 0), e3 = ld_character_set_input(cw, car, 1, 0, 0, 0);
+        int32_t e4 = ld_character_get_state(cw, floor, NULL, NULL, NULL), e5 = ld_character_get_off(cw, a, 0, 0, 0);
+        int32_t e6 = ld_character_set_input(cw, gone, 1, 0, 0, 0), e7 = ld_character_ride(cw, a, gone, 0, 0, 0);
+        ld_world_hash(cw, &now);
+        printf("abi14_err arg %lld %lld %d %d %d %d stale %d %d same %d\n", (long long)e0, (long long)e1, e2, e3, e4, e5, e6, e7, was == now);
+        ld_entity_set_persistent(cw, ld_body_entity(cw, a), 1);
+        ld_world_clear_level(cw);
+        printf("abi14_kept %lld %d\n", (long long)ld_world_character_count(cw), ld_body_alive(cw, a) == 0);
+        ld_world_destroy(cw);
+        ld_world_destroy(fw);
+        ld_world_destroy(sw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

@@ -88,11 +88,45 @@ namespace Ludens
         public float wind_z;
         public int pushes;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ld_character_spec
+    {
+        public float radius;
+        public float half_height;
+        public float max_slope_cos;
+        public float step_height;
+        public float skin;
+        public float snap_distance;
+        public float push_strength;
+        public float accel;
+        public float decel;
+        public float friction;
+        public float air_control;
+        public float jump_speed;
+        public float jump_cut;
+        public float swim_enter;
+        public float swim_exit;
+        public float buoyancy;
+        public float water_drag;
+        public float ext_decay;
+        public float climb_height;
+        public float climb_time;
+        public float vault_depth;
+        public float slide_angle;
+        public float slide_friction;
+        public float glide_sink;
+        public int max_slides;
+        public uint mask;
+        public int move_model;
+        public int coyote_ticks;
+        public int buffer_ticks;
+        public int max_jumps;
+    }
     public static unsafe class Native
     {
         public const string Lib = "ludens";
         public const uint LD_ABI_MAJOR = 0;
-        public const uint LD_ABI_MINOR = 13;
+        public const uint LD_ABI_MINOR = 14;
         public const int LD_OK = 0;
         public const int LD_ERR_HANDLE = -1;
         public const int LD_ERR_ARG = -2;
@@ -133,6 +167,15 @@ namespace Ludens
         public const int LD_ROPE_FREE = 0;
         public const int LD_ROPE_POINT = 1;
         public const int LD_ROPE_BODY = 2;
+        public const int LD_MOVE_WALK = 0;
+        public const int LD_MOVE_FALL = 1;
+        public const int LD_MOVE_SWIM = 2;
+        public const int LD_MOVE_FLY = 3;
+        public const int LD_MOVE_CLIMB = 4;
+        public const int LD_MOVE_DRIVE = 5;
+        public const int LD_MOVE_LADDER = 6;
+        public const int LD_MOVE_SLIDE = 7;
+        public const int LD_MOVE_GLIDE = 8;
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint ld_abi_version();
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -419,5 +462,21 @@ namespace Ludens
         public static extern long ld_world_cloth_count(ld_world* w);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern long ld_world_kept_cloth(ld_world* w, long old);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_spec_default(ld_character_spec* @out);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_character_add(ld_world* w, float px, float py, float pz, ld_character_spec* spec);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_set_input(ld_world* w, long c, float vx, float vy, float vz, int jump);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_crouch(ld_world* w, long c, float half_height);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_ride(ld_world* w, long c, long vehicle, float sx, float sy, float sz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_get_off(ld_world* w, long c, float x, float y, float z);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ld_character_get_state(ld_world* w, long c, int* out_mode, int* out_on_ground, long* out_ground);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern long ld_world_character_count(ld_world* w);
     }
 }

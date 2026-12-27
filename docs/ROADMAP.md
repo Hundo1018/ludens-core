@@ -5003,7 +5003,11 @@
 > **進度註(2026-12-27,切片 8:布)**:`EmbedWorld.add_cloth`(直接給頂點)與 `add_cloth_asset`(素材表裡的網格);固定點記剛體把手,剛體瞬移時布跟著搬,`pushes` 時推動剛體。
 > 進存檔、雜湊、場景列(`cloth.N.*`,只收素材做的布)、換關卡、還原(`touch_cloth` / `created_cloth`),C-ABI 0.13(9 個函式,綁定 134 → 143)與 Python。
 > `tests/test_world_cloths.mojo` 44 項、`tests/test_scene_cloths.mojo` 8 項、`tests/test_undo_cloths.mojo` 7 項;C、Python 與 Mojo 同場景雜湊相同。10 塊 33 × 33 的布在 1000 個物體中每 tick 539 → 39.6 ms。
-> **未做**:能力開放順序 B 的其餘各項(角色控制、分區串流)、3D 水與剛體耦合。
+
+> **進度註(2026-12-27,切片 9:角色控制)**:`EmbedWorld.add_character`:一個運動學膠囊剛體加一個 `Mover`,剛體把手就是角色的名字;輸入、蹲下、乘坐、跟隨父實體。
+> 進存檔、雜湊、場景列(`character.N.*`)、換關卡、還原,C-ABI 0.14(8 個函式,綁定 143 → 151)與 Python(`Character`)。靜止的感測區現在會回報運動學物體。
+> `tests/test_world_characters.mojo` 33 項、`tests/test_scene_characters.mojo` 5 項、`tests/test_undo_characters.mojo` 6 項;C、Python 與 Mojo 同場景雜湊相同。200 個角色在 1000 個物體中每 tick 14.4 → 2.14 ms。
+> **未做**:能力開放順序 B 的世界分區串流、3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

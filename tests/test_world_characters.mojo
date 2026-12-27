@@ -3,6 +3,7 @@
 
   same       on slopes, steps, walls and gaps the world's character is the `Mover` one steps by hand, bit for bit.
   meets      two that walk at each other stop a skin apart; rays and overlaps find a character, its own do not.
+  events     static and moving zones report it, and a ball that comes down on it.
   stale      what it stands on or rides is removed and another body takes the slot: it falls, and does not go along.
   teleport   100 m away it is there on the next tick, at rest.
   carried    its entity has a parent: it goes along and does not walk; what is on it as a child goes with it.
@@ -102,6 +103,46 @@ def test_meets(mut s: Suite) raises:
         w.physics_tick()
         steep += Int(not w.characters[0].mover.cc.on_ground)
     s.eqi(steep, 0, "it stays on the ground, not on its own capsule")
+
+
+def test_events(mut s: Suite) raises:
+    """It walks along x through a static zone at 3 and a kinematic one at 6; a ball comes down on its head."""
+    var w = EmbedWorld(DT, G)
+    _ = w.add_box(v(0, -0.5, 0), v(40, 0.5, 40), 0, True)
+    var h = w.add_character(v(0, 0.95, 0))
+    var still = w.add_box(v(3, 1, 0), v(0.5, 1, 0.5), 0, True)
+    var moving = w.add_box(v(6, 1, 0), v(0.5, 1, 0.5), 1, False)
+    w.set_kinematic(moving)
+    var ball = w.add_sphere(v(10, 6, 0), 0.2, 1, False)
+    var over = w.add_box(v(3, 1, 0.8), v(0.5, 1, 0.5), 0, True)  # static, in the static zone: no event
+    for z in [still, moving]:
+        w.scene.set_sensor(unpack_body(z).index(), True)
+    w.set_character_input(h, v(3, 0, 0), False)
+    var began = [0, 0, 0]
+    var ended = [0, 0, 0]
+    var others = 0
+    var first = [Real(0), Real(0)]
+    for t in range(240):
+        if t == 200:
+            w.set_character_input(h, v(0, 0, 0), False)
+            w.teleport(ball, w.state(h).pos + v(0, 3, 0), Quat.identity())
+        w.physics_tick()
+        for e in w.tick_events:
+            if e.a != h and e.b != h:
+                others += Int(e.a == still or e.b == still or e.a == over or e.b == over)
+                continue
+            var o = e.b if e.a == h else e.a
+            for k in range(3):
+                if o == [still, moving, ball][k]:
+                    began[k] += Int(e.kind == 0)
+                    ended[k] += Int(e.kind == 2)
+                    if e.kind == 0 and k < 2:
+                        first[k] = w.state(h).pos[0]
+    print("  zones: entered at x", first[0], first[1], " ball began", began[2])
+    s.check(began[0] == 1 and ended[0] == 1 and first[0] > 2.2 and first[0] < 2.31, "a static zone says when it comes and goes")
+    s.check(began[1] == 1 and ended[1] == 1 and first[1] > 5.2 and first[1] < 5.31, "so does one that moves")
+    s.check(began[2] > 0 and ended[2] > 0, "a ball that comes down on it says so")
+    s.eqi(others, 0, "a zone says nothing about what is static")
 
 
 def test_stale(mut s: Suite) raises:
@@ -393,6 +434,7 @@ def main() raises:
     var s = Suite("world_characters")
     test_same(s)
     test_meets(s)
+    test_events(s)
     test_stale(s)
     test_teleport(s)
     test_input(s)

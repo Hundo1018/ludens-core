@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 13
+ABI_MINOR = 14
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -116,6 +116,19 @@ class ClothSpecC(Structure):
         *[(n, c_float) for n in ("density", "thickness", "friction", "stretch", "bend", "max_stretch", "break_force", "self_radius", "drag")],
         *[(n, c_float) for n in ("wind_x", "wind_y", "wind_z")],
         ("pushes", c_int32),
+    ]
+
+
+class CharacterSpecC(Structure):
+    """ld_character_spec (ABI 0.14)."""
+
+    _fields_ = [
+        *[(n, c_float) for n in (
+            "radius", "half_height", "max_slope_cos", "step_height", "skin", "snap_distance", "push_strength", "accel", "decel",
+            "friction", "air_control", "jump_speed", "jump_cut", "swim_enter", "swim_exit", "buoyancy", "water_drag", "ext_decay",
+            "climb_height", "climb_time", "vault_depth", "slide_angle", "slide_friction", "glide_sink")],
+        ("max_slides", c_int32), ("mask", c_uint32),
+        *[(n, c_int32) for n in ("move_model", "coyote_ticks", "buffer_ticks", "max_jumps")],
     ]
 
 
@@ -232,6 +245,14 @@ PROTOTYPES = {
     "ld_cloth_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
     "ld_world_cloth_count": (c_int64, [_W]),
     "ld_world_kept_cloth": (c_int64, [_W, c_int64]),
+    "ld_character_spec_default": (c_int32, [POINTER(CharacterSpecC)]),
+    "ld_character_add": (c_int64, [_W, _F, _F, _F, POINTER(CharacterSpecC)]),
+    "ld_character_set_input": (c_int32, [_W, c_int64, _F, _F, _F, c_int32]),
+    "ld_character_crouch": (c_int32, [_W, c_int64, _F]),
+    "ld_character_ride": (c_int32, [_W, c_int64, c_int64, _F, _F, _F]),
+    "ld_character_get_off": (c_int32, [_W, c_int64, _F, _F, _F]),
+    "ld_character_get_state": (c_int32, [_W, c_int64, POINTER(c_int32), POINTER(c_int32), POINTER(c_int64)]),
+    "ld_world_character_count": (c_int64, [_W]),
     # 0.11 (17.97 slice 6)
     "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
     "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),

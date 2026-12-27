@@ -43,14 +43,15 @@ comptime K_SENT = 21
 comptime K_RULE = 22
 comptime K_ROPE = 23
 comptime K_CLOTH = 24
-comptime K_COUNT = 25
+comptime K_CHARACTER = 25
+comptime K_COUNT = 26
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
                                "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break",
-                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth"]
+                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character"]
     return names[k]
 
 
@@ -113,6 +114,8 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
         var sheet: List[Vec3] = [Vec3(-1, 5, -1, 0), Vec3(1, 5, -1, 0), Vec3(1, 5, 1, 0), Vec3(-1, 5, 1, 0)]
         var faces: List[Int] = [0, 2, 1, 0, 3, 2]
         _ = w.add_cloth(sheet, faces, [w.cloth_pin(0, hs[2])], ClothSpec(0.2))
+    elif k == K_CHARACTER:
+        w.set_character_input(w.add_character(Vec3(3, 1.2, 0, 0)), Vec3(-2, 0, 0, 0), True)
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:
