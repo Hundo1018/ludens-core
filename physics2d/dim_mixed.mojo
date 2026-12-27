@@ -160,7 +160,9 @@ A triangle mesh or height field (`mesh`, `field`; static or kinematic) meets
 2D bodies with the line segments that the plane cuts from it
 (`ground_section`). It has no shadow and is not lowered.
 
-Not done yet for these cross-dimension contacts: restitution.
+A pair of a 3D and a 2D body rebounds as one within a world does; the energy
+limit of `World._restitution` holds for a group across the worlds
+(`_rebound_across`).
 """
 
 from std.math import atan, round, sqrt, isfinite
@@ -191,6 +193,7 @@ from .dim_world import (
     ISLAND_GAP,
     Material,
     PairMaterial,
+    Rebounds,
     STICK_SPEED,
     MANIFOLD_MAX,
     Anchored,
@@ -854,6 +857,8 @@ struct _CrossPoint(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var ends: Bool  # this and the next point are the two ends of one line along the plane's normal: solved together
     var with_end: Real  # how much an impulse at the one end changes the speed along the contact's normal at the other
     var with_end_t: Real  # the same along its tangent
+    var rel_vel: Real  # speed along the normal when the tick began, for a pair with restitution; negative: closing
+    var struck: Bool  # it took an impulse in this tick
 
     @always_inline
     def anchor(self) -> Vec3:
@@ -899,6 +904,7 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var approach: Real  # closing speed when the tick began
     var total: Real  # normal and tangent impulse of the tick so far
     var total_t: Vec2
+    var struck: Bool  # it took an impulse in this tick
 
     @always_inline
     def anchor(self) -> Vec3:
@@ -1362,6 +1368,7 @@ struct MixedWorld(Movable):
     var sweep_hits: Int  # bodies `_sweep_across` has stopped since the world was made
     var _landed: List[_Landed]  # in the last tick
     var _grounds: List[Int]  # the 3D bodies that are meshes or height fields
+    var _bounces: Bool  # a pair of a 3D and a 2D body will rebound in this tick
     var _laid: List[Tuple[Int, CellMark]]  # in this tick: `_cross_key` of a 3D body and a tile map, and a cell that its cross-section touches
     var _deep3: List[Int]  # 3D bodies that began this tick deep in a 2D one, and per plane the 2D bodies deep in a static 3D one
     var _deep2: List[List[Int]]
@@ -1407,6 +1414,7 @@ struct MixedWorld(Movable):
         self.sweep_hits = 0
         self._landed = List[_Landed]()
         self._grounds = List[Int]()
+        self._bounces = False
         self._laid = List[Tuple[Int, CellMark]]()
         self._deep3 = List[Int]()
         self._deep2 = List[List[Int]]()
@@ -3747,7 +3755,7 @@ struct MixedWorld(Movable):
             var rb = cp.point - self.w2s[pk].c[j]
             deepest = max(deepest, -cp.separation)
             self.cross_points.append(
-                _CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, Vec3(0, 0, 0, 0), -s.centre[2], False, 0, 0, 0, SolverAim(0, 1, 0), False, 0, 0)
+                _CrossPoint(ra, rb, cp.separation - dot2(rb - ra, m.normal), 0, 0, 0, 0, Vec3(0, 0, 0, 0), -s.centre[2], False, 0, 0, 0, SolverAim(0, 1, 0), False, 0, 0, 0, False)
             )
         if self.w3.motion[i] == Motion.static and deepest > SWEEP_INSET * shape_inner_radius[2](self.w2s[pk].shape[j], self.w2s[pk].local_center[j]):
             self._deep2[pk].append(j)
@@ -3887,10 +3895,10 @@ struct MixedWorld(Movable):
                         # not in the 2D body yet: an end that is already beyond its
                         # face stops, and is pushed back once the section touches
                         nearer = min(nearer, cp.separation)
-                    self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0, SolverAim(0, 1, 0), end == 0, 0, 0))
+                    self.cross_points.append(_CrossPoint(ra, rb, adj - nearer, 0, 0, 0, 0, none, ch[end] - s.centre[2], False, 0, 0, 0, SolverAim(0, 1, 0), end == 0, 0, 0, 0, False))
                 npts += 2
             else:
-                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, single, False, 0, 0, 0, SolverAim(0, 1, 0), False, 0, 0))
+                self.cross_points.append(_CrossPoint(ra, rb, adj, 0, 0, 0, 0, none, single, False, 0, 0, 0, SolverAim(0, 1, 0), False, 0, 0, 0, False))
                 npts += 1
         if a_dyn != b_dyn and (j < 0 or self.w3.motion[i] == Motion.static or self.w2s[pk].motion[j] == Motion.static):
             var deepest: Real = 0
@@ -3975,6 +3983,7 @@ struct MixedWorld(Movable):
                 approach=max(approach, Real(0)),
                 total=0,
                 total_t=Vec2(0, 0),
+                struck=False,
             )
         )
 
@@ -4026,6 +4035,8 @@ struct MixedWorld(Movable):
                 var vb = self._velocity_at(f.plane, f.b, f.rb) + f.belt
                 var slide = Vec2(dot2(vb, f.s1) - dot(va, f.t1), dot2(vb, f.s2) - dot(va, f.t2))
                 f.stick = dot2(slide, slide) < STICK_SPEED * STICK_SPEED
+            if self._face_bounces(f):
+                self._bounces = True
             self.faces[k] = f
         # warm start: last tick's impulses of the pair, by position, less when
         # a body's scale grew (`_cross_prepare`)
@@ -4042,7 +4053,7 @@ struct MixedWorld(Movable):
                     had += 1
                 var of = match_points[cap=OVER_MAX](self.faces, first, count, self.prev_faces, was, had)
                 for k in range(count):
-                    if of[k] >= 0:
+                    if of[k] >= 0 and not self._face_bounces(self.faces[first + k]):
                         ref old = self.prev_faces[Int(of[k])]
                         ref new = self.faces[first + k]
                         var keep = min(min(old.scale_a / new.scale_a, old.scale_b / new.scale_b), Real(1))
@@ -4055,6 +4066,10 @@ struct MixedWorld(Movable):
                             if near_cell(self.w2s[f.plane].tiles, old.cell, Vec2(p[0], p[1]) - new.n2 * new.sep):
                                 new.cell = old.cell
             first += count
+
+    @always_inline
+    def _face_bounces(self, f: _Face) -> Bool:
+        return f.mat.restitution != 0 and f.approach >= self.w2s[f.plane].restitution_threshold
 
     def _im_part(self, pk: Int, b: Int, im: Real, d: Vec2) -> Real:
         """`World._im_along` of 2D body b for the part `d`, in the plane, of a
@@ -4164,6 +4179,7 @@ struct MixedWorld(Movable):
         var new_imp = max(f.normal_impulse + imp, Real(0))
         imp = new_imp - f.normal_impulse
         f.normal_impulse = new_imp
+        f.struck = f.struck or new_imp > 0
         if f.level:
             m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
             m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
@@ -4328,6 +4344,13 @@ struct MixedWorld(Movable):
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.cross_points[p]
                 var q = Int(from_points[p - ct.first])
+                if ct.mat.restitution != 0:
+                    sp.rel_vel = dot2(self._cross_dv(ct.plane, ct.a, ct.b, sp.ra, sp.rb, sp.ha), n)
+                    if sp.rel_vel <= -self.w2s[ct.plane].restitution_threshold:
+                        # as in `World._prepare`: this load does not go on
+                        self._bounces = True
+                        self.cross[k].turn = Vec3(0, 0, 0, 0)
+                        q = -1
                 if q >= 0:
                     sp.normal_impulse = self.prev_cross_points[q].normal_impulse * keep
                     sp.tangent_impulse = self.prev_cross_points[q].tangent_impulse * keep
@@ -4505,6 +4528,7 @@ struct MixedWorld(Movable):
         var new_imp = max(sp.normal_impulse + imp, Real(0))
         imp = new_imp - sp.normal_impulse
         sp.normal_impulse = new_imp
+        sp.struck = sp.struck or new_imp > 0
         self._cross_push(pk, a, b, r3, rb, n * imp, m)
         return imp
 
@@ -4531,6 +4555,8 @@ struct MixedWorld(Movable):
         var now = push_both(Vec3(k[0] / s0.aim.mass_scale, k[1], k[2] / s1.aim.mass_scale, 0), free)
         self.cross_points[p].normal_impulse = now[0]
         self.cross_points[p + 1].normal_impulse = now[1]
+        self.cross_points[p].struck = s0.struck or now[0] > 0
+        self.cross_points[p + 1].struck = s1.struck or now[1] > 0
         self._cross_push(pk, a, b, r0, s0.rb, n * (now[0] - was[0]), m)
         self._cross_push(pk, a, b, r1, s1.rb, n * (now[1] - was[1]), m)
         return max(abs(now[0] - was[0]), abs(now[1] - was[1]))
@@ -4585,6 +4611,123 @@ struct MixedWorld(Movable):
             self._cross_push(pk, a, b, r3, sp.rb, t * imp, m)
             self.cross_points[p] = sp
 
+    def _begin_losses(mut self):
+        """A pair of a 3D and a 2D body will rebound: every world books what
+        its bodies lose, as `World._prepare` does for its own impacts."""
+        if not self.w3._impact:
+            self.w3._impact = True
+            self.w3._begin_loss()
+        for pk in range(len(self.w2s)):
+            if not self.w2s[pk]._impact:
+                self.w2s[pk]._impact = True
+                self.w2s[pk]._begin_loss()
+
+    def _rebound_across(mut self):
+        """`World._restitution` of all worlds and between them: a group of
+        bodies that touch gets back no more than its restitution squared of
+        what it lost, whichever worlds its bodies are in."""
+        var np = len(self.w2s)
+        var at = List[Int]()  # where the bodies of each plane begin in `g`
+        var n = len(self.w3.alive)
+        for pk in range(np):
+            at.append(n)
+            n += len(self.w2s[pk].alive)
+        self.w3._book_loss()
+        var v3 = self.w3.v.copy()
+        var o3 = self.w3.w.copy()
+        var v2 = List[List[Vec2]]()
+        var o2 = List[List[Real]]()
+        for pk in range(np):
+            self.w2s[pk]._book_loss()
+            v2.append(self.w2s[pk].v.copy())
+            o2.append(self.w2s[pk].w.copy())
+        # in the order in which `step` solves them
+        self._cross_rebound()
+        self.w3._rebound()
+        self._face_rebound()
+        for pk in range(np):
+            self.w2s[pk]._rebound()
+        var g = Rebounds(n)
+        self.w3._join_rebounds(g, 0)
+        for pk in range(np):
+            self.w2s[pk]._join_rebounds(g, at[pk])
+        for k in range(len(self.cross)):
+            ref ct = self.cross[k]
+            var hit = False
+            for p in range(ct.first, ct.first + ct.count):
+                hit = hit or self.cross_points[p].struck
+            if hit:
+                self._join_across(g, at[ct.plane], ct.plane, ct.a, ct.b, ct.mat.restitution)
+        for k in range(len(self.faces)):
+            ref f = self.faces[k]
+            if f.struck:
+                self._join_across(g, at[f.plane], f.plane, f.a, f.b, f.mat.restitution)
+        self.w3._sum_rebounds(g, 0, v3, o3)
+        for pk in range(np):
+            self.w2s[pk]._sum_rebounds(g, at[pk], v2[pk], o2[pk])
+        self.w3._scale_rebounds(g, 0, v3, o3)
+        for pk in range(np):
+            self.w2s[pk]._scale_rebounds(g, at[pk], v2[pk], o2[pk])
+
+    def _join_across(self, mut g: Rebounds, at: Int, pk: Int, a: Int, b: Int, restitution: Real):
+        var da = self.w3.motion[a] == Motion.dynamic
+        var db = b >= 0 and self.w2s[pk].motion[b] == Motion.dynamic
+        if da and db:
+            g.join(a, at + b)
+        if da:
+            g.bounce(a, restitution)
+            if b >= 0 and not db and self.w2s[pk]._moves(b):
+                g.driven[a] = True
+        elif db:
+            g.bounce(at + b, restitution)
+            if self.w3._moves(a):
+                g.driven[at + b] = True
+
+    def _cross_rebound(mut self):
+        for k in range(len(self.cross)):
+            var ct = self.cross[k]
+            if ct.mat.restitution == 0:
+                continue
+            var thr = self.w2s[ct.plane].restitution_threshold
+            var m = self._moving(ct.plane, ct.a, ct.b)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.cross_points[p]
+                var hits = sp.rel_vel <= -thr and sp.struck
+                sp.aim = SolverAim(ct.mat.restitution * sp.rel_vel if hits else Real(0), 1, 0)
+                self.cross_points[p].aim = sp.aim
+                if sp.ends:
+                    continue  # with the next point
+                var with_last = p > ct.first and self.cross_points[p - 1].ends
+                if not hits and not (with_last and self.cross_points[p - 1].aim.bias != 0):
+                    continue
+                var had = sp.normal_impulse
+                var had_last = self.cross_points[p - 1].normal_impulse if with_last else Real(0)
+                _ = self._cross_normal(p, ct.plane, ct.a, ct.b, ct.normal, m)
+                self.cross_points[p].total += self.cross_points[p].normal_impulse - had
+                if with_last:
+                    self.cross_points[p - 1].total += self.cross_points[p - 1].normal_impulse - had_last
+            self._moved(ct.plane, ct.a, ct.b, m)
+
+    def _face_rebound(mut self):
+        for k in range(len(self.faces)):
+            ref f = self.faces[k]
+            if not f.struck or not self._face_bounces(f):
+                continue
+            var m = self._moving(f.plane, f.a, f.b)
+            var vn = dot(m.va + cross(m.wa, f.r), f.normal)
+            if not f.level:
+                vn -= dot2(m.vb + cross_sv(m.wb, f.rb), f.n2)
+            var imp = -f.normal_mass * (vn - f.mat.restitution * f.approach)
+            imp = max(f.normal_impulse + imp, Real(0)) - f.normal_impulse
+            f.normal_impulse += imp
+            f.total += imp
+            if f.level:
+                m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
+                m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
+            else:
+                self._face_push(f, f.normal * imp, f.n2 * -imp, m)
+            self._moved(f.plane, f.a, f.b, m)
+
     def step(mut self, dt: Real):
         """One tick of the 3D world and every plane's 2D world, their phases
         side by side so the 3D-2D contacts are solved in the same substeps.
@@ -4635,8 +4778,11 @@ struct MixedWorld(Movable):
         for pk in range(np):
             self.w2s[pk]._prepare()
             self.w2s[pk]._prepare_joints(dt, h)
+        self._bounces = False
         self._cross_prepare()
         self._face_prepare()
+        if self._bounces:
+            self._begin_losses()
         self._mark_across()
         for sub in range(substeps):
             var push = dt if sub == 0 else Real(0)  # forces act at the start of the tick
@@ -4673,12 +4819,16 @@ struct MixedWorld(Movable):
             self._book_rims()
             if self.events_on:
                 self._book_impulses()
-        self.w3._restitution()
+        if self._bounces:
+            self._rebound_across()
+        else:
+            self.w3._restitution()
         self.w3._limit_gain()
         self.w3._finish_joints(dt)
         self.w3._end_motion(dt)
         for pk in range(np):
-            self.w2s[pk]._restitution()
+            if not self._bounces:
+                self.w2s[pk]._restitution()
             self.w2s[pk]._limit_gain()
             self.w2s[pk]._finish_joints(dt)
             self.w2s[pk]._end_motion(dt)
