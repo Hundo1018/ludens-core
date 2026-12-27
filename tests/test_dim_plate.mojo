@@ -48,11 +48,10 @@ them on a plane of any orientation, on either side of it.
  12. A plane seen from the side, gravity in it: a 3D body that goes through it
      stands on the 2D floor with its cross-section, however it leans. A box
      leaning 0 to 85 degrees towards the viewer, its centre in the plane and
-     0.15 m off it on either side, comes to rest on the floor and stays that
-     far from the plane; so does a ball 0.95 of its radius off it on its
-     small section. (23 of the 27 boxes lie flat. Four come to rest leaning
-     40 to 53 degrees, as before the change that this file tests: the floor
-     meets a box on the line through its cross-section only.) Pushed along the
+     0.15 m off it on either side, comes to rest flat on the floor and stays
+     that far from the plane; so does a ball 0.95 of its radius off it on its
+     small section. Of 100 boxes turned any way, on one floor and on a floor
+     of loose 2D blocks, at most 2 stay on an edge (#319). Pushed along the
      normal at 0.2 and 1 m/s, awake and asleep, a ball that stands on the
      floor stands on its section, smaller every tick, until 0.25 s later or
      until it has left the plane, and is never pushed away from the plane.
@@ -517,10 +516,31 @@ def main() raises:
             for _ in range(300):
                 side.step(DT)
             var c = side.w3.c[side.body(e).slot]
-            stood += 1 if side.is_sleeping(e) and c[1] > 0.1 and c[1] < 0.305 else 0
+            stood += 1 if side.is_sleeping(e) and min(abs(c[1] - 0.2), abs(c[1] - 0.3)) < 0.005 else 0
             side_worst = max(side_worst, abs(c[2] - off))
-    s.check(stood == 27, "from the side: a leaning box comes to rest on the 2D floor, " + String(stood) + " of 27")
+    s.check(stood == 27, "from the side: a leaning box comes to lie flat on the 2D floor, " + String(stood) + " of 27")
     s.check(side_worst < 0.005, "and stays as far from the plane, off by " + String(side_worst))
+    for loose in range(2):
+        var on_edge = 0
+        for i in range(100):
+            var side = MixedWorld(Vec3(0, -10, 0, 0))
+            if loose == 1:
+                for x in range(-3, 4):
+                    _ = side.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+            _ = side.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.5 - 0.4 * Real(loose)), Rot2.identity(), Motion.static)
+            var u = Real(i)
+            var h = Vec3(0.3 + 0.2 * sin(u), 0.3 + 0.2 * sin(2.3 * u), 0.3 + 0.2 * sin(3.7 * u), 0)
+            var q = Quat(sin(1.3 * u), sin(2.9 * u + 1), sin(4.1 * u + 2), sin(5.3 * u + 3)).normalized()
+            var off = 0.6 * sin(7.1 * u) * min(h[0], min(h[1], h[2]))
+            var e = side.add_3d(Shape3.box(h[0], h[1], h[2]), Vec3(0, 1.2, off, 0), q, Motion.dynamic)
+            for _ in range(400):
+                side.step(DT)
+            var turned = side.w3.q[side.body(e).slot]
+            var flat: Real = 0
+            for k in range(3):
+                flat = max(flat, abs(turned.rotate(Vec3(Real(Int(k == 0)), Real(Int(k == 1)), Real(Int(k == 2)), 0))[1]))
+            on_edge += Int(side.w3.c[side.body(e).slot][1] > -0.2 and flat < 0.995)
+        s.check(on_edge <= 2, "from the side: of 100 boxes " + ("on loose 2D blocks" if loose == 1 else "on one floor") + " at most 2 stay on an edge (" + String(on_edge) + ")")
     var pool = MixedWorld(Vec3(0, -10, 0, 0))
     _ = pool.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     var ball = pool.add_3d(Shape3.sphere(1), Vec3(0, 0.4, 0.95, 0), Quat.identity(), Motion.dynamic)
