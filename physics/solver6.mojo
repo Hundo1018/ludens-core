@@ -957,7 +957,10 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
+        var flagged = self.bset.report[i] or self.bset.ccd_mode[i] == .bullet
         self.bset.remove(id)
+        if flagged:
+            self.bset.refresh_flagged()
         self.colliders.clear_slot(i)
         # what is kept per slot outside `bset` and `colliders` must not reach the next body in the slot
         self._drop_kin(i)
@@ -1529,22 +1532,14 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         projectiles only)."""
         var i = self._check_id(id, "set_ccd_mode")
         self.bset.ccd_mode[i] = mode
-        var any = False
-        for k in range(len(self.bset.ccd_mode)):
-            if self.bset.ccd_mode[k] == CcdMode.bullet and not self.bset.is_removed(k):
-                any = True
-        self.bset.any_bullet = any
+        self.bset.refresh_flagged()
 
     def set_contact_reporting(mut self, id: BodyId, on: Bool) raises:
         """Report contact events only for flagged bodies' pairs once any body
         is flagged (with none flagged, every pair is reported, as before)."""
         var i = self._check_id(id, "set_contact_reporting")
         self.bset.report[i] = on
-        var any = False
-        for k in range(len(self.bset.report)):
-            if self.bset.report[k]:
-                any = True
-        self.bset.any_report = any
+        self.bset.refresh_flagged()
 
     def _hold_loads(self, mut pairs: List[ContactConstraint]):
         """ROADMAP 17.19 (5): snapshot the loads of every pair the solver

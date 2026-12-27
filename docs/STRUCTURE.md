@@ -1575,7 +1575,7 @@ Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `Bod
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyRow` — 0 methods
-- struct `BodySet` : Sized — 23 methods
+- struct `BodySet` : Sized — 24 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
@@ -2253,7 +2253,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 25 modules, 299 public declarations
+## physics2d (layer 4) — 25 modules, 301 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2357,7 +2357,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `EDGE_SPEED`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2453,9 +2453,10 @@ Static level geometry of `World[3]`: a triangle mesh or a height field, and what
 ### `physics2d/ground_section.mojo`
 What a plane cuts from a triangle mesh or a height field, and the contacts of a 2D body with it (`dim_mixed`, ROADMAP 17.107).
 - struct `CutPlane` — 2 methods
-- struct `GroundSection` — 3 methods
+- struct `GroundSection` — 6 methods
 - struct `Segment` — 1 methods
 - `def covers(ground: Shape3, p: Vec3) -> Bool`
+- `def side_left(ground: Shape3, pl: CutPlane, at: Vec3) -> Int`
 - aliases: `MAX_ROWS`
 
 ### `physics2d/hull3.mojo`

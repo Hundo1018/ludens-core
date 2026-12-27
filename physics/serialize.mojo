@@ -44,7 +44,11 @@ comptime _VERSION_HANDLES = 8
 comptime _VERSION_SCALES = 9
 comptime _VERSION_RULES = 10
 comptime _VERSION_ROUNDS = 11
-"""Format 11 (ROADMAP 17.43) is format 7 followed by the handle block, the mass-scale block and the contact rules, each
+comptime _VERSION_SWITCHES = 12
+"""Format 12 (#440) is format 7 followed by the handle block, the mass-scale block, the contact rules and the cylinders,
+each of which may be empty here, and the scene-wide switches (`_write_switches`): written when one is on.
+
+Format 11 (ROADMAP 17.43) is format 7 followed by the handle block, the mass-scale block and the contact rules, each
 of which may be empty here, and the cylinders (`_write_rounds`): written when the scene has one.
 
 Format 10 (ROADMAP 17.43) is format 7 followed by the handle block and the mass-scale block, each of which may be
@@ -303,9 +307,9 @@ def _write_rounds[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, B
         out.wf(sc.colliders.round_radius(i))
 
 
-def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
     var n = r.ri()
-    if n < 1:
+    if n < least:
         raise Error("physics.serialize: corrupt snapshot (cylinder count)")
     var last = -1
     for _ in range(n):
@@ -315,6 +319,17 @@ def _read_rounds[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6
             raise Error("physics.serialize: corrupt snapshot (cylinder)")
         sc.colliders.set_round_radius(i, x)
         last = i
+
+
+def _write_switches[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """The switches of the whole scene that the next step reads and format 7 has no place for."""
+    out.wi(1 if sc.bset.load_stiffness else 0)
+
+
+def _read_switches[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+    if r.ri() != 1:
+        raise Error("physics.serialize: corrupt snapshot (switches)")
+    sc.set_load_stiffness(True)
 
 
 def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut w: W):
@@ -328,6 +343,8 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         version = _VERSION_RULES
     if len(_rounds(sc)) > 0:
         version = _VERSION_ROUNDS
+    if sc.bset.load_stiffness:
+        version = _VERSION_SWITCHES
     w.wi(version)
     write_state(sc, w)
     if version >= _VERSION_HANDLES:
@@ -338,11 +355,13 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         _write_rules(sc, w)
     if version >= _VERSION_ROUNDS:
         _write_rounds(sc, w)
+    if version >= _VERSION_SWITCHES:
+        _write_switches(sc, w)
 
 
 def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[QuatBody6, BP]:
     var version = r.ri()
-    if version < _VERSION or version > _VERSION_ROUNDS:
+    if version < _VERSION or version > _VERSION_SWITCHES:
         raise Error("scene format version mismatch")
     var sc = ContactScene6[QuatBody6, BP]()
     read_state(sc, r)
@@ -354,7 +373,9 @@ def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[
     if version >= _VERSION_RULES:
         _read_rules(sc, r, 1 if version == _VERSION_RULES else 0)
     if version >= _VERSION_ROUNDS:
-        _read_rounds(sc, r)
+        _read_rounds(sc, r, 1 if version == _VERSION_ROUNDS else 0)
+    if version >= _VERSION_SWITCHES:
+        _read_switches(sc, r)
     return sc^
 
 
@@ -469,4 +490,6 @@ def keep_bodies[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], var slots: Lis
         out.bset.generation[i] = gen
         out.bset.gen_hwm[i] = gen
     out.bset.gen_new = gen
+    if sc.bset.load_stiffness:
+        out.set_load_stiffness(True)
     return out^
