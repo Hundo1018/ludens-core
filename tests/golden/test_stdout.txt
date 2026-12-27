@@ -2530,6 +2530,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_body_calls.mojo ---
 [PASS] dim_body_calls - 197 / 197 checks
+--- tests/test_dim_bounce_mixed.mojo ---
+[PASS] dim_bounce_mixed - 23 / 23 checks
 --- tests/test_dim_capsule.mojo ---
 [PASS] dim_capsule - 44 / 44 checks
 --- tests/test_dim_capsule_mixed.mojo ---
