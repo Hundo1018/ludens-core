@@ -29,6 +29,28 @@ golden_compare() {
   fi
 }
 
+# A suite that ran out of time printed nothing: in parallel mode run_tests.sh
+# prints the files' outputs after the last one. Say how far it got, so that a
+# hang (few files running, long ago started) and a slow runner (many files not
+# started) can be told apart (issue #417).
+timeout_report() {
+  local out="${1:-build/test_out}" f name
+  local running=()
+  [ -d "$out" ] || { echo "SUITE  no file had started"; return; }
+  for f in "$out"/*.out; do
+    [ -f "$f" ] || continue
+    if [ ! -f "$f.rc" ]; then name="$(basename "$f" .out)"; running+=("$name"); fi
+  done
+  echo "SUITE  $(find "$out" -name '*.out.rc' | wc -l | tr -d ' ') of $(find tests -maxdepth 1 -name 'test_*.mojo' | wc -l | tr -d ' ') files finished; running when it stopped: ${running[*]:-none}"
+  for name in "${running[@]+"${running[@]}"}"; do
+    echo "SUITE  last lines of $name:"; tail -3 "$out/$name.out"
+  done
+  echo "SUITE  slowest files (ms):"
+  cat "$out"/*.ms 2>/dev/null | sort -k2,2nr | head -15
+}
+
+if [ "${1:-}" = "--timeout-report" ]; then timeout_report "${2:-}"; exit 0; fi
+
 if [ "${1:-}" = "--selftest" ]; then
   bash scripts/golden.sh selftest && bash scripts/arch.sh selftest && pixi run doclint -- --selftest \
     && pixi run orphans -- --selftest && pixi run perf -- selftest && pixi run symcov -- --selftest \
@@ -62,7 +84,7 @@ if [ "${1:-}" = "--shard" ]; then
   # each file's wall time (run_tests.sh writes build/test_out/*.ms): CI keeps them
   # and balances the next run's shards by them (scripts/shard_plan.py)
   cat build/test_out/*.ms > "build/agent_gate.shard-$i.times" 2>/dev/null || true
-  [ $rc -eq 124 ] && echo "SHARD  TIMEOUT after $GATE_TIMEOUT s"
+  [ $rc -eq 124 ] && { echo "SHARD  TIMEOUT after $GATE_TIMEOUT s"; timeout_report; }
   echo "SHARD  $2 exit $rc, $(grep -c '^--- tests/' "$SHARD_LOG") files (log: $SHARD_LOG)"
   [ -f build/test_out/cache.txt ] && echo "SHARD  $(cat build/test_out/cache.txt)"
   [ $rc -ne 0 ] && tail -120 "$SHARD_LOG"
@@ -105,7 +127,12 @@ fi
 GATE_TIMEOUT="${GATE_TIMEOUT:-3600}"
 timeout "$GATE_TIMEOUT" pixi run test > "$LOG" 2>&1
 rc=$?
-[ $rc -eq 124 ] && echo "SUITE  TIMEOUT after $GATE_TIMEOUT s (log: $LOG)"
+if [ $rc -eq 124 ]; then
+  echo "SUITE  TIMEOUT after $GATE_TIMEOUT s (log: $LOG)"
+  timeout_report
+  # no golden compare: every file would be reported as missing
+  echo "GATE   FAIL  (suite exit $rc; log: $LOG)"; exit 1
+fi
 bash scripts/golden.sh summary "$LOG"; srow=$?
 if [ "${1:-}" = "--update-golden" ] && [ "$PLAT" != "linux-x86_64" ]; then
   echo "GOLDEN is recorded on linux x86-64 only ($PLAT compares it by tolerance)"; grow=1

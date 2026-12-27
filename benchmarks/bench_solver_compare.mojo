@@ -3,11 +3,8 @@
 The 2.1 gate asks for the Solver2D comparison: the same scenes through each
 solver, stability and cost in one table. The 2-D ContactSolver seam that the
 gate named was deleted on 2026-09-29 (user decision, ROADMAP 17.0 series), so
-the four rows are the solver choices `ContactScene6` has now:
+the rows are the solver choices `ContactScene6` has now:
 
-  plain PGS         `ContactScene6.step(dt, g, iters=8)`: impulse
-                    Gauss-Seidel on contacts, no soft constraints, no
-                    substeps, no joints (chain rows are n/a)
   soft PGS 1 x 8    `SolverConfig` with 1 substep and 8 iterations
   soft step 4 x 2   the default (17.100 item 4): 4 substeps, 2 iterations
   soft step 8 x 1   8 substeps, 1 iteration (the "small steps" end)
@@ -88,22 +85,15 @@ def joint_gap(sc: ContactScene6[QuatBody6]) -> Float64:
 
 def _cfg(variant: Int) -> SolverConfig:
     var c = SolverConfig()
-    if variant == 1:
+    if variant == 0:
         c.substeps = 1
         c.iters = 8
-    elif variant == 3:
+    elif variant == 2:
         c.substeps = 8
         c.iters = 1
-    elif variant == 4:
+    elif variant == 3:
         c.contact_solver = ContactSolve.block
     return c^
-
-
-def _step(mut sc: ContactScene6[QuatBody6], variant: Int, cfg: SolverConfig):
-    if variant == 0:
-        sc.step(DT, G, 8)
-    else:
-        sc.step(DT, G, cfg)
 
 
 def _fmt(x: Float64) -> String:
@@ -127,16 +117,16 @@ def _fmt(x: Float64) -> String:
 
 
 def main() raises:
-    var names = ["plain PGS (8 iters)", "soft PGS 1 x 8", "soft step 4 x 2 (default)", "soft step 8 x 1", "block 4 x 2"]
+    var names = ["soft PGS 1 x 8", "soft step 4 x 2 (default)", "soft step 8 x 1", "block 4 x 2"]
     print("### Solver variants on one table (2.1): stability and cost\n")
     print("| solver | tower 10: max height err (m) | top drift (m) | standing | µs/step | 100:1: light box sink (m) | µs/step | chain 30: max gap in swing (m) | gap at end (m) | µs/step |")
     print("|---|---:|---:|---|---:|---:|---:|---:|---:|---:|")
-    for v in range(5):
+    for v in range(4):
         var cfg = _cfg(v)
         var tw = tower(10)
         var t0 = now()
         for _ in range(1000):
-            _step(tw, v, cfg)
+            tw.step(DT, G, cfg)
         var t_tower = Float64(now() - t0) / 1000.0 / 1000.0
         var herr = Float64(0)
         var standing = True
@@ -153,23 +143,20 @@ def main() raises:
         var mr = mass_ratio()
         t0 = now()
         for _ in range(600):
-            _step(mr, v, cfg)
+            mr.step(DT, G, cfg)
         var t_mr = Float64(now() - t0) / 600.0 / 1000.0
         var sink = 0.25 - Float64(mr.bset.bodies[1].position()[1])
 
         var line = "| " + names[v] + " | " + _fmt(herr) + " | " + _fmt(drift) + " | " + ("yes" if standing else "NO") + " | " + _fmt(t_tower)
         line += " | " + _fmt(sink) + " | " + _fmt(t_mr)
-        if v == 0:
-            line += " | n/a (no joints) | n/a | n/a |"
-        else:
-            var ch = chain(30)
-            var worst = Float64(0)
-            t0 = now()
-            for _ in range(600):
-                _step(ch, v, cfg)
-                worst = max(worst, joint_gap(ch))
-            var t_ch = Float64(now() - t0) / 600.0 / 1000.0
-            line += " | " + _fmt(worst) + " | " + _fmt(joint_gap(ch)) + " | " + _fmt(t_ch) + " |"
+        var ch = chain(30)
+        var worst = Float64(0)
+        t0 = now()
+        for _ in range(600):
+            ch.step(DT, G, cfg)
+            worst = max(worst, joint_gap(ch))
+        var t_ch = Float64(now() - t0) / 600.0 / 1000.0
+        line += " | " + _fmt(worst) + " | " + _fmt(joint_gap(ch)) + " | " + _fmt(t_ch) + " |"
         print(line)
     print()
 

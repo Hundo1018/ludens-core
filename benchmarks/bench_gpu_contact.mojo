@@ -53,6 +53,8 @@ def _cpu(mut t: BenchTable, side: Int, parallel: Bool) raises:
     var cfg = SolverConfig()
     cfg.colored = True
     cfg.max_mass_ratio = 0  # the device path does not implement the mass ratio limit (17.19)
+    cfg.stiffen_loaded = False  # nor this (#256)
+    cfg.block_hit_speed = 0  # nor the block solve of a blow (#358)
     cfg.broadphase = True
     cfg.parallel = parallel
     var g = Vec3(0, -9.8, 0, 0)
@@ -71,6 +73,8 @@ def _gpu(mut t: BenchTable, mut ctx: DeviceContext, side: Int) raises:
     var cfg = SolverConfig()
     cfg.colored = True
     cfg.max_mass_ratio = 0  # the device path does not implement the mass ratio limit (17.19)
+    cfg.stiffen_loaded = False  # nor this (#256)
+    cfg.block_hit_speed = 0  # nor the block solve of a blow (#358)
     cfg.broadphase = True
     var g = Vec3(0, -9.8, 0, 0)
     var solver = GpuContactSolver(ctx)
