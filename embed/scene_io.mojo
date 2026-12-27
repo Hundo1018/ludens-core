@@ -1640,17 +1640,7 @@ def _check_record(s: SceneBody) raises:
 def refresh_flags(mut world: EmbedWorld):
     """`any_report` and `any_bullet` mean "some live body is flagged"; recompute them so removing the last flagged
     body (or writing its flag off) switches the solver's special case off again, as the setters do."""
-    var any_report = False
-    var any_bullet = False
-    for k in range(len(world.scene.bset.bodies)):
-        if world.scene.bset.is_removed(k):
-            continue
-        if world.scene.bset.report[k]:
-            any_report = True
-        if world.scene.bset.ccd_mode[k] == .bullet:
-            any_bullet = True
-    world.scene.bset.any_report = any_report
-    world.scene.bset.any_bullet = any_bullet
+    world.scene.bset.refresh_flagged()
 
 
 def _write_props(mut world: EmbedWorld, slot: Int, p: BodyProps, refresh: Bool = True):
