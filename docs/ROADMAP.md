@@ -1246,6 +1246,8 @@
 > **進度(2026-12-27,轉了角度的方塊疊;#293)** ✅:`World[3]` 的方塊對沿用上一步的四個接觸角,只要它們仍一樣深、一樣寬(`collision/manifold.mojo` 的 `_stay`);隨機疊法 200 個在 60 秒內移動超過 5 mm 的由 60 降到 0,最多 322 → 3.2 mm。測試 `tests/test_dim_extreme.mojo` 第 15 項。
 >
 > **進度(2026-12-27,轉進 2D 物體邊緣的斜板;#419)** 🔶:3D 物體在一步內轉進 2D 物體或 tile 的邊緣時,在平面內退回轉進去的量(`dim_mixed._turned_in`);隨機斜板 3000 塊多陷 5 cm 以上的由 61 降到 3,2 cm 以上由 143 降到 13。沒有歸零,#419 留著。測試 `tests/test_dim_rim.mojo`、`tests/test_dim_hull_mixed.mojo`(1200 個凸包落在 2D 方塊上)。
+>
+> **進度(2026-12-27,外力在一步開始時一次給足;#434)** ✅:`add_force`、`add_torque` 不再分到每個子步,用它做的彈簧不會越盪越大(4 子步、2 Hz、10 秒的振幅由 127 倍變 1.002 倍);重力照舊分攤。`World[D]`、`World2`、`MixedWorld` 一起改,和 `solver6` 相同。測試 `tests/test_dim_force_once.mojo`。
 
 ---
 
@@ -5216,6 +5218,8 @@
 >   `ci.yml`:`checks`(快速檢查、`arch-check`、`wasm-probe`、`fma-parity`)、`gate-shard` × 6、`gate`(合併);portability 在 PR 上只在 golden /
 >   `pixi.toml` / `pixi.lock` / runner 腳本 / CI 設定有改動或有 `portability` label 時跑,不在 push 時跑;夜間在沒有新 commit 時跳過(12 次中 8 次跑在同一 commit)。
 >   push 到 main 只跑 `structure`(PR 已在合併結果上跑過 gate),main 改由夜間在新 commit 上跑同一組 job。分片起初是每 6 個取 1 個,實測各片 12.8–19.2 分(gate 共 20.3 分);改為依上次每檔耗時分配(`scripts/shard_plan.py`,最長的先放進目前最輕的片;`run_tests.sh` 記下每檔毫秒數,gate job 存入 CI 快取)。PR 上再沿用輸入未變的測試檔輸出(`scripts/test_cache.py`:鍵為 `pixi.lock`、runner、編譯旗標、測試檔與它可達的每個套件的全部檔案;開檔、開子行程、讀環境變數或寫出套件外路徑的 12 個檔一律重跑);沿用的輸出照樣進合併 log 與 golden 比對,夜間不沿用、全部重跑。依 main 最近 59 個 commit 推估平均只需重跑 57 % 的檔。本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
+> - **macOS 分 4 片(2026-12-27,issue #436)**:每晚的 macOS 原本一個 job 跑整套，568–585 個檔花 116–158 分，12-26 超過當時的 140 分上限(#417)。
+>   改成 `macos-shard` × 4 與 `macos-gate`(在 Linux 上合併，`LUDENS_GATE_PLATFORM=darwin-arm64` 選容差比對)；同樣先核對每個檔恰好跑一次。
 > - 選配未做:工具鏈升版金絲雀。
 
 #### 17.82 品質工具 — Wave A(工程)

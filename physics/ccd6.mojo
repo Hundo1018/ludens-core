@@ -329,7 +329,13 @@ def _core_held[B: Body6](bset: BodySet[B], cs: ColliderSet, i: Int, statics: Lis
                 way = hit[1]
         if first >= 1:
             return v - v0
-        v -= way * (dot(v, way) * (1 - max(first - _CORE_BACKOFF, 0)))
+        var cut = dot(v, way) * (1 - max(first - _CORE_BACKOFF, 0))
+        if bset.locks[i] == 0:
+            v -= way * cut
+        else:
+            # along the free axes only (#438), as much more as it takes to lose the same speed into the wall
+            var free = bset.free_part(i, way)
+            v -= free * (cut / dot(free, free))
     return -v0  # walls on every side
 
 
@@ -404,6 +410,10 @@ def _ccd_core[B: Body6](
     """The body of `ccd_advance`: clamp fractions for `movers` against the
     candidates in `pool` (ascending), then advance the movers' poses."""
     var n = len(bset.bodies)
+    if bset.any_props:
+        for i in movers:
+            if bset.locks[i] != 0 and not bset.inactive(i):
+                bset.apply_locks(i)
     var frac = List[Real](length=n, fill=1)
     var held = List[Vec3](length=n, fill=Vec3(0, 0, 0, 0))
     var fast = List[Bool](length=n, fill=False)

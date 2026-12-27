@@ -16,7 +16,9 @@ cd "$(dirname "$0")/.." || exit 1
 # darwin-arm64: FMA contraction changes the last bits) compares it by
 # tolerance with scripts/golden_tol.py, lines in tests/platform_lines.txt by
 # text only. `--update-golden` records only on linux x86-64.
-PLAT="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
+# LUDENS_GATE_PLATFORM names the platform of the logs when `--merge` runs on
+# another one (CI joins the macOS shards on a Linux runner).
+PLAT="${LUDENS_GATE_PLATFORM:-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)}"
 GOLDEN=tests/golden/test_stdout.txt
 LOG=build/agent_gate.log
 mkdir -p build

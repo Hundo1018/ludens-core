@@ -4503,12 +4503,13 @@ struct MixedWorld(Movable):
         self._cross_prepare()
         self._face_prepare()
         self._mark_across()
-        for _ in range(substeps):
-            self.w3._integrate_velocities(h)
+        for sub in range(substeps):
+            var push = dt if sub == 0 else Real(0)  # forces act at the start of the tick
+            self.w3._integrate_velocities(h, push)
             self.w3._warm_start()
             self.w3._warm_start_joints()
             for pk in range(np):
-                self.w2s[pk]._integrate_velocities(h)
+                self.w2s[pk]._integrate_velocities(h, push)
                 self.w2s[pk]._warm_start()
                 self.w2s[pk]._warm_start_joints()
             self._cross_warm_start()
