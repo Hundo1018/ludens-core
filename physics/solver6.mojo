@@ -1836,17 +1836,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var i = self._check_id(id, "pose")
         return Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation())
 
-    def _apply_locks(mut self, i: Int):
-        var bits = self.bset.locks[i]
-        var v = self.bset.bodies[i].linear_velocity()
-        var w = self.bset.bodies[i].omega_world()
-        for a in range(3):
-            if (bits >> a) & 1:
-                v[a] = 0
-            if (bits >> (a + 3)) & 1:
-                w[a] = 0
-        self.bset.bodies[i].set_velocity(v, w)
-
     def _props_pre(mut self, dt: Real):
         """Damping, then accumulated forces become this step's impulses.
 
@@ -1881,7 +1870,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if not self.bset.is_dynamic(i):
                 continue
             if self.bset.locks[i] != 0:
-                self._apply_locks(i)
+                self.bset.apply_locks(i)
             var ml = self.bset.max_lin[i]
             var ma = self.bset.max_ang[i]
             if ml <= 0 and ma <= 0:
@@ -2563,7 +2552,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         bits), and reused across steps: an island no longer allocates a cache
         per sweep. The caller sizes `island_sweeps` before a fan-out; each
         island writes only its own slot."""
-        # an untracked pointer: `self` methods below (`_apply_locks`) would
+        # an untracked pointer: `self` methods below (`_report_substep`) would
         # otherwise invalidate a reference into `self.island_sweeps`
         var scp = Pointer(to=self.island_sweeps[slot]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
         prepare_into(scp[], self.bset, pairs, plo, phi)
@@ -2602,7 +2591,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     var i = members[m]
                     if not self.bset.inactive(i):
                         if self.bset.any_props and self.bset.locks[i] != 0:
-                            self._apply_locks(i)
+                            self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, label)
             if self.any_ext:
@@ -3480,7 +3469,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 for i in range(len(self.bset.bodies)):
                     if not self.bset.inactive(i):
                         if self.bset.any_props and self.bset.locks[i] != 0:
-                            self._apply_locks(i)
+                            self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
             # soft bodies: XPBD lattice + particle-vs-body coupling, at the
             # substep's POST-integration poses (rigid impulses land next substep)
