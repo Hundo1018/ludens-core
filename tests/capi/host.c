@@ -1065,6 +1065,59 @@ int main(void) {
         ld_world_destroy(part);
     }
 
+    /* 0.16 (17.97 slice 11): 3-D water (native_water) */
+    {
+        ld_world *ww = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &ww);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        ld_body_add_box(ww, 0.75f, -0.25f, 0.75f, 2, 0.25f, 2, 0, 1);
+        ld_body box = ld_body_add_box(ww, 0.5f, 1, 0.75f, 0.1875f, 0.125f, 0.25f, 12, 0);
+        ld_body ball = ld_body_add_sphere(ww, 1.125f, 0.75f, 0.75f, 0.1875f, 60, 0);
+        ld_water_tank_spec pool = {.cell = 0.125f, .density = 1000, .nx = 12, .ny = 12, .nz = 12};
+        ld_water_tank_spec oil = {.lo_x = 8, .cell = 0.25f, .density = 800, .nx = 4, .ny = 4, .nz = 4};
+        int32_t full[6] = {0, 0, 0, 12, 5, 12}, two[12] = {0, 0, 0, 2, 4, 4, 2, 0, 0, 4, 1, 4};
+        int64_t t0 = ld_water_tank_add(ww, &pool, full, 1), t1 = ld_water_tank_add(ww, &oil, two, 2);
+        ld_world_step_ticks(ww, 30);
+        ld_water_tank_remove(ww, t1);
+        ld_world_step_ticks(ww, 60);
+        uint64_t wh = 0, was = 0, now = 0;
+        ld_world_hash(ww, &wh);
+        int64_t np3 = ld_water_tank_get_points(ww, t0, NULL, 0), in = 0;
+        float* xyz = malloc(3 * sizeof(float) * (size_t)np3);
+        int64_t got = ld_water_tank_get_points(ww, t0, xyz, np3);
+        for (int64_t i = 0; i < got; i++) {
+            const float* x = xyz + 3 * i;
+            in += x[0] >= 0 && x[0] <= 1.5f && x[1] >= 0 && x[2] >= 0 && x[2] <= 1.5f;
+        }
+        float bp[13], sp[13];
+        ld_body_get_state(ww, box, bp);
+        ld_body_get_state(ww, ball, sp);
+        printf("abi16 %016llx numbers %lld %lld count %lld points %lld %lld floats %d sinks %d\n", (unsigned long long)wh, (long long)t0,
+               (long long)t1, (long long)ld_world_water_tank_count(ww), (long long)np3, (long long)in, bp[1] > 0.5f, sp[1] < 0.3f);
+        int64_t rn = ld_world_scene_size(ww);
+        char* rows = malloc((size_t)rn);
+        ld_world_export_scene(ww, rows, rn);
+        ld_world_instantiate(sw, rows, rn, -1, NULL, 0);
+        printf("abi16_scene %lld %lld\n", (long long)ld_world_water_tank_count(sw), (long long)ld_water_tank_get_points(sw, 0, NULL, 0));
+        ld_world_hash(ww, &was);
+        ld_water_tank_spec flat = pool, odd = pool;
+        flat.cell = 0;
+        odd.lo_y = NAN;
+        int32_t over[12] = {0, 0, 0, 2, 2, 2, 1, 1, 1, 3, 3, 3}, past[6] = {0, 0, 0, 13, 1, 1};
+        int64_t e0 = ld_water_tank_add(ww, NULL, full, 1), e1 = ld_water_tank_add(ww, &pool, NULL, 1);
+        int64_t e2 = ld_water_tank_add(ww, &flat, full, 1), e3 = ld_water_tank_add(ww, &odd, full, 1);
+        int64_t e4 = ld_water_tank_add(ww, &pool, over, 2), e5 = ld_water_tank_add(ww, &pool, past, 1);
+        int64_t e6 = ld_water_tank_get_points(ww, t0, xyz, np3 - 1), e7 = ld_water_tank_get_points(ww, t1, NULL, 0);
+        int32_t e8 = ld_water_tank_remove(ww, t1);
+        ld_world_hash(ww, &now);
+        printf("abi16_err arg %lld %lld %lld %lld %lld %lld buffer %lld stale %lld %d same %d\n", (long long)e0, (long long)e1, (long long)e2,
+               (long long)e3, (long long)e4, (long long)e5, (long long)e6, (long long)e7, e8, was == now);
+        free(rows);
+        free(xyz);
+        ld_world_destroy(ww);
+        ld_world_destroy(sw);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

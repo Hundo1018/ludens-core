@@ -52,6 +52,7 @@ from gameplay.large_world import WorldPos
 from gameplay.movement import MoveMode
 from .characters import CharacterSpec, WorldCharacter
 from .cloths import ClothFrame, ClothPin, ClothSpec, WorldCloth
+from .water_tanks import TankSpec, WorldTank
 from .ropes import RopeEnd, RopeHold, RopeSpec, WorldRope
 from embed.stream_rows import StreamState
 from .assets import AssetKind, ShapeAsset, field_asset, hull_asset, mesh_asset, place_asset
@@ -61,7 +62,7 @@ from .entities import (
 )
 
 comptime ABI_MAJOR = 0
-comptime ABI_MINOR = 15
+comptime ABI_MINOR = 16
 
 # Status codes (negative = error). Frozen for v0.x: values never change.
 comptime LD_OK = 0
@@ -90,10 +91,11 @@ comptime _CHAR_INDEX = 4  # from so many characters, one index per tick costs le
 comptime _CHAR_MAGIC = 0x3048434C  # "LCH0": optional character trailer (ROADMAP 17.97)
 comptime _CLOTH_MAGIC = 0x3043444C  # "LDC0": optional cloth trailer (ROADMAP 17.97)
 comptime _STREAM_MAGIC = 0x3053444C  # "LDS0": optional unloaded parts (ROADMAP 17.97)
+comptime _TANK_MAGIC = 0x3054444C  # "LDT0": optional 3-D water tanks (ROADMAP 17.97)
 comptime _ORIGIN_MAGIC = 0x304F444C  # "LDO0": optional world origin (ROADMAP 17.97)
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
-comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a water tank, which save does not carry (17.95)
+comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a 2-D water tank, which save does not carry (17.95)
 comptime _FNV_OFFSET = UInt64(0xCBF29CE484222325)
 comptime _FNV_PRIME = UInt64(0x100000001B3)
 
@@ -300,6 +302,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var asset_gen: List[UInt32]
     var ropes: List[WorldRope]  # 17.97, by rope number
     var cloths: List[WorldCloth]  # 17.97, by cloth number
+    var tanks: List[WorldTank]  # 17.97, by tank number
     var characters: List[WorldCharacter]  # 17.97, by the slot of their capsule
     var stream: StreamState  # 17.97: what is not loaded (`embed.partition`)
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
@@ -346,6 +349,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material_gen = List[UInt32]()
         self.ropes = List[WorldRope]()
         self.cloths = List[WorldCloth]()
+        self.tanks = List[WorldTank]()
         self.characters = List[WorldCharacter]()
         self.ents = EntityLayer()
         self.loads = 0
@@ -992,6 +996,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         swap(self.scene, part.scene)
         swap(self.ropes, part.ropes)
         swap(self.cloths, part.cloths)
+        swap(self.tanks, part.tanks)
         swap(self.characters, part.characters)
         swap(self.ents, part.ents)
         swap(self.user, part.user)
@@ -1715,6 +1720,46 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Where its vertices are, in the order they were given."""
         return self.cloths[self._cloth(c)].cloth.x.copy()
 
+    # ------------------------------------------------------- 3-D water (17.97)
+
+    def add_water_tank(mut self, var spec: TankSpec) raises -> Int:
+        """A tank of water that the bodies in it push and are pushed by (`embed.water_tanks`). Returns its number."""
+        self.tanks.append(WorldTank(spec^))
+        return len(self.tanks) - 1
+
+    def _tank(self, t: Int) raises -> Int:
+        if t < 0 or t >= len(self.tanks) or not self.tanks[t].alive:
+            raise Error("water tank: no such tank")
+        return t
+
+    def remove_water_tank(mut self, t: Int) raises:
+        """What slept in its water wakes. Its number is not used again."""
+        self._put_tank(self._tank(t), WorldTank.gone())
+
+    def _put_tank(mut self, t: Int, var tank: WorldTank) raises:
+        for r in self.tanks[t].rest:
+            if self.scene.bset.is_valid(r.id):
+                self.scene.wake(r.id)
+        self.tanks[t] = tank^
+
+    def water_tank_count(self) -> Int:
+        var n = 0
+        for t in self.tanks:
+            n += 1 if t.alive else 0
+        return n
+
+    def water_points(self, t: Int) raises -> List[Vec3]:
+        """Where the particles of tank `t` are."""
+        return self.tanks[self._tank(t)].points()
+
+    def _step_tanks(mut self):
+        for k in range(len(self.tanks)):
+            if self.tanks[k].alive:
+                try:
+                    self.tanks[k].step(self.scene, Real(self.dt), self.gravity)
+                except e:
+                    self.error = String(e)
+
     def _step_water(mut self) raises:
         var left = Real(self.dt)
         var substeps = 0
@@ -1990,6 +2035,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self._follow()
             except e:
                 self.error = String(e)
+        if len(self.tanks) > 0:
+            self._step_tanks()
         self.scene.step(Real(self.dt), self.gravity, self.cfg)
         if len(self.characters) > 0:
             self._settle_characters()
@@ -2069,11 +2116,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Move the origin by `d`: every place becomes `p - d` and nothing else changes. Exact where the places and `d` are
         multiples of a common power of two (`ContactScene6.shift_origin`), so take `d` from a grid
         (`gameplay.large_world.RebasedF32`). Raises, with nothing changed, for a `d` that is not finite and while the
-        world has a water tank, whose cells are where they are."""
+        world has a 2-D water tank (`add_water`), whose cells are where they are."""
         if not _finite3(d):
             raise Error("shift_origin: the shift must be finite")
         if self.water_on:
-            raise Error("shift_origin: the world has a water tank")
+            raise Error("shift_origin: the world has a 2-D water tank")
         var by = Vec3(d[0], d[1], d[2], 0)
         self.scene.shift_origin(by)
         for i in range(len(self.scene.bset.bodies)):
@@ -2085,6 +2132,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.ropes[k].shift(by)
         for k in range(len(self.cloths)):
             self.cloths[k].shift(by)
+        for k in range(len(self.tanks)):
+            self.tanks[k].shift(by)
         for k in range(len(self.characters)):
             self.characters[k].shift(by)
         self.ents.shift(by, self.scene.bset)
@@ -2177,7 +2226,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             _put(out, UInt64(_STREAM_MAGIC))
             _put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
-        # 17.95: a water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
+        if len(self.tanks) > 0:
+            var w = BinWriter()
+            for t in self.tanks:
+                t.write(w)
+            _put(out, UInt64(_TANK_MAGIC))
+            _put(out, UInt64(len(self.tanks)))
+            _put(out, UInt64(len(w.b)))
+            out.extend(w.b.copy())
+        # 17.95: a 2-D water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
             _put(out, UInt64(_WATER_MAGIC))
         # 17.93: the fractured object, when there is one: what rebuilds it (add_fracture_box's arguments) and what has
@@ -2207,7 +2264,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Replace the simulation state with a `save` blob. Settings (dt,
         gravity, solver, systems) are the host's and stay as they are."""
         if self.water_on:
-            raise Error("load: refused while the world has a water tank")
+            raise Error("load: refused while the world has a 2-D water tank")
         var pos = 0
         if _get(data, pos) != UInt64(_SAVE_MAGIC):
             raise Error("load: not a ludens world blob")
@@ -2225,7 +2282,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var user_gen = List[UInt32]()
         var frac_at = -1
         # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths,
-        # characters, origin, unloaded parts, water marker, fracture
+        # characters, origin, unloaded parts, 3-D water, 2-D water marker, fracture
         var stage = 0
         var assets = List[Tuple[Int, UInt64]]()
         var ent_words = List[UInt64]()
@@ -2237,6 +2294,8 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var origin = WorldPos(0, 0, 0)
         var stream_bytes = List[UInt8]()
         var char_bytes = List[UInt8]()
+        var ntanks = 0
+        var tank_bytes = List[UInt8]()
         while pos < len(data) and frac_at < 0:
             var magic = _get(data, pos)
             if magic == UInt64(_USER_MAGIC) and stage < 1:
@@ -2316,8 +2375,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     raise Error("load: length mismatch of the unloaded parts")
                 stream_bytes.extend(Span(data)[pos : pos + Int(size)])
                 pos += Int(size)
+            elif magic == UInt64(_TANK_MAGIC) and stage < 9:
+                stage = 9
+                var m = _get(data, pos)
+                var size = _get(data, pos)
+                if size > UInt64(len(data) - pos) or m == 0 or m > size // 8:
+                    raise Error("load: water tank part length mismatch")
+                ntanks = Int(m)
+                tank_bytes.extend(Span(data)[pos : pos + Int(size)])
+                pos += Int(size)
             elif magic == UInt64(_WATER_MAGIC):
-                raise Error("load: the blob was saved from a world with a water tank, which save does not carry (ROADMAP 17.95)")
+                raise Error("load: the blob was saved from a world with a 2-D water tank, which save does not carry (ROADMAP 17.95)")
             elif magic == UInt64(_FRAC_MAGIC):
                 frac_at = pos - 8
             else:
@@ -2339,6 +2407,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             cloths.append(WorldCloth.read(sc, cr))
         if cr.at != len(cr.d):
             raise Error("load: cloth part length mismatch")
+        var tanks = List[WorldTank](capacity=ntanks)
+        var tr = BinReader(tank_bytes^)
+        for _ in range(ntanks):
+            tanks.append(WorldTank.read(sc, tr))
+        if tr.at != len(tr.d):
+            raise Error("load: water tank part length mismatch")
         var chars = List[WorldCharacter](capacity=nchars)
         var hr = BinReader(char_bytes^)
         for _ in range(nchars):
@@ -2397,6 +2471,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene = sc^
         self.ropes = ropes^
         self.cloths = cloths^
+        self.tanks = tanks^
         self.characters = chars^
         self.ents = ents^
         self.tick = tick
@@ -2446,7 +2521,7 @@ def save_excludes() -> List[String]:
     at run time sets them again after a load; two worlds that differ only in them hash the same.
     host_material: host data, kept by the world across an in-place `load` and carried between modules by
     `embed/transfer.mojo` (ROADMAP 17.91), not by `save`.
-    A water tank is not in the list: `save` marks it and `load` refuses the blob, and `hash` covers its particles."""
+    A 2-D water tank (`add_water`) is not in the list: `save` marks it and `load` refuses the blob, and `hash` covers its particles."""
     var out: List[String] = ["gravity", "solver", "unit_scale", "host_material"]
     return out^
 

@@ -686,6 +686,31 @@ class World:
     def cloth_count(self):
         return self._check(C.lib.ld_world_cloth_count(self._h))
 
+    def add_water_tank(self, lo, cells, cell, fills, density=1000.0):
+        """A box of cells = (nx, ny, nz) cells of size cell with its lowest corner at lo, holding water that pushes the
+        bodies in it and is pushed by them (ABI 0.16). fills: boxes ((x0, y0, z0), (x1, y1, z1)) in cells that are full
+        at the start, up to and not with the second corner. The tank holds water only: add static bodies to hold bodies.
+        Returns its number."""
+        if len(cells) != 3 or any(len(c) != 3 for box in fills for c in box) or any(len(box) != 2 for box in fills):
+            raise ValueError("add_water_tank: cells is (nx, ny, nz) and a fill is two corners of three")
+        flat = [int(v) for box in fills for corner in box for v in corner]
+        spec = C.WaterTankSpecC(*_f3(lo, "lo"), float(cell), float(density), *[int(n) for n in cells])
+        return self._check(C.lib.ld_water_tank_add(self._h, byref(spec), (c_int32 * max(len(flat), 1))(*flat), len(fills)))
+
+    def remove_water_tank(self, tank):
+        self._check(C.lib.ld_water_tank_remove(self._h, int(tank)))
+
+    def water_points(self, tank):
+        """Positions of the water's particles."""
+        n = self._check(C.lib.ld_water_tank_get_points(self._h, int(tank), None, 0))
+        out = (c_float * max(3 * n, 1))()
+        self._check(C.lib.ld_water_tank_get_points(self._h, int(tank), out, n))
+        return [(out[3 * i], out[3 * i + 1], out[3 * i + 2]) for i in range(n)]
+
+    @property
+    def water_tank_count(self):
+        return self._check(C.lib.ld_world_water_tank_count(self._h))
+
     def add_character(self, pos, **spec):
         """A `Character` whose capsule has its centre at pos (ABI 0.14). The keywords are the fields of ld_character_spec
         in ludens.h (radius, half_height, jump_speed, max_jumps, ...); one that is not given has its usual value."""

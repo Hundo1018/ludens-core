@@ -500,7 +500,7 @@ def rest(mut s: Suite) raises:
         _ = w.field(HeightField([Real(0), Real(0), Real(0), Real(0) / Real(0)], 2, 2, 1))
     except:
         refused += 1
-    s.eqi(refused, 7, "refused: a mesh or field that is dynamic, of another world, in a MixedWorld, empty or not finite")
+    s.eqi(refused, 7, "refused: a mesh or field that is dynamic, of another world (also given to a MixedWorld), empty or not finite")
 
     var g = w.add_body(mesh, Vec3(0, 0, 0, 0), Quat.identity(), .kinematic)
     var b = w.add_body(Shape3.box(0.2, 0.2, 0.2), Vec3(0.1, 0.2, 0.1, 0), Quat.identity(), .dynamic)

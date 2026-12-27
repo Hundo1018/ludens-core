@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 15
+#define LD_ABI_MINOR 16
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -480,7 +480,7 @@ int64_t ld_world_character_count(ld_world* w);
 /* ---- 0.15 (ROADMAP 17.97): worlds larger than float positions and memory. The scene's origin has a double place in the
  * world. ld_world_shift_origin moves the origin by (dx, dy, dz) of the scene: every position that the other calls give or
  * take is less by that from then on, and the simulation goes on alike. Shift by whole numbers, best by powers of two.
- * LD_ERR_STATE with a water tank.
+ * LD_ERR_STATE with the 2-D water of ld_world_add_water.
  *
  * With ld_world_set_streaming, ld_world_stream (once per tick, between steps) takes out what every observer has left and
  * brings back what one has come near; observers are x y z triples in the world, not in the scene. It works on groups:
@@ -514,6 +514,30 @@ int64_t ld_world_store_scene(ld_world* w, const char* rows, int64_t n, const dou
 int64_t ld_world_unloaded_count(ld_world* w);
 int32_t ld_stream_event_get(ld_world* w, int64_t i, int64_t* out_parcel, int32_t* out_loaded);
 int64_t ld_stream_event_list(ld_world* w, int64_t i, int32_t what, int64_t* out, int64_t cap);
+
+/* ---- 0.16 (ROADMAP 17.97): 3-D water that pushes the bodies in it and is pushed by them: they float, sink, splash and
+ * carry load by their mass and shape. A tank is a box of nx * ny * nz cells with its lowest corner at lo; its sides and
+ * floor hold the water, not the bodies (add static ones for that), and water that a splash throws over the top falls back
+ * in. fills holds nfills boxes of 6 cells each, x0 y0 z0 x1 y1 z1, filled from the first corner up to, not with, the
+ * second; they may not overlap. ld_water_tank_add returns the tank's number, 0, 1, ..., not used again after a removal.
+ * ld_water_tank_get_points is in points (x y z of the water's particles), and one that is too small is LD_ERR_BUFFER,
+ * NULL with cap 0 only asks. Tanks are in ld_world_save and the hash with their moving water; a scene holds them as they
+ * were filled. They do not survive a level change, and are never unloaded by ld_world_stream. Ropes, cloths, soft bodies
+ * and characters do not feel the water. */
+typedef struct ld_water_tank_spec {
+    float lo_x; /* m */
+    float lo_y;
+    float lo_z;
+    float cell;    /* m, a body narrower than two is felt poorly */
+    float density; /* kg / m^3, water: 1000 */
+    int32_t nx;    /* cells */
+    int32_t ny;
+    int32_t nz;
+} ld_water_tank_spec;
+int64_t ld_water_tank_add(ld_world* w, const ld_water_tank_spec* spec, const int32_t* fills, int64_t nfills);
+int32_t ld_water_tank_remove(ld_world* w, int64_t tank);
+int64_t ld_water_tank_get_points(ld_world* w, int64_t tank, float* out_xyz, int64_t cap);
+int64_t ld_world_water_tank_count(ld_world* w);
 
 #ifdef __cplusplus
 }
