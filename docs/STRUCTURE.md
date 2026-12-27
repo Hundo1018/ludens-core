@@ -1575,7 +1575,7 @@ Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `Bod
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyRow` — 0 methods
-- struct `BodySet` : Sized — 19 methods
+- struct `BodySet` : Sized — 21 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
