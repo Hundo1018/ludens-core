@@ -1,5 +1,5 @@
 # tier: integration
-"""3-D FLIP water (ROADMAP 17.60, `physics.flip3.FlipWater3`).
+"""3-D FLIP water (ROADMAP 17.60, `physics.flip_water.FlipWater3`).
 
   1. Ordinary: a 1 x 0.3 x 0.3 m pool in a 20 x 12 x 6 box (dx 5 cm) stays
      still for 0.5 s (max particle speed < 1e-5 m/s) and its pressure is
@@ -20,7 +20,7 @@ from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.flip import FlipWater2
-from physics.flip3 import FlipWater3
+from physics.flip_water import FlipWater3
 
 comptime G: Real = 9.8
 

@@ -46,7 +46,10 @@ is `embed.history.History`.
 Ropes: `touch_rope` / `created_rope` name one, with its joint; a rope on a body or joint that is named needs no name. Its
 particles are laid anew in the next tick if what holds an end is elsewhere by then (`WorldRope.fit`).
 
-Not part of a step: soft bodies, cloth, water, the bonds of a fractured object, and the settings of the whole scene
+Water tanks: `touch_water_tank` before one is removed, `created_water_tank` after one is added. It comes back with its water as it
+was when it was removed; what slept in it was woken and stays awake.
+
+Not part of a step: soft bodies, the 2-D water tank, the bonds of a fractured object, and the settings of the whole scene
 (gravity, solver, unit scale, the table of solver tiers, load stiffness, tracking of joint loads). Which tier a body is in is.
 
 `SnapshotUndo` is the other implementation of the same contract, `EditLog`: one deterministic snapshot (`EmbedWorld.save`) on
@@ -115,6 +118,12 @@ trait EditLog(Movable, Deinitable):
         ...
 
     def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+        ...
+
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+        ...
+
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
         ...
 
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
@@ -323,6 +332,19 @@ struct UndoLog(EditLog):
                 raise Error("UndoLog.created_cloth: the cloth is already in this transaction")
         self.levels[n].add_cloth(world, world._cloth(c), False)
 
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+        """Call before removing tank `t`. Touching it twice is harmless."""
+        var n = self._open("touch_water_tank")
+        self.levels[n].add_tank(world, world._tank(t), True)
+
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+        """Call right after `add_water_tank` inside the transaction."""
+        var n = self._open("created_water_tank")
+        for k in range(len(self.levels)):
+            if t in self.levels[k].tank_at:
+                raise Error("UndoLog.created_water_tank: the tank is already in this transaction")
+        self.levels[n].add_tank(world, world._tank(t), False)
+
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
         """Call before digging or raising heightfield `h` within `radius` of world (cx, cz), with what
         `ContactScene6.deform_heightfield` gets. It keeps the blocks of heights the edit can reach; `touch` keeps all."""
@@ -498,6 +520,7 @@ comptime NAMED_ENTITY = 2
 comptime NAMED_JOINT = 4
 comptime NAMED_ROPE = 16  # so is one that names a rope
 comptime NAMED_CLOTH = 32  # and a cloth
+comptime NAMED_TANK = 64  # and a water tank
 comptime NAMED_NEW = 8  # something made: the step is not part of a drag
 
 
@@ -585,6 +608,12 @@ struct SnapshotUndo(EditLog):
 
     def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
         self._name(NAMED_CLOTH, Int64(c), 0 <= c < len(world.cloths) and world.cloths[c].alive)
+
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+        self._name(NAMED_TANK, Int64(t), 0 <= t < len(world.tanks) and world.tanks[t].alive)
+
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+        self._name(NAMED_TANK, Int64(t), 0 <= t < len(world.tanks) and world.tanks[t].alive)
 
     def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
         self._name(NAMED_BODY, h, world.is_alive(h))

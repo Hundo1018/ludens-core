@@ -18,6 +18,7 @@ from embed.partition import set_streaming, stream
 from embed.stream_rows import StreamSpec
 from gameplay.large_world import WorldPos
 from embed.ropes import RopeSpec
+from embed.water_tanks import TankSpec, WaterFill
 from embed.world import EmbedWorld, save_excludes, unpack_body
 from physics.contact6 import ContactRule
 
@@ -49,14 +50,15 @@ comptime K_CLOTH = 24
 comptime K_CHARACTER = 25
 comptime K_ORIGIN = 26
 comptime K_UNLOADED = 27
-comptime K_COUNT = 28
+comptime K_TANK = 28
+comptime K_COUNT = 29
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
                                "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break",
-                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character", "origin", "unloaded"]
+                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character", "origin", "unloaded", "tank"]
     return names[k]
 
 
@@ -127,6 +129,8 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
         _ = w.add_box(Vec3(900, 0, 0, 0), Vec3(1, 1, 1, 0), 1, False)
         set_streaming(w, StreamSpec(200, 300))
         stream(w, [WorldPos(0, 0, 0)])
+    elif k == K_TANK:
+        _ = w.add_water_tank(TankSpec(Vec3(-2, 0, -1, 0), 20, 15, 10, 0.2, [WaterFill(0, 0, 0, 20, 8, 10)]))
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:

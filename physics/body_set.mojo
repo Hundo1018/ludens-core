@@ -135,7 +135,8 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
 @fieldwise_init
 struct BodyRow[B: Body6](Copyable, Movable):
     """One body: its place in the per-body lists of `BodySet` (ROADMAP 17.43). Not here: `sleeping`, `sleep_timer` and
-    `island`, which belong to the whole island, the slot's generation, and `cscale` and `struck`, which every step sets.
+    `island`, which belong to the whole island, the slot's generation, `cscale` and `struck`, which every step sets, and `spread_force` and
+    `spread_torque`, which the step they are set for clears.
     `test_body_image` fails when `BodySet` has a list that is neither here nor in that list of exceptions."""
 
     var body: Self.B
@@ -228,6 +229,10 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var sleep_lin: List[Real]  # per-body sleep thresholds, < 0 = use SolverConfig's
     var sleep_ang: List[Real]
     var any_props: Bool
+    # A force and a torque that act evenly over the whole of the next step, substep by substep as gravity does (what
+    # water does to a float). Empty unless `set_push` was called since the last step, so nothing of it is saved.
+    var spread_force: List[Vec3]
+    var spread_torque: List[Vec3]
     # ROADMAP 17.49: once any body is flagged, contact events are reported
     # only for pairs touching a flagged body (PhysX eNOTIFY_* per actor).
     var report: List[Bool]
@@ -302,6 +307,8 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.sleep_lin = List[Real]()
         self.sleep_ang = List[Real]()
         self.any_props = False
+        self.spread_force = List[Vec3]()
+        self.spread_torque = List[Vec3]()
         self.report = List[Bool]()
         self.any_report = False
         self.ccd_mode = List[CcdMode]()
@@ -603,6 +610,20 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         """The seam value: everything `ColliderSet` needs from body `i`'s
         transform, and nothing else -- collision never sees a `Body6`."""
         return Pose3(self.bodies[i].position(), self.axes(i))
+
+    def set_push(mut self, i: Int, force: Vec3, torque: Vec3):
+        """A force (N) and a torque (N m, world axes) on body `i` for the next step only. Unlike `ContactScene6.add_force`,
+        which acts all at once before the first substep, it is spread over the substeps, so a push that balances gravity
+        leaves the body exactly where it is; and it does not wake a body or restart its sleep timer."""
+        if len(self.spread_force) < len(self.bodies):
+            self.spread_force.resize(len(self.bodies), Vec3(0, 0, 0, 0))
+            self.spread_torque.resize(len(self.bodies), Vec3(0, 0, 0, 0))
+        self.spread_force[i] = force
+        self.spread_torque[i] = torque
+
+    def clear_pushes(mut self):
+        self.spread_force.clear()
+        self.spread_torque.clear()
 
     def free_part(self, i: Int, v: Vec3) -> Vec3:
         """`v` without what lies along the locked linear axes of body `i`."""
