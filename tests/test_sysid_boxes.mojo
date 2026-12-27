@@ -18,6 +18,7 @@ from scheduler.rng import SplitMix64, range_f
 
 comptime DT: Real = 1.0 / 60
 comptime FRAMES = 48
+comptime MU_MAX: Real = 2
 comptime H = Vec3(0.25, 0.25, 0.25, 0)
 
 
@@ -41,6 +42,7 @@ def _seen(scene: Int, mu: Real, e: Real, frames: Int, moved: Vec3 = Vec3(0, 0, 0
         sc.set_restitution(sc.add(b, H, False).index(), e)
     var cfg = SolverConfig()
     cfg.default_friction = mu
+    cfg.block_hit_speed = 0  # `DiffWorld` solves the points of a blow one by one (#358)
     var out = List[Vec3]()
     for f in range(frames):
         sc.step(DT, Vec3(0, -9.8, 0, 0), cfg)
@@ -108,9 +110,13 @@ def _find(scene: Int, start: List[Real], seen: List[Vec3], mut evaluations: Int)
     for frames in [12, 16, 24, 32, 48]:
         var part = Boxes(scene, frames, seen.copy())
         # no restitution at all has no derivative (nothing bounces): the bound stays above it
-        var got = fit(part, x, [0.01, 0.02], [2, 1])
-        x = got.x.copy()
+        var got = fit(part, x, [0.01, 0.02], [MU_MAX, 1])
         evaluations += got.evaluations
+        if got.x[0] >= MU_MAX:
+            # nothing slides there, so nothing leads back: once more from where boxes do slide
+            got = fit(part, [MU_MAX / 4, x[1]], [0.01, 0.02], [MU_MAX, 1])
+            evaluations += got.evaluations
+        x = got.x.copy()
     return x^
 
 

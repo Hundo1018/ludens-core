@@ -39,6 +39,7 @@ from physics.solver6 import ContactScene6
 from physics.body_set import CcdMode
 from physics.joints6 import Joint6
 from physics.solver_config import SolverConfig
+from physics.softbody import SoftBody
 from physics.body_set import BodyId
 
 comptime DT: Real = 1.0 / 60.0
@@ -69,13 +70,15 @@ def _floor_force(heavy: Real, ratio: Real) raises -> Real:
     return f
 
 
-def _heavy_on_light(heavy: Real, ratio: Real = 0) raises -> Tuple[Real, Real, Real]:
+def _heavy_on_light(heavy: Real, ratio: Real = 0, stiffen: Bool = False) raises -> Tuple[Real, Real, Real]:
     """Returns (light box floor penetration, light/heavy overlap, max
     horizontal drift) over 5 s; `ratio` > 0 steps with that
-    `max_mass_ratio`, otherwise unscaled (`step_soft(max_mass_ratio=0)`:
-    the sag law is for unscaled contacts; the default scales since 17.19)."""
+    `max_mass_ratio`, otherwise unscaled (the sag law is for unscaled
+    contacts; the default scales since 17.19). `stiffen`: contacts get stiffer
+    with the load they carry (`stiffen_loaded`, the default since #256)."""
     var cfg = SolverConfig()
     cfg.max_mass_ratio = ratio
+    cfg.stiffen_loaded = stiffen
     var sc = ContactScene6[QuatBody6]()
     _floor(sc)
     var l = sc.add(QuatBody6.at_rest(Vec3(0, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
@@ -84,10 +87,7 @@ def _heavy_on_light(heavy: Real, ratio: Real = 0) raises -> Tuple[Real, Real, Re
     var ov = Real(0)
     var drift = Real(0)
     for _ in range(300):
-        if ratio > 0:
-            sc.step(DT, G, cfg)
-        else:
-            sc.step_soft(DT, G, max_mass_ratio=0)
+        sc.step(DT, G, cfg)
         var yl = sc.pose(l).pos[1]
         var yh = sc.pose(h).pos[1]
         pen = max(pen, 0.25 - yl)
@@ -194,8 +194,16 @@ def main() raises:
     s.check(abs(r2[1] / law2 - 1) < 0.1 and abs(r3[1] / law3 - 1) < 0.1, "heavy-on-light sag follows M g / (m_eff w^2) (1:100 and 1:1000)")
     s.check(r3[0] > 0.2 and isfinite(r4[1]), "1:1000 crushes the light box into the floor (current limit of the soft contact; finite at 1:1e4)")
 
-    var m3 = _heavy_on_light(1000, 10)
-    var m4 = _heavy_on_light(10000, 10)
+    # stiffer with the load, up to 0.25 / substep = 60 Hz (#256): four times
+    # less sag at most
+    var q2 = _heavy_on_light(100, stiffen=True)
+    var q3 = _heavy_on_light(1000, stiffen=True)
+    print("  stiffen_loaded:  1:100 penetration", q2[0], " overlap", q2[1], "   1:1000 penetration", q3[0], " overlap", q3[1])
+    s.check(abs(q2[1] / (law2 / 4) - 1) < 0.1 and q3[1] < law3 / 2, "stiffen_loaded: 1:100 sags a quarter of the law, 1:1000 less than half")
+    s.check(q3[0] < 0.1, "stiffen_loaded: 1:1000 no longer crushes the light box (0.25 m)")
+
+    var m3 = _heavy_on_light(1000, 10, True)
+    var m4 = _heavy_on_light(10000, 10, True)
     var t0 = _tower(0)
     var t1 = _tower(10)
     print("  max_mass_ratio 10:  1:1000 penetration", m3[0], " overlap", m3[1], " drift", m3[2], "   1:1e4 penetration", m4[0], " overlap", m4[1])
@@ -293,4 +301,26 @@ def main() raises:
     var dsep = length(co.pose(c1).pos - co.pose(c2).pos)
     print("  two boxes at the same point: separation after 2 s", dsep)
     s.check(dsep > 0.45, "coincident boxes separate")
+
+    # ---- what holds a scaled group up (#253) ------------------------------------------------------
+    # 1000 kg on 1 kg dropped together from 3 m: not scaled in the air, scaled
+    # in the step that lands. Scaled all the way, the two ended side by side.
+    var dr = ContactScene6[QuatBody6]()
+    _floor(dr)
+    var dl = dr.add(QuatBody6.at_rest(Vec3(0, 3.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    var dh = dr.add(QuatBody6.at_rest(Vec3(0, 3.75, 0, 0), Inertia3.box(1000, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    for _ in range(300):
+        dr.step(DT, G, SolverConfig())
+    s.check(abs(dr.pose(dl).pos[1] - 0.25) < 0.01 and abs(dr.pose(dh).pos[1] - 0.75) < 0.02, "1000 kg on 1 kg dropped from 3 m still stand")
+    # 50 kg on a 1 kg plate on a soft block: the block is no body, so nothing
+    # is scaled. Scaled, the plate fell off the block.
+    var sf = ContactScene6[QuatBody6]()
+    _floor(sf)
+    _ = sf.add_soft(SoftBody.box_lattice(Vec3(0, 0.35, 0, 0), Vec3(0.6, 0.3, 0.6, 0), 6, 50, 1e-7))
+    var pl = sf.add(QuatBody6.at_rest(Vec3(0, 0.77, 0, 0), Inertia3.box(1, 0.5, 0.1, 0.5)), Vec3(0.5, 0.1, 0.5, 0), False)
+    var ld = sf.add(QuatBody6.at_rest(Vec3(0, 1.13, 0, 0), Inertia3.box(50, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    for _ in range(300):
+        sf.step(DT, G, SolverConfig())
+    var ride = sf.pose(ld).pos[1] - sf.pose(pl).pos[1]
+    s.check(sf.pose(pl).pos[1] > 0.75 and abs(ride - 0.35) < 0.005, "50 kg on a 1 kg plate stay on a soft block")
     s.finish()
