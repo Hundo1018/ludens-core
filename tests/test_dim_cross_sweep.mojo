@@ -1404,7 +1404,8 @@ def main() raises:
             fell += Int(got[1])
     s.eqi(fell, 0, "800 boxes shot from above at a gap between two plates: none goes through")
     s.eqi(n8, 0, "and none hangs over it")
-    # its end turns some of the fast ones over the rim; between 3D walls all 72 leave (#344)
+    # between 3D walls all 72 leave the plane at the end. Here 5 of 240 did at 60 m/s until the two ends of a contact
+    # were solved together (#344), and none since
     var left = [0, 0, 0]
     var quick: Real = 0
     for n in range(72):
@@ -1413,8 +1414,8 @@ def main() raises:
         quick = max(quick, went[1])
     s.check(quick <= 1.01, String("72 boxes in a corridor 6 to 12 cm narrower than they are do not speed up (#404), top speed over the first: ", quick))
     s.eqi(left[0], 0, "24 boxes that slide at 3 m/s through a corridor 6 to 12 cm narrower than they are, into its end, stay in the plane")
-    s.check(left[1] + left[2] <= 6, String("at 12 and 60 m/s at most 6 of 48 leave it: ", left[1] + left[2]))
-    # a crate that can move does not make a gap (#407: too many lose speed still, 1104 of 4000)
+    s.eqi(left[1] + left[2], 0, "nor do 48 at 12 and 60 m/s leave it")
+    # a crate that can move does not make a gap. Those that lose speed do so with fine steps too (#407)
     var dice12 = Dice(20261227)
     n8 = 0
     for _ in range(1000):
