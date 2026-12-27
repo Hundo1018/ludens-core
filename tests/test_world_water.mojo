@@ -475,7 +475,7 @@ def level(mut s: Suite) raises:
     w.set_persistent(w.entity_of(stays), True)
     for _ in range(60):
         w.physics_tick()
-    var map = w.clear_level()
+    _ = w.clear_level()
     s.check(w.water_tank_count() == 0 and len(w.bodies()) == 1, "the tanks go with the level")
     var y = w.state(w.bodies()[0]).pos[1]
     for _ in range(30):

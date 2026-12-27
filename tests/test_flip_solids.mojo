@@ -153,7 +153,6 @@ def still[D: Int](mut s: Suite) raises:
     var w = tank[D](40, 20, 16, dx, 0.8)
     clear_inside(w, shapes)
     var t = Real(0)
-    var fast = Real(0)
     var push = List[Vec3](length=3, fill=Vec3(0))
     var conv = True
     while t < 2:
@@ -173,7 +172,7 @@ def still[D: Int](mut s: Suite) raises:
         var want = 1000 * G * vol[k]
         print(name, "solid", k, " push / (rho g V)", push[k][1] / want, " sideways", push[k][0] / want, push[k][2] / want)
         worst = max(worst, length(push[k] - Vec3(0, want, 0, 0)) / want)
-    fast = top_speed(w)
+    var fast = top_speed(w)
     print(name, "still water with solids after 2 s: top speed", fast)
     s.check(conv, name + "every pressure solve converges")
     s.check(worst < 0.03, name + "box, turned box and ball feel rho g V within 3 %")
@@ -197,7 +196,6 @@ def floats[D: Int](mut s: Suite) raises:
         body.append(box_body[D](shapes.c[0], half, 1000 * ratios[r]))
         var t = Real(0)
         var y = Real(0)
-        var tilt = Real(0)
         while t < 10:
             w.step_with(shapes, body, 1.0 / 60.0)
             t += 1.0 / 60.0
