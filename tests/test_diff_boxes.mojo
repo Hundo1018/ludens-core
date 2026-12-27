@@ -98,6 +98,7 @@ def _compare(mut s: Suite, name: String, parts: List[Part], frames: Int, mu: Rea
     w.mu = RealF(mu)
     var cfg = SolverConfig()
     cfg.default_friction = mu
+    cfg.block_hit_speed = 0  # `DiffWorld` solves the points of a blow one by one (#358)
     var far = Real(0)
     var turn = Real(0)
     var ball = Real(0)

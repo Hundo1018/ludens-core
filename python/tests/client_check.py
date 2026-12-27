@@ -43,7 +43,7 @@ def raises(exc_type, fn):
 # ---------------------------------------------------------------- isolation
 check(not os.path.realpath(ludens.__file__).startswith(FORBIDDEN), "ludens imported from the venv, not the repo: " + ludens.__file__)
 check(os.path.dirname(ludens.library_path) == os.path.dirname(ludens.__file__), "libludens.so loaded from the installed package")
-check(ludens.abi_version() == (0, 11), "abi_version == (0, 11)")
+check(ludens.abi_version() == (0, 15), "abi_version == (0, 15)")
 
 
 # ------------------------------------------------- parity scenario (test_capi)
@@ -530,6 +530,122 @@ with asset_world() as aw, asset_world() as bw, ludens.World(dt=1 / 60, gravity=(
     check(err is not None and "@0000000000000003" in str(err) and nw.hash() == h, "a scene whose assets are not defined is refused, by name")
     check(raises(ludens.ArgumentError, lambda: aw.define_hull(ROCK, [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])) is not None,
           "other contents for an asset in use are refused")
+
+# ---------------------------------------- 0.12: ropes (test_python_binding's native_ropes)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as rw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    beam = rw.add_box((0, 5, 0), (0.5, 0.1, 0.5), mass=0, static=True)
+    crate = rw.add_box((1, 4, 0), (0.25, 0.25, 0.25), mass=2)
+    heavy = rw.add_box((-1, 4, 0), (0.25, 0.25, 0.25), mass=2)
+    r0 = rw.add_rope((beam, (0, -0.1, 0)), (crate, (0, 0.25, 0)), 2, 10, 0.25)
+    r1 = rw.add_rope((beam, (0, -0.1, 0)), (heavy, (0, 0.25, 0)), 2, 10, 0.25, break_tension=5)
+    r2 = rw.add_rope((ludens.ROPE_POINT, (3, 3, 0)), (ludens.ROPE_FREE, (4, 3, 0)), 1.5, 6, 0.25, radius=0.0625, compliance=1e-6)
+    sw.instantiate(rw.export_scene())
+    for wx in (rw, sw):
+        wx.step_ticks(60)
+        check((wx.rope_is_cut(r0), wx.rope_is_cut(r1)) == (False, True), "the rope with a break tension parted, the other holds")
+        wx.cut_rope(r0, 3)
+        wx.step_ticks(30)
+    print("rope_hash", rw.hash())
+    check(rw.hash() == sw.hash() and rw.rope_count == 3, "ropes go through a scene")
+    pts = rw.rope_points(r2)
+    check(len(pts) == 7 and pts[0] == (3, 3, 0), "the points of a rope")
+    check(raises(ludens.ArgumentError, lambda: rw.add_rope((ludens.ROPE_POINT, (0, 0, 0)), (crate, (0, 0, 0)), 1, 4, 1)) is not None,
+          "a crate on a world point is refused")
+    rw.remove_rope(r2)
+    check(raises(ludens.LudensError, lambda: rw.rope_points(r2)) is not None and rw.rope_count == 2, "a removed rope is gone")
+    for b in (beam, crate):
+        b.entity.persistent = True
+    rw.clear_level()
+    check((rw.kept_rope(r0), rw.kept_rope(r1)) == (0, None), "a rope between persistent bodies stays")
+
+# ---------------------------------------- 0.13: cloths (test_python_binding's native_cloths)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    sheet = [(0.25 * i - 0.75, 0, 0.25 * j - 0.75) for j in range(7) for i in range(7)]
+    faces = [k for j in range(6) for i in range(6) for a in [7 * j + i] for k in (a, a + 7, a + 1, a + 1, a + 7, a + 8)]
+    cw.define_trimesh(5, sheet, faces)
+    sw.define_trimesh(5, sheet, faces)
+    pole = cw.add_box((0, 3, -0.75), (1, 0.1, 0.1), mass=0, static=True)
+    ball = cw.add_sphere((0, 1, 0), 0.25, mass=1)
+    c0 = cw.add_cloth_asset(5, (0, 2.75, 0), pins=[(0, pole), (6, pole)], density=0.25, thickness=0.0625, wind=(0, 0, 3), drag=0.5)
+    c1 = cw.add_cloth_asset(5, (0, 2, 0), pins=[42, 48], density=0.25, thickness=0.0625, friction=0.5, stretch=1e-6, max_stretch=1.5,
+                            break_force=4, pushes=True)
+    sw.instantiate(cw.export_scene())
+    check(sw.cloth_count == 2, "cloths of an asset go through a scene")
+    c2 = cw.add_cloth([(x + 4, y + 2, z) for x, y, z in sheet], faces, density=0.5, thickness=0.03125)
+    check(raises(ludens.LudensError, cw.export_scene) is not None, "a cloth without an asset cannot go in a scene")
+    cw.step_ticks(60)
+    check(cw.cloth_torn(c0) == 0 and cw.cloth_torn(c1) > 0, "the weak cloth tears, the other does not")
+    cw.release_cloth(c0, 6)
+    cw.set_cloth_wind(c0, (2, 0, 0))
+    cw.remove_cloth(c2)
+    cw.step_ticks(30)
+    print("cloth_hash", cw.hash())
+    check(len(cw.cloth_points(c0)) == 49 and cw.cloth_count == 2, "the points of a cloth")
+    check(raises(ludens.LudensError, lambda: cw.cloth_points(c2)) is not None, "a removed cloth is gone")
+    check(raises(ludens.ArgumentError, lambda: cw.add_cloth(sheet, faces, [49], density=1)) is not None, "a pin past the vertices is refused")
+    pole.entity.persistent = True
+    cw.clear_level()
+    check((cw.kept_cloth(c0), cw.kept_cloth(c1)) == (0, None), "a cloth on a persistent body stays")
+
+# ---------------------------------------- 0.14: characters (test_python_binding's native_characters)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as cw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as sw:
+    floor = cw.add_box((0, -0.5, 0), (20, 0.5, 20), mass=0, static=True)
+    cw.add_box((2, 0.125, 0), (1, 0.125, 1), mass=0, static=True)
+    car = cw.add_box((-3, 0.5, 0), (1, 0.5, 1), mass=2)
+    a = cw.add_character((0, 1, 0))
+    b = cw.add_character((0, 1, 3), radius=0.25, half_height=0.5, move_model=1, jump_speed=4, max_jumps=2)
+    a.set_input((3, 0, 0))
+    b.set_input((0, 0, -2), jump=True)
+    cw.step_ticks(40)
+    check((a.mode, a.on_ground) == ("walk", True) and a.ground is not None and cw.character_count == 2, "a character walks")
+    check(a.crouch(0.25), "and crouches")
+    cw.step_ticks(20)
+    b.ride(car, (0, 1.25, 0))
+    car.set_velocity((2, 0, 0))
+    cw.step_ticks(30)
+    check(b.mode == "drive" and b.ground is None and raises(ludens.LudensError, cw.export_scene) is not None, "one that rides cannot go in a scene")
+    b.get_off((0, 1, 2))
+    cw.step_ticks(30)
+    print("character_hash", cw.hash())
+    sw.instantiate(cw.export_scene())
+    check(sw.character_count == 2 and cw.character(a.handle) == a, "characters go through a scene")
+    check(raises(ludens.ArgumentError, lambda: cw.character(floor)) is not None, "a box is no character")
+    check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), radius=0)) is not None, "no radius is refused")
+    check(raises(ludens.ArgumentError, lambda: cw.add_character((0, 1, 0), size=1)) is not None, "an unknown field is refused")
+
+# ---------------------------------------- 0.15: partition (test_python_binding's native_stream)
+with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as pw, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as part:
+    part.add_box((0, -0.5, 0), (4, 0.5, 4), mass=0, static=True)
+    part.add_box((0, 0.5, 0), (0.5, 0.5, 0.5), mass=1)
+    crates = []
+    for i in range(10):
+        pw.add_box((8 * i, -0.5, 0), (4, 0.5, 4), mass=0, static=True)
+        crates.append(pw.add_box((8 * i, 0.5, 0), (0.5, 0.5, 0.5), mass=1))
+    top = pw.add_box((64, 1.5, 0), (0.5, 0.5, 0.5), mass=1)
+    pw.add_ball_joint(crates[8], top, (0, 0.5, 0), (0, -0.5, 0))
+    check(raises(ludens.StateError, lambda: pw.stream([(0, 0, 0)])) is not None, "stream before set_streaming is refused")
+    pw.set_streaming(10, 14, budget=6)
+    check(pw.store_scene(part.export_scene(), (200, 0, 0)) == 2 and pw.unloaded_count == 2, "a scene is stored in two groups")
+    had, ok_events = {}, True
+    for t in range(200):
+        for e in pw.stream([(t * 0.5, 0, 0)]):
+            ok_events &= all(x.alive == e.loaded for x in e.entities)
+            if e.loaded:
+                ok_events &= had.pop(e.parcel) == (len(e.entities), len(e.joints))
+            else:
+                had[e.parcel] = (len(e.entities), len(e.joints))
+        pw.step_ticks(1)
+        if t == 60:
+            pw.shift_origin((32, 0, 0))
+    check(ok_events, "what comes back has as many entities and joints, all alive")
+    pw.stream([(200, 0, 0), (0, 0, 0)])
+    pw.step_ticks(30)
+    print("stream_hash", pw.hash())
+    check(pw.origin == (32.0, 0.0, 0.0) and any(pw.world_position(b)[0] == 200 for b in pw.bodies()[0]), "places in the world")
+    check(raises(ludens.StateError, pw.export_scene) is not None, "a half-loaded world does not export")
+    pw.stop_streaming()
+    check(pw.unloaded_count == 0 and len(pw.bodies()[0]) == 23, "stopping loads everything")
+    check(raises(ludens.ArgumentError, lambda: pw.set_streaming(5, 5)) is not None, "equal radii are refused")
 
 # ---------------------------------------- 0.10: levels
 with ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as la, ludens.World(dt=1 / 60, gravity=(0, -9.8, 0)) as lw:

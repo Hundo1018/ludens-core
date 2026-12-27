@@ -14,11 +14,11 @@ from geometry.field import (
 )
 from geometry.field3 import QF, V3
 from collision.manifold import (
-    Axes3, ContactManifold, box_box_axis, box_box_manifold, capsule_box_manifold, capsule_capsule_manifold,
+    Approach, Axes3, ContactManifold, StepMotion, box_box_axis, box_box_manifold, capsule_box_manifold, capsule_capsule_manifold,
     capsule_sphere_manifold, sphere_box_manifold, sphere_sphere_manifold,
 )
 from collision.manifold_field import (
-    FieldManifold, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field, sphere_box_field,
+    ApproachF, FieldManifold, StepMotionF, box_box_field, capsule_box_field, capsule_capsule_field, capsule_sphere_field, sphere_box_field,
     sphere_sphere_field,
 )
 from scheduler.rng import SplitMix64
@@ -30,12 +30,15 @@ comptime CAPSULE_BOX = 2
 comptime SPHERE_SPHERE = 3
 comptime CAPSULE_SPHERE = 4
 comptime CAPSULE_CAPSULE = 5
-comptime KINDS = 6
+comptime MOVING_BOXES = 6
+"""Boxes a little apart that move in the step: the sides of the reference face go out by what comes in over them."""
+comptime KINDS = 7
 
 
 def _name(kind: Int) -> String:
     var names: List[String] = [
         "box, box", "sphere, box", "capsule, box", "sphere, sphere", "capsule, sphere", "capsule, capsule",
+        "moving boxes",
     ]
     return names[kind]
 
@@ -51,6 +54,14 @@ struct Case(Copyable, ImplicitlyCopyable, Movable):
     var qb: Quat
     var hb: Vec3
     var reach: Real
+    var da: Vec3
+    """What `a` moves in the step, and `ta` the rotation vector it turns by."""
+    var ta: Vec3
+    var db: Vec3
+    var tb: Vec3
+
+    def approach(self) -> Approach:
+        return Approach(StepMotion(self.ca, self.da, self.ta), StepMotion(self.cb, self.db, self.tb))
 
     def moved(self, v: Vec3, w: Vec3, h: Real) -> Self:
         """`a` shifted by v h and turned by w h."""
@@ -74,6 +85,8 @@ def _plain(kind: Int, c: Case) -> ContactManifold[3]:
     var xb = _axes(c.qb)
     if kind == BOX_BOX:
         return box_box_manifold(c.ca, xa, c.ha, c.cb, xb, c.hb, c.reach * 0.5)
+    if kind == MOVING_BOXES:
+        return box_box_manifold(c.ca, xa, c.ha, c.cb, xb, c.hb, c.reach * 0.5, c.approach())
     if kind == SPHERE_BOX:
         return sphere_box_manifold(c.ca, c.ha[0] + c.reach, c.cb, xb, c.hb)
     if kind == CAPSULE_BOX:
@@ -87,13 +100,16 @@ def _plain(kind: Int, c: Case) -> ContactManifold[3]:
 
 
 def _field[F: SolverField](
-    kind: Int, ca: V3[F], qa: QF[F], ha: V3[F], cb: V3[F], qb: QF[F], hb: V3[F], reach: F
+    kind: Int, ca: V3[F], qa: QF[F], ha: V3[F], cb: V3[F], qb: QF[F], hb: V3[F], reach: F,
+    move: ApproachF[F],
 ) -> FieldManifold[F]:
     var xa = qa.axes()
     var xb = qb.axes()
     var half = reach * F.const(0.5)
     if kind == BOX_BOX:
         return box_box_field(ca, xa, ha, cb, xb, hb, half)
+    if kind == MOVING_BOXES:
+        return box_box_field(ca, xa, ha, cb, xb, hb, half, move.copy())
     if kind == SPHERE_BOX:
         return sphere_box_field(ca, ha.x + reach, cb, xb, hb)
     if kind == CAPSULE_BOX:
@@ -117,6 +133,10 @@ def _of[F: SolverField](kind: Int, cs: List[Case]) -> FieldManifold[F]:
         kind, V3[F].lanes([c.ca for c in cs]), _quat[F]([c.qa for c in cs]), V3[F].lanes([c.ha for c in cs]),
         V3[F].lanes([c.cb for c in cs]), _quat[F]([c.qb for c in cs]), V3[F].lanes([c.hb for c in cs]),
         F.lanes([c.reach for c in cs]),
+        ApproachF(
+            StepMotionF(V3[F].lanes([c.ca for c in cs]), V3[F].lanes([c.da for c in cs]), V3[F].lanes([c.ta for c in cs])),
+            StepMotionF(V3[F].lanes([c.cb for c in cs]), V3[F].lanes([c.db for c in cs]), V3[F].lanes([c.tb for c in cs])),
+        ),
     )
 
 
@@ -170,7 +190,7 @@ def _case(mut rng: SplitMix64, i: Int) -> Case:
         hb = Vec3(50, 0.5, 50, 0)  # a floor
     var c = Case(
         Vec3(0, 0, 0, 0), _turn(rng, i % 3), ha, Vec3(0, 0, 0, 0), _turn(rng, (i // 3) % 3), hb,
-        Real(0) if i % 5 == 0 else _in(rng, 0.02, 0.1),
+        Real(0) if i % 5 == 0 else _in(rng, 0.02, 0.1), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0),
     )
     var dir = _unit(rng)
     if i % 7 == 3:
@@ -183,9 +203,17 @@ def _settle(kind: Int, start: Case, mut rng: SplitMix64) -> Case:
     """Slides `a` out along its line until the shapes overlap by a few centimetres at most, or are just apart."""
     var c = start
     var dir = normalize(c.ca)
+    var deep = Real(0.03)
+    if kind == MOVING_BOXES:
+        # apart by up to half the margin, and closing at some angle
+        deep = -c.reach * _in(rng, 0, 0.5)
+        c.da = _unit(rng) * 0.1 - dir * 0.1
+        c.db = _unit(rng) * 0.05
+        c.ta = _unit(rng) * 0.3
+        c.tb = _unit(rng) * 0.2
     for _ in range(200):
         var m = _plain(kind, c)
-        if not m.hit or m.max_depth() < c.reach + 0.03:
+        if not m.hit or m.max_depth() < c.reach + deep:
             return c
         c.ca = c.ca + dir * 0.01
     return c
@@ -197,7 +225,7 @@ def _same_features(kind: Int, a: Case, b: Case) -> Bool:
     var mb = _plain(kind, b)
     if ma.hit != mb.hit or ma.count != mb.count or length(ma.normal - mb.normal) > 0.02:
         return False
-    if kind == BOX_BOX:
+    if kind == BOX_BOX or kind == MOVING_BOXES:
         var fa = box_box_axis(a.ca, _axes(a.qa), a.ha, a.cb, _axes(a.qb), a.hb, a.reach * 0.5).value()
         var fb = box_box_axis(b.ca, _axes(b.qa), b.ha, b.cb, _axes(b.qb), b.hb, b.reach * 0.5).value()
         if fa.edge != fb.edge or fa.on_a != fb.on_a or fa.ja != fb.ja or fa.jb != fb.jb:
@@ -259,6 +287,23 @@ def main() raises:
         # production searches for the nearest point of a capsule's axis to a box to about 1e-3 of its length
         s.check(worst < (Real(1e-3) if kind == CAPSULE_BOX else Real(2e-5)), tag + "normal and points")
         s.check(worst_depth < Real(2e-5), tag + "depths")
+        if kind == MOVING_BOXES:
+            var wider = 0
+            for c in cases:
+                var m = _plain(kind, c)
+                var still = c
+                still.da = Vec3(0, 0, 0, 0)
+                still.db = Vec3(0, 0, 0, 0)
+                still.ta = Vec3(0, 0, 0, 0)
+                still.tb = Vec3(0, 0, 0, 0)
+                var q = _plain(kind, still)
+                var same = m.count == q.count
+                for k in range(min(m.count, q.count)):
+                    same = same and length(m.points[k] - q.points[k]) < 1e-5
+                if not same:
+                    wider += 1
+            print("   moving boxes: the motion moves a side in", wider, "cases")
+            s.check(wider > 50, tag + "the motion matters")
         if kind == BOX_BOX:
             s.check(edges > 20 and many > 100, "box, box: faces and edges both occur")
 
@@ -321,6 +366,13 @@ def main() raises:
                 ),
                 V3[DualReal].const(c.ha), V3[DualReal].const(c.cb), _quat[DualReal]([c.qb]), V3[DualReal].const(c.hb),
                 DualReal.const(c.reach),
+                ApproachF(
+                    StepMotionF(
+                        V3[DualReal](DualReal(c.ca[0], v[0]), DualReal(c.ca[1], v[1]), DualReal(c.ca[2], v[2])),
+                        V3[DualReal].const(c.da), V3[DualReal].const(c.ta),
+                    ),
+                    StepMotionF(V3[DualReal].const(c.cb), V3[DualReal].const(c.db), V3[DualReal].const(c.tb)),
+                ),
             )
             # A point that switches sides within the step has no derivative there: its two one-sided slopes differ.
             var smooth = True
@@ -367,6 +419,10 @@ def main() raises:
                 kind, ca, _quat[R]([c.qa for c in eight]), V3[R].lanes([c.ha for c in eight]),
                 V3[R].lanes([c.cb for c in eight]), _quat[R]([c.qb for c in eight]), V3[R].lanes([c.hb for c in eight]),
                 R.lanes([c.reach for c in eight]),
+                ApproachF(
+                    StepMotionF(ca, V3[R].lanes([c.da for c in eight]), V3[R].lanes([c.ta for c in eight])),
+                    StepMotionF(V3[R].lanes([c.cb for c in eight]), V3[R].lanes([c.db for c in eight]), V3[R].lanes([c.tb for c in eight])),
+                ),
             )
             var sum = R.zero()
             for p in range(f.slots()):
@@ -382,6 +438,10 @@ def main() raises:
                 var one = _field[O](
                     kind, own, _quat[O]([c.qa]), V3[O].const(c.ha), V3[O].const(c.cb), _quat[O]([c.qb]),
                     V3[O].const(c.hb), O.const(c.reach),
+                    ApproachF(
+                        StepMotionF(own, V3[O].const(c.da), V3[O].const(c.ta)),
+                        StepMotionF(V3[O].const(c.cb), V3[O].const(c.db), V3[O].const(c.tb)),
+                    ),
                 )
                 var depth = O.zero()
                 for p in range(one.count[0]):

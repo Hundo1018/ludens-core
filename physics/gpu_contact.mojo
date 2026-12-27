@@ -348,8 +348,12 @@ struct GpuContactSolver(Movable):
             raise Error("GpuContactSolver: joints, drives, soft bodies, CCD and gravity zones are not supported")
         if sc.bset.any_contact_model or cfg.friction_cone != ConeModel.pyramidal or cfg.contact_solver != .per_point or len(sc.material_hz) > 0:
             raise Error("GpuContactSolver: static, rolling and spin friction, per-body and per-material softness, adhesion, the elliptic cone and the block solver are not supported (17.50)")
+        if cfg.block_hit_speed > 0:
+            raise Error("GpuContactSolver: block_hit_speed is not supported (#358); set it to 0")
         if cfg.max_mass_ratio > 0:
             raise Error("GpuContactSolver: max_mass_ratio is not supported (17.19; the device path is deferred to layer 7)")
+        if cfg.stiffen_loaded:
+            raise Error("GpuContactSolver: stiffen_loaded is not supported (#256); set it to False")
         var h = dt / Real(cfg.substeps)
         var omega = Real(6.283185307179586) * cfg.hertz
         var cc = h * omega * (2 * cfg.zeta + h * omega)

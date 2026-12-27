@@ -9,7 +9,7 @@ world driven from Python is bit-identical to one driven from C or Mojo.
 from collections import namedtuple
 import ctypes
 import struct
-from ctypes import POINTER, byref, c_float, c_int32, c_int64, c_uint8, c_uint32, c_uint64, c_void_p
+from ctypes import POINTER, byref, c_double, c_float, c_int32, c_int64, c_uint8, c_uint32, c_uint64, c_void_p
 
 from . import _capi as C
 
@@ -18,8 +18,11 @@ BodyState = namedtuple("BodyState", "pos rot vel omega")
 Hit = namedtuple("Hit", "body t point normal")
 ContactEvent = namedtuple("ContactEvent", "tick a b kind feature")
 EntityEvent = namedtuple("EntityEvent", "tick target at other kind code value")
+StreamEvent = namedtuple("StreamEvent", "parcel loaded entities joints ropes cloths")
 
 PRE = C.LD_PHASE_PRE
+ROPE_FREE = C.LD_ROPE_FREE  # what holds an end of a rope, where no body does
+ROPE_POINT = C.LD_ROPE_POINT
 POST = C.LD_PHASE_POST
 BEGAN = C.LD_EVENT_BEGAN
 STAY = C.LD_EVENT_STAY
@@ -351,6 +354,52 @@ class Body:
         self.world._check(C.lib.ld_body_set_material(self.world._h, self.handle, int(value)))
 
 
+MOVE_MODES = ("walk", "fall", "swim", "fly", "climb", "drive", "ladder", "slide", "glide")
+
+
+class Character(Body):
+    """The capsule of a character that walks by itself (ABI 0.14): a `Body` with input."""
+
+    __slots__ = ()
+
+    def set_input(self, wish, jump=False):
+        """The velocity it is to walk with and whether jump is down, until the next call."""
+        w = self.world
+        w._check(C.lib.ld_character_set_input(w._h, self.handle, *_f3(wish, "wish"), int(bool(jump))))
+
+    def crouch(self, half_height):
+        """Another half height with the feet where they are; False when there is no room to stand up."""
+        return self.world._check(C.lib.ld_character_crouch(self.world._h, self.handle, float(half_height))) == 1
+
+    def ride(self, vehicle, seat):
+        """Sit at seat, in the vehicle's frame, until `get_off`."""
+        self.world._check(C.lib.ld_character_ride(self.world._h, self.handle, _bh(vehicle), *_f3(seat, "seat")))
+
+    def get_off(self, at):
+        """Leave the seat for at, in the vehicle's frame."""
+        self.world._check(C.lib.ld_character_get_off(self.world._h, self.handle, *_f3(at, "at")))
+
+    def _state(self):
+        mode, stands, on = c_int32(), c_int32(), c_int64(-1)
+        self.world._check(C.lib.ld_character_get_state(self.world._h, self.handle, byref(mode), byref(stands), byref(on)))
+        return mode.value, stands.value == 1, on.value
+
+    @property
+    def mode(self):
+        """One of `MOVE_MODES`."""
+        return MOVE_MODES[self._state()[0]]
+
+    @property
+    def on_ground(self):
+        return self._state()[1]
+
+    @property
+    def ground(self):
+        """The body it stands on, or None."""
+        b = self._state()[2]
+        return None if b < 0 else Body(self.world, b)
+
+
 class World:
     """One simulation. Use as a context manager or call `close()`.
 
@@ -539,6 +588,179 @@ class World:
     def add_asset(self, asset, pos, rot=(0.0, 0.0, 0.0, 1.0), mass=1.0, static=False):
         """A body made of a defined asset, whose frame goes to pos, rot. A mesh or heightfield must be static (ABI 0.11)."""
         return Body(self, self._check(C.lib.ld_body_add_asset(self._h, int(asset), *_f3(pos, "pos"), *_quat(rot), float(mass), int(bool(static)))))
+
+    def add_rope(self, a, b, length, segments, mass, radius=0.0, compliance=0.0, break_tension=0.0):
+        """A rope between two ends, each (body, point in its frame), (ROPE_POINT, world point) or (ROPE_FREE, where it
+        starts). Returns its number (ABI 0.12). Between two bodies it keeps the points at most length apart. A dynamic body
+        cannot hang from a world point, only from another body. break_tension in N, 0 = never parts."""
+        ends = []
+        for hold, at in (a, b):
+            body = isinstance(hold, Body)
+            ends += [C.LD_ROPE_BODY if body else int(hold), _bh(hold) if body else 0, *_f3(at, "at")]
+        return self._check(C.lib.ld_rope_add(self._h, *ends, float(length), int(segments), float(mass), float(radius), float(compliance), float(break_tension)))
+
+    def remove_rope(self, rope):
+        self._check(C.lib.ld_rope_remove(self._h, int(rope)))
+
+    def cut_rope(self, rope, segment):
+        """Part a rope in one of its segments, 0 at end a. It stops carrying."""
+        self._check(C.lib.ld_rope_cut(self._h, int(rope), int(segment)))
+
+    def rope_is_cut(self, rope):
+        return self._check(C.lib.ld_rope_is_cut(self._h, int(rope))) != 0
+
+    def rope_points(self, rope):
+        """Where the rope is: segments + 1 points."""
+        n = self._check(C.lib.ld_rope_get_points(self._h, int(rope), None, 0))
+        out = (c_float * (3 * n))()
+        self._check(C.lib.ld_rope_get_points(self._h, int(rope), out, n))
+        return [(out[3 * i], out[3 * i + 1], out[3 * i + 2]) for i in range(n)]
+
+    def kept_rope(self, old):
+        """`kept` for the number of a rope."""
+        to = C.lib.ld_world_kept_rope(self._h, int(old))
+        return None if to == C.LD_ERR_STALE else self._check(to)
+
+    @property
+    def rope_count(self):
+        return self._check(C.lib.ld_world_rope_count(self._h))
+
+    def _cloth_pins(self, pins):
+        held = [(p, None) if isinstance(p, int) else p for p in pins]
+        n = len(held)
+        return (c_int32 * n)(*[int(v) for v, _ in held]), (c_int64 * n)(*[-1 if b is None else _bh(b) for _, b in held]), n
+
+    def _cloth_spec(self, density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes):
+        n = [density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, *_f3(wind, "wind")]
+        return byref(C.ClothSpecC(*[float(v) for v in n], int(bool(pushes))))
+
+    def add_cloth(
+        self, verts, tris, pins=(), *, density, thickness=0.01, friction=0.3, stretch=0.0, bend=1e-3, max_stretch=0.0, break_force=0.0,
+        self_radius=0.0, drag=0.0, wind=(0.0, 0.0, 0.0), pushes=False,
+    ):
+        """A cloth with vertices at verts in the world and a flat list of indices, three per triangle; returns its number
+        (ABI 0.13). A pin is (vertex, body), or a vertex the world holds. density in kg / m^2; stretch and bend are
+        compliances; max_stretch caps an edge at that times its length; break_force (N) tears it, 0 = never; self_radius
+        > 0 keeps it from going through itself; pushes: it moves dynamic bodies. A scene holds only cloths of an asset."""
+        flat = [float(c) for v in verts for c in _f3(v, "vertex")]
+        ta = (c_int32 * len(tris))(*[int(i) for i in tris])
+        spec = self._cloth_spec(density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes)
+        return self._check(C.lib.ld_cloth_add(self._h, (c_float * len(flat))(*flat), len(flat) // 3, ta, len(tris), *self._cloth_pins(pins), spec))
+
+    def add_cloth_asset(
+        self, asset, pos, rot=(0.0, 0.0, 0.0, 1.0), pins=(), *, density, thickness=0.01, friction=0.3, stretch=0.0, bend=1e-3,
+        max_stretch=0.0, break_force=0.0, self_radius=0.0, drag=0.0, wind=(0.0, 0.0, 0.0), pushes=False,
+    ):
+        """`add_cloth` of a mesh from `define_trimesh`, whose frame goes to pos, rot (ABI 0.13)."""
+        spec = self._cloth_spec(density, thickness, friction, stretch, bend, max_stretch, break_force, self_radius, drag, wind, pushes)
+        pose = (*_f3(pos, "pos"), *[float(c) for c in rot])
+        return self._check(C.lib.ld_cloth_add_asset(self._h, int(asset), *pose, *self._cloth_pins(pins), spec))
+
+    def remove_cloth(self, cloth):
+        self._check(C.lib.ld_cloth_remove(self._h, int(cloth)))
+
+    def release_cloth(self, cloth, vertex):
+        """Let go of a pinned vertex."""
+        self._check(C.lib.ld_cloth_release(self._h, int(cloth), int(vertex)))
+
+    def set_cloth_wind(self, cloth, wind):
+        self._check(C.lib.ld_cloth_set_wind(self._h, int(cloth), *_f3(wind, "wind")))
+
+    def cloth_torn(self, cloth):
+        """How many of its edges are torn."""
+        return self._check(C.lib.ld_cloth_torn_count(self._h, int(cloth)))
+
+    def cloth_points(self, cloth):
+        """Where its vertices are, in the order they were given."""
+        n = self._check(C.lib.ld_cloth_get_points(self._h, int(cloth), None, 0))
+        out = (c_float * (3 * n))()
+        self._check(C.lib.ld_cloth_get_points(self._h, int(cloth), out, n))
+        return [(out[3 * i], out[3 * i + 1], out[3 * i + 2]) for i in range(n)]
+
+    def kept_cloth(self, old):
+        """`kept` for the number of a cloth."""
+        to = C.lib.ld_world_kept_cloth(self._h, int(old))
+        return None if to == C.LD_ERR_STALE else self._check(to)
+
+    @property
+    def cloth_count(self):
+        return self._check(C.lib.ld_world_cloth_count(self._h))
+
+    def add_character(self, pos, **spec):
+        """A `Character` whose capsule has its centre at pos (ABI 0.14). The keywords are the fields of ld_character_spec
+        in ludens.h (radius, half_height, jump_speed, max_jumps, ...); one that is not given has its usual value."""
+        c = C.CharacterSpecC()
+        self._check(C.lib.ld_character_spec_default(byref(c)))
+        names = {n: t for n, t in C.CharacterSpecC._fields_}
+        for k, v in spec.items():
+            if k not in names:
+                raise ArgumentError("add_character: no field %r" % k)
+            setattr(c, k, float(v) if names[k] is c_float else int(v))
+        return Character(self, self._check(C.lib.ld_character_add(self._h, *_f3(pos, "pos"), byref(c))))
+
+    def character(self, body):
+        """The `Character` a body is; `ArgumentError` when it is none."""
+        out = Character(self, _bh(body))
+        _ = out.mode
+        return out
+
+    @property
+    def character_count(self):
+        return self._check(C.lib.ld_world_character_count(self._h))
+
+    # -- places in a large world, and loading by distance (ABI 0.15)
+
+    @property
+    def origin(self):
+        """Where the scene's origin is in the world (doubles)."""
+        out = (c_double * 3)()
+        self._check(C.lib.ld_world_get_origin(self._h, out))
+        return tuple(out)
+
+    def shift_origin(self, d):
+        """Move the scene's origin by d: every position is less by d from then on. Use whole numbers."""
+        self._check(C.lib.ld_world_shift_origin(self._h, *_f3(d, "d")))
+
+    def world_position(self, body):
+        """Where a body is in the world (doubles)."""
+        out = (c_double * 3)()
+        self._check(C.lib.ld_body_get_world_position(self._h, _bh(body), out))
+        return tuple(out)
+
+    def set_streaming(self, load_radius, unload_radius, budget=0, vertical=False):
+        """Let `stream` unload what is far from every observer and load it again (ld_world_set_streaming in ludens.h)."""
+        spec = C.StreamSpecC(float(load_radius), float(unload_radius), int(budget), int(bool(vertical)), 0)
+        self._check(C.lib.ld_world_set_streaming(self._h, byref(spec)))
+
+    def stop_streaming(self):
+        """Load everything."""
+        self._check(C.lib.ld_world_set_streaming(self._h, None))
+
+    def stream(self, observers):
+        """Unload and load for observers, a list of places in the world. Once per tick. Returns a `StreamEvent` for every
+        group that went (with what it had: stale now) or came (with what it has now, in the same order)."""
+        flat = [x for o in observers for x in _f3(o, "observer")]
+        n = self._check(C.lib.ld_world_stream(self._h, (c_double * max(1, len(flat)))(*flat), len(observers)))
+        out = []
+        for i in range(n):
+            parcel, loaded, lists = c_int64(), c_int32(), []
+            self._check(C.lib.ld_stream_event_get(self._h, i, byref(parcel), byref(loaded)))
+            for what in range(4):
+                k = self._check(C.lib.ld_stream_event_list(self._h, i, what, None, 0))
+                buf = (c_int64 * max(1, k))()
+                self._check(C.lib.ld_stream_event_list(self._h, i, what, buf, k))
+                lists.append(list(buf[:k]))
+            out.append(StreamEvent(parcel.value, loaded.value == 1, [Entity(self, h) for h in lists[0]], *lists[1:]))
+        return out
+
+    def store_scene(self, rows, at, rot=(0.0, 0.0, 0.0, 1.0)):
+        """Add a scene with its frame at `at` in the world without loading it. Returns the number of groups."""
+        data, _ = self._scene(rows)
+        return self._check(C.lib.ld_world_store_scene(self._h, data, len(data), (c_double * 3)(*_f3(at, "at")), (c_float * 4)(*_quat(rot))))
+
+    @property
+    def unloaded_count(self):
+        return self._check(C.lib.ld_world_unloaded_count(self._h))
 
     def _overlap(self, fn, args):
         n = self._check(fn(self._h, *args, None, 0))

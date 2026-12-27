@@ -85,7 +85,7 @@
 "gameplay.bike" = { status = "pending", issue = 159 }
 "gameplay.blackbox" = { status = "pending", issue = 159 }
 "gameplay.camera_rig" = { status = "pending", issue = 159 }
-"gameplay.character" = { status = "pending", issue = 159 }
+"gameplay.character" = { status = "exposed" }
 "gameplay.character2d" = { status = "pending", issue = 173 }
 "gameplay.checkpoint" = { status = "pending", issue = 159 }
 "gameplay.combat" = { status = "pending", issue = 159 }
@@ -99,10 +99,10 @@
 "gameplay.interpolation" = { status = "pending", issue = 159 }
 "gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
-"gameplay.large_world" = { status = "pending", issue = 159 }
+"gameplay.large_world" = { status = "exposed" }
 "gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
-"gameplay.movement" = { status = "pending", issue = 159 }
+"gameplay.movement" = { status = "exposed" }
 "gameplay.netcode" = { status = "pending", issue = 159 }
 "gameplay.objectives" = { status = "exposed" }
 "gameplay.phys_character" = { status = "pending", issue = 159 }
@@ -209,7 +209,7 @@
 "physics.chain" = { status = "pending", issue = 159 }
 "physics.chain_scene" = { status = "pending", issue = 159 }
 "physics.chain_shapes" = { status = "pending", issue = 159 }
-"physics.cloth" = { status = "pending", issue = 159 }
+"physics.cloth" = { status = "exposed" }
 "physics.cloth_air" = { status = "pending", issue = 159 }
 "physics.cloth_air_parts" = { status = "pending", issue = 159 }
 "physics.cloth_anchor" = { status = "pending", issue = 159 }
@@ -230,7 +230,7 @@
 "physics.fem_pd" = { status = "pending", issue = 159 }
 "physics.fem_scene" = { status = "pending", issue = 159 }
 "physics.fem_visco" = { status = "pending", issue = 159 }
-"physics.fields" = { status = "pending", issue = 159 }
+"physics.fields" = { status = "exposed" }
 "physics.flip" = { status = "exposed" }
 "physics.flip3" = { status = "pending", issue = 159 }
 "physics.flip_apic" = { status = "pending", issue = 159 }
@@ -266,7 +266,7 @@
 "physics.resources" = { status = "pending", issue = 159 }
 "physics.rigid6" = { status = "exposed" }
 "physics.rigid_air_part" = { status = "pending", issue = 159 }
-"physics.rope" = { status = "pending", issue = 159 }
+"physics.rope" = { status = "exposed" }
 "physics.rope_twist" = { status = "pending", issue = 159 }
 "physics.screw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.sediment" = { status = "pending", issue = 159 }

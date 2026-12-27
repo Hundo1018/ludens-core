@@ -76,17 +76,19 @@ def main() raises:
     s.check(still, "frozen stacks are bit-identical over 60 steps")
 
     # waking by contact: the same shot in the tiered and an untiered scene
+    # (lower than the box it hits: at the same height it caught the upper box
+    # by 0.5 mm in the one scene, where the stack had settled, and not in the other)
     var ref_sc = scene(False)
     for _ in range(120):
         ref_sc.step(DT, G, cfg)
     var lower = 1 + 2 * 10  # the lower box of the stack at x = 100
     var x0 = sc.bset.bodies[lower].position()[0]
-    var b1 = QuatBody6.at_rest(Vec3(97, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
+    var b1 = QuatBody6.at_rest(Vec3(97, 0.2, 0, 0), Inertia3.box(1, 0.25, 0.2, 0.25))
     b1.set_velocity(Vec3(6, 0, 0, 0), Vec3(0, 0, 0, 0))
-    _ = sc.add(b1^, Vec3(0.25, 0.25, 0.25, 0), False)
-    var b2 = QuatBody6.at_rest(Vec3(97, 0.25, 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25))
+    _ = sc.add(b1^, Vec3(0.25, 0.2, 0.25, 0), False)
+    var b2 = QuatBody6.at_rest(Vec3(97, 0.2, 0, 0), Inertia3.box(1, 0.25, 0.2, 0.25))
     b2.set_velocity(Vec3(6, 0, 0, 0), Vec3(0, 0, 0, 0))
-    _ = ref_sc.add(b2^, Vec3(0.25, 0.25, 0.25, 0), False)
+    _ = ref_sc.add(b2^, Vec3(0.25, 0.2, 0.25, 0), False)
     for _ in range(90):
         sc.set_body_tiers(pol.assign(sc, obs, sc.step_index))
         sc.step(DT, G, cfg)

@@ -45,16 +45,20 @@ struct EntityEvent(Copyable, ImplicitlyCopyable, Movable):
 
 
 struct LevelMap(Copyable, Movable):
-    """What `clear_level` renumbered: old handle -> new handle of every entity, body and joint that stayed."""
+    """What `clear_level` renumbered: old handle -> new handle of every entity, body, joint and rope that stayed."""
 
     var entities: Dict[Int64, Int64]
     var bodies: Dict[Int64, Int64]
     var joints: List[Int]  # by old index; -1 for a joint that went
+    var ropes: List[Int]  # the same for ropes
+    var cloths: List[Int]  # and for cloths
 
     def __init__(out self):
         self.entities = Dict[Int64, Int64]()
         self.bodies = Dict[Int64, Int64]()
         self.joints = List[Int]()
+        self.ropes = List[Int]()
+        self.cloths = List[Int]()
 
 
 struct EntityWalk(Movable):
@@ -336,6 +340,23 @@ struct EntityLayer(Movable):
         for i in reversed(range(len(chain) - 1)):
             p = p.then(chain[i])
         return p
+
+    def shift(mut self, d: Vec3, bset: BodySet[QuatBody6]) raises:
+        """The world's origin moved by `d`, the bodies already have. A carried body that was where its parent has it is
+        there still: what `local` gives now is its place, although the last bits of the body may be others."""
+        for e in self.ecs.query1[Transform]():
+            if self.ecs.parent_of(e).id < 0:
+                var t = self.ecs.get[Transform](e)
+                self.set_local(e, EntityPose(t.translation - d, t.rotation))
+        for e in self.ecs.query1[BodyLocal]():
+            var b = self.ecs.get[BodyLocal](e)
+            var up = self.ecs.parent_of(e)
+            if up.id >= 0 and self.follows(e, bset):
+                b.at = self.world_pose(e, bset)
+            else:
+                b.at.pos = b.at.pos - d
+            self.ecs.set(e, b)
+        self.plan.ok = False
 
     def _live_events(self) -> Int:
         """How many of `sent` will be delivered: an event whose target was removed since is dropped, and is not saved."""

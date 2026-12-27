@@ -118,7 +118,9 @@ def main() raises:
     # columns, so measure the load path directly.
     var sink = (top_before + 0.05) - box_bot
     print("  rider sink below rest plane:", sink)
-    s.check(sink > 0.003, "cube compressed under the rider (sink > 3mm)")
+    # 4.3 mm when only the four particles under the box carried it; its rim
+    # now rests on the triangles around them too (#379)
+    s.check(sink > 0.001, "cube compressed under the rider (sink > 1mm)")
     s.check(cube_top > 0.2, "cube not squashed flat")
     s.check(_len(rs.bset.bodies[rider].vel) < 0.2, "rider settled")
 
