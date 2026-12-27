@@ -2528,7 +2528,7 @@
 >   粒子板頂面高度散佈 1.24 vs 2.83 mm;粒子球球形度 1.087 vs 1.109、封閉;孤立粒子與等向核逐位相同。新增 `bench_isosurface`。
 > - **水花 / 泡沫 / 氣泡**(`physics/flip_diffuse.mojo` `DiffuseParticles`,Ihmsen 2012,單向)。`test_flip_diffuse` 4/4:
 >   靜水 1 s 不生成;潰壩 1 s 生成 936 個,存活 788(781 氣泡、7 泡沫、這個網格上尚無水花);同種子逐位相同;孤立水花以 −g t 下落。
-> - **3-D FLIP**(`physics/flip3.mojo` `FlipWater3`)。`test_flip3` 4/4:靜池靜止(2.8e-7 m/s)、靜水壓 4e-8;
+> - **3-D FLIP**(`physics/flip_water.mojo` `FlipWater3`)。`test_flip3` 4/4:靜池靜止(2.8e-7 m/s)、靜水壓 4e-8;
 >   兩格厚的板狀潰壩與 2-D 解算前緣逐位相同(1.5222 m);角落水柱沿 x、z 擴展相同(兩者 0.4 s 時 1.0538 m)。
 > **3-D MAC(2026-10-18)**:`physics/mac_fluid3.mojo` `MacFluid3`(週期 n³ MAC、RK2 三線性回溯、顯式黏性(nu dt / dx² ≤ 1/6)、7 點投影經 `pcg`)與
 > `Smoke3`(格心溫度、對平均溫度的 Boussinesq 浮力)。`tests/test_mac_fluid3.mojo` 7/7:16³ 隨機場投影後 max |div| 41.0 → 4.0e-5(CG 40 次);剪切波 50 步振幅比
@@ -2587,13 +2587,13 @@
 > **進度註(2026-10-27,3-D 開放邊界)**:`LevelSetWater3.set_open(left, right, bottom, top, back, front)`,規則與 2-D 相同(邊界面取內側鄰面的零梯度值;鄰近液格 Dirichlet p = 0 於 dx / 2;重力作用於出口面)。全部旗標 False 時逐項同舊程式。`tests/test_levelset_open3.mojo` 4/4(integration):16³、dt 1/240 s、0.25 s、底面出口、箱子在 z 方向延伸到域外,並與同格、同 dt、同牆設定的 2-D 出口(`test_levelset_open` 的同一路徑)比較。量測:z 不變性 0.0 dx;中間面與 2-D 的最大 |Δφ| 0.0 dx(印出精度下逐位相同);單位深度體積相對差 4.5e-7;V(0.25 s)/V0 = 0.332(出口確實作用,非空跑)。事前寫定的 P1(< 1e-4 dx)、P2(< 1e-3 dx)、P3(< 1e-3)、P4(V < 0.9 V0)全部通過。測試標頭記錄了精確零的量測,而非假設。仍未做:出口的流量守恆等式(3-D 版,2-D 版在 test_levelset_open 中的 P3 已量過)。本條仍為 🔶。
 >
 > **進度註(2026-10-27,2-D 開放邊界)**:`LevelSetWater2.set_open(left, right, bottom, top)`。被選的壁面成為出口:邊界面以內側鄰面的零梯度值開始,鄰近液格以 Dirichlet p = 0 置於 dx / 2(ghost fluid,θ = 1/2),該面以同一壓力梯度更新;重力亦作用於出口面。所有旗標為 False 時逐項同舊程式,封閉箱路徑不變。`tests/test_levelset_open.mojo` 5/5(integration):32²、dt 1/240 s、1 s,液柱落在出口底面。量測:1 s 內液體排空(V(1 s) = 0);排空於第 79 步,自由落體為 76.7 步,落後 2.3 步,與 dx / v_final = 2.4 步相符(此比對於執行後推得,非事前預測)。出口流量與體積減少的不符為 5.4 % V0,封閉箱自身在 1 s 內增加 6.1 % V0。事前寫定的 5 項中 3 項未過,已記入測試標頭:單步體積只在再初始化步上升(步 5,+6.6e-4,0.26 % V0),界改為「僅於再初始化步上升,且 < 0.5 % V0」;不符界改為「不超過封閉箱自身漂移」;封閉箱 5 % 界未過,數字記為 level set 在 n = 32 的誤差。level set 本身不守恆,出口流量與體積的等式是量測值,不是精確恆等式。3-D 開放邊界未做。
-> **進度註(2026-10-27,17.60 剩餘項的設計與範圍校正)**:設計筆記 `docs/design/17.60-remainders.md`。兩處校正:(1)「3-D 自由表面」一句過寬。`physics/flip3.mojo` `FlipWater3` 已是閉合箱中的 3-D 自由表面(粒子法,`test_flip3` 4/4);未做的是 MAC 格網上的 3-D 水位(level set 或體積分率,`MacFluid3` 沒有)與開放邊界。(2)上方「現況」段落寫「沒有自由表面,也沒有網格投影法」已過時:`MacFluid3` 有投影(7 點 PCG 與 multigrid),自由表面見 `FlipWater3` 與 2-D `LevelSetWater2`。三項未做的狀態:ω3 / 三階 cumulant、MAC 3-D 水位、3-D 粒子與逐格 Enright 重播種,**設計已寫、未實作**,依序實作(ω3 → MAC 3-D 水位 → 3-D 粒子,順序與各自測試見設計筆記「Decision」);在三項實作並記入量測前,本條維持 🔶。
+> **進度註(2026-10-27,17.60 剩餘項的設計與範圍校正)**:設計筆記 `docs/design/17.60-remainders.md`。兩處校正:(1)「3-D 自由表面」一句過寬。`physics/flip_water.mojo` `FlipWater3` 已是閉合箱中的 3-D 自由表面(粒子法,`test_flip3` 4/4);未做的是 MAC 格網上的 3-D 水位(level set 或體積分率,`MacFluid3` 沒有)與開放邊界。(2)上方「現況」段落寫「沒有自由表面,也沒有網格投影法」已過時:`MacFluid3` 有投影(7 點 PCG 與 multigrid),自由表面見 `FlipWater3` 與 2-D `LevelSetWater2`。三項未做的狀態:ω3 / 三階 cumulant、MAC 3-D 水位、3-D 粒子與逐格 Enright 重播種,**設計已寫、未實作**,依序實作(ω3 → MAC 3-D 水位 → 3-D 粒子,順序與各自測試見設計筆記「Decision」);在三項實作並記入量測前,本條維持 🔶。
 
 > **現況(2026-10-28 校正)**:舊版「只有三種流體、沒有自由表面、沒有網格投影法」已過時。以檔案為準:
 > - LBM:D3Q19 BGK(`fluid/lbm.mojo`)、D3Q27 cumulant 與 ω3(`fluid/lbm_cumulant.mojo`,`Lbm27.omega3`)、MRT(`fluid/lbm_mrt.mojo`)。
 > - 網格投影 NS:2-D `physics/mac_fluid.mojo` `MacFluid2`、3-D `physics/mac_fluid3.mojo` `MacFluid3`。投影解算用 `numerics/cg.mojo` 的 PCG,或 opt-in 的 multigrid(`numerics/multigrid.mojo`、`numerics/multigrid3.mojo`)。3-D 另有渦度約束(opt-in)與點拖曳 `add_impulse`。
 > - 網格水位 level set:2-D `physics/mac_levelset.mojo` `LevelSetWater2`(含 `set_open`)、3-D `physics/mac_levelset3.mojo` `LevelSetWater3`(閉合箱與 `set_open`);粒子修正 `physics/mac_levelset_particles.mojo`、`physics/mac_levelset_particles3.mojo`。
-> - 粒子自由表面:`physics/flip3.mojo` `FlipWater3`(閉合箱,`tests/test_flip3.mojo` 4/4);2-D FLIP 系列在 `physics/flip.mojo`、`flip_apic.mojo`、`flip_diffuse.mojo`。
+> - 粒子自由表面:`physics/flip_water.mojo` `FlipWater3`(閉合箱,`tests/test_flip3.mojo` 4/4);2-D FLIP 系列在 `physics/flip.mojo`、`flip_apic.mojo`、`flip_diffuse.mojo`。
 > - 粒子流體 PBF / SPH:`physics/pbf.mojo`,盒狀容器夾制(`:84-85`、`:211-224`),核半徑為全域常數(`:37`)。
 > **架構**:網格投影法位於 `physics`(第 4 層),可引用第 2 層的 `numerics`;`fluid` 保留 LBM。舊的「網格投影流體不能放在 `fluid`」陷阱因此不存在。
 > 仍開放:下方「缺口」的 `WaterSurface` 水面查詢與其變體(Gerstner / 頻譜海洋)。
@@ -5428,7 +5428,7 @@
 > 6. 小項:trace 名稱改 `StaticString` 量得 588 774 217 → 588 735 207(−0.007 %,散佈 8.4e4 內),不做;`Quat` / `Motor3` 的
 >    `@always_inline` 會改變有 FMA 目標上的合併位置(17.96),需另行量測(**2026-11-18 量測,不做**:`Quat` 的 `__mul__` / `conjugate` / `norm` / `normalized` / `rotate` 加上後 `icount` 572 568 685–572 906 894,未加 572 568 281–572 905 845,在散佈 3.4e5 內;LLVM 已自行內聯,`Motor3` 原本已是 `@always_inline`);`geometry/vec.mojo` 模組文件已更正(本 PR)。
 > 7. 2D / 3D 合併:不屬於位元不變的範圍,移到改變結果的整併(另開 PR,附前後數字)。`physics/flip.mojo` 的取樣是巢狀線性插值
->    (`lo = f00·(1−ax) + f10·ax`,`lo·(1−ay) + hi·ay`),`flip3.mojo` 是 8 個權重乘積的和;共用一個 `FlipWater[D]` 會改變 2D 水的結果
+>    (`lo = f00·(1−ax) + f10·ax`,`lo·(1−ay) + hi·ay`),`flip_water.mojo` 是 8 個權重乘積的和;共用一個 `FlipWater[D]` 會改變 2D 水的結果
 >    (golden 與 wasm 閘門的 `water` 雜湊 `2507d4f1a5ca688d`),保留兩種算式則每個函式都要 `comptime if`,沒有合併到任何東西。
 >    `MacFluid` / `LevelSetWater` 不同:3D 取樣也是巢狀插值(先 x、再 y、再 z),在 2D 退化成 2D 的算式。逐函式比對(只讀程式碼):
 >    - `LevelSetWater[D]`:除 `_extrapolate`(鄰居相加順序:2D −x, +x, −y, +y;3D +x, −x, …)與 `_redistance`(2D 以 `|a−b| ≥ dx`

@@ -62,7 +62,7 @@ CAPS = [
      r"ld_world_add_(strand|rod)", None, None, r"physics\.(strand|cosserat)"),
     ("流體", "2D FLIP 水(氣泡事件)", ["physics/flip.mojo", "physics/flip_diffuse.mojo"], r"def add_water", r"ld_world_add_water",
      "REFUSED", None, r"physics\.flip\b|add_water"),
-    ("流體", "3D 水(FLIP / level set)", ["physics/flip3.mojo", "physics/mac_levelset3.mojo"], r"def add_water3|flip3",
+    ("流體", "3D 水(FLIP / level set)", ["physics/flip_water.mojo", "physics/mac_levelset3.mojo"], r"def add_water3|flip_water",
      r"ld_world_add_water3", None, None, r"flip3|levelset3"),
     ("流體", "粒子流體與剛體耦合(SPH / PBF)", ["physics/sph_rigid.mojo", "physics/pbf_unified.mojo"], r"\bsph_\w|\bpbf_\w|def add_(sph|pbf)\(", r"ld_world_add_(sph|pbf)",
      None, None, r"physics\.(sph|pbf)"),

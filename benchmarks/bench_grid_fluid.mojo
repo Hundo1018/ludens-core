@@ -15,7 +15,7 @@ from harness.bench import BenchTable, now
 from physics.flip import FlipWater2
 from physics.flip_apic import ApicState, apic_step
 from physics.flip_diffuse import DiffuseParticles
-from physics.flip3 import FlipWater3
+from physics.flip_water import FlipWater3
 
 
 def flip_rows(mut t: BenchTable) raises:
