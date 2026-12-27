@@ -16,6 +16,8 @@
      body in the ground refuses the move, and a mesh is not lowered.
   6. A mesh that moves pushes and carries; sleep, waking, events, sensors.
      Two runs give one hash.
+  7. A closed mesh and a box that turn out of the plane: the edge of the
+     section can be faster than anything moves, and takes no body in.
 """
 
 from std.math import cos, sin, sqrt
@@ -446,6 +448,67 @@ def closed(mut s: Suite) raises:
     s.eqi(inside, 0, "1000 shots at a closed mesh that moves: none ends inside")
 
 
+def turning(mut s: Suite) raises:
+    """A solid that turns out of the plane. Where one of its faces is nearly
+    parallel to the plane, the edge of the section goes over the plane faster
+    than any point of the solid, and took 2D bodies into it (#446)."""
+    var h = Vec3(1, 0.6, 0.8, 0)
+    for scene in range(4):  # a closed mesh, a box, bodies at rest at the mesh, bodies in the hollow of the mesh
+        var d = Dice(77)
+        var stays = 0
+        var end = 0
+        var fast: Real = 0
+        var n = 500
+        for i in range(n):
+            var axis = Vec3(d.next(-1, 1), d.next(-1, 1), d.next(0.1, 1), 0)
+            var q = Quat.from_axis_angle(axis * (Real(1) / sqrt((axis * axis).reduce_add())), d.next(-3, 3))
+            var pl = Plane3.make(Vec3(d.next(-0.4, 0.4), d.next(-0.3, 0.3), d.next(-0.3, 0.3), 0), q)
+            var a = d.next(-3.1, 3.1)
+            var way = Vec2(cos(a), sin(a))
+            var w = MixedWorld(Vec3(0, 0, 0, 0))
+            var at = w.add_plane(pl)
+            var rock = w.add_3d(
+                Shape3.box(h[0], h[1], h[2]) if scene == 1 else w.mesh(crate(h)), Vec3(0, 0, 0, 0), Quat.identity(), .kinematic
+            )
+            w.w3.set_velocity(w.body(rock), Vec3(0.3, 0, 0, 0), Vec3(0, 0, 6, 0))
+            var size = d.next(0.05, 0.3) if scene != 3 else Real(0.05)
+            var from_c = way * Real(-3) + Vec2(-way[1], way[0]) * d.next(-0.6, 0.6)
+            if scene == 2:
+                from_c = way * Real(-1.6)
+                var o = pl.from_plane(from_c[0], from_c[1], 0)
+                if abs(o[0]) < h[0] + 0.05 and abs(o[1]) < h[1] + 0.05 and abs(o[2]) < h[2] + 0.05:
+                    continue  # it would begin in the mesh
+            elif scene == 3:
+                var o = pl.to_plane(Vec3(0, 0, 0, 0))
+                from_c = Vec2(o[0], o[1])
+            var id = w.add_2d(shape_of(i % 4, size), from_c, Rot2.from_angle(a), .dynamic, 1, at)
+            var speed = [Real(20), Real(100), Real(100)][i % 3] if scene < 2 else Real(0)
+            w.w2s[at].v[w.body(id).slot] = way * speed
+            var ticks = 0
+            var inside = False
+            for _ in range(60):
+                w.step(DT)
+                var b = body2(w, id)
+                var o = w.w3.q[w.body(rock).slot].conjugate().rotate(pl.from_plane(b[0][0], b[0][1], 0) - w.position3(rock))
+                inside = abs(o[0]) < h[0] - 0.02 and abs(o[1]) < h[1] - 0.02 and abs(o[2]) < h[2] - 0.02
+                ticks += Int(inside)
+                fast = max(fast, len2(b[1]) - speed)
+            stays += Int(ticks > 1)
+            end += Int(inside)
+        if scene == 0:
+            s.eqi(stays, 0, "500 shots at a closed mesh that turns out of the plane: none is inside for more than one tick")
+        elif scene == 1:
+            s.check(stays <= 8, String("500 at a box: few are, as at one that turns in the plane: ", stays))
+        elif scene == 2:
+            s.eqi(stays, 0, "bodies at rest beside the mesh: none is taken in")
+        else:
+            s.eqi(end, n, "what is in the hollow of a mesh stays in it")
+        if scene != 3:
+            s.eqi(end, 0, "none is inside at the end")
+            # no point of the solid is faster than 6 x 1.42 + 0.3 m/s
+            s.check(fast < 9, String("the edge gives them no speed of its own: at most ", fast, " m/s more"))
+
+
 def main() raises:
     var s = Suite("dim_ground_mixed")
     seams(s)
@@ -453,6 +516,7 @@ def main() raises:
     terrain(s)
     shots(s)
     closed(s)
+    turning(s)
     from_above(s)
     refused(s)
     moving(s)

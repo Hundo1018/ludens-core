@@ -65,9 +65,10 @@ struct Segment(Copyable, ImplicitlyCopyable, Movable):
     var n: Vec2
     var at_a: Vec2
     var at_b: Vec2
+    var slope: Real  # how far the segment goes along `n` when its triangle goes 1 along the plane's normal
 
     def flipped(self) -> Self:
-        return Self(self.b, self.a, -self.n, self.at_b, self.at_a)
+        return Self(self.b, self.a, -self.n, self.at_b, self.at_a, -self.slope)
 
 
 @always_inline
@@ -133,10 +134,11 @@ struct GroundSection(Movable):
             var front = pl.flat(ground.turned(r.n))
             var n = right_perp(norm2(ends[1] - ends[0]))
             var none = Vec2(0, 0)
+            var slope = dot(ground.turned(r.n), pl.n) / max(len2(front), Real(1e-9))
             if dot2(n, front) >= 0:
-                self.segs.append(Segment(ends[0], ends[1], n, none, none))
+                self.segs.append(Segment(ends[0], ends[1], n, none, none, slope))
             else:
-                self.segs.append(Segment(ends[1], ends[0], -n, none, none))
+                self.segs.append(Segment(ends[1], ends[0], -n, none, none, slope))
         self._join()
 
     def _join(mut self):
@@ -200,6 +202,39 @@ struct GroundSection(Movable):
             if what != _DROP:
                 _put(out, m)
 
+    def nearest(self, centre: Vec2) -> Int:
+        """The segment nearest to `centre`, -1 for none. Where two of them
+        meet at the nearest point, the one that faces `centre` more: on the
+        other one the point can be on the wrong side."""
+        var best = -1
+        var least: Real = 0
+        var most: Real = 0
+        for k in range(len(self.segs)):
+            var s = self.segs[k]
+            var e = s.b - s.a
+            var x = min(max(dot2(centre - s.a, e) / dot2(e, e), Real(0)), Real(1))
+            var far = len2(centre - s.a - e * x)
+            var off = abs(dot2(centre - s.a, s.n))
+            if best < 0 or far < least - _POINT or (far <= least + _POINT and off > most):
+                best = k
+                least = far
+                most = off
+        return best
+
+    def is_past(self, centre: Vec2, front: Bool) -> Bool:
+        """Is `centre` on the other side of the line than `front` says?"""
+        var k = self.nearest(centre)
+        return k >= 0 and (dot2(centre - self.segs[k].a, self.segs[k].n) < 0) == front
+
+    def let_out(self, body: Poly2, centre: Vec2, front: Bool, spec: Real, mut out: List[Manifold2]):
+        """The contact that brings a body whose centre is past the line back
+        to its side, from any depth: through the nearest segment."""
+        out.clear()
+        var k = self.nearest(centre)
+        if k >= 0:
+            var s = self.segs[k] if front else self.segs[k].flipped()
+            _put(out, collide_face(s.a, s.b, body, spec))
+
     def pierces(self, body: Poly2, centre: Vec2, slop: Real) -> Bool:
         """Is some of `body` more than `slop` in the ground, or across a sheet of it?"""
         var ms = List[Manifold2]()
@@ -208,6 +243,62 @@ struct GroundSection(Movable):
             if _deepest(m) > slop:
                 return True
         return False
+
+
+def side_left(ground: Shape3, pl: CutPlane, at: Vec3) -> Int:
+    """A point goes from `at`, in plane coordinates, straight to the plane:
+    the side of the ground that it left on its way, 1 for the front, -1 for the
+    back, 0 when it goes through no triangle or comes back to the same side.
+
+    A triangle has the point when a line from it to one side crosses one of its
+    edges: an edge that two triangles share then counts for one of them only."""
+    ref g = ground.ground()
+    var o = pl.o + pl.u * at[0] + pl.v * at[1] - ground.c
+    var axes = [ground.a0, ground.a1, ground.a2]
+    var lo = Vec3(0, 0, 0, 0)
+    var hi = Vec3(0, 0, 0, 0)
+    for k in range(3):
+        var from_k = dot(o + pl.n * at[2], axes[k])
+        var to_k = dot(o, axes[k])
+        lo[k] = min(from_k, to_k) - _POINT
+        hi[k] = max(from_k, to_k) + _POINT
+    var near = List[Int]()
+    g.near(lo, hi, near)
+    var side = 0
+    var first: Real = 0
+    var times = 0
+    for t in near:
+        var r = g.tri(t)
+        var n = ground.turned(r.n)
+        var steep = dot(n, pl.n)
+        if r.flat() or steep == 0:
+            continue
+        var p = [
+            pl.coords(ground.c + ground.turned(r.a)),
+            pl.coords(ground.c + ground.turned(r.b)),
+            pl.coords(ground.c + ground.turned(r.c)),
+        ]
+        var has = False
+        for k in range(3):
+            var e0 = p[k]
+            var e1 = p[(k + 1) % 3]
+            if (e0[1] > at[1]) == (e1[1] > at[1]):
+                continue
+            # from the same end for both triangles of the edge
+            if e0[1] > e1[1]:
+                swap(e0, e1)
+            has = has != (at[0] < e0[0] + (at[1] - e0[1]) / (e1[1] - e0[1]) * (e1[0] - e0[0]))
+        if not has:
+            continue
+        var flat = pl.flat(n)
+        var z = p[0][2] - (flat[0] * (at[0] - p[0][0]) + flat[1] * (at[1] - p[0][1])) / steep
+        if (z >= 0) == (z >= at[2]):
+            continue
+        times += 1
+        if side == 0 or abs(z - at[2]) < first:
+            side = 1 if (at[2] - z) * steep > 0 else -1
+            first = abs(z - at[2])
+    return side if times % 2 == 1 else 0
 
 
 def covers(ground: Shape3, p: Vec3) -> Bool:
