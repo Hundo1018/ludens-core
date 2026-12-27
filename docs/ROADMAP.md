@@ -1248,6 +1248,10 @@
 > **進度(2026-12-27,轉進 2D 物體邊緣的斜板;#419)** 🔶:3D 物體在一步內轉進 2D 物體或 tile 的邊緣時,在平面內退回轉進去的量(`dim_mixed._turned_in`);隨機斜板 3000 塊多陷 5 cm 以上的由 61 降到 3,2 cm 以上由 143 降到 13。沒有歸零,#419 留著。測試 `tests/test_dim_rim.mojo`、`tests/test_dim_hull_mixed.mojo`(1200 個凸包落在 2D 方塊上)。
 >
 > **進度(2026-12-27,外力在一步開始時一次給足;#434)** ✅:`add_force`、`add_torque` 不再分到每個子步,用它做的彈簧不會越盪越大(4 子步、2 Hz、10 秒的振幅由 127 倍變 1.002 倍);重力照舊分攤。`World[D]`、`World2`、`MixedWorld` 一起改,和 `solver6` 相同。測試 `tests/test_dim_force_once.mojo`。
+>
+> **進度(2026-12-27,網格與高度場穿過平面的截面)** ✅:`MixedWorld.mesh` / `.field` 加入的地面會和平面上的 2D 物體碰撞(`physics2d/ground_section.mojo`);丘陵上 2400 個物體沒有掉到地面下的,12000 發 5–200 m/s 的射擊沒有穿過的,滑過 0.1–1 m 的三角形接縫時速度差 1 % 以內。還沒解決:轉動的網格,面和平面夾角很小時,截面會把旁邊的 2D 物體包進去(1500 發中 10 發,#446)。測試 `tests/test_dim_ground_mixed.mojo`。
+>
+> **進度(2026-12-27,3D 與 2D 之間的彈性)** ✅:3D 物體撞 2D 物體或 tile、2D 物體撞 3D 物體或網格時會依材質的彈性彈開,速度和同一維度的一對相同;能量上限以跨世界的一組物體計算(`MixedWorld._rebound_across`),75 個混合房間的能量都沒超過開始時。測試 `tests/test_dim_bounce_mixed.mojo`。
 
 ---
 
