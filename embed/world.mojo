@@ -712,9 +712,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """`_despawn_trees` for one."""
         self._despawn_trees([e])
 
-    def _despawn_trees(mut self, tops: List[Entity]) raises:
+    def _despawn_trees(mut self, tops: List[Entity], wake: Bool = True) raises:
         """Remove `tops`, none below another, and their descendants with their bodies and every joint of those bodies.
-        Raises before the first change when a drive or the fractured object holds one of the bodies."""
+        Raises before the first change when a drive or the fractured object holds one of the bodies. What touched the
+        bodies wakes, unless `wake` is False (unloading: `ContactScene6.remove_body`)."""
         var gone = List[Entity]()
         for e in tops:
             gone.extend(self.ents.ecs.rels.subtree(e))
@@ -736,10 +737,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             for j in range(len(self.scene.joints)):
                 ref jt = self.scene.joints[j]
                 if jt.kind != JointKind.broken and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
-                    self.scene.remove_joint(j)
+                    self.scene.remove_joint(j, wake)
             for id in ids:
                 self._unseat(id)
-                self.scene.remove_body(id)
+                self.scene.remove_body(id, wake)
         for x in gone:
             var id = self.ents.body(x)
             if id.slot >= 0:

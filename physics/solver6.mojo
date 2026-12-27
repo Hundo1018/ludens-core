@@ -136,6 +136,7 @@ from .islands import (
     refresh_islands,
     update_sleep,
     wake_island,
+    wake_islands,
 )
 from .ccd6 import ccd_advance, ccd_advance_island, TickStart
 from .body_set import CcdMode
@@ -506,14 +507,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             ex.collide = False
         return ex
 
-    def remove_joint(mut self, c: Int) raises:
+    def remove_joint(mut self, c: Int, wake_bodies: Bool = True) raises:
         """Take joint `c` out of the simulation. The slot stays (joint indices do not shift, so drives, break
         thresholds and held indices stay valid) and becomes a `JointKind.broken` one, which nothing solves, and a
-        body it referenced can then be removed. Removing a joint twice is an error."""
+        body it referenced can then be removed. Removing a joint twice is an error. Its bodies wake, since one may have
+        hung on it (#439), unless `wake_bodies` is False (`remove_body`)."""
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.remove_joint: joint index out of range")
         if self.joints[c].kind == JointKind.broken:
             raise Error("ContactScene6.remove_joint: the joint is already removed or broken")
+        if wake_bodies:
+            for i in [self.joints[c].a, self.joints[c].b]:
+                if i >= 0:
+                    wake_island(self.bset, i)
         self.joints[c].kind = JointKind.broken
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
@@ -928,7 +934,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     " joint; remove the joint first"
                 )
 
-    def remove_body(mut self, id: BodyId) raises:
+    def remove_body(mut self, id: BodyId, wake_touching: Bool = True) raises:
         """ROADMAP 17.0i: full body removal -- the 17.0g-1 deferral
         `physics/body_set.mojo`'s module docstring flagged (`BodySet.remove`/
         `is_valid` existed and were tested, but nothing on `ContactScene6`
@@ -952,11 +958,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         `i` via the `at` parameter (`ColliderSet.add`'s docstring). Until then the slot is blank, so a snapshot does not
         carry the shape of a body that is gone (17.43), and every candidate-pair loop in `_collect_pairs` skips
         `is_removed` bodies before touching `self.colliders` at that index. The vertices stay in the tables until the
-        scene is loaded."""
+        scene is loaded.
+
+        What touched the body wakes, with its island: it may have rested on it (#439; Box2D's and PhysX's default).
+        `wake_touching=False` is for unloading a part of the world, where what stays should stay as it is."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
+        if wake_touching:
+            self._wake_touching(i)
         var flagged = self.bset.report[i] or self.bset.ccd_mode[i] == .bullet
         self.bset.remove(id)
         if flagged:
@@ -975,6 +986,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 kept.append(self.cache[c])
         self.cache = kept^
 
+    def _wake_touching(mut self, i: Int):
+        """Wake body `i` and everything it touched in the last step, each with its island: for a change after which
+        body `i` may no longer hold them up."""
+        wake_island(self.bset, i)
+        var who = List[Int]()
+        for c in range(len(self.cache)):
+            var a = self.cache[c].a
+            var b = self.cache[c].b
+            if (a == i and self.bset.sleeping[b]) or (b == i and self.bset.sleeping[a]):
+                who.append(b if a == i else a)
+        if len(who) > 0:
+            wake_islands(self.bset, who)
+
     def _check_body_index(self, i: Int, who: String) raises:
         """audit E12: `i` is a raw `Int` (not a `BodyId`) on every `set_*`
         below -- unlike `set_kinematic`/`set_velocity`/etc, which predate
@@ -987,14 +1011,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6." + who + ": body index out of range")
 
     def set_filter(mut self, i: Int, category: UInt32, mask: UInt32) raises:
-        """Which layer body `i` is on, and which layers it collides with."""
+        """Which layer body `i` is on, and which layers it collides with. A change wakes what it touched (#439)."""
         self._check_body_index(i, "set_filter")
+        if self.colliders.category[i] != category or self.colliders.mask[i] != mask:
+            self._wake_touching(i)
         self.colliders.set_filter(i, category, mask)
 
     def set_sensor(mut self, i: Int, on: Bool) raises:
         """A sensor overlaps but never pushes: it reports contact events and is
-        skipped by every solve pass. Trigger volumes are the point."""
+        skipped by every solve pass. Trigger volumes are the point. A change wakes what it touched (#439)."""
         self._check_body_index(i, "set_sensor")
+        if self.colliders.is_sensor(i) != on:
+            self._wake_touching(i)
         self.colliders.set_sensor(i, on)
 
     def set_restitution(mut self, i: Int, e: Real) raises:
@@ -1896,15 +1924,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         cache entries that reference it -- an impulse accumulator anchored
         to the OLD position must never be re-applied at the new one next
         frame (it would inject a spurious impulse at a contact point that
-        no longer describes real overlap)."""
+        no longer describes real overlap). What touched the body wakes too (#439)."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.teleport: invalid BodyId")
         var i = id.index()
         self.bset.bodies[i].set_pose(pose)
-        # #180: wake the island first, while `sleeping[i]` still says whether
-        # it was asleep (`wake_island` skips its scan for an awake body); the
-        # result is the same as clearing `sleeping[i]` first.
-        wake_island(self.bset, i)
+        self._wake_touching(i)
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         var kept = List[ContactConstraint]()
@@ -1926,13 +1951,24 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 raise Error("ContactScene6.teleport_many: invalid BodyId")
         var n = len(self.bset.bodies)
         var moved = List[Bool](length=n, fill=False)
+        for id in ids:
+            moved[id.index()] = True
+        var touched = List[Int]()  # what slept on a body that goes (#439)
+        for c in range(len(self.cache)):
+            var a = self.cache[c].a
+            var b = self.cache[c].b
+            if moved[a] and self.bset.sleeping[b]:
+                touched.append(b)
+            if moved[b] and self.bset.sleeping[a]:
+                touched.append(a)
+        if len(touched) > 0:
+            wake_islands(self.bset, touched)
         var wake_lbl = Dict[Int, Bool]()
         for k in range(len(ids)):
             var i = ids[k].index()
             self.bset.bodies[i].set_pose(poses[k].copy())
             self.bset.sleeping[i] = False
             self.bset.sleep_timer[i] = 0
-            moved[i] = True
             if self.bset.is_dynamic(i) and self.bset.island[i] >= 0:  # -1 is no island (`wake_island`)
                 wake_lbl[self.bset.island[i]] = True
         if len(wake_lbl) > 0:

@@ -93,7 +93,7 @@ struct TerrainStreamer(Movable):
                 keep_k.append(self.keys[j])
                 keep_i.append(self.ids[j])
             else:
-                scene.remove_body(self.ids[j])
+                scene.remove_body(self.ids[j], wake_touching=False)
                 self.removed += 1
         self.keys = keep_k^
         self.ids = keep_i^

@@ -3053,3 +3053,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] tall_stacks - 24 / 24 checks
 --- tests/test_snapshot_switches.mojo ---
 [PASS] snapshot_switches - 48 / 48 checks
+--- tests/test_wake_lost_support.mojo ---
+[PASS] wake_lost_support - 57 / 57 checks
