@@ -3051,3 +3051,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
    boxes on the floor, with and without: at most m apart 4.097142e-07
    a column on a 5 Hz box is lower by m 0.06391537
 [PASS] tall_stacks - 24 / 24 checks
+--- tests/test_force_timing.mojo ---
+[PASS] force_timing - 20 / 20 checks
