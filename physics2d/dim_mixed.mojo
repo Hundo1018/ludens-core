@@ -180,7 +180,7 @@ from .hull3 import Hull3
 from .hull_plane import few_corners, hull_chord, hull_extent, hull_section_points, hull_shadow_points
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
-from .dim_math import push_both, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
+from .dim_math import push_both, rebound_passes, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .dim_world import (
     World,
     Shape3,
@@ -1087,6 +1087,10 @@ comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld.
 
 comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
 comptime _RISE: Real = _STEEP * FACE_DEPTH
+comptime _UNDERFOOT: Real = 0.08
+"""How far below a cross-section the floor is still the one under the body. A
+body that turns on one corner has that corner a little past the plane, below
+the floor's top, while its cross-section is off the floor."""
 comptime _TURNS: Real = 0.5  # radians per tick
 comptime _FLAT: Real = 0.866  # a surface this near to the plane lies on what it touches
 comptime _COMES: Real = 0.1  # m/s: a 3D body slower than this does not come along a plane's normal
@@ -3458,15 +3462,16 @@ struct MixedWorld(Movable):
         for k in range(len(kept)):
             self._face_add(s, -1, on[kept[k]].side, pts[kept[k]], on[kept[k]].cell)
 
-    def _touched_cells(self, s: _Slice, lies: Bool, dt: Real) -> List[_Touched]:
+    def _touched_cells(self, s: _Slice, lies: Bool, dt: Real, more: Real = 0) -> List[_Touched]:
         """The cells of the tile map that the cross-section of `s` touches, or
         can reach within this tick. A body that `lies` on the map or comes
-        down on it, pressed on it, is on the one-way cells too, however deep it came down."""
+        down on it, pressed on it, is on the one-way cells too, however deep it came down.
+        `more`: how much farther to look."""
         ref g = self.w2s[s.plane].tiles
-        var spec = SPECULATIVE + len2(s.v) * dt + self.w3.turn[s.a]
+        var spec = SPECULATIVE + len2(s.v) * dt + self.w3.turn[s.a] + more
         var b = s.placed.bounds()
         var by = s.v * dt
-        var near = self._cells_in(s.plane, min(b[0], b[0] + by) - SPECULATIVE - self.w3.turn[s.a], max(b[1], b[1] + by) + SPECULATIVE + self.w3.turn[s.a])
+        var near = self._cells_in(s.plane, min(b[0], b[0] + by) - SPECULATIVE - self.w3.turn[s.a] - more, max(b[1], b[1] + by) + SPECULATIVE + self.w3.turn[s.a] + more)
         var one_way = self.w3.drop_ticks[s.a] == 0
         # the body's centre where its cross-section has it, whose own middle jumps when the body turns
         var mid = Vec2(s.centre[0], s.centre[1])
@@ -3580,17 +3585,18 @@ struct MixedWorld(Movable):
 
     def _foot(self, s: _Slice, near: List[Int], dt: Real) -> Real:
         """`_Slice.foot`, of the highest of the 2D bodies `near` and tiles that
-        it stands on or can come to stand on in this tick."""
+        it stands on, can come to stand on in this tick, or is less than
+        `_UNDERFOOT` above."""
         var pk = s.plane
         var foot = Real.max
         for k in range(len(near)):
             var j = near[k]
             if self.w2s[pk].sensor[j] or not self._filter_ok(pk, s.a, j):
                 continue
-            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j]
+            var spec = SPECULATIVE + len2(self.w2s[pk].v[j] - s.v) * dt + self.w3.turn[s.a] + self.w2s[pk].turn[j] + _UNDERFOOT
             foot = min(foot, self._level(s, collide(self.w2s[pk].world_shape[j], s.placed, spec).flipped()))
         if self._has_tiles(pk):
-            for t in self._touched_cells(s, False, dt):
+            for t in self._touched_cells(s, False, dt, _UNDERFOOT):
                 foot = min(foot, self._level(s, t.m))
         return foot
 
@@ -4690,43 +4696,54 @@ struct MixedWorld(Movable):
                 continue
             var thr = self.w2s[ct.plane].restitution_threshold
             var m = self._moving(ct.plane, ct.a, ct.b)
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.cross_points[p]
-                var hits = sp.rel_vel <= -thr and sp.struck
-                sp.aim = SolverAim(ct.mat.restitution * sp.rel_vel if hits else Real(0), 1, 0)
-                self.cross_points[p].aim = sp.aim
-                if sp.ends:
-                    continue  # with the next point
-                var with_last = p > ct.first and self.cross_points[p - 1].ends
-                if not hits and not (with_last and self.cross_points[p - 1].aim.bias != 0):
-                    continue
-                var had = sp.normal_impulse
-                var had_last = self.cross_points[p - 1].normal_impulse if with_last else Real(0)
-                _ = self._cross_normal(p, ct.plane, ct.a, ct.b, ct.normal, m)
-                self.cross_points[p].total += self.cross_points[p].normal_impulse - had
-                if with_last:
-                    self.cross_points[p - 1].total += self.cross_points[p - 1].normal_impulse - had_last
+            for _ in range(rebound_passes(ct.count)):
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.cross_points[p]
+                    var hits = sp.rel_vel <= -thr and sp.struck
+                    sp.aim = SolverAim(ct.mat.restitution * sp.rel_vel if hits else Real(0), 1, 0)
+                    self.cross_points[p].aim = sp.aim
+                    if sp.ends:
+                        continue  # with the next point
+                    var with_last = p > ct.first and self.cross_points[p - 1].ends
+                    if not hits and not (with_last and self.cross_points[p - 1].aim.bias != 0):
+                        continue
+                    var had = sp.normal_impulse
+                    var had_last = self.cross_points[p - 1].normal_impulse if with_last else Real(0)
+                    _ = self._cross_normal(p, ct.plane, ct.a, ct.b, ct.normal, m)
+                    self.cross_points[p].total += self.cross_points[p].normal_impulse - had
+                    if with_last:
+                        self.cross_points[p - 1].total += self.cross_points[p - 1].normal_impulse - had_last
             self._moved(ct.plane, ct.a, ct.b, m)
 
     def _face_rebound(mut self):
-        for k in range(len(self.faces)):
-            ref f = self.faces[k]
-            if not f.struck or not self._face_bounces(f):
-                continue
-            var m = self._moving(f.plane, f.a, f.b)
-            var vn = dot(m.va + cross(m.wa, f.r), f.normal)
-            if not f.level:
-                vn -= dot2(m.vb + cross_sv(m.wb, f.rb), f.n2)
-            var imp = -f.normal_mass * (vn - f.mat.restitution * f.approach)
-            imp = max(f.normal_impulse + imp, Real(0)) - f.normal_impulse
-            f.normal_impulse += imp
-            f.total += imp
-            if f.level:
-                m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
-                m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
-            else:
-                self._face_push(f, f.normal * imp, f.n2 * -imp, m)
-            self._moved(f.plane, f.a, f.b, m)
+        var first = 0
+        while first < len(self.faces):
+            var count = 1
+            while first + count < len(self.faces) and self.faces[first + count].same_pair(self.faces[first]):
+                count += 1
+            for _ in range(rebound_passes(count)):
+                for k in range(first, first + count):
+                    self._bounce_face(k)
+            first += count
+
+    def _bounce_face(mut self, k: Int):
+        ref f = self.faces[k]
+        if not f.struck or not self._face_bounces(f):
+            return
+        var m = self._moving(f.plane, f.a, f.b)
+        var vn = dot(m.va + cross(m.wa, f.r), f.normal)
+        if not f.level:
+            vn -= dot2(m.vb + cross_sv(m.wb, f.rb), f.n2)
+        var imp = -f.normal_mass * (vn - f.mat.restitution * f.approach)
+        imp = max(f.normal_impulse + imp, Real(0)) - f.normal_impulse
+        f.normal_impulse += imp
+        f.total += imp
+        if f.level:
+            m.va = m.va + self.w3._free_part(f.a, f.normal) * (imp * self.w3.inv_m[f.a] * f.scale_a)
+            m.wa = m.wa + self.w3.inv_i[f.a].matvec(cross(f.r, f.normal * imp)) * f.scale_a
+        else:
+            self._face_push(f, f.normal * imp, f.n2 * -imp, m)
+        self._moved(f.plane, f.a, f.b, m)
 
     def step(mut self, dt: Real):
         """One tick of the 3D world and every plane's 2D world, their phases

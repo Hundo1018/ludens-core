@@ -22,6 +22,16 @@ comptime RotT[d: Int] = Rot2 if d == 2 else Quat
 comptime InvIT[d: Int] = Real if d == 2 else Mat3x3
 
 
+comptime REBOUND_PASSES = 8  # 4 leave a flat capsule at 20 m/s a spin of 0.1 rad/s
+
+
+def rebound_passes(points: Int) -> Int:
+    """How often the rebound goes through the points of one contact. After one
+    pass the first point has lost its speed again to the push at the second:
+    a box that lands flat left with 0.88 of its restitution, turning."""
+    return REBOUND_PASSES if points > 1 else 1
+
+
 @always_inline
 def vdot[D: Int](a: VT[D], b: VT[D]) -> Real:
     comptime if D == 2:

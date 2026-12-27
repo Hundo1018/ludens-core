@@ -4,9 +4,9 @@ step 3). `test_dim_energy` is the same inside one world.
 
   1. A body flies at one of the other dimension that does not move, without
      gravity, at 2, 5 and 20 m/s and restitution 0.3, 0.8 and 1. A ball
-     leaves at that part of its speed, within 0.5 %. A box, which touches with
-     several points, leaves as fast as from a body of its own dimension,
-     within 2 %. A 3D body against the rim and the face of a 2D plate and
+     leaves at that part of its speed, within 0.5 %. A box and a capsule that
+     land flat, on several points, do the same within 2 % and turn by less
+     than 0.01 rad/s, also inside one world (#447). A 3D body against the rim and the face of a 2D plate and
      against tiles; a 2D body against a 3D box and a mesh.
   2. A 3D ball and a 2D disc of the same mass, head on, at restitution 1:
      they change speeds, and keep their momentum and energy.
@@ -18,6 +18,7 @@ step 3). `test_dim_energy` is the same inside one world.
      speed of the wall.
 """
 
+from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
@@ -76,8 +77,8 @@ def flat(kind: Int) raises -> Poly2:
     return Poly2.capsule(Vec2(-0.1, 0), Vec2(0.1, 0), 0.15)
 
 
-def flown(at: Int, kind: Int, speed: Real, e: Real) raises -> Real:
-    """The part of its speed with which a body leaves."""
+def flown(at: Int, kind: Int, speed: Real, e: Real) raises -> Tuple[Real, Real]:
+    """The part of its speed with which a body leaves, and its spin."""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
     if at < 3:  # a 3D body: at the rim, at the face, at tiles
         var way = Vec3(0, -1, 0, 0) if at != 1 else Vec3(0, 0, -1, 0)
@@ -94,7 +95,8 @@ def flown(at: Int, kind: Int, speed: Real, e: Real) raises -> Real:
         w.w3.v[w.body(id).slot] = way * speed
         for _ in range(Int(Real(120) / speed) + 4):
             w.step(DT)
-        return -dot(speed3(w, id), way) / speed
+        var o = w.w3.w[w.body(id).slot]
+        return (-dot(speed3(w, id), way) / speed, sqrt(dot(o, o)))
     var id = w.add_2d(flat(kind), Vec2(0.1, 1), Rot2.identity(), .dynamic)
     bouncy(w, id, e)
     if at == 3:
@@ -105,11 +107,11 @@ def flown(at: Int, kind: Int, speed: Real, e: Real) raises -> Real:
     w.w2s[0].v[w.body(id).slot] = Vec2(0, -speed)
     for _ in range(Int(Real(120) / speed) + 4):
         w.step(DT)
-    return speed2(w, id)[1] / speed
+    return (speed2(w, id)[1] / speed, abs(w.w2s[0].w[w.body(id).slot]))
 
 
-def same(kind: Int, speed: Real, e: Real, d3: Bool) raises -> Real:
-    """The part with which it leaves a body of its own dimension."""
+def same(kind: Int, speed: Real, e: Real, d3: Bool) raises -> Tuple[Real, Real]:
+    """`flown` at a body of its own dimension."""
     var w = MixedWorld(Vec3(0, 0, 0, 0))
     if d3:
         var id = w.add_3d(solid(kind), Vec3(0, 1, 0, 0), Quat.identity(), .dynamic)
@@ -118,29 +120,35 @@ def same(kind: Int, speed: Real, e: Real, d3: Bool) raises -> Real:
         w.w3.v[w.body(id).slot] = Vec3(0, -speed, 0, 0)
         for _ in range(Int(Real(120) / speed) + 4):
             w.step(DT)
-        return speed3(w, id)[1] / speed
+        var o = w.w3.w[w.body(id).slot]
+        return (speed3(w, id)[1] / speed, sqrt(dot(o, o)))
     var id = w.add_2d(flat(kind), Vec2(0.1, 1), Rot2.identity(), .dynamic)
     bouncy(w, id, e)
     _ = w.add_2d(Poly2.box(1, 0.5), Vec2(0, -0.5), Rot2.identity(), .static)
     w.w2s[0].v[w.body(id).slot] = Vec2(0, -speed)
     for _ in range(Int(Real(120) / speed) + 4):
         w.step(DT)
-    return speed2(w, id)[1] / speed
+    return (speed2(w, id)[1] / speed, abs(w.w2s[0].w[w.body(id).slot]))
 
 
 def flights(mut s: Suite) raises:
-    var names = ["3D at the rim", "3D at the face", "3D at tiles", "2D at a 3D box", "2D at a mesh"]
-    for at in range(5):
+    var names = ["3D at the rim", "3D at the face", "3D at tiles", "2D at a 3D box", "2D at a mesh", "2D at 2D", "3D at 3D"]
+    for at in range(7):
         var ball: Real = 0
-        var box: Real = 0
+        var several: Real = 0
+        var spin: Real = 0
         for speed in [Real(2), Real(5), Real(20)]:
             for e in [Real(0.3), Real(0.8), Real(1)]:
-                ball = max(ball, abs(flown(at, 0, speed, e) - e))
-                box = max(box, abs(flown(at, 1, speed, e) - same(1, speed, e, at == 1)))
-                if at >= 3:
-                    box = max(box, abs(flown(at, 2, speed, e) - same(2, speed, e, False)))
+                for kind in range(3):
+                    var got = flown(at, kind, speed, e) if at < 5 else same(kind, speed, e, at == 6)
+                    if kind == 0:
+                        ball = max(ball, abs(got[0] - e))
+                    else:
+                        several = max(several, abs(got[0] - e) / e)
+                        spin = max(spin, got[1])
         s.check(ball < 0.005, String(names[at], ": a ball leaves at its restitution, off by at most ", ball))
-        s.check(box < 0.02, String(names[at], ": a box as from one of its own dimension, off by at most ", box))
+        s.check(several < 0.02, String(names[at], ": so do a box and a capsule that land flat, off by at most a part ", several))
+        s.check(spin < 0.01, String(names[at], ": and they turn by at most ", spin, " rad/s"))
 
 
 def head_on(mut s: Suite) raises:

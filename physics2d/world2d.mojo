@@ -45,7 +45,7 @@ from .shape2d import (
     PI,
 )
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
-from .dim_math import kinetic, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
+from .dim_math import kinetic, rebound_passes, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .flyby import circle_passes, circle_passes_tile
 from .gain import root, shrink_gain
 from .motion import Motion
@@ -1001,20 +1001,21 @@ struct World2(Movable):
             if ct.restitution == 0:
                 continue
             var n = ct.normal
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
-                    continue
-                var va = self._vel(ct.a)
-                var vb = self._vel(ct.b)
-                var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
-                var vn = dot2(dv, n)
-                var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
-                self.points[p] = sp
+            for _ in range(rebound_passes(ct.count)):
+                for p in range(ct.first, ct.first + ct.count):
+                    var sp = self.points[p]
+                    if sp.rel_vel > -self.restitution_threshold or sp.max_normal_impulse == 0:
+                        continue
+                    var va = self._vel(ct.a)
+                    var vb = self._vel(ct.b)
+                    var dv = (vb[0] + cross_sv(vb[1], sp.rb)) - (va[0] + cross_sv(va[1], sp.ra))
+                    var vn = dot2(dv, n)
+                    var imp = -sp.normal_mass * (vn + ct.restitution * sp.rel_vel)
+                    var new_imp = max(sp.normal_impulse + imp, Real(0))
+                    imp = new_imp - sp.normal_impulse
+                    sp.normal_impulse = new_imp
+                    self._apply(ct.a, ct.b, sp.ra, sp.rb, n * imp)
+                    self.points[p] = sp
 
     def _energies(self) -> List[Float64]:
         var e = List[Float64](length=len(self.alive), fill=0)
