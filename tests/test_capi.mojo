@@ -177,6 +177,28 @@ def native_abi10() raises -> UInt64:
     return w.hash()
 
 
+def native_assets() raises -> UInt64:
+    """The 0.11 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var cv = List[Vec3]()
+    for i in range(8):
+        cv.append(_v(Real(0.7) if i & 1 else Real(-0.3), Real(0.4) if i & 2 else Real(-0.4), Real(0.25) if i & 4 else Real(-0.25)))
+    var ground = List[Real]()
+    for i in range(25):
+        ground.append(0.125 * Real(i % 3))
+    var rock = UInt64(0x9C1D22AA5E0B7F31)
+    w.define_hull(rock, cv)
+    w.define_trimesh(2, [_v(-2, 0, -2), _v(2, 0.5, -2), _v(2, 0.5, 2), _v(-2, 0, 2)], [0, 2, 1, 0, 3, 2])
+    w.define_heightfield(3, ground, 5, 5, 2, -4, -4)
+    _ = w.add_asset(3, _v(0, 0, 0), Quat.identity(), 0, True)
+    _ = w.add_asset(2, _v(1, 1, 0), Quat.identity(), 0, True)
+    for i in range(4):
+        _ = w.add_asset(rock, _v(0.25 * Real(i), 2.5 + Real(i), 0), Quat(0, 0.6, 0, 0.8), 1.5, False)
+    for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
 def native_level() raises -> UInt64:
     """The level block of tests/capi/host.c against EmbedWorld."""
     var a = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
@@ -451,6 +473,16 @@ def main() raises:
             and get(kv, "abi10_groups", 4) == "1" and get(kv, "abi10_groups", 6) == "0" and get(kv, "abi10_groups", 8) == "1"
             and Int(get(kv, "abi10_groups", 10)) == LD_ERR_STALE and Int(get(kv, "abi10_groups", 11)) == LD_ERR_STALE,
             "0.10: groups")
+    var ha = String(bi.str(bi.int(get(kv, "abi11", 0), 16)))
+    s.check(ha == String(native_assets()), "0.11: hulls, a mesh and terrain made of assets: C host hash == native (" + ha + ")")
+    s.check(get(kv, "abi11", 2) == "1" and get(kv, "abi11", 4) == "0" and get(kv, "abi11", 6) == "0" and get(kv, "abi11", 7) == "1"
+            and get(kv, "abi11", 9) == "6", "0.11: ...and == the world its scene makes; the asset of a body")
+    s.check(Int(get(kv, "abi11", 11)) == LD_ERR_ARG and Int(get(kv, "abi11", 12)) == LD_ERR_ARG and get(kv, "abi11", 13) == "1",
+            "0.11: a scene whose assets are not defined is refused and changes nothing")
+    s.check(Int(get(kv, "abi11_err", 1)) == LD_ERR_ARG and get(kv, "abi11_err", 3) == "0" and Int(get(kv, "abi11_err", 5)) == LD_ERR_ARG
+            and Int(get(kv, "abi11_err", 7)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 9)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 11)) == LD_ERR_ARG
+            and Int(get(kv, "abi11_err", 13)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 15)) == LD_ERR_STALE and Int(get(kv, "abi11_err", 17)) == LD_ERR_ARG,
+            "0.11: an asset in use, id 0, null, an undefined id, a dynamic mesh, turned terrain, a removed body")
     var hl = String(bi.str(bi.int(get(kv, "abi10_level", 0), 16)))
     s.check(hl == String(native_level()), "0.10: level A -> A with a persistent player, 60 ticks: C host hash == native (" + hl + ")")
     s.check(get(kv, "abi10_level", 2) == "3" and get(kv, "abi10_level", 3) == "3" and Int(get(kv, "abi10_level", 5)) == LD_ERR_BUFFER

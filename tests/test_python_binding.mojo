@@ -56,6 +56,28 @@ def native_abi8() raises -> UInt64:
     return w.hash()
 
 
+def native_assets() raises -> UInt64:
+    """The 0.11 block of tests/capi/host.c and of client_check.py against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var cv = List[Vec3]()
+    for i in range(8):
+        cv.append(_v(Real(0.7) if i & 1 else Real(-0.3), Real(0.4) if i & 2 else Real(-0.4), Real(0.25) if i & 4 else Real(-0.25)))
+    var ground = List[Real]()
+    for i in range(25):
+        ground.append(0.125 * Real(i % 3))
+    var rock = UInt64(0x9C1D22AA5E0B7F31)
+    w.define_hull(rock, cv)
+    w.define_trimesh(2, [_v(-2, 0, -2), _v(2, 0.5, -2), _v(2, 0.5, 2), _v(-2, 0, 2)], [0, 2, 1, 0, 3, 2])
+    w.define_heightfield(3, ground, 5, 5, 2, -4, -4)
+    _ = w.add_asset(3, _v(0, 0, 0), Quat.identity(), 0, True)
+    _ = w.add_asset(2, _v(1, 1, 0), Quat.identity(), 0, True)
+    for i in range(4):
+        _ = w.add_asset(rock, _v(0.25 * Real(i), 2.5 + Real(i), 0), Quat(0, 0.6, 0, 0.8), 1.5, False)
+    for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
 def native_abi10() raises -> UInt64:
     """The entity scene of client_check.py (same as test_capi's native_abi10)."""
     var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
@@ -203,6 +225,8 @@ def main() raises:
     s.check(String(kv.get("began", Python.list("?", "?", "?"))[2]) == String(nat.ended), "Python subscriber ENDED count == native")
     s.check(String(kv.get("abi8_hash", Python.list("?"))[0]) == String(native_abi8()),
             "0.8: the Python abi8 scene (capsule, kinematic, materials, four joints) hashes like the native run")
+    s.check(String(kv.get("asset_hash", Python.list("?"))[0]) == String(native_assets()),
+            "0.11: hulls, a mesh and terrain made of assets in Python hash like the native run")
     s.check(String(kv.get("abi10_hash", Python.list("?"))[0]) == String(native_abi10()),
             "0.10: the Python entity scene (cart, mount, turret, crate under a level root) hashes like the native run")
     var st = nat.w.state(nat.player)
