@@ -2531,7 +2531,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_body_calls.mojo ---
 [PASS] dim_body_calls - 197 / 197 checks
 --- tests/test_dim_bounce_mixed.mojo ---
-[PASS] dim_bounce_mixed - 23 / 23 checks
+[PASS] dim_bounce_mixed - 34 / 34 checks
 --- tests/test_dim_capsule.mojo ---
 [PASS] dim_capsule - 44 / 44 checks
 --- tests/test_dim_capsule_mixed.mojo ---
@@ -2601,7 +2601,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
-[PASS] dim_plate - 77 / 77 checks
+[PASS] dim_plate - 78 / 78 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
