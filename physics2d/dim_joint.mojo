@@ -34,7 +34,10 @@ with a capped force and a spring.
 
 Solving: as the contacts of `dim_world` (Box2D v3 soft step). Locked parts
 are solved as one block (the D equations of a point, the D (D - 1) / 2 of a
-turn), limits are one-sided and speculative, everything is warm started.
+turn), limits are one-sided and speculative, everything is warm started. A
+slider's locked parts and its travel are solved together (`_solve_slider`),
+as the prismatic joint of Box2D does the first two: its bodies may be far
+apart, and one after the other each undoes the last.
 Impulses act with the bodies' true masses, not the contact scale of
 `World.max_mass_ratio`.
 
@@ -1008,6 +1011,118 @@ struct Joint[D: Int](Copyable, Movable):
             self.last_angle += bdot[Self.D](rot_log[Self.D](rot_mul[Self.D](b.q, rot_inv[Self.D](self.mark_b))), t[1])
             self.look(a, b)
 
+    def _solve_slider(
+        mut self, mut a: Self.Body, mut b: Self.Body, f: _Frames[Self.D], h: Real, soft: Soft, use_bias: Bool, max_push: Real
+    ):
+        """AXIS + LOCKED: the D - 1 equations across the axis and those of
+        the turn as one block, and the travel with it. One after the other
+        they undo each other: a force across at b's origin has an arm on a as
+        long as the travel, so it turns a far more than it moves it (#307).
+
+        The force across is taken at the point of the axis where it hardly
+        turns the bodies against each other (in 2D not at all), which keeps
+        the block well conditioned however long the travel; a force moved
+        along the axis is the same force and a turn (`off`)."""
+        var rate = soft.bias_rate if use_bias else Real(0)
+        var ms = soft.mass_scale if use_bias else Real(1)
+        var js = soft.impulse_scale if use_bias else Real(0)
+        var ia = inv_i_trace[Self.D](a.ii)
+        var ib = inv_i_trace[Self.D](b.ii)
+        var spin_floor = LOCKED_ROW * (ia + ib)
+        var push_floor = LOCKED_ROW * (a.im.reduce_max() + b.im.reduce_max())
+        var t: Real = 0
+        if ia + ib > 0:
+            t = -(vdot[Self.D](f.ra, f.axis) * ia + vdot[Self.D](f.rb, f.axis) * ib) / (ia + ib)
+        var off = f.axis * t
+        var ra = f.ra + off
+        var rb = f.rb + off
+
+        comptime N = Self.D - 1 + Self.NB
+        comptime W = 2 if Self.D == 2 else 8
+        comptime Row = SIMD[WorldType, W]
+        var across = Array[Self.V, Self.D](fill=Self.V(0))
+        comptime for i in range(1, Self.D):
+            across[i] = rot_rotate[Self.D](f.link, unit_axis[Self.D](i))
+        var rows = Array[Row, N](fill=Row(0))
+        comptime for i in range(Self.NB):
+            var e = Self.B(0)
+            e[i] = 1
+            var turned = inv_i_apply[Self.D](a.ii, e) + inv_i_apply[Self.D](b.ii, e)
+            comptime for j in range(Self.NB):
+                rows[i][j] = turned[j]
+        comptime for i in range(1, Self.D):
+            comptime r = Self.NB + i - 1
+            var wa = inv_i_apply[Self.D](a.ii, wedge[Self.D](ra, across[i]))
+            var wb = inv_i_apply[Self.D](b.ii, wedge[Self.D](rb, across[i]))
+            comptime for j in range(Self.NB):
+                rows[r][j] = wa[j] + wb[j]
+                rows[j][r] = wa[j] + wb[j]
+            var moved = across[i] * (a.im + b.im) + ang_cross[Self.D](wa, ra) + ang_cross[Self.D](wb, rb)
+            comptime for j in range(1, Self.D):
+                rows[r][Self.NB + j - 1] = vdot[Self.D](moved, across[j])
+        # Moves and turns differ by the square of the bodies' size, 1e6 for a
+        # body of 1 mm: every row is scaled to 1 on the diagonal. One that is
+        # locked is left out.
+        var scale = Row(0)
+        comptime for i in range(N):
+            if rows[i][i] > (spin_floor if i < Self.NB else push_floor):
+                scale[i] = 1 / sqrt(rows[i][i])
+        comptime for i in range(N):
+            rows[i] = rows[i] * scale * scale[i]
+
+        def speeds(spin: Self.B, rel: Self.V) {across} -> Row:
+            var o = Row(0)
+            comptime for i in range(Self.NB):
+                o[i] = spin[i]
+            comptime for i in range(1, Self.D):
+                o[Self.NB + i - 1] = vdot[Self.D](rel, across[i])
+            return o
+
+        def give(mut j: Self, mut a: Self.Body, mut b: Self.Body, x: Row, along: Self.V) {across, off, ra, rb}:
+            var push = Self.V(0)
+            comptime for i in range(1, Self.D):
+                j.held[i] += x[Self.NB + i - 1]
+                push = push + across[i] * x[Self.NB + i - 1]
+            var turn = Self.B(0)
+            comptime for i in range(Self.NB):
+                turn[i] = x[i]
+            j.held_turn = j.held_turn + turn + wedge[Self.D](off, push)
+            a.push(ra, -(push + along))
+            b.push(rb, push + along)
+            a.spin(-turn)
+            b.spin(turn)
+
+        var err = rot_log[Self.D](rot_mul[Self.D](f.turn_b, rot_inv[Self.D](f.turn))) * rate
+        var back = err * min(Real(1), MAX_TURN_BACK / max(ang_speed[Self.D](err), Real(1e-9)))
+        var close = (f.gap - f.axis * f.q) * rate
+        close = close * min(Real(1), max_push / max(vlen[Self.D](close), Real(1e-9)))
+        close = close + ang_cross[Self.D](back, off)
+        var need = speeds(b.w - a.w + back, b.speed_at(rb) - a.speed_at(ra) + close)
+        # what is kept, as a force at the point and a turn
+        var had = Self.V(0)
+        comptime for i in range(1, Self.D):
+            had = had + across[i] * self.held[i]
+        var kept = speeds(self.held_turn - wedge[Self.D](off, had), had)
+        var x = -solve_symmetric[N, W](rows, need * scale) * scale * ms - kept * js
+        var along = Self.V(0)
+        if self.travel.acts():
+            # An impulse along the axis comes with what the block answers to
+            # it (`answer`), and starts from the speed the block leaves: so
+            # the travel reaches its aim and does not disturb the block. The
+            # block gives up the part `js` of all it holds, this answer too.
+            var wa = inv_i_apply[Self.D](a.ii, wedge[Self.D](ra, f.axis))
+            var wb = inv_i_apply[Self.D](b.ii, wedge[Self.D](rb, f.axis))
+            var moved = f.axis * (a.im + b.im) + ang_cross[Self.D](wa, ra) + ang_cross[Self.D](wb, rb)
+            var row = speeds(wa + wb, moved)
+            var answer = -solve_symmetric[N, W](rows, row * scale) * scale * (1 - js)
+            var k = vdot[Self.D](moved, f.axis) + (row * answer).reduce_add()
+            if k > push_floor:
+                var v = vdot[Self.D](b.speed_at(rb) - a.speed_at(ra), f.axis) + (row * x).reduce_add()
+                var j = self.travel.solve(f.q, v, k, h, soft, use_bias, max_push)
+                x += answer * j
+                along = f.axis * j
+        give(self, a, b, x, along)
+
     def solve(mut self, mut a: Self.Body, mut b: Self.Body, h: Real, soft: Soft, use_bias: Bool, max_push: Real):
         """One pass: drives first, then the turn, then the link, so that what
         holds the bodies together has the last word. Errors are taken back
@@ -1020,6 +1135,9 @@ struct Joint[D: Int](Copyable, Movable):
         var spin_floor = LOCKED_ROW * (inv_i_trace[Self.D](a.ii) + inv_i_trace[Self.D](b.ii))
         var push_floor = LOCKED_ROW * (a.im.reduce_max() + b.im.reduce_max())
 
+        if self.turn == TURN_LOCKED and self.link == LINK_AXIS:
+            self._solve_slider(a, b, f, h, soft, use_bias, max_push)
+            return
         if self.turn == TURN_AXIS and self.angle.acts():
             var k = inv_i_quad[Self.D](a.ii, f.spin) + inv_i_quad[Self.D](b.ii, f.spin)
             if k > spin_floor:

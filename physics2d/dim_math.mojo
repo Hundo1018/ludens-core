@@ -407,3 +407,51 @@ struct Soft(Copyable, ImplicitlyCopyable, Movable):
         var a2 = h * omega * a1
         var a3 = Real(1) / (Real(1) + a2)
         return Self(omega / a1, a2 * a3, a3)
+
+
+comptime _ALIKE: Real = 1e-3
+"""Two rows whose matrix has a determinant below this part of the product of
+its diagonal are taken as one: the body cannot turn between them."""
+
+
+def push_both(k: Vec3, free: Vec2) -> Vec2:
+    """The two impulses x >= 0 of contact rows that are solved together: with
+    the matrix [[k0, k1], [k1, k2]] the speeds `free` + k x are >= 0, and 0
+    where x > 0. Two equal ends get equal impulses, whichever comes first."""
+    var det = k[0] * k[2] - k[1] * k[1]
+    if det <= _ALIKE * k[0] * k[2]:
+        var x = max(-min(free[0], free[1]), Real(0)) / (Real(0.5) * (k[0] + k[2]) + k[1])
+        return Vec2(x, x)
+    var x = Vec2(k[1] * free[1] - k[2] * free[0], k[1] * free[0] - k[0] * free[1]) * (Real(1) / det)
+    if x[0] >= 0 and x[1] >= 0:
+        return x
+    var x0 = -free[0] / k[0]
+    if x0 >= 0 and k[1] * x0 + free[1] >= 0:
+        return Vec2(x0, 0)
+    var x1 = -free[1] / k[2]
+    if x1 >= 0 and k[1] * x1 + free[0] >= 0:
+        return Vec2(0, x1)
+    return Vec2(0, 0)
+
+
+def rub_both(k: Vec3, slide: Vec2, was: Vec2, most: Vec2) -> Vec2:
+    """The impulses of two friction rows that are solved together, from `was`:
+    they stop the speeds `slide`, each at most `most` either way."""
+    var det = k[0] * k[2] - k[1] * k[1]
+    var x: Vec2
+    if det <= _ALIKE * k[0] * k[2]:
+        var each = -Real(0.5) * (slide[0] + slide[1]) / (Real(0.5) * (k[0] + k[2]) + k[1])
+        x = was + Vec2(each, each)
+    else:
+        x = was + Vec2(k[1] * slide[1] - k[2] * slide[0], k[1] * slide[0] - k[0] * slide[1]) * (Real(1) / det)
+    var over0 = abs(x[0]) > most[0]
+    var over1 = abs(x[1]) > most[1]
+    x = Vec2(min(max(x[0], -most[0]), most[0]), min(max(x[1], -most[1]), most[1]))
+    # the one that holds takes over what the other cannot
+    if over0 and not over1:
+        var y = was[1] - (slide[1] + k[1] * (x[0] - was[0])) / k[2]
+        x = Vec2(x[0], min(max(y, -most[1]), most[1]))
+    elif over1 and not over0:
+        var y = was[0] - (slide[0] + k[1] * (x[1] - was[1])) / k[0]
+        x = Vec2(min(max(y, -most[0]), most[0]), x[1])
+    return x

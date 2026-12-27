@@ -28,6 +28,9 @@ Every section runs in both dimensions unless it says otherwise.
      in a body does not stay in the joint.
  14. `MixedWorld`: joints in its worlds are solved the same; a joined entity
      keeps its dimension.
+ 15. Long sliders (#307): thrown pairs that reach an end up to 8 m from
+     both bodies stay on the axis; so do bodies of 1 cm to 0.1 mm; a motor
+     off the centre of a light body reaches its speed and keeps it.
 """
 
 from std.math import sqrt, sin, cos, isfinite
@@ -217,6 +220,61 @@ def slider[D: Int](mut s: Suite, d: String) raises:
         s.check(near(f.joint_coordinates(k)[0], 1, 0.005) and vlen[D](at) < 0.005, name + "stops at 1 m: " + String(vlen[D](at)) + " m off")
         var along = rot_rotate[D](f.q[c.slot], vec[D](1, 0))
         s.check(near(along[1], sin(Real(0.3)), 2e-3), name + "does not turn: " + String(along[1]))
+
+
+def long_slider[D: Int](mut s: Suite, d: String) raises:
+    for reach in [Real(0.5), Real(8)]:
+        # the pair of the issue, then thrown ones
+        var worst: Real = 0
+        var turned: Real = 0
+        var ended = 0
+        for i in range(25):
+            var w = make[D](-9.81)
+            var u = Real(i)
+            var a = solid(w, 0.2, 0.1, vec[D](0, 0), 0.08, 0.0013)
+            var b = solid(w, 0.1, 0.25, vec[D](0.7, 0.3), 0.1, 0.0024)
+            var way = vec[D](0.6, 0.8) if i == 0 else vec[D](cos(u), sin(u))
+            var j = w.add_joint(a, b, JointDef[D].slider(vec[D](0.35, 0.15), way, AxisDrive(-reach, reach)))
+            var about = spin[D](5) if i == 0 else spin[D](7 * sin(3 * u))
+            w.set_velocity(a, vec[D](4, 6) if i == 0 else vec[D](6 * sin(2 * u), 6 * cos(5 * u)), about)
+            w.set_velocity(b, vec[D](-3, 7) if i == 0 else vec[D](6 * cos(7 * u), 6 * sin(4 * u)), about * -1.5)
+            var far: Real = 0
+            for t in range(180):
+                w.step(DT)
+                far = max(far, abs(w.joint_coordinates(j)[0]))
+                if t > 20:
+                    worst = max(worst, w.joint_error(j))
+                    turned = max(turned, w.joint_turn_error(j))
+            ended += Int(far > 0.99 * reach)
+        var name = d + "slider with ends " + String(reach) + " m away: "
+        s.check(ended >= 8, name + String(ended) + " of 25 thrown pairs reach one")
+        s.check(worst < 0.01, name + "off the axis by at most " + String(worst) + " m (0.01)")
+        s.check(turned < 0.01, name + "turned by at most " + String(turned) + " rad (0.01)")
+
+    # 1 cm, 1 mm and 0.1 mm boxes, 0 g: thrown across the axis they stay on it
+    for size in [Real(1e-2), Real(1e-3), Real(1e-4)]:
+        var w = make[D](0)
+        var p = post(w, vec[D](0, 0))
+        var b = solid(w, size, size, vec[D](0, 0), 1, 0.67 * size * size)
+        var j = w.add_joint(p, b, JointDef[D].slider(vec[D](0, 0), vec[D](1, 0)))
+        w.set_velocity(b, vec[D](1, 1), spin[D](0))
+        run(w, 60)
+        var err = w.joint_error(j)
+        s.check(err < 1e-3 and near(w.v[b.slot][0], 1, 0.01), d + "slider of a " + String(size) + " m box: " + String(err) + " m off the axis")
+
+    var w = make[D](0)
+    var p = post(w, vec[D](0, 0))
+    var b = solid(w, 0.1, 0.1, vec[D](0.4, 0.5), 0.05, 0.0005)
+    var j = w.add_joint(p, b, JointDef[D].slider(vec[D](0, 0), vec[D](1, 0), AxisDrive(speed=3, max_force=40)))
+    var low = Real.max
+    var high: Real = 0
+    for t in range(60):
+        w.step(DT)
+        if t >= 2:
+            low = min(low, w.v[b.slot][0])
+            high = max(high, w.v[b.slot][0])
+    s.check(low > 2.97 and high < 3.03, d + "motor 0.5 m off the centre: " + String(low) + " to " + String(high) + " m/s (3)")
+    s.check(w.joint_error(j) < 1e-3, d + "and stays on the axis: " + String(w.joint_error(j)))
 
 
 def rope[D: Int](mut s: Suite, d: String) raises:
@@ -597,6 +655,7 @@ def both[D: Int](mut s: Suite, d: String) raises:
     loads[D](s, d)
     hinge[D](s, d)
     slider[D](s, d)
+    long_slider[D](s, d)
     rope[D](s, d)
     car[D](s, d)
     flight[D](s, d)

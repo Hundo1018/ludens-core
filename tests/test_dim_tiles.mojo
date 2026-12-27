@@ -1244,7 +1244,8 @@ def main() raises:
             for _ in range(150):
                 hang = max(hang, over_small_hole(dice, row == 1, pull))
         s.check(hang <= 3, "300 spinning boxes that begin in a " + ("missing row" if row == 1 else "hole") + " narrower than they are: none hangs there, at most " + String(hang) + " ticks")
-    # the end turns some of them over the rim, as it does all of them between 3D walls (#344)
+    # between 3D walls the end turns all of them out of the plane; here it did so to some of them, as long as the two
+    # ends of a contact were solved one after the other (#344)
     var left = [0, 0, 0]
     var quick: Real = 0
     for k in range(144):
@@ -1253,8 +1254,8 @@ def main() raises:
         left[r] += Int(went[0] > 1e-3)
         quick = max(quick, went[1])
     s.check(quick <= 1.01, String("144 boxes in a row up to 12 cm narrower than they are do not speed up (#404), top speed over the first: ", quick))
-    s.check(left[0] <= 2 and left[1] <= 2, String("boxes that slide along a row as wide as they are, or 6 cm narrower, into its end stay in the plane: ", left[0], " and ", left[1], " of 48 leave it"))
-    s.check(left[2] <= 9, String("12 cm narrower: at most 9 of 48 leave it: ", left[2]))
+    s.check(left[0] == 0 and left[1] == 0, String("boxes that slide along a row as wide as they are, or 6 cm narrower, into its end stay in the plane: ", left[0], " and ", left[1], " of 48 leave it"))
+    s.check(left[2] <= 2, String("12 cm narrower: at most 2 of 48 leave it: ", left[2]))
 
     worst = 0
     var asleep = 0
