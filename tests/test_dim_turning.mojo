@@ -31,6 +31,9 @@ and the sweep of `World[D]`, `World2` and `MixedWorld` have to hold.
      two ends of a contact along the normal are solved together (`push_both`).
   10. `push_both` and `rub_both` on 20000 random pairs of rows: impulses in
      range, no closing speed left, the same whichever end comes first.
+  11. Boards and capsules of 1 to 4 m that land on one end on a 2D plate or on
+     tiles, at up to 80 m/s and 40 rad/s (#462): the other end, which goes round
+     the one that landed, gets at most 5 cm under the plate in any of 1200.
 """
 
 from std.math import cos, exp, log, sin, sqrt
@@ -327,6 +330,41 @@ def tips_in_plane(seed: Int, grid: Bool) raises -> Tuple[Real, Real]:
     return (tip, off)
 
 
+def far_end(round: Bool, tiles: Bool, mut dice: Dice) raises -> Real:
+    """How far a long body that lands on one end gets under the plate."""
+    var h = Vec3(dice.next(0.03, 0.12), 0.2, dice.next(0.5, 2), 0)
+    var tilt = dice.next(5, 85) * DEG
+    var w = MixedWorld(Vec3(0, 0, -10, 0))
+    if tiles:
+        var g = TileGrid2(Vec2(-60, -5), 1.0, 120, 10)
+        for x in range(120):
+            for y in range(10):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    else:
+        _ = w.add_2d(Poly2.box(60, 5), Vec2(0, 0), Rot2.identity(), Motion.kinematic, 1)
+    # a capsule's axis is y, the long side of the box is z
+    var q = Quat.from_axis_angle(Vec3(1, 0, 0, 0), 90 * DEG - tilt) if round else Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt)
+    var r = h[0] if round else h[0] * sin(tilt)
+    var at = Vec3(0, 0, h[2] * cos(tilt) + r + dice.next(0.05, 1.5), 0)
+    var shape = Shape3.capsule(h[0], h[2]) if round else Shape3.box(h[0], h[1], h[2])
+    var i = w.body(w.add_3d(shape, at, q, Motion.dynamic, 1)).slot
+    if round:
+        w.w3.friction[i] = 0  # one that rolls about its axis at 50 rad/s sinks in with the end that landed, on a 3D floor too
+    w.w3.v[i] = Vec3(dice.next(-3, 3), 0, -dice.next(0, 80), 0)
+    var spin = dice.next(-40, 40)
+    w.w3.w[i] = Vec3(spin, 0, 0, 0) if round else Vec3(0, spin, 0, 0)
+    var deep: Real = 0
+    for _ in range(40):
+        w.step(DT)
+        var z = w.w3.q[i].rotate(Vec3(0, 0, 1, 0))[2]
+        var x = w.w3.q[i].rotate(Vec3(1, 0, 0, 0))[2]
+        var y = w.w3.q[i].rotate(Vec3(0, 1, 0, 0))[2]
+        var under = abs(y) * h[2] + h[0] if round else abs(x) * h[0] + abs(y) * h[1] + abs(z) * h[2]
+        deep = max(deep, under - w.w3.c[i][2])
+    return deep
+
+
 def main() raises:
     var s = Suite("dim_turning")
 
@@ -476,4 +514,17 @@ def main() raises:
     # a body that cannot turn between the ends: each takes half
     var half = push_both(Vec3(2, 2, 2, 0), Vec2(-4, -4))
     s.check(half[0] == 1 and half[1] == 1, "two ends of a body that cannot turn share the impulse")
+
+    # 11. the end that has not landed
+    for tiles in [False, True]:
+        for round in [False, True]:
+            var ends = Dice(23)
+            var under = 0
+            var most: Real = 0
+            for _ in range(300):
+                var deep = far_end(round, tiles, ends)
+                under += Int(deep > 0.05)
+                most = max(most, deep)
+            var name = String("300 ") + ("capsules" if round else "boards") + " land on one end on " + ("tiles" if tiles else "a 2D plate")
+            s.check(under == 0, name + ": the other end more than 5 cm under it, " + String(under) + ", deepest " + String(most))
     s.finish()
