@@ -1414,21 +1414,17 @@ def main() raises:
     s.check(quick <= 1.01, String("72 boxes in a corridor 6 to 12 cm narrower than they are do not speed up (#404), top speed over the first: ", quick))
     s.eqi(left[0], 0, "24 boxes that slide at 3 m/s through a corridor 6 to 12 cm narrower than they are, into its end, stay in the plane")
     s.check(left[1] + left[2] <= 6, String("at 12 and 60 m/s at most 6 of 48 leave it: ", left[1] + left[2]))
-    # a crate that can move does not make a gap. Each scene with others that are up to 0.5 % off
-    var beside_wall: List[List[Real]] = [
-        [0.248, 0.363, 1.248, -0.0823, 0.538, 0.0696, 3.099, 0.685, 2.146, 17.56, 3.985, -0.414, 28.94],
-        [0.263, 0.275, 0.912, -0.476, -0.421, -0.0004, 2.658, 0.565, 2.692, 26.58, 3.783, -0.263, 29.43],
-        [0.213, 0.327, 0.402, 0.501, -0.885, -0.1174, 3.846, 0.483, 0.981, 15.85, 2.581, 0.352, 29.46],
-    ]
-    var dice12 = Dice(99)
+    # a crate that can move does not make a gap (#407: too many lose speed still, 1104 of 4000)
+    var dice12 = Dice(20261227)
     n8 = 0
-    for k in range(60):
-        var p = beside_wall[k % 3].copy()
-        for m in range(len(p)):
-            p[m] *= dice12.next(0.995, 1.005)
+    for _ in range(1000):
+        var p: List[Real] = [
+            dice12.next(0.15, 0.35), dice12.next(0.15, 0.4), dice12.next(0.3, 1.3), dice12.next(-1, 1), dice12.next(-1, 1),
+            dice12.next(-0.2, 0.2), dice12.next(0, 6.28), dice12.next(0.4, 0.8), dice12.next(0.5, 3), dice12.next(10, 30),
+            dice12.next(2.5, 4.2), dice12.next(-0.5, 0.5), dice12.next(15, 30),
+        ]
         n8 += Int(pressed_on_wall(p) > 0.05)
-    # chosen when none was. Of 4000 at random 1087 lose more than 5 %, 1092 before the points of a pair were solved together
-    s.check(n8 <= 10, "a box that falls along a wall and is pressed on it by a crate: at most 10 of 60 lose more than 5 % of their speed (" + String(n8) + ")")
+    s.check(n8 <= 310, "a box that falls along a wall and is pressed on it by a crate: at most 310 of 1000 lose more than 5 % of their speed (" + String(n8) + ")")
     n8 = 0
     for _ in range(600):
         var h = Vec3(dice12.next(0.2, 0.5), dice12.next(0.2, 0.5), dice12.next(0.3, 1.5), 0)
