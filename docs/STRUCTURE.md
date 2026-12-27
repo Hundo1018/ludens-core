@@ -2249,7 +2249,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 25 modules, 297 public declarations
+## physics2d (layer 4) — 25 modules, 299 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2318,6 +2318,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
 - `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
 - `def push_both(k: Vec3, free: Vec2) -> Vec2`
+- `def rebound_passes(points: Int) -> Int`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
@@ -2339,7 +2340,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def vsplat[D: Int](s: Float32) -> VT[D]`
 - `def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]`
 - `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
-- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `RotT`, `TT`, `TanW`, `VT`
+- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `REBOUND_PASSES`, `RotT`, `TT`, `TanW`, `VT`
 
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
