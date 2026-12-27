@@ -437,10 +437,11 @@ def main() raises:
     s.eqi(past, 0, what + ": the centre goes through a solid cell")
     s.check(gain < 1.05, what + ": the most kinetic energy over the first, without gravity " + String(gain))
 
-    # 6. scenes that go wrong without one of the rules
+    # 6. scenes that go wrong without one of the rules. 5309 and 5518, long boxes that spin, were in the list until
+    # such boxes precessed (#463); of 1000 of them 384 go wrong, 386 before: the 500 below count that
     var scenes: List[Int] = [
         1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3501, 4027, 4251, 4280, 4635, 5006,
-        5309, 5500, 5518,
+        5500,
     ]
     bad = ""
     for which in scenes:

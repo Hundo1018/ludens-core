@@ -34,7 +34,8 @@ into or through static geometry.
 `World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6` yet: no gyroscopic term.
+replacement for `solver6` yet. A 3D body turns freely between impulses by
+`spin3.spin_on`, which keeps its angular momentum and energy.
 Its manifold points have no feature ids; warm starting matches them by
 position (`match_points`).
 """
@@ -132,6 +133,7 @@ from .shape3d import Shape3
 from .collide3d import cast3, collide3
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
+from .spin3 import rate_at, spin_on
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, solid_for_cast, ONE_WAY_TOLERANCE
 
@@ -3237,6 +3239,12 @@ struct World[D: Int](Movable):
                 self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, t * imp)
                 self.points[p] = sp
 
+    @always_inline
+    def _turns_freely(self, i: Int) -> Bool:
+        """A 3D body whose rate changes while its angular momentum does not."""
+        var it = rebind[Vec3](self.inertia[i])
+        return self.motion[i] == Motion.dynamic and not self.fixed_rot[i] and not (self._locks and self.locked[i]) and not (it[0] == it[1] and it[1] == it[2])
+
     def _integrate_positions(mut self, h: Real):
         """The world inverse inertia stays as `_prepare` saw it until the
         tick ends: the effective masses of the contacts were computed with
@@ -3245,6 +3253,11 @@ struct World[D: Int](Movable):
         for k in range(len(self._active)):
             var i = self._active[k]
             self.c[i] = self.c[i] + self.v[i] * h
+            comptime if Self.D == 3:
+                if self._turns_freely(i):
+                    var q = spin_on(rebind[Quat](self.q[i]), rebind[Quat](self.q0[i]), rebind[Vec3](self.w[i]), rebind[Vec3](self.inertia[i]), h)
+                    self.q[i] = rebind[Self.R](q)
+                    continue
             self.q[i] = rot_integrate[Self.D](self.q[i], self.w[i], h)
 
     def _restitution(mut self):
@@ -3717,14 +3730,16 @@ struct World[D: Int](Movable):
                 self.counters.incr(NAN_QUARANTINED)
             comptime if Self.D != 2:
                 if self.motion[i] == Motion.dynamic:
-                    # The spin was solved with the inertia at q0. Where it
-                    # changed on the way to q it can stand for more energy
-                    # there (free spin turns about itself and does not).
-                    var z = Self.V(0)
-                    var before = kinetic[Self.D](0, self.inertia[i], self.q0[i], z, self.w[i])
-                    var after = kinetic[Self.D](0, self.inertia[i], self.q[i], z, self.w[i])
-                    if after > before * (1 + REBOUND_SLACK):
-                        self.w[i] = self.w[i] * Real(sqrt(before / after))
+                    # the solver held the momentum over the inertia at q0
+                    if self._turns_freely(i):
+                        self.w[i] = rebind[Self.B](rate_at(rebind[Quat](self.q[i]), rebind[Quat](self.q0[i]), rebind[Vec3](self.w[i]), rebind[Vec3](self.inertia[i])))
+                    else:
+                        # locked axes: the same rate can stand for more energy at q
+                        var z = Self.V(0)
+                        var before = kinetic[Self.D](0, self.inertia[i], self.q0[i], z, self.w[i])
+                        var after = kinetic[Self.D](0, self.inertia[i], self.q[i], z, self.w[i])
+                        if after > before * (1 + REBOUND_SLACK):
+                            self.w[i] = self.w[i] * Real(sqrt(before / after))
                 self._place_inertia(i)
         if self.continuous:
             self._sweep()
