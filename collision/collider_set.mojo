@@ -885,10 +885,20 @@ struct ColliderSet(Movable, Deinitable):
                 pass
         return True
 
-    def copy_geometry(mut self, src: Self, r: ColliderRow) -> ColliderRow:
+    def copy_geometry(mut self, src: Self, r: ColliderRow, over: Optional[ColliderRow] = None) -> ColliderRow:
         """Copy the vertices, triangles, heights or children behind `r`, a row of `src`, into this set's tables, and
-        return `r` naming the copy. Adds no collider. A shape that is all in its row is returned as it is."""
+        return `r` naming the copy. Adds no collider. A shape that is all in its row is returned as it is. A mesh or
+        height field goes over the one behind `over`, a row of this set that no collider uses any more."""
         var out = r
+        if over and over.value().shape == r.shape and self.holds(over.value()):
+            if r.shape == ShapeKind.trimesh:
+                out.mesh_id = over.value().mesh_id
+                self.meshes[out.mesh_id] = src.meshes[r.mesh_id].copy()
+                return out
+            if r.shape == ShapeKind.heightfield:
+                out.mesh_id = over.value().mesh_id
+                self.fields[out.mesh_id] = src.fields[r.mesh_id].copy()
+                return out
         match r.shape:
             case == ShapeKind.hull:
                 out.hull_id = len(self.hulls)

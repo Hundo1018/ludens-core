@@ -129,6 +129,9 @@ tests/test_tall_stacks.mojo	   one column of # : all asleep at step # drift m # 
 tests/test_tendon.mojo	  no-wrap arm # : #  fd: #
 tests/test_terrain_stream.mojo	box rests at y #  bottom #  surface there #
 tests/test_tiers_aggregate.mojo	hit stack: lower box moved #  vs untiered #  diff #
+tests/test_undo_cloths.mojo	  fastest vertex after the undo # m/s
 tests/test_water.mojo	  box density # on flat water: centre y #  (waterline #)
 tests/test_world2d.mojo	  scene hash #
+tests/test_world_cloths.mojo	  teleported, held by two bodies : fastest m/s #  off its shape m #
+tests/test_world_cloths.mojo	  yard: bodies #  cloths #  torn #  fastest m/s #
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm

@@ -21,12 +21,21 @@ approaches as the links get short (`test_rope`).
 
 from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec3, dot
-from collision.world_query import QueryFilter
+from collision.broadphase import BroadPhase
+from collision.collider_set import ColliderSet, Pose3
+from collision.world_query import QueryFilter, QueryIndex, overlap_sphere_indexed, point_distance, query_index
 from .rigid6 import Body6, QuatBody6, Inertia3
 from .solver6 import ContactScene6
 from .joints6 import Joint6, JointKind
 from .continuum import ContinuumSolver, ContinuumHealth
 from .state_io import StateWriter, StateReader
+
+
+def bodies_near[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], solid: Bool) -> QueryIndex:
+    """What `Rope.step_with` finds bodies in; empty when no rope collides."""
+    if solid:
+        return sc.query_index()
+    return query_index(ColliderSet(), List[Pose3]())
 
 
 struct Rope(Copyable, Movable, ContinuumSolver):
@@ -133,10 +142,21 @@ struct Rope(Copyable, Movable, ContinuumSolver):
             l += sqrt(dot(d, d))
         return l
 
-    def step[B: Body6](
-        mut self, mut sc: ContactScene6[B], dt: Real, gravity: Vec3,
+    def step[B: Body6, BP: BroadPhase](
+        mut self, sc: ContactScene6[B, BP], dt: Real, gravity: Vec3,
         substeps: Int = 8, iters: Int = 4,
     ) raises:
+        """One step against the scene as it is."""
+        self.step_with(sc, bodies_near(sc, self.radius > 0), dt, gravity, substeps, iters)
+
+    def step_with[B: Body6, BP: BroadPhase](
+        mut self, sc: ContactScene6[B, BP], near: QueryIndex, dt: Real, gravity: Vec3, substeps: Int = 8, iters: Int = 4,
+        glide: Bool = False,
+    ) raises:
+        """`step` with an index of the scene's bodies where they are now, which many ropes can share. It is not read
+        when the rope has no radius. With `glide` an end that is tied to a body gets to where the body is in equal parts over
+        the substeps; without it the first one takes the whole way, which gives the next particle `substeps` times the
+        body's speed."""
         var h = dt / Real(substeps)
         var n = len(self.x)
         # the load-bearing joint snapped (17.29): cut the rope in the middle
@@ -144,25 +164,26 @@ struct Rope(Copyable, Movable, ContinuumSolver):
             self.cut[len(self.cut) // 2] = True
             self.tie_joint = -1
         var ah = self.alpha / (h * h)
-        for _ in range(substeps):
+        var start = [self.x[0], self.x[n - 1]]
+        for k in range(substeps):
             # pinned ends follow their bodies
             for e in range(2):
                 var bi = self.end_body[e]
                 if bi >= 0:
                     var i = 0 if e == 0 else n - 1
-                    self.x[i] = sc.bset.bodies[bi].act(self.end_local[e])
+                    var to = sc.bset.bodies[bi].act(self.end_local[e])
+                    self.x[i] = to if not glide or k == substeps - 1 else start[e] + (to - start[e]) * (Real(k + 1) / Real(substeps))
             self._solve(h, gravity, iters, ah)
             # collide with the scene
             if self.radius > 0:
                 for i in range(n):
                     if self.w[i] == 0:
                         continue
-                    var hits = sc.overlap_sphere(self.x[i], self.radius, QueryFilter.all())
-                    for k in range(len(hits)):
-                        var b = hits[k]
+                    var hits = overlap_sphere_indexed(sc.colliders, near, self.x[i], self.radius, QueryFilter.all())
+                    for b in hits:
                         if b == self.end_body[0] or b == self.end_body[1]:
                             continue
-                        var pr = sc.closest_point(b, self.x[i])
+                        var pr = point_distance(sc.colliders, b, near.poses[b], self.x[i])
                         if pr.dist < self.radius:
                             self.x[i] = self.x[i] + pr.normal * (self.radius - pr.dist)
             self._velocities(h)
