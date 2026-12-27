@@ -2317,7 +2317,7 @@ observer at x = 100: proxies 13
 --- tests/test_timers.mojo ---
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
-[PASS] tile_corners - 80 / 80 checks
+[PASS] tile_corners - 95 / 95 checks
 --- tests/test_tile_one_way_join.mojo ---
 [PASS] tile_one_way_join - 71 / 71 checks
 --- tests/test_timers_integration.mojo ---
@@ -2502,13 +2502,13 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_world.mojo ---
 [PASS] world - 15 / 15 checks
 --- tests/test_world2d.mojo ---
-  box y 0.4999122 circle y 0.4999298
+  box y 0.49991226 circle y 0.4999298
   stack top 0.0043931934 9.468399 awake 0
   slide max |vy| 2.987776e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
   platform x 4.0 box - platform -0.32910872
-  scene hash 0xe388a134ab0df7ae
+  scene hash 0xf95600e75c56d622
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
@@ -2516,7 +2516,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   wall x 1.3105 head top under ceiling 3.9895
   ramp: airborne up 0 down 0 max feet error 0.0034358501
   platform drift 5.1498413e-05
-  crate moved 6.652962
+  crate moved 6.755835
   final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
 [PASS] character2d - 27 / 27 checks
 --- tests/test_dim_broad.mojo ---
@@ -2532,15 +2532,21 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_cross_sweep.mojo ---
-[PASS] dim_cross_sweep - 121 / 121 checks
+[PASS] dim_cross_sweep - 124 / 124 checks
 --- tests/test_dim_energy.mojo ---
-[PASS] dim_energy - 49 / 49 checks
+[PASS] dim_energy - 59 / 59 checks
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 89 / 89 checks
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 59 / 59 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
+--- tests/test_dim_flat_on_edge.mojo ---
+  chain of boxes with 4 substeps: awake 0
+  chain of hulls with 4 substeps: awake 0
+  chain of boxes with 8 substeps: awake 0
+  chain of hulls with 8 substeps: awake 0
+[PASS] dim_flat_on_edge - 11 / 11 checks
 --- tests/test_dim_flyby.mojo ---
 [PASS] dim_flyby - 33 / 33 checks
 --- tests/test_dim_ground.mojo ---
@@ -2549,6 +2555,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_hull - 98 / 98 checks
 --- tests/test_dim_hull_mixed.mojo ---
 [PASS] dim_hull_mixed - 41 / 41 checks
+--- tests/test_dim_impact.mojo ---
+[PASS] dim_impact - 13 / 13 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 141 / 141 checks
 --- tests/test_dim_joint_group.mojo ---
@@ -2557,12 +2565,18 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_joint_kinds - 94 / 94 checks
 --- tests/test_dim_material.mojo ---
 [PASS] dim_material - 103 / 103 checks
+--- tests/test_dim_one_way.mojo ---
+[PASS] dim_one_way - 35 / 35 checks
 --- tests/test_dim_crowd.mojo ---
 [PASS] dim_crowd - 14 / 14 checks
 --- tests/test_dim_plane_move.mojo ---
 [PASS] dim_plane_move - 44 / 44 checks
+--- tests/test_dim_plane_tiles.mojo ---
+[PASS] dim_plane_tiles - 55 / 55 checks
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
+--- tests/test_dim_roll_rest.mojo ---
+[PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---
 [PASS] dim_round - 146 / 146 checks
 --- tests/test_dim_sleep.mojo ---
@@ -2578,18 +2592,18 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_sweep.mojo ---
 [PASS] dim_sweep - 28 / 28 checks
 --- tests/test_dim_tiles.mojo ---
-[PASS] dim_tiles - 139 / 139 checks
+[PASS] dim_tiles - 141 / 141 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
-  300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 25
+  300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 24
   300 over such rows: stand still 0 | lose half of their speed 51
-  300 that fly into such a row: stand still 0 | lose half of their speed 109
-[PASS] dim_tiles_deep - 42 / 42 checks
+  300 that fly into such a row: stand still 0 | lose half of their speed 108
+[PASS] dim_tiles_deep - 44 / 44 checks
 --- tests/test_dim_turning.mojo ---
-[PASS] dim_turning - 19 / 19 checks
+[PASS] dim_turning - 31 / 31 checks
 --- tests/test_query2d.mojo ---
-  ball after ramp 1.3 1.2999305 max vy on the floor 0.0
-  box over the step: max x 9.355607 max y 2.7642236
+  ball after ramp 1.3000001 1.2999289 max vy on the floor 0.0
+  box over the step: max x 9.35552 max y 2.764137
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 9602 nm
