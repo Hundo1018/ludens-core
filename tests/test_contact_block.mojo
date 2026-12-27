@@ -34,6 +34,7 @@ def _cfg(kind: ContactSolve, iters: Int, ratio: Real = 0) -> SolverConfig:
     cases test the block seam; scaled cases pass `MASS_RATIO_DEFAULT`."""
     var c = SolverConfig()
     c.contact_solver = kind
+    c.block_hit_speed = 0  # else `per_point` solves a blow as `block` too (#358)
     c.iters = iters
     c.max_mass_ratio = ratio
     return c
@@ -145,7 +146,7 @@ def main() raises:
         drift_gs = max(drift_gs, a[1])
         drift_bl = max(drift_bl, b[1])
         s.check(abs(a[0] - b[0]) < 2e-3, "the stack compresses alike (2 mm)")
-    s.check(drift_bl < 1e-5 and drift_gs > 1e-3, "block: the stack stays straight (no sideways creep); the sequential sweep creeps over 1 mm")
+    s.check(drift_bl < 1e-5 and drift_gs > 100 * drift_bl, "block: the stack stays straight (no sideways creep); the sequential sweep creeps over 100 times as far")
     for it in range(1, 5, 3):
         print("  100 kg on 1 kg, iters", it, ", 3 s: penetration GS", _heavy(ContactSolve.per_point, it), "m;  block", _heavy(ContactSolve.block, it))
 

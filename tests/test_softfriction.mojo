@@ -46,6 +46,21 @@ def _ramp_drift(angle: Real, mu: Real) raises -> Float64:
     return _len3(_mean(sc) - m0)
 
 
+def _perch(mu: Real) raises -> Tuple[Real, Real]:
+    """A cube let down on a sphere that sticks 8 cm out of the floor:
+    (distance of its centre from the axis, its height) after 800 steps."""
+    var sc = ContactScene6[QuatBody6]()
+    _ = sc.add(QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 10, 1, 10)), Vec3(10, 1, 10, 0), True)
+    _ = sc.add_sphere(QuatBody6.at_rest(Vec3(0, -0.22, 0, 0), Inertia3.sphere(1, 0.3)), 0.3, True)
+    var sb = SoftBody.box_lattice(Vec3(0, 0.45, 0, 0), Vec3(0.3, 0.3, 0.3, 0), 4, 2.0, 1e-4)
+    sb.mu = mu
+    _ = sc.add_soft(sb^)
+    for _ in range(800):
+        sc.step_soft(DT, G)
+    var m = _mean(sc)
+    return (sqrt(m[0] * m[0] + m[2] * m[2]), m[1])
+
+
 def main() raises:
     var s = Suite("softfriction")
 
@@ -63,25 +78,15 @@ def main() raises:
     print("  35° ramp: drift mu=0.5", steep)
     s.check(steep > 0.1, "past the cone the cube slides (dynamic regime)")
 
-    # 3. The 6.7 artifact, fixed: on the sphere bump the cube now stays
-    #    centred instead of creeping to the rim.
-    var bc = ContactScene6[QuatBody6]()
-    _ = bc.add(
-        QuatBody6.at_rest(Vec3(0, -1, 0, 0), Inertia3.box(1, 10, 1, 10)),
-        Vec3(10, 1, 10, 0),
-        True,
-    )
-    _ = bc.add_sphere(
-        QuatBody6.at_rest(Vec3(0, -0.22, 0, 0), Inertia3.sphere(1, 0.3)), 0.3, True
-    )
-    _ = bc.add_soft(
-        SoftBody.box_lattice(Vec3(0, 0.35, 0, 0), Vec3(0.3, 0.3, 0.3, 0), 4, 2.0, 1e-4)
-    )
-    for _ in range(400):
-        bc.step_soft(DT, G)
-    var mx = Float64(_mean(bc)[0])
-    print("  bump perch: mean x", mx, "(frictionless creep was 0.397)")
-    s.check(abs(mx) < 0.1, "friction pins the cube on the dome")
+    # 3. The 6.7 artifact: on the sphere bump the cube creeps to the rim
+    #    without friction and stays up with it. The cube is put above the
+    #    bump. (It used to start 8 cm inside it, and the bump then held it by
+    #    sticking up between four particles, #379.)
+    var held = _perch(0.5)
+    var loose = _perch(0.0)
+    print("  bump perch: off the axis, height mu=0.5", held[0], held[1], " mu=0", loose[0], loose[1])
+    s.check(held[0] < 0.15 and held[1] > 0.4, "friction keeps the cube on the dome")
+    s.check(loose[0] > 0.3, "without friction it slides off (test bites)")
 
     # 4. Oblique zero-g impact on a free sphere: tangential (friction)
     #    impulses are equal-and-opposite, so momentum stays conserved.

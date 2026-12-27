@@ -150,6 +150,9 @@ def main() raises:
     var c4 = SolverConfig()
     c4.substeps = 1
     c4.iters = 4
+    # A cold start closes at g dt, which counts as a blow and would be solved
+    # with its points together (#398): off, to compare the cache alone.
+    c4.block_hit_speed = 0
     var warm_worst = Float64(0)
     var cold_best = Float64(1e30)
     for k in range(8):
