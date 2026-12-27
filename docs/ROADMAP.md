@@ -1210,7 +1210,32 @@
 > `tests/test_dim_ground.mojo` 53 / 53(x86-64 與 skylake)。`MixedWorld` 目前拒絕網格。第 3 項剩:`MixedWorld` 裡的網格截面、3D 與 2D 之間的彈性、關節存檔。
 > **進度(2026-12-26,轉動很快的物體;#336、#335、#334、#382)** 🔶:球碰地的點不再跟著球轉(最深 0.75 → 0.05 半徑);找接觸的距離加上轉動能帶到的距離,站過單向格的不再放開
 > (各 1500 次落地穿過 56 / 8 / 26 → 0);掃掠在起點就碰著時沿表面繼續走,也看會動的物體(可動 3D 板 1000 次射擊,中心進到板裡 27 → 8,100 m/s 以下 0)。規則、結果與變差的地方在設計筆記「轉動很快的物體」;
-> `tests/test_dim_round.mojo`、`tests/test_dim_turning.mojo`。下一個:#344。
+> `tests/test_dim_round.mojo`、`tests/test_dim_turning.mojo`。
+> **進度(2026-12-26,轉動的長板從側面掃到 2D 牆;#344)** 🔶:是不是沿法向來的,改看碰到牆的那一點,不看中心(`MixedWorld._tips_on`)。桿與膠囊掃到 2D 牆與 tile 牆,1–4 rad/s 1600 根由 66 → 1,
+> 4–8 rad/s 800 根由 91 → 17。4 cm 的 3D 牆在 8 rad/s 以上仍會穿過(#344 其餘部分 2026-12-27 已修,見下)。規則與變差的地方在設計筆記「轉動的長板從側面掃到 2D 牆」。
+> **進度(2026-12-26,比走道寬的方塊在 tile 之間越滑越快;#342)** ✅:`collide_tile` 的法向和直線牆面相差不到 8° 時改用牆面的法向(`tile2d._flat_way`)。
+> 2D 方塊 3 m/s 滑進窄 12 cm 的走道,最高速度 25.6 → 3.02 m/s。`tests/test_tile_corners.mojo` 第 5 項。
+>
+> **進度(2026-12-27,平放落下與落在板緣;#321、#332)** ✅:撞擊時同一對物體(含同一物體的各格 tile)的法向列一起解到變化 ≤ 1 %,摩擦放在之後;
+> 落地的接觸點取抵達位置。15 種平放落下在 9 種地面的最大傾斜由 90° 以上變成 < 1°,141 根桿子失速由 42 根變成至多 2 根(`test_dim_impact`)。
+> 指令數 0.997–1.090 倍。
+>
+> **進度(2026-12-27,面壓在邊緣上只有一個接觸點;#320,#381 的方塊部分)** ✅:稜對稜的法向和某個面差 5° 以內時改用那個面裁切出的接觸(`collision.manifold.flat_on_edge`,
+> 凸包同規則)。10 節方塊鏈與凸包鏈掛過台階,15 秒內全部睡著(之前 35 秒仍在動);翻落的方塊單點的 tick 由 15 % 變成 2 % 以下(`test_dim_flat_on_edge`)。膠囊鏈還沒解決。
+>
+> **進度(2026-12-27,滾動阻力的衝量沿用;#381 的膠囊部分)** ✅:`World` 與 `MixedWorld` 的滾動、自旋衝量在 substep 與 tick 之間沿用,不再每個 substep 歸零。72 條膠囊鏈 25 秒內睡著的由 29 條變 70 條,10 秒內最大移動由 296 mm 降到 1.0 mm。測試 `tests/test_dim_roll_rest.mojo`。
+>
+> **進度(2026-12-27,一群接觸的物體不會自己增加動能;#354)** ✅:撞擊後留在接觸上的衝量把長列推開,一個 tick 最多增加 9.5 % 動能。現在每組接觸的物體在 tick 結束時的動能有上限(`physics2d/gain.mojo`)。4000 列中增加超過 1 % 的 tick 由 499 個變 0 個,最大 0.02 %。有關節、輸送帶、kinematic 推動、外加力矩、或跨 3D 與 2D 接觸的組不限制。測試 `tests/test_dim_energy.mojo` 第 8、9 項。
+>
+> **進度(2026-12-27,3D 方塊在太窄的 2D 走道裡變快;#404)** ✅:截面與 2D 板的接觸改成優先用板的面當法向,走道兩側的推力才會抵消。比走道寬 6–12 cm 的方塊以 12 m/s 滑入,最高速度由 12.21 降到 12.00004 m/s(#404 寫下時是 25.7)。測試 `tests/test_dim_cross_sweep.mojo`、`tests/test_dim_tiles.mojo`。
+>
+> **進度(2026-12-27,平面移動時的 tile 地圖;#338)** ✅:原點滑動時地圖留在世界原位,2000 次滑動後每一格差 1 mm 以內;沿法向移動與轉向時和在 2D 建立的實體用同一條規則。`lower`、`lower_joined`、`move_plane` 會把實體放進實心格或斜坡時拒絕。測試 `tests/test_dim_plane_tiles.mojo` 55 項。
+>
+> **進度(2026-12-27,板緣旁的斜板與被撞的方塊;#333、#341)** ✅:斜靠在 2D 牆邊、被 20–300 m/s 的方塊撞上的方塊,8000 個中越過牆的由 11 個變 0 個。從板緣旁落下的斜板,18 種情形的陷入都在 2 cm 以內;3000 塊隨機斜板中多陷 5 cm 以上的由 422 塊降到 59 塊,剩下的多在傾角 15° 附近。測試 `tests/test_dim_rim.mojo` 22 項。
+>
+> **進度(2026-12-27,平面兩側的接觸點一起解;#344)** ✅:3D 物體與 2D 物體的接觸在平面兩側各有一點,改成兩點一起解(`dim_math.push_both`、`rub_both`),撞擊不再把物體推歪。issue 的探針在 2–8 rad/s 全部是 0;各 1500 根隨機的桿,穿過 2D 牆與 3D 薄牆的由 13 / 21 降到 0 / 1。只在平面內動的方塊被推歪的,1000 個由 607 個降到 1 個。每 tick 耗時差 −1 % 到 +2 %。測試 `tests/test_dim_turning.mojo` 第 8–10 項。
+>
+> **進度(2026-12-27,滑軌的橫向、轉角與行程一起解;#307)** ✅:`World[D]` 的滑軌撞到 8 m 外的端點時,最大偏離由 253 降到 0.8 mm;隨機拋出的滑軌,2D 與 3D 各 200 個,偏離超過 1 cm 的由 132 / 161 降到 0(`Joint._solve_slider`)。測試 `tests/test_dim_joint.mojo` 第 15 項。
 
 ---
 
@@ -3944,7 +3969,8 @@
 >   小世界 f32 / f64 慢速物體皆 < 1e-5 m,箱堆頂盒差 0.85 mm。
 > - 量測(`bench_large_world`,0.5 m/s 物體 1 s 的行程誤差):1 m:f32 7.6e-6 / f32 位移 7.6e-6 / f64 2.5e-14 m;1e4 m:3.1e-2 / 1.2e-4 / 1.2e-10;
 >   1e5 m:0.5(不動)/ 1.2e-4 / 1.6e-9;1e7 m:0.5 / 3.9e-7 / 3.0e-8。`shift_origin` 每 body 5.3–8.3 ns;`WorldPartition.update` 1024 body / 64 cell 每次 16.1 µs(含 607 次載入 / 卸載)。
-> **遺留待辦**:`Runtime` / `EmbedWorld` / C-ABI 接上位移與分區(目前在 `ContactScene6` 層使用);導航(17.14)與 AI 的世界座標資料隨位移移動、cluster graph 接分區;
+> **接上宿主(2026-12-27,17.97 切片 10)**:`EmbedWorld` 與 C-ABI 有位移與分區(`embed/partition.mojo`),形狀不限,關節相連的整組一起進出。`WorldPartition` 留給直接用 `ContactScene6` 的呼叫端。
+> **遺留待辦**:`Runtime` 接上位移與分區;導航(17.14)與 AI 的世界座標資料隨位移移動、cluster graph 接分區;
 > 分區 cell 只依 xz;分區載入的 body 形狀只有 box / sphere;關節跨 cell 的 body 尚未處理(卸載時需整組);f64 完整精度曲線以外的 f64 效能量測。
 > **決定(2026-10-09)**:先做 f32 + origin rebasing + world partition;f64 只做到 `WorldType` 參數化與小世界 parity,完整精度曲線視代價再補。
 > **現況**:全部使用 `f32`(`WorldType`),以維持 bit-identical 決定論。世界尺度上限約為單一關卡。
@@ -3968,7 +3994,7 @@
 
 > **整理(2026-11-22)**:🔶(2026-11-22 整理):檔案格式已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 定義(v2,2026-11-22 合併)。core 端剩下的切片隨 17.97 一起做。
 
-> **狀態**:🔶 部分完成(2026-11-02 改為排程;2026-11-06 第一片完成:方塊 / 球體物體、設定、列級 diff / apply;第二片:膠囊、運動學;第三片:材質表;第四片:關節;凸殼、網格為後續片)
+> **狀態**:🔶 部分完成(2026-11-02 改為排程;2026-11-06 第一片完成:方塊 / 球體物體、設定、列級 diff / apply;第二片:膠囊、運動學;第三片:材質表;第四片:關節;2026-12-27 凸殼、網格、高度場,見 17.97 切片 6)
 > **決定(2026-10-09,已被取代)**:平台方向 C → 場景格式跟宿主走(glTF / USD 匯入),不自訂檔案格式;場景(作者資料)與決定論快照分開,以 parity 連結。屬編輯器相關,本輪不做。
 > **決定(2026-11-02)**:編輯器放在 ludens-engine;場景檔案格式由 ludens-engine 定義(ludens-engine #9)。引擎只提供 schema 讀寫、列級 diff / apply 與和決定論快照的 parity,不自訂檔案格式,也不綁 glTF / USD(匯入屬資產管線,ludens-engine #12)。
 > **現況**:`physics/serialize.mojo` = 全狀態 f32 bit-pattern 決定論快照(自註「非 asset reference」)。
@@ -4961,7 +4987,7 @@
 > **順序(2026-12-22)**:使用者在決策卡選定切片 1–5 現在做,不等 17.107 第 5 步;新介面先帶維度(實體的維度與平面欄位、降維 / 升維入口),
 > 規則在 `docs/design/17.107-dimension-param.md` 施工順序第 5 項。取代 2026-12-13「等 17.107 第 5 項」的決定。
 
-> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;未做的是 17.12 剩下的凸殼與網格場景列、能力開放順序 B 的其餘各項。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
+> **整理(2026-11-22)**:🔶(2026-11-22 整理):設計筆記的切片 1–5 於 2026-12-22 完成;17.12 剩下的凸殼與網格場景列於 2026-12-27 完成(切片 6),繩、布、角色控制、分區串流同日完成(切片 7–10);未做的是能力開放順序 B 的其餘各項(3D 水)。下方「待決」已由 [ludens-engine docs/scene-format.md](https://github.com/Hundo1018/ludens-engine/blob/main/docs/scene-format.md) 回答:資產以穩定的 `@<asset id>` 引用,內容雜湊放在資產資料庫的鎖檔,不寫入場景列。17.12 core 端剩下的切片(凸殼、網格)併在這裡做。
 
 > **來源**:ludens-playground 的引擎稽核反思(2026-11-16 / 17)。範例的 frontier 世界沒有用到 ECS;遊戲碼 8 處直接取用 `world.scene`;
 > 繩子、布料在世界之外;沒有換關卡。設計筆記 `docs/design/17.97-hierarchy-levels.md`(決定:`EmbedWorld` 加入實體、換關卡正規化、
@@ -5016,7 +5042,27 @@
 > (綁定 122 個),Python `World.change_level` / `instantiate` / `export_scene` / `kept`、`Entity.persistent`。`test_levels` 72/72(A → B → A,每次之後 300 tick
 > 每 tick 雜湊相同;隨機關卡 12 次)、`test_capi` 129/129(C 與 Mojo 雜湊相同)、`test_python_binding` 16/16、wasm gate 新場景 `levels` 原生等於 wasm64。
 > 替換 1000 / 10000 個剛體的關卡 2.2 / 24.4 ms(同場景一個 tick 8.3 / 89 ms)。
-> **未做**:凸殼與網格的場景列(17.12,以 `@<asset id>` 引用)、能力開放順序 B 的其餘各項(繩、布、角色控制、分區串流)、3D 水與剛體耦合。
+> **進度註(2026-12-27,切片 6:凸殼、網格、高度場的場景列)**:場景列只寫素材 id(`asset = @<16 位十六進位>`),頂點由宿主以 `define_hull` / `define_trimesh` /
+> `define_heightfield` 先填進世界的素材表,`add_asset` 以 id 建物體;沒有定義、種類不符的 id 在世界改變前拒絕並寫出 id,`instantiate`、`change_level` 同。
+> 素材 id 進存檔與雜湊,沒用素材的世界存檔位元組不變。C-ABI 0.11(5 個函式,綁定 122 → 127)與 Python 入口。`tests/test_scene_assets.mojo` 68 項:
+> 200 個凸殼(4–60 頂點)落在轉過的網格與高度場上,場景路徑與 `load(save())` 在 tick 0 與之後 300 tick 每 tick 雜湊相同;C、Python 與 Mojo 同場景雜湊相同。
+> 對照表 `scene_io` 9 → 11。
+> **進度註(2026-12-27,切片 7:繩)**:`EmbedWorld.add_rope` / `cut_rope` / `remove_rope`;端點記剛體把手,載重走單向的 `JointKind.rope`,張力超限時斷。進存檔、雜湊、
+> 場景列(`rope.N.*`)、換關卡、還原(`touch_rope` / `created_rope`),C-ABI 0.12(7 個函式,綁定 127 → 134)與 Python。`tests/test_world_ropes.mojo` 34 項、
+> `tests/test_undo_ropes.mojo` 10 項;C、Python 與 Mojo 同場景雜湊相同。100 條會碰撞的繩在 1000 個剛體間每 tick 236 → 1.33 ms。
+> **進度註(2026-12-27,切片 8:布)**:`EmbedWorld.add_cloth`(直接給頂點)與 `add_cloth_asset`(素材表裡的網格);固定點記剛體把手,剛體瞬移時布跟著搬,`pushes` 時推動剛體。
+> 進存檔、雜湊、場景列(`cloth.N.*`,只收素材做的布)、換關卡、還原(`touch_cloth` / `created_cloth`),C-ABI 0.13(9 個函式,綁定 134 → 143)與 Python。
+> `tests/test_world_cloths.mojo` 44 項、`tests/test_scene_cloths.mojo` 8 項、`tests/test_undo_cloths.mojo` 7 項;C、Python 與 Mojo 同場景雜湊相同。10 塊 33 × 33 的布在 1000 個物體中每 tick 539 → 39.6 ms。
+
+> **進度註(2026-12-27,切片 9:角色控制)**:`EmbedWorld.add_character`:一個運動學膠囊剛體加一個 `Mover`,剛體把手就是角色的名字;輸入、蹲下、乘坐、跟隨父實體。
+> 進存檔、雜湊、場景列(`character.N.*`)、換關卡、還原,C-ABI 0.14(8 個函式,綁定 143 → 151)與 Python(`Character`)。靜止的感測區現在會回報運動學物體。
+> `tests/test_world_characters.mojo` 33 項、`tests/test_scene_characters.mojo` 5 項、`tests/test_undo_characters.mojo` 6 項;C、Python 與 Mojo 同場景雜湊相同。200 個角色在 1000 個物體中每 tick 14.4 → 2.14 ms。
+
+> **進度註(2026-12-27,切片 10:分區串流與世界原點)**:`embed/partition.mojo` 的 `set_streaming` / `stream`:由父子、關節、繩、布、乘坐相連的一整組依觀察者的距離進出,
+> 出去時存成一個小世界的位元組;`EmbedWorld.shift_origin` 以 f64 原點移動整個世界。進存檔、雜湊,C-ABI 0.15(9 個函式,綁定 151 → 160)與 Python。
+> `tests/test_world_stream.mojo` 72 項、`tests/test_world_origin.mojo` 21 項;故意改壞 39 處,抓到 37 處,其餘 2 處改了行為也相同。
+> 10,240 個物體每 tick 63.4 ms;開分區後平均 963 個在世界裡,5.29 ms 加 `stream` 0.38 ms,比只有同一批物體的世界(5.39 ms)多 5.3 %。
+> **未做**:能力開放順序 B 的 3D 水與剛體耦合。
 
 ## 工程、測試、效能與工具鏈
 

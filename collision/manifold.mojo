@@ -1031,6 +1031,56 @@ def box_box_manifold(
         return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec, move)
 
 
+def flat_on_edge(
+    m: ContactManifold[3], ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3,
+    spec: Real, level: Real, slop: Real,
+) -> ContactManifold[3]:
+    """`m` of `box_box_manifold`, unless its one point is that of two edges
+    and its normal is a face's but for an angle of cosine `level`: then the
+    contact of that face, if it has several points and none is deeper than the
+    edges' by more than `slop`.
+
+    A face that leans on an edge by a degree touches it with one end, and the
+    axis of least overlap is that of the two edges. Held at that end only, the
+    body turned until the other end touched, and so on in every tick: a chain
+    over a step never slept (#381), and a box tipped over a rim about the
+    wrong axis (#320)."""
+    if m.count != 1:
+        return m
+    var n = m.normal
+    var near = level
+    var on_a = True
+    var j = -1
+    for k in range(3):
+        if abs(dot(axa[k], n)) > near:
+            near = abs(dot(axa[k], n))
+            on_a = True
+            j = k
+    for k in range(3):
+        if abs(dot(axb[k], n)) > near:
+            near = abs(dot(axb[k], n))
+            on_a = False
+            j = k
+    if j < 0:
+        return m
+    var axis = axa[j] if on_a else axb[j]
+    var along = Real(1) if dot(axis, n) >= 0 else Real(-1)
+    var f = _face_manifold(ca, axa, ha, cb, axb, hb, j, along, axis * along, spec) if on_a else _face_manifold(
+        cb, axb, hb, ca, axa, ha, j, -along, axis * along, spec
+    )
+    if f.count < 2:
+        return m
+    var deepest = 0
+    for k in range(f.count):
+        if f.depths[k] > m.depths[0] + slop:
+            return m
+        if f.depths[k] > f.depths[deepest]:
+            deepest = k
+    # along the face's normal it is a little farther out of the edges
+    f.depths[deepest] = max(f.depths[deepest], (m.depths[0] - 2 * spec) / near + 2 * spec)
+    return f
+
+
 # --- sphere / capsule manifolds ----------------------------------------------
 
 

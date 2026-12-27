@@ -61,6 +61,10 @@ from collision.world_query import (
     ray_cast_all as wq_ray_cast_all,
     ray_cast_any as wq_ray_cast_any,
     ray_cast_indexed as wq_ray_cast_indexed,
+    capsule_cast_indexed as wq_capsule_cast_indexed,
+    capsule_penetrations_indexed as wq_capsule_penetrations_indexed,
+    shape_cast_indexed as wq_shape_cast_indexed,
+    shape_penetrations_indexed as wq_shape_penetrations_indexed,
     shape_cast as wq_shape_cast,
     overlap_shape as wq_overlap_shape,
     shape_penetrations as wq_shape_penetrations,
@@ -220,6 +224,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var load_torque: List[Real]
     var rules: List[ContactRule]  # ROADMAP 17.26: per-contact modification
     var softs: List[SoftBody]
+    var _held: List[QueryIndex]  # none, or the index of `hold_queries`
     var colliders: ColliderSet  # shape kinds, hull/mesh tables, filters (F1)
     var counters: Counters  # diag counters (F23: parallel fallback to serial)
     var max_push: Real  # this step's SolverConfig.max_push_speed, for the island path (17.75)
@@ -336,6 +341,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.load_torque = List[Real]()
         self.rules = List[ContactRule]()
         self.softs = List[SoftBody]()
+        self._held = List[QueryIndex]()
         self.colliders = ColliderSet()
         self.counters = Counters()
         self.max_push = 4
@@ -1210,6 +1216,23 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[2])
             self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
 
+    def set_kinematic_mesh(mut self, id: BodyId, local: List[Real]) raises:
+        """`set_kinematic` of a triangle mesh whose vertices in the body's frame the caller has. Without them they are
+        worked out from the ones in the world, with a rounding; with them the mesh is `local` at the body's pose to the
+        bit, wherever it goes. Vertices that are not those of the mesh now, or not the first ones, are not taken."""
+        if not self.bset.is_valid(id):
+            raise Error("ContactScene6.set_kinematic_mesh: invalid BodyId")
+        var i = id.index()
+        var first = self.colliders.shape[i] == ShapeKind.trimesh and self._kin_index(i) < 0
+        self.set_kinematic(id)
+        if first and self.colliders.meshes[self.colliders.mesh_id[i]].v == placed_vertices(self.bset.bodies[i], local):
+            self._put_kin(i, local.copy(), Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def kinematic_mesh(self, i: Int) -> List[Real]:
+        """The vertices of the kinematic mesh in slot `i` in the body's frame; none for any other body."""
+        var k = self._kin_index(i)
+        return self.kin_local[k].copy() if k >= 0 else List[Real]()
+
     def _kin_index(self, i: Int) -> Int:
         """Body `i`'s place in the kinematic-mesh lists, or -1."""
         for k in range(len(self.kin_mesh)):
@@ -1960,6 +1983,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for s in range(len(self.softs)):
             self.softs[s].shift(dd)
         self.colliders.shift_static(dd)
+        for k in range(len(self.kin_at)):
+            self.kin_at[k] = Pose6(self.kin_at[k].pos - dd, self.kin_at[k].rot)
 
     def _pose(self, i: Int) -> Pose3:
         """The seam value: everything `ColliderSet` needs from body `i`'s
@@ -1978,6 +2003,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         return out^
 
     def ray_cast(self, origin: Vec3, dir: Vec3, max_t: Real, f: QueryFilter) -> Hit:
+        if len(self._held) > 0:
+            return wq_ray_cast_indexed(self.colliders, self._held[0], origin, dir, max_t, f)
         return wq_ray_cast(self.colliders, self.query_poses(), origin, dir, max_t, f)
 
     def sphere_cast(
@@ -1988,6 +2015,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def capsule_cast(
         self, a: Vec3, b: Vec3, r: Real, dir: Vec3, max_t: Real, f: QueryFilter
     ) -> Hit:
+        if len(self._held) > 0:
+            return wq_capsule_cast_indexed(self.colliders, self._held[0], a, b, r, dir, max_t, f)
         return wq_capsule_cast(
             self.colliders, self.query_poses(), a, b, r, dir, max_t, f
         )
@@ -1998,6 +2027,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def capsule_penetrations(
         self, a: Vec3, b: Vec3, r: Real, f: QueryFilter
     ) -> List[Penetration]:
+        if len(self._held) > 0:
+            return wq_capsule_penetrations_indexed(self.colliders, self._held[0], a, b, r, f)
         return wq_capsule_penetrations(self.colliders, self.query_poses(), a, b, r, f)
 
     def closest_point(self, i: Int, p: Vec3) -> Probe:
@@ -2016,12 +2047,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     def shape_cast(
         self, shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Real, f: QueryFilter
     ) -> Hit:
+        if len(self._held) > 0:
+            return wq_shape_cast_indexed(self.colliders, self._held[0], shape, pose, dir, max_t, f)
         return wq_shape_cast(self.colliders, self.query_poses(), shape, pose, dir, max_t, f)
 
     def overlap_shape(self, shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Int]:
         return wq_overlap_shape(self.colliders, self.query_poses(), shape, pose, f)
 
     def shape_penetrations(self, shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]:
+        if len(self._held) > 0:
+            return wq_shape_penetrations_indexed(self.colliders, self._held[0], shape, pose, f)
         return wq_shape_penetrations(self.colliders, self.query_poses(), shape, pose, f)
 
     def closest_points(self, a: BodyId, b: BodyId, search: Real = 1e30) raises -> ConvexDistance:
@@ -2036,6 +2071,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         in one frame (rebuild after bodies move)."""
         return wq_query_index(self.colliders, self.query_poses())
 
+    def hold_queries(mut self):
+        """Until `release_queries`, the ray, capsule and shape casts and penetrations take their candidates from one index
+        of the bodies as they are now: the same answers, without a pass over all bodies per query. For many queries in a
+        row; no body may be moved, added or removed in between."""
+        self._held.clear()
+        self._held.append(self.query_index())
+
+    def release_queries(mut self):
+        self._held.clear()
+
     def ray_cast_batch(
         self,
         origins: List[Vec3],
@@ -2047,6 +2092,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     ) -> List[Hit]:
         """Many rays against one index built for the batch; each ray is an
         independent item, so any `dispatch` gives the same list."""
+        if len(self._held) > 0:
+            return self.ray_cast_batch_in(self._held[0], origins, dirs, max_t, f, dispatch, workers)
         var idx = self.query_index()
         var out = self.ray_cast_batch_in(idx, origins, dirs, max_t, f, dispatch, workers)
         _ = idx^
@@ -2074,6 +2121,23 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         _ = len(origins)
         _ = len(dirs)
         return out^
+
+    def _has_zones(self, n: Int) -> Bool:
+        """Is there a sensor that is not dynamic, and a kinematic body that could enter it?"""
+        var zone = False
+        var mover = False
+        for i in range(n):
+            if not self.bset.is_dynamic(i) and not self.bset.is_removed(i):
+                zone = zone or self.colliders.sensor[i]
+                mover = mover or self.bset.is_kinematic(i)
+        return zone and mover
+
+    def _meets(self, i: Int, j: Int) -> Bool:
+        """Can bodies `i` and `j`, both live, make a pair? One is dynamic; or one is a sensor and one is kinematic: a zone
+        reports a lift or a character (17.97)."""
+        if self.bset.is_dynamic(i) or self.bset.is_dynamic(j):
+            return True
+        return (self.colliders.sensor[i] or self.colliders.sensor[j]) and (self.bset.is_kinematic(i) or self.bset.is_kinematic(j))
 
     def _constraint_edges(mut self, pairs: List[ContactConstraint]) -> Span[Int, MutUnsafeUntrackedOrigin]:
         """The flat `(a, b)` edge list `islands.refresh_islands` takes:
@@ -2243,8 +2307,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # broadphase like a removed slot; a NaN box would otherwise
             # overlap everything a backend compares it with.
             # Both kinds of slot are marked in `skip` (ROADMAP 17.79).
+            var zones = self._has_zones(n)
             for i in range(n):
-                self._bpw.statics.append(not self.bset.is_dynamic(i))
+                self._bpw.statics.append(not self.bset.is_dynamic(i) and not (zones and self.colliders.sensor[i]))
                 if any_removed and self.bset.is_removed(i):
                     # never inserted (`removed` below); no box to compute
                     var z = Vec3(0, 0, 0, 0)
@@ -2302,6 +2367,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     continue
                 if has_weld and self._weld.get(min(i, j) * n + max(i, j), 0) == 1:
                     continue
+                if zones and not self._meets(i, j):
+                    continue
                 self.counters.incr(NARROWPHASE_PAIRS)
                 ci.append(i)
                 cj.append(j)
@@ -2340,8 +2407,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     # same rule as the broadphase branch above: skip only
                     # when NEITHER side is dynamic (static-static,
                     # static-kinematic, kinematic-kinematic all produce no
-                    # contact -- ROADMAP 17.24).
-                    if not self.bset.is_dynamic(i) and not self.bset.is_dynamic(j):
+                    # contact -- ROADMAP 17.24), unless one is a sensor (`_meets`).
+                    if not self._meets(i, j):
                         continue
                     self.counters.incr(NARROWPHASE_PAIRS)
                     ci.append(i)

@@ -18,14 +18,28 @@ and the sweep of `World[D]`, `World2` and `MixedWorld` have to hold.
      it is after half a second at 60 Hz is within 2.5 cm of that at 960 Hz. Its
      low end is 1 m below the floor when its section comes down to it, and was
      pushed up before the section touched.
+  7. Planks of 3 m that stand on a floor in the plane and swing about a level
+     axis against a wall above it, a 2D body or tiles, with gravity and without
+     (#344): at 1 to 2 rad/s none of 800 gets its top through, at 2 to 4 rad/s 1
+     of 200 at most, at 4 to 8 rad/s 12. What decides is how the plank moves where it meets the
+     wall; its middle hardly moves along the normal.
+  8. The same planks at 2 to 8 rad/s, against a 2D wall and a 3D wall 4 cm
+     thick, with gravity and without: of 2400 at most 1 gets its top 10 cm past
+     the wall.
+  9. Boxes that are centred on the plane and move and spin only in it, among
+     2D blocks edge to edge or turned any way: of 1000 at most 3 get tipped. The
+     two ends of a contact along the normal are solved together (`push_both`).
+  10. `push_both` and `rub_both` on 20000 random pairs of rows: impulses in
+     range, no closing speed left, the same whichever end comes first.
 """
 
-from std.math import cos, exp, log, sin
+from std.math import cos, exp, log, sin, sqrt
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3, dot
+from geometry.vec import Real, Vec2, Vec3, cross, dot
 from geometry.quat import Quat
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Shape3, World, shape_bounds
+from physics2d.dim_math import push_both, rub_both
 from physics2d.dim_mixed import MixedWorld
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2
@@ -216,6 +230,103 @@ def leans(fine: Int) raises -> Tuple[Real, Real]:
     return (low, w.position3(e)[1])
 
 
+def swings_through(tiles: Bool, round: Bool, pull: Real, slowest: Real, mut dice: Dice) raises -> Bool:
+    """A plank leans across the plane with its foot on a 2D floor and turns
+    towards the plane's other side, at `slowest` to twice that. Does its top go
+    more than 20 cm through the wall, which begins 0.3 to 1.5 m above the floor?"""
+    var lean = dice.next(15, 75) * DEG
+    var fast = dice.next(slowest, 2 * slowest)
+    var middle = dice.next(-0.5, 1.2)
+    var gap = dice.next(0.3, 1.5)
+    var w = MixedWorld(Vec3(0, pull, 0, 0))
+    _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
+    if tiles:
+        var g = TileGrid2(Vec2(-5, gap), 0.5, 20, 16)
+        for y in range(16):
+            for x in range(20):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    else:
+        _ = w.add_2d(Poly2.box(5, 4), Vec2(0, gap + 4), Rot2.identity(), Motion.static, 1)
+    var up = Vec3(0, cos(lean), sin(lean), 0)
+    var shape = Shape3.capsule(0.1, 1.4) if round else Shape3.box(0.2, 1.5, 0.05)
+    var e = w.add_3d(shape, Vec3(0.1, 0.05 / sin(lean), 0, 0) + up * middle, Quat.from_axis_angle(Vec3(1, 0, 0, 0), lean), Motion.dynamic, 1)
+    var i = w.body(e).slot
+    w.w3.w[i] = Vec3(-fast, 0, 0, 0)
+    w.w3.v[i] = cross(w.w3.w[i], up * middle)
+    for _ in range(40):
+        w.step(DT)
+        var top = w.position3(e) + w.w3.q[i].rotate(Vec3(0, 1.5, 0, 0))
+        if top[1] > gap + 0.2 and top[2] < -0.2:
+            return True
+    return False
+
+
+def swings_past(flat: Bool, pull: Real, mut dice: Dice) raises -> Bool:
+    """A plank as in `swings_through` turns at 2 to 8 rad/s towards a 2D wall,
+    or a 3D wall 4 cm thick at the plane. Does its top get 10 cm past it?"""
+    var lean = dice.next(15, 75) * DEG
+    var fast = dice.next(2, 8)
+    var middle = dice.next(-0.5, 1.2)
+    var gap = dice.next(0.3, 1.5)
+    var w = MixedWorld(Vec3(0, pull, 0, 0))
+    _ = w.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
+    if flat:
+        _ = w.add_2d(Poly2.box(5, 4), Vec2(0, gap + 4), Rot2.identity(), Motion.static, 1)
+    else:
+        _ = w.add_3d(Shape3.box(5, 4, 0.02), Vec3(0, gap + 4, 0, 0), Quat.identity(), Motion.static, 1)
+    var up = Vec3(0, cos(lean), sin(lean), 0)
+    var at = Vec3(0.1, 0.05 / sin(lean), 0, 0) + up * middle
+    var e = w.add_3d(Shape3.box(0.2, 1.5, 0.05), at, Quat.from_axis_angle(Vec3(1, 0, 0, 0), lean), Motion.dynamic, 1)
+    var i = w.body(e).slot
+    w.w3.w[i] = Vec3(-fast, 0, 0, 0)
+    w.w3.v[i] = cross(w.w3.w[i], up * middle)
+    for _ in range(40):
+        w.step(DT)
+        var top = w.position3(e) + w.w3.q[i].rotate(Vec3(0, 1.5, 0, 0))
+        if top[1] > gap + 0.2 and top[2] < -0.1:
+            return True
+    return False
+
+
+def tips_in_plane(seed: Int, grid: Bool) raises -> Tuple[Real, Real]:
+    """A box centred on the plane moves and spins in it at up to 60 m/s, among
+    static 2D blocks. The fastest that one of its sides leaves the plane, and
+    how far its centre gets from it."""
+    var d = Dice(UInt64(seed + 31000))
+    for _ in range(3):
+        _ = d.next(0, 1)
+    var w = MixedWorld(Vec3(0, Real(-10) if d.next(0, 1) < 0.5 else Real(0), 0, 0))
+    var half = Vec3(d.next(0.05, 0.5), d.next(0.05, 0.5), d.next(0.03, 0.7), 0)
+    var r = sqrt(half[0] * half[0] + half[1] * half[1])
+    var cell = d.next(0.25, 1)
+    for y in range(-4, 5):
+        for x in range(-4, 5):
+            if d.next(0, 1) > 0.45:
+                continue
+            var c = Vec2(Real(x) * cell, Real(y) * cell)
+            var hx = cell / 2 if grid else d.next(0.1, 0.5) * cell
+            var hy = cell / 2 if grid else d.next(0.1, 0.5) * cell
+            if abs(c[0]) < hx + r and abs(c[1]) < hy + r:
+                continue
+            var turn = Rot2.identity() if grid else Rot2.from_angle(d.next(-3, 3))
+            if not grid and c[0] * c[0] + c[1] * c[1] < (r + cell) * (r + cell):
+                continue
+            _ = w.add_2d(Poly2.box(hx, hy), c, turn, Motion.static, 1)
+    var turned = Quat.from_axis_angle(Vec3(0, 0, 1, 0), d.next(-3, 3))
+    var e = w.add_3d(Shape3.box(half[0], half[1], half[2]), Vec3(0, 0, 0, 0), turned, Motion.dynamic, 1)
+    var i = w.body(e).slot
+    w.w3.v[i] = Vec3(d.next(-1, 1), d.next(-1, 1), 0, 0) * exp(d.next(0, log(Real(60))))
+    w.w3.w[i] = Vec3(0, 0, d.next(-1, 1), 0) * exp(d.next(0, log(Real(60))))
+    var tip: Real = 0
+    var off: Real = 0
+    for _ in range(60):
+        w.step(DT)
+        tip = max(tip, max(abs(w.w3.w[i][0]), abs(w.w3.w[i][1])) * max(half[0], half[1]))
+        off = max(off, abs(w.w3.c[i][2]))
+    return (tip, off)
+
+
 def main() raises:
     var s = Suite("dim_turning")
 
@@ -302,4 +413,67 @@ def main() raises:
         abs(at60[0] - at960[0]) < 0.025 and abs(at60[1] - at960[1]) < 0.025,
         String("a leaning box at 60 Hz: lowest ", at60[0], ", last ", at60[1], "; at 960 Hz ", at960[0], ", ", at960[1]),
     )
+
+    # 7. planks and capsules that swing at a wall: 66 of 1600 and 91 of 800 before
+    for slowest in [Real(1), Real(2), Real(4)]:
+        for tiles in [False, True]:
+            for round in [False, True]:
+                var n = 0
+                for pull in [Real(-10), Real(0)]:
+                    var dice = Dice(5)
+                    for _ in range(100):
+                        n += Int(swings_through(tiles, round, pull, slowest, dice))
+                var name = String("of 200 ", "capsules" if round else "planks", " that swing at a wall of ", "tiles" if tiles else "one 2D body", " at ", slowest, " to ", 2 * slowest, " rad/s")
+                # one plank has its centre 2.3 mm from the plane and stays in it, as what moves in the plane does. At 2 to
+                # 4 rad/s 47 of 8000 get through, 73 before the points of a pair were solved together
+                # at 1 to 2 rad/s 38 of 24000, 37 before the 2D body's face was preferred (#404)
+                s.check(n <= (12 if slowest == 4 else (3 if slowest == 2 else 1)), name + ", through it: " + String(n))
+
+    # 8. thin and 2D walls: 16 of 2400 before
+    var past = 0
+    for pull in [Real(-10), Real(0)]:
+        for flat in [True, False]:
+            var dice = Dice(11)
+            for _ in range(600):
+                past += Int(swings_past(flat, pull, dice))
+    s.check(past <= 1, "2400 planks that swing at a wall at 2 to 8 rad/s: at most 1 gets past, " + String(past))
+
+    # 9. what moves in the plane is not tipped out of it: 607 of 1000 before, 1 now, whose one end was 0.5 mm nearer
+    # to a block that it met at 4 m/s
+    var tipped = 0
+    var away: Real = 0
+    for grid in [True, False]:
+        for seed in range(500):
+            var r = tips_in_plane(seed, grid)
+            tipped += Int(r[0] > 0.1)
+            away = max(away, r[1])
+    s.check(tipped <= 3, "1000 boxes that move in the plane among 2D blocks: a side of at most 3 leaves it at over 0.1 m/s, " + String(tipped))
+    s.check(away < 1e-3, "and their centres stay in it, farthest " + String(away))
+
+    # 10. two rows at once
+    var rows = Dice(17)
+    var wrong = 0
+    for _ in range(20000):
+        var k = Vec3(rows.next(0.1, 4), 0, rows.next(0.1, 4), 0)
+        k = Vec3(k[0], rows.next(-0.999, 0.999) * sqrt(k[0] * k[2]), k[2], 0)
+        var free = Vec2(rows.next(-5, 5), rows.next(-5, 5))
+        var x = push_both(k, free)
+        var y = push_both(Vec3(k[2], k[1], k[0], 0), Vec2(free[1], free[0]))
+        var left = Vec2(free[0] + k[0] * x[0] + k[1] * x[1], free[1] + k[1] * x[0] + k[2] * x[1])
+        var fine = Real(2e-3) * (1 + x[0] + x[1])  # rounding, times the size of the impulses
+        var ok = x[0] >= 0 and x[1] >= 0 and left[0] > -fine and left[1] > -fine
+        ok = ok and (x[0] == 0 or left[0] < fine) and (x[1] == 0 or left[1] < fine) and x[0] == y[1] and x[1] == y[0]
+        var most = Vec2(rows.next(0, 3), rows.next(0, 3))
+        var was = Vec2(rows.next(-1, 1) * most[0], rows.next(-1, 1) * most[1])
+        var f = rub_both(k, free, was, most)
+        var g = rub_both(Vec3(k[2], k[1], k[0], 0), Vec2(free[1], free[0]), Vec2(was[1], was[0]), Vec2(most[1], most[0]))
+        ok = ok and abs(f[0]) <= most[0] and abs(f[1]) <= most[1] and f[0] == g[1] and f[1] == g[0]
+        if abs(f[0]) < most[0] and abs(f[1]) < most[1]:
+            var slide = Vec2(free[0] + k[0] * (f[0] - was[0]) + k[1] * (f[1] - was[1]), free[1] + k[1] * (f[0] - was[0]) + k[2] * (f[1] - was[1]))
+            ok = ok and abs(slide[0]) < Real(0.02) and abs(slide[1]) < Real(0.02)
+        wrong += Int(not ok)
+    s.eqi(wrong, 0, "of 20000 random pairs of rows solved together: impulses out of range, speed left, or not the same from the other end")
+    # a body that cannot turn between the ends: each takes half
+    var half = push_both(Vec3(2, 2, 2, 0), Vec2(-4, -4))
+    s.check(half[0] == 1 and half[1] == 1, "two ends of a body that cannot turn share the impulse")
     s.finish()

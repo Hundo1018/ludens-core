@@ -169,12 +169,12 @@ def test_columns(mut s: Suite):
     s.check(missing == "", "every per-body list is in the row or listed as left out:" + missing)
     s.eqi(len(lists), len(row) + len(out), "the row and the exceptions are all there is")
     # of the scene: in the image or the joint row; put back once per step (material tables, drives, rules, tiers' table);
-    # the last step's result, rebuilt by the next one; caches, and lists that only keep their capacity (`_spare`, `_cur_*`)
+    # the last step's result, rebuilt by the next one; caches, the index of `hold_queries`, and lists that only keep their capacity (`_spare`, `_cur_*`)
     var held = names("kin_mesh kin_local kin_at tier_of joints jext break_force break_torque")
     var once = names("material_mu material_hz material_zeta drives rules softs tier_iters tier_substeps tier_period")
     var result = names("broken_joints peak_force peak_torque load_force load_torque jsum_f jsum_t jspan jexcess jexcess_up"
                        " sensor_pairs events _prev_keys _prev_peak _cur_keys _cur_peak")
-    var caches = names("cache _spare _spare2 _clo _chi island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega")
+    var caches = names("cache _held _spare _spare2 _clo _chi island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega")
     missing = String()
     var scene = list_columns[Scene]()
     for name in scene:

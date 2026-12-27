@@ -152,6 +152,27 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
     var spin2: Real
     var dt: Real
     var reach: Real  # at most this much nearer can a point of one body come to one of the other in the tick
+    var go: Vec2  # `at` is this far ahead of the 3D body, where it comes down (`arriving`)
+    var came: Real  # and this much later
+
+    def arriving(self, extent: Real) -> Self:
+        """The same with the 3D body where it comes down in this tick, against
+        the 2D body, when that is far from here. `extent`: how far it reaches
+        towards the plane. A rod at 50 m/s that came down 0.5 m farther along
+        a plate was held at the points over the plate when the tick began, on
+        one side of its centre, and turned (#332)."""
+        var out = self
+        var falls = -dot(self.vel, self.toward)
+        var gap = self.height - extent
+        if gap <= 0 or falls * self.dt <= gap:
+            return out
+        var t = gap / falls
+        var go = (Vec2(dot(self.vel, self.u), dot(self.vel, self.v)) - self.vel2 - cross_sv(self.spin2, self.at - self.at2)) * t
+        if dot2(go, go) > LINEAR_SLOP * LINEAR_SLOP:
+            out.at = self.at + go
+            out.go = go
+            out.came = t
+        return out
 
     @always_inline
     def down(self, r: Vec3) -> Vec2:
@@ -163,7 +184,7 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
     def level(self, r: Vec3, height: Real) -> OverPoint:
         """The 3D body's point at `r`, held along the plane's normal."""
         var soon = height + min(dot(self.vel + cross(self.spin, r), self.toward), Real(0)) * self.dt
-        return OverPoint(r, self.toward, Vec2(0, 0), True, height, soon)
+        return OverPoint(r, self.toward, Vec2(0, 0), True, height, soon, self.go)
 
     @always_inline
     def lands[S: Sheet](self, s: Shape3, r: Vec3, height: Real, sheet: S, over: Bool) -> Bool:
@@ -176,7 +197,7 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         var falls = -dot(v, self.toward)
         if falls < _FALLS:
             return over
-        var t = min(max(height + LINEAR_SLOP, Real(0)) / falls, self.dt)
+        var t = max(min(max(height + LINEAR_SLOP, Real(0)) / falls, self.dt) - self.came, Real(0))
         var p = self.down(r)
         var go = (Vec2(dot(v, self.u), dot(v, self.v)) - self.vel2 - cross_sv(self.spin2, p - self.at2)) * t
         if dot2(go, go) < 1e-8:
@@ -214,12 +235,13 @@ struct Above(Copyable, ImplicitlyCopyable, Movable):
         if dot2(n2, n2) < 1e-12:
             return self.level(r, height)
         var sep = height * dot(normal, self.toward)
-        return self.slanted(r - self.toward * height + normal * sep, sep, normal, n2)
+        # the gap now, before the body has moved along the plane
+        return self.slanted(r - self.toward * height + normal * sep, sep - dot2(n2, self.go), normal, n2)
 
     @always_inline
     def slanted(self, r: Vec3, sep: Real, normal: Vec3, n2: Vec2) -> OverPoint:
         var closing = dot(self.vel + cross(self.spin, r), normal) - dot2(self.vel2 + cross_sv(self.spin2, self.down(r) - self.at2), n2)
-        return OverPoint(r, normal, n2, False, sep, sep + min(closing, Real(0)) * self.dt)
+        return OverPoint(r, normal, n2, False, sep, sep + min(closing, Real(0)) * self.dt, self.go)
 
 
 @fieldwise_init
@@ -230,6 +252,7 @@ struct OverPoint(Copyable, ImplicitlyCopyable, Movable):
     var level: Bool  # `normal` is the plane's, and n2 is 0
     var sep: Real  # distance along the normal, below 0 inside
     var soon: Real  # at the end of the tick, if they come nearer; else `sep`
+    var go: Vec2  # how far the 3D body moves along the plane before it is held there
 
 
 def nearest_on(s: Poly2, p: Vec2) -> Vec2:
@@ -1061,6 +1084,13 @@ struct PlateHit(Copyable, ImplicitlyCopyable, Movable):
     var hit: Bool
     var t: Real  # part of the displacement
     var normal: Vec3  # from the plate to the body there (unit); 0 when they overlap from the start
+    var rim: Bool  # beside the plate, not on its face
+
+    def __init__(out self, hit: Bool, t: Real, normal: Vec3):
+        self.hit = hit
+        self.t = t
+        self.normal = normal
+        self.rim = False
 
     @staticmethod
     def miss() -> Self:

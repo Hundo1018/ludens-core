@@ -8,9 +8,10 @@ from embed.undo_rows import (
     DriveRow, drive_rows, field_of, Fields, has_part, is_field, joint_at_rest, MaterialRow, MeshPart, NOBODY, O,
     rule_row, RuleRow, same_drives, sleep_of, slot_row, stand_of, W_BODY, W_COLD, W_HOST, W_SHAPE, W_TIER, W_WAKE,
 )
-from embed.undo_step import BodyEdit, Extra, GroundEdit, MeshEdit, Step
+from embed.undo_step import BodyEdit, ClothEdit, Extra, GroundEdit, MeshEdit, RopeEdit, Step
 from embed.undo_tree import check_tree, moved_by, on_the_way, put_entities, put_fields, take_entities, TreeEdit
-from embed.world import EmbedWorld, unpack_body
+from embed.ropes import RopeHold
+from embed.world import EmbedWorld, pack_body, unpack_body
 from geometry.vec import Real, Vec3
 from physics.body_image import settle_flags, write_image
 from physics.body_set import BodySet
@@ -116,6 +117,15 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
         for d in sc.drives:
             if then.gone[d.a] or then.gone[d.b]:
                 raise Error("UndoLog: a drive made outside the log holds a body of this step")
+    for s in st.soft:
+        _check_ropes(s.ropes, then, world, undo)
+        _check_cloths(s.cloths, then, world, undo)
+        for c in s.characters:
+            if (Bool(c.before) if undo else Bool(c.after)) and not then.has(world, c.handle):
+                raise Error("UndoLog: a character of this step is not there any more")
+    if len(st.soft) == 0 and len(then.gone) > 0:
+        _check_ropes(List[RopeEdit](), then, world, undo)
+        _check_cloths(List[ClothEdit](), then, world, undo)
     if len(st.more) == 0:
         return
     ref x = st.more[0]
@@ -130,6 +140,52 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
     for g in x.grounds:
         if not is_field(world, g.handle, g.nx, g.nz):
             raise Error("UndoLog: a heightfield of this step was removed or replaced since, outside the log")
+
+
+def _check_ropes(edits: List[RopeEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
+    var named = Dict[Int, Bool]()
+    for r in edits:
+        named[r.number] = True
+        if r.number >= len(world.ropes):
+            raise Error("UndoLog: the world does not have a rope of this step")
+        if world.ropes[r.number].alive != r.side(not undo).alive:
+            raise Error("UndoLog: a rope of this step was removed since, outside the log")
+        var to = r.side(undo)
+        for e in to.ends:
+            if to.alive and e.hold == RopeHold.body and not then.has(world, pack_body(e.id)):
+                raise Error("UndoLog: a body that a rope of this step hangs on is not there any more")
+    if len(then.gone) == 0:
+        return
+    for k in range(len(world.ropes)):
+        ref r = world.ropes[k]
+        if not r.alive or k in named:
+            continue
+        for e in r.ends:
+            if e.hold == RopeHold.body and world.scene.bset.is_valid(e.id) and then.gone[e.id.index()]:
+                raise Error("UndoLog: a rope made outside the log hangs on a body of this step")
+
+
+def _check_cloths(edits: List[ClothEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
+    var named = Dict[Int, Bool]()
+    for c in edits:
+        named[c.number] = True
+        if c.number >= len(world.cloths):
+            raise Error("UndoLog: the world does not have a cloth of this step")
+        if world.cloths[c.number].alive != (c.after.alive if undo else c.before.alive):
+            raise Error("UndoLog: a cloth of this step was removed since, outside the log")
+        var to = c.before.copy() if undo else c.after.copy()
+        for p in to.pins:
+            if to.alive and p.on_body() and not then.has(world, pack_body(p.id)):
+                raise Error("UndoLog: a body that holds a cloth of this step is not there any more")
+    if len(then.gone) == 0:
+        return
+    for k in range(len(world.cloths)):
+        ref c = world.cloths[k]
+        if not c.alive or k in named:
+            continue
+        for p in c.pins:
+            if p.on_body() and world.scene.bset.is_valid(p.id) and then.gone[p.id.index()]:
+                raise Error("UndoLog: a cloth made outside the log is held by a body of this step")
 
 
 def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
@@ -177,6 +233,16 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
         if len(st.more[0].drives) > 0:
             _apply_drives(st.more[0].drives[0 if undo else 1], st.more[0].drives[1 if undo else 0], drives, world)
     _apply_joints(st, world, undo, f, True, wake)
+    for s in st.soft:
+        for r in s.ropes:
+            world.ropes[r.number] = r.side(undo)
+        for c in s.cloths:
+            world.cloths[c.number] = c.before.copy() if undo else c.after.copy()
+        for c in s.characters:
+            if undo and c.before:
+                world._put_character(c.before.value().copy())
+            elif not undo and c.after:
+                world._put_character(c.after.value().copy())
     settle_flags(world.scene, st.flags_before if undo else st.flags_after)
 
     if len(cold) > 0 and len(cache) > 0:
@@ -261,7 +327,7 @@ def _apply_bodies(mut st: Step, mut world: EmbedWorld, undo: Bool, mut cold: Lis
         var shape = _shape_data(world, x, k)
         x.images[k].im.shape = shape
         write_image(world.scene, unpack_body(e.handle), x.images[k].im)
-        _put_host(world, e.handle, x.images[k].user, x.images[k].material)
+        _put_host(world, e.handle, x.images[k].user, x.images[k].material, x.images[k].asset)
         cold.append(i)
         wake.append(i)
 
@@ -301,11 +367,13 @@ def _in_use(world: EmbedWorld, r: ColliderRow) -> Bool:
     return False
 
 
-def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32) raises:
+def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32, asset: UInt64) raises:
     if user != world.get_user(h):
         world.set_user(h, user)
     if material != world.get_material(h):
         world.set_material(h, material)
+    if asset != world.get_asset(h):
+        world.set_asset(h, asset)
 
 
 def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut cold: List[Int], mut wake: List[Int]) raises:
@@ -324,7 +392,7 @@ def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut co
         if (wants & W_TIER) != 0 and row.tier < len(world.scene.tier_period):
             world.scene._set_tier(i, row.tier)
         if (wants & W_HOST) != 0:
-            _put_host(world, e.handle, row.user, row.material)
+            _put_host(world, e.handle, row.user, row.material, row.asset)
         if (wants & W_COLD) != 0:
             cold.append(i)
         if (wants & W_WAKE) != 0:

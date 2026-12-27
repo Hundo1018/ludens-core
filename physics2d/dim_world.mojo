@@ -66,6 +66,7 @@ from .shape2d import (
     len2,
     PI,
 )
+from .gain import root, shrink_gain
 from .dim_math import (
     BivW,
     TanW,
@@ -88,6 +89,7 @@ from .dim_math import (
     as_vec3,
     inv_i_free,
     kinetic,
+    bdot,
     biv_recip,
     ang_speed,
     ang_finite,
@@ -101,6 +103,10 @@ from .dim_math import (
     tangent,
     turn_rate,
     Soft,
+    SolverAim,
+    PAIR_EVEN,
+    PAIR_ROUNDS,
+    PAIR_IMPACT,
 )
 from .dim_joint import (
     Joint,
@@ -640,12 +646,14 @@ struct SolverPoint[D: Int](Anchored, Copyable, ImplicitlyCopyable, Movable):
     var total: Real  # normal impulse of the tick so far, all substeps (events only)
     var total_t: TT[Self.D]
     var on_a: VT[Self.D]  # the anchor in A's body frame, D = 3 (`match_points`)
+    var aim: SolverAim  # of this substep
 
     def __init__(out self, ra: VT[Self.D], rb: VT[Self.D], adjusted_sep: Real, id: UInt32):
         self.stick = False
         self.total = 0
         self.total_t = TT[Self.D](0)
         self.on_a = VT[Self.D](0)
+        self.aim = SolverAim(0, 1, 0)
         self.ra = ra
         self.rb = rb
         self.adjusted_sep = adjusted_sep
@@ -768,13 +776,6 @@ def _cmp_pair(a: _KeyPair, b: _KeyPair) -> Bool:
     return a.second.before(b.second)
 
 
-def _root(parent: List[Int], i: Int) -> Int:
-    var r = i
-    while parent[r] != r:
-        r = parent[r]
-    return r
-
-
 @fieldwise_init
 struct JointId(Copyable, ImplicitlyCopyable, Movable):
     var slot: Int
@@ -816,6 +817,9 @@ struct World[D: Int](Movable):
     var continuous: Bool  # stop fast bodies at static geometry at the end of a tick (`_sweep`)
     var _impact: Bool  # a contact of this tick will rebound (`_restitution`)
     var _lost: List[Float64]  # energy each body lost to contacts this tick
+    var _given: List[Float64]  # kinetic energy at the start of the tick, and what gravity and forces added since (`_limit_gain`)
+    var _pushed: List[Bool]  # per contact row: does it start the tick with an impulse
+    var _worked_on: List[Bool]  # per body: `MixedWorld` pushes it, so what it gains is not known here
     var _energy: List[Float64]  # its kinetic energy when last booked
     var sweep_hits: Int  # bodies `_sweep` has stopped since the world was made
     var cscale: List[Real]
@@ -952,6 +956,9 @@ struct World[D: Int](Movable):
         self.continuous = True
         self._impact = False
         self._lost = List[Float64]()
+        self._given = List[Float64]()
+        self._pushed = List[Bool]()
+        self._worked_on = List[Bool]()
         self._energy = List[Float64]()
         self.sweep_hits = 0
         self.cscale = List[Real]()
@@ -1921,6 +1928,7 @@ struct World[D: Int](Movable):
             self._solve(inv_h, soft, static_soft, False)
             self._book_impulses()
         self._restitution()
+        self._limit_gain()
         self._finish_joints(dt)
         self._finalize(dt)
         if self.events_on:
@@ -2111,6 +2119,14 @@ struct World[D: Int](Movable):
         self._refresh_shape(i)
         if fits and (at == Place.static or at == Place.sleep) and not self._moves(i):
             self._place(i)
+
+    def _shift_map(mut self, d: Vec2):
+        """The tile map moves by `d`, and the changes to it that the next step
+        looks at with it. Wakes nobody."""
+        self.tiles.origin = self.tiles.origin + d
+        for k in range(len(self._new_squares)):
+            var b = self._new_squares[k]
+            self._new_squares[k] = AABB[2](b.min + d, b.max + d)
 
     def _settle(mut self, dt: Real):
         """Parts the bodies into those that this step computes (`_active`) and
@@ -2748,26 +2764,26 @@ struct World[D: Int](Movable):
                         flies[b] = True
                 touching = True
             if touching and not thrown:
-                var ra = _root(parent, a)
-                var rb = _root(parent, b)
+                var ra = root(parent, a)
+                var rb = root(parent, b)
                 if ra != rb:
                     parent[max(ra, rb)] = min(ra, rb)
         var gmax = List[Real](length=n, fill=0)
         for k in range(len(self._active)):
             var i = self._active[k]
             if self.motion[i] == Motion.dynamic:
-                var r = _root(parent, i)
+                var r = root(parent, i)
                 gmax[r] = max(gmax[r], self.mass[i])
                 if i < len(self.ext_mass):
                     gmax[r] = max(gmax[r], self.ext_mass[i])
         for k in range(len(self._active)):
             var i = self._active[k]
             if held[i] and self.motion[i] == Motion.dynamic:
-                held[_root(parent, i)] = True
+                held[root(parent, i)] = True
         for k in range(len(self._active)):
             var i = self._active[k]
-            if self.motion[i] == Motion.dynamic and self.mass[i] > 0 and held[_root(parent, i)] and not flies[i]:
-                var mc = max(self.mass[i], gmax[_root(parent, i)] / self.max_mass_ratio)
+            if self.motion[i] == Motion.dynamic and self.mass[i] > 0 and held[root(parent, i)] and not flies[i]:
+                var mc = max(self.mass[i], gmax[root(parent, i)] / self.max_mass_ratio)
                 self.cscale[i] = self.mass[i] / mc
         return prev^
 
@@ -2815,6 +2831,8 @@ struct World[D: Int](Movable):
                 for p in range(ct.first, ct.first + ct.count):
                     self.points[p].on_a = rebind[Self.V](rebind[Quat](self.q[a]).conjugate().rotate(rebind[Vec3](self.points[p].ra)))
             var from_points = self._old_points(old, ct)
+            if old >= 0:
+                self.contacts[k].turn = self.prev_contacts[old].turn * keep
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var kn = self._im_along(a, ma, n) + self._im_along(b, mb, n) + inv_i_quad[Self.D](ia, wedge[Self.D](sp.ra, n)) * sa + inv_i_quad[Self.D](ib, wedge[Self.D](sp.rb, n)) * sb
@@ -2846,6 +2864,8 @@ struct World[D: Int](Movable):
                                 sp.normal_impulse *= keep
                                 comptime for ti in range(Self.D - 1):
                                     sp.tangent_impulse[ti] *= keep
+                elif old >= 0:
+                    self.contacts[k].turn = Self.B(0)
                 self.points[p] = sp
         if self._impact:
             self._lost.resize(len(self.alive), 0)
@@ -2853,6 +2873,7 @@ struct World[D: Int](Movable):
             for k in range(len(self._active)):
                 self._lost[self._active[k]] = 0
             self._take_energy()
+        self._begin_gain()
 
     @always_inline
     def _old_contact(self, ct: Contact[Self.D]) -> Int:
@@ -2911,7 +2932,9 @@ struct World[D: Int](Movable):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var v = self.v[i] + (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            var dv = (self.gravity * self.gravity_scale[i] + self.force[i] * self.inv_m[i]) * h
+            self._given[i] += Float64(self.mass[i] * vdot[Self.D](dv, self.v[i] + dv * Real(0.5)))
+            var v = self.v[i] + dv
             var w = self.w[i] + ang_accel[Self.D](self.inv_i[i], self.torque[i], h)
             v = v * (Real(1) / (Real(1) + h * self.lin_damp[i]))
             w = w * (Real(1) / (Real(1) + h * self.ang_damp[i]))
@@ -2947,8 +2970,10 @@ struct World[D: Int](Movable):
         """Rolling and spin resistance of contact `k`: angular impulses
         against the pair's relative turn, about the tangents (3D: a disk) at
         most `rolling` x the normal impulse, about the normal at most
-        `spinning` x it. Not carried over from the last substep: the rows
-        see the torque of the warm-started friction and take it whole."""
+        `spinning` x it. Carried over from the last substep and tick as the
+        other rows are: begun at zero, what joints and other contacts add
+        within a substep was left as speed, and a chain over a step crept
+        for good (#381)."""
         var ct = self.contacts[k]
         var load: Real = 0
         for p in range(ct.first, ct.first + ct.count):
@@ -3002,9 +3027,9 @@ struct World[D: Int](Movable):
 
     def _warm_start_rows[rich: Bool](mut self):
         for k in range(len(self.contacts)):
-            if rich:
-                self.contacts[k].turn = Self.B(0)
             var ct = self.contacts[k]
+            if rich and (ct.rolling > 0 or ct.spinning > 0):
+                self._apply_turn(ct.a, ct.b, ct.turn)
             for p in range(ct.first, ct.first + ct.count):
                 var sp = self.points[p]
                 var j = ct.normal * sp.normal_impulse
@@ -3021,75 +3046,128 @@ struct World[D: Int](Movable):
             self._solve_rows[False](inv_h, soft, static_soft, use_bias)
 
     def _solve_rows[rich: Bool](mut self, inv_h: Real, soft: Soft, static_soft: Soft, use_bias: Bool):
-        for k in range(len(self.contacts)):
-            var ct = self.contacts[k]
-            var a = ct.a
-            var b = ct.b
-            var n = ct.normal
-            var s = static_soft if ct.static_pair else soft
-            # current anchors: rotate by the rotation since prepare
-            var dca = Self.V(0)
-            var dcb = Self.V(0)
-            var dqa = rot_identity[Self.D]()
-            var dqb = rot_identity[Self.D]()
-            if a >= 0:
-                dca = self.c[a] - self.c0[a]
-                dqa = rot_delta[Self.D](self.q[a], self.q0[a])
-            if b >= 0:
-                dcb = self.c[b] - self.c0[b]
-                dqb = rot_delta[Self.D](self.q[b], self.q0[b])
-            for p in range(ct.first, ct.first + ct.count):
-                var sp = self.points[p]
-                var ta = sp.ra
-                var tb = sp.rb
-                if ct.round:
-                    if a >= 0:
-                        ta = shape_core_arm[Self.D](self.world_shape[a], ta, n)
-                    if b >= 0:
-                        tb = shape_core_arm[Self.D](self.world_shape[b], tb, -n)
-                var pra = rot_rotate[Self.D](dqa, ta)
-                var prb = rot_rotate[Self.D](dqb, tb)
-                var d = (dcb - dca) + (prb - tb) - (pra - ta)
-                var sep = vdot[Self.D](d, n) + sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, n)
-                var bias: Real = 0
-                var mass_scale: Real = 1
-                var impulse_scale: Real = 0
-                if sep > 0:
-                    bias = sep * inv_h
-                elif use_bias:
-                    bias = max(s.bias_rate * sep, -self.max_push)
-                    mass_scale = s.mass_scale
-                    impulse_scale = s.impulse_scale
-                var va = self._vel(a)
-                var vb = self._vel(b)
-                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
-                var vn = vdot[Self.D](dv, n)
-                var imp = -sp.normal_mass * mass_scale * (vn + bias) - impulse_scale * sp.normal_impulse
-                var new_imp = max(sp.normal_impulse + imp, Real(0))
-                imp = new_imp - sp.normal_impulse
-                sp.normal_impulse = new_imp
-                sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
-                self._apply[rich](a, b, sp.ra, sp.rb, n * imp)
-                self.points[p] = sp
-            if rich and (ct.rolling > 0 or ct.spinning > 0):
-                self._solve_turn(k)
-            comptime for ti in range(Self.D - 1):
-                var t = tangent[Self.D](n, ti)
+        """The contacts of one pair follow each other: a body has one for each
+        cell of a tile map that it stands on. Their normal rows are solved
+        together, then their friction."""
+        var k = 0
+        while k < len(self.contacts):
+            var first = k
+            var a = self.contacts[k].a
+            var b = self.contacts[k].b
+            var points = 0
+            var hit = False
+            while k < len(self.contacts) and self.contacts[k].a == a and self.contacts[k].b == b:
+                points += self.contacts[k].count
+                hit = self._solve_normals[rich](k, inv_h, soft, static_soft, use_bias) or hit
+                k += 1
+            if hit and points > 1:
+                self._even_out[rich](first, k)
+            for i in range(first, k):
+                self._solve_friction[rich](i)
+
+    @always_inline
+    def _solve_normals[rich: Bool](mut self, k: Int, inv_h: Real, soft: Soft, static_soft: Soft, use_bias: Bool) -> Bool:
+        """The normal rows of contact k once, and whether one of them took more
+        than `PAIR_IMPACT` of approach speed."""
+        var ct = self.contacts[k]
+        var a = ct.a
+        var b = ct.b
+        var n = ct.normal
+        var s = static_soft if ct.static_pair else soft
+        # current anchors: rotate by the rotation since prepare
+        var dca = Self.V(0)
+        var dcb = Self.V(0)
+        var dqa = rot_identity[Self.D]()
+        var dqb = rot_identity[Self.D]()
+        if a >= 0:
+            dca = self.c[a] - self.c0[a]
+            dqa = rot_delta[Self.D](self.q[a], self.q0[a])
+        if b >= 0:
+            dcb = self.c[b] - self.c0[b]
+            dqb = rot_delta[Self.D](self.q[b], self.q0[b])
+        var hit = False
+        for p in range(ct.first, ct.first + ct.count):
+            var sp = self.points[p]
+            var ta = sp.ra
+            var tb = sp.rb
+            if ct.round:
+                if a >= 0:
+                    ta = shape_core_arm[Self.D](self.world_shape[a], ta, n)
+                if b >= 0:
+                    tb = shape_core_arm[Self.D](self.world_shape[b], tb, -n)
+            var pra = rot_rotate[Self.D](dqa, ta)
+            var prb = rot_rotate[Self.D](dqb, tb)
+            var d = (dcb - dca) + (prb - tb) - (pra - ta)
+            var sep = vdot[Self.D](d, n) + sp.adjusted_sep + vdot[Self.D](sp.rb - sp.ra, n)
+            var aim = SolverAim(0, 1, 0)
+            if sep > 0:
+                aim.bias = sep * inv_h
+            elif use_bias:
+                aim = SolverAim(max(s.bias_rate * sep, -self.max_push), s.mass_scale, s.impulse_scale)
+            var va = self._vel(a)
+            var vb = self._vel(b)
+            var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+            var vn = vdot[Self.D](dv, n)
+            var imp = -sp.normal_mass * aim.mass_scale * (vn + aim.bias) - aim.impulse_scale * sp.normal_impulse
+            var new_imp = max(sp.normal_impulse + imp, Real(0))
+            imp = new_imp - sp.normal_impulse
+            sp.normal_impulse = new_imp
+            sp.max_normal_impulse = max(sp.max_normal_impulse, imp)
+            sp.aim = aim
+            self._apply[rich](a, b, sp.ra, sp.rb, n * imp)
+            self.points[p] = sp
+            hit = hit or abs(imp) > PAIR_IMPACT * sp.normal_mass
+        return hit
+
+    def _even_out[rich: Bool](mut self, first: Int, end: Int):
+        """Solves the normal rows of one pair, contacts `first` to `end`, until
+        its points agree. Solved once each, the first point takes most of an
+        impact and the others cannot give all of it back: a column 1 m high
+        that fell 1 m, exactly level, got 4.4 rad/s and fell over (#321)."""
+        for _ in range(PAIR_ROUNDS):
+            var load: Real = 0
+            var most: Real = 0
+            for k in range(first, end):
+                var ct = self.contacts[k]
                 for p in range(ct.first, ct.first + ct.count):
                     var sp = self.points[p]
-                    var va = self._vel(a)
-                    var vb = self._vel(b)
+                    var va = self._vel(ct.a)
+                    var vb = self._vel(ct.b)
                     var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
-                    var vt = vdot[Self.D](dv, t)
-                    if rich:
-                        vt += vdot[Self.D](ct.belt, t)
-                    var imp = -sp.tangent_mass[ti] * vt
-                    var max_f = (ct.static_friction if rich and sp.stick else ct.friction) * sp.normal_impulse
-                    var new_imp = min(max(sp.tangent_impulse[ti] + imp, -max_f), max_f)
-                    imp = new_imp - sp.tangent_impulse[ti]
-                    sp.tangent_impulse[ti] = new_imp
-                    self._apply[rich](a, b, sp.ra, sp.rb, t * imp)
-                    self.points[p] = sp
+                    var vn = vdot[Self.D](dv, ct.normal)
+                    var imp = -sp.normal_mass * sp.aim.mass_scale * (vn + sp.aim.bias) - sp.aim.impulse_scale * sp.normal_impulse
+                    var new_imp = max(sp.normal_impulse + imp, Real(0))
+                    imp = new_imp - sp.normal_impulse
+                    load += new_imp
+                    most = max(most, abs(imp))
+                    self.points[p].normal_impulse = new_imp
+                    self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, ct.normal * imp)
+            if not (most > PAIR_EVEN * load):
+                return
+
+    @always_inline
+    def _solve_friction[rich: Bool](mut self, k: Int):
+        """The rolling, spin and friction rows of contact k."""
+        if rich and (self.contacts[k].rolling > 0 or self.contacts[k].spinning > 0):
+            self._solve_turn(k)
+        var ct = self.contacts[k]
+        comptime for ti in range(Self.D - 1):
+            var t = tangent[Self.D](ct.normal, ti)
+            for p in range(ct.first, ct.first + ct.count):
+                var sp = self.points[p]
+                var va = self._vel(ct.a)
+                var vb = self._vel(ct.b)
+                var dv = (vb[0] + ang_cross[Self.D](vb[1], sp.rb)) - (va[0] + ang_cross[Self.D](va[1], sp.ra))
+                var vt = vdot[Self.D](dv, t)
+                if rich:
+                    vt += vdot[Self.D](ct.belt, t)
+                var imp = -sp.tangent_mass[ti] * vt
+                var max_f = (ct.static_friction if rich and sp.stick else ct.friction) * sp.normal_impulse
+                var new_imp = min(max(sp.tangent_impulse[ti] + imp, -max_f), max_f)
+                imp = new_imp - sp.tangent_impulse[ti]
+                sp.tangent_impulse[ti] = new_imp
+                self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, t * imp)
+                self.points[p] = sp
 
     def _integrate_positions(mut self, h: Real):
         """The world inverse inertia stays as `_prepare` saw it until the
@@ -3138,6 +3216,79 @@ struct World[D: Int](Movable):
                 self.points[p] = sp
         self._limit_rebound(v0, w0)
 
+    def _begin_gain(mut self):
+        var n = len(self.alive)
+        self._given.resize(n, 0)
+        self._worked_on.resize(n, False)
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            self._worked_on[i] = False
+            if self.motion[i] == Motion.dynamic:
+                self._given[i] = self._kinetic(i)
+        self._pushed.clear()
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var push = False
+            for p in range(ct.first, ct.first + ct.count):
+                push = push or self.points[p].normal_impulse > 0
+            self._pushed.append(push)
+
+    def _limit_gain(mut self):
+        """`physics2d.gain`. Not limited: a group with a joint (springs and
+        motors), a belt, a moving kinematic body, a body with a torque or one
+        that touches a body of another dimension."""
+        var tol = Float64(self.lin_sleep_tol) * Float64(self.lin_sleep_tol)
+        var bodies = List[Int](capacity=len(self._active))
+        var some = False
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            if self.motion[i] != Motion.dynamic:
+                continue
+            bodies.append(i)
+            var now = self._kinetic(i)
+            some = some or (now > 0.5 * Float64(self.mass[i]) * tol and now > self._given[i])
+        if not some:
+            return
+        var n = len(self.alive)
+        var parent = List[Int](length=n, fill=0)
+        for k in range(len(self._active)):
+            parent[self._active[k]] = self._active[k]
+        var fixed = List[Bool](length=n, fill=False)
+        var driven = List[Bool](length=n, fill=False)
+        var touched = List[Bool](length=n, fill=False)
+        for k in range(len(self.contacts)):
+            var ct = self.contacts[k]
+            var hit = self._pushed[k]
+            for p in range(ct.first, ct.first + ct.count):
+                hit = hit or self.points[p].max_normal_impulse > 0
+            if not hit:
+                continue
+            var da = ct.a >= 0 and self.motion[ct.a] == Motion.dynamic
+            var db = ct.b >= 0 and self.motion[ct.b] == Motion.dynamic
+            var i = ct.a if da else ct.b
+            touched[i] = True
+            if vdot[Self.D](ct.belt, ct.belt) > 0:
+                driven[i] = True
+            if da and db:
+                var ra = root(parent, ct.a)
+                var rb = root(parent, ct.b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+            else:
+                fixed[i] = True
+                var o = ct.b if da else ct.a
+                if o >= 0 and self._moves(o):
+                    driven[i] = True
+        for k in range(len(self.joints)):
+            if self.joints[k].active:
+                driven[self.joints[k].a] = True
+                driven[self.joints[k].b] = True
+        for k in range(len(bodies)):
+            var i = bodies[k]
+            fixed[i] = fixed[i] or (self._locks and self.locked[i])
+            driven[i] = driven[i] or self._worked_on[i] or bdot[Self.D](self.torque[i], self.torque[i]) > 0
+        shrink_gain[Self.D](bodies, self._given, parent, touched, fixed, driven, tol, self.mass, self.inertia, self.q0, self.v, self.w)
+
     def _limit_rebound(mut self, v0: List[Self.V], w0: List[Self.B]):
         var n = len(self.alive)
         var parent = List[Int](length=n, fill=0)
@@ -3157,8 +3308,8 @@ struct World[D: Int](Movable):
             var i = ct.a if da else ct.b
             e2[i] = max(e2[i], Float64(ct.restitution) * Float64(ct.restitution))
             if da and db:
-                var ra = _root(parent, ct.a)
-                var rb = _root(parent, ct.b)
+                var ra = root(parent, ct.a)
+                var rb = root(parent, ct.b)
                 if ra != rb:
                     parent[max(ra, rb)] = min(ra, rb)
             else:
@@ -3174,8 +3325,8 @@ struct World[D: Int](Movable):
             var a = self.joints[k].a
             var b = self.joints[k].b
             if self.motion[a] == Motion.dynamic and self.motion[b] == Motion.dynamic:
-                var ra = _root(parent, a)
-                var rb = _root(parent, b)
+                var ra = root(parent, a)
+                var rb = root(parent, b)
                 if ra != rb:
                     parent[max(ra, rb)] = min(ra, rb)
         # energy of the group at rebound s: solved + s * lin + s^2 * quad
@@ -3186,7 +3337,7 @@ struct World[D: Int](Movable):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var r = _root(parent, i)
+            var r = root(parent, i)
             lost[r] += self._lost[i]
             driven[r] = driven[r] or driven[i]
             e2[r] = max(e2[r], e2[i])
@@ -3198,7 +3349,7 @@ struct World[D: Int](Movable):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic:
                 continue
-            var r = _root(parent, i)
+            var r = root(parent, i)
             var allowed = e2[r] * max(lost[r], Float64(0))
             if driven[r] or not (quad[r] > 0) or lin[r] + quad[r] <= allowed * (1 + REBOUND_SLACK):
                 continue

@@ -32,7 +32,13 @@ from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
-from embed.scene_io import SceneDoc, SceneField, export_scene, scene_from_fields, scene_to_fields, validate_scene
+from embed.cloths import ClothPin, ClothSpec
+from embed.characters import CharacterSpec
+from embed.partition import set_streaming, stop_streaming, store_scene, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
+from embed.ropes import RopeEnd, RopeHold, RopeSpec
+from embed.scene_io import SceneDoc, SceneField, check_assets, export_scene, scene_from_fields, scene_to_fields, validate_scene
 from embed.world import (
     EmbedWorld,
     TickEvent,
@@ -53,6 +59,7 @@ from embed.world import (
     PHASE_POST,
 )
 from embed.navigation import EmbedNav
+from physics.body_set import BodyId
 from physics.joint_ext import MotorMode
 from embed.transfer import XFER_OK, transfer_check, transfer_load, transfer_save
 from diag.counters import COUNT as COUNTER_COUNT, counter_name
@@ -60,6 +67,7 @@ from diag.counters import COUNT as COUNTER_COUNT, counter_name
 comptime Handle = type_of(alloc[NoneType](Layout[NoneType](length=1)).unsafe_leak())
 comptime F32Ptr = Pointer[Float32, MutAnyOrigin]
 comptime I64Ptr = Pointer[Int64, MutAnyOrigin]
+comptime F64Ptr = Pointer[Float64, MutAnyOrigin]
 comptime I32Ptr = Pointer[Int32, MutAnyOrigin]
 comptime U8Ptr = Pointer[UInt8, MutAnyOrigin]
 comptime U64Ptr = Pointer[UInt64, MutAnyOrigin]
@@ -1836,6 +1844,99 @@ def ld_joint_set_break(h: Optional[Handle], j: Int64, force: Float32, torque: Fl
     except e:
         return Int32(_fail(p, LD_ERR_ARG, String(e)))
 
+# ------------------------------------------- 0.11: shape assets (17.97, slice 6)
+
+
+def _int_list(a: Optional[I32Ptr], n: Int64) -> List[Int]:
+    var out = List[Int](capacity=Int(n))
+    if case .some(p) = a:
+        for i in range(Int(n)):
+            out.append(Int(p.unsafe_offset(i)[]))
+    return out^
+
+
+@export
+def ld_asset_define_hull(h: Optional[Handle], asset: UInt64, verts_xyz: Optional[F32Ptr], nverts: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not verts_xyz or nverts < 0:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_hull: vertices are null"))
+    try:
+        p[].w.define_hull(asset, _vec_list(verts_xyz, nverts))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_asset_define_trimesh(
+    h: Optional[Handle], asset: UInt64, verts_xyz: Optional[F32Ptr], nverts: Int64, tris: Optional[I32Ptr], nidx: Int64
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not verts_xyz or not tris or nverts < 0 or nidx < 0:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_trimesh: vertices or indices are null"))
+    try:
+        p[].w.define_trimesh(asset, _vec_list(verts_xyz, nverts), _int_list(tris, nidx))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_asset_define_heightfield(
+    h: Optional[Handle], asset: UInt64, heights: Optional[F32Ptr], nx: Int32, nz: Int32, cell: Float32, ox: Float32, oz: Float32
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not heights or nx < 2 or nz < 2:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_asset_define_heightfield: need heights and nx, nz >= 2"))
+    var hs = List[Real](capacity=Int(nx) * Int(nz))
+    for i in range(Int(nx) * Int(nz)):
+        hs.append(Real(heights.value().unsafe_offset(i)[]))
+    try:
+        p[].w.define_heightfield(asset, hs, Int(nx), Int(nz), Real(cell), Real(ox), Real(oz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_body_add_asset(
+    h: Optional[Handle], asset: UInt64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32,
+    qw: Float32, mass: Float32, is_static: Int32,
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.add_asset(asset, _v(px, py, pz), Quat(Real(qx), Real(qy), Real(qz), Real(qw)), Real(mass), is_static != 0)
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_body_get_asset(h: Optional[Handle], b: Int64, dst: Optional[U64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_body_get_asset: null output"))
+    try:
+        dst.value()[] = p[].w.get_asset(b)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+
+
 # ------------------------------------------- 0.10: entities (17.97, step 2)
 
 
@@ -2357,6 +2458,7 @@ def ld_world_change_level(
         var doc = _scene_doc(rows, n)
         if dst and Int(cap) < _spawn_count(doc):
             return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_change_level: capacity below the number of entities in the scene"))
+        check_assets(p[].w, doc)
         code = LD_ERR_STATE
         var got = change_level(p[].w, doc)
         if out_root:
@@ -2412,3 +2514,583 @@ def ld_world_kept_joint(h: Optional[Handle], old: Int64) abi("C") -> Int64:
     if old < 0 or Int(old) >= len(p[].kept.joints) or p[].kept.joints[Int(old)] < 0:
         return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_joint: it did not stay in the last level change"))
     return Int64(p[].kept.joints[Int(old)])
+
+
+# ------------------------------------------- 0.12: ropes (17.97, slice 7)
+def _rope_end(p: WPtr, hold: Int32, b: Int64, at: Vec3) raises -> RopeEnd:
+    var h = RopeHold.from_code(Int(hold))
+    return p[].w.rope_end(b, at) if h == RopeHold.body else RopeEnd(h, BodyId(-1, 0), at)
+
+
+def _rope_there(p: WPtr, rope: Int64, who: String) -> Int32:
+    if rope >= 0 and Int(rope) < len(p[].w.ropes) and p[].w.ropes[Int(rope)].alive:
+        return Int32(LD_OK)
+    return Int32(_fail(p, LD_ERR_STALE, who + ": unknown or removed rope"))
+
+
+@export
+def ld_rope_add(
+    h: Optional[Handle], hold_a: Int32, a: Int64, ax: Float32, ay: Float32, az: Float32, hold_b: Int32, b: Int64, bx: Float32,
+    by: Float32, bz: Float32, length: Float32, segments: Int32, mass: Float32, radius: Float32, compliance: Float32,
+    break_tension: Float32,
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    for e in [(hold_a, a), (hold_b, b)]:
+        if Int(e[0]) == RopeHold.body.code() and not p[].w.is_alive(e[1]):
+            return Int64(_fail(p, LD_ERR_STALE, "ld_rope_add: stale or unknown body handle"))
+    try:
+        var spec = RopeSpec(Real(length), Int(segments), Real(mass), Real(radius), Real(compliance), Real(break_tension))
+        return Int64(p[].w.add_rope(_rope_end(p, hold_a, a, _v(ax, ay, az)), _rope_end(p, hold_b, b, _v(bx, by, bz)), spec))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_remove(h: Optional[Handle], rope: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_remove")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.remove_rope(Int(rope))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_cut(h: Optional[Handle], rope: Int64, segment: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_cut")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.cut_rope(Int(rope), Int(segment))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_rope_is_cut(h: Optional[Handle], rope: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_is_cut")
+    if there != LD_OK:
+        return there
+    return Int32(Int(p[].w.ropes[Int(rope)].is_cut()))
+
+
+@export
+def ld_rope_get_points(h: Optional[Handle], rope: Int64, out_xyz: Optional[F32Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var there = _rope_there(p, rope, "ld_rope_get_points")
+    if there != LD_OK:
+        return Int64(there)
+    ref x = p[].w.ropes[Int(rope)].rope.x
+    if not out_xyz and cap == 0:
+        return Int64(len(x))
+    if not out_xyz or cap < 0:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_rope_get_points: null output"))
+    if Int(cap) < len(x):
+        return Int64(_fail(p, LD_ERR_BUFFER, "ld_rope_get_points: need room for " + String(len(x)) + " points"))
+    for i in range(len(x)):
+        for k in range(3):
+            out_xyz.value().unsafe_offset(3 * i + k)[] = Float32(x[i][k])
+    return Int64(len(x))
+
+
+@export
+def ld_world_rope_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(o.value()[].w.rope_count())
+
+
+@export
+def ld_world_kept_rope(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if old < 0 or Int(old) >= len(p[].kept.ropes) or p[].kept.ropes[Int(old)] < 0:
+        return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_rope: it did not stay in the last level change"))
+    return Int64(p[].kept.ropes[Int(old)])
+
+
+# ------------------------------------------- 0.13: cloths (17.97, slice 8)
+def _cloth_there(p: WPtr, cloth: Int64, who: String) -> Int32:
+    if cloth >= 0 and Int(cloth) < len(p[].w.cloths) and p[].w.cloths[Int(cloth)].alive:
+        return Int32(LD_OK)
+    return Int32(_fail(p, LD_ERR_STALE, who + ": unknown or removed cloth"))
+
+
+def _cloth_spec(at: F32Ptr) -> ClothSpec:
+    """`ld_cloth_spec`: 12 floats and an int32."""
+    var n = List[Real](capacity=9)
+    for i in range(9):
+        n.append(Real(at.unsafe_offset(i)[]))
+    var wind = _v(at.unsafe_offset(9)[], at.unsafe_offset(10)[], at.unsafe_offset(11)[])
+    return ClothSpec.of(n, wind, at.unsafe_offset(12).unsafe_bitcast[Int32]()[] != 0)
+
+
+def _cloth_pins(
+    p: WPtr, who: String, verts: Optional[I32Ptr], bodies: Optional[I64Ptr], n: Int64, mut out_pins: List[ClothPin]
+) raises -> Int:
+    """The pins a host names; LD_OK, or why not."""
+    if n < 0 or (n > 0 and not verts):
+        return _fail(p, LD_ERR_ARG, who + ": pin vertices are null")
+    for i in range(Int(n)):
+        var v = Int(verts.value().unsafe_offset(i)[])
+        var b = bodies.value().unsafe_offset(i)[] if bodies else Int64(-1)
+        if b < 0:
+            out_pins.append(ClothPin.point(v))
+        elif p[].w.is_alive(b):
+            out_pins.append(p[].w.cloth_pin(v, b))
+        else:
+            return _fail(p, LD_ERR_STALE, who + ": stale or unknown body handle")
+    return LD_OK
+
+
+@export
+def ld_cloth_add(
+    h: Optional[Handle], verts_xyz: Optional[F32Ptr], nverts: Int64, tris: Optional[I32Ptr], nidx: Int64, pin_verts: Optional[I32Ptr],
+    pin_bodies: Optional[I64Ptr], npins: Int64, spec: Optional[F32Ptr],
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if not verts_xyz or not tris or not spec or nverts < 0 or nidx < 0:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_cloth_add: vertices, indices or spec are null"))
+    try:
+        var pins = List[ClothPin]()
+        var ok = _cloth_pins(p, "ld_cloth_add", pin_verts, pin_bodies, npins, pins)
+        if ok != LD_OK:
+            return Int64(ok)
+        return Int64(p[].w.add_cloth(_vec_list(verts_xyz, nverts), _int_list(tris, nidx), pins, _cloth_spec(spec.value())))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_cloth_add_asset(
+    h: Optional[Handle], asset: UInt64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32,
+    pin_verts: Optional[I32Ptr], pin_bodies: Optional[I64Ptr], npins: Int64, spec: Optional[F32Ptr],
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if not spec:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_cloth_add_asset: spec is null"))
+    try:
+        var pins = List[ClothPin]()
+        var ok = _cloth_pins(p, "ld_cloth_add_asset", pin_verts, pin_bodies, npins, pins)
+        if ok != LD_OK:
+            return Int64(ok)
+        var rot = Quat(Real(qx), Real(qy), Real(qz), Real(qw))
+        return Int64(p[].w.add_cloth_asset(asset, _v(px, py, pz), rot, pins, _cloth_spec(spec.value())))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_cloth_remove(h: Optional[Handle], cloth: Int64) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _cloth_there(p, cloth, "ld_cloth_remove")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.remove_cloth(Int(cloth))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_cloth_release(h: Optional[Handle], cloth: Int64, vertex: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _cloth_there(p, cloth, "ld_cloth_release")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.release_cloth(Int(cloth), Int(vertex))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_cloth_set_wind(h: Optional[Handle], cloth: Int64, x: Float32, y: Float32, z: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    var there = _cloth_there(p, cloth, "ld_cloth_set_wind")
+    if there != LD_OK:
+        return there
+    try:
+        p[].w.set_cloth_wind(Int(cloth), _v(x, y, z))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_cloth_torn_count(h: Optional[Handle], cloth: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var there = _cloth_there(p, cloth, "ld_cloth_torn_count")
+    if there != LD_OK:
+        return Int64(there)
+    return Int64(p[].w.cloths[Int(cloth)].cloth.torn_count())
+
+
+@export
+def ld_cloth_get_points(h: Optional[Handle], cloth: Int64, out_xyz: Optional[F32Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    var there = _cloth_there(p, cloth, "ld_cloth_get_points")
+    if there != LD_OK:
+        return Int64(there)
+    ref x = p[].w.cloths[Int(cloth)].cloth.x
+    if not out_xyz and cap == 0:
+        return Int64(len(x))
+    if not out_xyz or cap < 0:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_cloth_get_points: null output"))
+    if Int(cap) < len(x):
+        return Int64(_fail(p, LD_ERR_BUFFER, "ld_cloth_get_points: need room for " + String(len(x)) + " points"))
+    for i in range(len(x)):
+        for k in range(3):
+            out_xyz.value().unsafe_offset(3 * i + k)[] = Float32(x[i][k])
+    return Int64(len(x))
+
+
+@export
+def ld_world_cloth_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(o.value()[].w.cloth_count())
+
+
+@export
+def ld_world_kept_cloth(h: Optional[Handle], old: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if old < 0 or Int(old) >= len(p[].kept.cloths) or p[].kept.cloths[Int(old)] < 0:
+        return Int64(_fail(p, LD_ERR_STALE, "ld_world_kept_cloth: it did not stay in the last level change"))
+    return Int64(p[].kept.cloths[Int(old)])
+
+
+# ------------------------------------------------------------- characters (0.14)
+
+@export
+def ld_character_spec_default(out_spec: Optional[F32Ptr]) abi("C") -> Int32:
+    if not out_spec:
+        return Int32(LD_ERR_ARG)
+    var spec = CharacterSpec()
+    var at = out_spec.value()
+    var n = spec.numbers()
+    for i in range(len(n)):
+        at.unsafe_offset(i)[] = Float32(n[i])
+    var c = spec.counts()
+    var ints = at.unsafe_offset(len(n)).unsafe_bitcast[UInt32]()
+    for i in range(len(c)):
+        ints.unsafe_offset(i)[] = UInt32(c[i])
+    return Int32(LD_OK)
+
+
+def _character_spec(at: F32Ptr) raises -> CharacterSpec:
+    """`ld_character_spec`: 24 floats and six 32-bit integers, of which only the mask has no sign."""
+    var n = List[Real](capacity=24)
+    for i in range(24):
+        n.append(Real(at.unsafe_offset(i)[]))
+    var ints = at.unsafe_offset(24).unsafe_bitcast[Int32]()
+    var c = List[Int](capacity=6)
+    for i in range(6):
+        c.append(Int(ints.unsafe_offset(i)[]))
+    c[1] = Int(at.unsafe_offset(25).unsafe_bitcast[UInt32]()[])
+    return CharacterSpec.of(n, c)
+
+
+@export
+def ld_character_add(h: Optional[Handle], px: Float32, py: Float32, pz: Float32, spec: Optional[F32Ptr]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    try:
+        return p[].w.add_character(_v(px, py, pz), _character_spec(spec.value()) if spec else CharacterSpec())
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_character_set_input(h: Optional[Handle], c: Int64, vx: Float32, vy: Float32, vz: Float32, jump: Int32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.set_character_input(c, _v(vx, vy, vz), jump != 0)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_crouch(h: Optional[Handle], c: Int64, half_height: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        return Int32(1 if p[].w.crouch(c, Real(half_height)) else 0)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_ride(h: Optional[Handle], c: Int64, vehicle: Int64, sx: Float32, sy: Float32, sz: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        if p[].w.is_alive(c) and not p[].w.is_alive(vehicle):
+            return Int32(_fail(p, LD_ERR_STALE, "ld_character_ride: the vehicle is not a body"))
+        p[].w.ride(c, vehicle, _v(sx, sy, sz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_get_off(h: Optional[Handle], c: Int64, x: Float32, y: Float32, z: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        p[].w.get_off(c, _v(x, y, z))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_character_get_state(
+    h: Optional[Handle], c: Int64, out_mode: Optional[I32Ptr], out_on_ground: Optional[I32Ptr], out_ground: Optional[I64Ptr]
+) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    try:
+        var mode = p[].w.character_mode(c).code()
+        if out_mode:
+            out_mode.value()[] = Int32(mode)
+        if out_on_ground:
+            out_on_ground.value()[] = Int32(1 if p[].w.character_on_ground(c) else 0)
+        if out_ground:
+            out_ground.value()[] = p[].w.character_ground(c)
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, c, e))
+
+
+@export
+def ld_world_character_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    return Int64(len(o.value()[].w.characters))
+
+
+# ------------------------------------------- origin and partition (0.15)
+
+def _put_place(at: F64Ptr, p: WorldPos):
+    at.unsafe_offset(0)[] = p.x
+    at.unsafe_offset(1)[] = p.y
+    at.unsafe_offset(2)[] = p.z
+
+
+def _place(at: F64Ptr) -> WorldPos:
+    return WorldPos(at.unsafe_offset(0)[], at.unsafe_offset(1)[], at.unsafe_offset(2)[])
+
+
+@export
+def ld_world_shift_origin(h: Optional[Handle], dx: Float32, dy: Float32, dz: Float32) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if p[].in_step or p[].w.water_on:
+        return Int32(_fail(p, LD_ERR_STATE, "ld_world_shift_origin: called from a callback, or the world has a water tank"))
+    try:
+        p[].w.shift_origin(_v(dx, dy, dz))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_get_origin(h: Optional[Handle], dst: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_world_get_origin: out is null"))
+    _put_place(dst.value(), p[].w.origin)
+    return Int32(LD_OK)
+
+
+@export
+def ld_body_get_world_position(h: Optional[Handle], b: Int64, dst: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if not dst:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_body_get_world_position: out is null"))
+    try:
+        _put_place(dst.value(), p[].w.world_position(b))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_body_err(p, b, e))
+
+
+@export
+def ld_world_set_streaming(h: Optional[Handle], spec: Optional[F64Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if p[].in_step or (spec and p[].w.water_on):
+        return Int32(_fail(p, LD_ERR_STATE, "ld_world_set_streaming: called from a callback, or the world has a water tank"))
+    try:
+        if not spec:
+            if p[].w.stream.on:
+                stop_streaming(p[].w)
+            return Int32(LD_OK)
+        var at = spec.value()
+        var flags = at.unsafe_offset(3).unsafe_bitcast[Int32]()
+        var budget = Int(at.unsafe_offset(2).unsafe_bitcast[Int64]()[])
+        set_streaming(p[].w, StreamSpec(at.unsafe_offset(0)[], at.unsafe_offset(1)[], budget, flags[] != 0))
+        return Int32(LD_OK)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_stream(h: Optional[Handle], at: Optional[F64Ptr], n: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if p[].in_step or not p[].w.stream.on:
+        return Int64(_fail(p, LD_ERR_STATE, "ld_world_stream: called from a callback, or before ld_world_set_streaming"))
+    if n < 0 or (n > 0 and not at):
+        return Int64(_fail(p, LD_ERR_ARG, "ld_world_stream: no observers"))
+    var eyes = List[WorldPos](capacity=Int(n))
+    for k in range(Int(n)):
+        eyes.append(_place(at.value().unsafe_offset(3 * k)))
+    try:
+        stream(p[].w, eyes)
+        return Int64(len(p[].w.stream.events))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_store_scene(
+    h: Optional[Handle], rows: Optional[U8Ptr], n: Int64, at: Optional[F64Ptr], rot: Optional[F32Ptr]
+) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if p[].in_step or not p[].w.stream.on:
+        return Int64(_fail(p, LD_ERR_STATE, "ld_world_store_scene: called from a callback, or before ld_world_set_streaming"))
+    if not at:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_world_store_scene: at is null"))
+    try:
+        var turn = Quat.identity()
+        if rot:
+            var q = rot.value()
+            turn = _q(q.unsafe_offset(0)[], q.unsafe_offset(1)[], q.unsafe_offset(2)[], q.unsafe_offset(3)[])
+        return Int64(len(store_scene(p[].w, _scene_doc(rows, n), _place(at.value()), turn)))
+    except e:
+        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+
+
+@export
+def ld_world_unloaded_count(h: Optional[Handle]) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    return Int64(len(p[].w.stream.parcels))
+
+
+@export
+def ld_stream_event_get(h: Optional[Handle], i: Int64, out_parcel: Optional[I64Ptr], out_loaded: Optional[I32Ptr]) abi("C") -> Int32:
+    var o = _world(h)
+    if not o:
+        return Int32(_why(h))
+    var p = o.value()
+    if i < 0 or Int(i) >= len(p[].w.stream.events):
+        return Int32(_fail(p, LD_ERR_ARG, "ld_stream_event_get: no such event"))
+    ref e = p[].w.stream.events[Int(i)]
+    if out_parcel:
+        out_parcel.value()[] = Int64(e.parcel)
+    if out_loaded:
+        out_loaded.value()[] = Int32(1 if e.loaded else 0)
+    return Int32(LD_OK)
+
+
+@export
+def ld_stream_event_list(h: Optional[Handle], i: Int64, what: Int32, dst: Optional[I64Ptr], cap: Int64) abi("C") -> Int64:
+    var o = _world(h)
+    if not o:
+        return Int64(_why(h))
+    var p = o.value()
+    if i < 0 or Int(i) >= len(p[].w.stream.events) or what < 0 or what > 3:
+        return Int64(_fail(p, LD_ERR_ARG, "ld_stream_event_list: no such event or list"))
+    ref e = p[].w.stream.events[Int(i)]
+    if what == 0:
+        return _write_handles(p, e.entities, dst, cap, "ld_stream_event_list")
+    var out = List[Int64]()
+    for x in [e.joints.copy(), e.ropes.copy(), e.cloths.copy()][Int(what) - 1]:
+        out.append(Int64(x))
+    return _write_handles(p, out, dst, cap, "ld_stream_event_list")

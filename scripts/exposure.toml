@@ -87,7 +87,7 @@
 "gameplay.bike" = { status = "pending", issue = 159 }
 "gameplay.blackbox" = { status = "pending", issue = 159 }
 "gameplay.camera_rig" = { status = "pending", issue = 159 }
-"gameplay.character" = { status = "pending", issue = 159 }
+"gameplay.character" = { status = "exposed" }
 "gameplay.character2d" = { status = "pending", issue = 173 }
 "gameplay.checkpoint" = { status = "pending", issue = 159 }
 "gameplay.combat" = { status = "pending", issue = 159 }
@@ -101,10 +101,10 @@
 "gameplay.interpolation" = { status = "pending", issue = 159 }
 "gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
-"gameplay.large_world" = { status = "pending", issue = 159 }
+"gameplay.large_world" = { status = "exposed" }
 "gameplay.level_flow" = { status = "exposed" }
 "gameplay.loc_keys" = { status = "pending", issue = 159 }
-"gameplay.movement" = { status = "pending", issue = 159 }
+"gameplay.movement" = { status = "exposed" }
 "gameplay.netcode" = { status = "pending", issue = 159 }
 "gameplay.objectives" = { status = "exposed" }
 "gameplay.phys_character" = { status = "pending", issue = 159 }
@@ -211,7 +211,7 @@
 "physics.chain" = { status = "pending", issue = 159 }
 "physics.chain_scene" = { status = "pending", issue = 159 }
 "physics.chain_shapes" = { status = "pending", issue = 159 }
-"physics.cloth" = { status = "pending", issue = 159 }
+"physics.cloth" = { status = "exposed" }
 "physics.cloth_air" = { status = "pending", issue = 159 }
 "physics.cloth_air_parts" = { status = "pending", issue = 159 }
 "physics.cloth_anchor" = { status = "pending", issue = 159 }
@@ -232,7 +232,7 @@
 "physics.fem_pd" = { status = "pending", issue = 159 }
 "physics.fem_scene" = { status = "pending", issue = 159 }
 "physics.fem_visco" = { status = "pending", issue = 159 }
-"physics.fields" = { status = "pending", issue = 159 }
+"physics.fields" = { status = "exposed" }
 "physics.flip" = { status = "exposed" }
 "physics.flip3" = { status = "pending", issue = 159 }
 "physics.flip_apic" = { status = "pending", issue = 159 }
@@ -269,7 +269,7 @@
 "physics.resources" = { status = "pending", issue = 159 }
 "physics.rigid6" = { status = "exposed" }
 "physics.rigid_air_part" = { status = "pending", issue = 159 }
-"physics.rope" = { status = "pending", issue = 159 }
+"physics.rope" = { status = "exposed" }
 "physics.rope_twist" = { status = "pending", issue = 159 }
 "physics.screw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.sediment" = { status = "pending", issue = 159 }
@@ -302,6 +302,7 @@
 "physics2d.dim_tiles" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.flyby" = { status = "internal", reason = "World2、World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
+"physics2d.gain" = { status = "internal", reason = "World[D] 與 World2 的動能上限,只經由它們使用" }
 "physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
 "physics2d.capsule3" = { status = "internal", reason = "MixedWorld 裡膠囊的影子與截面,只經由 dim_mixed 與 dim_over 使用" }

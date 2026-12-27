@@ -29,8 +29,7 @@ without a scene: pins, attachments frozen, wind, no collision).
 from std.math import sqrt, isfinite, atan2
 from std.collections import Dict
 from geometry.vec import Real, Vec3, dot, cross
-from collision.world_query import QueryFilter, overlap_sphere, point_distance
-from collision.collider_set import Pose3
+from collision.world_query import QueryFilter, QueryIndex, overlap_sphere_indexed, point_distance
 from collision.broadphase import BroadPhase
 from .rigid6 import Body6
 from .solver6 import ContactScene6
@@ -60,11 +59,17 @@ enum BendModel(Equatable, ImplicitlyCopyable, Writable):
     case dihedral
 
 
+def _rouse[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], i: Int):
+    sc.bset.sleeping[i] = False
+    sc.bset.sleep_mixed = True  # #180: one body's sleep state set
+    sc.bset.sleep_timer[i] = 0
+
+
 def _len(v: Vec3) -> Real:
     return sqrt(dot(v, v))
 
 
-struct MeshCloth(ContinuumSolver):
+struct MeshCloth(ContinuumSolver, Copyable):
     var x: List[Vec3]
     var prev: List[Vec3]
     var v: List[Vec3]
@@ -574,16 +579,19 @@ struct MeshCloth(ContinuumSolver):
     def step[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], dt: Real, gravity: Vec3):
         """Advance `dt` against the scene: attachments follow their bodies,
         vertices collide with every collider (one-way, with friction)."""
+        self.step_with(sc, sc.query_index(), dt, gravity)
+
+    def step_with[B: Body6, BP: BroadPhase](
+        mut self, sc: ContactScene6[B, BP], near: QueryIndex, dt: Real, gravity: Vec3, glide: Bool = False
+    ):
+        """`step` with an index of the scene's bodies where they are now, which many cloths can share. With `glide` an
+        attached vertex gets to where its body is in equal parts over the substeps; without it the first takes it all."""
         var h = dt / Real(self.substeps)
-        var poses = sc.query_poses()
-        for _ in range(self.substeps):
-            for k in range(len(self.att_vert)):
-                self.x[self.att_vert[k]] = sc.bset.bodies[self.att_body[k]].act(self.att_local[k])
-            self._predict(h, gravity)
-            self._constraints(h)
-            if self.self_radius > 0:
-                _ = self._self_collide()
-            _ = self._collide(sc, poses)
+        var start = self._att_start(glide)
+        for k in range(self.substeps):
+            self._follow(sc, start, k)
+            self._free_part(h, gravity)
+            _ = self._collide(sc, near)
             self._finish(h)
 
     def step_two_way[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], dt: Real, gravity: Vec3):
@@ -592,25 +600,70 @@ struct MeshCloth(ContinuumSolver):
         that body the impulse -m dx / h at the vertex, so the momentum the
         cloth gains or loses is the body's loss or gain. Call before the
         scene's own step."""
-        var h = dt / Real(self.substeps)
-        var poses = sc.query_poses()
-        for _ in range(self.substeps):
-            for k in range(len(self.att_vert)):
-                self.x[self.att_vert[k]] = sc.bset.bodies[self.att_body[k]].act(self.att_local[k])
-            self._predict(h, gravity)
-            self._constraints(h)
-            if self.self_radius > 0:
-                _ = self._self_collide()
-            var hits = self._collide(sc, poses)
-            for ref c in hits:
-                if sc.bset.is_dynamic(c.body):
-                    sc.bset.bodies[c.body].apply_impulse(c.dx * (-c.mass / h), c.at)
-                    sc.bset.sleeping[c.body] = False
-                    sc.bset.sleep_mixed = True  # #180: one body's sleep state set
-                    sc.bset.sleep_timer[c.body] = 0
-            self._finish(h)
+        self.step_two_way_with(sc, sc.query_index(), dt, gravity)
 
-    def _collide[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], poses: List[Pose3]) -> List[ClothHit]:
+    def step_two_way_with[B: Body6, BP: BroadPhase](
+        mut self, mut sc: ContactScene6[B, BP], near: QueryIndex, dt: Real, gravity: Vec3, glide: Bool = False,
+        wake_speed: Real = 0,
+    ):
+        """`step_two_way` with a shared index, as `step_with`. With `wake_speed` the body's own motion decides when it
+        sleeps, and one that sleeps feels nothing until the cloth changes its speed by more than that in this step. What the
+        cloth weighs on it does not count, up to the body's own weight: what holds the body holds that too."""
+        var h = dt / Real(self.substeps)
+        var start = self._att_start(glide)
+        var pushed = Dict[Int, Vec3]()  # body -> impulse of this step
+        var held = List[ClothHit]()  # of sleeping bodies, until it is known whether they wake
+        for k in range(self.substeps):
+            self._follow(sc, start, k)
+            self._free_part(h, gravity)
+            var hits = self._collide(sc, near)
+            for ref c in hits:
+                if not sc.bset.is_dynamic(c.body):
+                    continue
+                var j = c.dx * (-c.mass / h)
+                if wake_speed > 0:
+                    pushed[c.body] = pushed.get(c.body, Vec3(0, 0, 0, 0)) + j
+                    if sc.bset.sleeping[c.body]:
+                        held.append(ClothHit(c.body, j, c.mass, c.at))
+                        continue
+                sc.bset.bodies[c.body].apply_impulse(j, c.at)
+                if wake_speed <= 0:
+                    _rouse(sc, c.body)
+            self._finish(h)
+        for e in pushed.items():
+            var dv = e.value * sc.bset.bodies[e.key].inv_mass()
+            var fall = gravity * dt
+            var g2 = dot(fall, fall)
+            if g2 > 0:
+                dv = dv - fall * min(max(dot(dv, fall) / g2, Real(0)), Real(1))
+            if sc.bset.sleeping[e.key] and _len(dv) > wake_speed:
+                _rouse(sc, e.key)
+        for ref c in held:
+            if not sc.bset.sleeping[c.body]:
+                sc.bset.bodies[c.body].apply_impulse(c.dx, c.at)
+
+    def _att_start(self, glide: Bool) -> List[Vec3]:
+        var out = List[Vec3]()
+        if glide:
+            for i in self.att_vert:
+                out.append(self.x[i])
+        return out^
+
+    def _follow[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], start: List[Vec3], k: Int):
+        """Attached vertices in substep `k`; `start` is empty without `glide`."""
+        for a in range(len(self.att_vert)):
+            var to = sc.bset.bodies[self.att_body[a]].act(self.att_local[a])
+            if len(start) > 0 and k < self.substeps - 1:
+                to = start[a] + (to - start[a]) * (Real(k + 1) / Real(self.substeps))
+            self.x[self.att_vert[a]] = to
+
+    def _free_part(mut self, h: Real, gravity: Vec3):
+        self._predict(h, gravity)
+        self._constraints(h)
+        if self.self_radius > 0:
+            _ = self._self_collide()
+
+    def _collide[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], near: QueryIndex) -> List[ClothHit]:
         """Push free vertices out of every collider (sphere of radius
         `thickness`), with Coulomb-style friction on the tangential motion;
         returns each correction made."""
@@ -618,9 +671,9 @@ struct MeshCloth(ContinuumSolver):
         for i in range(len(self.x)):
             if self.w[i] == 0:
                 continue
-            var hits = overlap_sphere(sc.colliders, poses, self.x[i], self.thickness, QueryFilter.all())
+            var hits = overlap_sphere_indexed(sc.colliders, near, self.x[i], self.thickness, QueryFilter.all())
             for q in range(len(hits)):
-                var pr = point_distance(sc.colliders, hits[q], poses[hits[q]], self.x[i])
+                var pr = point_distance(sc.colliders, hits[q], near.poses[hits[q]], self.x[i])
                 if pr.dist < self.thickness:
                     var before = self.x[i]
                     var push = self.thickness - pr.dist

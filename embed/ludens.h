@@ -1,4 +1,4 @@
-/* ludens-core embedding API (ROADMAP 12.1), ABI v0.10.
+/* ludens-core embedding API (ROADMAP 12.1), ABI v0.12.
  *
  * Build the library with `pixi run capi` -> build/libludens.so.
  * Contract (docs/design/12.1-embedding.md):
@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 #define LD_ABI_MAJOR 0
-#define LD_ABI_MINOR 10
+#define LD_ABI_MINOR 15
 
 #define LD_OK 0
 #define LD_ERR_HANDLE (-1)   /* null or destroyed world / navmesh handle */
@@ -351,6 +351,169 @@ int32_t ld_world_clear_level(ld_world* w);
 int64_t ld_world_kept_entity(ld_world* w, ld_entity old);
 int64_t ld_world_kept_body(ld_world* w, ld_body old);
 int64_t ld_world_kept_joint(ld_world* w, int64_t old);
+
+/* ---- 0.11 (ROADMAP 17.97): shape assets. A scene names the asset of a hull, mesh or heightfield (`asset` row, "@" and 16
+ * hexadecimal digits) and holds no vertices. Define the ids a scene uses before adding it, in any world: an id that is not
+ * defined, or is of another kind, is LD_ERR_ARG and changes nothing. The table is the host's: it is not in
+ * ld_world_save, and ld_world_load leaves it. Defining an id again with the same contents is fine, with others only while
+ * no body is made of it. 0 is no asset. The arguments are those of ld_body_add_hull, _trimesh and _heightfield.
+ * ld_body_add_asset puts the asset's frame at the pose (unit quaternion): a hull's body is at its centre of mass, a mesh
+ * and a heightfield must be static, a heightfield cannot be turned. Bodies made without an asset cannot go in a scene. */
+int32_t ld_asset_define_hull(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts);
+int32_t ld_asset_define_trimesh(ld_world* w, uint64_t asset, const float* verts_xyz, int64_t nverts, const int32_t* tris, int64_t nidx);
+int32_t ld_asset_define_heightfield(ld_world* w, uint64_t asset, const float* heights, int32_t nx, int32_t nz, float cell, float ox, float oz);
+ld_body ld_body_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, float mass, int32_t is_static);
+int32_t ld_body_get_asset(ld_world* w, ld_body b, uint64_t* out);
+
+/* ---- 0.12 (ROADMAP 17.97): ropes. ld_rope_add returns the rope's number, 0, 1, ...; numbers are not used again until the
+ * world is cleared. Each end is held by a body (a or b, the point in its frame), by a world point, or by nothing (the point
+ * is where it starts; a or b is not read then). Slack hangs in an arc. Between two bodies the rope keeps the two points at
+ * most `length` apart and wakes them; it pushes nothing with its particles. A dynamic body on a rope whose other end is a
+ * world point is LD_ERR_ARG: hang the rope from a static body. radius 0: the rope goes through everything; break_tension
+ * (N) 0: it never parts. When the body at an end is removed, that end is free. ld_rope_is_cut is 1 once the rope has parted
+ * or was cut (segment 0 is the one at end a). ld_rope_get_points writes segments + 1 points and returns how many there are;
+ * a cap (in points) that is too small is LD_ERR_BUFFER, NULL with cap 0 only asks. Ropes are in ld_world_save, the hash and
+ * scenes; an uncut rope between persistent bodies survives a level change under the number ld_world_kept_rope gives. */
+#define LD_ROPE_FREE 0
+#define LD_ROPE_POINT 1
+#define LD_ROPE_BODY 2
+int64_t ld_rope_add(ld_world* w, int32_t hold_a, ld_body a, float ax, float ay, float az, int32_t hold_b, ld_body b, float bx, float by, float bz, float length, int32_t segments, float mass, float radius, float compliance, float break_tension);
+int32_t ld_rope_remove(ld_world* w, int64_t rope);
+int32_t ld_rope_cut(ld_world* w, int64_t rope, int32_t segment);
+int32_t ld_rope_is_cut(ld_world* w, int64_t rope);
+int64_t ld_rope_get_points(ld_world* w, int64_t rope, float* out_xyz, int64_t cap);
+int64_t ld_world_rope_count(ld_world* w);
+int64_t ld_world_kept_rope(ld_world* w, int64_t old);
+
+/* ---- 0.13 (ROADMAP 17.97): cloths. ld_cloth_add makes one of a triangle mesh whose vertices are in the world, and
+ * ld_cloth_add_asset of a defined mesh whose frame goes to the pose (unit quaternion); both return the cloth's number, 0,
+ * 1, ...; numbers are not used again until the world is cleared. The mesh as made is the shape in which nothing pulls.
+ * pin_verts are the vertices that are held, where they are made: by the body in pin_bodies (its place in the body's frame),
+ * or by the world where that is -1 or pin_bodies is NULL. A pin takes no force to its body: hang loads from ropes and
+ * joints. When the body is removed the vertex is free. density and thickness must be > 0, the other numbers >= 0; a cap of
+ * ld_cloth_get_points is in points, and one that is too small is LD_ERR_BUFFER, NULL with cap 0 only asks. Cloths collide
+ * with bodies, not with each other or ropes. They are in ld_world_save and the hash; a scene holds those made of an asset,
+ * and refuses the others. A cloth held by persistent bodies only survives a level change under the number
+ * ld_world_kept_cloth gives. */
+typedef struct ld_cloth_spec {
+    float density;     /* kg / m^2 */
+    float thickness;   /* m its vertices stay from colliders */
+    float friction;
+    float stretch;     /* compliance along the edges, 0: does not stretch */
+    float bend;        /* compliance across them */
+    float max_stretch; /* edge length over its length at rest that is never passed, >= 1; 0: no cap */
+    float break_force; /* N along an edge that tears it, 0: never */
+    float self_radius; /* m its vertices stay from its own triangles, 0: goes through itself */
+    float drag;        /* of the air */
+    float wind_x;      /* m/s */
+    float wind_y;
+    float wind_z;
+    int32_t pushes; /* 1: its vertices push dynamic bodies */
+} ld_cloth_spec;
+int64_t ld_cloth_add(ld_world* w, const float* verts_xyz, int64_t nverts, const int32_t* tris, int64_t nidx, const int32_t* pin_verts, const ld_body* pin_bodies, int64_t npins, const ld_cloth_spec* spec);
+int64_t ld_cloth_add_asset(ld_world* w, uint64_t asset, float px, float py, float pz, float qx, float qy, float qz, float qw, const int32_t* pin_verts, const ld_body* pin_bodies, int64_t npins, const ld_cloth_spec* spec);
+int32_t ld_cloth_remove(ld_world* w, int64_t cloth);
+int32_t ld_cloth_release(ld_world* w, int64_t cloth, int32_t vertex);
+int32_t ld_cloth_set_wind(ld_world* w, int64_t cloth, float x, float y, float z);
+int64_t ld_cloth_torn_count(ld_world* w, int64_t cloth);
+int64_t ld_cloth_get_points(ld_world* w, int64_t cloth, float* out_xyz, int64_t cap);
+int64_t ld_world_cloth_count(ld_world* w);
+int64_t ld_world_kept_cloth(ld_world* w, int64_t old);
+
+/* ---- 0.14 (ROADMAP 17.97): characters. ld_character_add makes a kinematic capsule that walks by itself: its body handle
+ * is the character, for every ld_body_* call, for entities, rays, sensors and events, and ld_body_remove removes it. spec
+ * NULL is what ld_character_spec_default writes. The wish is a velocity; it and jump stay as they are until the next
+ * ld_character_set_input. ld_character_crouch gives another half height with the feet where they are: 1, or 0 when there is
+ * no room to stand up. A character that rides goes with the seat (a point in the vehicle's frame) and touches nothing until
+ * ld_character_get_off, or until the vehicle is removed. One whose entity has a parent goes with the parent and does not
+ * walk. ld_body_teleport puts one elsewhere, at rest. A handle that is no character is LD_ERR_ARG. */
+#define LD_MOVE_WALK 0
+#define LD_MOVE_FALL 1
+#define LD_MOVE_SWIM 2
+#define LD_MOVE_FLY 3
+#define LD_MOVE_CLIMB 4
+#define LD_MOVE_DRIVE 5
+#define LD_MOVE_LADDER 6
+#define LD_MOVE_SLIDE 7
+#define LD_MOVE_GLIDE 8
+typedef struct ld_character_spec {
+    float radius;         /* of the capsule, > 0 */
+    float half_height;    /* half its axis, > 0; the whole is 2 (half_height + radius) */
+    float max_slope_cos;  /* cosine of the steepest slope it walks on, <= 1 */
+    float step_height;    /* m it steps up */
+    float skin;           /* m kept from surfaces */
+    float snap_distance;  /* m down it follows the ground */
+    float push_strength;  /* of the speed it gives to dynamic bodies it walks into, 0: none */
+    float accel;          /* the seven below are for move_model 1 and 2, m/s^2 and 1/s */
+    float decel;
+    float friction;
+    float air_control;    /* share of accel in the air */
+    float jump_speed;     /* m/s */
+    float jump_cut;       /* what is left of the speed when jump is let go early */
+    float swim_enter;
+    float swim_exit;
+    float buoyancy;
+    float water_drag;
+    float ext_decay;      /* 1/s, of speed given from outside */
+    float climb_height;   /* m of ledges it pulls itself up, 0: never */
+    float climb_time;     /* s, > 0 */
+    float vault_depth;    /* m of walls it vaults */
+    float slide_angle;    /* rad from which it slides down, 0: never */
+    float slide_friction;
+    float glide_sink;     /* m/s it falls with jump held, 0: does not glide */
+    int32_t max_slides;   /* 1 to 64 */
+    uint32_t mask;        /* categories it collides with */
+    int32_t move_model;   /* 0: takes the wish at once, 1: accelerates, 2: Quake's */
+    int32_t coyote_ticks; /* after leaving the ground in which it still jumps */
+    int32_t buffer_ticks; /* before landing in which a jump counts */
+    int32_t max_jumps;    /* 2: a second one in the air */
+} ld_character_spec;
+int32_t ld_character_spec_default(ld_character_spec* out);
+ld_body ld_character_add(ld_world* w, float px, float py, float pz, const ld_character_spec* spec);
+int32_t ld_character_set_input(ld_world* w, ld_body c, float vx, float vy, float vz, int32_t jump);
+int32_t ld_character_crouch(ld_world* w, ld_body c, float half_height);
+int32_t ld_character_ride(ld_world* w, ld_body c, ld_body vehicle, float sx, float sy, float sz);
+int32_t ld_character_get_off(ld_world* w, ld_body c, float x, float y, float z);
+int32_t ld_character_get_state(ld_world* w, ld_body c, int32_t* out_mode, int32_t* out_on_ground, ld_body* out_ground);
+int64_t ld_world_character_count(ld_world* w);
+
+/* ---- 0.15 (ROADMAP 17.97): worlds larger than float positions and memory. The scene's origin has a double place in the
+ * world. ld_world_shift_origin moves the origin by (dx, dy, dz) of the scene: every position that the other calls give or
+ * take is less by that from then on, and the simulation goes on alike. Shift by whole numbers, best by powers of two.
+ * LD_ERR_STATE with a water tank.
+ *
+ * With ld_world_set_streaming, ld_world_stream (once per tick, between steps) takes out what every observer has left and
+ * brings back what one has come near; observers are x y z triples in the world, not in the scene. It works on groups:
+ * what is tied by entity parents, joints, ropes, cloth pins and seats comes and goes as one, and never goes when one of it
+ * is persistent. A small group of dynamic bodies loads within load_radius and goes beyond unload_radius; with gap = the
+ * difference, all others, which may be what it stands on, load within unload_radius + gap and go beyond unload_radius +
+ * 2 gap. ld_world_save keeps what is unloaded. spec NULL loads everything and stops. No observer: nothing changes.
+ * ld_world_stream returns how many groups came or went; ld_stream_event_get says which (a parcel number is given when a
+ * group goes, and is the same when it comes back) and ld_stream_event_list gives, in the same order both times, the
+ * handles or numbers the group had until then or has now: every one is new after a return. They last until the next call.
+ * ld_world_store_scene adds a scene with its frame at `at` (rot NULL: not turned) as unloaded groups and returns their
+ * number; those with a persistent entity are loaded at once. ld_world_export_scene is LD_ERR_STATE while something is
+ * unloaded. Not from a callback. */
+typedef struct ld_stream_spec {
+    double load_radius;   /* m, > 0 */
+    double unload_radius; /* m, > load_radius */
+    int64_t budget;       /* bodies loaded per call at most (a group is never split), 0: no limit */
+    int32_t vertical;     /* 1: distances count height, 0: only x and z */
+    int32_t reserved;     /* 0 */
+} ld_stream_spec;
+#define LD_STREAM_ENTITIES 0
+#define LD_STREAM_JOINTS 1
+#define LD_STREAM_ROPES 2
+#define LD_STREAM_CLOTHS 3
+int32_t ld_world_shift_origin(ld_world* w, float dx, float dy, float dz);
+int32_t ld_world_get_origin(ld_world* w, double* out_xyz);
+int32_t ld_body_get_world_position(ld_world* w, ld_body b, double* out_xyz);
+int32_t ld_world_set_streaming(ld_world* w, const ld_stream_spec* spec);
+int64_t ld_world_stream(ld_world* w, const double* observers_xyz, int64_t n);
+int64_t ld_world_store_scene(ld_world* w, const char* rows, int64_t n, const double* at_xyz, const float* rot_xyzw);
+int64_t ld_world_unloaded_count(ld_world* w);
+int32_t ld_stream_event_get(ld_world* w, int64_t i, int64_t* out_parcel, int32_t* out_loaded);
+int64_t ld_stream_event_list(ld_world* w, int64_t i, int32_t what, int64_t* out, int64_t cap);
 
 #ifdef __cplusplus
 }

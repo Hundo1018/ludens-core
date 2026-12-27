@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 10
+ABI_MINOR = 15
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -51,6 +51,9 @@ LD_EVENT_SENT = 3
 LD_EVENT_STOP = 1
 
 LD_NO_ENTITY = -1
+LD_ROPE_FREE = 0
+LD_ROPE_POINT = 1
+LD_ROPE_BODY = 2
 LD_SPACE_WORLD = 0
 LD_SPACE_LOCAL = 1
 
@@ -104,6 +107,35 @@ class FractureEventC(Structure):
     """ld_fracture_event (ABI 0.6)."""
 
     _fields_ = [("tick", c_int64), ("kind", c_int64), ("bond", c_int64), ("a", c_int64), ("b", c_int64)]
+
+
+class ClothSpecC(Structure):
+    """ld_cloth_spec (ABI 0.13)."""
+
+    _fields_ = [
+        *[(n, c_float) for n in ("density", "thickness", "friction", "stretch", "bend", "max_stretch", "break_force", "self_radius", "drag")],
+        *[(n, c_float) for n in ("wind_x", "wind_y", "wind_z")],
+        ("pushes", c_int32),
+    ]
+
+
+class CharacterSpecC(Structure):
+    """ld_character_spec (ABI 0.14)."""
+
+    _fields_ = [
+        *[(n, c_float) for n in (
+            "radius", "half_height", "max_slope_cos", "step_height", "skin", "snap_distance", "push_strength", "accel", "decel",
+            "friction", "air_control", "jump_speed", "jump_cut", "swim_enter", "swim_exit", "buoyancy", "water_drag", "ext_decay",
+            "climb_height", "climb_time", "vault_depth", "slide_angle", "slide_friction", "glide_sink")],
+        ("max_slides", c_int32), ("mask", c_uint32),
+        *[(n, c_int32) for n in ("move_model", "coyote_ticks", "buffer_ticks", "max_jumps")],
+    ]
+
+
+class StreamSpecC(Structure):
+    """ld_stream_spec (ABI 0.15)."""
+
+    _fields_ = [("load_radius", c_double), ("unload_radius", c_double), ("budget", c_int64), ("vertical", c_int32), ("reserved", c_int32)]
 
 
 class BubbleEventC(Structure):
@@ -202,6 +234,46 @@ PROTOTYPES = {
     "ld_joint_set_motor": (c_int32, [_W, c_int64, c_int32, _F, _F, _F, _F]),
     "ld_joint_set_spring": (c_int32, [_W, c_int64, _F, _F, _F]),
     "ld_joint_set_break": (c_int32, [_W, c_int64, _F, _F]),
+    # 0.12 (17.97 slice 7)
+    "ld_rope_add": (c_int64, [_W, c_int32, c_int64, _F, _F, _F, c_int32, c_int64, _F, _F, _F, _F, c_int32, _F, _F, _F, _F]),
+    "ld_rope_remove": (c_int32, [_W, c_int64]),
+    "ld_rope_cut": (c_int32, [_W, c_int64, c_int32]),
+    "ld_rope_is_cut": (c_int32, [_W, c_int64]),
+    "ld_rope_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
+    "ld_world_rope_count": (c_int64, [_W]),
+    "ld_world_kept_rope": (c_int64, [_W, c_int64]),
+    "ld_cloth_add": (c_int64, [_W, POINTER(_F), c_int64, POINTER(c_int32), c_int64, POINTER(c_int32), POINTER(c_int64), c_int64, POINTER(ClothSpecC)]),
+    "ld_cloth_add_asset": (c_int64, [_W, c_uint64, _F, _F, _F, _F, _F, _F, _F, POINTER(c_int32), POINTER(c_int64), c_int64, POINTER(ClothSpecC)]),
+    "ld_cloth_remove": (c_int32, [_W, c_int64]),
+    "ld_cloth_release": (c_int32, [_W, c_int64, c_int32]),
+    "ld_cloth_set_wind": (c_int32, [_W, c_int64, _F, _F, _F]),
+    "ld_cloth_torn_count": (c_int64, [_W, c_int64]),
+    "ld_cloth_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
+    "ld_world_cloth_count": (c_int64, [_W]),
+    "ld_world_kept_cloth": (c_int64, [_W, c_int64]),
+    "ld_character_spec_default": (c_int32, [POINTER(CharacterSpecC)]),
+    "ld_character_add": (c_int64, [_W, _F, _F, _F, POINTER(CharacterSpecC)]),
+    "ld_character_set_input": (c_int32, [_W, c_int64, _F, _F, _F, c_int32]),
+    "ld_character_crouch": (c_int32, [_W, c_int64, _F]),
+    "ld_character_ride": (c_int32, [_W, c_int64, c_int64, _F, _F, _F]),
+    "ld_character_get_off": (c_int32, [_W, c_int64, _F, _F, _F]),
+    "ld_character_get_state": (c_int32, [_W, c_int64, POINTER(c_int32), POINTER(c_int32), POINTER(c_int64)]),
+    "ld_world_character_count": (c_int64, [_W]),
+    "ld_world_shift_origin": (c_int32, [_W, _F, _F, _F]),
+    "ld_world_get_origin": (c_int32, [_W, POINTER(c_double)]),
+    "ld_body_get_world_position": (c_int32, [_W, c_int64, POINTER(c_double)]),
+    "ld_world_set_streaming": (c_int32, [_W, POINTER(StreamSpecC)]),
+    "ld_world_stream": (c_int64, [_W, POINTER(c_double), c_int64]),
+    "ld_world_store_scene": (c_int64, [_W, c_char_p, c_int64, POINTER(c_double), POINTER(_F)]),
+    "ld_world_unloaded_count": (c_int64, [_W]),
+    "ld_stream_event_get": (c_int32, [_W, c_int64, POINTER(c_int64), POINTER(c_int32)]),
+    "ld_stream_event_list": (c_int64, [_W, c_int64, c_int32, POINTER(c_int64), c_int64]),
+    # 0.11 (17.97 slice 6)
+    "ld_asset_define_hull": (c_int32, [_W, c_uint64, POINTER(_F), c_int64]),
+    "ld_asset_define_trimesh": (c_int32, [_W, c_uint64, POINTER(_F), c_int64, POINTER(c_int32), c_int64]),
+    "ld_asset_define_heightfield": (c_int32, [_W, c_uint64, POINTER(_F), c_int32, c_int32, _F, _F, _F]),
+    "ld_body_add_asset": (c_int64, [_W, c_uint64, _F, _F, _F, _F, _F, _F, _F, _F, c_int32]),
+    "ld_body_get_asset": (c_int32, [_W, c_int64, POINTER(c_uint64)]),
     # 0.10 (17.97)
     "ld_body_entity": (c_int64, [_W, c_int64]),
     "ld_entity_spawn": (c_int64, [_W, c_int64, _F, _F, _F, _F, _F, _F, _F, c_int32, c_int32]),

@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
 pub const LD_ABI_MAJOR: u32 = 0;
-pub const LD_ABI_MINOR: u32 = 10;
+pub const LD_ABI_MINOR: u32 = 15;
 pub const LD_OK: i32 = 0;
 pub const LD_ERR_HANDLE: i32 = -1;
 pub const LD_ERR_ARG: i32 = -2;
@@ -41,6 +41,22 @@ pub const LD_DIM_REFUSED_NATIVE: i32 = 4;
 pub const LD_DIM_REFUSED_INVALID: i32 = 5;
 pub const LD_EVENT_SENT: i32 = 3;
 pub const LD_EVENT_STOP: i32 = 1;
+pub const LD_ROPE_FREE: i32 = 0;
+pub const LD_ROPE_POINT: i32 = 1;
+pub const LD_ROPE_BODY: i32 = 2;
+pub const LD_MOVE_WALK: i32 = 0;
+pub const LD_MOVE_FALL: i32 = 1;
+pub const LD_MOVE_SWIM: i32 = 2;
+pub const LD_MOVE_FLY: i32 = 3;
+pub const LD_MOVE_CLIMB: i32 = 4;
+pub const LD_MOVE_DRIVE: i32 = 5;
+pub const LD_MOVE_LADDER: i32 = 6;
+pub const LD_MOVE_SLIDE: i32 = 7;
+pub const LD_MOVE_GLIDE: i32 = 8;
+pub const LD_STREAM_ENTITIES: i32 = 0;
+pub const LD_STREAM_JOINTS: i32 = 1;
+pub const LD_STREAM_ROPES: i32 = 2;
+pub const LD_STREAM_CLOTHS: i32 = 3;
 
 pub type ld_body = i64;
 pub type ld_entity = i64;
@@ -115,6 +131,66 @@ pub struct ld_entity_event {
     pub kind: i64,
     pub code: i64,
     pub value: i64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_cloth_spec {
+    pub density: f32,
+    pub thickness: f32,
+    pub friction: f32,
+    pub stretch: f32,
+    pub bend: f32,
+    pub max_stretch: f32,
+    pub break_force: f32,
+    pub self_radius: f32,
+    pub drag: f32,
+    pub wind_x: f32,
+    pub wind_y: f32,
+    pub wind_z: f32,
+    pub pushes: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_character_spec {
+    pub radius: f32,
+    pub half_height: f32,
+    pub max_slope_cos: f32,
+    pub step_height: f32,
+    pub skin: f32,
+    pub snap_distance: f32,
+    pub push_strength: f32,
+    pub accel: f32,
+    pub decel: f32,
+    pub friction: f32,
+    pub air_control: f32,
+    pub jump_speed: f32,
+    pub jump_cut: f32,
+    pub swim_enter: f32,
+    pub swim_exit: f32,
+    pub buoyancy: f32,
+    pub water_drag: f32,
+    pub ext_decay: f32,
+    pub climb_height: f32,
+    pub climb_time: f32,
+    pub vault_depth: f32,
+    pub slide_angle: f32,
+    pub slide_friction: f32,
+    pub glide_sink: f32,
+    pub max_slides: i32,
+    pub mask: u32,
+    pub move_model: i32,
+    pub coyote_ticks: i32,
+    pub buffer_ticks: i32,
+    pub max_jumps: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ld_stream_spec {
+    pub load_radius: f64,
+    pub unload_radius: f64,
+    pub budget: i64,
+    pub vertical: i32,
+    pub reserved: i32,
 }
 pub type ld_system_fn = Option<unsafe extern "C" fn(*mut ld_world, f64, i64, *mut core::ffi::c_void) -> i32>;
 pub type ld_contact_fn = Option<unsafe extern "C" fn(*mut ld_world, *const ld_contact_event, *mut core::ffi::c_void) -> i32>;
@@ -243,4 +319,42 @@ extern "C" {
     pub fn ld_world_kept_entity(w: *mut ld_world, old: ld_entity) -> i64;
     pub fn ld_world_kept_body(w: *mut ld_world, old: ld_body) -> i64;
     pub fn ld_world_kept_joint(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_asset_define_hull(w: *mut ld_world, asset: u64, verts_xyz: *const f32, nverts: i64) -> i32;
+    pub fn ld_asset_define_trimesh(w: *mut ld_world, asset: u64, verts_xyz: *const f32, nverts: i64, tris: *const i32, nidx: i64) -> i32;
+    pub fn ld_asset_define_heightfield(w: *mut ld_world, asset: u64, heights: *const f32, nx: i32, nz: i32, cell: f32, ox: f32, oz: f32) -> i32;
+    pub fn ld_body_add_asset(w: *mut ld_world, asset: u64, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, mass: f32, is_static: i32) -> ld_body;
+    pub fn ld_body_get_asset(w: *mut ld_world, b: ld_body, out: *mut u64) -> i32;
+    pub fn ld_rope_add(w: *mut ld_world, hold_a: i32, a: ld_body, ax: f32, ay: f32, az: f32, hold_b: i32, b: ld_body, bx: f32, by: f32, bz: f32, length: f32, segments: i32, mass: f32, radius: f32, compliance: f32, break_tension: f32) -> i64;
+    pub fn ld_rope_remove(w: *mut ld_world, rope: i64) -> i32;
+    pub fn ld_rope_cut(w: *mut ld_world, rope: i64, segment: i32) -> i32;
+    pub fn ld_rope_is_cut(w: *mut ld_world, rope: i64) -> i32;
+    pub fn ld_rope_get_points(w: *mut ld_world, rope: i64, out_xyz: *mut f32, cap: i64) -> i64;
+    pub fn ld_world_rope_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_kept_rope(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_cloth_add(w: *mut ld_world, verts_xyz: *const f32, nverts: i64, tris: *const i32, nidx: i64, pin_verts: *const i32, pin_bodies: *const ld_body, npins: i64, spec: *const ld_cloth_spec) -> i64;
+    pub fn ld_cloth_add_asset(w: *mut ld_world, asset: u64, px: f32, py: f32, pz: f32, qx: f32, qy: f32, qz: f32, qw: f32, pin_verts: *const i32, pin_bodies: *const ld_body, npins: i64, spec: *const ld_cloth_spec) -> i64;
+    pub fn ld_cloth_remove(w: *mut ld_world, cloth: i64) -> i32;
+    pub fn ld_cloth_release(w: *mut ld_world, cloth: i64, vertex: i32) -> i32;
+    pub fn ld_cloth_set_wind(w: *mut ld_world, cloth: i64, x: f32, y: f32, z: f32) -> i32;
+    pub fn ld_cloth_torn_count(w: *mut ld_world, cloth: i64) -> i64;
+    pub fn ld_cloth_get_points(w: *mut ld_world, cloth: i64, out_xyz: *mut f32, cap: i64) -> i64;
+    pub fn ld_world_cloth_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_kept_cloth(w: *mut ld_world, old: i64) -> i64;
+    pub fn ld_character_spec_default(out: *mut ld_character_spec) -> i32;
+    pub fn ld_character_add(w: *mut ld_world, px: f32, py: f32, pz: f32, spec: *const ld_character_spec) -> ld_body;
+    pub fn ld_character_set_input(w: *mut ld_world, c: ld_body, vx: f32, vy: f32, vz: f32, jump: i32) -> i32;
+    pub fn ld_character_crouch(w: *mut ld_world, c: ld_body, half_height: f32) -> i32;
+    pub fn ld_character_ride(w: *mut ld_world, c: ld_body, vehicle: ld_body, sx: f32, sy: f32, sz: f32) -> i32;
+    pub fn ld_character_get_off(w: *mut ld_world, c: ld_body, x: f32, y: f32, z: f32) -> i32;
+    pub fn ld_character_get_state(w: *mut ld_world, c: ld_body, out_mode: *mut i32, out_on_ground: *mut i32, out_ground: *mut ld_body) -> i32;
+    pub fn ld_world_character_count(w: *mut ld_world) -> i64;
+    pub fn ld_world_shift_origin(w: *mut ld_world, dx: f32, dy: f32, dz: f32) -> i32;
+    pub fn ld_world_get_origin(w: *mut ld_world, out_xyz: *mut f64) -> i32;
+    pub fn ld_body_get_world_position(w: *mut ld_world, b: ld_body, out_xyz: *mut f64) -> i32;
+    pub fn ld_world_set_streaming(w: *mut ld_world, spec: *const ld_stream_spec) -> i32;
+    pub fn ld_world_stream(w: *mut ld_world, observers_xyz: *const f64, n: i64) -> i64;
+    pub fn ld_world_store_scene(w: *mut ld_world, rows: *const core::ffi::c_char, n: i64, at_xyz: *const f64, rot_xyzw: *const f32) -> i64;
+    pub fn ld_world_unloaded_count(w: *mut ld_world) -> i64;
+    pub fn ld_stream_event_get(w: *mut ld_world, i: i64, out_parcel: *mut i64, out_loaded: *mut i32) -> i32;
+    pub fn ld_stream_event_list(w: *mut ld_world, i: i64, what: i32, out: *mut i64, cap: i64) -> i64;
 }
