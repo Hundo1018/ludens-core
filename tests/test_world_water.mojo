@@ -229,6 +229,20 @@ def raft(mut s: Suite) raises:
     print("  raft: fastest particle", round(top, 2), "m/s, the raft", round(speed, 3), "m/s, lowest cosine of its tilt", round(up, 4))
     s.check(top < 1.5, "the water in the gap under a flat hull does not shoot up at it")
     s.check(speed < 0.15 and up > 0.95, "and the raft lies still and level")
+    # asleep in the water, then woken in the middle of a tick by what lands on it: the water carries it from the start
+    var i = unpack_body(h).slot
+    w.set_velocity(h, v(0, 0, 0), v(0, 0, 0))
+    w.scene.bset.sleeping[i] = True
+    var on = w.state(h).pos
+    _ = w.add_sphere(on + v(0, 0.2, 0), 0.05, 0.05, False)
+    var slept = 0
+    speed = 0
+    for _ in range(40):
+        w.physics_tick()
+        slept += Int(w.is_sleeping(h))
+        speed = max(speed, length(w.state(h).vel))
+    print("  asleep for", slept, "ticks, then hit: fastest", round(speed, 3), "m/s")
+    s.check(slept > 2 and not w.is_sleeping(h) and speed < 0.1, "a sleeping raft that is hit does not fall for a tick")
 
 
 def busy(hull: Bool = True) raises -> EmbedWorld:

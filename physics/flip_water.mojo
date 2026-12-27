@@ -220,51 +220,48 @@ def _covered4(a: Real, b: Real, c: Real, d: Real) -> Real:
 # -- transfers --------------------------------------------------------------------------
 
 
-def _weights(x: Real, y: Real, z: Real, dx: Real, w: Int, h: Int, d: Int, ox: Real, oy: Real, oz: Real) -> Tuple[Int, Int, Int, Real, Real, Real]:
-    """Base node and fractions of (x, y, z) on a staggered w x h x d grid
-    whose (i, j, k) sample sits at ((i + ox) dx, (j + oy) dx, (k + oz) dx)."""
+def _corners[D: Int](x: Real, y: Real, z: Real, dx: Real, w: Int, h: Int, d: Int, ox: Real, oy: Real, oz: Real) -> Tuple[Int, SIMD[Real.dtype, 1 << D]]:
+    """Of (x, y, z) on a staggered w x h x d grid whose (i, j, k) sample sits at ((i + ox) dx, (j + oy) dx, (k + oz) dx):
+    the lowest of the samples around it, and the weight of each; the one at (a, e, g) from the lowest is a + 2 e + 4 g."""
+    # not below 0, so the conversion rounds down; `floor` is a library call without SSE4.1
     var gx = min(max(x / dx - ox, Real(0)), Real(w - 1) - 1e-4)
     var gy = min(max(y / dx - oy, Real(0)), Real(h - 1) - 1e-4)
-    var gz = min(max(z / dx - oz, Real(0)), Real(d - 1) - 1e-4)
-    var i = Int(floor(gx))
-    var j = Int(floor(gy))
-    var k = Int(floor(gz))
-    return (i, j, k, gx - Real(i), gy - Real(j), gz - Real(k))
+    var i = Int(gx)
+    var j = Int(gy)
+    var fx = gx - Real(i)
+    var fy = gy - Real(j)
+    var flat = SIMD[Real.dtype, 4](1 - fx, fx, 1 - fx, fx) * SIMD[Real.dtype, 4](1 - fy, 1 - fy, fy, fy)
+    comptime if D == 3:
+        var gz = min(max(z / dx - oz, Real(0)), Real(d - 1) - 1e-4)
+        var k = Int(gz)
+        var fz = gz - Real(k)
+        var all = (flat * (1 - fz)).join(flat * fz)
+        return ((k * h + j) * w + i, rebind[SIMD[Real.dtype, 1 << D]](all))
+    else:
+        return (j * w + i, rebind[SIMD[Real.dtype, 1 << D]](flat))
 
 
 def _splat[D: Int](mut f: List[Real], mut wsum: List[Real], w: Int, h: Int, d: Int, dx: Real, x: Real, y: Real, z: Real, ox: Real, oy: Real, oz: Real, val: Real):
-    var b: Tuple[Int, Int, Int, Real, Real, Real]
-    comptime if D == 3:
-        b = _weights(x, y, z, dx, w, h, d, ox, oy, oz)
-    else:
-        b = _weights(x, y, 0, dx, w, h, 2, ox, oy, 0)
-    for c in range(1 << D):
-        var a = c & 1
-        var e = (c >> 1) & 1
-        var g = c >> 2
-        var wt = (b[3] if a == 1 else 1 - b[3]) * (b[4] if e == 1 else 1 - b[4])
-        comptime if D == 3:
-            wt = wt * (b[5] if g == 1 else 1 - b[5])
-        var q = ((b[2] + g) * h + b[1] + e) * w + b[0] + a
-        f[q] += wt * val
-        wsum[q] += wt
+    var b = _corners[D](x, y, z, dx, w, h, d, ox, oy, oz)
+    comptime for g in range(1 << (D - 2)):
+        comptime for e in range(2):
+            var q = b[0] + (g * h + e) * w
+            debug_assert(q >= 0 and q + 1 < len(f), "FlipWater: a particle is outside the grid")
+            var wt = b[1].slice[2, offset=4 * g + 2 * e]()
+            f.unsafe_ptr().unsafe_store(q, f.unsafe_ptr().unsafe_load[width=2](q) + wt * val)
+            wsum.unsafe_ptr().unsafe_store(q, wsum.unsafe_ptr().unsafe_load[width=2](q) + wt)
 
 
 def _sample[D: Int](f: List[Real], w: Int, h: Int, d: Int, dx: Real, x: Real, y: Real, z: Real, ox: Real, oy: Real, oz: Real) -> Real:
-    var b: Tuple[Int, Int, Int, Real, Real, Real]
-    comptime if D == 3:
-        b = _weights(x, y, z, dx, w, h, d, ox, oy, oz)
-    else:
-        b = _weights(x, y, 0, dx, w, h, 2, ox, oy, 0)
+    var b = _corners[D](x, y, z, dx, w, h, d, ox, oy, oz)
     var s = Real(0)
-    for c in range(1 << D):
-        var a = c & 1
-        var e = (c >> 1) & 1
-        var g = c >> 2
-        var wt = (b[3] if a == 1 else 1 - b[3]) * (b[4] if e == 1 else 1 - b[4])
-        comptime if D == 3:
-            wt = wt * (b[5] if g == 1 else 1 - b[5])
-        s += wt * f[((b[2] + g) * h + b[1] + e) * w + b[0] + a]
+    comptime for g in range(1 << (D - 2)):
+        comptime for e in range(2):
+            var q = b[0] + (g * h + e) * w
+            debug_assert(q >= 0 and q + 1 < len(f), "FlipWater: a sample is outside the grid")
+            var r = b[1].slice[2, offset=4 * g + 2 * e]() * f.unsafe_ptr().unsafe_load[width=2](q)
+            s += r[0]
+            s += r[1]
     return s
 
 
@@ -318,11 +315,16 @@ struct _WaterLaplacian(LinearOperator, Movable):
 
     def apply(self, x: List[Real], mut out: List[Real]):
         var m = self.sides
+        debug_assert(len(x) >= len(self.diag) and len(out) >= len(self.diag), "FlipWater: a vector is too short")
+        var off = self.off.unsafe_ptr()
+        var coef = self.coef.unsafe_ptr()
+        var at = x.unsafe_ptr()
         for q in range(len(self.diag)):
-            var acc = self.diag[q] * x[q]
+            var acc = self.diag[q] * at.unsafe_offset(q)[]
             for s in range(m * q, m * q + m):
-                if self.off[s] >= 0:
-                    acc -= self.coef[s] * x[self.off[s]]
+                var o = off.unsafe_offset(s)[]
+                if o >= 0:
+                    acc -= coef.unsafe_offset(s)[] * at.unsafe_offset(o)[]
             out[q] = acc
         for b in range(len(self.bodies)):
             ref c = self.bodies[b]

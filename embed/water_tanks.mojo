@@ -309,8 +309,9 @@ struct WorldTank(Copyable, Movable):
             if not sc.bset.is_dynamic(i):
                 continue
             ref w = bodies[k]
+            # also for one that sleeps: something may wake it later in this tick
+            sc.bset.set_push(i, w.impulse / dt, w.spin / dt)
             if not sc.bset.sleeping[i]:
-                sc.bset.set_push(i, w.impulse / dt, w.spin / dt)
                 continue
             var now = _Rest(sc.bset.id_of(i), w.impulse / dt, w.spin / dt, 0)
             for r in self.rest:
