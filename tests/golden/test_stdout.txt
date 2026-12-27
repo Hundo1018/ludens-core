@@ -387,7 +387,7 @@ pinned sheet in 0.4 m/s upward flow, 0.2 s: vy above it 0.18906158  beside 0.414
   SAP: 1500 boxes, candidate pairs serial 1889  parallel 1889
   hash grid: 1500 boxes, candidate pairs serial 72826  parallel 72826
   octree: 1500 boxes, candidate pairs serial 1889  parallel 1889
-[PASS] collide_par - 25 / 25 checks
+[PASS] collide_par - 31 / 31 checks
 --- tests/test_colored.mojo ---
   colored vs serial GS worst position delta: 0.0016567409038543701
   pyramid top y: 2.747781276702881 expected settled: 2.75
@@ -2988,6 +2988,8 @@ hierarchy script archetype cycles refused 471 entities removed 405
    hull on hull at 60 m/s : comes back under 0.001 %: True | spin under 0.01 %: True | deepest 0.02 mm
    planks: mean depth 0.4963589 mm
 [PASS] flat_hits - 59 / 59 checks
+--- tests/test_local_list.mojo ---
+[PASS] local_list - 43 / 43 checks
 --- tests/test_landing_stack.mojo ---
    5 boxes landing at 4.427189 m/s: aside by 0.38922688 mm; 0.1 mm off: mean 0.521009 worst 0.89639837
    5 boxes landing at 4.857983 m/s: aside by 0.05095481 mm; 0.1 mm off: mean 0.43813002 worst 1.0788107

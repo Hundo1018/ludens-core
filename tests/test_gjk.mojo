@@ -58,9 +58,9 @@ def _overlap2(a: ConvexPoly[2], b: ConvexPoly[2]) -> Real:
                 var u = Vec2(e[1], -e[0]) / length(e)
                 var hi = Real(-1e30)
                 var lo = Real(1e30)
-                for q in a.points:
+                for q in a.points.items():
                     hi = max(hi, dot(q, u))
-                for q in b.points:
+                for q in b.points.items():
                     lo = min(lo, dot(q, u))
                 best = min(best, hi - lo)
     return best
@@ -104,7 +104,7 @@ def _way_out2(mut rng: SplitMix64, corners: Int) -> Tuple[Int, Int, Int, Int]:
         off += Int(not x.hit or abs(x.depth - deep) > 1e-3)
         for k in range(2):
             var moved = ConvexPoly[2]()
-            for c in b.points:
+            for c in b.points.items():
                 moved.add(c + x.normal * (x.depth + (Real(1e-3) if k == 0 else Real(-2e-3))))
             var left = _overlap2(a, moved)
             stuck += Int(k == 0 and left > 0)

@@ -28,6 +28,7 @@ from geometry.vec import Real, Vec3, length
 from geometry.aabb import AABB
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
+from collision.trimesh import Triangles
 from collision.world_query import QueryFilter, ray_cast, ray_cast_indexed, QueryIndex, QueryIndexOf, query_index
 from scheduler.dispatch import Dispatch
 from geometry.gjk_distance import convex_distance
@@ -197,7 +198,7 @@ def main() raises:
     var d = Vec3(1000, -2.6, 1000, 0)
     d = d / length(d)
     var end = o + d * 1414
-    var old_c = List[Int]()
+    var old_c = Triangles()
     sh.colliders.mesh_candidates(hf.index(), AABB[3](Vec3(o[0], end[1], o[2], 0), Vec3(end[0], o[1], end[2], 0)), old_c)
     var new_c = List[Int]()
     sh.colliders.mesh_ray_candidates(hf.index(), o, d, 1414, new_c)

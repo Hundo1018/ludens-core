@@ -3,6 +3,7 @@ function over a `BodySet` view and the `ColliderSet` (for shape kinds, filters a
 `ContactScene6`.
 """
 
+from collision.trimesh import Triangles
 from geometry.vec import Real, Vec3, cross, dot, length
 from geometry.quat import Quat
 from geometry.aabb import AABB
@@ -182,7 +183,7 @@ def _dist_at(cs: ColliderSet, i: Int, j: Int, pi: Pose3, pj: Pose3, reach: Real)
         for a in range(cs.kid_count(i)):
             var da = cs.kid(i, a)
             var pa = cs.kid_pose(i, a, pi)
-            var tris = List[Int]()
+            var tris = Triangles()
             cs.mesh_candidates(j, cs.kid_box(da, pa, reach), tris)
             for c in range(len(tris)):
                 var r = kid_distance(cs, cs.mesh_tri(j, tris[c]), 0, da, pa)
@@ -269,7 +270,7 @@ def _core_touch[B: Body6](
                 return (Real(1), none)
     var best = Real(1)
     var way = none
-    var tris = List[Int]()
+    var tris = Triangles()
     var mesh = _is_static_mesh(cs.shape[j])
     var pj = bset.pose3(j)
     if mesh:

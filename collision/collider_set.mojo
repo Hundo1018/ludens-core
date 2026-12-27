@@ -13,6 +13,7 @@ real collider geometry without importing physics or reaching into
 body `i`) and delegates its `add*`/`set_filter`/`set_sensor` API to it.
 """
 
+from diag.local_list import LocalList
 from std.math import sqrt
 from std.os import abort
 from std.sys import size_of
@@ -23,10 +24,10 @@ from geometry.gjk import ConvexPoly, Support3
 from geometry.gjk_distance import support_distance
 from geometry.epa import epa3
 from geometry.support import SupportEllipsoid, SupportCylinder, SupportCapsule, SupportBox
-from .hull import HullShape, hull_manifold
+from .hull import FaceNormals, HullShape, hull_manifold
 from .round_hull import round_hull_manifold
 from geometry.sdf_grid import SdfGrid
-from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, TriMesh
+from .trimesh import BLOCK_CORNERS, closest_point_on_triangle, HeightField, Triangles, TriMesh
 from .manifold import (
     Approach,
     ContactManifold,
@@ -1047,7 +1048,7 @@ struct ColliderSet(Movable, Deinitable):
         else:
             self.fields[self.mesh_id[i]].ray_candidates(o, d, max_t, out)
 
-    def mesh_candidates(self, i: Int, box: AABB[3], mut out: List[Int]):
+    def mesh_candidates(self, i: Int, box: AABB[3], mut out: Triangles):
         """Triangles of static collider `i` that could touch `box`. The two
         static kinds answer this differently -- BVH descent vs cell
         arithmetic -- and that is the only place they differ; everything
@@ -1123,7 +1124,7 @@ struct ColliderSet(Movable, Deinitable):
             return Int(m[t]) if t < len(m) else -1
         return -1
 
-    def mesh_tri_faces(self, i: Int, t: Int) -> List[Real]:
+    def mesh_tri_faces(self, i: Int, t: Int) -> LocalList[Real, 3]:
         if self.shape[i] == ShapeKind.trimesh:
             return self.meshes[self.mesh_id[i]].tri_faces(t)
         return self.fields[self.mesh_id[i]].tri_faces(t)
@@ -1139,7 +1140,7 @@ struct ColliderSet(Movable, Deinitable):
             pose.position, pose.axes[0], pose.axes[1], pose.axes[2]
         )
 
-    def hull_faces_d(self, d: ShapeDesc, pose: Pose3) -> List[Real]:
+    def hull_faces_d(self, d: ShapeDesc, pose: Pose3) -> FaceNormals:
         """World-frame face normals of a hull or a box. Needed because EPA's normal is only as good as its
         polytope, and the contact patch depends on snapping it to a real face
         (see `collision/hull.mojo`)."""
@@ -1250,7 +1251,7 @@ struct ColliderSet(Movable, Deinitable):
             # a box or a hull against a hull: both as convex point clouds
             m = hull_manifold(
                 self.as_hull_d(da, pa), self.as_hull_d(db, pb),
-                self.hull_faces_d(da, pa), self.hull_faces_d(db, pb),
+                self.hull_faces_d(da, pa).items(), self.hull_faces_d(db, pb).items(),
                 reach, move.reversed() if flip else move,
             )
             for kk in range(m.count):
@@ -1329,7 +1330,7 @@ struct ColliderSet(Movable, Deinitable):
         normal on the side of `a`). A segment that starts on a triangle does not cross that one."""
         var lo = Vec3(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), 0)
         var hi = Vec3(max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), 0)
-        var tris = List[Int]()
+        var tris = Triangles()
         self.mesh_candidates(i, AABB[3](lo, hi), tris)
         var best = Real(2)
         var at = a
@@ -1447,7 +1448,7 @@ struct ColliderSet(Movable, Deinitable):
         if k == ShapeKind.trimesh or k == ShapeKind.heightfield:
             var wide = Vec3(r, r, r, 0)
             var box = AABB[3](p - wide, p + wide)
-            var tris = List[Int]()
+            var tris = Triangles()
             self.mesh_candidates(i, box, tris)
             var best_d2 = r * r
             var best_pt = p
