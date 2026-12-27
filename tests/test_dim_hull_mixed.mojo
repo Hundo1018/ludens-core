@@ -423,6 +423,30 @@ def tiles(mut s: Suite) raises:
             s.check(through <= most, "300 slanted landings on " + name + ", through them " + String(through))
 
 
+def on_a_2d_body(mut s: Suite) raises:
+    """Seen from the side, hulls come down on a 2D body. One that its turn puts
+    into the body is moved out within the plane: when it was moved along the
+    normal of its own face, it left the plane and fell past the body (#419)."""
+    var d = Dice(77)
+    var through = 0
+    for _ in range(1200):
+        var half = Real(0.125) * (1 + Real(Int(d.next(0, 3.99))))
+        var hull = Hull3(cloud(d, 4 + Int(d.next(0, 28)), d.next(0.15, 1), 0.4))
+        var big = hull.outer
+        var down = -(Real(2) * Real(30) ** d.next(0, 1))
+        var along = d.next(-1, 1) * 15
+        var h = big + d.next(0.01, 1)
+        var w = MixedWorld(Vec3(0, -10, 0, 0))
+        var shape = w.hull(hull^)
+        _ = w.add_2d(Poly2.box(30, half), Vec2(0, -half), Rot2.identity(), Motion.static, 1)
+        var e = w.add_3d(shape, Vec3(d.next(-1, 1), h, 0, 0), turned(d), Motion.dynamic)
+        w.w3.v[w.body(e).slot] = Vec3(along, down, 0, 0)
+        for _ in range(60):
+            w.step(DT)
+        through += Int(w.position3(e)[1] < 0)
+    s.check(through <= 3, "1200 hulls come down on a 2D body seen from the side, past it " + String(through))
+
+
 def like_a_3d_plate(mut s: Suite) raises:
     for small in range(2):
         var half = Real(0.6) if small == 1 else Real(4)
@@ -511,6 +535,7 @@ def main() raises:
     pushed(s)
     shots(s)
     tiles(s)
+    on_a_2d_body(s)
     like_a_3d_plate(s)
     pressed_in(s)
     var a = heap(300)

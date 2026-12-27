@@ -196,6 +196,7 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
         and `k` > 0 what an impulse of 1 adds to it. Errors are taken back
         at no more than `max_back`. Returns the impulse."""
         var before = self.impulse()
+        var drove = self._motor + self._spring
         var v = speed
         var m = Real(1) / k
         if self.hertz > 0:
@@ -216,18 +217,27 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
             var js = soft.impulse_scale if use_bias else Real(0)
             self._lo += -m * ms * (v + bias) - js * self._lo
             return self.impulse() - before
+        var drives = self._motor + self._spring
         if self.lo > -Real.max:
-            var now = Self._side(self._lo, q - self.lo, v, m, h, soft, use_bias, max_back)
+            var now = Self._side(self._lo, q - self.lo, v, m, h, soft, use_bias, max_back, -drove, -drives)
             v += k * (now - self._lo)
             self._lo = now
         if self.hi < Real.max:
-            self._hi = Self._side(self._hi, self.hi - q, -v, m, h, soft, use_bias, max_back)
+            self._hi = Self._side(self._hi, self.hi - q, -v, m, h, soft, use_bias, max_back, drove, drives)
         return self.impulse() - before
 
     @staticmethod
     @always_inline
-    def _side(had: Real, gap: Real, v: Real, m: Real, h: Real, soft: Soft, use_bias: Bool, max_back: Real) -> Real:
-        """A limit `gap` away, closed at -v."""
+    def _side(
+        had: Real, gap: Real, v: Real, m: Real, h: Real, soft: Soft, use_bias: Bool, max_back: Real,
+        drove: Real = 0, drives: Real = 0,
+    ) -> Real:
+        """A limit `gap` away, closed at -v. `drives`: the impulse with which
+        the motor and the spring push on it, `drove` before this pass.
+
+        A soft limit gives way by the force over the mass and the square of
+        its frequency: 3 cm to a motor of 100 times the weight (#424). So what
+        it holds against them is not soft, only the rest is."""
         var bias: Real = 0
         var ms: Real = 1
         var js: Real = 0
@@ -237,7 +247,9 @@ struct AxisDrive(Copyable, ImplicitlyCopyable, Movable):
             bias = max(soft.bias_rate * gap, -max_back)
             ms = soft.mass_scale
             js = soft.impulse_scale
-        return max(had - m * ms * (v + bias) - js * had, Real(0))
+        var was = max(drove, Real(0))
+        var more = max(drives, Real(0)) - was
+        return max(had + more - m * ms * (v + more / m + bias) - js * max(had - was, Real(0)), Real(0))
 
 
 @always_inline

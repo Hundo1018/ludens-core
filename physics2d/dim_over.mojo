@@ -1085,8 +1085,10 @@ struct PlateHit(Copyable, ImplicitlyCopyable, Movable):
     var t: Real  # part of the displacement
     var normal: Vec3  # from the plate to the body there (unit); 0 when they overlap from the start
     var rim: Bool  # beside the plate, not on its face
+    var out: Vec3  # the way out of the plate, in the plane, for a body that its turn put into it
 
     def __init__(out self, hit: Bool, t: Real, normal: Vec3):
+        self.out = Vec3(0, 0, 0, 0)
         self.hit = hit
         self.t = t
         self.normal = normal
