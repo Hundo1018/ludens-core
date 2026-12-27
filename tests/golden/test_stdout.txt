@@ -1571,7 +1571,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   singular system — converged False  stalled True  residual 3466872600000000.0
   uniform diagonal — cg 64  pcg 64
   diagonal spanning 1e6 — cg 196 conv True  | pcg 84 conv True
-[PASS] numerics - 36 / 36 checks
+[PASS] numerics - 37 / 37 checks
 --- tests/test_numerics_deep.mojo ---
   rosenbrock: correct gradient best error 1.1233944304588246e-10 at h 1e-06   sign bug 1.038961038967738
     h 0.01  error 0.00022263450834972528
