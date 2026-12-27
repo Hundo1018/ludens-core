@@ -108,6 +108,9 @@ Beside a 2D body, a 3D body is held over its whole width along the normal,
 as by a slab: each contact point of a box becomes two, at the ends of the
 line through it along the normal that is inside the box, so a 3D box on a 2D
 floor is not tipped out of the plane by what stands on it.
+A box that leans out of the plane with an edge of it below its cross-section
+is carried by that edge and by the far end: held on both sides of the edge, it
+stayed balanced on it (#319).
 
 Broadphase: a moving 3D body looks for 2D bodies in each plane's tree of
 static bodies and among its moving ones, which are sorted by the low end of
@@ -897,6 +900,31 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
 
     def same_pair(self, o: Self) -> Bool:
         return self.b == o.b and self.a == o.a and self.plane == o.plane
+
+
+def _lowest_edge(s: Shape3, at: Vec3, n: Vec3, down: Vec3, ends: Vec2) -> Optional[Real]:
+    """The h between `ends` at which `s` reaches farthest along `down` from
+    the line `at` + h n, if that is an edge between them: more than LINEAR_SLOP
+    farther than next to either end."""
+    var lo = ends[0] + LINEAR_SLOP
+    var hi = ends[1] - LINEAR_SLOP
+    var a = _chord(s, at + n * lo, down)[1]
+    var b = _chord(s, at + n * hi, down)[1]
+    # how far it reaches is a concave function of h: it must rise from both ends
+    comptime RISE: Real = 1e-6
+    if not (_chord(s, at + n * (lo + LINEAR_SLOP), down)[1] > a + RISE and _chord(s, at + n * (hi - LINEAR_SLOP), down)[1] > b + RISE):
+        return None
+    for _ in range(24):
+        var m0 = lo + (hi - lo) * Real(0.382)
+        var m1 = lo + (hi - lo) * Real(0.618)
+        if _chord(s, at + n * m0, down)[1] < _chord(s, at + n * m1, down)[1]:
+            lo = m0
+        else:
+            hi = m1
+    var h = Real(0.5) * (lo + hi)
+    if _chord(s, at + n * h, down)[1] - max(a, b) > LINEAR_SLOP:
+        return h
+    return None
 
 
 def _chord(s: Shape3, x: Vec3, n: Vec3) -> Vec2:
@@ -3658,10 +3686,24 @@ struct MixedWorld(Movable):
                 var out = pl.u * m.normal[0] + pl.v * m.normal[1]
                 var at = pl.from_plane(inside[0], inside[1], 0)
                 var mid = _chord(self.w3.world_shape[i], at, out)[1]
+                # An edge that hangs below the section carries it, not the
+                # nearer end, which is only where a side passes the line: held
+                # at both sides of the edge it stayed balanced on that (#319).
+                # The edge is not lifted to the slab's face, which threw the
+                # section off the 2D body. A body that comes fast keeps both ends.
+                var edge = -1
+                var rides = dot2(self._cross_dv(pk, i, j, ra, rb, 0), m.normal)
+                if abs(rides) * dt < LINEAR_SLOP:
+                    var low = _lowest_edge(self.w3.world_shape[i], at, pl.n, out, ch)
+                    if low:
+                        edge = Int(low.value() - ch[0] > ch[1] - low.value())
+                        ch[edge] = low.value()
                 for end in range(2):
                     var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
                     var there = _chord(self.w3.world_shape[i], at + pl.n * h, out)[1]
                     var nearer = there - mid
+                    if end == edge:
+                        nearer = min(nearer, LINEAR_SLOP)
                     if cp.separation > SPECULATIVE:
                         # not in the 2D body yet: an end that is already beyond its
                         # face stops, and is pushed back once the section touches
