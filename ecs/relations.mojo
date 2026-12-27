@@ -202,9 +202,9 @@ struct RelationStore(Movable, Deinitable):
             var old = self.parent_of(src)
             if old.id >= 0:
                 self.unrelate(CHILD_OF, src, old)
-        self._insert(EdgeAt(rel, src, dst, -1, -1))
+        self.insert(EdgeAt(rel, src, dst, -1, -1))
 
-    def _insert(mut self, e: EdgeAt) raises:
+    def insert(mut self, e: EdgeAt) raises:
         """Add an edge that is not there; a place of -1 (or past the end) is the end of the list."""
         var kf = _pack(e.rel, e.src.id)
         var kr = _pack(e.rel, e.dst.id)
@@ -456,7 +456,7 @@ struct RelationStore(Movable, Deinitable):
         for e in edges:
             if e.rel < 0 or e.rel >= _SHIFT // 4:
                 raise Error("RelationStore.restore: bad relation id")
-            self._insert(EdgeAt(e.rel, e.src, e.dst, -1, -1))
+            self.insert(EdgeAt(e.rel, e.src, e.dst, -1, -1))
         # places in the target lists: a permutation of what is there, or the list is refused
         var filled = Dict[Int, Int]()
         for e in edges:
@@ -620,4 +620,4 @@ struct RelationStore(Movable, Deinitable):
         """Restore what `detach` returned. With nothing else changed in between, every list is as it was."""
         for i in reversed(range(len(edges))):
             if not self.has(edges[i].rel, edges[i].src, edges[i].dst):
-                self._insert(edges[i])
+                self.insert(edges[i])

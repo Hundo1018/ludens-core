@@ -764,6 +764,307 @@ int main(void) {
         ld_world_destroy(nw);
     }
 
+    /* 0.12 (17.97 slice 7): ropes (native_ropes) */
+    {
+        ld_world *rw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &rw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        ld_body beam = ld_body_add_box(rw, 0, 5, 0, 0.5f, 0.1f, 0.5f, 0, 1);
+        ld_body crate = ld_body_add_box(rw, 1, 4, 0, 0.25f, 0.25f, 0.25f, 2, 0);
+        ld_body heavy = ld_body_add_box(rw, -1, 4, 0, 0.25f, 0.25f, 0.25f, 2, 0);
+        int64_t r0 = ld_rope_add(rw, LD_ROPE_BODY, beam, 0, -0.1f, 0, LD_ROPE_BODY, crate, 0, 0.25f, 0, 2, 10, 0.25f, 0, 0, 0);
+        int64_t r1 = ld_rope_add(rw, LD_ROPE_BODY, beam, 0, -0.1f, 0, LD_ROPE_BODY, heavy, 0, 0.25f, 0, 2, 10, 0.25f, 0, 0, 5);
+        int64_t r2 = ld_rope_add(rw, LD_ROPE_POINT, 0, 3, 3, 0, LD_ROPE_FREE, 0, 4, 3, 0, 1.5f, 6, 0.25f, 0.0625f, 1e-6f, 0);
+        static char rr[65536];
+        int64_t rn = ld_world_export_scene(rw, rr, sizeof rr);
+        ld_world_instantiate(sw, rr, rn, LD_NO_ENTITY, NULL, 0);
+        ld_world* both[] = {rw, sw};
+        int32_t c0 = 0, c1 = 0;
+        uint64_t rh[2] = {0, 0}, was = 0, now = 0;
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            c0 = ld_rope_is_cut(both[k], 0);
+            c1 = ld_rope_is_cut(both[k], 1);
+            ld_rope_cut(both[k], 0, 3);
+            ld_world_step_ticks(both[k], 30);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &rh[k]);
+        }
+        float rp[33];
+        printf("abi12 %016llx add %lld %lld %lld cut %d %d points %lld %lld count %lld same %d\n", (unsigned long long)rh[0], (long long)r0,
+               (long long)r1, (long long)r2, c0, c1, (long long)ld_rope_get_points(rw, r0, NULL, 0), (long long)ld_rope_get_points(rw, r0, rp, 11),
+               (long long)ld_world_rope_count(rw), rh[0] == rh[1]);
+        ld_body_remove(rw, heavy);
+        ld_world_hash(rw, &was);
+        int64_t e0 = ld_rope_add(rw, LD_ROPE_POINT, 0, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0);
+        int64_t e1 = ld_rope_add(rw, 7, 0, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e2 = ld_rope_add(rw, LD_ROPE_POINT, 0, 0, 0, 0, LD_ROPE_BODY, crate, 0, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e3 = ld_rope_add(rw, LD_ROPE_BODY, heavy, 0, 0, 0, LD_ROPE_FREE, 0, 1, 0, 0, 1, 4, 1, 0, 0, 0);
+        int64_t e4 = ld_rope_get_points(rw, r0, rp, 10);
+        int32_t e5 = ld_rope_cut(rw, r0, 10);
+        ld_world_hash(rw, &now);
+        int32_t gone = ld_rope_remove(rw, r2), gone2 = ld_rope_remove(rw, r2), gone3 = ld_rope_is_cut(rw, 99);
+        printf("abi12_err arg %lld %lld %lld stale %lld buffer %lld segment %d remove %d %d %d same %d\n", (long long)e0, (long long)e1,
+               (long long)e2, (long long)e3, (long long)e4, e5, gone, gone2, gone3, was == now);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, beam), 1);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, crate), 1);
+        ld_world_clear_level(sw);
+        int64_t k0 = ld_world_kept_rope(sw, 0), k1 = ld_world_kept_rope(sw, 1);
+        printf("abi12_kept %lld %lld %lld\n", (long long)k0, (long long)k1, (long long)ld_world_rope_count(sw));
+        ld_world_destroy(rw);
+        ld_world_destroy(sw);
+    }
+
+    /* 0.13 (17.97 slice 8): cloths (native_cloths) */
+    {
+        ld_world *cw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &cw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        static float cv[49 * 3], at[49 * 3], cp[49 * 3];
+        static int32_t ct[36 * 6];
+        int nt = 0;
+        for (int j = 0; j < 7; j++)
+            for (int i = 0; i < 7; i++) {
+                int a = 7 * j + i;
+                cv[3 * a] = 0.25f * i - 0.75f;
+                cv[3 * a + 1] = 0;
+                cv[3 * a + 2] = 0.25f * j - 0.75f;
+                at[3 * a] = cv[3 * a] + 4;
+                at[3 * a + 1] = 2;
+                at[3 * a + 2] = cv[3 * a + 2];
+                if (i < 6 && j < 6) {
+                    int32_t q[] = {a, a + 7, a + 1, a + 1, a + 7, a + 8};
+                    for (int k = 0; k < 6; k++) ct[nt++] = q[k];
+                }
+            }
+        ld_asset_define_trimesh(cw, 5, cv, 49, ct, nt);
+        ld_asset_define_trimesh(sw, 5, cv, 49, ct, nt);
+        ld_body pole = ld_body_add_box(cw, 0, 3, -0.75f, 1, 0.1f, 0.1f, 0, 1);
+        ld_body ball = ld_body_add_sphere(cw, 0, 1, 0, 0.25f, 1, 0);
+        ld_cloth_spec hang = {.density = 0.25f, .thickness = 0.0625f, .friction = 0.3f, .bend = 1e-3f, .drag = 0.5f, .wind_z = 3};
+        ld_cloth_spec weak = {.density = 0.25f, .thickness = 0.0625f, .friction = 0.5f, .stretch = 1e-6f, .bend = 1e-3f,
+                              .max_stretch = 1.5f, .break_force = 4, .pushes = 1};
+        ld_cloth_spec loose = {.density = 0.5f, .thickness = 0.03125f, .friction = 0.3f, .bend = 1e-3f};
+        int32_t top[] = {0, 6}, low[] = {42, 48}, past[] = {49};
+        ld_body poles[] = {pole, pole};
+        int64_t c0 = ld_cloth_add_asset(cw, 5, 0, 2.75f, 0, 0, 0, 0, 1, top, poles, 2, &hang);
+        int64_t c1 = ld_cloth_add_asset(cw, 5, 0, 2, 0, 0, 0, 0, 1, low, NULL, 2, &weak);
+        int64_t c2 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, &loose);
+        static char cr[65536];
+        int64_t no = ld_world_export_scene(cw, cr, sizeof cr);
+        ld_world_step_ticks(cw, 60);
+        int64_t t0 = ld_cloth_torn_count(cw, c0), t1 = ld_cloth_torn_count(cw, c1);
+        ld_cloth_release(cw, c0, 6);
+        ld_cloth_set_wind(cw, c0, 2, 0, 0);
+        ld_cloth_remove(cw, c2);
+        ld_world_step_ticks(cw, 30);
+        ld_world_entity_count(cw);
+        uint64_t ch = 0, was = 0, now = 0;
+        ld_world_hash(cw, &ch);
+        printf("abi13 %016llx add %lld %lld %lld torn %lld %lld points %lld %lld count %lld\n", (unsigned long long)ch, (long long)c0,
+               (long long)c1, (long long)c2, (long long)t0, (long long)t1, (long long)ld_cloth_get_points(cw, c0, NULL, 0),
+               (long long)ld_cloth_get_points(cw, c0, cp, 49), (long long)ld_world_cloth_count(cw));
+
+        /* the two of assets, made afresh, through a scene */
+        ld_world* fw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &fw);
+        ld_asset_define_trimesh(fw, 5, cv, 49, ct, nt);
+        ld_body fp = ld_body_add_box(fw, 0, 3, -0.75f, 1, 0.1f, 0.1f, 0, 1);
+        ld_body_add_sphere(fw, 0, 1, 0, 0.25f, 1, 0);
+        ld_body fps[] = {fp, fp};
+        ld_cloth_add_asset(fw, 5, 0, 2.75f, 0, 0, 0, 0, 1, top, fps, 2, &hang);
+        ld_cloth_add_asset(fw, 5, 0, 2, 0, 0, 0, 0, 1, low, NULL, 2, &weak);
+        int64_t rn = ld_world_export_scene(fw, cr, sizeof cr);
+        int32_t rc = ld_world_instantiate(sw, cr, rn, LD_NO_ENTITY, NULL, 0) < 0;
+        ld_world* both[] = {fw, sw};
+        uint64_t sh[2] = {0, 0};
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &sh[k]);
+        }
+        printf("abi13_scene refused %lld in %d same %d\n", (long long)no, rc, sh[0] == sh[1]);
+
+        ld_body gone = ld_body_add_sphere(cw, 9, 9, 9, 0.25f, 1, 0);
+        ld_body_remove(cw, gone);
+        ld_world_hash(cw, &was);
+        ld_cloth_spec thin = loose;
+        thin.thickness = 0;
+        int32_t bad[] = {0, 1, 49};
+        int64_t e0 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, NULL);
+        int64_t e1 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 0, &thin);
+        int64_t e2 = ld_cloth_add(cw, at, 49, bad, 3, NULL, NULL, 0, &loose);
+        int64_t e3 = ld_cloth_add(cw, at, 49, ct, nt, past, NULL, 1, &loose);
+        int64_t e4 = ld_cloth_add_asset(cw, 77, 0, 0, 0, 0, 0, 0, 1, NULL, NULL, 0, &loose);
+        int64_t e5 = ld_cloth_add_asset(cw, 5, 0, 0, 0, 0, 0, 0, 2, NULL, NULL, 0, &loose);
+        int64_t e6 = ld_cloth_add(cw, at, 49, ct, nt, NULL, NULL, 1, &loose);
+        int64_t e7 = ld_cloth_add(cw, at, 49, ct, nt, past, &gone, 1, &loose);
+        int64_t e8 = ld_cloth_get_points(cw, c0, cp, 48);
+        int32_t e9 = ld_cloth_release(cw, c0, 6), e10 = ld_cloth_set_wind(cw, c0, NAN, 0, 0);
+        int32_t e11 = ld_cloth_remove(cw, c2);
+        int64_t e12 = ld_cloth_torn_count(cw, 99);
+        ld_world_hash(cw, &now);
+        printf("abi13_err arg %lld %lld %lld %lld %lld %lld %lld stale %lld buffer %lld state %d %d gone %d %lld same %d\n", (long long)e0, (long long)e1,
+               (long long)e2, (long long)e3, (long long)e4, (long long)e5, (long long)e6, (long long)e7, (long long)e8, e9, e10, e11, (long long)e12,
+               was == now);
+        ld_entity_set_persistent(sw, ld_body_entity(sw, pole), 1);
+        ld_world_clear_level(sw);
+        int64_t k0 = ld_world_kept_cloth(sw, 0), k1 = ld_world_kept_cloth(sw, 1);
+        printf("abi13_kept %lld %lld %lld\n", (long long)k0, (long long)k1, (long long)ld_world_cloth_count(sw));
+        (void)ball;
+        ld_world_destroy(cw);
+        ld_world_destroy(sw);
+        ld_world_destroy(fw);
+    }
+
+    /* 0.14 (17.97 slice 9): characters (native_characters) */
+    {
+        ld_world *cw = NULL, *fw = NULL, *sw = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &cw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &fw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &sw);
+        ld_body floor = ld_body_add_box(cw, 0, -0.5f, 0, 20, 0.5f, 20, 0, 1);
+        ld_body_add_box(cw, 2, 0.125f, 0, 1, 0.125f, 1, 0, 1);
+        ld_body car = ld_body_add_box(cw, -3, 0.5f, 0, 1, 0.5f, 1, 2, 0);
+        ld_character_spec sp;
+        ld_character_spec_default(&sp);
+        ld_body a = ld_character_add(cw, 0, 1, 0, NULL);
+        ld_character_spec sb = sp;
+        sb.radius = 0.25f;
+        sb.half_height = 0.5f;
+        sb.move_model = 1;
+        sb.jump_speed = 4;
+        sb.max_jumps = 2;
+        ld_body b = ld_character_add(cw, 0, 1, 3, &sb);
+        ld_character_set_input(cw, a, 3, 0, 0, 0);
+        ld_character_set_input(cw, b, 0, 0, -2, 1);
+        ld_world_step_ticks(cw, 40);
+        int32_t m0 = -1, g0 = -1, m1 = -1, g1 = -1;
+        ld_body under = -1, none = 0;
+        ld_character_get_state(cw, a, &m0, &g0, &under);
+        int32_t low = ld_character_crouch(cw, a, 0.25f);
+        ld_world_step_ticks(cw, 20);
+        ld_character_ride(cw, b, car, 0, 1.25f, 0);
+        ld_body_set_velocity(cw, car, 2, 0, 0, 0, 0, 0);
+        ld_world_step_ticks(cw, 30);
+        ld_character_get_state(cw, b, &m1, &g1, &none);
+        static char cr[65536];
+        int64_t no = ld_world_export_scene(cw, cr, sizeof cr);
+        ld_character_get_off(cw, b, 0, 1, 2);
+        ld_world_step_ticks(cw, 30);
+        uint64_t ch = 0, was = 0, now = 0;
+        ld_world_hash(cw, &ch);
+        printf("abi14 %016llx mode %d %d crouch %d ride %d %d %d count %lld\n", (unsigned long long)ch, m0, g0 && under != -1, low, m1, g1,
+               none == -1, (long long)ld_world_character_count(cw));
+
+        ld_body_add_box(fw, 0, -0.5f, 0, 20, 0.5f, 20, 0, 1);
+        ld_character_add(fw, 0, 2, 0, &sp);
+        ld_character_add(fw, 3, 2, 0, &sb);
+        int64_t rn = ld_world_export_scene(fw, cr, sizeof cr);
+        int32_t rc = ld_world_instantiate(sw, cr, rn, LD_NO_ENTITY, NULL, 0) < 0;
+        ld_world* both[] = {fw, sw};
+        uint64_t sh[2] = {0, 0};
+        for (int k = 0; k < 2; k++) {
+            ld_world_step_ticks(both[k], 60);
+            ld_world_entity_count(both[k]);
+            ld_world_hash(both[k], &sh[k]);
+        }
+        printf("abi14_scene refused %lld in %d same %d\n", (long long)no, rc, sh[0] == sh[1] && ld_world_character_count(sw) == 2);
+
+        ld_body gone = ld_character_add(cw, 9, 3, 9, NULL);
+        ld_body_remove(cw, gone);
+        ld_world_hash(cw, &was);
+        ld_character_spec thin = sp, odd = sp;
+        thin.radius = 0;
+        odd.move_model = 3;
+        int64_t e0 = ld_character_add(cw, 0, 5, 0, &thin), e1 = ld_character_add(cw, 0, 5, 0, &odd);
+        int32_t e2 = ld_character_set_input(cw, a, NAN, 0, 0, 0), e3 = ld_character_set_input(cw, car, 1, 0, 0, 0);
+        int32_t e4 = ld_character_get_state(cw, floor, NULL, NULL, NULL), e5 = ld_character_get_off(cw, a, 0, 0, 0);
+        int32_t e6 = ld_character_set_input(cw, gone, 1, 0, 0, 0), e7 = ld_character_ride(cw, a, gone, 0, 0, 0);
+        ld_world_hash(cw, &now);
+        printf("abi14_err arg %lld %lld %d %d %d %d stale %d %d same %d\n", (long long)e0, (long long)e1, e2, e3, e4, e5, e6, e7, was == now);
+        ld_entity_set_persistent(cw, ld_body_entity(cw, a), 1);
+        ld_world_clear_level(cw);
+        printf("abi14_kept %lld %d\n", (long long)ld_world_character_count(cw), ld_body_alive(cw, a) == 0);
+        ld_world_destroy(cw);
+        ld_world_destroy(fw);
+        ld_world_destroy(sw);
+    }
+
+    /* 0.15 (17.97 slice 10): origin and partition (native_stream) */
+    {
+        ld_world *pw = NULL, *part = NULL;
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &pw);
+        ld_world_create(1.0 / 60.0, 0, -9.8f, 0, &part);
+        ld_body_add_box(part, 0, -0.5f, 0, 4, 0.5f, 4, 0, 1);
+        ld_body_add_box(part, 0, 0.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        static char pr[65536];
+        int64_t pn = ld_world_export_scene(part, pr, sizeof pr);
+        ld_body crate[10];
+        for (int i = 0; i < 10; i++) {
+            ld_body_add_box(pw, (float)(8 * i), -0.5f, 0, 4, 0.5f, 4, 0, 1);
+            crate[i] = ld_body_add_box(pw, (float)(8 * i), 0.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        }
+        ld_body top = ld_body_add_box(pw, 64, 1.5f, 0, 0.5f, 0.5f, 0.5f, 1, 0);
+        ld_joint_add_ball(pw, crate[8], top, 0, 0.5f, 0, 0, -0.5f, 0);
+        double at[3] = {200, 0, 0}, eye[6] = {0, 0, 0, 0, 0, 0}, og[3] = {0, 0, 0}, wp[3] = {0, 0, 0};
+        int64_t early = ld_world_stream(pw, eye, 1), early2 = ld_world_store_scene(pw, pr, pn, at, NULL);
+        ld_stream_spec sp = {10, 14, 6, 0, 0};
+        ld_world_set_streaming(pw, &sp);
+        int64_t stored = ld_world_store_scene(pw, pr, pn, at, NULL);
+        int64_t size[64], went = 0, came = 0, list[16], parcel = -1;
+        int32_t in = -1, right = 1;
+        for (int i = 0; i < 64; i++) size[i] = -1;
+        for (int t = 0; t < 200; t++) {
+            eye[0] = t * 0.5;
+            int64_t n = ld_world_stream(pw, eye, 1);
+            for (int64_t i = 0; i < n; i++) {
+                ld_stream_event_get(pw, i, &parcel, &in);
+                int64_t ents = ld_stream_event_list(pw, i, LD_STREAM_ENTITIES, list, 16);
+                int64_t what = 100 * ents + ld_stream_event_list(pw, i, LD_STREAM_JOINTS, NULL, 0);
+                for (int64_t k = 0; k < ents; k++) right &= ld_entity_alive(pw, list[k]) == in;
+                if (in == 0) {
+                    size[parcel] = what;
+                } else if (size[parcel] >= 0) { /* not one of the stored scene */
+                    went += size[parcel];
+                    came += what;
+                    size[parcel] = -1;
+                } else {
+                    right = 0;
+                }
+            }
+            ld_world_step_ticks(pw, 1);
+            if (t == 60) ld_world_shift_origin(pw, 32, 0, 0);
+        }
+        eye[0] = 200;
+        ld_world_stream(pw, eye, 2);
+        ld_world_step_ticks(pw, 30);
+        uint64_t ph = 0, was = 0, now = 0;
+        ld_world_hash(pw, &ph);
+        ld_world_get_origin(pw, og);
+        ld_body bs[64];
+        int64_t nb = ld_world_get_bodies(pw, bs, NULL, 64);
+        int found = 0;
+        for (int64_t i = 0; i < nb; i++) {
+            ld_body_get_world_position(pw, bs[i], wp);
+            found |= wp[0] == 200;
+        }
+        printf("abi15 %016llx origin %g place %d stored %d\n", (unsigned long long)ph, og[0], found, stored == 2);
+        printf("abi15_events went %lld came %lld right %d\n", (long long)went, (long long)came, right);
+        ld_world_hash(pw, &was);
+        ld_stream_spec narrow = {10, 10, 0, 0, 0};
+        double nowhere[3] = {NAN, 0, 0};
+        float flat[4] = {0, 0, 0, 0};
+        int32_t e0 = ld_world_set_streaming(pw, &narrow), e2 = ld_world_shift_origin(pw, INFINITY, 0, 0);
+        int64_t e1 = ld_world_stream(pw, nowhere, 1), e3 = ld_stream_event_get(pw, 99, NULL, NULL);
+        int64_t e4 = ld_stream_event_list(pw, 0, 4, NULL, 0), e5 = ld_world_store_scene(pw, pr, pn, at, flat);
+        ld_world_hash(pw, &now);
+        printf("abi15_err arg %d %lld %d %lld %lld %lld state %lld %lld same %d\n", e0, (long long)e1, e2, (long long)e3, (long long)e4,
+               (long long)e5, (long long)early, (long long)early2, was == now);
+        ld_world_destroy(pw);
+        ld_world_destroy(part);
+    }
+
     /* -- navigation: 10 x 10 m floor, wall across x = 0 from z = -5 to z = 3 */
     float verts[] = {-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5,
                      -0.2f, 0, -5, 0.2f, 0, -5, 0.2f, 0, 3, -0.2f, 0, 3,

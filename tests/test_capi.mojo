@@ -23,12 +23,19 @@ them: the boundary is the deliverable).
 
 from std.python import Python, PythonObject
 from harness.runner import Suite
+from gameplay.movement import MoveModel
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
 from embed.entities import NO_ENTITY
 from embed.levels import change_level, instantiate
 from embed.scene_io import export_scene
+from embed.characters import CharacterSpec
+from embed.partition import set_streaming, store_scene, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
+from embed.cloths import ClothPin, ClothSpec
+from embed.ropes import RopeEnd, RopeSpec
 from embed.world import (
     EmbedWorld,
     ABI_MAJOR,
@@ -195,6 +202,113 @@ def native_assets() raises -> UInt64:
     for i in range(4):
         _ = w.add_asset(rock, _v(0.25 * Real(i), 2.5 + Real(i), 0), Quat(0, 0.6, 0, 0.8), 1.5, False)
     for _ in range(120):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_characters() raises -> UInt64:
+    """The 0.14 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = w.add_box(_v(0, -0.5, 0), _v(20, 0.5, 20), 0, True)
+    _ = w.add_box(_v(2, 0.125, 0), _v(1, 0.125, 1), 0, True)
+    var car = w.add_box(_v(-3, 0.5, 0), _v(1, 0.5, 1), 2, False)
+    var a = w.add_character(_v(0, 1, 0))
+    var sp = CharacterSpec()
+    sp.cfg.radius = 0.25
+    sp.cfg.half_height = 0.5
+    sp.move.model = MoveModel.accel
+    sp.move.jump_speed = 4
+    sp.move.max_jumps = 2
+    var b = w.add_character(_v(0, 1, 3), sp)
+    w.set_character_input(a, _v(3, 0, 0), False)
+    w.set_character_input(b, _v(0, 0, -2), True)
+    for _ in range(40):
+        w.physics_tick()
+    _ = w.crouch(a, 0.25)
+    for _ in range(20):
+        w.physics_tick()
+    w.ride(b, car, _v(0, 1.25, 0))
+    w.set_velocity(car, _v(2, 0, 0), _v(0, 0, 0))
+    for _ in range(30):
+        w.physics_tick()
+    w.get_off(b, _v(0, 1, 2))
+    for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_stream() raises -> UInt64:
+    """The 0.15 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var part = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = part.add_box(_v(0, -0.5, 0), _v(4, 0.5, 4), 0, True)
+    _ = part.add_box(_v(0, 0.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    var crates = List[Int64]()
+    for i in range(10):
+        _ = w.add_box(_v(Real(8 * i), -0.5, 0), _v(4, 0.5, 4), 0, True)
+        crates.append(w.add_box(_v(Real(8 * i), 0.5, 0), _v(0.5, 0.5, 0.5), 1, False))
+    var top = w.add_box(_v(64, 1.5, 0), _v(0.5, 0.5, 0.5), 1, False)
+    _ = w.add_ball_joint(crates[8], top, _v(0, 0.5, 0), _v(0, -0.5, 0))
+    set_streaming(w, StreamSpec(10, 14, 6, False))
+    _ = store_scene(w, export_scene(part), WorldPos(200, 0, 0))
+    for t in range(200):
+        stream(w, [WorldPos(Float64(t) * 0.5, 0, 0)])
+        w.physics_tick()
+        if t == 60:
+            w.shift_origin(_v(32, 0, 0))
+    stream(w, [WorldPos(200, 0, 0), WorldPos(0, 0, 0)])
+    for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_cloths() raises -> UInt64:
+    """The 0.13 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var verts = List[Vec3]()
+    var tris = List[Int]()
+    for j in range(7):
+        for i in range(7):
+            verts.append(_v(0.25 * Real(i) - 0.75, 0, 0.25 * Real(j) - 0.75))
+            if i < 6 and j < 6:
+                var a = 7 * j + i
+                for k in [a, a + 7, a + 1, a + 1, a + 7, a + 8]:
+                    tris.append(k)
+    w.define_trimesh(5, verts, tris)
+    var pole = w.add_box(_v(0, 3, -0.75), _v(1, 0.1, 0.1), 0, True)
+    var ball = w.add_sphere(_v(0, 1, 0), 0.25, 1, False)
+    var at = List[Vec3]()
+    for v in verts:
+        at.append(v + _v(4, 2, 0))
+    _ = w.add_cloth_asset(5, _v(0, 2.75, 0), Quat.identity(), [w.cloth_pin(0, pole), w.cloth_pin(6, pole)],
+                          ClothSpec(0.25, 0.0625, wind=_v(0, 0, 3), drag=0.5))
+    _ = w.add_cloth_asset(5, _v(0, 2, 0), Quat.identity(), [ClothPin.point(42), ClothPin.point(48)],
+                          ClothSpec(0.25, 0.0625, 0.5, 1e-6, 1e-3, 1.5, 4, pushes=True))
+    _ = w.add_cloth(at, tris, List[ClothPin](), ClothSpec(0.5, 0.03125))
+    _ = ball
+    for _ in range(60):
+        w.physics_tick()
+    w.release_cloth(0, 6)
+    w.set_cloth_wind(0, _v(2, 0, 0))
+    w.remove_cloth(2)
+    for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_ropes() raises -> UInt64:
+    """The 0.12 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    var beam = w.add_box(_v(0, 5, 0), _v(0.5, 0.1, 0.5), 0, True)
+    var crate = w.add_box(_v(1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    var heavy = w.add_box(_v(-1, 4, 0), _v(0.25, 0.25, 0.25), 2, False)
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(crate, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25))
+    _ = w.add_rope(w.rope_end(beam, _v(0, -0.1, 0)), w.rope_end(heavy, _v(0, 0.25, 0)), RopeSpec(2, 10, 0.25, 0, 0, 5))
+    _ = w.add_rope(RopeEnd.point(_v(3, 3, 0)), RopeEnd.free(_v(4, 3, 0)), RopeSpec(1.5, 6, 0.25, 0.0625, 1e-6))
+    for _ in range(60):
+        w.physics_tick()
+    w.cut_rope(0, 3)
+    for _ in range(30):
         w.physics_tick()
     return w.hash()
 
@@ -483,6 +597,59 @@ def main() raises:
             and Int(get(kv, "abi11_err", 7)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 9)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 11)) == LD_ERR_ARG
             and Int(get(kv, "abi11_err", 13)) == LD_ERR_ARG and Int(get(kv, "abi11_err", 15)) == LD_ERR_STALE and Int(get(kv, "abi11_err", 17)) == LD_ERR_ARG,
             "0.11: an asset in use, id 0, null, an undefined id, a dynamic mesh, turned terrain, a removed body")
+    var hr = String(bi.str(bi.int(get(kv, "abi12", 0), 16)))
+    s.check(hr == String(native_ropes()), "0.12: ropes that carry, part and are cut: C host hash == native (" + hr + ")")
+    s.check(get(kv, "abi12", 2) == "0" and get(kv, "abi12", 3) == "1" and get(kv, "abi12", 4) == "2" and get(kv, "abi12", 6) == "0"
+            and get(kv, "abi12", 7) == "1" and get(kv, "abi12", 9) == "11" and get(kv, "abi12", 10) == "11" and get(kv, "abi12", 12) == "3"
+            and get(kv, "abi12", 14) == "1", "0.12: numbers, which one parted, points, count, the same through a scene")
+    s.check(get(kv, "abi12_kept", 0) == "0" and Int(get(kv, "abi12_kept", 1)) == LD_ERR_STALE and get(kv, "abi12_kept", 2) == "1",
+            "0.12: a rope between persistent bodies stays in a level change")
+    s.check(Int(get(kv, "abi12_err", 1)) == LD_ERR_ARG and Int(get(kv, "abi12_err", 2)) == LD_ERR_ARG and Int(get(kv, "abi12_err", 3)) == LD_ERR_ARG
+            and Int(get(kv, "abi12_err", 5)) == LD_ERR_STALE and Int(get(kv, "abi12_err", 7)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi12_err", 9)) == LD_ERR_ARG and get(kv, "abi12_err", 11) == "0" and Int(get(kv, "abi12_err", 12)) == LD_ERR_STALE
+            and Int(get(kv, "abi12_err", 13)) == LD_ERR_STALE and get(kv, "abi12_err", 15) == "1",
+            "0.12: a bad length, hold and world point, a removed body, a short buffer, a bad segment, a removed rope; nothing changed")
+    var hc = String(bi.str(bi.int(get(kv, "abi13", 0), 16)))
+    s.check(hc == String(native_cloths()), "0.13: cloths that hang, tear, push and are let go: C host hash == native (" + hc + ")")
+    s.check(get(kv, "abi13", 2) == "0" and get(kv, "abi13", 3) == "1" and get(kv, "abi13", 4) == "2" and get(kv, "abi13", 6) == "0"
+            and Int(get(kv, "abi13", 7)) > 0 and get(kv, "abi13", 9) == "49" and get(kv, "abi13", 10) == "49" and get(kv, "abi13", 12) == "2",
+            "0.13: numbers, which one tore, points, count")
+    s.check(Int(get(kv, "abi13_scene", 1)) == LD_ERR_STATE and get(kv, "abi13_scene", 3) == "0" and get(kv, "abi13_scene", 5) == "1",
+            "0.13: a scene refuses a cloth without an asset; the rest go through one and run the same")
+    s.check(get(kv, "abi13_kept", 0) == "0" and Int(get(kv, "abi13_kept", 1)) == LD_ERR_STALE and get(kv, "abi13_kept", 2) == "1",
+            "0.13: a cloth on a persistent body stays in a level change")
+    var hw = String(bi.str(bi.int(get(kv, "abi14", 0), 16)))
+    s.check(hw == String(native_characters()), "0.14: characters that walk, jump, crouch and ride: C host hash == native (" + hw + ")")
+    s.check(get(kv, "abi14", 2) == "0" and get(kv, "abi14", 3) == "1" and get(kv, "abi14", 5) == "1" and get(kv, "abi14", 7) == "5"
+            and get(kv, "abi14", 8) == "0" and get(kv, "abi14", 9) == "1" and get(kv, "abi14", 11) == "2", "0.14: mode, ground, crouch, riding, count")
+    s.check(Int(get(kv, "abi14_scene", 1)) == LD_ERR_STATE and get(kv, "abi14_scene", 3) == "0" and get(kv, "abi14_scene", 5) == "1",
+            "0.14: a scene refuses a character that rides; the others go through one and run the same")
+    s.check(get(kv, "abi14_kept", 0) == "1" and get(kv, "abi14_kept", 1) == "1", "0.14: a persistent character stays in a level change")
+    var args = True
+    for i in range(1, 7):
+        args = args and Int(get(kv, "abi14_err", i)) == LD_ERR_ARG
+    s.check(args and Int(get(kv, "abi14_err", 8)) == LD_ERR_STALE and Int(get(kv, "abi14_err", 9)) == LD_ERR_STALE and get(kv, "abi14_err", 11) == "1",
+            "0.14: a bad radius, model and wish, a box, riding nobody's car, a removed one; nothing changed")
+    var pw = String(bi.str(bi.int(get(kv, "abi15", 0), 16)))
+    s.check(pw == String(native_stream()), "0.15: a partitioned world with a moved origin: C host hash == native (" + pw + ")")
+    s.check(get(kv, "abi15", 2) == "32" and get(kv, "abi15", 4) == "1" and get(kv, "abi15", 6) == "1",
+            "0.15: the origin, a body's place in the world, one stored scene of two groups")
+    s.check(get(kv, "abi15_events", 1) == get(kv, "abi15_events", 3) and get(kv, "abi15_events", 5) == "1",
+            "0.15: what went came back with as many entities and joints, and nothing twice: went "
+            + get(kv, "abi15_events", 1) + ", came " + get(kv, "abi15_events", 3))
+    var bad = 0
+    for i in range(1, 7):
+        bad += Int(Int(get(kv, "abi15_err", i)) == LD_ERR_ARG)
+    s.check(bad == 6 and Int(get(kv, "abi15_err", 8)) == LD_ERR_STATE and Int(get(kv, "abi15_err", 9)) == LD_ERR_STATE
+            and get(kv, "abi15_err", 11) == "1", "0.15: bad radii, observer, shift, event, list and rotation; a call before its time; nothing changed")
+    var refused = True
+    for i in [1, 2, 3, 4, 5, 6, 7]:
+        refused = refused and Int(get(kv, "abi13_err", i)) == LD_ERR_ARG
+    s.check(refused and Int(get(kv, "abi13_err", 9)) == LD_ERR_STALE and Int(get(kv, "abi13_err", 11)) == LD_ERR_BUFFER
+            and Int(get(kv, "abi13_err", 13)) == LD_ERR_ARG and Int(get(kv, "abi13_err", 14)) == LD_ERR_ARG
+            and Int(get(kv, "abi13_err", 16)) == LD_ERR_STALE and Int(get(kv, "abi13_err", 17)) == LD_ERR_STALE and get(kv, "abi13_err", 19) == "1",
+            "0.13: no spec, thickness 0, a bad index, vertex, asset and turn, null pins, a removed body, a short buffer, a free vertex, bad wind,"
+            " a removed cloth; nothing changed")
     var hl = String(bi.str(bi.int(get(kv, "abi10_level", 0), 16)))
     s.check(hl == String(native_level()), "0.10: level A -> A with a persistent player, 60 ticks: C host hash == native (" + hl + ")")
     s.check(get(kv, "abi10_level", 2) == "3" and get(kv, "abi10_level", 3) == "3" and Int(get(kv, "abi10_level", 5)) == LD_ERR_BUFFER

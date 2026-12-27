@@ -24,8 +24,6 @@ from .rigid6 import Body6, InvInertiaW
 from .body_set import BodySet
 from collision.material import combine
 
-comptime _BETA: Real = 0.2  # Baumgarte position-correction gain
-comptime _SLOP: Real = 0.005  # allowed penetration
 # ROADMAP 17.50: a contact point whose tangential speed at prep is below
 # this grips with the static coefficient (m/s). Prep runs before the frame's
 # gravity is integrated, so a resting point reads ~0 here.
@@ -83,7 +81,8 @@ struct ContactConstraint(Copyable, ImplicitlyCopyable, Movable):
     # ball's contact stays under its centre; with a body-frame anchor the
     # point rotated forward each substep, friction acted ahead of the true
     # contact and braked the roll, and the anchor's lift sank the ball. Zero
-    # for every other shape, where the anchor is the body-frame point as before.
+    # for every other shape, where the anchor is the body-frame point as before,
+    # but for `oa` of two hulls with a gap between them: the gap (#401).
     var oa: Array[Vec3, 4]
     var ob: Array[Vec3, 4]
     # Restitution (Box2D v3 scheme): the approach speed captured at prep time
@@ -142,6 +141,8 @@ struct ContactConstraint(Copyable, ImplicitlyCopyable, Movable):
     var hold_span: Real
     var hold_excess: Vec3
     var hold_excess_up: Int
+    # #358: its points are solved together this step (`_flat_blow`).
+    var hit: Bool
 
     def __init__(out self, *, copy: Self):
         """Explicit copy: `Array` is not `ImplicitlyCopyable` in
@@ -178,6 +179,7 @@ struct ContactConstraint(Copyable, ImplicitlyCopyable, Movable):
         self.hold_span = copy.hold_span
         self.hold_excess = copy.hold_excess
         self.hold_excess_up = copy.hold_excess_up
+        self.hit = copy.hit
 
 
 @always_inline
@@ -248,6 +250,7 @@ def make_sensor_contact(rc: RawContact) -> ContactConstraint:
         Real(0),
         Vec3(0, 0, 0, 0),
         -1,
+        False,
     )
 
 
@@ -484,6 +487,7 @@ def make_contact[B: Body6](
         Real(0),
         Vec3(0, 0, 0, 0),
         -1,
+        False,
     )
     if colliders.shape[rc.a] == ShapeKind.ellipsoid:
         pr.ea = colliders.half[rc.a]
@@ -495,6 +499,7 @@ def make_contact[B: Body6](
     var kid_b = -1
     var sa = colliders.shape[rc.a]
     var sb0 = colliders.shape[rc.b]
+    var on_mesh = sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield
     if sa == ShapeKind.compound or sb0 == ShapeKind.compound:
         if sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield:
             kid_a = rc.feat >> 16
@@ -520,7 +525,7 @@ def make_contact[B: Body6](
                 var sb = dot(bset.bodies[rc.b].act(wb), n) - round_reach(bset, colliders, rc.b, n, kid_b)
                 target = (target + sb) * 0.5 if ca else sb
             p = p + n * (target - dot(p, n))
-        elif rc.m.depths[k] < 0 and (sb0 == ShapeKind.trimesh or sb0 == ShapeKind.heightfield):
+        elif rc.m.depths[k] < 0 and on_mesh:
             # A point on a mesh lies on the triangle; the corner that comes
             # down on it is still a gap away, up to 10 cm for a fast body.
             # That corner is the anchor: a body that turns by 0.4 rad in the
@@ -530,6 +535,16 @@ def make_contact[B: Body6](
         if case .some(wa) = ca:
             pr.ra[k] = wa
             pr.oa[k] = p - bset.bodies[rc.a].act(wa)
+        elif rc.m.depths[k] < 0 and not cb and not on_mesh and (sa == ShapeKind.hull or sb0 == ShapeKind.hull):
+            # A point between two hulls lies on `b`. While there is a gap, the
+            # point of `a` that comes to it is that far off, and what turns
+            # with `a` is that point: with the one on `b` a cube that hit a
+            # block at 8 m/s had an arm 16 % too long as `b`, 8 % as `a` (#401).
+            # The rest of the way is along the normal, so it has no arm.
+            # Not on a mesh: there `p` is on `a` already (above).
+            var gap = rc.m.normal * rc.m.depths[k]
+            pr.ra[k] = bset.bodies[rc.a].to_local(p + gap)
+            pr.oa[k] = -gap
         else:
             pr.ra[k] = bset.bodies[rc.a].to_local(p)
         if case .some(wb) = cb:
@@ -720,61 +735,6 @@ def warm_start_prepared[B: Body6](
                 bset.bodies[pr.a].apply_angular_impulse(-l)
             if bset.is_dynamic(pr.b):
                 bset.bodies[pr.b].apply_angular_impulse(l)
-
-
-def solve_point[B: Body6](
-    mut bset: BodySet[B],
-    ia: Int,
-    ib: Int,
-    n: Vec3,
-    p: Vec3,
-    depth: Real,
-    dt: Real,
-    acc: Real,
-) -> Real:
-    """One accumulated-impulse Gauss-Seidel update; returns the new
-    accumulated normal impulse (clamped >= 0, so later sweeps can remove
-    an earlier over-push — without this the solve order injects a net
-    torque and resting boxes slowly rotate)."""
-    # `moves` (velocity read: dynamic OR kinematic) vs `is_dynamic` (mass
-    # term + impulse: dynamic only) -- ROADMAP 17.24's whole solver-side
-    # split, see `BodySet.moves`'s docstring. A zero-velocity kinematic
-    # body takes the exact same `moves=True, is_dynamic=False` branches a
-    # static body takes `moves=False`, both landing on `va=0, ka=0` --
-    # the bit-identity the KEY PARITY TEST requires.
-    var va = Vec3(0, 0, 0, 0)
-    var ka = Real(0)
-    if bset.moves(ia):
-        va = bset.bodies[ia].velocity_at(p)
-    if bset.is_dynamic(ia):
-        ka = bset.bodies[ia].inv_mass() + bset.bodies[ia].angular_factor(
-            p - bset.bodies[ia].position(), n
-        )
-    var vb = Vec3(0, 0, 0, 0)
-    var kb = Real(0)
-    if bset.moves(ib):
-        vb = bset.bodies[ib].velocity_at(p)
-    if bset.is_dynamic(ib):
-        kb = bset.bodies[ib].inv_mass() + bset.bodies[ib].angular_factor(
-            p - bset.bodies[ib].position(), n
-        )
-    ka *= _cs(bset, ia)
-    kb *= _cs(bset, ib)
-    var denom = ka + kb
-    if denom <= 0:
-        return acc
-    var vn = dot(vb - va, n)  # >0 means separating (n points a -> b)
-    var bias = _BETA / dt * max(depth - _SLOP, 0)
-    var new_acc = max(acc + (bias - vn) / denom, 0)
-    var dl = new_acc - acc
-    if dl == 0:
-        return acc
-    var j = n * dl
-    if bset.is_dynamic(ia):
-        bset.bodies[ia].apply_impulse(-j * _cs(bset, ia), p)
-    if bset.is_dynamic(ib):
-        bset.bodies[ib].apply_impulse(j * _cs(bset, ib), p)
-    return new_acc
 
 
 struct SweepCache(Movable):
@@ -1160,11 +1120,14 @@ def solve_contact[B: Body6, F: Int](
     # ROADMAP 17.50 block solver: all of a manifold's normal impulses at
     # once (a small LCP), then friction per point; one point, adhesion or
     # a singular block stays on the per-point Gauss-Seidel.
-    var blk = False
-    comptime if BLOCK:
-        blk = pr.m.count > 1 and adh == 0
+    # A manifold that takes a blow is always solved so (#358, `_flat_blow`),
+    # and so are the other contacts of the bodies it strikes (#398): one of
+    # them solved point by point turned the box, and a stack that landed fell.
+    if not pr.hit and bset.block_hit_speed > 0 and (bset.struck[pr.a] or bset.struck[pr.b]):
+        _strike(bset, pr)
+    var blk = (BLOCK or pr.hit) and pr.m.count > 1 and adh == 0
     if blk:
-        blk = _block_normal(bset, pr, n, h, p_bias, p_ms, use_bias, max_push)
+        blk = _block_normal(bset, pr, cache, c - cache.base, n, h, p_bias, p_ms, use_bias, max_push)
     # ROADMAP 17.99: anchors, denominators and the tangent basis come from
     # `cache` (`prepare_sweep`, computed once per sweep call from the same
     # poses with the same functions, so the values are bit-identical).
@@ -1194,15 +1157,24 @@ def solve_contact[B: Body6, F: Int](
                 bias = max(-p_bias * d, -max_push)
                 ms = p_ms
                 isc = p_isc
-            var raw = -ms * (vn + bias) / denom - isc * pr.acc[k]
-            var lo = Real(0)
-            if adh > 0 and d > -_ADH_GAP:
-                lo = -adh
-            var new_acc = max(pr.acc[k] + raw, lo)
-            var dl = new_acc - pr.acc[k]
-            pr.acc[k] = new_acc
-            if dl != 0:
-                _push(bset, pr.a, pr.b, n, dl, cache.la[co], cache.lb[co], cache.wan[ci], cache.wbn[ci])
+            if k == 0 and not pr.hit and bset.block_hit_speed > 0 and pr.m.count > 1 and adh == 0:
+                # closing by more than the gap allows, or about to give an
+                # impulse back
+                var fast = -vn > bset.block_hit_speed and vn + bias < 0
+                fast = fast or (vn > bset.block_hit_speed and pr.acc[0] > 0)
+                if fast and _flat_blow(bset, pr, cache, co, n):
+                    _strike(bset, pr)
+                    blk = _block_normal(bset, pr, cache, co, n, h, p_bias, p_ms, use_bias, max_push)
+            if not blk:
+                var raw = -ms * (vn + bias) / denom - isc * pr.acc[k]
+                var lo = Real(0)
+                if adh > 0 and d > -_ADH_GAP:
+                    lo = -adh
+                var new_acc = max(pr.acc[k] + raw, lo)
+                var dl = new_acc - pr.acc[k]
+                pr.acc[k] = new_acc
+                if dl != 0:
+                    _push(bset, pr.a, pr.b, n, dl, cache.la[co], cache.lb[co], cache.wan[ci], cache.wbn[ci])
         # Coulomb friction: tangent impulses clamped to pair_mu * lambda_n.
         # an adhesive point's normal impulse may be negative; it gives no grip
         var lam = pr.acc[k] if pr.acc[k] > 0 else Real(0)
@@ -1257,9 +1229,65 @@ def solve_contact[B: Body6, F: Int](
         _solve_rolling(bset, pr, n)
 
 
+def _strike[B: Body6](mut bset: BodySet[B], mut pr: ContactConstraint):
+    """The manifold takes a blow: its points are solved together for the rest
+    of the step, and so are those of the other contacts of its bodies."""
+    pr.hit = True
+    if bset.is_dynamic(pr.a):
+        bset.struck[pr.a] = True
+    if bset.is_dynamic(pr.b):
+        bset.struck[pr.b] = True
+
+
+def _flat_blow[B: Body6](
+    bset: BodySet[B], pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
+) -> Bool:
+    """Whether a manifold takes a blow right now, and a flat one: all its
+    points are to change their speed by about the same, for the size of the
+    blow (#358). One point after
+    the other gives the first most of the blow; the body turns, and the relax
+    sweeps do not take that back: a cube that met a wall flat left it at up to
+    2 % of its speed.
+
+    Judged while solving, not at the start of the step: in a stack that lands
+    only the lowest box meets something then; the blow comes to the next one
+    when that box has stopped (#398). A blow also comes back: the step after it
+    starts from its impulse, which throws the boxes apart until the points have
+    given it back, and one by one they turn them as well. A pile at rest does
+    neither, whatever it weighs.
+
+    Not where a body turns into another: there the points' speeds change within
+    the step, and the uneven share happens to stop it sooner: a 4 m plank at
+    20 rad/s got 0.62 mm deep with its points together and 0.09 mm one by one
+    (mean of 200)."""
+    var most = -Real.max
+    var least = Real.max
+    var total = Real(0)
+    for k in range(pr.m.count):
+        var ck = 4 * co + k
+        total += pr.acc[k]
+        var speed = _vrel(bset, pr.a, pr.b, n, cache.xan[ck], cache.xbn[ck])
+        most = max(most, speed)
+        least = min(least, speed)
+    # against the whole blow, not what is left of it in this sweep
+    var blow = max(max(abs(most), abs(least)), total * max(cache.la[co], cache.lb[co]))
+    return most - least <= 0.25 * max(blow, bset.block_hit_speed)
+
+
 def _block_normal[B: Body6](
-    mut bset: BodySet[B], mut pr: ContactConstraint, n: Vec3, h: Real,
-    p_bias: Real, p_ms: Real, use_bias: Bool, max_push: Real,
+    mut bset: BodySet[B], mut pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
+    h: Real, p_bias: Real, p_ms: Real, use_bias: Bool, max_push: Real,
+) -> Bool:
+    """`_block_points` for the manifold's number of points (2 to 4)."""
+    comptime for cnt in range(2, 5):
+        if pr.m.count == cnt:
+            return _block_points[cnt](bset, pr, cache, co, n, h, p_bias, p_ms, use_bias, max_push)
+    return False
+
+
+def _block_points[B: Body6, //, cnt: Int](
+    mut bset: BodySet[B], mut pr: ContactConstraint, cache: SweepCache, co: Int, n: Vec3,
+    h: Real, p_bias: Real, p_ms: Real, use_bias: Bool, max_push: Real,
 ) -> Bool:
     """ROADMAP 17.50 block solver: the normal impulses of a manifold's
     points solved together. A_ij = n·(velocity change at point i per unit
@@ -1268,102 +1296,56 @@ def _block_normal[B: Body6](
     (largest first), and each point keeps ms_k·x_k -- the per-point soft
     update, which is ms·(acc - (vn + bias) / A_kk), with the full block in
     place of A_kk. False (nothing applied) when the block is singular or no
-    active set fits; the caller then runs the per-point sweep."""
-    var cnt = pr.m.count
-    var pa = List[Vec3](capacity=cnt)
-    var pb = List[Vec3](capacity=cnt)
-    var ra = List[Vec3](capacity=cnt)
-    var rb = List[Vec3](capacity=cnt)
-    var b = List[Real](length=cnt, fill=0)
-    var ms = List[Real](length=cnt, fill=1)
+    active set fits; the caller then runs the per-point sweep. Anchors and
+    `r × n` with its angular velocity change are those of `cache` (slot `co`),
+    which carry the mass scale of each side (`_cs`, 17.19)."""
+    var b = Array[Real, 4](fill=0)
+    var ms = Array[Real, 4](fill=1)
+    var A = Array[Real, 16](fill=0)
+    var im = cache.la[co] + cache.lb[co]
     var dyn_a = bset.is_dynamic(pr.a)
     var dyn_b = bset.is_dynamic(pr.b)
-    # 17.19 mass scale, the same `_cs` the per-point sweep applies to each side:
-    # it multiplies the block's effective mass and the impulse it applies
-    var wa = _cs(bset, pr.a)
-    var wb = _cs(bset, pr.b)
-    var pos_a = bset.bodies[pr.a].position()
-    var pos_b = bset.bodies[pr.b].position()
     for k in range(cnt):
-        var pwa = anchor_world(bset, pr.a, pr.ra[k], pr.oa[k], pr.ea, n)
-        var pwb = anchor_world(bset, pr.b, pr.rb[k], pr.ob[k], pr.eb, -n)
-        pa.append(pwa)
-        pb.append(pwb)
-        ra.append(pwa - pos_a)
-        rb.append(pwb - pos_b)
-        var d = pr.m.depths[k] - dot(pwb - pwa, n)
-        var va = Vec3(0, 0, 0, 0)
-        var vb = Vec3(0, 0, 0, 0)
-        if bset.moves(pr.a):
-            va = bset.bodies[pr.a].velocity_at(pwa)
-        if bset.moves(pr.b):
-            vb = bset.bodies[pr.b].velocity_at(pwb)
+        var ck = 4 * co + k
+        var d = pr.m.depths[k] - dot(cache.pwb[ck] - cache.pwa[ck], n)
         var bias = Real(0)
         if d < 0:
             bias = -d / h
         elif use_bias:
             bias = max(-p_bias * d, -max_push)
             ms[k] = p_ms
-        b[k] = dot(vb - va, n) + bias
-    # A by polarisation: (ri x n)·I^-1 (rj x n) = (f(ri + rj) - f(ri) - f(rj)) / 2
-    var A = List[Real](length=cnt * cnt, fill=0)
-    var im = (wa * bset.bodies[pr.a].inv_mass() if dyn_a else Real(0)) + (wb * bset.bodies[pr.b].inv_mass() if dyn_b else Real(0))
-    var fa = List[Real](length=cnt, fill=0)
-    var fb = List[Real](length=cnt, fill=0)
-    for i in range(cnt):
-        if dyn_a:
-            fa[i] = wa * bset.bodies[pr.a].angular_factor(ra[i], n)
-        if dyn_b:
-            fb[i] = wb * bset.bodies[pr.b].angular_factor(rb[i], n)
-    for i in range(cnt):
-        for j in range(i, cnt):
+        b[k] = _vrel(bset, pr.a, pr.b, n, cache.xan[ck], cache.xbn[ck]) + bias
+        for j in range(k, cnt):
+            var cj = 4 * co + j
             var v = im
-            if i == j:
-                v += fa[i] + fb[i]
-            else:
-                if dyn_a:
-                    v += (wa * bset.bodies[pr.a].angular_factor(ra[i] + ra[j], n) - fa[i] - fa[j]) / 2
-                if dyn_b:
-                    v += (wb * bset.bodies[pr.b].angular_factor(rb[i] + rb[j], n) - fb[i] - fb[j]) / 2
-            A[i * cnt + j] = v
-            A[j * cnt + i] = v
+            if dyn_a:  # the slot of a body that is not keeps what was there before
+                v += dot(cache.xan[ck], cache.wan[cj])
+            if dyn_b:
+                v += dot(cache.xbn[ck], cache.wbn[cj])
+            A[k * 4 + j] = v
+            A[j * 4 + k] = v
     # b uses the unregularised A; then eps·I: four coplanar points give a
     # rank-3 A (three velocity DOFs), and the regularised solve picks the
     # least-norm split of the load (equal impulses under a uniform load)
     var tr = Real(0)
     for i in range(cnt):
-        if not (A[i * cnt + i] > 1e-12):
+        if not (A[i * 4 + i] > 1e-12):
             return False
         for j in range(cnt):
-            b[i] -= A[i * cnt + j] * pr.acc[j]
-        tr += A[i * cnt + i]
+            b[i] -= A[i * 4 + j] * pr.acc[j]
+        tr += A[i * 4 + i]
     for i in range(cnt):
-        A[i * cnt + i] += _BLOCK_EPS * tr / Real(cnt)
-    # active sets, largest first (full set = mask 2^cnt - 1)
-    var full = (1 << cnt) - 1
-    var x = List[Real](length=cnt, fill=0)
-    var found = False
-    for size in range(cnt, -1, -1):
-        for mask in range(full, -1, -1):
-            if _popcount(mask) != size:
-                continue
-            if _block_try(A, b, cnt, mask, x):
-                found = True
-                break
-        if found:
-            break
-    if not found:
+        A[i * 4 + i] += _BLOCK_EPS * tr / Real(cnt)
+    var x = Array[Real, 4](fill=0)
+    if not _active_set[cnt](A, b, x):
         return False
     for k in range(cnt):
         var na = ms[k] * x[k]
         var dl = na - pr.acc[k]
         pr.acc[k] = na
         if dl != 0:
-            var j = n * dl
-            if dyn_a:
-                bset.bodies[pr.a].apply_impulse(-j * wa, pa[k])
-            if dyn_b:
-                bset.bodies[pr.b].apply_impulse(j * wb, pb[k])
+            var ck = 4 * co + k
+            _push(bset, pr.a, pr.b, n, dl, cache.la[co], cache.lb[co], cache.wan[ck], cache.wbn[ck])
     return True
 
 
@@ -1376,19 +1358,33 @@ def _popcount(m: Int) -> Int:
     return c
 
 
-def _block_try(A: List[Real], b: List[Real], cnt: Int, mask: Int, mut x: List[Real]) -> Bool:
-    """Solve A_SS x_S = -b_S for the active set `mask` (Gaussian elimination
-    with partial pivoting); True when x_S >= 0 and every inactive point's
-    w = (A x + b) >= 0."""
-    var idx = List[Int]()
+def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
+    """The first active set that fits, largest first (the full set is mask
+    2^cnt - 1). The sets are fixed when compiling: the loops unroll and need
+    no bounds checks."""
+    comptime for less in range(cnt + 1):
+        comptime for i in range(1 << cnt):
+            comptime mask = (1 << cnt) - 1 - i
+            comptime if _popcount(mask) == cnt - less:
+                if _block_try[cnt, cnt - less, mask](A, b, x):
+                    return True
+    return False
+
+
+def _block_try[cnt: Int, m: Int, mask: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
+    """Solve A_SS x_S = -b_S for the active set `mask`, which has `m` points
+    (Gaussian elimination with partial pivoting); True when x_S >= 0 and every
+    inactive point's w = (A x + b) >= 0."""
+    var idx = Array[Int, 4](fill=0)
+    var at = 0
     for k in range(cnt):
         if (mask >> k) & 1 == 1:
-            idx.append(k)
-    var m = len(idx)
-    var M = List[Real](length=m * (m + 1), fill=0)
+            idx[at] = k
+            at += 1
+    var M = Array[Real, 20](fill=0)
     for r in range(m):
         for c in range(m):
-            M[r * (m + 1) + c] = A[idx[r] * cnt + idx[c]]
+            M[r * (m + 1) + c] = A[idx[r] * 4 + idx[c]]
         M[r * (m + 1) + m] = -b[idx[r]]
     for col in range(m):
         var piv = col
@@ -1406,7 +1402,7 @@ def _block_try(A: List[Real], b: List[Real], cnt: Int, mask: Int, mut x: List[Re
             var f = M[r * (m + 1) + col] / M[col * (m + 1) + col]
             for c in range(col, m + 1):
                 M[r * (m + 1) + c] -= f * M[col * (m + 1) + c]
-    var xs = List[Real](length=m, fill=0)
+    var xs = Array[Real, 4](fill=0)
     for r in range(m - 1, -1, -1):
         var s = M[r * (m + 1) + m]
         for c in range(r + 1, m):
@@ -1422,7 +1418,7 @@ def _block_try(A: List[Real], b: List[Real], cnt: Int, mask: Int, mut x: List[Re
         if (mask >> k) & 1 == 0:
             var w = b[k]
             for r in range(m):
-                w += A[k * cnt + idx[r]] * xs[r]
+                w += A[k * 4 + idx[r]] * xs[r]
             if w < -1e-9 * (1 + abs(b[k])):
                 return False
     return True

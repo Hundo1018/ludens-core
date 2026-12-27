@@ -54,10 +54,11 @@ def read_image[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int, verti
     return out^
 
 
-def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: BodyId, im: BodyImage[B]) raises:
+def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: BodyId, im: BodyImage[B], fresh: Bool = False) raises:
     """Make body `id` what `im` says: over the living body, or in the free slot `id` was removed from, where `id` is valid
     again. The body's contacts of the last step are forgotten. Raises, with nothing changed, when the slot holds another
-    body or never gave out `id`, or the scene does not have the shape's data."""
+    body or never gave out `id`, or the scene does not have the shape's data. `fresh`: the body was added since the last
+    step, so it has no contacts to look for."""
     var i = id.index()
     if not sc.colliders.holds(im.shape):
         raise Error("write_image: the scene does not have the shape's data")
@@ -77,6 +78,8 @@ def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: Body
         sc._drop_kin(i)
     if len(im.placed) > 0 and sc.colliders.meshes[im.shape.mesh_id].v != im.placed:
         sc.colliders.move_trimesh(i, im.placed)
+    if fresh:
+        return
     var kept = List[ContactConstraint]()
     for ref c in sc.cache:
         if c.a != i and c.b != i:

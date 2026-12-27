@@ -13,6 +13,11 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from embed.entities import NO_ENTITY
+from embed.cloths import ClothSpec
+from embed.partition import set_streaming, stream
+from embed.stream_rows import StreamSpec
+from gameplay.large_world import WorldPos
+from embed.ropes import RopeSpec
 from embed.world import EmbedWorld, save_excludes, unpack_body
 from physics.contact6 import ContactRule
 
@@ -39,14 +44,19 @@ comptime K_TAGS = 19
 comptime K_GROUP = 20
 comptime K_SENT = 21
 comptime K_RULE = 22
-comptime K_COUNT = 23
+comptime K_ROPE = 23
+comptime K_CLOTH = 24
+comptime K_CHARACTER = 25
+comptime K_ORIGIN = 26
+comptime K_UNLOADED = 27
+comptime K_COUNT = 28
 
 
 def _name(k: Int) -> String:
     var names: List[String] = ["velocity", "gravity", "solver", "unit_scale", "material_friction", "material_softness",
                                "layer", "kinematic", "host_material", "user", "joint", "hull", "trimesh", "heightfield",
                                "entity", "joint_limits", "joint_motor", "joint_spring", "joint_break",
-                               "entity_tags", "entity_group", "entity_sent", "contact_rule"]
+                               "entity_tags", "entity_group", "entity_sent", "contact_rule", "rope", "cloth", "character", "origin", "unloaded"]
     return names[k]
 
 
@@ -56,7 +66,7 @@ def _base(k: Int) raises -> EmbedWorld:
     _ = w.add_box(Vec3(0, 1.0, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1.0, False)
     _ = w.add_box(Vec3(0.3, 2.2, 0, 0), Vec3(0.5, 0.5, 0.5, 0), 1.0, False)
     _ = w.add_sphere(Vec3(1.0, 3.0, 0, 0), 0.3, 1.0, False)
-    if k >= K_JLIMITS:
+    if K_JLIMITS <= k < K_ROPE:
         var hs = w.bodies()
         _ = w.add_hinge_joint(hs[1], hs[2], Vec3(0, 0.5, 0, 0), Vec3(0, -0.5, 0, 0), Vec3(0, 0, 1, 0))
     return w^
@@ -103,6 +113,20 @@ def _apply(k: Int, mut w: EmbedWorld) raises:
     elif k == K_ENTITY:
         var group = w.spawn_entity(NO_ENTITY, Vec3(1, 2, 3, 0), Quat.identity())
         w.set_entity_parent(w.entity_of(hs[2]), group)
+    elif k == K_ROPE:
+        _ = w.add_rope(w.rope_end(hs[0], Vec3(0, 4, 0, 0)), w.rope_end(hs[2], Vec3(0, 0.5, 0, 0)), RopeSpec(1.5, 6, 0.2))
+    elif k == K_CLOTH:
+        var sheet: List[Vec3] = [Vec3(-1, 5, -1, 0), Vec3(1, 5, -1, 0), Vec3(1, 5, 1, 0), Vec3(-1, 5, 1, 0)]
+        var faces: List[Int] = [0, 2, 1, 0, 3, 2]
+        _ = w.add_cloth(sheet, faces, [w.cloth_pin(0, hs[2])], ClothSpec(0.2))
+    elif k == K_CHARACTER:
+        w.set_character_input(w.add_character(Vec3(3, 1.2, 0, 0)), Vec3(-2, 0, 0, 0), True)
+    elif k == K_ORIGIN:
+        w.shift_origin(Vec3(8, 0, 0, 0))
+    elif k == K_UNLOADED:
+        _ = w.add_box(Vec3(900, 0, 0, 0), Vec3(1, 1, 1, 0), 1, False)
+        set_streaming(w, StreamSpec(200, 300))
+        stream(w, [WorldPos(0, 0, 0)])
     elif k == K_JLIMITS:
         w.set_joint_limits(0, -0.05, 0.05)
     elif k == K_JMOTOR:

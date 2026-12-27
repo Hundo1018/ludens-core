@@ -56,6 +56,7 @@ slower per update than the shape sweep (`bench_character_sweep`); the
 parity on the same scenes is `tests/test_character_sweep.mojo`.
 """
 
+from collision.broadphase import BroadPhase
 from std.math import sqrt, acos
 from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot, length, cross
@@ -75,15 +76,15 @@ comptime _EPS: Real = 1e-6
 trait CharacterSweep(Copyable, Defaultable, Deinitable, ImplicitlyCopyable, Movable):
     """How a controller sweeps its shape through the scene (ROADMAP 17.1)."""
 
-    def capsule[B: Body6](
-        self, sc: ContactScene6[B], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
+    def capsule[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         """First hit of the capsule (segment `a`-`b`, radius `r`) moved
         `dist` along unit `d`."""
         ...
 
-    def box[B: Body6](
-        self, sc: ContactScene6[B], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
+    def box[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         """First hit of the rounded box (half extents `half`, rotated by
         `orient`, centred at `at`) moved `dist` along unit `d`."""
@@ -96,13 +97,13 @@ struct ShapeSweep(CharacterSweep):
     def __init__(out self):
         pass
 
-    def capsule[B: Body6](
-        self, sc: ContactScene6[B], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
+    def capsule[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         return sc.capsule_cast(a, b, r, d, dist, f)
 
-    def box[B: Body6](
-        self, sc: ContactScene6[B], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
+    def box[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         return sc.shape_cast(QueryShape.rounded_box(half, rounding), pose3_of(at, orient), d, dist, f)
 
@@ -228,8 +229,8 @@ struct RaySweep(CharacterSweep):
         kept, those facing the move)."""
         return 1 + self.sphere_dirs + self.ring_dirs * self.rings
 
-    def _rays[B: Body6](
-        self, sc: ContactScene6[B], pts: List[Vec3], d: Vec3, dist: Real, f: QueryFilter
+    def _rays[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], pts: List[Vec3], d: Vec3, dist: Real, f: QueryFilter
     ) -> List[Hit]:
         """One ray along `d` from each of `pts`, started `inset` behind it."""
         var origins = List[Vec3](capacity=len(pts))
@@ -261,8 +262,8 @@ struct RaySweep(CharacterSweep):
                 out.append(p0 + t0 * a + t1 * b)
         return out^
 
-    def capsule[B: Body6](
-        self, sc: ContactScene6[B], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
+    def capsule[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         var ax = b - a
         var al = length(ax)
@@ -345,8 +346,8 @@ struct RaySweep(CharacterSweep):
             w = w * 2 / Real(max(2, self.refine_grid))
         return self._finish(best)
 
-    def box[B: Body6](
-        self, sc: ContactScene6[B], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
+    def box[B: Body6, BP: BroadPhase](
+        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
     ) -> Hit:
         var g = max(2, self.face_grid)
         var pts = List[Vec3]()
@@ -463,12 +464,14 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
     var up: Vec3  # unit up axis (17.67); gravity need not point along -y
     var _orient: Quat  # rotation taking +y to `up` (identity for +y)
     var sweep: Self.S  # the sweep backend (17.1 seam)
+    var own: Int  # the slot of the body that stands for the character in the scene (17.97), which it does not run into; -1 = none
 
     def __init__(
         out self, position: Vec3, cfg: CharacterConfig = CharacterConfig.default(), box_rounding: Real = -1, sweep: Self.S = Self.S()
     ):
         self.cfg = cfg
         self.sweep = sweep
+        self.own = -1
         self.box_rounding = box_rounding
         self.crushed = False
         self.lie = Vec3(0, 0, 0, 0)
@@ -522,7 +525,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         return (at - h, at + h)
 
     def _filter(self) -> QueryFilter:
-        return QueryFilter(self.cfg.mask, -1, False)
+        return QueryFilter(self.cfg.mask, self.own, False)
 
     def _lying(self) -> Bool:
         return self.lie[0] != 0 or self.lie[1] != 0 or self.lie[2] != 0
@@ -542,13 +545,13 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         var r = self.cfg.radius - shrink
         return QueryShape.rounded_box(Vec3(r, half_height + r, r, 0), self.box_rounding)
 
-    def _penetrations[B: Body6](self, sc: ContactScene6[B], at: Vec3, half_height: Real, shrink: Real) -> List[Penetration]:
+    def _penetrations[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], at: Vec3, half_height: Real, shrink: Real) -> List[Penetration]:
         if self.is_box():
             return sc.shape_penetrations(self._box(half_height, shrink), pose3_of(at, self._orient), self._filter())
         var s = self._axis() * half_height
         return sc.capsule_penetrations(at - s, at + s, self.cfg.radius - shrink, self._filter())
 
-    def _cast[B: Body6](self, sc: ContactScene6[B], at: Vec3, d: Vec3, dist: Real) -> Hit:
+    def _cast[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], at: Vec3, d: Vec3, dist: Real) -> Hit:
         if self.is_box():
             var r = self.cfg.radius
             return self.sweep.box(
@@ -557,7 +560,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         var s = self._seg(at)
         return self.sweep.capsule(sc, s[0], s[1], self.cfg.radius, d, dist, self._filter())
 
-    def set_lying[B: Body6](mut self, sc: ContactScene6[B], axis: Vec3) raises -> Bool:
+    def set_lying[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], axis: Vec3) raises -> Bool:
         """Lie down along horizontal `axis` (crawling, a prone or four-legged
         body; ROADMAP 17.67), or stand back up with a zero axis, keeping the
         foot in place. Refused (False) when the new pose would overlap
@@ -582,7 +585,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         self.position = c
         return True
 
-    def set_half_height[B: Body6](mut self, sc: ContactScene6[B], h: Real) -> Bool:
+    def set_half_height[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], h: Real) -> Bool:
         """Crouch / stand: change the capsule height keeping the foot fixed.
         Growing is refused (returns False) when the taller capsule would
         overlap something -- standing up under a low ceiling."""
@@ -599,7 +602,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
 
     # ---------------------------------------------------------------- steps
 
-    def _push[B: Body6](mut self, mut sc: ContactScene6[B], h: Hit, blocked: Vec3, dt: Real):
+    def _push[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], h: Hit, blocked: Vec3, dt: Real):
         if h.body < 0 or not sc.bset.is_dynamic(h.body):
             return
         var im = sc.bset.bodies[h.body].inv_mass()
@@ -623,7 +626,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             pass
         self.pushed += 1
 
-    def _slide[B: Body6](mut self, mut sc: ContactScene6[B], disp: Vec3, dt: Real, allow_step: Bool):
+    def _slide[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], disp: Vec3, dt: Real, allow_step: Bool):
         var remaining = disp
         for _ in range(self.cfg.max_slides):
             var dist = length(remaining)
@@ -668,7 +671,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 else:
                     remaining = self._h(remaining)
 
-    def _try_step[B: Body6](mut self, sc: ContactScene6[B], remaining: Vec3) -> Bool:
+    def _try_step[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], remaining: Vec3) -> Bool:
         var up = self._cast(sc, self.position, self.up, self.cfg.step_height)
         var rise = self.cfg.step_height if not up.hit else max(Real(0), up.t - self.cfg.skin)
         if rise < self.cfg.skin:
@@ -697,7 +700,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         self.position = landed
         return True
 
-    def _depenetrate[B: Body6](mut self, sc: ContactScene6[B]):
+    def _depenetrate[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP]):
         """Push out of overlaps. Squeezed between a surface below and one
         above (a lift rising into a ceiling, ROADMAP 17.67) there is no
         room: the vertical part of the push is dropped, so the character
@@ -726,7 +729,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 push = self._h(push)
             self.position += push
 
-    def _surface[B: Body6](self, sc: ContactScene6[B], h: Hit) -> Tuple[Vec3, Real]:
+    def _surface[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], h: Hit) -> Tuple[Vec3, Real]:
         """Normal and height of the SURFACE under a hit, not of the contact.
         A rounded bottom resting on an edge reports the edge's diagonal
         normal and a contact point below the surface; a short ray down just
@@ -744,7 +747,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             return (r.normal, self._v(r.point))
         return (h.normal, self._v(h.point))
 
-    def _probe_ground[B: Body6](mut self, sc: ContactScene6[B], snap: Bool):
+    def _probe_ground[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], snap: Bool):
         if self._v(self.velocity) > _EPS:
             # moving up (a jump): never grounded, or the jump is undone
             self.on_ground = False
@@ -766,9 +769,9 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
 
     # ---------------------------------------------------------------- update
 
-    def update[B: Body6](
+    def update[B: Body6, BP: BroadPhase](
         mut self,
-        mut sc: ContactScene6[B],
+        mut sc: ContactScene6[B, BP],
         walk: Vec3,
         jump_speed: Real,
         dt: Real,
