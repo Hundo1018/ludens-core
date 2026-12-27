@@ -570,7 +570,7 @@ Entity relationships as first-class data (the flecs-v4-style pair store).
 - struct `ListEntry` — 1 methods
 - struct `ListWas` — 0 methods
 - struct `RelPair` — 0 methods
-- struct `RelationStore` — 20 methods
+- struct `RelationStore` — 21 methods
 - struct `Relinked` — 0 methods
 - struct `Watch` — 0 methods
 - aliases: `CHILD_OF`, `MEMBER_OF`
@@ -1001,7 +1001,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 25 modules, 217 public declarations
+## collision (layer 3) — 25 modules, 222 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1217,7 +1217,9 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - struct `QueryIndexOf` — 2 methods
 - struct `QueryShape` — 6 methods
 - `def capsule_cast(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
+- `def capsule_cast_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], a: Vec3, b: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - `def capsule_penetrations(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, f: QueryFilter) -> List[Penetration]`
+- `def capsule_penetrations_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], a: Vec3, b: Vec3, r: Float32, f: QueryFilter) -> List[Penetration]`
 - `def closest_points(cs: ColliderSet, poses: List[Pose3], i: Int, j: Int, search: Float32 = 1.0E+30) -> ConvexDistance`
 - `def desc_distance(cs: ColliderSet, da: ShapeDesc, pa: Pose3, db: ShapeDesc, pb: Pose3) -> ConvexDistance`
 - `def kid_distance[A: Support3](cs: ColliderSet, a: A, ra: Float32, d: ShapeDesc, pose: Pose3) -> ConvexDistance`
@@ -1225,6 +1227,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def overlap_capsule(cs: ColliderSet, poses: List[Pose3], a: Vec3, b: Vec3, r: Float32, f: QueryFilter) -> List[Int]`
 - `def overlap_shape(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Int]`
 - `def overlap_sphere(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, f: QueryFilter) -> List[Int]`
+- `def overlap_sphere_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], c: Vec3, r: Float32, f: QueryFilter) -> List[Int]`
 - `def point_distance(cs: ColliderSet, i: Int, pose: Pose3, p: Vec3, search: Float32 = 1.0E+30) -> Probe`
 - `def pose3_of(position: Vec3, q: Quat) -> Pose3`
 - `def query_index(cs: ColliderSet, var poses: List[Pose3], sah: Bool = False, lbvh: Bool = True) -> QueryIndex`
@@ -1236,8 +1239,10 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def ray_collider(cs: ColliderSet, i: Int, pose: Pose3, origin: Vec3, dir: Vec3, max_t: Float32, backfaces: Bool = True) -> Hit`
 - `def segment_distance(cs: ColliderSet, i: Int, pose: Pose3, a: Vec3, b: Vec3, search: Float32 = 1.0E+30) -> Tuple[Probe, SIMD[.float32, 4]]`
 - `def shape_cast(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
+- `def shape_cast_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], shape: QueryShape, pose: Pose3, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - `def shape_distance(cs: ColliderSet, i: Int, pose: Pose3, pts: List[SIMD[.float32, 4]], r: Float32, search: Float32 = 1.0E+30) -> Tuple[ConvexDistance, Int]`
 - `def shape_penetrations(cs: ColliderSet, poses: List[Pose3], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
+- `def shape_penetrations_indexed[S: SceneQuery](cs: ColliderSet, idx: QueryIndexOf[S], shape: QueryShape, pose: Pose3, f: QueryFilter) -> List[Penetration]`
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - aliases: `QueryIndex`
 
@@ -1505,7 +1510,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 93 modules, 550 public declarations
+## physics (layer 4) — 93 modules, 551 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1546,7 +1551,7 @@ One body taken out of a scene and put back exactly (ROADMAP 17.43): what an undo
 - `def read_flags[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP]) -> Int`
 - `def read_image[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int, vertices: Bool = False) -> BodyImage[B]`
 - `def settle_flags[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], target: Int)`
-- `def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: BodyId, im: BodyImage[B])`
+- `def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: BodyId, im: BodyImage[B], fresh: Bool = False)`
 - aliases: `FLAG_BREAK`, `FLAG_BULLET`, `FLAG_CONTACT_MODEL`, `FLAG_PROPS`, `FLAG_REPORT`
 
 ### `physics/body_ref.mojo`
@@ -1604,7 +1609,7 @@ Link shapes for reduced-coordinate contact (ROADMAP 17.51).
 Cloth on an arbitrary triangle mesh (ROADMAP 17.56).
 - struct `BendModel` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `ClothHit` — 0 methods
-- struct `MeshCloth` : ContinuumSolver — 17 methods
+- struct `MeshCloth` : ContinuumSolver — 19 methods
 - `def grid_mesh(nx: Int, nz: Int, size_x: Float32, size_z: Float32, origin: Vec3) -> Tuple[List[Float32], List[Int]]`
 - aliases: `cross_edge`, `dihedral`
 
@@ -2050,7 +2055,8 @@ A rigid body with torque as a `Coupler` part (ROADMAP 17.61).
 
 ### `physics/rope.mojo`
 Ropes and cables (ROADMAP 17.41).
-- struct `Rope` : ContinuumSolver — 10 methods
+- struct `Rope` : ContinuumSolver — 11 methods
+- `def bodies_near[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], solid: Bool) -> QueryIndex`
 
 ### `physics/rope_twist.mojo`
 Torsion along a rope (ROADMAP 17.86, #101).
@@ -2124,7 +2130,7 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 120 methods
+- struct `ContactScene6` — 122 methods
 - struct `ForceMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
@@ -2229,7 +2235,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 24 modules, 288 public declarations
+## physics2d (layer 4) — 24 modules, 291 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2297,6 +2303,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def inv_i_trace[D: Int](ii: Float32 if (D == Int(2)) else Mat3x3) -> Real`
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
 - `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
+- `def push_both(k: Vec3, free: Vec2) -> Vec2`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
@@ -2307,6 +2314,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def rot_onto[D: Int](axis: VT[D]) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_rotate[D: Int](q: Rot2 if (D == Int(2)) else Quat, v: VT[D]) -> VT[D]`
 - `def rot_same[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Bool`
+- `def rub_both(k: Vec3, slide: Vec2, was: Vec2, most: Vec2) -> Vec2`
 - `def solve_symmetric[n: Int, W: Int](k: Array[SIMD[.float32, W], n], r: SIMD[.float32, W]) -> SIMD[.float32, W]`
 - `def tangent[D: Int](n: VT[D], k: Int) -> VT[D]`
 - `def turn_rate[D: Int](turn: BT[D], n: Int, h: Float32) -> BT[D]`
@@ -2330,7 +2338,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2699,8 +2707,8 @@ Localisation keys (ROADMAP 17.73).
 Movement modes and velocity models for the kinematic character (ROADMAP 17.67).
 - struct `Ladder` — 0 methods
 - struct `MoveConfig` — 1 methods
-- struct `MoveMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 1 methods
-- struct `MoveModel` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `MoveMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `MoveModel` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Mover` — 4 methods
 - aliases: `accel`, `climb`, `direct`, `drive`, `fall`, `fly`, `glide`, `ladder`, `quake`, `slide`, `swim`, `walk`
 
@@ -2945,7 +2953,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 16 modules, 354 public declarations
+## embed (layer 6) — 21 modules, 438 public declarations
 
 ### `embed/assets.mojo`
 Shape assets: the hulls, triangle meshes and height fields a world makes bodies from by id (ROADMAP 17.12, 17.97).
@@ -2978,6 +2986,7 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_body_get_material(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_state(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, out13: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_body_get_user(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
+- `def ld_body_get_world_position(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, dst: Optional[Pointer[Float64, MutAnyOrigin]]) -> Int32`
 - `def ld_body_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int32`
 - `def ld_body_set_kinematic(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64) -> Int32`
 - `def ld_body_set_layer(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, category: UInt32, mask: UInt32) -> Int32`
@@ -2985,6 +2994,20 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_body_set_user(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, user: UInt64) -> Int32`
 - `def ld_body_set_velocity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, vx: Float32, vy: Float32, vz: Float32, wx: Float32, wy: Float32, wz: Float32) -> Int32`
 - `def ld_body_teleport(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], b: Int64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32) -> Int32`
+- `def ld_character_add(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, spec: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int64`
+- `def ld_character_crouch(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], c: Int64, half_height: Float32) -> Int32`
+- `def ld_character_get_off(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], c: Int64, x: Float32, y: Float32, z: Float32) -> Int32`
+- `def ld_character_get_state(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], c: Int64, out_mode: Optional[Pointer[Int32, MutAnyOrigin]], out_on_ground: Optional[Pointer[Int32, MutAnyOrigin]], out_ground: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int32`
+- `def ld_character_ride(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], c: Int64, vehicle: Int64, sx: Float32, sy: Float32, sz: Float32) -> Int32`
+- `def ld_character_set_input(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], c: Int64, vx: Float32, vy: Float32, vz: Float32, jump: Int32) -> Int32`
+- `def ld_character_spec_default(out_spec: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
+- `def ld_cloth_add(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], verts_xyz: Optional[Pointer[Float32, MutAnyOrigin]], nverts: Int64, tris: Optional[Pointer[Int32, MutAnyOrigin]], nidx: Int64, pin_verts: Optional[Pointer[Int32, MutAnyOrigin]], pin_bodies: Optional[Pointer[Int64, MutAnyOrigin]], npins: Int64, spec: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int64`
+- `def ld_cloth_add_asset(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], asset: UInt64, px: Float32, py: Float32, pz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, pin_verts: Optional[Pointer[Int32, MutAnyOrigin]], pin_bodies: Optional[Pointer[Int64, MutAnyOrigin]], npins: Int64, spec: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int64`
+- `def ld_cloth_get_points(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cloth: Int64, out_xyz: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_cloth_release(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cloth: Int64, vertex: Int32) -> Int32`
+- `def ld_cloth_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cloth: Int64) -> Int32`
+- `def ld_cloth_set_wind(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cloth: Int64, x: Float32, y: Float32, z: Float32) -> Int32`
+- `def ld_cloth_torn_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cloth: Int64) -> Int64`
 - `def ld_counter_count() -> Int64`
 - `def ld_counter_name(id: Int32, buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_entity_alive(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], e: Int64) -> Int32`
@@ -3025,6 +3048,13 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_nav_find_path(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], sx: Float32, sy: Float32, sz: Float32, gx: Float32, gy: Float32, gz: Float32, out_xyz: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_nav_last_error(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_nav_poly_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
+- `def ld_rope_add(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], hold_a: Int32, a: Int64, ax: Float32, ay: Float32, az: Float32, hold_b: Int32, b: Int64, bx: Float32, by: Float32, bz: Float32, length: Float32, segments: Int32, mass: Float32, radius: Float32, compliance: Float32, break_tension: Float32) -> Int64`
+- `def ld_rope_cut(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64, segment: Int32) -> Int32`
+- `def ld_rope_get_points(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64, out_xyz: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_rope_is_cut(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64) -> Int32`
+- `def ld_rope_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64) -> Int32`
+- `def ld_stream_event_get(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, out_parcel: Optional[Pointer[Int64, MutAnyOrigin]], out_loaded: Optional[Pointer[Int32, MutAnyOrigin]]) -> Int32`
+- `def ld_stream_event_list(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, what: Int32, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_add_fracture_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, pieces: Int32, seed: Int32, stress: Float32, density: Float32, first: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int64`
 - `def ld_world_add_system(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], phase: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], Float64, Int64, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_add_water(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], nx: Int32, ny: Int32, cell: Float32, x0: Float32, y0: Float32, x1: Float32, y1: Float32, seed: Int32) -> Int64`
@@ -3036,7 +3066,9 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_capture_read(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_capture_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_change_level(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rows: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64, out_root: Optional[Pointer[Int64, MutAnyOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_character_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_clear_level(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int32`
+- `def ld_world_cloth_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_create(dt: Float64, gx: Float32, gy: Float32, gz: Float32, out_world: Optional[Pointer[Pointer[NoneType, MutUntrackedOrigin], MutAnyOrigin]]) -> Int32`
 - `def ld_world_destroy(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int32`
 - `def ld_world_entities_tagged(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], all_of: UInt64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
@@ -3055,12 +3087,15 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_get_events_ex(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_fracture_events(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_get_fragments(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_world_get_origin(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[Float64, MutAnyOrigin]]) -> Int32`
 - `def ld_world_hash(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dst: Optional[Pointer[UInt64, MutAnyOrigin]]) -> Int32`
 - `def ld_world_instantiate(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rows: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64, parent: Int64, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_joint_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_kept_body(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
+- `def ld_world_kept_cloth(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
 - `def ld_world_kept_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
 - `def ld_world_kept_joint(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
+- `def ld_world_kept_rope(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], old: Int64) -> Int64`
 - `def ld_world_last_error(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_load(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], data: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64) -> Int32`
 - `def ld_world_overlap_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], cx: Float32, cy: Float32, cz: Float32, hx: Float32, hy: Float32, hz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, mask: UInt32, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
@@ -3068,15 +3103,20 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_raycast(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], ox: Float32, oy: Float32, oz: Float32, dx: Float32, dy: Float32, dz: Float32, max_t: Float32, out_body: Optional[Pointer[Int64, MutAnyOrigin]], out_hit7: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_world_raycast_mask(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], ox: Float32, oy: Float32, oz: Float32, dx: Float32, dy: Float32, dz: Float32, max_t: Float32, mask: UInt32, out_body: Optional[Pointer[Int64, MutAnyOrigin]], out_hit7: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
 - `def ld_world_remove_system(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
+- `def ld_world_rope_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_save(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_save_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_scene_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_set_gravity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], gx: Float32, gy: Float32, gz: Float32) -> Int32`
 - `def ld_world_set_poses(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], handles: Optional[Pointer[Int64, MutAnyOrigin]], poses7: Optional[Pointer[Float32, MutAnyOrigin]], n: Int64) -> Int64`
 - `def ld_world_set_solver(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], iterations: Int32, substeps: Int32) -> Int32`
+- `def ld_world_set_streaming(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], spec: Optional[Pointer[Float64, MutAnyOrigin]]) -> Int32`
 - `def ld_world_set_unit_scale(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], per_meter: Float32) -> Int32`
+- `def ld_world_shift_origin(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], dx: Float32, dy: Float32, dz: Float32) -> Int32`
 - `def ld_world_step(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], frame_dt: Float64) -> Int32`
 - `def ld_world_step_ticks(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], n: Int32) -> Int32`
+- `def ld_world_store_scene(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rows: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64, at: Optional[Pointer[Float64, MutAnyOrigin]], rot: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int64`
+- `def ld_world_stream(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], at: Optional[Pointer[Float64, MutAnyOrigin]], n: Int64) -> Int64`
 - `def ld_world_subscribe_contacts(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], kind_mask: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], I64Ptr, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_subscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], at: Int64, kind_mask: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], I64Ptr, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_sweep_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, qx: Float32, qy: Float32, qz: Float32, qw: Float32, dx: Float32, dy: Float32, dz: Float32, max_t: Float32, mask: UInt32, out_body: Optional[Pointer[Int64, MutAnyOrigin]], out_hit8: Optional[Pointer[Float32, MutAnyOrigin]]) -> Int32`
@@ -3085,16 +3125,32 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_transfer_load(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], registered: Optional[Pointer[UInt8, MutAnyOrigin]], data: Optional[Pointer[UInt8, MutAnyOrigin]], n: Int64) -> Int32`
 - `def ld_world_transfer_save(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], registered: Optional[Pointer[UInt8, MutAnyOrigin]], buf: Optional[Pointer[UInt8, MutAnyOrigin]], cap: Int64) -> Int64`
 - `def ld_world_transfer_size(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], registered: Optional[Pointer[UInt8, MutAnyOrigin]]) -> Int64`
+- `def ld_world_unloaded_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_unsubscribe(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
 - `def ld_world_unsubscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
-- aliases: `ContactFn`, `EntityEventFn`, `F32Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `LD_EVENT_STOP`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
+- aliases: `ContactFn`, `EntityEventFn`, `F32Ptr`, `F64Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `LD_EVENT_STOP`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
+
+### `embed/characters.mojo`
+Characters in an `EmbedWorld` (ROADMAP 17.97): a `gameplay.movement.Mover` and the kinematic capsule that stands for it.
+- struct `CharacterSpec` — 4 methods
+- struct `WorldCharacter` — 16 methods
+- aliases: `MAX_LADDERS`, `MAX_TICKS`
+
+### `embed/cloths.mojo`
+Cloth in an `EmbedWorld` (ROADMAP 17.97): `physics.cloth.MeshCloth` held by the world, with its fixed vertices named by body handles.
+- struct `ClothFrame` — 3 methods
+- struct `ClothPin` — 3 methods
+- struct `ClothSpec` — 3 methods
+- struct `WorldCloth` — 14 methods
+- `def cloth_mesh_error(values: List[Float32], tris: List[Int]) -> String`
+- aliases: `CLOTH_WAKE_SPEED`, `MAX_CLOTH_VERTICES`
 
 ### `embed/entities.mojo`
 The entities of an `EmbedWorld` (ROADMAP 17.97, slice 2; docs/design/17.97-hierarchy-levels.md).
 - struct `BodyLocal` : ComponentType — 0 methods
 - struct `EntityDim` : ComponentType — 0 methods
 - struct `EntityEvent` — 0 methods
-- struct `EntityLayer` — 19 methods
+- struct `EntityLayer` — 20 methods
 - struct `EntityPersistent` : ComponentType — 0 methods
 - struct `EntityPose` — 4 methods
 - struct `EntityTags` : ComponentType — 0 methods
@@ -3121,12 +3177,30 @@ Replacing the level of a world (ROADMAP 17.97, slice 5; docs/design/17.97-hierar
 Navmesh for the embedding boundary (ROADMAP 12.1): bake from a triangle soup, find a smoothed path.
 - struct `EmbedNav` — 2 methods
 
+### `embed/partition.mojo`
+World partition for `EmbedWorld` (ROADMAP 17.97, slice 10; docs/design/17.97-hierarchy-levels.md).
+- struct `Group` — 4 methods
+- `def groups_of(mut world: EmbedWorld) -> List[Group]`
+- `def set_streaming(mut world: EmbedWorld, spec: StreamSpec)`
+- `def stop_streaming(mut world: EmbedWorld)`
+- `def store_scene(mut world: EmbedWorld, doc: SceneDoc, at: WorldPos, rot: Quat = Quat.identity()) -> List[Int]`
+- `def stream(mut world: EmbedWorld, observers: List[WorldPos])`
+
 ### `embed/ragdoll.mojo`
 A ragdoll built through an EmbedWorld (ludens-engine#74): `gameplay.ragdoll.Ragdoll` takes a raw ContactScene6, which an EmbedWorld owns, so a host world could not hold one.
 - struct `EmbedRagdoll` — 2 methods
 - struct `RagdollShape` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `RagdollSpec` — 4 methods
 - aliases: `box`, `sphere`
+
+### `embed/ropes.mojo`
+Ropes in an `EmbedWorld` (ROADMAP 17.97): `physics.rope.Rope` held by the world, with ends named by body handles.
+- struct `RopeEnd` — 3 methods
+- struct `RopeHold` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `RopeSpec` — 1 methods
+- struct `WorldRope` — 12 methods
+- `def laid(a: Vec3, b: Vec3, spec: RopeSpec, gravity: Vec3) -> List[SIMD[.float32, 4]]`
+- aliases: `MAX_ROPE_SEGMENTS`, `body`, `free`, `point`
 
 ### `embed/scene_io.mojo`
 Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
@@ -3135,12 +3209,17 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - struct `ChangeKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `SceneBody` — 1 methods
 - struct `SceneChange` — 0 methods
+- struct `SceneCharacter` — 0 methods
+- struct `SceneCloth` — 0 methods
 - struct `SceneDoc` — 0 methods
 - struct `SceneEntity` — 1 methods
 - struct `SceneField` — 0 methods
 - struct `SceneJoint` — 5 methods
 - struct `SceneMaterial` — 0 methods
 - struct `SceneMember` — 0 methods
+- struct `ScenePin` — 0 methods
+- struct `SceneRope` — 0 methods
+- struct `SceneRopeEnd` — 0 methods
 - `def add_body_record(mut world: EmbedWorld, s: SceneBody) -> Int64`
 - `def body_equal(a: SceneBody, b: SceneBody) -> Bool`
 - `def body_record(world: EmbedWorld, h: Int64) -> SceneBody`
@@ -3160,6 +3239,18 @@ Scene read/write for an editor (ROADMAP 17.12, ludens-core #82).
 - `def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True)`
 - aliases: `SCENE_FORMAT_VERSION`, `added`, `box`, `capsule`, `changed`, `heightfield`, `hull`, `mesh`, `removed`, `sphere`
 
+### `embed/stream_rows.mojo`
+What an `EmbedWorld` keeps of the parts of it that are not loaded (ROADMAP 17.97, slice 10).
+- struct `GroupKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `Parcel` — 0 methods
+- struct `ParcelContents` — 0 methods
+- struct `ParcelLink` — 0 methods
+- struct `StreamEvent` — 1 methods
+- struct `StreamSpec` — 2 methods
+- struct `StreamState` — 6 methods
+- struct `WorldBox` — 4 methods
+- aliases: `fixed`, `small`, `wide`
+
 ### `embed/transfer.mojo`
 Hand a world to a new module instance (ROADMAP 17.91, ludens-core #84).
 - struct `TransferInfo` — 0 methods
@@ -3177,9 +3268,9 @@ Undo and redo for edits to a world (ROADMAP 17.43, ludens-core #83).
 - struct `Outcome` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Snapshot` : Equatable — 2 methods
 - struct `SnapshotStep` — 0 methods
-- struct `SnapshotUndo` : EditLog — 18 methods
-- struct `UndoLog` : EditLog — 21 methods
-- aliases: `NAMED_BODY`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
+- struct `SnapshotUndo` : EditLog — 22 methods
+- struct `UndoLog` : EditLog — 25 methods
+- aliases: `NAMED_BODY`, `NAMED_CLOTH`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NAMED_ROPE`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
 
 ### `embed/undo_apply.mojo`
 Putting the world on one side of a step of `embed.undo.UndoLog` (ROADMAP 17.43).
@@ -3191,9 +3282,11 @@ Putting the world on one side of a step of `embed.undo.UndoLog` (ROADMAP 17.43).
 ### `embed/undo_level.mojo`
 An open transaction of `embed.undo.UndoLog` (ROADMAP 17.43): what was named to it, as it was before the edit, and the columns of the whole world that an edit of one body can change elsewhere, from when it was opened.
 - struct `BodyBefore` — 0 methods
+- struct `ClothBefore` — 0 methods
 - struct `EntityBefore` — 0 methods
 - struct `JointBefore` — 0 methods
-- struct `Level` — 9 methods
+- struct `Level` — 11 methods
+- struct `RopeBefore` — 0 methods
 
 ### `embed/undo_rows.mojo`
 What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a body, of a joint, of a contact rule, the heights of a piece of terrain.
@@ -3226,15 +3319,19 @@ What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at 
 ### `embed/undo_step.mojo`
 One step of `embed.undo.UndoLog` (ROADMAP 17.43): what it holds and how it is made.
 - struct `BodyEdit` — 3 methods
+- struct `CharacterEdit` — 0 methods
+- struct `ClothEdit` — 0 methods
 - struct `Extra` — 4 methods
 - struct `GroundEdit` — 1 methods
 - struct `Image` — 0 methods
 - struct `JointEdit` — 1 methods
 - struct `MaterialEdit` — 0 methods
 - struct `MeshEdit` — 0 methods
+- struct `RopeEdit` — 1 methods
 - struct `RuleEdit` — 0 methods
 - struct `SleepEdit` — 0 methods
-- struct `Step` — 5 methods
+- struct `SoftEdits` — 1 methods
+- struct `Step` — 6 methods
 - `def close(level: Level, world: EmbedWorld, f: Fields) -> Step`
 - `def join(mut a: Step, b: Step, f: Fields) -> Bool`
 - `def mark_rest(mut st: Step, world: EmbedWorld, f: Fields)`
@@ -3260,7 +3357,7 @@ The entities in a step of `embed.undo.UndoLog` (ROADMAP 17.43): which came and w
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
 - struct `BodyState` — 0 methods
 - struct `BubbleRec` — 0 methods
-- struct `EmbedWorldOf` — 100 methods
+- struct `EmbedWorldOf` — 129 methods
 - struct `FractureRec` — 0 methods
 - struct `RayResult` — 0 methods
 - struct `SweepResult` — 0 methods
