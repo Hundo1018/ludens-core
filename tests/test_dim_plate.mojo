@@ -89,6 +89,10 @@ them on a plane of any orientation, on either side of it.
  19. 20 more such throws on the two rows, which all left the plane while the
      plate that the plane cuts through its middle could count as lying on the
      block beside it: at most 3 do (#457).
+ 20. Such plates that hop while they are parallel to the plane, which cuts
+     them, on the three floors and on tiles, each dropped from 41 heights
+     within 0.4 mm. They touch nothing for a tick and stay in the plane all the
+     same: none leaves it (#457).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -296,7 +300,7 @@ def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
     return (apart, Real(len(way) - 1) * DT, Real(ticks) * DT)
 
 
-def thin_leaves(floor: Int, seed: Int) raises -> Bool:
+def thin_leaves(floor: Int, seed: Int, higher: Real = 0) raises -> Bool:
     """Does a plate 2 to 4 cm thick (from seed 10000 on, 4 to 5 cm), dropped
     turned any way on a floor in a plane seen from the side, leave the plane?
     The thickness goes by the last five digits of the seed."""
@@ -306,6 +310,11 @@ def thin_leaves(floor: Int, seed: Int) raises -> Bool:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     if floor == 0:
         _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    elif floor == 3:
+        var g = TileGrid2(Vec2(-6, -0.5), 0.5, 24, 1)
+        for x in range(24):
+            g.set(x, 0, Tile.solid)
+        w.w2s[0].set_tiles(g^)
     elif floor == 1:
         for x in range(-7, 8):
             _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
@@ -317,7 +326,7 @@ def thin_leaves(floor: Int, seed: Int) raises -> Bool:
     var hi: Real = 0.02 if seed % 100000 < 10000 else 0.025
     var thin = Vec3(d.next(0.4, 0.8), d.next(lo, hi), d.next(0.2, 0.6), 0)
     var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
-    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
+    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2 + higher, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
     var b = w.body(e).slot
     for _ in range(200):
         w.step(DT)
@@ -814,4 +823,11 @@ def main() raises:
     ]:
         out += Int(thin_leaves(2, k))
     s.check(out <= 3, "20 throws of them into the joints between blocks: out of the plane " + String(out) + " (at most 3)")
+
+    # 20. parallel to the plane and off the floor for a tick
+    for of in [(0, 100003), (1, 112053), (2, 101005), (3, 669), (3, 821), (3, 100277)]:
+        out = 0
+        for n in range(-20, 21):
+            out += Int(thin_leaves(of[0], of[1], Real(n) * Real(1e-5)))
+        s.eqi(out, 0, "a plate that hops, 41 falls of " + String(of[1]) + " on floor " + String(of[0]) + ": out of the plane")
     s.finish()

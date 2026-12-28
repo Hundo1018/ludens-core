@@ -2546,7 +2546,7 @@ struct MixedWorld(Movable):
         var reach = _reach(self.w3.shape[i])
         ref ws = self.w3.world_shape[i]
         var ext = _extent(ws, _toward(pl.n, pc[2]))
-        if far < reach and (zone or ext - far >= FACE_DEPTH or (lies and ext > far and self._stood(pk, i))):
+        if far < reach and (zone or ext - far >= FACE_DEPTH or (lies and ext > far and (self._stood(pk, i) or self._stays_in(pk, i, pc[2])))):
             var section: Poly2
             try:
                 section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
@@ -2580,6 +2580,20 @@ struct MixedWorld(Movable):
         if out.sides | out.tips != 0:
             out.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
         return out
+
+    def _stays_in(self, pk: Int, i: Int, z: Real) -> Bool:
+        """Does the plane cut 3D body i, its centre at height z, and does the
+        body stay in it? With gravity in the plane and no speed along the
+        normal nothing takes it out, and it did not lie on the side of
+        anything there. A thin plate that hopped while it was parallel to the
+        plane touched nothing for one tick, and counted as lying on the side
+        of the floor when it came back."""
+        var g = self.w3.gravity
+        var n = self.planes[pk].n
+        var down = dot(g, n)
+        if dot(g, g) == 0 or Real(2) * down * down > dot(g, g) or abs(dot(self.w3.v[i], n)) > _COMES:
+            return False
+        return not (i < len(self._lay3) and self._lay3[i]) and _extent(self.w3.world_shape[i], _toward(n, z)) > abs(z)
 
     def _stood(self, pk: Int, i: Int) -> Bool:
         """Was 3D body i held with its cross-section in the last tick, on a
@@ -5806,8 +5820,8 @@ struct MixedWorld(Movable):
                 by = Vec3(c[0], c[1], 0, 0)
                 turn = self._turned(pk, j, dt)
             if self._sweep_plate(m, way, j, -1, by, turn, best):
-                if abs(came[2] - by[2]) <= _COMES * dt and self._beside_now(_cross_key(pk, i, j)):
-                    continue  # it only turned, beside the plate
+                if abs(came[2] - by[2]) <= _COMES * dt and (self._beside_now(_cross_key(pk, i, j)) or self._stays_in(pk, i, m.at[2])):
+                    continue  # it only turned, beside the plate or over it
                 self._landed.append(_Landed(pk, i, j, side, self.w3.gen[i], self.w2s[pk].gen[j]))
         if self._has_tiles(pk):
             self._sweep_cells(m, way, best)
@@ -5971,7 +5985,7 @@ struct MixedWorld(Movable):
                 if k == Tile.empty or (k == Tile.one_way and not way.pressed) or not cells.has(x, y):
                     continue
                 var cell = y * g.width + x
-                if self._sweep_plate(m, way, -1, cell, Vec3(0, 0, 0, 0), 0, best):
+                if self._sweep_plate(m, way, -1, cell, Vec3(0, 0, 0, 0), 0, best) and not self._stays_in(pk, m.a, m.at[2]):
                     self._landed.append(_Landed(pk, m.a, -1, way.side, self.w3.gen[m.a], 0))
 
     def _sweep_section(self, m: _Move) -> _SweepHit:
