@@ -223,9 +223,9 @@ comptime MATCH_DISTANCE: Real = 0.02  # metres (`match_points`)
 comptime MANIFOLD_MAX = 8  # no manifold has more points than this
 comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`Rebounds.scale`)
 comptime SWEEP_INSET: Real = 0.25
+comptime FAR_HEAVIER: Real = 10  # times the mass: `_sweep_moving` takes such a body for a wall
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
-comptime FAR_HEAVIER: Real = 10  # times the mass: `_sweep_moving` takes such a body for a wall
 comptime SWEEP_MIN_MOVE: Real = 0.5
 # Two bodies this close are one island, pushing or not. An awake body wakes a
 # sleeping one within LINEAR_SLOP; twice that, so that a pair on the limit does
@@ -3605,12 +3605,14 @@ struct World[D: Int](Movable):
                 continue
             if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or not self._pair_ok(i, j):
                 continue
-            # a body that nothing moves, or one far heavier and slower, holds this one as a wall does. Of two others
-            # that a contact pushed apart already none is held: a weight would take the plate under it along
+            # a body that nothing moves, or one far heavier and slower, holds this one as a wall does. Of two others,
+            # one far heavier, that a contact pushed apart already none is held: a weight would take the plate under
+            # it along
             var as_wall = self.motion[j] == Motion.kinematic or (
                 self.inv_m[j] * FAR_HEAVIER < self.inv_m[i] and vdot[Self.D](by, by) * 4 < vdot[Self.D](go, go)
             )
-            if not as_wall and self._pushed_apart(i, j):
+            var uneven = max(self.inv_m[i], self.inv_m[j]) > FAR_HEAVIER * min(self.inv_m[i], self.inv_m[j])
+            if not as_wall and uneven and self._pushed_apart(i, j):
                 continue
             var target = shape_place[Self.D](
                 self.shape[j], self.c0[j] - rot_rotate[Self.D](self.q[j], self.local_center[j]), self.q[j]

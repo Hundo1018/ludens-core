@@ -33,7 +33,8 @@ centre in both.
      rim of a 3D plate 1 cm thick. The rim turns them, so their core overlaps
      it when the next tick begins: they go along it, not through it. At most
      4 have the rim more than 5 cm behind the core's face (#455). So do they
-     past a plate that moves in its plane, driven or free and heavy (#480).
+     past a plate that moves in its plane, driven or free and heavy (#480),
+     and past a free one about as heavy as they are (#481).
 """
 
 from std.math import cos, isfinite, sin
@@ -212,13 +213,15 @@ def between(mut rng: Pcg32, lo: Real, hi: Real) -> Real:
     return lo + (hi - lo) * Real(rng.next_f32())
 
 
-def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bool, held: Motion = .static) raises -> Tuple[Real, Real]:
+def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bool, held: Motion = .static, density: Real = 1e5) raises -> Tuple[Real, Real]:
     """How deep the rim x = 0 of a plate at z = 0 gets behind the face of a
     falling board that looks to it, and where that face was when the board's
-    lower end went through z = 0."""
+    lower end went through z = 0. All seen from the plate, which the board
+    may push away."""
     var w = World[3](Vec3(0, 0, -pull, 0))
+    var p = -1
     if plate:
-        var p = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), held, 1e5).slot
+        p = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), held, density).slot
         if held != Motion.static:
             w.gravity_scale[p] = 0
             w.v[p] = Vec3(0, 0.5, 0, 0)
@@ -231,12 +234,18 @@ def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate
     for t in range(-1, 40):
         if t >= 0:
             w.step(DT)
-        var axis = w.q[i].rotate(Vec3(0, 0, 1, 0))
-        var side = abs(w.q[i].rotate(Vec3(1, 0, 0, 0))[0])
+        var turn = w.q[i]
+        var c = w.c[i]
+        if p >= 0:
+            var back = w.q[p].conjugate()
+            turn = back * turn
+            c = back.rotate(c - w.c[p]) + Vec3(1, 0, 0, 0)
+        var axis = turn.rotate(Vec3(0, 0, 1, 0))
+        var side = abs(turn.rotate(Vec3(1, 0, 0, 0))[0])
         if abs(axis[2]) < 0.3 or side < 0.3:
             break
-        var along = -w.c[i][2] / axis[2]
-        var x = w.c[i][0] + axis[0] * along + h[0] / side
+        var along = -c[2] / axis[2]
+        var x = c[0] + axis[0] * along + h[0] / side
         if along > h[2]:
             break
         if along >= -h[2]:
@@ -360,6 +369,7 @@ def main() raises:
     var deep = 0
     var at_driven = 0
     var at_heavy = 0
+    var at_even = 0
     while boards < 600:
         var h = Vec3(between(rng, 0.04, 0.12), between(rng, 0.1, 0.4), between(rng, 0.5, 2), 0)
         var tilt = between(rng, 1, 40) * Real(3.14159265 / 180.0)
@@ -376,7 +386,9 @@ def main() raises:
         deep += Int(past > 0.05)
         at_driven += Int(rim_depth(h, at, turn, v, spin, pull, True, .kinematic)[0] - h[0] * 0.25 > 0.05)
         at_heavy += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic)[0] - h[0] * 0.25 > 0.05)
+        at_even += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic, 15)[0] - h[0] * 0.25 > 0.05)
     s.check(deep <= 4, "600 leaning boards past a thin rim: more than 5 cm into them " + String(deep) + " (at most 4)")
     s.check(at_driven <= 4, "the same past a plate that is driven along at 0.5 m/s: " + String(at_driven) + " (at most 4)")
     s.check(at_heavy <= 4, "and past a free one of 12 t: " + String(at_heavy) + " (at most 4)")
+    s.check(at_even <= 4, "and past a free one of 1.8 kg: " + String(at_even) + " (at most 4)")
     s.finish()
