@@ -2253,7 +2253,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 25 modules, 301 public declarations
+## physics2d (layer 4) — 26 modules, 308 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2517,6 +2517,13 @@ World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and overlap
 The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedron, and for bodies that do not fall a triangle mesh or height field (ROADMAP 17.107).
 - struct `Shape3` — 13 methods
 - aliases: `GroundRef`, `HullRef`
+
+### `physics2d/spin3.mojo`
+A 3D body that turns freely, for one step.
+- `def over(l: Vec3, inertia: Vec3) -> Vec3`
+- `def rate_at(q: Quat, q0: Quat, w: Vec3, inertia: Vec3) -> Vec3`
+- `def spin_on(q: Quat, q0: Quat, w: Vec3, inertia: Vec3, h: Float32) -> Quat`
+- aliases: `FINEST`, `MOST_PARTS`, `SLACK`, `STILL`
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
