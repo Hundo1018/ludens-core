@@ -97,6 +97,7 @@ from .dim_math import (
     ang_finite,
     rot_identity,
     rot_rotate,
+    rot_between,
     rot_delta,
     rot_integrate,
     rot_finite,
@@ -227,6 +228,9 @@ comptime FAR_HEAVIER: Real = 10  # times the mass: `_sweep_moving` takes such a 
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
 comptime SWEEP_MIN_MOVE: Real = 0.5
+# A body that turned less than this in a tick (radians) keeps its turn
+# (`World._limit_turn`).
+comptime SWEEP_MIN_TURN: Real = 0.06
 # Two bodies this close are one island, pushing or not. An awake body wakes a
 # sleeping one within LINEAR_SLOP; twice that, so that a pair on the limit does
 # not go in and out of one island.
@@ -3488,7 +3492,9 @@ struct World[D: Int](Movable):
 
         Slow bodies are swept too while they are deep in a static contact:
         100 bodies pressed on one wall push each other in by a few cm a tick,
-        less than `SWEEP_MIN_MOVE`."""
+        less than `SWEEP_MIN_MOVE`.
+
+        A turn is cut in the same way (`_limit_turn`), before the way."""
         var deep = List[Bool](length=len(self.alive), fill=False)
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
@@ -3506,6 +3512,7 @@ struct World[D: Int](Movable):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic or self.sensor[i]:
                 continue
+            self._limit_turn(i)
             var d = self.c[i] - self.c0[i]
             var d2 = vdot[Self.D](d, d)
             if not deep[i] and not (d2 > LINEAR_SLOP * LINEAR_SLOP):
@@ -3519,6 +3526,73 @@ struct World[D: Int](Movable):
             if go != d:
                 self.c[i] = self.c0[i] + go
                 self.sweep_hits += 1
+
+    def _limit_turn(mut self, i: Int):
+        """Cuts the turn of body i in this tick where it takes the core into
+        a static body or a solid tile. A thin plate under a weight at 60 m/s
+        turned by 0.7 radians in a tick while it lay on the floor, and ended
+        with a corner 20 cm in it. The velocity turns back with the body, so
+        that its energy stays."""
+        var began = self.q0[i]
+        var end = self.q[i]
+        var turn = rot_log[Self.D](rot_delta[Self.D](end, began))
+        if ang_speed[Self.D](turn) < SWEEP_MIN_TURN:
+            return
+        var inner = shape_inner_radius[Self.D](self.shape[i], self.local_center[i])
+        if not self._turned_in(i, end, inner) or self._turned_in(i, began, inner):
+            return
+        var free: Real = 0
+        var held: Real = 1
+        for _ in range(6):
+            var mid = (free + held) / 2
+            if self._turned_in(i, rot_between[Self.D](began, end, mid), inner):
+                held = mid
+            else:
+                free = mid
+        self.q[i] = rot_between[Self.D](began, end, free)
+        comptime if Self.D != 2:
+            if self._turns_freely(i):
+                var back = rot_delta[Self.D](self.q[i], end)
+                self.w[i] = rebind[Self.B](rot_rotate[Self.D](back, rebind[Self.V](self.w[i])))
+        self._place_inertia(i)
+        self.sweep_hits += 1
+
+    def _turned_in(mut self, i: Int, q: Self.R, inner: Real) -> Bool:
+        """Is the core of body i, turned to `q` where the tick began, in a
+        static body or a solid tile that its centre is outside of?"""
+        var at = shape_place[Self.D](self.shape[i], self.c0[i] - rot_rotate[Self.D](q, self.local_center[i]), q)
+        var core = shape_inset[Self.D](at, SWEEP_INSET * inner)
+        var ball = shape_ball[Self.D](self.c0[i], SWEEP_INSET * inner)
+        var box = shape_bounds[Self.D](at)
+        var near = List[Int]()
+        self._resting(Place.static, AABB[Self.D](box[0], box[1]), near)
+        for k in range(len(near)):
+            var j = near[k]
+            if self.sensor[j] or self.one_way[j] or not self._pair_ok(i, j):
+                continue
+            if self._core_in(core, ball, self.world_shape[j]):
+                return True
+        comptime if Self.D == 2:
+            ref g = self.tiles
+            if g.width > 0 and g.height > 0:
+                var c0 = g.cell_of(rebind[Vec2](box[0]))
+                var c1 = g.cell_of(rebind[Vec2](box[1]))
+                for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
+                    for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
+                        if g.get(x, y) == Tile.empty or g.get(x, y) == Tile.one_way:
+                            continue
+                        if self._core_in(core, ball, rebind[Self.S](g.cell_shape(x, y))):
+                            return True
+        return False
+
+    def _core_in(self, core: Self.S, ball: Self.S, target: Self.S) -> Bool:
+        if not ball_center_outside[Self.D](ball, target):
+            return False
+        var m = shape_collide[Self.D](target, core, Real(0))
+        for p in range(man_count[Self.D](m)):
+            if man_sep[Self.D](m, p) < -LINEAR_SLOP:
+                return True
+        return False
 
     def _sweep_along(mut self, i: Int, d: Self.V, inner: Real) -> Self.V:
         """How far body i gets on its way `d` past static bodies and tiles.
@@ -3703,10 +3777,11 @@ struct World[D: Int](Movable):
             var j = near[q]
             if self.sensor[j] or not self._pair_ok(i, j):
                 continue
-            var h = self._cast_core(core, ball, d, self.world_shape[j])
-            if not h.hit and best > 0 and not self.one_way[j]:
+            var by_core = True
+            var h = self._cast_core(core, ball, d, self.world_shape[j], by_core)
+            if not by_core and (not h.hit or h.t > 0) and best > 0 and not self.one_way[j]:
                 # it turned into it since the last tick: it goes on along that
-                var n = self._turned_into(core, ball, d, self.world_shape[j])
+                var n = self._turned_into(core, ball, d, self.world_shape[j], near=True, stops=h.hit)
                 if n != Self.V(0):
                     best = 0
                     at = n
@@ -3735,7 +3810,14 @@ struct World[D: Int](Movable):
                             continue
                         if g.get(x, y) == Tile.one_way and self.drop_ticks[i] > 0:
                             continue
-                        var h = self._cast_core(core, ball, d, rebind[Self.S](g.cell_shape(x, y)))
+                        var by_core = True
+                        var h = self._cast_core(core, ball, d, rebind[Self.S](g.cell_shape(x, y)), by_core)
+                        if not by_core and (not h.hit or h.t > 0) and best > 0 and g.get(x, y) != Tile.one_way:
+                            var n = self._turned_into(core, ball, d, rebind[Self.S](g.cell_shape(x, y)), near=True, stops=h.hit)
+                            if n != Self.V(0):
+                                best = 0
+                                at = n
+                                continue
                         if h.hit and h.t < best:
                             best = h.t
                             if best <= 0:
@@ -3747,24 +3829,48 @@ struct World[D: Int](Movable):
         var m = shape_collide[Self.D](target, ball, SPECULATIVE)
         return man_normal[Self.D](m) if man_count[Self.D](m) > 0 else Self.V(0)
 
-    def _turned_into(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> Self.V:
+    def _turned_into(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S, near: Bool = False, stops: Bool = False) -> Self.V:
         """The normal toward a body whose core overlaps `target` where its way
         `d` begins, and goes deeper; 0 for any other. The core touched it at
-        the end of the last tick, and the body has turned since."""
+        the end of the last tick, and the body has turned since. With `near`
+        a core less than LINEAR_SLOP away counts too, if it goes further in
+        than that: a plate that slides along a floor does not. `stops`: the
+        centre ends the way later; a plate that lies flat, whose core gets
+        in by less than LINEAR_SLOP until then, is left to that."""
         if not ball_center_outside[Self.D](ball, target):
             return Self.V(0)
+        var least: Real = 0
         var m = shape_collide[Self.D](target, core, Real(0))
+        if man_count[Self.D](m) == 0 and near:
+            m = shape_collide[Self.D](target, core, LINEAR_SLOP)
+            least = LINEAR_SLOP
         if man_count[Self.D](m) == 0:
             return Self.V(0)
         var n = man_normal[Self.D](m)
-        return n if vdot[Self.D](n, d) < 0 else Self.V(0)
+        if vdot[Self.D](n, d) >= -least:
+            return Self.V(0)
+        if stops or least > 0:
+            var box = shape_bounds[Self.D](ball)
+            var far: Real = 0
+            for p in range(man_count[Self.D](m)):
+                far = max(far, vdot[Self.D](n, (box[0] + box[1]) * Real(0.5) - man_point[Self.D](m, p)))
+            if far <= LINEAR_SLOP + (box[1][0] - box[0][0]) * Real(0.5):
+                return Self.V(0)
+        return n
 
     @always_inline
     def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> _SweepHit:
+        var by_core = True
+        return self._cast_core(core, ball, d, target, by_core)
+
+    @always_inline
+    def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S, mut by_core: Bool) -> _SweepHit:
+        """`by_core` ends False where the core said nothing and the ball decided."""
         var h = shape_cast[Self.D](core, d, target)
         # `swept_box_toi` calls a core that overlaps at the start and does not
         # move along its shallowest axis a miss: the ball decides then too.
         if not h.hit or h.t <= 0:
+            by_core = False
             h = shape_cast[Self.D](ball, d, target)
             # A centre that is already inside is left to the contact, which
             # pushes it out: holding it here would keep it in.
