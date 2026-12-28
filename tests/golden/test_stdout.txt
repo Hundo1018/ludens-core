@@ -2590,7 +2590,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_rim.mojo ---
-[PASS] dim_rim - 27 / 27 checks
+[PASS] dim_rim - 29 / 29 checks
 --- tests/test_dim_roll_rest.mojo ---
 [PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---

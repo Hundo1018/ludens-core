@@ -237,7 +237,7 @@ from .dim_over import (
 )
 from .flyby import flies_past, outside
 from .dim_tiles import CellMark, TileSheet, fewest, fewest_low, near_cell
-from .tile2d import ALL_AROUND, ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, holds, solid_for_cast
+from .tile2d import ALL_AROUND, ONE_WAY_TOLERANCE, Tile, TileGrid2, collide_tile, flat_way, holds, solid_for_cast
 
 
 enum DimChange(Equatable, ImplicitlyCopyable, Writable):
@@ -5449,11 +5449,9 @@ struct MixedWorld(Movable):
                     if by_turn[0] > clear + CAST_TOLERANCE:
                         # in the plane only: a body that moves in the plane stays in it. All of it, however far aside a
                         # flat surface goes for that: with half of it each time a board within 30 degrees of the plane
-                        # was not out after three times, and then nothing of it was done. Out of a cell only so far: a
-                        # plank in a hole of the map gets into the cells across from it
+                        # was not out after three times, and then nothing of it was done
                         var flat = Vec3(h.normal[0], h.normal[1], 0, 0)
-                        var least = STEEPEST * STEEPEST if j >= 0 else Real(0.25)
-                        h.out = flat * ((by_turn[0] - max(clear, Real(0))) / max(dot(flat, flat), least))
+                        h.out = flat * ((by_turn[0] - max(clear, Real(0))) / max(dot(flat, flat), STEEPEST * STEEPEST))
                 along_rim = dot(h.normal, h.normal) > 0 and (beside or _falls_in(m.go, h.normal)) and (dot(h.out, h.out) > 0 or dot(m.go, h.normal) < way.least)
             # a centre in the plane, over the 2D body, is on neither side
             if not h.hit or h.t >= best.t or dot(h.normal, h.normal) == 0:
@@ -5521,7 +5519,12 @@ struct MixedWorld(Movable):
         var l = len2(n)
         var x = cell % g.width
         var y = cell // g.width
-        return l > 0 and not holds(g, x, y, g.cell_shape(x, y), n / l, ALL_AROUND if pressed else 0)
+        if l == 0:
+            return False
+        var under = ALL_AROUND if pressed else 0
+        # a board that leans a few degrees in the plane touches a wall at the corner that two cells share: each left it
+        # to the other, and nothing kept the turn of the board out of the wall
+        return not holds(g, x, y, g.cell_shape(x, y), n / l, under) and flat_way(g, x, y, g.cell_shape(x, y), n / l, under) < 0
 
     def _sweep_cells(mut self, m: _Move, way: _Way, mut best: PlateHit):
         """`_sweep_plate` for the cells of the plane's tile map. The first
