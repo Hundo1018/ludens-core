@@ -3635,7 +3635,7 @@ struct World[D: Int](Movable):
         var touched = List[Self.V]()
         for turn in range(4):
             var h = self._cast_core(core, ball, go, target)
-            var n = Self.V(0)
+            var n: Self.V
             if not h.hit:
                 n = self._turned_into(core, ball, go, target)
                 if n == Self.V(0):
