@@ -5423,7 +5423,11 @@ struct MixedWorld(Movable):
         var held = self._held_beside(_cross_key(m.plane, m.a, j), cell)
         var comes = way.above or ((way.pressed or goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1]) and not held)
         var ends = m.at + m.go - by
-        var beside = (lies != 0 or held) and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) > 0
+        # its contact there may have pushed nothing in this tick: a board 15 to 17 degrees off, falling at 47 m/s, went on
+        # with its whole way then, and the rim ended 16 cm inside it. Not of a tile map: a ball in a row that is
+        # narrower than it touches cells on all sides
+        var met = lies != 0 or held or (j >= 0 and self._beside_now(_cross_key(m.plane, m.a, j)))
+        var beside = met and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) > 0
         # its core, and then its middle: when the core is in the plate already, or meets it from beside while the
         # centre goes through the plane
         for part in range(2):
@@ -5437,9 +5441,13 @@ struct MixedWorld(Movable):
                     h.normal = by_turn[1]
                     var clear = dot(m.go, h.normal)  # what its way takes it out by
                     if by_turn[0] > clear + CAST_TOLERANCE:
-                        # in the plane only: a body that moves in the plane stays in it
+                        # in the plane only: a body that moves in the plane stays in it. All of it, however far aside a
+                        # flat surface goes for that: with half of it each time a board within 30 degrees of the plane
+                        # was not out after three times, and then nothing of it was done. Out of a cell only so far: a
+                        # plank in a hole of the map gets into the cells across from it
                         var flat = Vec3(h.normal[0], h.normal[1], 0, 0)
-                        h.out = flat * ((by_turn[0] - max(clear, Real(0))) / max(dot(flat, flat), Real(0.25)))
+                        var least = STEEPEST * STEEPEST if j >= 0 else Real(0.25)
+                        h.out = flat * ((by_turn[0] - max(clear, Real(0))) / max(dot(flat, flat), least))
                 along_rim = dot(h.normal, h.normal) > 0 and (beside or _falls_in(m.go, h.normal)) and (dot(h.out, h.out) > 0 or dot(m.go, h.normal) < way.least)
             # a centre in the plane, over the 2D body, is on neither side
             if not h.hit or h.t >= best.t or dot(h.normal, h.normal) == 0:

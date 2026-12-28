@@ -127,9 +127,27 @@ def main() raises:
                 var got = board(h, at, q, Vec3(0, 0, -down, 0), 0, pull, True)
                 s.check(got[0] < 0.02, "a board " + String(Int(tilt)) + " degrees off, falling at " + String(Int(down)) + " m/s with gravity " + String(Int(pull)) + ": the rim stays within 2 cm of its face")
 
+    # #419: long boards that turn over the rim until they lie almost in its plane, and boards 15 to 17 degrees off that
+    # had lost the contact with the rim. Thickness, length, tilt, drift, fall, spin, gravity, how far beside the rim
+    var steep: List[List[Real]] = [
+        [0.0453, 1.96, 12.78, 2.757, -76.86, 0.788, 0, 0.086],
+        [0.0833, 1.875, 11.59, -0.354, -70.25, 2.334, 10, 0.01],
+        [0.0588, 1.612, 14.0, 1.555, -61.87, 0.657, 0, 0.147],
+        [0.1098, 0.511, 9.786, -0.603, -13.78, 2.361, 10, 0.0242],
+        [0.0948, 1.409, 8.952, -0.745, -47.21, 2.964, 0, 0.0622],
+    ]
+    for p in steep:
+        var q = Quat.from_axis_angle(Vec3(0, 1, 0, 0), p[2] * DEG)
+        var at = Vec3(p[1] * sin(p[2] * DEG) - p[0] / cos(p[2] * DEG) - p[7], 0, p[1] * cos(p[2] * DEG) + 0.2, 0)
+        var got = board(Vec3(p[0], 0.2, p[1], 0), at, q, Vec3(p[3], 0, p[4], 0), p[5], p[6], True)
+        var by = got[0] - p[0] * 0.25
+        s.check(by < 0.01, "a board " + String(p[1] * 2) + " m long, falling at " + String(-p[4]) + " m/s, turns past the rim: less than 1 cm over the inset")
+        if by >= 0.01:
+            print("  over the inset by", by)
+
     # at random: tilt, thickness, length, speed, drift and spin. The core that is swept lies a quarter of the half
     # thickness inside the face. Boards whose lower end comes down on the plate are left out. Of 3000 boards 61 went more
-    # than 5 cm in and 143 more than 2 cm before a turn was taken back in the plane (#419), now 3 and 13.
+    # than 5 cm in and 143 more than 2 cm before a turn was taken back in the plane (#419), then 3 and 13, and now 1 and 4.
     var dice = Dice(3)
     var all = 0
     var sunk = 0
