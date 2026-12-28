@@ -2253,7 +2253,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 26 modules, 308 public declarations
+## physics2d (layer 4) — 26 modules, 309 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2532,6 +2532,7 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `TileGrid2` — 7 methods
 - `def cells_under(grid: TileGrid2, x: Int, y: Int, body: Poly2, depth: Float32 = 0.02) -> Int`
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None, held: Int = Int(0)) -> Manifold2`
+- `def flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int`
 - `def floor_real(x: Float32) -> Real`
 - `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Bool`
 - `def lowest_between(body: Poly2, left: Float32, right: Float32) -> Real`
