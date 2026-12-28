@@ -285,6 +285,7 @@ comptime _TURN: Real = 6.283185307179586
 comptime _WALL_PART: Real = 0.25  # a wall holds this much of a capsule's radius to both sides of the place where they touch
 comptime _HOLD = 8  # points that hold a hull on a 2D body
 comptime RIM_GAP: Real = 0.001  # m that the sweep leaves between a body's core and a rim that stops it
+comptime _CORE_DEEP: Real = 1.75  # sqrt(3): this many insets is the corner of a core from the corner of its body at most
 comptime _ALONG: Real = 1e-5  # the part of a motion along a surface that rounding may turn into it
 comptime _APART: Real = -0.48  # cos 118.7 degrees: rims that push a body from directions this far apart, as three around it do, wedge it
 
@@ -1011,6 +1012,7 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var total: Real  # normal and tangent impulse of the tick so far
     var total_t: Vec2
     var struck: Bool  # it took an impulse in this tick
+    var swept: Bool  # the first row of a pair: the sweep put the 3D body on the 2D body in this tick
 
     @always_inline
     def anchor(self) -> Vec3:
@@ -1298,7 +1300,7 @@ struct _Touched(Copyable, ImplicitlyCopyable, Movable):
 @fieldwise_init
 struct _Landed(Copyable, ImplicitlyCopyable, Movable):
     """3D body `a` came down on 2D body `b`, or on the tile map (-1), inside a
-    tick, from this side of the plane, and the two have no contact yet
+    tick, from this side of the plane, and no contact holds it there yet
     (`MixedWorld._sweep_across`)."""
 
     var plane: Int
@@ -2739,6 +2741,9 @@ struct MixedWorld(Movable):
             var deep = FACE_DEPTH
             for k in range(m.count):
                 deep = max(deep, -m.point(k).separation)
+            if self._came_down(s, j):
+                # the sweep stops the core on the plate: that far in is not a way in from beside it
+                deep = max(deep, _CORE_DEEP * SWEEP_INSET * shape_inner_radius[3](self.w3.shape[s.a], self.w3.local_center[s.a]))
             if points_over(self.w3.world_shape[s.a], self._above(s, j, met, dt), plate, pts, deep):
                 return met
             if deep > FACE_DEPTH and self._stays(s.plane, j) and not self._has_room(s, m.normal * -deep):
@@ -2953,6 +2958,12 @@ struct MixedWorld(Movable):
             if f.gen_a == self.w3.gen[i] and f.gen_b == self._gen2(pk, j):
                 return f.side
         return 0
+
+    def _came_down(self, s: _Slice, j: Int) -> Bool:
+        """Did the sweep put the 3D body of `s` on 2D body j, or on the tile
+        map (-1), in the last tick?"""
+        var k = self.prev_face_index.get(_cross_key(s.plane, s.a, j), -1)
+        return k < -2 or (k >= 0 and self.prev_faces[k].swept)
 
     def _shallow_at(self, s: _Slice, m: Manifold2) -> Int:
         """On which sides the 3D body's surface leaves the plane at less than
@@ -3446,6 +3457,10 @@ struct MixedWorld(Movable):
             ref of = self.prev_faces[k]
             self.prev_face_index[_cross_key(of.plane, of.a, of.b)] = k
             self._lay3[of.a] = True
+        for on in self._landed:
+            var k = self.prev_face_index.get(_cross_key(on.plane, on.a, on.b), -1)
+            if k >= 0:
+                self.prev_faces[k].swept = True
         # the 3D bodies that have to see all of a plane: also the sensors at
         # rest, whose overlaps with bodies at rest go on
         var seers = self.w3._active.copy()
@@ -4199,6 +4214,7 @@ struct MixedWorld(Movable):
                 total=0,
                 total_t=Vec2(0, 0),
                 struck=False,
+                swept=False,
             )
         )
 
@@ -5799,8 +5815,8 @@ struct MixedWorld(Movable):
 
     def _sweep_plate(self, m: _Move, way: _Way, j: Int, cell: Int, by: Vec3, turn: Real, mut best: PlateHit) -> Bool:
         """Does the body come down on 2D body j, or on a cell of the tile map
-        (-1), without a contact with it? Where that, or its rim, stops the body
-        before `best`, that is the new `best`. The plate moves `by` in the tick
+        (-1), where no contact has held it yet? Where that, or its rim, stops
+        the body before `best`, that is the new `best`. The plate moves `by` in the tick
         and turns by `turn`."""
         var lies = self._lies(_cross_key(m.plane, m.a, j)) if j >= 0 else self._lies_on_cell(m.plane, m.a, cell)
         if lies == ABOVE + BELOW - way.side and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) <= 0:
@@ -5875,7 +5891,7 @@ struct MixedWorld(Movable):
             # beside it, only a body that goes through the plane there is held
             if on_it or abs(m.at[2] + m.go[2] * h.t) <= m.past:
                 best = h
-                return lands or (on_it and lies == 0)
+                return lands or on_it
             if m.at[2] * m.z >= 0:
                 break
         return lands
