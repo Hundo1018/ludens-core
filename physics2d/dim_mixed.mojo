@@ -2715,7 +2715,13 @@ struct MixedWorld(Movable):
         if len(pts) == 0:
             return False
         if near <= LINEAR_SLOP:
-            # it touches that: only a surface that is almost in the plane lies on it
+            # it touches that. One that the plane cuts through its middle lies
+            # on neither side of it: a thin plate in the joint between two
+            # blocks is held by their sides, and gravity presses it on neither.
+            # Without gravity nothing holds it in the plane.
+            if dot(g, g) > 0 and outside(s.placed, Vec2(s.centre[0], s.centre[1])) <= 0:
+                return False
+            # only a surface that is almost in the plane lies on it
             for p in pts:
                 if dot(p.normal, look.toward) < _FLAT:
                     return False
