@@ -1542,9 +1542,18 @@ def main() raises:
                 if not driven:
                     gain = max(gain, got[1])
             var what = String("600 shots at a 3D solid that ", "is driven" if driven else "is free", ", turning at ", turn, " rad/s: ")
-            # free ones: 42 of 24000 with other seeds, most at capsules, before and after #483 (#486)
-            s.check(sunk <= (0 if driven else 2), what + "the centre is more than 2 cm inside of " + String(sunk) + (" (none may be)" if driven else " (at most 2)"))
+            s.eqi(sunk, 0, what + "more than 2 cm inside")
             s.check(gain < 1.001, what + String("at most 0.1 % of energy is gained: ", gain))
+    # light solids, which a shot sets spinning at up to 100 rad/s (#486): these seeds had 19 of the 42 of 24000 that sank
+    # in. The solid was put back on its way after the shot had been put beside it, and one that turned by more than half
+    # a radian in a tick went over the centre of the shot
+    for turn in [Real(0), Real(6)]:
+        var sunk = 0
+        for seed in [1002, 1006, 1011, 1014]:
+            var moving = Dice(UInt64(seed))
+            for k in range(600):
+                sunk += Int(at_moving_solid(moving, k, turn, False)[0])
+        s.eqi(sunk, 0, "2400 shots at a free 3D solid, turning at " + String(turn) + " rad/s when they come: more than 2 cm inside")
     var between = Dice(447)
     var behind = 0
     for _ in range(400):

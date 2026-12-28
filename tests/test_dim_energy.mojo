@@ -44,9 +44,11 @@ impacts took: x 4e18 after 120 ticks at restitution 1.
  10. Free 3D and 2D bodies that meet, one of each or four of each, beside each
      other or from any side, at 5, 60 and 600 m/s, 300 scenes each (issue
      #483): no tick adds more than 1e-3 of the first energy (1e-2 for four
-     from any side), and those that meet beside each other keep their momentum
-     in the plane within 1e-3 (up to 0.13 of it changed: without anything that
-     held them they acted with scaled masses).
+     from any side), and they keep their momentum in the plane within 1e-5
+     (up to 0.13 of it changed beside each other, and 0.16 from any side, issue
+     #488: without anything that held them they acted with scaled masses). So
+     does one 3D body that gravity presses on a loose plate and that slides
+     along it.
 """
 
 from std.memory import bitcast
@@ -240,15 +242,15 @@ def state(w: MixedWorld) -> Tuple[Float64, Vec2]:
     return (e, p)
 
 
-def meet(mut rng: Pcg32, many: Int, beside: Bool, fast: Real) raises -> Tuple[Float64, Real]:
+def meet(mut rng: Pcg32, many: Int, beside: Bool, fast: Real, down: Real = 0) raises -> Tuple[Float64, Real]:
     """`many` free 3D boxes and as many 2D ones that meet: the most energy a
     tick adds, over the first, and how far the momentum in the plane gets from
-    the first, over all masses times `fast`."""
+    the first, over all masses times `fast`. `down`: gravity on the plane."""
 
     def at(mut rng: Pcg32, lo: Real, hi: Real) -> Real:
         return lo + (hi - lo) * Real(rng.next_f32())
 
-    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    var w = MixedWorld(Vec3(0, 0, -down, 0))
     var mass: Real = 0
     for m in range(many):
         var h = Vec3(at(rng, 0.1, 0.8), at(rng, 0.1, 0.8), at(rng, 0.1, 0.8), 0)
@@ -434,6 +436,10 @@ def main() raises:
                     off = max(off, got[1])
                 var what = String(many, " and ", many, " free bodies, ", "beside each other" if beside else "from any side", ", ", fast, " m/s: ")
                 s.check(most <= (0.01 if many == 4 and not beside else 0.001), what + String("a tick adds at most ", most, " of the energy"))
-                if beside:
-                    s.check(off <= 1e-3, what + String("the momentum changes by at most ", off))
+                s.check(off <= 1e-5, what + String("the momentum changes by at most ", off))
+    var pressed = Pcg32.seeded(488)
+    var slid: Real = 0
+    for _ in range(300):
+        slid = max(slid, meet(pressed, 1, False, 5, 10)[1])
+    s.check(slid <= 1e-5, String("300 bodies that come down on a loose plate and stay on it: the momentum in the plane changes by at most ", slid))
     s.finish()
