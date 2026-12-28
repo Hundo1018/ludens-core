@@ -1106,6 +1106,7 @@ comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld.
 
 comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
 comptime _RISE: Real = _STEEP * FACE_DEPTH
+comptime COS_QUARTER: Real = 0.96891242  # of a quarter of a radian: the w of a quaternion that turns by half of one
 comptime EDGE_SPEED: Real = 30
 """In m/s: `_edge_speeds` takes no edge for faster. The edge of a face parallel to
 the plane has no speed at all; what it takes in all the same is let out again."""
@@ -5051,6 +5052,7 @@ struct MixedWorld(Movable):
         for pk in range(len(self.planes)):
             if self.w2s[pk].continuous and len(self.w2s[pk]._active) > 0:
                 self._sweep_moving_grounds(pk)
+                self._sweep_moving_solids(pk)
                 if len(self.w3._statics) > 0:
                     self._sweep_flat(pk)
         if not self.w3.continuous or len(self.w3._active) == 0:
@@ -5285,6 +5287,59 @@ struct MixedWorld(Movable):
                     self.w2s[pk].c[j] = c0 + by + d * t
                     self.sweep_hits += 1
         self._keep_taken(pk)  # last: one that came out in this tick began it inside
+
+    def _sweep_moving_solids(mut self, pk: Int):
+        """The fast 2D bodies of a plane against the cross-sections of the
+        solid 3D bodies that move, seen from them, as `World._sweep_moving`
+        does within one dimension. The push of the contact ends a tick with a
+        body that comes at 100 m/s up to 9 cm inside, and a solid that turns
+        follows it there. Every pair that can meet in the tick has a row."""
+        var pl = self.planes[pk]
+        for k in range(len(self.cross)):
+            var i = self.cross[k].a
+            var j = self.cross[k].b
+            if self.cross[k].plane != pk or j < 0 or (k > 0 and self.cross[k - 1].a == i and self.cross[k - 1].b == j):
+                continue
+            if self.w3.shape[i].is_ground() or not self.w3._moves(i) or self.w3.one_way[i] or self.w2s[pk].one_way[j]:
+                continue
+            if self.w2s[pk].motion[j] != Motion.dynamic:
+                continue
+            var c0 = self.w2s[pk].c0[j]
+            # where the 3D body carries the place at which this one began: not round a body that turns by more than half
+            # a radian in this tick, which would take a rigid turn for the way of what it only touches
+            var p0 = pl.from_plane(c0[0], c0[1], 0)
+            var part = self.w3.q[i] * self.w3.q0[i].conjugate()
+            var spins = abs(part.w) < COS_QUARTER
+            var p1 = p0 + self.w3.c[i] - self.w3.c0[i] if spins else self.w3.c[i] + self.w3.q[i].rotate(self.w3.q0[i].conjugate().rotate(p0 - self.w3.c0[i]))
+            var by3 = pl.dir_to_plane(p1 - p0)
+            var by = Vec2(by3[0], by3[1])
+            var d = self.w2s[pk].c[j] - c0 - by
+            var inner = shape_inner_radius[2](self.w2s[pk].shape[j], self.w2s[pk].local_center[j])
+            if dot2(d, d) <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
+                continue  # side by side: neither comes far into the other
+            var s = self._slice(pk, i, 0)
+            if not s.across:
+                continue
+            var q = self.w2s[pk].q[j]
+            var start = shape_place[2](self.w2s[pk].shape[j], c0 + by - q.rotate(self.w2s[pk].local_center[j]), q)
+            var core = shape_inset[2](start, SWEEP_INSET * inner)
+            var ball = shape_ball[2](c0 + by, SWEEP_INSET * inner)
+            var go = d
+            var touched = List[Vec2]()
+            for turn in range(4):
+                var h = self.w2s[pk]._cast_core(core, ball, go, s.placed)
+                if not h.hit or h.t >= 1:
+                    break
+                if h.t > 0 or turn == 3 or dot2(h.normal, h.normal) == 0:
+                    go = go * max(h.t, Real(0))
+                    break
+                # it touches the solid already: it goes on along it
+                touched.append(h.normal)
+                go = way_along[2](d, touched)
+            if go != d:
+                # it may not be put into a wall of its own plane for that
+                self.w2s[pk].c[j] = c0 + self.w2s[pk]._sweep_along(j, by + go, inner)
+                self.sweep_hits += 1
 
     def _keep_taken(mut self, pk: Int):
         """Forgets the bodies of plane pk that are back on their side."""
