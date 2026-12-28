@@ -225,6 +225,7 @@ comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (
 comptime SWEEP_INSET: Real = 0.25
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
+comptime FAR_HEAVIER: Real = 10  # times the mass: `_sweep_moving` takes such a body for a wall
 comptime SWEEP_MIN_MOVE: Real = 0.5
 # Two bodies this close are one island, pushing or not. An awake body wakes a
 # sleeping one within LINEAR_SLOP; twice that, so that a pair on the limit does
@@ -3598,13 +3599,25 @@ struct World[D: Int](Movable):
             var by = self.c[j] - self.c0[j]
             if vdot[Self.D](go - by, go - by) <= least * least:
                 continue  # side by side: neither comes far into the other
+            if self.inv_m[i] * FAR_HEAVIER < self.inv_m[j] and vdot[Self.D](go, go) < vdot[Self.D](by, by):
+                continue  # the other is lighter and faster: it is held, and does not take this one along
             if not AABB[Self.D](min(lo, lo - by), max(hi, hi - by)).overlaps(self._box(j)):
                 continue
-            if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or self._pushed_apart(i, j) or not self._pair_ok(i, j):
+            if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or not self._pair_ok(i, j):
+                continue
+            # a body that nothing moves, or one far heavier and slower, holds this one as a wall does. Of two others
+            # that a contact pushed apart already none is held: a weight would take the plate under it along
+            var as_wall = self.motion[j] == Motion.kinematic or (
+                self.inv_m[j] * FAR_HEAVIER < self.inv_m[i] and vdot[Self.D](by, by) * 4 < vdot[Self.D](go, go)
+            )
+            if not as_wall and self._pushed_apart(i, j):
                 continue
             var target = shape_place[Self.D](
                 self.shape[j], self.c0[j] - rot_rotate[Self.D](self.q[j], self.local_center[j]), self.q[j]
             )
+            if as_wall:
+                go = by + self._along_moving(core, ball, go - by, target)
+                continue
             var h = self._cast_core(core, ball, go - by, target)
             if h.hit and h.t < 1:
                 go = by + (go - by) * max(h.t, Real(0))
@@ -3612,6 +3625,31 @@ struct World[D: Int](Movable):
             # it may not be put into a wall for that
             var back = Self.V(0)
             go = go * self._sweep_fraction(i, go, inner, back)
+        return go
+
+    def _along_moving(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> Self.V:
+        """How far a body gets on its way `d` past one solid. What it touches
+        already does not end its way: it goes on along that, as in
+        `_sweep_along`."""
+        var go = d
+        var touched = List[Self.V]()
+        for turn in range(4):
+            var h = self._cast_core(core, ball, go, target)
+            var n: Self.V
+            if not h.hit:
+                n = self._turned_into(core, ball, go, target)
+                if n == Self.V(0):
+                    return go
+            elif h.t > 0:
+                return go * min(h.t, Real(1))
+            else:
+                n = self._normal_at(ball, target)
+            if vdot[Self.D](n, n) == 0 or turn == 3:
+                return Self.V(0)
+            touched.append(n)
+            go = way_along[Self.D](d, touched)
+            if vdot[Self.D](go, go) == 0:
+                return go
         return go
 
     def _sweep_fraction(mut self, i: Int, d: Self.V, inner: Real) -> Real:
