@@ -9,6 +9,7 @@ from physics2d.dim_mixed import MixedWorld
 from physics2d.dim_world import Material, Shape3
 from physics2d.motion import Motion
 from physics2d.shape2d import Poly2, Rot2
+from physics2d.tile2d import Tile, TileGrid2
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0
@@ -74,11 +75,17 @@ def face(w: MixedWorld, i: Int, h: Vec3) -> Tuple[Real, Real, Real]:
     return (w.w3.c[i][0] + axis[0] * along + h[0] / abs(side[0]), abs(side[0]), along)
 
 
-def board(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bool) raises -> Tuple[Real, Real, Bool]:
+def board(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bool, tiles: Bool = False) raises -> Tuple[Real, Real, Bool]:
     """How deep the rim got behind the face, where the face was at x when its lower end went through the plane, and
-    whether the board got past."""
+    whether the board got past. With `tiles` the 2 m wall is 4 by 4 solid cells instead of one 2D body."""
     var w = MixedWorld(Vec3(0, 0, -pull, 0))
-    if plate:
+    if plate and tiles:
+        var g = TileGrid2(Vec2(0, -1), 0.5, 4, 4)
+        for y in range(4):
+            for x in range(4):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    elif plate:
         _ = w.add_2d(Poly2.box(1, 1), Vec2(1, 0), Rot2.identity(), Motion.kinematic, 1)
     var i = w.body(w.add_3d(Shape3.box(h[0], h[1], h[2]), at, q, Motion.dynamic, 1)).slot
     w.w3.v[i] = v
@@ -148,10 +155,13 @@ def main() raises:
     # at random: tilt, thickness, length, speed, drift and spin. The core that is swept lies a quarter of the half
     # thickness inside the face. Boards whose lower end comes down on the plate are left out. Of 3000 boards 61 went more
     # than 5 cm in and 143 more than 2 cm before a turn was taken back in the plane (#419), then 3 and 13, and now 1 and 4.
+    # Beside a wall of tiles 24 and 26 of 3000 went more than 5 cm in, at the corners that two cells share (#474), now 1.
     var dice = Dice(3)
     var all = 0
     var sunk = 0
     var far = 0
+    var tile_sunk = 0
+    var tile_far = 0
     while all < 700:
         var size = Vec3(dice.next(0.04, 0.12), dice.next(0.1, 0.4), dice.next(0.5, 2), 0)
         var tilt = dice.next(1, 40)
@@ -167,6 +177,11 @@ def main() raises:
         var over_inset = board(size, at, q, v, spin, pull, True)[0] - size[0] * 0.25
         sunk += Int(over_inset > 0.02)
         far += Int(over_inset > 0.05)
+        var over_cell = board(size, at, q, v, spin, pull, True, True)[0] - size[0] * 0.25
+        tile_sunk += Int(over_cell > 0.02)
+        tile_far += Int(over_cell > 0.05)
     s.check(sunk <= 7, "700 boards at random: the rim is more than 2 cm behind the core's face for at most 7 (" + String(sunk) + ")")
     s.check(far <= 2, "more than 5 cm for at most 2 (" + String(far) + ")")
+    s.check(tile_sunk <= 7, "the same boards beside a wall of tiles: more than 2 cm for at most 7 (" + String(tile_sunk) + ")")
+    s.check(tile_far <= 2, "more than 5 cm for at most 2 (" + String(tile_far) + ")")
     s.finish()
