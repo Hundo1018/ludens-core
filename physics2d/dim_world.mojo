@@ -136,7 +136,7 @@ from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
 from .spin3 import rate_at, spin_on
 from .motion import Motion
-from .tile2d import TileGrid2, Tile, collide_tile, solid_for_cast, ONE_WAY_TOLERANCE
+from .tile2d import TileGrid2, Tile, collide_tile, covered, solid_for_cast, ONE_WAY_TOLERANCE
 
 
 comptime _TILE_BIT = 1 << 31
@@ -3818,7 +3818,7 @@ struct World[D: Int](Movable):
                                 best = 0
                                 at = n
                                 continue
-                        if h.hit and h.t < best:
+                        if h.hit and h.t < best and not covered(g, x, y, rebind[Vec2](h.normal)):
                             best = h.t
                             if best <= 0:
                                 at = self._normal_at(ball, rebind[Self.S](g.cell_shape(x, y)))

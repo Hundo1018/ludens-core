@@ -465,6 +465,18 @@ def collide_tile(
     return collide_face(tile.vert(best), tile.vert((best + 1) % tile.count), body, speculative)
 
 
+def covered(grid: TileGrid2, x: Int, y: Int, n: Vec2) -> Bool:
+    """Is `n`, where a cast hit cell (x, y), the normal of an edge that the
+    next cell covers? Only what is in the ground already gets there: the
+    corner of a plate, a little in the floor, was stopped at every seam it
+    slid over (#491)."""
+    var tile = grid.cell_shape(x, y)
+    for i in range(tile.count):
+        if dot2(n, tile.norm(i)) > Real(0.9999):
+            return not grid.edge_exposed(x, y, tile, i, 0)
+    return False
+
+
 def solid_for_cast(grid: TileGrid2, x: Int, y: Int, low: Real, dy: Real) -> Bool:
     """Whether a cast whose shape's lowest point is at `low`, moving with
     vertical component `dy`, can hit cell (x, y): one-way cells only from
