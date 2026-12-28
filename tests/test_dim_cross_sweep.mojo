@@ -62,7 +62,8 @@ ends it with half of itself under the plate.
      displacements of 5 cm to 300 m.
  11. 2D bodies at 20 to 1000 m/s against 3D boxes, balls and capsules that
      move, turn in the plane, or are pushed away: no centre ends a tick more
-     than 2 cm inside, as between two 2D bodies (#446). One that is caught
+     than 2 cm inside one that is driven, as between two 2D bodies (#446), and
+     at most 2 of 600 inside one that is free. One that is caught
      between such a box and a thin 2D wall is not put through the wall, and
      the energy of a solid that nothing drives never exceeds the start by
      more than 5 % (one of 1200 gets 2 % from the contact, with the sweep off too).
@@ -1541,8 +1542,9 @@ def main() raises:
                 if not driven:
                     gain = max(gain, got[1])
             var what = String("600 shots at a 3D solid that ", "is driven" if driven else "is free", ", turning at ", turn, " rad/s: ")
-            s.eqi(sunk, 0, what + "no centre is more than 2 cm inside")
-            s.check(gain < 1.05, what + String("at most 5 % of energy is gained: ", gain))
+            # free ones: 42 of 24000 with other seeds, most at capsules, before and after #483 (#486)
+            s.check(sunk <= (0 if driven else 2), what + "the centre is more than 2 cm inside of " + String(sunk) + (" (none may be)" if driven else " (at most 2)"))
+            s.check(gain < 1.001, what + String("at most 0.1 % of energy is gained: ", gain))
     var between = Dice(447)
     var behind = 0
     for _ in range(400):

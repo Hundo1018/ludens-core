@@ -67,7 +67,7 @@ from .shape2d import (
     len2,
     PI,
 )
-from .gain import root, shrink_gain
+from .gain import join, root, shrink_gain
 from .dim_math import (
     rebound_passes,
     BivW,
@@ -597,10 +597,7 @@ struct Rebounds(Movable):
         self.e2[i] = max(self.e2[i], Float64(restitution) * Float64(restitution))
 
     def join(mut self, a: Int, b: Int):
-        var ra = root(self.parent, a)
-        var rb = root(self.parent, b)
-        if ra != rb:
-            self.parent[max(ra, rb)] = min(ra, rb)
+        join(self.parent, a, b)
 
     def scale(self, r: Int) -> Optional[Real]:
         """By how much the rebound of group r is made smaller, if it is."""
@@ -1974,7 +1971,7 @@ struct World[D: Int](Movable):
             self._solve(inv_h, soft, static_soft, False)
             self._book_impulses()
         self._restitution()
-        self._limit_gain()
+        _ = self._limit_gain()
         self._finish_joints(dt)
         self._finalize(dt)
         if self.events_on:
@@ -2751,6 +2748,26 @@ struct World[D: Int](Movable):
     def _im(self, i: Int) -> Real:
         return self.inv_m[i] * self._cs(i) if i >= 0 else Real(0)
 
+    def _join_held(self, mut parent: List[Int], mut held: List[Bool], at: Int):
+        """Joins the bodies that touch, and marks those that a joint or a body
+        that gives no way holds. Body i is entry `at` + i."""
+        for k in range(len(self.joints)):
+            if self.joints[k].alive:
+                if self.joints[k].a >= 0:
+                    held[at + self.joints[k].a] = True
+                if self.joints[k].b >= 0:
+                    held[at + self.joints[k].b] = True
+        for k in range(len(self.contacts)):
+            var a = self.contacts[k].a
+            var b = self.contacts[k].b
+            if a < 0 or b < 0 or self.motion[a] != Motion.dynamic or self.motion[b] != Motion.dynamic:
+                if a >= 0:
+                    held[at + a] = True
+                if b >= 0:
+                    held[at + b] = True
+                continue
+            join(parent, at + a, at + b)
+
     def _mass_scales(mut self) -> List[Real]:
         """Sets `cscale` for this step and returns last step's. Bodies are
         grouped through contacts between two dynamic bodies that touch; a body
@@ -2759,7 +2776,8 @@ struct World[D: Int](Movable):
         A scaled body gives away more momentum than it has. That is what
         carries a load, and it goes into the floor. So only a group that
         something holds is scaled: one that touches a static or kinematic
-        body or a body of another world, or that a joint may hold. A free
+        body, also through bodies of another world (`ext_held`), or that a
+        joint may hold. A free
         group keeps its momentum, bit for bit as without the option.
 
         In a held group a body that brings momentum of its own is not scaled:
@@ -3323,10 +3341,11 @@ struct World[D: Int](Movable):
                 push = push or self.points[p].normal_impulse > 0
             self._pushed.append(push)
 
-    def _limit_gain(mut self):
+    def _limit_gain(mut self) -> Bool:
         """`physics2d.gain`. Not limited: a group with a joint (springs and
         motors), a belt, a moving kinematic body, a body with a torque or one
-        that touches a body of another dimension."""
+        that touches a body of another dimension (`MixedWorld._limit_across`
+        does that). False: no body has more than it may have on its own."""
         var tol = Float64(self.lin_sleep_tol) * Float64(self.lin_sleep_tol)
         var bodies = List[Int](capacity=len(self._active))
         var some = False
@@ -3338,7 +3357,7 @@ struct World[D: Int](Movable):
             var now = self._kinetic(i)
             some = some or (now > 0.5 * Float64(self.mass[i]) * tol and now > self._given[i])
         if not some:
-            return
+            return False
         var n = len(self.alive)
         var parent = List[Int](length=n, fill=0)
         for k in range(len(self._active)):
@@ -3346,6 +3365,14 @@ struct World[D: Int](Movable):
         var fixed = List[Bool](length=n, fill=False)
         var driven = List[Bool](length=n, fill=False)
         var touched = List[Bool](length=n, fill=False)
+        self._join_gain(parent, touched, fixed, driven, 0)
+        for k in range(len(bodies)):
+            driven[bodies[k]] = driven[bodies[k]] or self._worked_on[bodies[k]]
+        shrink_gain[Self.D](bodies, self._given, parent, touched, fixed, driven, tol, self.mass, self.inertia, self.q0, self.v, self.w)
+        return True
+
+    def _join_gain(self, mut parent: List[Int], mut touched: List[Bool], mut fixed: List[Bool], mut driven: List[Bool], at: Int):
+        """The groups for `_limit_gain`. Body i is entry `at` + i."""
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
             var hit = self._pushed[k]
@@ -3356,28 +3383,27 @@ struct World[D: Int](Movable):
             var da = ct.a >= 0 and self.motion[ct.a] == Motion.dynamic
             var db = ct.b >= 0 and self.motion[ct.b] == Motion.dynamic
             var i = ct.a if da else ct.b
-            touched[i] = True
+            touched[at + i] = True
             if vdot[Self.D](ct.belt, ct.belt) > 0:
-                driven[i] = True
+                driven[at + i] = True
             if da and db:
-                var ra = root(parent, ct.a)
-                var rb = root(parent, ct.b)
-                if ra != rb:
-                    parent[max(ra, rb)] = min(ra, rb)
+                join(parent, at + ct.a, at + ct.b)
             else:
-                fixed[i] = True
+                fixed[at + i] = True
                 var o = ct.b if da else ct.a
                 if o >= 0 and self._moves(o):
-                    driven[i] = True
+                    driven[at + i] = True
         for k in range(len(self.joints)):
             if self.joints[k].active:
-                driven[self.joints[k].a] = True
-                driven[self.joints[k].b] = True
-        for k in range(len(bodies)):
-            var i = bodies[k]
-            fixed[i] = fixed[i] or (self._locks and self.locked[i])
-            driven[i] = driven[i] or self._worked_on[i] or bdot[Self.D](self.torque[i], self.torque[i]) > 0
-        shrink_gain[Self.D](bodies, self._given, parent, touched, fixed, driven, tol, self.mass, self.inertia, self.q0, self.v, self.w)
+                if self.joints[k].a >= 0:
+                    driven[at + self.joints[k].a] = True
+                if self.joints[k].b >= 0:
+                    driven[at + self.joints[k].b] = True
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            if self.motion[i] == Motion.dynamic:
+                fixed[at + i] = fixed[at + i] or (self._locks and self.locked[i])
+                driven[at + i] = driven[at + i] or bdot[Self.D](self.torque[i], self.torque[i]) > 0
 
     def _join_rebounds(self, mut g: Rebounds, at: Int):
         """Joins the bodies that touch, or that a joint holds, into groups.

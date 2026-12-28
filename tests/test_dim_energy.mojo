@@ -41,6 +41,12 @@ impacts took: x 4e18 after 120 ticks at restitution 1.
      fast as gravity makes it, within 0.05 m/s after 0.25 s. A limit that took
      the work of gravity from how far the box moved counted the push out of
      the slope as a climb: 0.14 to 0.61 m/s instead of 1.77.
+ 10. Free 3D and 2D bodies that meet, one of each or four of each, beside each
+     other or from any side, at 5, 60 and 600 m/s, 300 scenes each (issue
+     #483): no tick adds more than 1e-3 of the first energy (1e-2 for four
+     from any side), and those that meet beside each other keep their momentum
+     in the plane within 1e-3 (up to 0.13 of it changed: without anything that
+     held them they acted with scaled masses).
 """
 
 from std.memory import bitcast
@@ -49,6 +55,8 @@ from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
+from physics2d.dim_math import kinetic
+from physics2d.dim_mixed import MixedWorld
 from physics2d.dim_world import World, Shape3, rot_rotate
 from physics2d.motion import Motion
 
@@ -217,6 +225,68 @@ def row_into_plate[D: Int](seed: Int, wall: Bool, ratio: Real) raises -> Row:
     return r
 
 
+def state(w: MixedWorld) -> Tuple[Float64, Vec2]:
+    """Kinetic energy, and the momentum in the plane."""
+    ref a = w.w3
+    ref b = w.w2s[0]
+    var e: Float64 = 0
+    var p = Vec2(0, 0)
+    for i in range(len(a.c)):
+        e += kinetic[3](a.mass[i], a.inertia[i], a.q[i], a.v[i], a.w[i])
+        p = p + Vec2(a.v[i][0], a.v[i][1]) * a.mass[i]
+    for i in range(len(b.c)):
+        e += kinetic[2](b.mass[i], b.inertia[i], b.q[i], b.v[i], b.w[i])
+        p = p + b.v[i] * b.mass[i]
+    return (e, p)
+
+
+def meet(mut rng: Pcg32, many: Int, beside: Bool, fast: Real) raises -> Tuple[Float64, Real]:
+    """`many` free 3D boxes and as many 2D ones that meet: the most energy a
+    tick adds, over the first, and how far the momentum in the plane gets from
+    the first, over all masses times `fast`."""
+
+    def at(mut rng: Pcg32, lo: Real, hi: Real) -> Real:
+        return lo + (hi - lo) * Real(rng.next_f32())
+
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    var mass: Real = 0
+    for m in range(many):
+        var h = Vec3(at(rng, 0.1, 0.8), at(rng, 0.1, 0.8), at(rng, 0.1, 0.8), 0)
+        var c = Vec3(at(rng, -0.3, 0.3) - 1.8 * Real(m), at(rng, -0.3, 0.3), 0, 0)
+        var turn = Quat.from_axis_angle(Vec3(0, 0, 1, 0), at(rng, -3, 3))
+        var spin = Vec3(0, 0, at(rng, -10, 10), 0)
+        var v = Vec3(at(rng, -0.2, 0.2), at(rng, -0.2, 0.2), 0, 0) * fast
+        var b = Vec2(at(rng, 0.05, 0.6), at(rng, 0.05, 0.6))
+        var c2 = Vec2(at(rng, 2, 3) + 1.5 * Real(m), at(rng, -0.5, 0.5))
+        var v2 = Vec2(-at(rng, 0.2, 1), at(rng, -0.2, 0.2)) * fast
+        if not beside:
+            turn = Quat.from_euler(at(rng, -3, 3), at(rng, -1.5, 1.5), at(rng, -3, 3))
+            spin = Vec3(at(rng, -10, 10), at(rng, -10, 10), at(rng, -10, 10), 0)
+            c = c + Vec3(0, 0, at(rng, 1.4, 2), 0)
+            v = v + Vec3(0, 0, -at(rng, 0.2, 1) * fast, 0)
+            c2 = Vec2(at(rng, -0.6, 0.6) - 1.8 * Real(m), at(rng, -0.6, 0.6))
+            v2 = v2 * 0.1
+        var i = w.body(w.add_3d(Shape3.box(h[0], h[1], h[2]), c, turn, Motion.dynamic, at(rng, 0.1, 10))).slot
+        w.w3.v[i] = v
+        w.w3.w[i] = spin
+        var j = w.body(w.add_2d(Poly2.box(b[0], b[1]), c2, Rot2.from_angle(at(rng, -3, 3)), Motion.dynamic, at(rng, 0.5, 10))).slot
+        w.w2s[0].v[j] = v2
+        w.w2s[0].w[j] = at(rng, -10, 10)
+        mass += w.w3.mass[i] + w.w2s[0].mass[j]
+    var first = state(w)
+    var was = first[0]
+    var most: Float64 = 0
+    var off: Real = 0
+    for _ in range(60):
+        w.step(DT)
+        var now = state(w)
+        most = max(most, (now[0] - was) / first[0])
+        was = now[0]
+        var d = now[1] - first[1]
+        off = max(off, max(abs(d[0]), abs(d[1])) / (mass * fast))
+    return (most, off)
+
+
 def main() raises:
     var s = Suite("dim_energy")
 
@@ -350,4 +420,20 @@ def main() raises:
         var tag = " m inside a smooth slope: after 0.25 s as fast as gravity makes it"
         s.almost(Float64(a.v[ab][0]), Float64(g9) * 0.25, "2D, " + String(deep) + tag, tol=0.05)
         s.almost(Float64(b.v[bb][0]), Float64(g9) * 0.25, "3D, " + String(deep) + tag, tol=0.05)
+
+    # 10. free bodies of the two dimensions that meet
+    for many in [1, 4]:
+        for beside in [True, False]:
+            for fast in [Real(5), Real(60), Real(600)]:
+                var rng = Pcg32.seeded(483)
+                var most: Float64 = 0
+                var off: Real = 0
+                for _ in range(300):
+                    var got = meet(rng, many, beside, fast)
+                    most = max(most, got[0])
+                    off = max(off, got[1])
+                var what = String(many, " and ", many, " free bodies, ", "beside each other" if beside else "from any side", ", ", fast, " m/s: ")
+                s.check(most <= (0.01 if many == 4 and not beside else 0.001), what + String("a tick adds at most ", most, " of the energy"))
+                if beside:
+                    s.check(off <= 1e-3, what + String("the momentum changes by at most ", off))
     s.finish()

@@ -17,6 +17,7 @@ A group of which no body is faster than the speed at which bodies fall asleep
 is left alone, so what rests keeps every bit.
 
 Used by `World[D]` and `World2`, which find the groups (`_limit_gain`).
+`MixedWorld._limit_across` does the same for groups of both dimensions.
 """
 from std.math import sqrt
 from geometry.vec import Real
@@ -30,6 +31,13 @@ def root(parent: List[Int], i: Int) -> Int:
     while parent[r] != r:
         r = parent[r]
     return r
+
+
+def join(mut parent: List[Int], a: Int, b: Int):
+    var ra = root(parent, a)
+    var rb = root(parent, b)
+    if ra != rb:
+        parent[max(ra, rb)] = min(ra, rb)
 
 
 def shrink_gain[D: Int](
