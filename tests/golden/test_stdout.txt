@@ -147,7 +147,7 @@ ball of 7232 particles: sphericity isotropic 1.1089714  anisotropic 1.0873793 ; 
   2 s mixed tree: max |q_batch - q_cpu| 3.5762786865234375e-07  energy drift cpu 0.12426090240478516  batch 0.1242380142211914
 [PASS] artic_batch - 11 / 11 checks
 --- tests/test_async_step.mojo ---
-[PASS] async_step - 11 / 11 checks
+[PASS] async_step - 19 / 19 checks
 --- tests/test_backend_parity.mojo ---
 [PASS] backend_parity - 71 / 71 checks
 --- tests/test_ball_joint.mojo ---
@@ -605,7 +605,7 @@ lattice: 50 / 50  ring: 12
   batch vs scalar worst lane difference: 0.0
 [PASS] diffsolver - 26 / 26 checks
 --- tests/test_dispatch.mojo ---
-[PASS] dispatch - 10 / 10 checks
+[PASS] dispatch - 20 / 20 checks
 --- tests/test_distance2d.mojo ---
 [PASS] distance2d - 42 / 42 checks
 --- tests/test_distance_field.mojo ---
@@ -2383,13 +2383,14 @@ observer at x = 100: proxies 13
   fastest particle after the undo 5.9311056 m/s
 [PASS] undo_ropes - 10 / 10 checks
 --- tests/test_unit_scale.mojo ---
+  s = 2^-10: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^-7: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^-3: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^4: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^7: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^10: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.26330333948135376
-[PASS] unit_scale - 12 / 12 checks
+[PASS] unit_scale - 14 / 14 checks
 --- tests/test_vbd_cloth.mojo ---
   max horizontal neighbour distance: 0.05003960536914813
   xpbd same-budget max distance: 0.05000007152557374

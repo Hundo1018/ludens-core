@@ -4542,6 +4542,12 @@
 > 2026-10-17:尺度殘差定位並消除(2^-7…2^10 逐位相同)。「scheduler 內部仍直接呼叫 `parallelize`」逐處核對後不是旁路:`jobgraph` 已無直接呼叫;`policy.Parallel` 是 actor 排程器的
 > 編譯期預設策略,兩種 actor 排程器的 `host: Optional[Dispatch]` 設定時取代它(13 號進度);`workstealing.ws_parallel_for` 是 `DISPATCH_WORK_STEALING` 這個派發種類本身的實作。
 > 引擎的每個 fan-out 都能由宿主派發器接手,故結案。
+> **進度(每步派發開銷,2026-12-29,core #241)**:2026-10-17 標 ✅ 時,驗收要的「每步派發開銷」沒有量,報告也沒有這一列;這次補上。`benchmarks/bench_dispatch.mojo`(x86-64、4 核):
+> 空工作的一次派發 serial 0.04–0.08 µs、內建執行緒池 8.5 µs、work stealing 10 µs(1 個工作時 0.05)、宿主 C 回呼就地執行 0.04–0.22 µs(1 至 100 個工作);只有 1 個工作仍走執行緒池,另一次執行量到 212 µs。
+> 整步(1,000 組、每組 8 箱):serial 72.7、執行緒池 29.5、work stealing 29.2、宿主就地 72.7、宿主執行緒池 29.3 ms;1 / 2 / 3 / 4 個 worker 為 72.3 / 44.2 / 33.9 / 29.9 ms。
+> 非同步步進與等量的宿主工作並行時,重疊 84 %(100 箱)、95 %(1,000)、97 %(4,000)。
+> 同時補上原本沒有測試的情形(x86-64 與 skylake):`test_dispatch` 20/20(0 / 1 / 2 / 1,000 個工作在五種派發下各執行一次;空世界、一個物體、單一柱子)、
+> `test_async_step` 19/19(宿主反序派發加平行碰撞,兩種重力方向,與循序步進位元組相同;開始後就丟棄的一步)、`test_unit_scale` 14/14(加 2^-10,偏差 0)。
 > **進度(派發器,2026-10-12)**:`scheduler/dispatch.mojo`:`Task` trait(`run(i)`)+ `Dispatch` 值(`parallel` 預設 = `max.algorithm.parallelize` /
 > `serial` / `reverse` / `from_host(fn, ctx)`)+ `dispatch_for`;宿主形式經 C ABI:`host(ctx, n, task, data)`,`task` 是每個 Task 型別一個的 thin C 函式
 > (`_task_trampoline[T]`,先以閉包嘗試 —— 對閉包型別泛型的函式會變成 capturing、不能當 C 函式指標,故改為 struct Task)。`SolverConfig.dispatch` 選擇派發器;
