@@ -2403,7 +2403,7 @@ observer at x = 100: proxies 13
   far_raw: bytes 794631 fnv1a 0x3598965166a8aa44
   empty: bytes 312 fnv1a 0x155af3f4692f348a
   empty_raw: bytes 320 fnv1a 0x6e3c0146564f95ca
-[PASS] vdb_file - 26 / 26 checks
+[PASS] vdb_file - 40 / 40 checks
 --- tests/test_vdb_zip.mojo ---
 [PASS] vdb_zip - 14 / 14 checks
 --- tests/test_vec.mojo ---
