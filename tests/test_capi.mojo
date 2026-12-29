@@ -547,6 +547,10 @@ def main() raises:
             and Int(get(kv, "abi8_err", 3)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 4)) == LD_ERR_STALE
             and Int(get(kv, "abi8_err", 5)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 6)) == LD_ERR_ARG,
             "0.8 errors: joint to a removed body -> STALE; negative rest, negative radius, unknown joint, bad material id, negative stiffness -> ARG; kinematic on a removed body -> STALE")
+    # names and scene rows that are not UTF-8 (#498)
+    s.check(Int(get(kv, "not_utf8", 1)) == LD_ERR_STATE and Int(get(kv, "not_utf8", 3)) == LD_ERR_ARG
+            and Int(get(kv, "not_utf8", 5)) == LD_ERR_ARG and get(kv, "not_utf8", 7) == "1",
+            "names and scene rows that are not UTF-8 -> an error code, and the world is unchanged")
     # 0.9 (17.97): what the scene already had, from C
     var h9 = String(bi.str(bi.int(get(kv, "abi9", 0), 16)))
     s.check(h9 == String(native_abi9()), "0.9: hull, mesh, heightfield, limited / sprung hinge, motor, breakable joint: C host hash == native (" + h9 + ")")

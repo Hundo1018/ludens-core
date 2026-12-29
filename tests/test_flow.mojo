@@ -1,4 +1,4 @@
-# tier: component
+# tier: component  (override: gameplay.flow takes one text-reading function from ecs.schema, no ECS code runs)
 """Game flow: state stack, flags, objectives, inventory, loot (ROADMAP 17.72).
 
   1. Ordinary: Playing -> Paused -> Menu pushed and popped in order, each
@@ -30,6 +30,25 @@ comptime MENU = 3
 comptime EV_PART = 1
 comptime EV_TALK = 2
 comptime EV_RAT = 3
+
+
+def _next(mut rng: UInt64) -> Int:
+    rng = rng * 6364136223846793005 + 1442695040888963407
+    return Int(rng >> 33)
+
+
+def _damaged(blob: List[UInt8], mut rng: UInt64) -> List[UInt8]:
+    """A copy with 1 to 4 bytes changed; one copy in four has a whole 8-byte
+    word set to the largest Int, a length that overflows when added to."""
+    var out = blob.copy()
+    if _next(rng) % 4 == 0:
+        var at = _next(rng) % (len(out) - 7)
+        for k in range(8):
+            out[at + k] = 0x7F if k == 7 else 0xFF
+        return out^
+    for _ in range(1 + _next(rng) % 4):
+        out[_next(rng) % len(out)] = UInt8(_next(rng) % 256)
+    return out^
 
 
 def main() raises:
@@ -166,4 +185,24 @@ def main() raises:
     var rq = cp_log.copy()
     var ri = cp_inv.copy()
     s.check(rf.get(rf.find("coins").value()) == 12 and not rq.objs[rats].done and ri.count_of(2) == 0, "checkpoint restored after a death: flags, objectives, inventory as saved")
+
+    # ---- damaged flags (#498) -------------------------------------------------------------------------
+    var hurt = cp_flags.copy()
+    hurt[16] = 0xFF  # the first letter of the first name, after count and length
+    var why = String("")
+    try:
+        var f = Flags()
+        f.load(hurt)
+    except e:
+        why = String(e)
+    s.check(why.find("not UTF-8") is not None, "a flag name that is not UTF-8 is refused, and says why")
+    var seed = UInt64(498)
+    var refused = 0
+    for _ in range(600):
+        try:
+            var f = Flags()
+            f.load(_damaged(cp_flags, seed))
+        except:
+            refused += 1
+    s.check(refused > 100 and refused < 600, "600 damaged flag sets: some refused, some read, none stops the process")
     s.finish()

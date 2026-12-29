@@ -64,6 +64,25 @@ def _same(a: ContactScene6[QuatBody6], b: ContactScene6[QuatBody6]) -> Bool:
     return True
 
 
+def _next(mut rng: UInt64) -> Int:
+    rng = rng * 6364136223846793005 + 1442695040888963407
+    return Int(rng >> 33)
+
+
+def _damaged(blob: List[UInt8], mut rng: UInt64) -> List[UInt8]:
+    """A copy with 1 to 4 bytes changed; one copy in four has a whole 8-byte
+    word set to the largest Int, a length that overflows when added to."""
+    var out = blob.copy()
+    if _next(rng) % 4 == 0:
+        var at = _next(rng) % (len(out) - 7)
+        for k in range(8):
+            out[at + k] = 0x7F if k == 7 else 0xFF
+        return out^
+    for _ in range(1 + _next(rng) % 4):
+        out[_next(rng) % len(out)] = UInt8(_next(rng) % 256)
+    return out^
+
+
 def main() raises:
     var s = Suite("host_bulk")
 
@@ -208,4 +227,38 @@ def main() raises:
     var back = HostComponents.from_bytes(sr.raw("host_components"))
     var restored = back.to_bytes() == hc.to_bytes() and len(query_host[SparseSetBackend[Health, Tag], Tag](w, back, [hid, mid])) == len(mixed)
     s.check(restored and len(sr.raw("missing")) == 0, "host components through a save file section: same store, same query")
+
+    # ---- damaged stores (#498) ----------------------------------------------------------
+    var store = hc.to_bytes()
+    var hurt = store.copy()
+    hurt[16] = 0xFF  # the first letter of the first name, after count and length
+    var why = String("")
+    try:
+        _ = HostComponents.from_bytes(hurt)
+    except e:
+        why = String(e)
+    s.check(why.find("not UTF-8") is not None, "a component name that is not UTF-8 is refused, and says why")
+    var small = HostComponents()
+    var small_id = small.register("Mana", 16)
+    for k in range(4):
+        small.set(ents[k], small_id, List[UInt8](length=16, fill=UInt8(k)))
+    store = small.to_bytes()
+    # four rows of 2^62 bytes: the product wraps to 0
+    hurt = store.copy()
+    for k in range(8):
+        hurt[20 + k] = 0x40 if k == 7 else 0
+    var wrapped = False
+    try:
+        _ = HostComponents.from_bytes(hurt)
+    except:
+        wrapped = True
+    s.check(wrapped, "a row size whose total wraps around is refused")
+    var rng = UInt64(498)
+    var refused = 0
+    for _ in range(600):
+        try:
+            _ = HostComponents.from_bytes(_damaged(store, rng))
+        except:
+            refused += 1
+    s.check(refused > 100 and refused < 600, "600 damaged stores: some refused, some read, none stops the process")
     s.finish()
