@@ -13,6 +13,8 @@ the caller, e.g. objectives listening for flag events). `to_bytes` /
 raises (a save from a build where the flag meant something else).
 """
 
+from ecs.schema import read_text
+
 comptime TICK_SIM = 1
 comptime TICK_TIMERS = 2
 comptime TICK_EVENTS = 4
@@ -144,13 +146,7 @@ struct Flags(Copyable, Movable):
             raise Error("Flags.load: corrupt count")
         for _ in range(n):
             var ln = _get(b, at)
-            if ln < 0 or at + ln > len(b):
-                raise Error("Flags.load: truncated name")
-            var chars = List[UInt8]()
-            for k in range(ln):
-                chars.append(b[at + k])
-            at += ln
-            var name = String(unsafe_from_utf8=chars)
+            var name = read_text(b, at, ln, "Flags.load")
             var kind = FlagKind.from_code(_get(b, at))
             var v = _get(b, at)
             var i = self.declare(name, kind)

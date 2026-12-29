@@ -59,6 +59,7 @@ from embed.world import (
     PHASE_PRE,
     PHASE_POST,
 )
+from ecs.schema import read_text
 from embed.navigation import EmbedNav
 from physics.body_set import BodyId
 from physics.joint_ext import MotorMode
@@ -1080,8 +1081,13 @@ def ld_world_load(h: Optional[Handle], data: Optional[U8Ptr], n: Int64) abi("C")
         return Int32(_fail(p, LD_ERR_FORMAT, String(e)))
 
 
-def _names(p: Optional[U8Ptr]) -> List[String]:
-    """The registered names a host passes as one NUL-terminated string, names separated by '\n' (NULL or "" = none)."""
+def _text(bytes: List[UInt8]) raises -> String:
+    var at = 0
+    return read_text(bytes, at, len(bytes), "text from the host")
+
+
+def _names(p: Optional[U8Ptr]) raises -> List[String]:
+    """The registered names a host passes as one NUL-terminated string, names separated by '\n' (NULL or "" = none). Raises on one that is not UTF-8."""
     var out = List[String]()
     if not p:
         return out^
@@ -1092,13 +1098,13 @@ def _names(p: Optional[U8Ptr]) -> List[String]:
         var c = src.unsafe_offset(i)[]
         if c == 10:
             if len(cur) > 0:
-                out.append(String(unsafe_from_utf8=cur))
+                out.append(_text(cur))
             cur = List[UInt8]()
         else:
             cur.append(c)
         i += 1
     if len(cur) > 0:
-        out.append(String(unsafe_from_utf8=cur))
+        out.append(_text(cur))
     return out^
 
 
@@ -1151,7 +1157,11 @@ def ld_world_transfer_load(h: Optional[Handle], registered: Optional[U8Ptr], dat
         var d = blob.unsafe_ptr()
         for i in range(Int(n)):
             d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
-    var names = _names(registered)
+    var names: List[String]
+    try:
+        names = _names(registered)
+    except e:
+        return Int32(_fail(p, LD_ERR_ARG, "ld_world_transfer_load: " + String(e)))
     var status = transfer_check(p[].w, blob, names)
     if status != XFER_OK:
         return Int32(_fail(p, -100 + status, "ld_world_transfer_load: " + String(status)))
@@ -2354,7 +2364,7 @@ def _scene_doc(rows: Optional[U8Ptr], n: Int64) raises -> SceneDoc:
     for i in range(Int(n)):
         var c = rows.value().unsafe_offset(i)[]
         if c == 0:
-            parts.append(String(unsafe_from_utf8=cur))
+            parts.append(_text(cur))
             cur = List[UInt8]()
         else:
             cur.append(c)

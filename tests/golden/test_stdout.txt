@@ -205,7 +205,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
   gen_bindings: up to date (164 functions);  rust host hash 96c935701afd7da4  c host hash 96c935701afd7da4
-[PASS] capi - 155 / 155 checks
+[PASS] capi - 156 / 156 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 64336 bytes ( 527 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -815,7 +815,7 @@ lone spray after 0.1 s: u 1.0  v -0.97999996  (-g t -0.98 )
   300 objectives, 5000 events: linear completed 300  indexed 300  same order True
   inventory: 25 of item 0 (stack 10) leaves 0 ; 3 of item 1 (stack 1) leaves 2
   100000 draws: shares 70.011 25.002 4.987 % (70 / 25 / 5), weight 0: 0  item 1 counts 2 .. 4
-[PASS] flow - 14 / 14 checks
+[PASS] flow - 16 / 16 checks
 --- tests/test_flow_levels.mojo ---
 checkpoint: bytes 3593  restored at tick 60  items at 120 13 13  pickups 8  gold 18
 respawn: checkpoint items 8  keep-none bag 8 0  keep-inventory bag 13 5
@@ -966,7 +966,7 @@ hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997857  tail thrust -3.2666419 ( 3
   20 bodies teleported ( 40 were asleep): batch == sequential right after True  and for 60 steps True
   Health on 88 entities: compile-time vs host component agree True
 query_host[Tag](Health, Mana): 13 entities
-[PASS] host_bulk - 9 / 9 checks
+[PASS] host_bulk - 12 / 12 checks
 --- tests/test_hull.mojo ---
   face-face: hit 1.0  count 4.0  |n.y| 1.0  depth 0.19999999
   box-box reference: |n.y| 1.0  depth 0.19999999
@@ -1601,7 +1601,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   sampling 1 in 4 over 10000 records: kept 2496
   telemetry on: records 12300   scene identical to telemetry off: True
   black box: 21729 bytes (snapshot 21348 , inputs 50 )  replay to tick 150 identical: True
-[PASS] ops - 11 / 11 checks
+[PASS] ops - 12 / 12 checks
 --- tests/test_par_spmv.mojo ---
 CG n 16384 : serial 154 iterations, parallel 154
 [PASS] par_spmv - 4 / 4 checks
@@ -1847,7 +1847,7 @@ replay: scripted run equals live True  posts one frame later differ True
 [PASS] sat - 9 / 9 checks
 --- tests/test_save.mojo ---
   one second after loading: save vs snapshot max position difference 4.6372414e-05
-[PASS] save - 11 / 11 checks
+[PASS] save - 17 / 17 checks
 --- tests/test_save_checkpoint.mojo ---
   tick 60: save checkpoint 1008 bytes, full checkpoint (scene snapshot) 2729 bytes
   coins at tick 60 11  at tick 120 21
@@ -1902,7 +1902,7 @@ water : hash differs after one more tick
 --- tests/test_scheduler_parity.mojo ---
 [PASS] scheduler_parity - 147 / 147 checks
 --- tests/test_schema.mojo ---
-[PASS] schema - 22 / 22 checks
+[PASS] schema - 24 / 24 checks
 --- tests/test_sdf.mojo ---
 [PASS] sdf - 15 / 15 checks
 --- tests/test_sdf3.mojo ---
