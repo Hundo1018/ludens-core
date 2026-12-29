@@ -480,7 +480,7 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 25 modules, 94 public declarations
+## ecs (layer 2) — 25 modules, 95 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -590,6 +590,7 @@ Reflection and a type registry (ROADMAP 17.11).
 - struct `TypeRegistry` — 4 methods
 - struct `TypeSchema` — 1 methods
 - `def address_of[T: AnyType](ref v: T) -> Int`
+- `def read_text(data: List[UInt8], mut pos: Int, n: Int, who: String) -> String`
 - `def read_value[T: AnyType](mut v: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def read_values[T: Copyable](mut out: List[T], template: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def schema_of[T: AnyType](version: Int = Int(1)) -> TypeSchema`
