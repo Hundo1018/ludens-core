@@ -28,6 +28,7 @@ registry, `test_manifold(a, b)`). First implementation:
     manifold cannot (see ROADMAP 2.1 diagnosis).
 """
 
+from diag.local_list import LocalList
 from std.math import sqrt
 from geometry.trig import cos, sin
 from geometry.vec import WorldType, Real, Vec2, Vec3, dot, length, PadW, cross
@@ -671,7 +672,7 @@ def _lowest_between(
         k += 1
 
 
-def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach()) -> List[Int]:
+def spread4(pts: Span[Vec3, _], dep: Span[Real, _], n: Vec3, move: Approach = Approach()) -> LocalList[Int, 4]:
     """At most four of the contact points of a hull, a mesh or a distance
     field, any number of them, `n` from the body that moves by `move` to the
     other: `spread4_core`, and those that touch before the step ends come
@@ -684,11 +685,14 @@ def spread4(pts: List[Vec3], dep: List[Real], n: Vec3, move: Approach = Approach
     as much as one that lies: a plate fell flat on a floor of 10 cm squares,
     four points at one end of it touched, and the other end, 15 mm above the
     floor and left without a contact, went 54 mm through it (ROADMAP 17.19)."""
-    var soon = List[Real](capacity=len(pts))
+    var soon = LocalList[Real, 32]()
     for i in range(len(pts)):
         soon.append(move.depth(pts[i], dep[i], n))
-    var r = spread4_core(Span(pts), Span(soon), len(pts), n, True)
-    return [r[0][k] for k in range(r[1])]
+    var r = spread4_core(pts, soon.items(), len(pts), n, True)
+    var out = LocalList[Int, 4]()
+    for k in range(r[1]):
+        out.append(r[0][k])
+    return out^
 
 
 @always_inline
@@ -732,6 +736,78 @@ def side_room(gap: Real, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Real, Bool]:
     return (inward, False)
 
 
+# When the corners of the last step stay (`_stay`), all relative to the patch:
+# how far one may have moved, how much less deep, and how much less area.
+comptime STAY_MOVE: Real = 0.05
+comptime STAY_DEPTH: Real = 1e-3
+comptime STAY_AREA: Real = 0.9
+
+
+struct LastCorners(Copyable, ImplicitlyCopyable, Movable):
+    """The four contact points a pair of boxes had in the last step, moved
+    with one of the boxes to where they are now (`_stay`)."""
+
+    var at: Array[Vec3, 4]
+
+    def __init__(out self, at: Array[Vec3, 4]):
+        self.at = at.copy()
+
+    def __init__(out self, *, copy: Self):
+        self.at = copy.at.copy()
+
+
+@always_inline
+def _span4(pts: Span[Vec3, _], on: Array[Int, 4]) -> Real:
+    """Twice the area of the convex quadrilateral with these corners, in any
+    order: of the three ways to pair them, the diagonals give the most."""
+    var most: Real = 0
+    for k in range(1, 4):
+        var i = 1 if k != 1 else 2
+        var j = 3 if k != 3 else 2
+        var w = cross(pts[on[k]] - pts[on[0]], pts[on[j]] - pts[on[i]])
+        most = max(most, dot(w, w))
+    return sqrt(most)
+
+
+def _stay(pts: Span[Vec3, _], dep: Span[Real, _], c: Int, last: LastCorners, mut on: Array[Int, 4]):
+    """Give `on`, four of the `c` > 4 points, the corners of the last step
+    instead, if they are still among the points, as deep and as far apart.
+
+    Two boxes face to face at 45 degrees meet in an octagon, and two sets of
+    four corners are equally good. Rounding chose another one in each step:
+    the friction of the last step then went to corners 0.4 m away, and a
+    stack slid 26 mm in 30 s (#293)."""
+    var kept = Array[Int, 4](fill=-1)
+    var size: Real = 0
+    for i in range(1, c):
+        var d = pts[i] - pts[0]
+        size = max(size, dot(d, d))
+    for k in range(4):
+        var near = size * Real(STAY_MOVE * STAY_MOVE)
+        for i in range(c):
+            var d = pts[i] - last.at[k]
+            if dot(d, d) < near and i != kept[0] and i != kept[1] and i != kept[2]:
+                near = dot(d, d)
+                kept[k] = i
+        if kept[k] < 0:
+            return
+    var low = Real.max
+    var high = Real.min
+    var low_kept = Real.max
+    var high_kept = Real.min
+    for k in range(4):
+        low = min(low, dep[on[k]])
+        high = max(high, dep[on[k]])
+        low_kept = min(low_kept, dep[kept[k]])
+        high_kept = max(high_kept, dep[kept[k]])
+    var slack = sqrt(size) * STAY_DEPTH
+    if low_kept < low - slack or high_kept < high - slack:
+        return
+    if _span4(pts, kept) < STAY_AREA * _span4(pts, on):
+        return
+    on = kept^
+
+
 def _face_manifold(
     rc: Vec3,
     rax: Axes3,
@@ -744,6 +820,7 @@ def _face_manifold(
     n_out: Vec3,
     spec: Real = 0,
     move: Optional[Approach] = None,
+    last: Optional[LastCorners] = None,
 ) -> ContactManifold[3]:
     """Clip the incident box's most anti-parallel face against reference face
     `j` of the reference box; `n_out` is the manifold normal (a -> b).
@@ -841,6 +918,8 @@ def _face_manifold(
             used[bi] = True
             pick[np] = bi
             np += 1
+    elif np == 4 and last:
+        _stay(Span(cand), Span(cdep), nc, last.value(), pick)
     for k in range(np):
         m.add(cand[pick[k]], cdep[pick[k]])
     if m.count == 0:
@@ -976,6 +1055,7 @@ def box_box_manifold(
     hb: Vec3,
     spec: Real = 0,
     move: Optional[Approach] = None,
+    last: Optional[LastCorners] = None,
 ) -> ContactManifold[3]:
     """Contact manifold between two ORIENTED 3D boxes (world-frame axes).
 
@@ -988,7 +1068,9 @@ def box_box_manifold(
     got contact points 0.527 m from its centre, and a head-on hit left it
     spinning at 28 rad/s (ROADMAP 17.19, 2026-11-25).
 
-    `move` is how a moves relative to b in the step; see `_face_manifold`."""
+    `move` is how a moves relative to b in the step; see `_face_manifold`.
+    `last`: the pair's four corners of the last step, which stay if they are as
+    good as any (`_stay`)."""
     var t = cb - ca
     var found = box_box_axis(ca, axa, ha, cb, axb, hb, spec)
     if not found:
@@ -1019,12 +1101,12 @@ def box_box_manifold(
     if f.on_a:
         var sign = Real(1) if dot(t, f.axis) >= 0 else Real(-1)
         var n = f.axis * sign  # a -> b
-        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec, _reversed(move))
+        return _face_manifold(ca, axa, ha, cb, axb, hb, f.ja, sign, n, spec, _reversed(move), last)
     else:
         # reference face on B; its outward normal points toward A (= -n).
         var sign = Real(1) if dot(-t, f.axis) >= 0 else Real(-1)
         var n = f.axis * (-sign)  # a -> b
-        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec, move)
+        return _face_manifold(cb, axb, hb, ca, axa, ha, f.ja, sign, n, spec, move, last)
 
 
 def flat_on_edge(

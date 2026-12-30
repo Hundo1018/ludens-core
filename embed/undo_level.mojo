@@ -7,6 +7,7 @@ from ecs.entity import Entity
 from embed.entities import pack_entity
 from embed.characters import WorldCharacter
 from embed.cloths import WorldCloth
+from embed.water_tanks import WorldTank
 from embed.ropes import RopeHold, WorldRope
 from embed.undo_rows import (
     due_of, entity_row, EntityRow, field_of, Ground, has_part, joint_at_rest, LOST, MeshPart, Rest, slot_row, SlotRow,
@@ -46,6 +47,12 @@ struct ClothBefore(Copyable, Movable):
 
 
 @fieldwise_init
+struct TankBefore(Copyable, Movable):
+    var number: Int
+    var tank: WorldTank  # of a tank that did not exist: one that is gone
+
+
+@fieldwise_init
 struct EntityBefore(Copyable, ImplicitlyCopyable, Movable):
     var e: Entity
     var existed: Bool
@@ -69,6 +76,8 @@ struct Level(Movable):
     var ropes: List[RopeBefore]
     var cloths: List[ClothBefore]
     var cloth_at: Dict[Int, Int]
+    var tanks: List[TankBefore]
+    var tank_at: Dict[Int, Int]
     var rope_at: Dict[Int, Int]
     var characters: Dict[Int64, WorldCharacter]  # of the named bodies that are one, by handle
     var ents: List[EntityBefore]
@@ -96,6 +105,8 @@ struct Level(Movable):
         self.ropes = List[RopeBefore]()
         self.cloths = List[ClothBefore]()
         self.cloth_at = Dict[Int, Int]()
+        self.tanks = List[TankBefore]()
+        self.tank_at = Dict[Int, Int]()
         self.rope_at = Dict[Int, Int]()
         self.characters = Dict[Int64, WorldCharacter]()
         self.ents = List[EntityBefore]()
@@ -111,7 +122,7 @@ struct Level(Movable):
         self.watch = world.ents.ecs.rels.watch()
 
     def names_nothing(self) -> Bool:
-        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.cloths) + len(self.ents) == 0
+        return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.cloths) + len(self.tanks) + len(self.ents) == 0
 
     def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool) raises:
         if h in self.body_at:
@@ -218,6 +229,12 @@ struct Level(Movable):
         self.cloth_at[c] = len(self.cloths)
         self.cloths.append(ClothBefore(c, cloth^))
 
+    def add_tank(mut self, world: EmbedWorld, t: Int, existed: Bool) raises:
+        if t in self.tank_at:
+            return
+        self.tank_at[t] = len(self.tanks)
+        self.tanks.append(TankBefore(t, world.tanks[t].copy() if existed else WorldTank.gone()))
+
     def absorb(mut self, var inner: Level):
         """A transaction inside this one was committed: what it named belongs to this one now. For what both named, this
         one has the older state."""
@@ -251,6 +268,10 @@ struct Level(Movable):
             if c.number not in self.cloth_at:
                 self.cloth_at[c.number] = len(self.cloths)
                 self.cloths.append(c.copy())
+        for t in inner.tanks:
+            if t.number not in self.tank_at:
+                self.tank_at[t.number] = len(self.tanks)
+                self.tanks.append(t.copy())
         for x in inner.ents:
             self._keep_entity(x)
 

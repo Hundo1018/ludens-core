@@ -228,6 +228,7 @@ jobs:
   # changes the toolchain pin, adds or changes a test file (issue #263: a new
   # test's threshold held on x86-64 and failed only on the nightly arm64 run),
   # or carries the `portability` label, not blocking, and on arm64 Linux only.
+  # arm64 Linux runs in the `portability` job, macOS in `macos-shard` and `macos-gate`.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -264,9 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs nightly and on dispatch only: on 2026-12-22 (16:00 to 21:00 UTC) 16 of 20 macOS jobs of
-        # PRs were cancelled by GitHub ("not acquired by Runner") after 25 to 104 minutes in the queue.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04-arm", "macos-15"]') }}
+        os: ["ubuntu-24.04-arm"]
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 200
@@ -281,8 +280,7 @@ jobs:
       - name: gate (x86-64 golden by tolerance)
         env:
           LUDENS_TEST_JOBS: 3
-          # macOS took 108 min on 2026-12-24 (540 files, arm 74 min) and ran out of 140 min on
-          # 2026-12-26 (565 files, arm 84 min; issue #417)
+          # 74 min on 2026-12-24 (540 files), 103 min on 2026-12-27 (585 files)
           GATE_TIMEOUT: 10200
         run: |
           pixi run gate || { tail -120 build/agent_gate.log; exit 1; }
@@ -301,6 +299,91 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-log-${{ matrix.os }}
+          path: build/agent_gate.log
+
+  # macOS runs nightly and on dispatch only: on 2026-12-22 (16:00 to 21:00 UTC) 16 of 20 macOS jobs of
+  # PRs were cancelled by GitHub ("not acquired by Runner") after 25 to 104 minutes in the queue.
+  # In 4 shards since issue #436: one job took 116 to 158 min for 568 to 585 files, and ran out of 140 min
+  # once (#417). A shard that got no runner or failed is run again alone. `macos-gate` joins the logs,
+  # checks that every file ran once and compares the golden, as `gate` does for x86-64.
+  # The shards do not run `arch-check`; the `checks` job does, and it does not depend on the platform.
+  # Two at a time: a job that waits 15 min for a macOS runner is cancelled, and in the three nightlies of
+  # 2026-12-27 to 12-29 two of the four shards were, each time, while the other two ran. Two rounds of
+  # 35 to 51 min take no longer than the arm job (70 to 120 min).
+  macos-shard:
+    needs: fresh
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true')
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pixi-install
+      # the x86-64 times of an earlier run: only their proportions matter for the split
+      - name: file times from an earlier run
+        uses: actions/cache/restore@v4
+        with:
+          path: build/test_times.txt
+          key: ${{ needs.fresh.outputs.times || 'gate-times-none' }}
+      - name: build, then shard ${{ matrix.shard }} of 4 (balanced by file time)
+        env:
+          LUDENS_TEST_JOBS: 3
+          LUDENS_TEST_TIMES: build/test_times.txt
+          GATE_TIMEOUT: 6000
+        run: pixi run gate -- --shard ${{ matrix.shard }}/4
+      # as in `portability`, for the cross-target comparison (ROADMAP 17.76)
+      - name: fp probe dump
+        if: matrix.shard == 1
+        run: |
+          pixi run fp-probe -- --dump build/fp_dump.json
+          echo "----- BEGIN FP DUMP -----"
+          cat build/fp_dump.json
+          echo
+          echo "----- END FP DUMP -----"
+      - name: upload shard log and file times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-shard-${{ matrix.shard }}
+          overwrite: true
+          path: |
+            build/agent_gate.shard-${{ matrix.shard }}.log
+            build/agent_gate.shard-${{ matrix.shard }}.times
+
+  macos-gate:
+    needs: [macos-shard, fresh]
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pixi-install
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-shard-*
+          path: build/shards
+          merge-multiple: true
+      - name: gate (every file once, summary, x86-64 golden by tolerance)
+        env:
+          LUDENS_GATE_PLATFORM: darwin-arm64  # the logs are from macOS, this runner is not
+        run: pixi run gate -- --merge build/shards
+      - name: every shard finished
+        if: always() && needs.macos-shard.result != 'success'
+        run: |
+          echo "a shard ended with '${{ needs.macos-shard.result }}'" >&2
+          exit 1
+      - name: upload gate log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-log-macos-15
+          overwrite: true
           path: build/agent_gate.log
 
   # The nightly runs only on a commit no successful nightly has run on yet

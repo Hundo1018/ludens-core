@@ -22,7 +22,7 @@ from geometry.vec import Real, Vec3, dot, cross
 from geometry.gjk_distance import support_distance
 from geometry.support import SupportBox
 from collision.collider_set import ShapeKind
-from collision.manifold import ContactManifold, box_box_manifold, flat_on_edge, sphere_box_manifold, sphere_sphere_manifold
+from collision.manifold import ContactManifold, LastCorners, box_box_manifold, flat_on_edge, sphere_box_manifold, sphere_sphere_manifold
 from collision.toi import swept_box_toi
 from .collide2d import LINEAR_SLOP
 from .distance2d import CAST_TOLERANCE
@@ -248,7 +248,7 @@ def _ball_on_line(ball: Shape3, a: Shape3) -> Vec3:
     return a.c + a.a1 * min(max(dot(ball.c - a.c, a.a1), -a.h[1]), a.h[1])
 
 
-def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
+def collide3(a: Shape3, b: Shape3, spec: Real, last: Optional[LastCorners] = None) -> ContactManifold[3]:
     """Normal from a to b; `depths[k]` is the penetration of the real shapes
     (negative = apart). Points up to `spec` apart are kept."""
     if a.is_ground() or b.is_ground():
@@ -277,7 +277,7 @@ def collide3(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
                 m = sphere_box_manifold(b.c, b.r + spec, a.c, a.axes(), a.h)
                 m.normal = -m.normal
             else:
-                m = box_box_manifold(a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs)
+                m = box_box_manifold(a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs, None, last)
                 m = flat_on_edge(m, a.c, a.axes(), a.h, b.c, b.axes(), b.h, hs, _FLAT, LINEAR_SLOP)
     if not m.hit:
         m.count = 0

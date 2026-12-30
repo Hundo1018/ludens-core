@@ -19,6 +19,11 @@
      children); voxel size 0 raises; a wrong magic, an unknown version,
      nine truncation points, the blosc bit and a block offset that does not
      match the stream raise; bytes after the grid's end are not read.
+  4. Names that are not UTF-8 (issue #250): a 0xFF byte, a character cut
+     short and an overlong form in the grid name, in the name and the value
+     of a file metadata entry and in the grid type raise and say why; names
+     in Chinese and with a 4-byte character are read back. 400 copies of the
+     sphere with 1 to 8 random header bytes changed never stop the process.
 """
 
 from std.math import sqrt
@@ -116,6 +121,80 @@ def _raises(b: List[UInt8]) -> Bool:
     return False
 
 
+def _error(b: List[UInt8]) -> String:
+    """What `vdb_grid` says about `b`; empty when it reads it."""
+    try:
+        _ = vdb_grid(b)
+    except e:
+        return String(e)
+    return ""
+
+
+def _put_u32(mut b: List[UInt8], v: Int):
+    for k in range(4):
+        b.append(UInt8((v >> (8 * k)) & 255))
+
+
+def _with_metadata(b: List[UInt8], name: List[UInt8], value: List[UInt8]) -> List[UInt8]:
+    """`b` (written by `vdb_bytes` with grid name "sphere", no file metadata)
+    with one file metadata entry of type `string`, its stream offsets moved
+    along."""
+    var entry = List[UInt8]()
+    _put_u32(entry, 1)
+    _put_u32(entry, len(name))
+    entry.extend(name.copy())
+    _put_u32(entry, 6)
+    entry.extend(List(String("string").as_bytes()))
+    _put_u32(entry, len(value))
+    entry.extend(value.copy())
+    var out = List[UInt8]()
+    for i in range(57):
+        out.append(b[i])
+    out.extend(entry.copy())
+    for i in range(61, len(b)):
+        out.append(b[i])
+    var at = 57 + len(entry) + 4 + 4 + 6 + 4 + 16 + 4
+    for k in range(3):
+        var v = _u64_at(out, at + 8 * k) + len(entry) - 4
+        for i in range(8):
+            out[at + 8 * k + i] = UInt8((v >> (8 * i)) & 255)
+    return out^
+
+
+def bad_names(mut s: Suite, b: List[UInt8], vol: SparseVolume) raises:
+    var said = "vdb_grid: name is not UTF-8"
+    var forms: List[List[UInt8]] = [[0x61, 0xFF, 0x62], [0x61, 0xE4, 0xB8], [0xC0, 0xAF], [0xFF]]
+    var what: List[String] = ["a 0xFF byte", "a character cut short", "an overlong form", "only 0xFF"]
+    for k in range(len(forms)):
+        var g = b.copy()
+        for i in range(len(forms[k])):
+            g[69 + i] = forms[k][i]  # the grid name "sphere" starts at 69
+        s.eq(_error(g), said, "grid name with " + what[k])
+        s.eq(_error(_with_metadata(b, forms[k], [0x62])), said, "metadata name with " + what[k])
+    var t = b.copy()
+    t[69 + 6 + 4] = 0xFF  # first byte of the grid type
+    s.eq(_error(t), said, "grid type with a 0xFF byte")
+
+    # what must still be read
+    s.eq(_error(_with_metadata(b, List(String("作者").as_bytes()), List(String("測試").as_bytes()))), "", "Chinese metadata is read")
+    for name in ["雪地", "ice 🧊", ""]:
+        var g = vdb_grid(vdb_bytes(vol, name, 0.1))
+        s.check(g.name == name and _same(vol, g.volume), "grid named '" + name + "' reads back")
+
+    # damaged headers: refused or read, the process goes on
+    var state = UInt64(12345)
+    var refused = 0
+    var with_meta = _with_metadata(b, List(String("creator").as_bytes()), List(String("ludens").as_bytes()))
+    for k in range(400):
+        var d = with_meta.copy()
+        for _ in range(1 + k % 8):
+            state = state * 6364136223846793005 + 1442695040888963407
+            d[8 + Int((state >> 33) % 140)] = UInt8((state >> 20) & 255)
+        if _error(d) != "":
+            refused += 1
+    s.check(refused > 200, "400 damaged headers: refused or read")
+
+
 def main() raises:
     var s = Suite("vdb_file")
     var dir = "build/vdb"
@@ -182,4 +261,7 @@ def main() raises:
     var off = b.copy()
     off[cpos - 16] = off[cpos - 16] ^ 8  # block offset moved by 8
     s.check(_raises(off), "a block offset that does not match the stream raises")
+
+    # 4. names
+    bad_names(s, b, sph)
     s.finish()

@@ -512,6 +512,19 @@ seam, every scheduler produces identical results (see `test_scheduler_parity`);
 the table shows what each strategy *costs*.
 
 @bench benchmarks/bench_scheduler.mojo
+## Scheduler — what a dispatcher costs per step (ROADMAP 17.75)
+
+Every parallel loop of the engine goes through `dispatch_for`, and a host can
+put its own job system behind it. `test_dispatch` proves the result does not
+depend on the choice; these tables are the price. `host, inline` is a C
+callback that runs the items on the calling thread, so its distance from
+`serial` is the cost of the C boundary, a few nanoseconds per item. The pool
+columns have a floor of about 10 microseconds per fan-out, and it was about 200
+for a single item in another run on the same machine, so work below that is
+cheaper on `serial`. The last table is the non-blocking step: how much of a
+frame's host work hides behind the physics when the two run side by side.
+
+@bench benchmarks/bench_dispatch.mojo
 ## Foundation — linear algebra (scalar vs SIMD)
 
 @bench benchmarks/bench_linalg.mojo
@@ -2784,6 +2797,15 @@ row should be within 10 % of the first, a world that has only the bodies in
 range. The three worlds take their ticks in turn; times are medians.
 
 @bench benchmarks/bench_world_stream.mojo
+
+## 3-D water that carries bodies (17.97)
+
+One tick of an `EmbedWorld` whose water tank (32 x 16 x 32 cells, 65,536
+particles) is solved together with the bodies in it, on one thread. Compare the
+floats with the sloshing tank: level water starts from the last tick's pressure
+and needs few iterations.
+
+@bench benchmarks/bench_world_water.mojo
 
 ## FMA off vs on (17.89)
 

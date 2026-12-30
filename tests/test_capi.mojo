@@ -33,6 +33,7 @@ from embed.scene_io import export_scene
 from embed.characters import CharacterSpec
 from embed.partition import set_streaming, store_scene, stream
 from embed.stream_rows import StreamSpec
+from embed.water_tanks import TankSpec, WaterFill
 from gameplay.large_world import WorldPos
 from embed.cloths import ClothPin, ClothSpec
 from embed.ropes import RopeEnd, RopeSpec
@@ -233,6 +234,22 @@ def native_characters() raises -> UInt64:
         w.physics_tick()
     w.get_off(b, _v(0, 1, 2))
     for _ in range(30):
+        w.physics_tick()
+    return w.hash()
+
+
+def native_water() raises -> UInt64:
+    """The 0.16 block of tests/capi/host.c against EmbedWorld."""
+    var w = EmbedWorld(1.0 / 60.0, _v(0, -9.8, 0))
+    _ = w.add_box(_v(0.75, -0.25, 0.75), _v(2, 0.25, 2), 0, True)
+    _ = w.add_box(_v(0.5, 1, 0.75), _v(0.1875, 0.125, 0.25), 12, False)
+    _ = w.add_sphere(_v(1.125, 0.75, 0.75), 0.1875, 60, False)
+    _ = w.add_water_tank(TankSpec(_v(0, 0, 0), 12, 12, 12, 0.125, [WaterFill(0, 0, 0, 12, 5, 12)]))
+    var gone = w.add_water_tank(TankSpec(_v(8, 0, 0), 4, 4, 4, 0.25, [WaterFill(0, 0, 0, 2, 4, 4), WaterFill(2, 0, 0, 4, 1, 4)], 800))
+    for _ in range(30):
+        w.physics_tick()
+    w.remove_water_tank(gone)
+    for _ in range(60):
         w.physics_tick()
     return w.hash()
 
@@ -530,6 +547,10 @@ def main() raises:
             and Int(get(kv, "abi8_err", 3)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 4)) == LD_ERR_STALE
             and Int(get(kv, "abi8_err", 5)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 6)) == LD_ERR_ARG,
             "0.8 errors: joint to a removed body -> STALE; negative rest, negative radius, unknown joint, bad material id, negative stiffness -> ARG; kinematic on a removed body -> STALE")
+    # names and scene rows that are not UTF-8 (#498)
+    s.check(Int(get(kv, "not_utf8", 1)) == LD_ERR_STATE and Int(get(kv, "not_utf8", 3)) == LD_ERR_ARG
+            and Int(get(kv, "not_utf8", 5)) == LD_ERR_ARG and get(kv, "not_utf8", 7) == "1",
+            "names and scene rows that are not UTF-8 -> an error code, and the world is unchanged")
     # 0.9 (17.97): what the scene already had, from C
     var h9 = String(bi.str(bi.int(get(kv, "abi9", 0), 16)))
     s.check(h9 == String(native_abi9()), "0.9: hull, mesh, heightfield, limited / sprung hinge, motor, breakable joint: C host hash == native (" + h9 + ")")
@@ -637,6 +658,18 @@ def main() raises:
     s.check(get(kv, "abi15_events", 1) == get(kv, "abi15_events", 3) and get(kv, "abi15_events", 5) == "1",
             "0.15: what went came back with as many entities and joints, and nothing twice: went "
             + get(kv, "abi15_events", 1) + ", came " + get(kv, "abi15_events", 3))
+    var ww = String(bi.str(bi.int(get(kv, "abi16", 0), 16)))
+    s.check(ww == String(native_water()), "0.16: bodies in 3-D water: C host hash == native (" + ww + ")")
+    s.check(get(kv, "abi16", 2) == "0" and get(kv, "abi16", 3) == "1" and get(kv, "abi16", 5) == "1" and get(kv, "abi16", 7) == "5760"
+            and get(kv, "abi16", 8) == "5760" and get(kv, "abi16", 10) == "1" and get(kv, "abi16", 12) == "1",
+            "0.16: numbers, count, 8 particles a cell, all in the tank, the box floats and the ball sinks")
+    s.check(get(kv, "abi16_scene", 0) == "1" and get(kv, "abi16_scene", 1) == "5760", "0.16: the tank goes through a scene")
+    var no = True
+    for i in range(1, 7):
+        no = no and Int(get(kv, "abi16_err", i)) == LD_ERR_ARG
+    s.check(no and Int(get(kv, "abi16_err", 8)) == LD_ERR_BUFFER and Int(get(kv, "abi16_err", 10)) == LD_ERR_STALE
+            and Int(get(kv, "abi16_err", 11)) == LD_ERR_STALE and get(kv, "abi16_err", 13) == "1",
+            "0.16: no spec, no fills, cell 0, NaN, overlapping and outside boxes, a small buffer, a removed tank; nothing changed")
     var bad = 0
     for i in range(1, 7):
         bad += Int(Int(get(kv, "abi15_err", i)) == LD_ERR_ARG)

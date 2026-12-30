@@ -19,6 +19,7 @@ pairs were sensor overlaps -- so 17.13 scene queries and the 17.1 character
 controller can call it without ever importing physics.
 """
 
+from diag.local_list import LocalList
 from diag.arena import ScratchList
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, length, cross
@@ -28,8 +29,9 @@ from geometry.aabb import AABB
 from geometry.sdf_grid import SdfGrid
 from .collider_set import ColliderSet, Pose3, SPEC_BASE, support_manifold, ShapeDesc, ShapeKind
 from .broadphase import BroadPhase, BoxProxy, Pair
+from .key_sort import sort_keys
 from .manifold import Approach, ContactManifold, StepMotion, _seg_seg_closest, spread4
-from .trimesh import closest_point_on_triangle
+from .trimesh import closest_point_on_triangle, Triangles
 from .hull import hull_patch, HullCorners, HullTouch, hull_touch, _face_patch, _support
 from .world_query import desc_distance
 
@@ -52,41 +54,74 @@ struct RawContact(Copyable, ImplicitlyCopyable, Movable):
     var m: ContactManifold[3]
 
 
-def collect_bp_pairs[BP: BroadPhase](
-    mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair],
-    skip: List[Bool] = List[Bool](),
-) raises:
-    """Rebuild `bp` from `boxes` (proxy == index into `boxes`, i.e. the body
+struct PairWork[dim: Int](Movable):
+    """The lists of a candidate search, kept by the caller so that a steady scene allocates nothing (#308): fill
+    `boxes`, `statics` and `skip` (one entry per proxy), read `pairs`."""
+
+    var boxes: List[AABB[Self.dim]]
+    var statics: List[Bool]
+    var skip: List[Bool]
+    var pairs: List[Pair]
+    var _items: List[BoxProxy[Self.dim]]
+    var _raw: List[Pair]
+    var _keys: List[Int]
+    var _tmp: List[Int]
+
+    def __init__(out self):
+        self.boxes = List[AABB[Self.dim]]()
+        self.statics = List[Bool]()
+        self.skip = List[Bool]()
+        self.pairs = List[Pair]()
+        self._items = List[BoxProxy[Self.dim]]()
+        self._raw = List[Pair]()
+        self._keys = List[Int]()
+        self._tmp = List[Int]()
+
+    def clear(mut self):
+        self.boxes.clear()
+        self.statics.clear()
+        self.skip.clear()
+        self.pairs.clear()
+
+    def proxies(mut self) -> ref[self._items] List[BoxProxy[Self.dim]]:
+        """The boxes not skipped, each with its index as the proxy id."""
+        self._items.clear()
+        for i in range(len(self.boxes)):
+            if not self.skip[i]:
+                self._items.append(BoxProxy[Self.dim](i, self.boxes[i]))
+        return self._items
+
+
+def collect_bp_pairs[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim]) raises:
+    """Rebuild `bp` from `w.boxes` (proxy == index into `boxes`, i.e. the body
     index), read its candidate pairs, and reduce them to the canonical order
-    the nested double loop below would visit: each pair canonicalised to
+    the nested double loop below would visit, in `w.pairs`: each pair canonicalised to
     `a < b` (a `BroadPhase` backend is free to emit either order -- see
     `bp_sap.mojo`'s docstring), static-static pairs dropped, sorted ascending
     by `(a, b)`. This is the ONLY thing that makes swapping in any backend
     bit-identical to the brute reference: the Gauss-Seidel solve is order-
     dependent, so the pair sequence has to match exactly, not just the set.
 
-    `skip[i]` (when given) leaves box i out of the broadphase entirely: a
+    `w.skip[i]` leaves box i out of the broadphase entirely: a
     removed body's slot keeps its last pose, and 10000 removed boxes still
     stacked where they were cost 12.5 ms a step in the tree and its
     candidate pairs (ROADMAP 17.79)."""
-    var items = List[BoxProxy[BP.dim]](capacity=len(boxes))
-    for i in range(len(boxes)):
-        if i < len(skip) and skip[i]:
+    bp.rebuild(w.proxies())
+    w._raw.clear()
+    bp.pairs(w._raw)
+    w._keys.clear()
+    for c in range(len(w._raw)):
+        var lo = min(w._raw[c].a, w._raw[c].b)
+        var hi = max(w._raw[c].a, w._raw[c].b)
+        if w.statics[lo] and w.statics[hi]:
             continue
-        items.append(BoxProxy[BP.dim](i, boxes[i]))
-    bp.rebuild(items)
-    var raw = List[Pair]()
-    bp.pairs(raw)
-    var keys = List[Int]()
-    for c in range(len(raw)):
-        var lo = min(raw[c].a, raw[c].b)
-        var hi = max(raw[c].a, raw[c].b)
-        if statics[lo] and statics[hi]:
-            continue
-        keys.append((lo << 32) | hi)
-    sort(keys)
-    for c in range(len(keys)):
-        out.append(Pair(keys[c] >> 32, keys[c] & 0xFFFFFFFF))
+        w._keys.append((lo << 32) | hi)
+    while len(w._tmp) < len(w._keys):
+        w._tmp.append(0)
+    sort_keys(w._keys, Span(w._tmp).unsafe_origin_cast[MutUnsafeUntrackedOrigin]())
+    w.pairs.clear()
+    for c in range(len(w._keys)):
+        w.pairs.append(Pair(w._keys[c] >> 32, w._keys[c] & 0xFFFFFFFF))
 
 
 def speculative_margin(
@@ -130,14 +165,16 @@ def pose_after(m: StepMotion, p: Pose3, t: Real) -> Pose3:
 comptime TOUCH_SHARE: Real = 0.1  # paths that come this close (of the base margin, 2 mm by default) count as touching
 
 
-def _sweep_reaches(a: List[Vec3], ra: Real, move: Approach, tri: ConvexPoly[3], gap: Real) -> Bool:
+def _sweep_reaches(a: Span[Vec3, _], ra: Real, move: Approach, tri: ConvexPoly[3], gap: Real) -> Bool:
     """Whether the hull of points `a` grown by `ra` (a sphere: its centre; a
     capsule: its two ends), which moves by `move` relative to `tri`, comes
     within `gap` of it during the step (Mirtich's conservative advancement:
     each advance is the distance over the largest closing speed along the
     closest-point normal, so it never passes the first touch). True when
     unsure (iteration cap)."""
-    var pts = a.copy()
+    var pts = LocalList[Vec3, 32]()
+    for p in a:
+        pts.append(p)
     ref m = move.own
     var by = move.other.disp  # `tri` moves by this and does not turn
     var r2 = Real(0)
@@ -147,7 +184,7 @@ def _sweep_reaches(a: List[Vec3], ra: Real, move: Approach, tri: ConvexPoly[3], 
     var r = sqrt(r2) + ra
     var t = Real(0)
     for _ in range(24):
-        var cd = convex_distance(pts, ra, tri.points, 0)
+        var cd = convex_distance(pts.items(), ra, tri.points.items(), 0)
         if cd.overlap or cd.dist <= gap:
             return True
         var close = m.closing(cd.normal, r) - dot(by, cd.normal)
@@ -345,7 +382,7 @@ def _deepest(m: ContactManifold[3]) -> Int:
     return out
 
 
-def _surface_goes_on(colliders: ColliderSet, b: Int, t: Int, tris: List[Int], at_t: Vec3, normal: Vec3) -> Bool:
+def _surface_goes_on(colliders: ColliderSet, b: Int, t: Int, tris: Triangles, at_t: Vec3, normal: Vec3) -> Bool:
     """Whether, at the point `at_t` where a body meets triangle `t` of mesh `b`
     along `normal`, the mesh goes on past the triangle towards the body: another
     of the triangles `tris` has that point and comes closer to the body from
@@ -380,7 +417,7 @@ def _surface_goes_on(colliders: ColliderSet, b: Int, t: Int, tris: List[Int], at
 
 
 def _fix_inactive_edge_normal(
-    mut m: ContactManifold[3], colliders: ColliderSet, b: Int, t: Int, tris: List[Int],
+    mut m: ContactManifold[3], colliders: ColliderSet, b: Int, t: Int, tris: Triangles,
     tri: ConvexPoly[3], face_n: Vec3, act: UInt8,
 ):
     """Ghost-collision guard for a round shape (ROADMAP 17.45, Jolt's active
@@ -455,8 +492,8 @@ def _on_active_edge(p: Vec3, normal: Vec3, tri: ConvexPoly[3], face_n: Vec3, act
 
 
 def _flat_contact(
-    colliders: ColliderSet, b: Int, tris: List[Int], tri: ConvexPoly[3], tf: List[Real],
-    body: ConvexPoly[3], faces: List[Real], mid: Vec3, margin: Real, move: Approach, seams: UInt8,
+    colliders: ColliderSet, b: Int, tris: Triangles, tri: ConvexPoly[3], tf: Span[Real, _],
+    body: ConvexPoly[3], faces: Span[Real, _], mid: Vec3, margin: Real, move: Approach, seams: UInt8,
 ) -> ContactManifold[3]:
     """What triangle `tri`, a piece of a flat surface that goes on across its
     `seams`, has of the contact between that surface and a `body`: the body's
@@ -488,7 +525,7 @@ def _flat_contact(
 
 
 def _pressed_in(
-    colliders: ColliderSet, b: Int, tris: List[Int], tri: ConvexPoly[3], n: Vec3, mid: Vec3, q: Vec3, depth: Real,
+    colliders: ColliderSet, b: Int, tris: Triangles, tri: ConvexPoly[3], n: Vec3, mid: Vec3, q: Vec3, depth: Real,
 ) -> Bool:
     """Whether the straight way from a body's middle `mid` to its corner `q`,
     `depth` behind the plane of `tri` (`n` points there), goes through one of the
@@ -501,7 +538,7 @@ def _pressed_in(
     var x = q + (mid - q) * (depth / (h + depth))
     if _on_triangle(x, tri):
         return True
-    for t in tris:
+    for t in tris.items():
         if _on_triangle(x, colliders.mesh_tri(b, t)):
             return True
     return False
@@ -548,9 +585,9 @@ def capsule_triangle_manifold(
     triangle pair (segment vs each edge, or the segment piercing the face).
     One normal for the manifold, from the deepest pair."""
     var reach = r + margin
-    var ss = List[Vec3]()
-    var qs = List[Vec3]()
-    var ds = List[Real]()
+    var ss = LocalList[Vec3, 3]()
+    var qs = LocalList[Vec3, 3]()
+    var ds = LocalList[Real, 3]()
     for e in range(2):
         var p = p0 if e == 0 else p1
         if dot(p - v0, face_n) < 0:
@@ -611,7 +648,7 @@ def capsule_triangle_manifold(
 
 
 def _round_on_flat_seam(
-    mut m: ContactManifold[3], colliders: ColliderSet, b: Int, t: Int, tris: List[Int],
+    mut m: ContactManifold[3], colliders: ColliderSet, b: Int, t: Int, tris: Triangles,
     tri: ConvexPoly[3], face_n: Vec3, act: UInt8, c: Vec3, r: Real,
 ):
     """A sphere whose closest point on this triangle is an INACTIVE edge or
@@ -684,7 +721,7 @@ def _mesh_side(colliders: ColliderSet, b: Int, t: Int, tri: ConvexPoly[3], face_
 
 
 def _facing(
-    colliders: ColliderSet, b: Int, t: Int, c: Vec3, mut tri: ConvexPoly[3], mut tf: List[Real]
+    colliders: ColliderSet, b: Int, t: Int, c: Vec3, mut tri: ConvexPoly[3], mut tf: LocalList[Real, 3]
 ) -> _MeshSide:
     """Turn triangle `t` (vertices, face normal) round when
     the body centred at `c` is behind it, so everything after sees its front. Returns the
@@ -714,7 +751,7 @@ def _active_facing(colliders: ColliderSet, b: Int, t: Int, side: _MeshSide) -> U
     return _as_facing(colliders.mesh_active(b, t), side)
 
 
-def _pushes_in(side: _MeshSide, normal: Vec3, tf: List[Real]) -> Bool:
+def _pushes_in(side: _MeshSide, normal: Vec3, tf: LocalList[Real, 3]) -> Bool:
     """A body over a convex edge (`_MeshSide.edge`) pushed back INTO this
     triangle's solid side (`normal` points body -> mesh): the front of a
     crate just past the edge of a closed box overlaps the side wall by
@@ -773,7 +810,7 @@ def _mesh_pair_kid(
     var box = colliders.kid_box(da, pa, 0)
     var lo = box.min - wide
     var hi = box.max + wide
-    var tris = List[Int]()
+    var tris = Triangles()
     colliders.mesh_candidates(b, AABB[3](lo, hi), tris)
     if len(tris) == 0:
         return
@@ -810,9 +847,12 @@ def _mesh_pair_kid(
         var r = da.half[0]
         var hl = da.half[1]
         var axis = pa.axes[1]
-        var core: List[Vec3] = [pa.position]
+        var core = LocalList[Vec3, 2]()
         if ka == ShapeKind.capsule:
-            core = [pa.position - axis * hl, pa.position + axis * hl]
+            core.append(pa.position - axis * hl)
+            core.append(pa.position + axis * hl)
+        else:
+            core.append(pa.position)
         for c in range(len(tris)):
             var t = tris[c]
             var tf = colliders.mesh_tri_faces(b, t)
@@ -837,7 +877,7 @@ def _mesh_pair_kid(
             var deepest = m.depths[0]
             for k in range(1, m.count):
                 deepest = max(deepest, m.depths[k])
-            if sweep and deepest < -keep and not _sweep_reaches(core, r, move, tri, keep * TOUCH_SHARE):
+            if sweep and deepest < -keep and not _sweep_reaches(core.items(), r, move, tri, keep * TOUCH_SHARE):
                 continue
             var act = _active_facing(colliders, b, t, side)
             if act != 7:
@@ -849,10 +889,10 @@ def _mesh_pair_kid(
         return
 
     var reduce = colliders.reduce_mesh
-    var rts = List[Int]()
-    var rms = List[ContactManifold[3]]()
-    var rahead = List[Bool]()
-    var rcorner = List[Bool]()
+    var rts = LocalList[Int, 16]()
+    var rms = LocalList[ContactManifold[3], 16]()
+    var rahead = LocalList[Bool, 16]()
+    var rcorner = LocalList[Bool, 16]()
     var poly_a = colliders.as_hull_d(da, pa)
     var faces_a = colliders.hull_faces_d(da, pa)
     # the shape's own middle: a hull's vertices need not surround its origin
@@ -878,16 +918,16 @@ def _mesh_pair_kid(
         var m = ContactManifold[3].miss()
         var touch = Optional[HullTouch]()
         if not within:
-            touch = hull_touch(corners_a, corners_t, faces_a, tf, margin)
+            touch = hull_touch(corners_a, corners_t, faces_a.items(), tf.items(), margin)
             within = Bool(touch) and touch.value().across(tri, seams)
             if touch and not within:
-                m = hull_patch(body, tri, faces_a, tf, touch.value(), margin, move, seams)
+                m = hull_patch(body, tri, faces_a.items(), tf.items(), touch.value(), margin, move, seams)
             if not m.hit and not within:
                 within = seams != 0 and _face_axis_overlap(body, tri, face_n) > margin
         if within:
             if side == _MeshSide.edge:
                 continue
-            m = _flat_contact(colliders, b, tris, tri, tf, body, faces_a, mid, margin, move, seams)
+            m = _flat_contact(colliders, b, tris, tri, tf.items(), body, faces_a.items(), mid, margin, move, seams)
         if not m.hit or _pushes_in(side, m.normal, tf):
             continue
         # the gap as the narrowphase saw it: `_flat_contact` below may turn
@@ -903,7 +943,7 @@ def _mesh_pair_kid(
         # wall face 0.3 m ahead and lost 45 m/s (`test_ccd_gate`,
         # ROADMAP 17.46) -- the plane of a face is not the face.
         # Or if it goes on with the surface of one that is reached (below).
-        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points, 0, move, tri, keep * TOUCH_SHARE)
+        var ahead = sweep and deepest < -keep and not _sweep_reaches(body.points.items(), 0, move, tri, keep * TOUCH_SHARE)
         if ahead and -dot(m.normal, face_n) < Real(0.9999):
             continue
         var corner = False
@@ -926,7 +966,7 @@ def _mesh_pair_kid(
                 # afresh, so that every point lies below the body and is as far
                 # from it as its depth says. A body beside the triangle has
                 # none: what is below it is the triangle across the cut.
-                m = _flat_contact(colliders, b, tris, tri, tf, body, faces_a, mid, margin, move, seams)
+                m = _flat_contact(colliders, b, tris, tri, tf.items(), body, faces_a.items(), mid, margin, move, seams)
                 if not m.hit:
                     continue
             corner = m.count == 1 and -dot(m.normal, face_n) < Real(0.9999) and _corner_at(tri, m.points[0]) >= 0
@@ -955,7 +995,7 @@ def _mesh_pair_kid(
             # is closer, or the next one after it. A box sliding at 5 m/s along
             # the outside of a platform's edge lost 3 m/s to the corners ahead
             # on that edge.
-            for t in tris:
+            for t in tris.items():
                 if t != rts[k] and _goes_on(colliders.mesh_tri(b, t), rms[k].points[0], -rms[k].normal):
                     covered = True
                     break
@@ -970,12 +1010,12 @@ def _mesh_pair_kid(
     if reduce and kept > 0:
         rts.shrink(kept)
         rms.shrink(kept)
-        _reduce_coplanar(colliders, a, b, feat_hi, rts, rms, out, move)
+        _reduce_coplanar(colliders, a, b, feat_hi, rts.items(), rms.items(), out, move)
 
 
 def _reduce_coplanar(
     colliders: ColliderSet, a: Int, b: Int, feat_hi: Int,
-    ts: List[Int], ms: List[ContactManifold[3]],
+    ts: Span[Int, _], ms: Span[ContactManifold[3], _],
     mut out: ScratchList[RawContact], move: Approach,
 ):
     """ROADMAP 17.19 contact reduction: the triangle manifolds of one convex
@@ -985,23 +1025,24 @@ def _reduce_coplanar(
     while the body rests, so it keeps its warm start). A box on a flat
     heightfield has 1 instead of one per corner (`test_mesh_reduce`), a
     crate in a valley one per slope."""
-    var gn = List[Vec3]()
-    var gmat = List[Int]()
-    var gof = List[Int](length=len(ms), fill=-1)
+    var gn = LocalList[Vec3, 16]()
+    var gmat = LocalList[Int, 16]()
+    var gof = LocalList[Int, 16]()  # the group of each
     for k in range(len(ms)):
         var n = ms[k].normal
         var mat = colliders.material(b, ts[k])
+        var of = len(gn)
         for g in range(len(gn)):
             if gmat[g] == mat and dot(gn[g], n) > 0.9995:
-                gof[k] = g
+                of = g
                 break
-        if gof[k] < 0:
-            gof[k] = len(gn)
+        gof.append(of)
+        if of == len(gn):
             gn.append(n)
             gmat.append(mat)
     for g in range(len(gn)):
-        var pts = List[Vec3]()
-        var dep = List[Real]()
+        var pts = LocalList[Vec3, 32]()
+        var dep = LocalList[Real, 32]()
         var tmin = -1
         var first = -1
         var nsum = Vec3(0, 0, 0, 0)
@@ -1038,7 +1079,7 @@ def _reduce_coplanar(
                 nn = fsum / fl
             m.normal = nn
         m.count = 0
-        for q in spread4(pts, dep, gn[g], move):
+        for q in spread4(pts.items(), dep.items(), gn[g], move).items():
             m.add(pts[q], dep[q])
         out.append(RawContact(a, b, feat_hi + tmin, m))
 

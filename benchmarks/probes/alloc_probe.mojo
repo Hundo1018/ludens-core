@@ -7,6 +7,7 @@ intercepts to print the number of allocations so far. The driver turns
 consecutive marks into allocations per step.
 """
 
+from scheduler.dispatch import Dispatch
 from std.ffi import external_call
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
@@ -175,6 +176,9 @@ def main() raises:
     var par = bp
     par.parallel = True
     run("island-parallel", par)
+    # the same step with the islands run in order on this thread: what `parallelize` allocates for its tasks is left out
+    par.dispatch = Dispatch.serial()
+    run("islands-in-order", par)
     var col = bp
     col.colored = True
     run("colored", col)

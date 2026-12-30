@@ -22,7 +22,7 @@ from ctypes import (
 )
 
 ABI_MAJOR = 0
-ABI_MINOR = 15
+ABI_MINOR = 16
 
 LD_OK = 0
 LD_ERR_HANDLE = -1
@@ -138,6 +138,12 @@ class StreamSpecC(Structure):
     _fields_ = [("load_radius", c_double), ("unload_radius", c_double), ("budget", c_int64), ("vertical", c_int32), ("reserved", c_int32)]
 
 
+class WaterTankSpecC(Structure):
+    """ld_water_tank_spec (ABI 0.16)."""
+
+    _fields_ = [*[(n, c_float) for n in ("lo_x", "lo_y", "lo_z", "cell", "density")], *[(n, c_int32) for n in ("nx", "ny", "nz")]]
+
+
 class BubbleEventC(Structure):
     """ld_bubble_event (ABI 0.6): a water particle that turned into an air bubble."""
 
@@ -251,6 +257,10 @@ PROTOTYPES = {
     "ld_cloth_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
     "ld_world_cloth_count": (c_int64, [_W]),
     "ld_world_kept_cloth": (c_int64, [_W, c_int64]),
+    "ld_water_tank_add": (c_int64, [_W, POINTER(WaterTankSpecC), POINTER(c_int32), c_int64]),
+    "ld_water_tank_remove": (c_int32, [_W, c_int64]),
+    "ld_water_tank_get_points": (c_int64, [_W, c_int64, POINTER(_F), c_int64]),
+    "ld_world_water_tank_count": (c_int64, [_W]),
     "ld_character_spec_default": (c_int32, [POINTER(CharacterSpecC)]),
     "ld_character_add": (c_int64, [_W, _F, _F, _F, POINTER(CharacterSpecC)]),
     "ld_character_set_input": (c_int32, [_W, c_int64, _F, _F, _F, c_int32]),

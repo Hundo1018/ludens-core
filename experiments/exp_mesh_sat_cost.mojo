@@ -15,6 +15,7 @@ from geometry.aabb import AABB
 from physics.rigid6 import QuatBody6, Inertia3
 from physics.solver6 import ContactScene6
 from collision.contact_gen import try_mesh_pair, RawContact
+from collision.trimesh import Triangles
 from collision.world_query import pose3_of
 
 def main() raises:
@@ -52,7 +53,7 @@ def main() raises:
             var margin = Real(0.02)
             for reduce in [False, True]:
                 sc.colliders.reduce_mesh = reduce
-                var tris = List[Int]()
+                var tris = Triangles()
                 var kb = sc.colliders.kid_box(sc.colliders.desc(b), pb, 0)
                 var wide = Vec3(margin, margin, margin, 0)
                 sc.colliders.mesh_candidates(m, AABB[3](kb.min - wide, kb.max + wide), tris)
@@ -63,7 +64,7 @@ def main() raises:
                 for _ in range(5):
                     var t0 = perf_counter_ns()
                     for _ in range(reps):
-                        var tt = List[Int]()
+                        var tt = Triangles()
                         sc.colliders.mesh_candidates(m, AABB[3](kb.min - wide, kb.max + wide), tt)
                     var t1 = perf_counter_ns()
                     for _ in range(reps):

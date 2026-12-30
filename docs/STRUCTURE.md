@@ -10,7 +10,7 @@ Underscore-prefixed names are package-private and are not listed. Methods are
 counted, not listed. The line under each module heading is the first sentence
 of its docstring.
 
-## diag (layer 0) — 8 modules, 63 public declarations
+## diag (layer 0) — 9 modules, 64 public declarations
 
 ### `diag/arena.mojo`
 `FrameArena`: a bump allocator over one allocation, reset per frame (Phase 17.34).
@@ -39,6 +39,10 @@ Compile-time log level and trace switches (Phase 17.32 / 17.10 foundation).
 - struct `Level` — 0 methods
 - `def level_name(level: Int) -> String`
 - aliases: `DEBUG`, `DEBUG_DRAW_ON`, `ERROR`, `INFO`, `LOG_LEVEL`, `OFF`, `TRACE`, `TRACE_ON`, `WARN`
+
+### `diag/local_list.mojo`
+`LocalList`: a list whose first N elements lie in the list itself (#308).
+- struct `LocalList` : Sized — 6 methods
 
 ### `diag/log.mojo`
 Leveled + categorized log ring, fixed capacity, drop counting (Phase 17.32).
@@ -221,7 +225,7 @@ GJK boolean intersection for convex shapes in 2D and 3D.
 ### `geometry/gjk_distance.mojo`
 Separation distance and closest points of two convex shapes (ROADMAP 17.53).
 - struct `ConvexDistance` — 0 methods
-- `def convex_distance(a: List[SIMD[.float32, 4]], ra: Float32, b: List[SIMD[.float32, 4]], rb: Float32) -> ConvexDistance`
+- `def convex_distance[oa: ImmOrigin, ob: ImmOrigin](a: Span[SIMD[.float32, 4], oa], ra: Float32, b: Span[SIMD[.float32, 4], ob], rb: Float32) -> ConvexDistance`
 - `def support_distance[A: Support3, B: Support3](a: A, ra: Float32, b: B, rb: Float32) -> ConvexDistance`
 
 ### `geometry/gmv.mojo`
@@ -476,7 +480,7 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 25 modules, 94 public declarations
+## ecs (layer 2) — 25 modules, 95 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -586,6 +590,7 @@ Reflection and a type registry (ROADMAP 17.11).
 - struct `TypeRegistry` — 4 methods
 - struct `TypeSchema` — 1 methods
 - `def address_of[T: AnyType](ref v: T) -> Int`
+- `def read_text(data: List[UInt8], mut pos: Int, n: Int, who: String) -> String`
 - `def read_value[T: AnyType](mut v: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def read_values[T: Copyable](mut out: List[T], template: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def schema_of[T: AnyType](version: Int = Int(1)) -> TypeSchema`
@@ -964,7 +969,7 @@ Easing curves and a generic value tween, screw-interpolated for motors.
 
 ### `spatial/bvh.mojo`
 A static bounding-volume hierarchy over `AABB[dim]`, dimension-generic.
-- struct `BVH` : Defaultable — 10 methods
+- struct `BVH` : Defaultable — 11 methods
 - `def morton_order[D: Int](boxes: List[AABB[D]]) -> List[Int]`
 - aliases: `SAH_BINS`
 
@@ -1001,7 +1006,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 25 modules, 222 public declarations
+## collision (layer 3) — 26 modules, 230 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1075,9 +1080,10 @@ Contact events: began/stay/ended diff over two frames' contact sets (audit clust
 
 ### `collision/contact_gen.mojo`
 Contact generation over the `BroadPhase` seam (audit cluster 7, finding F2).
+- struct `PairWork` — 2 methods
 - struct `RawContact` — 0 methods
 - `def capsule_triangle_manifold(p0: Vec3, p1: Vec3, r: Float32, margin: Float32, v0: Vec3, v1: Vec3, v2: Vec3, face_n: Vec3) -> ContactManifold[Int(3)]`
-- `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, boxes: List[AABB[BP.dim]], statics: List[Bool], mut out: List[Pair], skip: List[Bool] = List())`
+- `def collect_bp_pairs[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim])`
 - `def pose_after(m: StepMotion, p: Pose3, t: Float32) -> Pose3`
 - `def reach_spin(omega: Vec3, half: Vec3) -> Real`
 - `def shapes_reach(colliders: ColliderSet, di: ShapeDesc, dj: ShapeDesc, ri: Float32, rj: Float32, pose_i: Pose3, pose_j: Pose3, mi: StepMotion, mj: StepMotion, gap: Float32) -> Bool`
@@ -1105,9 +1111,14 @@ Convex-hull contact: arbitrary convex shapes in the production solver.
 - struct `HullCorners` — 3 methods
 - struct `HullShape` — 12 methods
 - struct `HullTouch` — 2 methods
-- `def hull_manifold(a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], margin: Float32 = Float32("0"), move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
-- `def hull_patch(a: ConvexPoly[Int(3)], b: ConvexPoly[Int(3)], faces_a: List[Float32], faces_b: List[Float32], t: HullTouch, margin: Float32, move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
-- `def hull_touch(a: HullCorners, b: HullCorners, faces_a: List[Float32], faces_b: List[Float32], margin: Float32) -> Optional[HullTouch]`
+- `def hull_manifold[oa: ImmOrigin, ob: ImmOrigin](a_in: ConvexPoly[Int(3)], b_in: ConvexPoly[Int(3)], faces_a: Span[Float32, oa], faces_b: Span[Float32, ob], margin: Float32 = Float32("0"), move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_patch(a: ConvexPoly[Int(3)], b: ConvexPoly[Int(3)], faces_a: Span[Float32], faces_b: Span[Float32], t: HullTouch, margin: Float32, move: Approach = Approach(), seams: UInt8 = UInt8(0)) -> ContactManifold[Int(3)]`
+- `def hull_touch(a: HullCorners, b: HullCorners, faces_a: Span[Float32], faces_b: Span[Float32], margin: Float32) -> Optional[HullTouch]`
+- aliases: `FaceNormals`
+
+### `collision/key_sort.mojo`
+`sort_keys`: an ascending sort of packed pair keys that allocates nothing (ROADMAP 17.79, #308).
+- `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
 
 ### `collision/manifold.mojo`
 Contact manifolds: multi-point contact geometry for angular dynamics.
@@ -1118,11 +1129,12 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - struct `BoxAxis` — 0 methods
 - struct `ContactManifold` — 5 methods
 - struct `GjkManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
+- struct `LastCorners` — 0 methods
 - struct `OBBManifoldNarrowPhase` : ManifoldNarrowPhase — 2 methods
 - struct `SATManifoldNarrowPhase` : ManifoldNarrowPhase — 3 methods
 - struct `StepMotion` — 5 methods
 - `def box_box_axis(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0")) -> Optional[BoxAxis]`
-- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0"), move: Optional[Approach] = None) -> ContactManifold[Int(3)]`
+- `def box_box_manifold(ca: Vec3, axa: Axes3, ha: Vec3, cb: Vec3, axb: Axes3, hb: Vec3, spec: Float32 = Float32("0"), move: Optional[Approach] = None, last: Optional[LastCorners] = None) -> ContactManifold[Int(3)]`
 - `def capsule_box_manifold(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def capsule_box_probed(cc: Vec3, cax: Vec3, hl: Float32, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> Tuple[ContactManifold[Int(3)], Array[AxisPoint, Int(2)]]`
 - `def capsule_capsule_manifold(ca: Vec3, axa: Vec3, ha: Float32, ra: Float32, cb: Vec3, axb: Vec3, hb: Float32, rb: Float32) -> ContactManifold[Int(3)]`
@@ -1132,9 +1144,9 @@ Contact manifolds: multi-point contact geometry for angular dynamics.
 - `def side_room(gap: Float32, way: Vec3, nf: Vec3, side: Vec3) -> Tuple[Float32, Bool]`
 - `def sphere_box_manifold(cs: Vec3, r: Float32, cb: Vec3, axb: Axes3, hb: Vec3) -> ContactManifold[Int(3)]`
 - `def sphere_sphere_manifold(ca: Vec3, ra: Float32, cb: Vec3, rb: Float32) -> ContactManifold[Int(3)]`
-- `def spread4(pts: List[SIMD[.float32, 4]], dep: List[Float32], n: Vec3, move: Approach = Approach()) -> List[Int]`
+- `def spread4(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], n: Vec3, move: Approach = Approach()) -> LocalList[Int, Int(4)]`
 - `def spread4_core(pts: Span[SIMD[.float32, 4]], dep: Span[Float32], c: Int, n: Vec3, touch: Bool = False) -> Tuple[Array[Int, Int(4)], Int]`
-- aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `dim`
+- aliases: `Axes3`, `MAX`, `SIDE_SLACK`, `STAY_AREA`, `STAY_DEPTH`, `STAY_MOVE`, `dim`
 
 ### `collision/manifold_field.mojo`
 Contact manifolds over any `SolverField` scalar: the shape pairs of `collision.manifold`, with derivatives and in batches (ROADMAP 17.84).
@@ -1203,10 +1215,10 @@ Swept/TOI CCD: exact linear-cast time of impact between oriented boxes.
 
 ### `collision/trimesh.mojo`
 Static level geometry: triangle meshes and heightfields.
-- struct `HeightField` — 19 methods
-- struct `TriMesh` — 11 methods
+- struct `HeightField` — 20 methods
+- struct `TriMesh` — 12 methods
 - `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
-- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`
+- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`, `Triangles`
 
 ### `collision/world_query.mojo`
 World queries against the REAL collider geometry (ROADMAP 17.13).
@@ -1510,7 +1522,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 93 modules, 551 public declarations
+## physics (layer 4) — 94 modules, 555 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1564,7 +1576,7 @@ Body identity (audit finding F5): `BodyId`, the `BodyMotion` constants, and `Bod
 - struct `BodyId` : Equatable, Writable — 2 methods
 - struct `BodyMotion` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `BodyRow` — 0 methods
-- struct `BodySet` : Sized — 19 methods
+- struct `BodySet` : Sized — 24 methods
 - struct `CcdMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - aliases: `auto`, `bullet`, `dynamic`, `kinematic`, `off`, `removed`, `static`
 
@@ -1641,7 +1653,7 @@ Cloth <-> 2-D grid gas, two-way (ROADMAP 17.61: cloth's reaction on the `MacFlui
 ### `physics/collide_par.mojo`
 Parallel narrowphase and contact prep (ROADMAP 17.54).
 - `def narrow_parallel(mut colliders: ColliderSet, mut poses: List[Pose3], mut vels: List[SIMD[.float32, 4]], mut ci: ScratchList[Int], mut cj: ScratchList[Int], spec_dt: Float32, margin_base: Float32, mut raws: ScratchList[RawContact], mut sraws: ScratchList[RawContact], mut counts: List[Int], mut scounts: List[Int], workers: Int, dispatch: Dispatch, mut omegas: List[SIMD[.float32, 4]])`
-- `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut boxes: List[AABB[BP.dim]], mut statics: List[Bool], mut out: List[Pair], workers: Int, dispatch: Dispatch, mut skip: List[Bool])`
+- `def pairs_parallel[BP: BroadPhase](mut bp: BP, mut w: PairWork[BP.dim], workers: Int, dispatch: Dispatch)`
 - `def prep_parallel[B: Body6](mut bset: BodySet[B], mut colliders: ColliderSet, mut cache: List[ContactConstraint], mut cidx: KeyIndex, mut raws: ScratchList[RawContact], warm: Bool, workers: Int, dispatch: Dispatch, match_scale: Float32, mut out: List[ContactConstraint])`
 - aliases: `BP_PAR_MIN`, `NARROW_PAR_MIN`
 
@@ -1685,8 +1697,7 @@ Contact constraints and their sequential-impulse solve (audit F11, cluster 1 + 8
 - `def soft_sweep_prepared[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, max_push: Float32 = Float32("4"))`
 - `def solve_color_parallel[B: Body6, F: Int](mut bset: BodySet[B], mut pairs2: List[ContactConstraint], mut cache: SweepCache, lo: Int, hi: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def solve_contact[B: Body6, F: Int](mut bset: BodySet[B], mut pairs: List[ContactConstraint], cache: SweepCache, c: Int, h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, mu: Float32, max_push: Float32 = Float32("4"))`
-- `def sort_keys(mut keys: List[Int], tmp: Span[Int, MutUnsafeUntrackedOrigin])`
-- `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
+- `def sweep_colored[B: Body6](mut bset: BodySet[B], mut pairs: List[ContactConstraint], mut cache: SweepCache, clo: List[Int], chi: List[Int], h: Float32, bias_rate: Float32, mass_scale: Float32, impulse_scale: Float32, use_bias: Bool, iters: Int, mu: Float32, par: Bool, workers: Int = Int(0), dispatch: Dispatch = Dispatch.parallel(), max_push: Float32 = Float32("4"))`
 - `def warm_start_contacts[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], lo: Int, hi: Int)`
 - `def warm_start_prepared[B: Body6](mut bset: BodySet[B], pairs: List[ContactConstraint], cache: SweepCache, lo: Int, hi: Int)`
 - aliases: `CF_BLOCK`, `CF_ELLIPTIC`, `CF_MODEL`
@@ -1810,10 +1821,6 @@ Force fields and water volumes (ROADMAP 17.27 / 17.28).
 FLIP free-surface water on a 2-D MAC grid with walls (ROADMAP 17.60; Zhu & Bridson 2005).
 - struct `FlipWater2` — 6 methods
 
-### `physics/flip3.mojo`
-FLIP free-surface water on a 3-D MAC grid with walls (ROADMAP 17.60; Zhu & Bridson 2005): `FlipWater2` in three dimensions.
-- struct `FlipWater3` — 6 methods
-
 ### `physics/flip_apic.mojo`
 APIC transfers for `FlipWater2` (ROADMAP 17.60; Jiang et al.
 - struct `ApicState` — 0 methods
@@ -1824,6 +1831,14 @@ Spray, foam and bubbles for the FLIP water (ROADMAP 17.60; after Ihmsen et al.
 - struct `DiffuseKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `DiffuseParticles` — 4 methods
 - aliases: `bubble`, `foam`, `spray`
+
+### `physics/flip_water.mojo`
+FLIP free-surface water on a MAC grid with walls, in D = 2 or 3 dimensions, with rigid bodies in it (ROADMAP 17.60, 17.97; Zhu & Bridson 2005; Batty, Bertails & Bridson 2007).
+- trait `FluidSolids` — 0 methods
+- struct `FlipWater` — 7 methods
+- struct `FluidBody` — 5 methods
+- struct `NoSolids` : FluidSolids — 4 methods
+- aliases: `FlipWater3`
 
 ### `physics/floating.mojo`
 A floating base: six unconstrained degrees of freedom at the root.
@@ -1892,6 +1907,10 @@ Free-rotation integrator seam: how to advance a tumbling rigid body.
 - `def run_spin[I: SpinIntegrator](var pose: Motor3, var wb: Vec3, inertia: Inertia3, dt: Float32, steps: Int) -> Tuple[Motor3, SIMD[.float32, 4]]`
 - `def spin_energy(wb: Vec3, inertia: Inertia3) -> Real`
 - `def spin_momentum_world(pose: Motor3, wb: Vec3, inertia: Inertia3) -> Vec3`
+
+### `physics/island_work.mojo`
+`IslandWork`: a step's contacts grouped by island, for the island-parallel and tiered solves (ROADMAP 17.100 item 6).
+- struct `IslandWork` — 1 methods
 
 ### `physics/islands.mojo`
 Islands, sleep and wake (audit F11, cluster 10): union-find over the constraint graph, the island-wide wake rule, the per-body still timers that put a whole island to sleep together.
@@ -2235,7 +2254,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 24 modules, 291 public declarations
+## physics2d (layer 4) — 26 modules, 311 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2257,7 +2276,7 @@ A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, 
 ### `physics2d/collide3d.mojo`
 Contacts and casts of the 3D shapes (`shape3d`), the 3D side of `collide2d` and `distance2d` (ROADMAP 17.107).
 - `def cast3(a: Shape3, d: Vec3, b: Shape3) -> Optional[Float32]`
-- `def collide3(a: Shape3, b: Shape3, spec: Float32) -> ContactManifold[Int(3)]`
+- `def collide3(a: Shape3, b: Shape3, spec: Float32, last: Optional[LastCorners] = None) -> ContactManifold[Int(3)]`
 
 ### `physics2d/collide_ground.mojo`
 Contacts and casts of a ball, box, capsule or hull with a triangle mesh or a height field (`ground3`, ROADMAP 17.107).
@@ -2304,6 +2323,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def inv_i_zero[D: Int]() -> Float32 if (D == Int(2)) else Mat3x3`
 - `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
 - `def push_both(k: Vec3, free: Vec2) -> Vec2`
+- `def rebound_passes(points: Int) -> Int`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
@@ -2325,7 +2345,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def vsplat[D: Int](s: Float32) -> VT[D]`
 - `def wedge[D: Int](r: VT[D], j: VT[D]) -> BT[D]`
 - `def world_inv_i[D: Int](q: Rot2 if (D == Int(2)) else Quat, body: BT[D]) -> Float32 if (D == Int(2)) else Mat3x3`
-- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `RotT`, `TT`, `TanW`, `VT`
+- aliases: `BT`, `BivW`, `InvIT`, `PAIR_EVEN`, `PAIR_IMPACT`, `PAIR_ROUNDS`, `REBOUND_PASSES`, `RotT`, `TT`, `TanW`, `VT`
 
 ### `physics2d/dim_mixed.mojo`
 Entities that each have their own dimension (ROADMAP 17.107, step 2).
@@ -2333,12 +2353,12 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - struct `EntityId` — 0 methods
 - struct `Meets` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `MixedJointId` — 0 methods
-- struct `MixedWorld` — 43 methods
+- struct `MixedWorld` — 45 methods
 - struct `Plane3` — 10 methods
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `COS_QUARTER`, `EDGE_SPEED`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2376,6 +2396,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - struct `Material` : Equatable — 2 methods
 - struct `PairMaterial` — 0 methods
 - struct `Place` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- struct `Rebounds` — 3 methods
 - struct `SolverPoint` : Anchored — 1 methods
 - struct `World` — 47 methods
 - `def ball_center_outside[D: Int](ball: Poly2 if (D == Int(2)) else Shape3, b: Poly2 if (D == Int(2)) else Shape3) -> Bool`
@@ -2399,7 +2420,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
 - `def way_along[D: Int](d: VT[D], touched: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]]) -> VT[D]`
-- aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
+- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2429,6 +2450,15 @@ A group of touching bodies ends a tick with no more kinetic energy than it had a
 Static level geometry of `World[3]`: a triangle mesh or a height field, and what lies across each edge of its triangles (ROADMAP 17.107).
 - struct `Ground3` — 3 methods
 - struct `Tri3` — 2 methods
+
+### `physics2d/ground_section.mojo`
+What a plane cuts from a triangle mesh or a height field, and the contacts of a 2D body with it (`dim_mixed`, ROADMAP 17.107).
+- struct `CutPlane` — 2 methods
+- struct `GroundSection` — 6 methods
+- struct `Segment` — 1 methods
+- `def covers(ground: Shape3, p: Vec3) -> Bool`
+- `def side_left(ground: Shape3, pl: CutPlane, at: Vec3) -> Int`
+- aliases: `MAX_ROWS`
 
 ### `physics2d/hull3.mojo`
 Convex polyhedra for `World[3]` (ROADMAP 17.107): vertices, flat faces and edges, built once and shared by every body of that shape.
@@ -2489,6 +2519,13 @@ The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedr
 - struct `Shape3` — 13 methods
 - aliases: `GroundRef`, `HullRef`
 
+### `physics2d/spin3.mojo`
+A 3D body that turns freely, for one step.
+- `def over(l: Vec3, inertia: Vec3) -> Vec3`
+- `def rate_at(q: Quat, q0: Quat, w: Vec3, inertia: Vec3) -> Vec3`
+- `def spin_on(q: Quat, q0: Quat, w: Vec3, inertia: Vec3, h: Float32) -> Quat`
+- aliases: `FINEST`, `MOST_PARTS`, `SLACK`, `STILL`
+
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `Side` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
@@ -2496,6 +2533,7 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `TileGrid2` — 7 methods
 - `def cells_under(grid: TileGrid2, x: Int, y: Int, body: Poly2, depth: Float32 = 0.02) -> Int`
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None, held: Int = Int(0)) -> Manifold2`
+- `def flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int`
 - `def floor_real(x: Float32) -> Real`
 - `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Bool`
 - `def lowest_between(body: Poly2, left: Float32, right: Float32) -> Real`
@@ -2953,7 +2991,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 21 modules, 438 public declarations
+## embed (layer 6) — 22 modules, 450 public declarations
 
 ### `embed/assets.mojo`
 Shape assets: the hulls, triangle meshes and height fields a world makes bodies from by id (ROADMAP 17.12, 17.97).
@@ -3055,6 +3093,9 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_rope_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], rope: Int64) -> Int32`
 - `def ld_stream_event_get(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, out_parcel: Optional[Pointer[Int64, MutAnyOrigin]], out_loaded: Optional[Pointer[Int32, MutAnyOrigin]]) -> Int32`
 - `def ld_stream_event_list(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], i: Int64, what: Int32, dst: Optional[Pointer[Int64, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_water_tank_add(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], spec: Optional[Pointer[Float32, MutAnyOrigin]], fills: Optional[Pointer[Int32, MutAnyOrigin]], nfills: Int64) -> Int64`
+- `def ld_water_tank_get_points(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], tank: Int64, out_xyz: Optional[Pointer[Float32, MutAnyOrigin]], cap: Int64) -> Int64`
+- `def ld_water_tank_remove(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], tank: Int64) -> Int32`
 - `def ld_world_add_fracture_box(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], px: Float32, py: Float32, pz: Float32, hx: Float32, hy: Float32, hz: Float32, pieces: Int32, seed: Int32, stress: Float32, density: Float32, first: Optional[Pointer[Int64, MutAnyOrigin]]) -> Int64`
 - `def ld_world_add_system(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], phase: Int32, f: def(Optional[Pointer[NoneType, MutUntrackedOrigin]], Float64, Int64, Optional[Pointer[NoneType, MutUntrackedOrigin]]) abi("C") thin -> Int32, user: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_add_water(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], nx: Int32, ny: Int32, cell: Float32, x0: Float32, y0: Float32, x1: Float32, y1: Float32, seed: Int32) -> Int64`
@@ -3128,6 +3169,7 @@ C-ABI shim (ROADMAP 12.1): every `ld_*` symbol of `embed/ludens.h`.
 - `def ld_world_unloaded_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - `def ld_world_unsubscribe(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
 - `def ld_world_unsubscribe_entity(h: Optional[Pointer[NoneType, MutUntrackedOrigin]], id: Int64) -> Int32`
+- `def ld_world_water_tank_count(h: Optional[Pointer[NoneType, MutUntrackedOrigin]]) -> Int64`
 - aliases: `ContactFn`, `EntityEventFn`, `F32Ptr`, `F64Ptr`, `Handle`, `HandlePtr`, `I32Ptr`, `I64Ptr`, `LD_EVENT_FLAG_PERSISTENT`, `LD_EVENT_STOP`, `NPtr`, `SystemFn`, `U64Ptr`, `U8Ptr`, `WPtr`
 
 ### `embed/characters.mojo`
@@ -3268,9 +3310,9 @@ Undo and redo for edits to a world (ROADMAP 17.43, ludens-core #83).
 - struct `Outcome` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `Snapshot` : Equatable — 2 methods
 - struct `SnapshotStep` — 0 methods
-- struct `SnapshotUndo` : EditLog — 22 methods
-- struct `UndoLog` : EditLog — 25 methods
-- aliases: `NAMED_BODY`, `NAMED_CLOTH`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NAMED_ROPE`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
+- struct `SnapshotUndo` : EditLog — 24 methods
+- struct `UndoLog` : EditLog — 27 methods
+- aliases: `NAMED_BODY`, `NAMED_CLOTH`, `NAMED_ENTITY`, `NAMED_JOINT`, `NAMED_NEW`, `NAMED_ROPE`, `NAMED_TANK`, `NO_LIMIT`, `cancelled`, `joined`, `nothing`, `step`
 
 ### `embed/undo_apply.mojo`
 Putting the world on one side of a step of `embed.undo.UndoLog` (ROADMAP 17.43).
@@ -3285,8 +3327,9 @@ An open transaction of `embed.undo.UndoLog` (ROADMAP 17.43): what was named to i
 - struct `ClothBefore` — 0 methods
 - struct `EntityBefore` — 0 methods
 - struct `JointBefore` — 0 methods
-- struct `Level` — 11 methods
+- struct `Level` — 12 methods
 - struct `RopeBefore` — 0 methods
+- struct `TankBefore` — 0 methods
 
 ### `embed/undo_rows.mojo`
 What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a body, of a joint, of a contact rule, the heights of a piece of terrain.
@@ -3332,6 +3375,7 @@ One step of `embed.undo.UndoLog` (ROADMAP 17.43): what it holds and how it is ma
 - struct `SleepEdit` — 0 methods
 - struct `SoftEdits` — 1 methods
 - struct `Step` — 6 methods
+- struct `TankEdit` — 0 methods
 - `def close(level: Level, world: EmbedWorld, f: Fields) -> Step`
 - `def join(mut a: Step, b: Step, f: Fields) -> Bool`
 - `def mark_rest(mut st: Step, world: EmbedWorld, f: Fields)`
@@ -3353,11 +3397,18 @@ The entities in a step of `embed.undo.UndoLog` (ROADMAP 17.43): which came and w
 - `def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, undo: Bool) -> List[ListEntry]`
 - aliases: `NONE`
 
+### `embed/water_tanks.mojo`
+3-D water in an `EmbedWorld` (ROADMAP 17.97): `physics.flip_water` tanks that push the world's bodies and are pushed.
+- struct `TankSpec` — 1 methods
+- struct `WaterFill` — 2 methods
+- struct `WorldTank` — 7 methods
+- aliases: `MAX_TANK_CELLS`, `TANK_WAKE`
+
 ### `embed/world.mojo`
 The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.mojo` exports one-to-one as C functions.
 - struct `BodyState` — 0 methods
 - struct `BubbleRec` — 0 methods
-- struct `EmbedWorldOf` — 129 methods
+- struct `EmbedWorldOf` — 133 methods
 - struct `FractureRec` — 0 methods
 - struct `RayResult` — 0 methods
 - struct `SweepResult` — 0 methods

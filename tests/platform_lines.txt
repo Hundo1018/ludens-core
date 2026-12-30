@@ -48,6 +48,8 @@ tests/test_fem_solvers.mojo	  # s cantilever: tip y CG #  Cholesky #  IC(#)-PCG 
 tests/test_fft_ocean.mojo	  # x # x # box of density # / # on the sea, # to # s: heave #
 tests/test_flip_diffuse.mojo	  t # diffuse #  spray #  foam #  bubble #  spawned #
 tests/test_flip_diffuse.mojo	dam break # s: spawned #  alive #
+tests/test_flip_solids.mojo	#-D  density #  draught #  expected #  off by # cells
+tests/test_flip_solids.mojo	#-D  extreme #  body # #  water top speed #
 tests/test_fluid3_point.mojo	  k # flux residual #  flux sub-steps #   semi-Lagrangian residual #
 tests/test_fluid_flux.mojo	  k # flux residual #  booked #  KE flux #  | k # flux residual #  | k # semi-Lagrangian KE #
 tests/test_fluid_momentum.mojo	  k # default: residual #  k # default: #  k # fixed: #  booked #  impulse #
@@ -135,3 +137,7 @@ tests/test_world2d.mojo	  scene hash #
 tests/test_world_cloths.mojo	  teleported, held by two bodies : fastest m/s #  off its shape m #
 tests/test_world_cloths.mojo	  yard: bodies #  cloths #  torn #  fastest m/s #
 tests/test_world_f64.mojo	  settling stack, top box |f# - f#|: # nm
+tests/test_world_water.mojo	  # floaters after # s: lowest # m, fastest # m/s, deepest particle # cells
+tests/test_world_water.mojo	  asleep for # ticks, then hit: fastest # m/s
+tests/test_world_water.mojo	  height of the floats less what it should be, in cells: # # # #
+tests/test_world_water.mojo	  raft: fastest particle # m/s, the raft # m/s, lowest cosine of its tilt #

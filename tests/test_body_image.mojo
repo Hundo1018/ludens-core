@@ -157,8 +157,9 @@ def names(text: String) -> List[String]:
 
 def test_columns(mut s: Suite):
     # sleeping, sleep_timer, island: the solver's state of the whole island, kept beside the rows; generation and the two
-    # after it are the slot's; every step sets cscale and struck
-    var out = names("sleeping sleep_timer island generation gen_hwm free cscale struck")
+    # after it are the slot's; every step sets cscale and struck, and the
+    # spread pushes live from `set_push` to the end of the same step
+    var out = names("sleeping sleep_timer island generation gen_hwm free cscale struck spread_force spread_torque")
     var row = field_names[BodyRow[QuatBody6]]()
     row[0] = "bodies"
     var missing = String()
@@ -174,7 +175,7 @@ def test_columns(mut s: Suite):
     var once = names("material_mu material_hz material_zeta drives rules softs tier_iters tier_substeps tier_period")
     var result = names("broken_joints peak_force peak_torque load_force load_torque jsum_f jsum_t jspan jexcess jexcess_up"
                        " sensor_pairs events _prev_keys _prev_peak _cur_keys _cur_peak")
-    var caches = names("cache _held _spare island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega")
+    var caches = names("cache _held _spare _spare2 _clo _chi island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega")
     missing = String()
     var scene = list_columns[Scene]()
     for name in scene:
@@ -235,6 +236,8 @@ def test_rows(mut s: Suite) raises:
     s.eqi(d.record(all, now, zero).n, 0, "which are 0")
     s.eqi(d.record(all, zero, r).n, len(impulses), "all of them")
     s.eqi(d.record(all, sc.joint_row(other), kept).n, 0, "and the next joint is unchanged")
+    sc.any_ext = False
+    sc.step_soft(1.0 / 60, O)  # which counts `any_ext` again
     s.check(sc.any_break and sc.any_ext, "the scene samples its loads and solves its limits again")
 
 

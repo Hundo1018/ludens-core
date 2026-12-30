@@ -28,6 +28,7 @@
 "collision.gpu_narrow" = { status = "pending", issue = 159 }
 "collision.gpu_raycast" = { status = "pending", issue = 159 }
 "collision.hull" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"collision.key_sort" = { status = "internal", reason = "候選對的鍵值排序，宿主不會用到" }
 "collision.manifold_field" = { status = "internal", reason = "由 physics.diffsolver 呼叫：可微的接觸面" }
 "collision.manifold" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.narrow_batch" = { status = "pending", issue = 159 }
@@ -43,6 +44,7 @@
 "diag.draw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.invariant" = { status = "pending", issue = 159 }
 "diag.level" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"diag.local_list" = { status = "internal", reason = "碰撞程式每對物體的暫存清單，宿主不會用到" }
 "diag.log" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.outbox" = { status = "pending", issue = 159 }
 "diag.trace" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
@@ -232,7 +234,7 @@
 "physics.fem_visco" = { status = "pending", issue = 159 }
 "physics.fields" = { status = "exposed" }
 "physics.flip" = { status = "exposed" }
-"physics.flip3" = { status = "pending", issue = 159 }
+"physics.flip_water" = { status = "exposed" }
 "physics.flip_apic" = { status = "pending", issue = 159 }
 "physics.flip_diffuse" = { status = "exposed" }
 "physics.floating" = { status = "pending", issue = 159 }
@@ -242,6 +244,7 @@
 "physics.gpu_cloth" = { status = "pending", issue = 159 }
 "physics.gpu_contact" = { status = "pending", issue = 159 }
 "physics.integrator6" = { status = "pending", issue = 159 }
+"physics.island_work" = { status = "internal", reason = "求解器每步的分組暫存，宿主不會用到" }
 "physics.islands" = { status = "exposed" }
 "physics.joint_ext" = { status = "exposed" }
 "physics.joints6" = { status = "exposed" }
@@ -299,6 +302,7 @@
 "physics2d.dim_tiles" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
 "physics2d.flyby" = { status = "internal", reason = "World2、World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
+"physics2d.spin3" = { status = "internal", reason = "World[3] 每個子步的自由轉動,只經由它使用" }
 "physics2d.gain" = { status = "internal", reason = "World[D] 與 World2 的動能上限,只經由它們使用" }
 "physics2d.motion" = { status = "pending", issue = 194 }
 "physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
@@ -306,6 +310,7 @@
 "physics2d.collide3d" = { status = "internal", reason = "World[3] 的窄相與投射,只經由 dim_world 使用" }
 "physics2d.collide_hull" = { status = "internal", reason = "World[3] 凸包的窄相與投射,只經由 collide3d 使用" }
 "physics2d.collide_ground" = { status = "internal", reason = "World[3] 網格與高度場的窄相與投射,只經由 dim_world 與 collide3d 使用" }
+"physics2d.ground_section" = { status = "internal", reason = "網格與高度場在平面上的截面,只經由 dim_mixed 使用" }
 "physics2d.ground3" = { status = "internal", reason = "World.mesh 與 World.field 的資料,只經由它們使用" }
 "physics2d.hull_plane" = { status = "internal", reason = "凸包在平面上的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
 "physics2d.line3" = { status = "internal", reason = "collide3d 與 collide_hull 共用的線段接觸" }

@@ -48,11 +48,10 @@ them on a plane of any orientation, on either side of it.
  12. A plane seen from the side, gravity in it: a 3D body that goes through it
      stands on the 2D floor with its cross-section, however it leans. A box
      leaning 0 to 85 degrees towards the viewer, its centre in the plane and
-     0.15 m off it on either side, comes to rest on the floor and stays that
-     far from the plane; so does a ball 0.95 of its radius off it on its
-     small section. (23 of the 27 boxes lie flat. Four come to rest leaning
-     40 to 53 degrees, as before the change that this file tests: the floor
-     meets a box on the line through its cross-section only.) Pushed along the
+     0.15 m off it on either side, comes to rest flat on the floor and stays
+     that far from the plane; so does a ball 0.95 of its radius off it on its
+     small section. Of 100 boxes turned any way, on one floor and on a floor
+     of loose 2D blocks, at most 2 stay on an edge (#319). Pushed along the
      normal at 0.2 and 1 m/s, awake and asleep, a ball that stands on the
      floor stands on its section, smaller every tick, until 0.25 s later or
      until it has left the plane, and is never pushed away from the plane.
@@ -74,6 +73,22 @@ them on a plane of any orientation, on either side of it.
  15. A plank that tips over the rim without sliding (friction 20) turns as fast
      as a rigid body about a hinge there, by its energy: within 3 % at 60 Hz
      and 1 % at 240 Hz, from 5 to 40 degrees.
+ 16. A floor in pieces, seen from the side: 200 boxes, 200 hulls and 200 capsules
+     turned any way, their centres up to 0.6 of the smallest half extent off the plane,
+     dropped on a row of static 2D blocks, of loose ones, and on tiles that a
+     block goes on from. None leaves the plane at a joint, as none does on one
+     long block (#427).
+ 17. The same floors, 600 plates 4 to 12 cm thick. One that turns on a corner
+     which is a little past the plane does not lie on the floor's face with
+     that corner: at most 1 of the 2400 leaves the plane (#449).
+ 18. Plates 2 to 5 cm thick that turn on such a floor until they are parallel
+     to the plane: they stand on it all the same. 500 on one long block: none
+     leaves the plane. 40 throws that went wrong before, on a row of blocks and
+     on a row of loose ones: at most 6 do. Those stick in the joint between
+     two blocks, which hold them from the sides only (#449).
+ 19. 20 more such throws on the two rows, which all left the plane while the
+     plate that the plane cuts through its middle could count as lying on the
+     block beside it: at most 3 do (#457).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -84,6 +99,8 @@ from physics2d.shape2d import Poly2, Rot2
 from physics2d.dim_world import Material, Shape3, World
 from physics2d.motion import Motion
 from physics2d.dim_mixed import MixedWorld, Plane3, EntityId
+from physics2d.hull3 import Hull3
+from physics2d.tile2d import Tile, TileGrid2
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0
@@ -277,6 +294,36 @@ def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
             near = min(near, dot(u, u) + dot(v, v))
         apart = max(apart, sqrt(near))
     return (apart, Real(len(way) - 1) * DT, Real(ticks) * DT)
+
+
+def thin_leaves(floor: Int, seed: Int) raises -> Bool:
+    """Does a plate 2 to 4 cm thick (from seed 10000 on, 4 to 5 cm), dropped
+    turned any way on a floor in a plane seen from the side, leave the plane?
+    The thickness goes by the last five digits of the seed."""
+    var d = Dice(UInt64(seed) * 7919)
+    for _ in range(3):
+        _ = d.next(0, 1)
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    if floor == 0:
+        _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    elif floor == 1:
+        for x in range(-7, 8):
+            _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
+    else:
+        for x in range(-5, 6):
+            _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+        _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
+    var lo: Real = 0.01 if seed % 100000 < 10000 else 0.02
+    var hi: Real = 0.02 if seed % 100000 < 10000 else 0.025
+    var thin = Vec3(d.next(0.4, 0.8), d.next(lo, hi), d.next(0.2, 0.6), 0)
+    var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
+    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
+    var b = w.body(e).slot
+    for _ in range(200):
+        w.step(DT)
+        if abs(w.w3.c[b][0]) > 5.2 and w.w3.c[b][1] > -0.2:
+            return False  # past the end of the floor
+    return not (w.w3.c[b][1] > -0.2) or abs(w.w3.c[b][2]) > 1.5
 
 
 def main() raises:
@@ -517,10 +564,31 @@ def main() raises:
             for _ in range(300):
                 side.step(DT)
             var c = side.w3.c[side.body(e).slot]
-            stood += 1 if side.is_sleeping(e) and c[1] > 0.1 and c[1] < 0.305 else 0
+            stood += 1 if side.is_sleeping(e) and min(abs(c[1] - 0.2), abs(c[1] - 0.3)) < 0.005 else 0
             side_worst = max(side_worst, abs(c[2] - off))
-    s.check(stood == 27, "from the side: a leaning box comes to rest on the 2D floor, " + String(stood) + " of 27")
+    s.check(stood == 27, "from the side: a leaning box comes to lie flat on the 2D floor, " + String(stood) + " of 27")
     s.check(side_worst < 0.005, "and stays as far from the plane, off by " + String(side_worst))
+    for loose in range(2):
+        var on_edge = 0
+        for i in range(100):
+            var side = MixedWorld(Vec3(0, -10, 0, 0))
+            if loose == 1:
+                for x in range(-3, 4):
+                    _ = side.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+            _ = side.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.5 - 0.4 * Real(loose)), Rot2.identity(), Motion.static)
+            var u = Real(i)
+            var h = Vec3(0.3 + 0.2 * sin(u), 0.3 + 0.2 * sin(2.3 * u), 0.3 + 0.2 * sin(3.7 * u), 0)
+            var q = Quat(sin(1.3 * u), sin(2.9 * u + 1), sin(4.1 * u + 2), sin(5.3 * u + 3)).normalized()
+            var off = 0.6 * sin(7.1 * u) * min(h[0], min(h[1], h[2]))
+            var e = side.add_3d(Shape3.box(h[0], h[1], h[2]), Vec3(0, 1.2, off, 0), q, Motion.dynamic)
+            for _ in range(400):
+                side.step(DT)
+            var turned = side.w3.q[side.body(e).slot]
+            var flat: Real = 0
+            for k in range(3):
+                flat = max(flat, abs(turned.rotate(Vec3(Real(Int(k == 0)), Real(Int(k == 1)), Real(Int(k == 2)), 0))[1]))
+            on_edge += Int(side.w3.c[side.body(e).slot][1] > -0.2 and flat < 0.995)
+        s.check(on_edge <= 2, "from the side: of 100 boxes " + ("on loose 2D blocks" if loose == 1 else "on one floor") + " at most 2 stay on an edge (" + String(on_edge) + ")")
     var pool = MixedWorld(Vec3(0, -10, 0, 0))
     _ = pool.add_2d(Poly2.box(5, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
     var ball = pool.add_3d(Shape3.sphere(1), Vec3(0, 0.4, 0.95, 0), Quat.identity(), Motion.dynamic)
@@ -669,4 +737,81 @@ def main() raises:
             "a plank " + String(2 * a) + " m long, its centre " + String(d) + " m past the rim, at " + String(hz)
             + " Hz: turned " + String(turned / DEG) + " degrees, its rate off that about a hinge by " + String(worst * 100) + " %",
         )
+
+    # 16, 17. a floor in pieces
+    var plates = 0
+    for kind in range(4):
+        var name = ["one long block", "a row of blocks", "a row of loose blocks", "tiles and a block"][kind]
+        for body in range(4):
+            var gone = 0
+            var d = Dice(UInt64(449) if body == 3 else UInt64(427))
+            for _ in range(600 if body == 3 else 200):
+                var w = MixedWorld(Vec3(0, -10, 0, 0))
+                if kind == 0:
+                    _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+                elif kind == 1:
+                    for x in range(-6, 7):
+                        _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
+                elif kind == 2:
+                    for x in range(-5, 6):
+                        _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
+                    _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
+                else:
+                    var g = TileGrid2(Vec2(-6, -0.5), 0.5, 12, 1)
+                    for x in range(12):
+                        g.set(x, 0, Tile.solid)
+                    w.w2s[0].set_tiles(g^)
+                    _ = w.add_2d(Poly2.box(3, 0.5), Vec2(3, -0.5), Rot2.identity(), Motion.static)
+                var h = Vec3(d.next(0.1, 0.5), d.next(0.1, 0.5), d.next(0.1, 0.5), 0)
+                var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
+                var off = d.next(-0.6, 0.6) * min(h[0], min(h[1], h[2]))
+                if body == 3:
+                    h = Vec3(h[0] + 0.3, h[1] * 0.1 + 0.01, h[2], 0)
+                    off *= 0.1
+                var shape = Shape3.box(h[0], h[1], h[2])
+                if body == 2:
+                    shape = Shape3.capsule(h[0], h[1])
+                elif body == 1:
+                    var cloud = List[Vec3]()
+                    for _ in range(12):
+                        var p = Vec3(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), 0)
+                        cloud.append(p * h * (1 / sqrt(dot(p, p) + 1e-6)))
+                    shape = w.w3.hull(Hull3(cloud))
+                    off *= 0.5
+                var e = w.add_3d(shape, Vec3(0, 1.2, off, 0), q, Motion.dynamic, 1)
+                for _ in range(200):
+                    w.step(DT)
+                var c = w.w3.c[w.body(e).slot]
+                gone += Int((not (c[1] > -0.2) or abs(c[2]) > 1.5) and not abs(c[0]) > 5)  # a capsule may roll off the end
+            if body == 3:
+                plates += gone
+                continue
+            s.check(gone == 0, "200 " + String(["boxes", "hulls", "capsules"][body]) + " on " + String(name) + ": out of the plane " + String(gone))
+    s.check(plates <= 1, "2400 thin plates on the four floors: out of the plane " + String(plates))
+
+    # 18. thinner ones, which turn until they are parallel to the plane
+    var out = 0
+    for k in range(500):
+        out += Int(thin_leaves(0, k))
+    s.eqi(out, 0, "500 plates 2 to 4 cm thick on one long block: out of the plane")
+    out = 0
+    for k in [
+        10, 284, 324, 553, 632, 743, 836, 866, 1160, 1332, 1380, 1393, 1406, 1417, 10673, 11318, 11366, 11367, 11527, 12737
+    ]:
+        out += Int(thin_leaves(1, k))
+    for k in [
+        104, 169, 189, 324, 341, 479, 668, 698, 834, 835, 855, 911, 942, 1045, 10087, 10218, 10542, 11112, 11561, 12512
+    ]:
+        out += Int(thin_leaves(2, k))
+    s.check(out <= 6, "40 throws of them on rows of blocks: out of the plane " + String(out) + " (at most 6)")
+
+    # 19. held by the sides of two blocks, with its middle in the plane
+    out = 0
+    for k in [101270, 212203, 212703]:
+        out += Int(thin_leaves(1, k))
+    for k in [
+        519, 736, 1074, 10972, 100249, 100250, 100443, 100888, 101140, 101209, 101214, 101270, 111028, 112348, 112724, 200706, 200927
+    ]:
+        out += Int(thin_leaves(2, k))
+    s.check(out <= 3, "20 throws of them into the joints between blocks: out of the plane " + String(out) + " (at most 3)")
     s.finish()

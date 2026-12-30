@@ -25,7 +25,7 @@ What a small group rests on is at most its width further away than the group, so
 `fixed` group also stays, or comes, while one that is `wide` and is there lies over it.
 
 Never unloaded: groups with a persistent entity, a drive, a welded fragment of the fractured object, or a compound or other
-shape that a save does not hold. Soft bodies of the scene and water belong to no group. An `UndoLog` refuses to go past an
+shape that a save does not hold. Soft bodies of the scene and water tanks belong to no group: a tank is there, and runs, wherever the viewers are. An `UndoLog` refuses to go past an
 unload, as past any removal it was not told of: an editor that edits does not stream."""
 
 from collision.collider_set import ColliderRow, ShapeKind
@@ -98,7 +98,7 @@ def set_streaming(mut world: EmbedWorld, spec: StreamSpec) raises:
     """Let `stream` decide what is loaded, by `spec`. Can be called again to change it."""
     spec.check()
     if world.water_on:
-        raise Error("set_streaming: the world has a water tank")
+        raise Error("set_streaming: the world has a 2-D water tank")
     world._sync_entities()
     world.stream.spec = spec
     world.stream.on = True

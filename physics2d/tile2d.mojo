@@ -343,7 +343,7 @@ def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> 
     return Bool(ways) and max(dot2(ways.value()[0], n), dot2(ways.value()[1], n)) < _CORNER_SLACK
 
 
-def _flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int:
+def flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int:
     """The edge of cell (x, y) whose normal a contact along `n` has to take:
     one that is exposed and less than 8 degrees from `n`, when the body
     touches the cell where the ground goes straight on into the next one.
@@ -431,7 +431,7 @@ def collide_tile(
     var m = collide(tile, body, speculative)
     if m.count == 0:
         return m
-    var way = _flat_way(grid, x, y, tile, m.normal, under)
+    var way = flat_way(grid, x, y, tile, m.normal, under)
     if way >= 0:
         var on_it = collide_face(tile.vert(way), tile.vert((way + 1) % tile.count), body, speculative)
         if on_it.count > 0:

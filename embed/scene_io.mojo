@@ -14,7 +14,7 @@ format. The file format is the host's: ludens-engine defines it (ludens-engine #
 It holds box, sphere, capsule, hull, mesh and heightfield bodies (dynamic, static, kinematic) with pose, velocity,
 collision layer, host material and host user data, the per-body physics properties (`BodyProps`: friction, restitution,
 damping, gravity scale, speed caps, contact model, sleep, CCD, axis locks), the material table, joints, ropes, cloths, characters,
-entities, gravity, the step and the solver settings. Everything else a world can hold (softs, rules, fractured objects, water,
+water tanks as they are filled at the start, entities, gravity, the step and the solver settings. Everything else a world can hold (softs, rules, fractured objects, the 2-D water tank,
 custom inertia tensors, per-body gravity zones, frozen bodies, pending forces) is REFUSED by `export_scene` with a
 message that names it, never dropped silently.
 
@@ -37,6 +37,7 @@ from ecs.transform import Transform
 from embed.entities import BodyLocal, EntityDim, EntityPersistent, EntityPose, NO_ENTITY, check_dim, pack_entity
 from embed.characters import CharacterSpec, WorldCharacter
 from embed.cloths import ClothPin, ClothSpec, cloth_mesh_error
+from embed.water_tanks import TankSpec, WaterFill
 from embed.ropes import RopeEnd, RopeHold, RopeSpec
 from embed.assets import AssetKind, place_asset, turned
 from embed.world import EmbedWorld, asset_text, pack_body, unpack_body
@@ -167,6 +168,7 @@ struct SceneDoc(Copyable, Movable):
     var joints: List[SceneJoint]
     var ropes: List[SceneRope]
     var cloths: List[SceneCloth]
+    var tanks: List[TankSpec]  # as they start, not how the water runs
     var characters: List[SceneCharacter]
     var entities: List[SceneEntity]  # empty: one plain entity per body
     var members: List[SceneMember]
@@ -182,6 +184,7 @@ struct SceneDoc(Copyable, Movable):
         self.joints = List[SceneJoint]()
         self.ropes = List[SceneRope]()
         self.cloths = List[SceneCloth]()
+        self.tanks = List[TankSpec]()
         self.characters = List[SceneCharacter]()
         self.entities = List[SceneEntity]()
         self.members = List[SceneMember]()
@@ -430,7 +433,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
     if world.fracture_on:
         raise Error("export_scene: the world has a fractured object (not representable in scene v1)")
     if world.water_on:
-        raise Error("export_scene: the world has a water tank (not representable in scene v1)")
+        raise Error("export_scene: the world has a 2-D water tank (not representable in scene v1)")
     if len(world.scene.softs) > 0:
         raise Error("export_scene: the world has soft bodies (not representable in scene v1)")
     if len(world.stream.parcels) > 0:
@@ -466,6 +469,9 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
             pos += 1
     var of_rope = _export_ropes(world, doc_index, doc)
     _export_cloths(world, doc_index, doc)
+    for t in world.tanks:
+        if t.alive:
+            doc.tanks.append(t.spec.copy())
     _export_characters(world, doc_index, doc)
     for c in range(len(world.scene.joints)):
         ref j = world.scene.joints[c]
@@ -787,6 +793,11 @@ def _validate(doc: SceneDoc) raises:
         ref b = doc.bodies[c.body]
         if b.kind != .capsule or not b.kinematic or b.size[0] != c.spec.cfg.radius or b.size[1] != c.spec.cfg.half_height:
             raise Error(at + "its body must be a kinematic capsule with its radius and half height")
+    for k in range(len(doc.tanks)):
+        try:
+            doc.tanks[k].check()
+        except e:
+            raise Error("import_scene: tank " + String(k) + ": " + String(e))
     for k in range(len(doc.cloths)):
         ref c = doc.cloths[k]
         var at = "import_scene: cloth " + String(k) + ": "
@@ -853,7 +864,7 @@ def _validate(doc: SceneDoc) raises:
 
 def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) raises:
     """What `validate_scene` cannot know: that `world` has every asset `doc` names, as the kind the body says, and that no
-    height field is to be turned by `at`, the rotation the scene is added with. Asked before the world changes."""
+    height field or water tank is to be turned by `at`, the rotation the scene is added with. Asked before the world changes."""
     for i in range(len(doc.bodies)):
         ref b = doc.bodies[i]
         if not b.kind.has_asset():
@@ -866,6 +877,8 @@ def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) r
             raise Error(what + asset_text(b.asset) + " is a " + kind.word() + ", not a " + b.kind.word())
         if b.kind == .heightfield and turned(at):
             raise Error(what + "a heightfield cannot be added below a turned parent")
+    if len(doc.tanks) > 0 and turned(at):
+        raise Error("import_scene: a water tank cannot be added below a turned parent")
     for k in range(len(doc.cloths)):
         ref c = doc.cloths[k]
         var what = "import_scene: cloth " + String(k) + ": "
@@ -1046,6 +1059,11 @@ def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPo
             else:
                 pins.append(ClothPin(p.vertex, BodyId(-1, 0), at.then(EntityPose(p.at, Quat.identity())).pos if moved else p.at, True))
         _ = world.add_cloth_asset(c.asset, mesh.pos, mesh.rot, pins, c.spec)
+    for t in doc.tanks:
+        var spec = t.copy()
+        if moved:
+            spec.lo = at.then(EntityPose(spec.lo, Quat.identity())).pos
+        _ = world.add_water_tank(spec^)
     for k in range(len(doc.materials)):
         ref m = doc.materials[k]
         if m.mu >= 0:
@@ -1130,6 +1148,10 @@ def _character_numbers() -> List[String]:
 def _character_counts() -> List[String]:
     """The rows of `CharacterSpec.counts`, in its order."""
     return ["max_slides", "mask", "move_model", "coyote_ticks", "buffer_ticks", "max_jumps"]
+
+
+def _fill_numbers() -> List[String]:
+    return ["x0", "y0", "z0", "x1", "y1", "z1"]
 
 
 def _cloth_numbers() -> List[String]:
@@ -1254,6 +1276,23 @@ def scene_to_fields(doc: SceneDoc) -> List[SceneField]:
                 _push(out, q + "vertex", String(c.pins[i].vertex))
                 _push(out, q + "body", String(c.pins[i].body))
                 _push_vec(out, q + "at", c.pins[i].at)
+    if len(doc.tanks) > 0:
+        _push(out, "tanks.count", String(len(doc.tanks)))
+        for k in range(len(doc.tanks)):
+            var p = "tank." + String(k) + "."
+            ref t = doc.tanks[k]
+            _push_vec(out, p + "lo", t.lo)
+            _push(out, p + "nx", String(t.nx))
+            _push(out, p + "ny", String(t.ny))
+            _push(out, p + "nz", String(t.nz))
+            _push(out, p + "cell", _t(t.cell))
+            _push(out, p + "density", _t(t.density))
+            _push(out, p + "fills", String(len(t.fills)))
+            for i in range(len(t.fills)):
+                ref f = t.fills[i]
+                var n = [f.x0, f.y0, f.z0, f.x1, f.y1, f.z1]
+                for a in range(6):
+                    _push(out, p + "fill." + String(i) + "." + _fill_numbers()[a], String(n[a]))
     if len(doc.materials) > 0:  # only written when the table is not empty, so scenes without one keep their rows
         _push(out, "materials.count", String(len(doc.materials)))
         for k in range(len(doc.materials)):
@@ -1498,6 +1537,25 @@ def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
                 rows.asset(p + "asset"), rows.vec(p + "pos"),
                 Quat(rows.real(p + "rot.x"), rows.real(p + "rot.y"), rows.real(p + "rot.z"), rows.real(p + "rot.w")), pins^, spec,
             ))
+    if rows.has("tanks.count"):
+        var nt = rows.int("tanks.count")
+        if nt < 0:
+            raise Error("scene_from_fields: tanks.count must be >= 0")
+        for k in range(nt):
+            var p = "tank." + String(k) + "."
+            var nf = rows.int(p + "fills")
+            if nf < 0:
+                raise Error("scene_from_fields: `" + p + "fills` must be >= 0")
+            var fills = List[WaterFill]()
+            for i in range(nf):
+                var n = List[Int]()
+                for name in _fill_numbers():
+                    n.append(rows.int(p + "fill." + String(i) + "." + name))
+                fills.append(WaterFill(n[0], n[1], n[2], n[3], n[4], n[5]))
+            doc.tanks.append(TankSpec(
+                rows.vec(p + "lo"), rows.int(p + "nx"), rows.int(p + "ny"), rows.int(p + "nz"), rows.real(p + "cell"), fills^,
+                rows.real(p + "density"),
+            ))
     if rows.has("materials.count"):
         var nm = rows.int("materials.count")
         if nm < 0:
@@ -1640,17 +1698,7 @@ def _check_record(s: SceneBody) raises:
 def refresh_flags(mut world: EmbedWorld):
     """`any_report` and `any_bullet` mean "some live body is flagged"; recompute them so removing the last flagged
     body (or writing its flag off) switches the solver's special case off again, as the setters do."""
-    var any_report = False
-    var any_bullet = False
-    for k in range(len(world.scene.bset.bodies)):
-        if world.scene.bset.is_removed(k):
-            continue
-        if world.scene.bset.report[k]:
-            any_report = True
-        if world.scene.bset.ccd_mode[k] == .bullet:
-            any_bullet = True
-    world.scene.bset.any_report = any_report
-    world.scene.bset.any_bullet = any_bullet
+    world.scene.bset.refresh_flagged()
 
 
 def _write_props(mut world: EmbedWorld, slot: Int, p: BodyProps, refresh: Bool = True):

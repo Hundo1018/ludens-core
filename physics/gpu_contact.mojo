@@ -344,7 +344,7 @@ struct GpuContactSolver(Movable):
     ) raises:
         """One frame of `sc` with the contact solve on the device;
         equivalent to `sc.step(dt, gravity, cfg)` with `cfg.colored=True`."""
-        if len(sc.joints) > 0 or len(sc.drives) > 0 or len(sc.softs) > 0 or cfg.ccd or sc.bset.any_grav:
+        if len(sc.joints) > 0 or len(sc.drives) > 0 or len(sc.softs) > 0 or cfg.ccd or sc.bset.any_grav or len(sc.bset.spread_force) > 0:
             raise Error("GpuContactSolver: joints, drives, soft bodies, CCD and gravity zones are not supported")
         if sc.bset.any_contact_model or cfg.friction_cone != ConeModel.pyramidal or cfg.contact_solver != .per_point or len(sc.material_hz) > 0:
             raise Error("GpuContactSolver: static, rolling and spin friction, per-body and per-material softness, adhesion, the elliptic cone and the block solver are not supported (17.50)")
