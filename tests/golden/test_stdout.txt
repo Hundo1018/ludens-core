@@ -1068,6 +1068,9 @@ query_host[Tag](Health, Mana): 13 entities
    376 hulls of 5 corners land turning on a grid : lowest corner after the first step -2.2344663739204407 mm
    588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 13 | lowest corner -34.29245948791504 mm
 [PASS] hull_irregular - 95 / 95 checks
+--- tests/test_hurt.mojo ---
+  a hit every tick lands at 1 31 61 91  health 80  ticks left 30 29 1 30
+[PASS] hurt - 18 / 18 checks
 --- tests/test_hvp.mojo ---
 Rosenbrock: H v worst relative error 1.7881325e-06  gradient -215.60004 -88.000015
 GA motor x'^3: H v 40.88824 -23.359138  central difference of RevReal gradients 40.874863 -23.35763

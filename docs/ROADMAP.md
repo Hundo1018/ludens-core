@@ -3562,6 +3562,12 @@
 #### 17.71 戰鬥物理 — Wave B
 > **狀態**:✅ 完成(2026-10-13:受擊 / 攻擊體積與去重、三種近戰偵測(seam)、hitscan、彈道投射物(線性 / 二次阻力、分段射線、池化)、帶遮擋的爆炸、hit-stop;
 > 2026-10-17:穿透 / 跳彈、導引與近炸引信、提前量、衝擊波擴張、與動畫事件 / 17.70 傷害 / 破碎的接線、角色走 17.67 累加器的擊退與爆炸推力)。
+> **受擊後的無敵時間(#175 第 3 項,2026-12-30)**:`Rules.set_hit_rule(傷害種類, 被哪些標籤擋下, 命中後給的效果)`;`deal_damage`、`projectile_damage`、技能的傷害都改走 `Rules.hit`。
+> 無敵是一個 `lasting(N)` 效果加上它給的標籤,所以跟著角色的位元組存檔;`Rules.ticks_left` 給閃爍用;`hits_through` 濾掉被擋下的命中,讓擊退也略過;
+> `load_damage_types` 從資料表讀(`physical immune=State.Hurt after_hit=hurt`)。沒設規則時每次命中都算,和以前相同。週期效果(燃燒)不給也不被擋。
+> 參考:Unreal GAS 的 `ImmunityGameplayEffectComponent`(以查詢擋下效果;瞬間效果不能給免疫)、Minecraft 受擊後 10 tick 的 `HurtTime`(盾牌擋下也算、火與部分投射物略過)。
+> `tests/test_hurt.mojo` 18/18:每 tick 打一次、30 tick 無敵,命中落在第 1、31、61、91 tick;存檔讀回後剩 18 tick 不變;故意改錯 12 處都被抓到。
+> wasm gate 新增場景 `hurt`(3 個角色 600 tick):native、wasmtime、node 都是 `af48a87eb8472525`。牆滑、牆跳、衝刺(第 1、2 項)等 17.107 第 4 步的角色控制。
 > 穿透用每個 body 的阻力係數(`set_resistance`),尚未接 17.23 的逐三角形材質 id。
 > **進度註(2026-10-17)**:
 > - `gameplay/projectile.mojo`:命中帶種類(`HIT_STOP / PENETRATE / RICOCHET / FUSE`)與已飛距離(供 17.70 距離衰減)。跳彈:入射角 < `ricochet_deg` 時反射速度乘 `restitution`;
