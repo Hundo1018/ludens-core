@@ -3137,3 +3137,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] teleport_mesh - 21 / 21 checks
 --- tests/test_move_heightfield.mojo ---
 [PASS] move_heightfield - 39 / 39 checks
+--- tests/test_ray_grid_lines.mojo ---
+[PASS] rays on a heightfield's grid lines - 37 / 37 checks
