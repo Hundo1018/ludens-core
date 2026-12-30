@@ -2758,7 +2758,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
 [PASS] entity_follow - 54 / 54 checks
 --- tests/test_entity_events.mojo ---
-  random pile: 56322 deliveries, 853 parent changes, 28 entities left
+  random pile: 59638 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 49 / 49 checks
 --- tests/test_levels.mojo ---
 [PASS] levels - 72 / 72 checks
@@ -3116,6 +3116,8 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] flip_solids - 30 / 30 checks
 --- tests/test_snapshot_switches.mojo ---
 [PASS] snapshot_switches - 48 / 48 checks
+--- tests/test_wake_lost_support.mojo ---
+[PASS] wake_lost_support - 57 / 57 checks
 --- tests/test_ccd_locks.mojo ---
   one free axis, serial : off the line by at most 0.0
   side-on heap, serial : out of the plane by at most 0.0  tipped 0.0
@@ -3130,3 +3132,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] ccd_locks - 18 / 18 checks
 --- tests/test_force_timing.mojo ---
 [PASS] force_timing - 20 / 20 checks
+--- tests/test_teleport_mesh.mojo ---
+[PASS] teleport_mesh - 21 / 21 checks
