@@ -109,6 +109,41 @@ def board(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate: Bo
     return (far, first, False)
 
 
+def spun(board_seed: Int, tiles: Bool, f: Real) raises -> Real:
+    """A board 1 to 3 m long that turns at 30 to 60 rad/s falls at 2 to 60 m/s on a plate 4 m wide. How deep the plate
+    gets into it in 1.5 s, as a part of its least half extent. `f` scales the speed."""
+    var dice = Dice(UInt64(board_seed))
+    for _ in range(3):
+        _ = dice.next(0, 1)
+    var h = Vec3(dice.next(0.04, 0.12), dice.next(0.1, 0.4), dice.next(0.5, 1.5), 0)
+    var q = Quat.from_axis_angle(Vec3(0, 1, 0, 0), dice.next(0, 360) * DEG)
+    var w = MixedWorld(Vec3(0, 0, -10, 0))
+    if tiles:
+        var g = TileGrid2(Vec2(-2, -1), 0.5, 8, 4)
+        for y in range(4):
+            for x in range(8):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    else:
+        _ = w.add_2d(Poly2.box(2, 1), Vec2(0, 0), Rot2.identity(), Motion.static, 1)
+    var i = w.body(w.add_3d(Shape3.box(h[0], h[1], h[2]), Vec3(dice.next(-1.8, 1.8), 0, h[2] + 0.2, 0), q, Motion.dynamic, 1)).slot
+    w.w3.v[i] = Vec3(dice.next(-3, 3), 0, -dice.next(2, 60), 0) * f
+    w.w3.w[i] = Vec3(0, dice.next(30, 60) * (Real(1) if dice.next(0, 1) < 0.5 else Real(-1)), 0, 0)
+    var least = min(h[0], h[1])
+    var most: Real = -9
+    for _ in range(90):
+        w.step(DT)
+        var c = w.w3.c[i]
+        if abs(c[0]) > 4 or abs(c[2]) > 2:
+            continue
+        var back = w.w3.q[i].conjugate()
+        for y in range(-4, 5):
+            for x in range(-40, 41):
+                var l = back.rotate(Vec3(Real(x) * 0.05, Real(y) * 0.25, 0, 0) - c)
+                most = max(most, min(min(h[0] - abs(l[0]), h[1] - abs(l[1])), h[2] - abs(l[2])))
+    return most / least
+
+
 def main() raises:
     var s = Suite("dim_rim")
 
@@ -202,5 +237,24 @@ def main() raises:
                 var got = board(h, at, Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt * DEG), v * f, spin, pull, True, tiles == 1)
                 late += Int(got[0] - h[0] * 0.25 > 0.05)
     s.eqi(late, 0, "two boards that land with a corner 2 cm inside the rim, 84 falls: the rim stays less than 5 cm in")
+
+    # the sweep moves a body along its path with the turn it has at the end of the tick, so nothing held the turn itself:
+    # a board that a rim had set turning by 0.7 radians a tick turned through the plate, and the plate stayed 7 cm in it,
+    # 21 cm by the measure above (#419)
+    var turned = 0
+    for n in range(-20, 21):
+        var f = Real(1) + Real(n) * Real(2e-5)
+        var got = board(Vec3(0.074395925, 0.1982584, 1.6260644, 0), Vec3(0.5386332, 0, 1.617163, 0), Quat.from_axis_angle(Vec3(0, 1, 0, 0), Real(29.36315) * DEG), Vec3(2.8812873, 0, -76.2104, 0) * f, -1.3984237, 10, True)
+        turned += Int(got[0] - Real(0.074395925) * 0.25 > 0.05)
+    s.eqi(turned, 0, "a board that the rim sets turning at 42 rad/s, 41 falls: it does not turn through the plate")
+
+    # seven of 6000 such boards. Before the fix the plate and the tiles got to the middle of each of them at every speed;
+    # over all 6000 on both it was 48, now 15
+    var middle = 0
+    for k in [1506, 2487, 2732, 3756, 5148, 5744, 6500]:
+        for tiles in range(2):
+            for n in range(-5, 6):
+                middle += Int(spun(k, tiles == 1, Real(1) + Real(n) * Real(8e-5)) > 0.75)
+    s.eqi(middle, 0, "boards that turn at 30 to 60 rad/s fall on a plate and on tiles, 154 falls: it never gets to the middle of one")
 
     s.finish()
