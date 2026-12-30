@@ -1557,7 +1557,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
 [PASS] noise - 11 / 11 checks
 --- tests/test_np_reuse.mojo ---
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
-  sleeping stacks + filter change at step 150: copied after the change 2848
+  sleeping stacks + filter change at step 150: copied after the change 2788
   heightfield raised under resting boxes at step 120: box at x 0, y 0.29971966
 [PASS] np_reuse - 12 / 12 checks
 --- tests/test_numerics.mojo ---
