@@ -366,7 +366,16 @@ def _check_as_asset(world: EmbedWorld, i: Int, asset: UInt64) raises:
     var is_static = a.kind != AssetKind.hull or bs.is_static(i)
     var made = ContactScene6[QuatBody6]()
     var id = place_asset(made, a, b.pos, b.q, b.inertia.mass, is_static)
-    if not world.scene.colliders.same_data(world.scene.colliders.row(i), made.colliders, made.colliders.row(id.index())):
+    var row = world.scene.colliders.row(i)
+    var moved = world.scene.kinematic_mesh(i)
+    if a.kind == AssetKind.heightfield and len(moved) > 0:
+        # its heights are still those of the place where it was made: compare it there (#458)
+        var home = Vec3(b.pos[0], -moved[1], b.pos[2], 0)
+        made = ContactScene6[QuatBody6]()
+        id = place_asset(made, a, home, b.q, b.inertia.mass, is_static)
+        if moved[0] == a.ox and moved[2] == a.oz:
+            _ = made.colliders.place_heightfield(made.colliders.row(id.index()).mesh_id, world.scene.colliders.place_of(row))
+    if not world.scene.colliders.same_data(row, made.colliders, made.colliders.row(id.index())):
         raise Error(what + "is not the shape in " + asset_text(asset) + " any more (not representable in scene v1)")
     if not bs.is_static(i) and not _same_inertia(made.bset.bodies[id.index()].inertia, b.inertia):
         raise Error(what + "has a custom inertia tensor (scene v1 derives it from mass and shape)")

@@ -149,20 +149,19 @@ struct MeshPart(Copyable, Movable):
     """What an edit can change in place about a triangle mesh or heightfield, but for the heights (`Ground`). Empty for
     every other shape."""
 
-    var v: List[Real]  # a mesh's vertices
-    var kin: List[Real]  # a kinematic mesh's vertices in the body's frame
+    var v: List[Real]  # a mesh's vertices, a heightfield's origin (`ColliderSet.place_of`)
+    var kin: List[Real]  # the same in the body's frame, of one that moves with its body
     var kin_at: Pose6  # the pose that put them at `v`
     var surface: Surface
 
     def __init__(out self, world: EmbedWorld, i: Int):
         ref sc = world.scene
         var r = sc.colliders.row(i)
-        self.v = List[Real]()
+        self.v = sc.colliders.place_of(r)
         self.kin = List[Real]()
         self.kin_at = Pose6(O, Quat.identity())
         self.surface = sc.colliders.surface_of(r)
-        if r.shape == ShapeKind.trimesh:
-            self.v = sc.colliders.meshes[r.mesh_id].v.copy()
+        if has_part(r.shape):
             var k = sc._kin_index(i)
             if k >= 0:
                 self.kin = sc.kin_local[k].copy()
