@@ -12,7 +12,7 @@ An `AbilityDef` names what activating it needs and does:
     is therefore an ordinary timed effect -- it expires on the rules tick,
     and it is in the actor's bytes, so it survives a save;
   * targets: up to `max_targets`; each gets `damage` of type `dtype`
-    (through `Rules.damage`: resistance, shield, health) and the
+    (through `Rules.hit`: its `HitRule`, resistance, shield, health) and the
     ability's target effects (`add_target_effect`);
   * channel: an optional effect on the caster (`channel_effect`) that runs
     while the ability does; `cancel` ends it early.
@@ -134,7 +134,7 @@ struct Abilities(Movable):
             var t = targets[k]
             var lost = 0
             if d.damage > 0:
-                lost = rules.damage(actors[t], t, d.damage, d.dtype)
+                lost = rules.hit(actors[t], t, d.damage, d.dtype, caster)
             for e in range(self.eff_start[ability], self.eff_start[ability + 1]):
                 _ = rules.apply(actors[t], self.eff[e], caster)
             self.cues.append(Cue(ability, caster, .hit(t, lost)))

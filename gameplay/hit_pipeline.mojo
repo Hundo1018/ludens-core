@@ -6,16 +6,20 @@ and reactions.
     (`gameplay.animator.AnimEvent`, as `tick_animators` sends them); outside
     the window the blade is only tracked, never tested.
   * `deal_damage`: each hit's base damage times the hurtbox's part
-    multiplier goes through `rules.Rules.damage` (resistance, shield,
-    health); every hit is sent as a `DamageEvent` (health lost, killed once)
+    multiplier goes through `rules.Rules.hit` (the type's `HitRule`, then
+    resistance, shield, health); every hit is sent as a `DamageEvent` (health lost, killed once)
     into a `scheduler.events.Channel`.
   * `projectile_damage` (17.70): projectile hits (`projectile.ProjectileHit`,
     which name a scene body) mapped to actors through `body_actor`
     (-1 = not an actor), with linear damage falloff over the distance
     flown (full up to `near`, `far_frac` of it from `far` on), through the
-    same `Rules.damage` and `DamageEvent` channel as melee hits.
+    same `Rules.hit` and `DamageEvent` channel as melee hits.
   * `targets_from_hits`: the distinct owners of a tick's hits, in first-hit
     order -- the target list `abilities.Abilities.activate` takes.
+  * `hits_through`: the hits whose owner's tags do not refuse this damage
+    type (#175: invulnerable for some ticks after a hit). Ask before
+    `deal_damage`, which can give the tag, and pass them to `knockback`, so
+    that a refused hit does not push either.
   * `knockback`: adds the hit direction times a speed to the target's
     `Mover` external-velocity accumulator (17.67), so it is not overwritten
     by walking.
@@ -97,7 +101,7 @@ def deal_damage(
         if h.owner < 0 or h.owner >= len(actors):
             continue
         var was = actors[h.owner].dead
-        var lost = rules.damage(actors[h.owner], h.owner, Int(Real(base) * h.mult), dtype)
+        var lost = rules.hit(actors[h.owner], h.owner, Int(Real(base) * h.mult), dtype, source)
         events.send(DamageEvent(h.owner, h.bone, lost, actors[h.owner].dead and not was, h.point, source))
         total += lost
     return total
@@ -125,7 +129,7 @@ def projectile_damage(
         elif h.travelled > near:
             f = 1 - (1 - far_frac) * (h.travelled - near) / (far - near)
         var was = actors[a].dead
-        var lost = rules.damage(actors[a], a, Int(Real(base) * f), dtype)
+        var lost = rules.hit(actors[a], a, Int(Real(base) * f), dtype, source)
         events.send(DamageEvent(a, -1, lost, actors[a].dead and not was, h.point, source))
         total += lost
     return total
@@ -140,6 +144,15 @@ def targets_from_hits(hits: List[HitResult]) -> List[Int]:
                 seen = True
         if not seen and h.owner >= 0:
             out.append(h.owner)
+    return out^
+
+
+def hits_through(hits: List[HitResult], rules: Rules, actors: List[Actor], dtype: Int) -> List[HitResult]:
+    """The hits on an actor that does not refuse damage of this type now."""
+    var out = List[HitResult]()
+    for h in hits:
+        if h.owner >= 0 and h.owner < len(actors) and not rules.refuses(actors[h.owner], dtype):
+            out.append(h)
     return out^
 
 
