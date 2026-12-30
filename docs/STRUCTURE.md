@@ -677,7 +677,7 @@ Multiple-relaxation-time collision for the D3Q19 lattice (ROADMAP 17.60; d'Humie
 - `def mrt_collide(mut l: Lbm, m: Mrt)`
 - `def mrt_step(mut l: Lbm, m: Mrt)`
 
-## numerics (layer 2) — 13 modules, 47 public declarations
+## numerics (layer 2) — 13 modules, 49 public declarations
 
 ### `numerics/bicgstab.mojo`
 BiCGStab for non-symmetric systems (ROADMAP 17.84).
@@ -685,10 +685,12 @@ BiCGStab for non-symmetric systems (ROADMAP 17.84).
 
 ### `numerics/cg.mojo`
 Conjugate gradients, plain and preconditioned.
+- trait `Preconditioner` — 0 methods
 - struct `CgResult` — 0 methods
 - `def cg[Op: LinearOperator](a: Op, b: List[Float32], mut x: List[Float32], tol: Float32 = 9.9999999999999995E-7, max_iters: Int = Int(0)) -> CgResult`
 - `def jacobi_solve[Op: LinearOperator](a: Op, b: List[Float32], mut x: List[Float32], iters: Int) -> Real`
 - `def pcg[Op: LinearOperator](a: Op, b: List[Float32], mut x: List[Float32], tol: Float32 = 9.9999999999999995E-7, max_iters: Int = Int(0)) -> CgResult`
+- `def pcg_with[Op: LinearOperator, M: Preconditioner](a: Op, m: M, b: List[Float32], mut x: List[Float32], tol: Float32 = 9.9999999999999995E-7, max_iters: Int = Int(0)) -> CgResult`
 
 ### `numerics/cholesky.mojo`
 Sparse Cholesky and incomplete Cholesky (ROADMAP 17.84).
