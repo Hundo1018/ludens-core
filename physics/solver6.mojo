@@ -3395,6 +3395,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.cone = cfg.friction_cone
         self.bset.block = cfg.contact_solver == ContactSolve.block
         self.bset.block_hit_speed = cfg.block_hit_speed
+        self.bset.blow_iters = cfg.blow_iters
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         self._reset_joint_sums()
         debug_assert(cfg.substeps >= 1, "ContactScene6.step: cfg.substeps must be >= 1")
