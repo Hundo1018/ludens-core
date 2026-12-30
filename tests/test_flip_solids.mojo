@@ -9,7 +9,8 @@ from std.os import getenv
 from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
-from physics.flip_water import FlipWater, FluidBody, FluidSolids, _Cover
+from numerics.cg import pcg_with
+from physics.flip_water import FlipWater, FluidBody, FluidSolids, _Cover, _WaterLaplacian, _WaterMic, _balance
 
 comptime G: Real = 9.8
 
@@ -308,7 +309,7 @@ def even_exchange[D: Int](mut s: Suite) raises:
 
 def thrown[D: Int](mut s: Suite, fine: Int, limit: Real) raises:
     """A box thrown sideways at 2 m/s under water: what it loses, the water and the walls get. The grid's share is exact
-    (`even_exchange`); the particles take it over with an error that shrinks with the cells."""
+    (`even_exchange`), and `FlipWater._owed` hands the particles what their weights miss of it: 3 to 19 % without."""
     var name = String(D) + "-D "
     var dx = Real(0.05) / Real(fine)
     var half = Vec3(0.15, 0.15, 0.15, 0)
@@ -331,9 +332,51 @@ def thrown[D: Int](mut s: Suite, fine: Int, limit: Real) raises:
         for q in range(w.count()):
             water += w.pu[q] * m
         worst = max(worst, abs(water + mass * body[0].vel[0] - 2 * mass - walls) / (2 * mass))
-    print(name, "box of", 6 * fine, "cells thrown: speed 2 ->", body[0].vel[0], " worst momentum error", worst, "of its own")
+    print(name, "box of", 6 * fine, "cells thrown: speed 2 ->", body[0].vel[0])
     s.check(body[0].vel[0] < 1.5 and body[0].vel[0] > 0, name + "the water slows a thrown box")
     s.check(worst < limit, name + "momentum of box + water - walls changes < " + String(Int(limit * 100 + 0.5)) + " %")
+
+
+def toss[D: Int](off: Real, turn: Real, speed: Real, ratio: Real, dt: Real, ball: Bool) raises -> Real:
+    """The worst momentum error of a body thrown under water, over 0.4 s or until it reaches the wall."""
+    var dx = Real(0.05)
+    var shapes = Shapes(D == 3)
+    shapes.add(Vec3(0.41 + off, 0.37 - off, Real(0.41) + off if D == 3 else Real(0), 0), Vec3(0.15, 0, 0, 0) if ball else Vec3(0.15, 0.15, 0.15, 0), turn)
+    var w = tank[D](32, 20, 16, dx, 0.7)
+    clear_inside(w, shapes)
+    var body = List[FluidBody]()
+    body.append(box_body[D](shapes.c[0], Vec3(0.15, 0.15, 0.15, 0), 1000 * ratio))
+    body[0].vel = Vec3(speed, 0, 0, 0)
+    var mass = 1 / body[0].inv_mass
+    var m = Real(1000) * (dx / 2) ** D
+    var walls = Real(0)
+    var worst = Real(0)
+    for _ in range(Int(0.4 / dt)):
+        if body[0].pos[0] + body[0].vel[0] * dt > 1.34:
+            break
+        w.step_with(shapes, body, dt)
+        walls += wall_push(w, dt)
+        var water = Real(0)
+        for q in range(w.count()):
+            water += w.pu[q] * m
+        worst = max(worst, abs(water + mass * body[0].vel[0] - speed * mass - walls) / (speed * mass))
+    return worst
+
+
+def throws(mut s: Suite) raises:
+    """Light and slow (the water it stirs outweighs it), heavy and fast, a tick of 1/60 s, turned, off the grid, round."""
+    var worst = Real(0)
+    for k in range(3):
+        for ball in range(2):
+            var off = 0.0083 * Real(k)
+            var turn = 0.35 * Real(k)
+            worst = max(worst, toss[2](off, turn, 0.5, 0.3, 0.004, ball == 1))
+            worst = max(worst, toss[2](off, turn, 0.5, 0.3, 1.0 / 60, ball == 1))
+            worst = max(worst, toss[2](off, turn, 8, 3, 0.004, ball == 1))
+            worst = max(worst, toss[2](off, turn, 2, 1, 1.0 / 60, ball == 1))
+    worst = max(worst, toss[3](0.01, 0.4, 0.5, 0.3, 1.0 / 60, False))
+    worst = max(worst, toss[3](0.01, 0.4, 2, 1, 1.0 / 60, True))
+    s.check(worst < 0.01, "26 throws from 0.5 to 8 m/s, 0.3 to 3 times the water's density: momentum kept within 1 %")
 
 
 def dam_break[D: Int](mut s: Suite) raises:
@@ -415,6 +458,36 @@ def extreme[D: Int](mut s: Suite) raises:
     s.check(ok, name + "fast entry, half outside, filling the tank, no water, density 0.001: all finite, water in the tank")
 
 
+def shut_in(mut s: Suite) raises:
+    """A row of 40 cells with air at its end, two cells and one cell shut in by solids, all with more in them than fits:
+    without `_balance` there is no solution, and the row's part of it is lost too."""
+    var n = 43
+    var op = _WaterLaplacian(4, n)
+    var airy = List[Bool](length=n, fill=False)
+    airy[39] = True
+    op.diag[39] = 1
+    for q in range(n - 2):
+        if q == 39:
+            continue
+        op.off[4 * q + 1] = q + 1
+        op.coef[4 * q + 1] = 1
+        op.off[4 * (q + 1)] = q
+        op.coef[4 * (q + 1)] = 1
+        op.diag[q] += 1
+        op.diag[q + 1] += 1
+    var rhs = List[Real](length=n, fill=0.25)
+    rhs[40] = 0.05
+    _balance(op, airy, rhs)
+    var x = List[Real](length=n, fill=0)
+    var r = pcg_with(op, _WaterMic(op), rhs, x, 1e-5, 200)
+    # the row: x falls by 0.25 more in every cell towards the air
+    var worst = Real(0)
+    for q in range(40):
+        worst = max(worst, abs(x[q] - 0.25 * Real(40 * 41 - q * (q + 1)) / 2))
+    s.check(r.converged and worst < 0.01, "water shut in by solids does not keep the rest of it from spreading")
+    s.check(abs(x[41] - x[40] - 0.1) < 1e-4 and x[42] == 0 and rhs[42] == 0, "it evens out inside its pocket, and a lone cell stays")
+
+
 def main() raises:
     var s = Suite("flip_solids")
     var only = Int(getenv("PART", "-1"))
@@ -432,11 +505,13 @@ def main() raises:
     if only < 0 or only == 3:
         even_exchange[2](s)
         even_exchange[3](s)
-        thrown[2](s, 1, 0.12)
-        thrown[2](s, 2, 0.05)
-        thrown[3](s, 1, 0.2)
+        thrown[2](s, 1, 0.01)
+        thrown[2](s, 2, 0.01)
+        thrown[3](s, 1, 0.01)
+        throws(s)
         dam_break[2](s)
         dam_break[3](s)
         paddle[2](s)
         paddle[3](s)
+    shut_in(s)
     s.finish()

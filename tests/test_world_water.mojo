@@ -98,8 +98,16 @@ def outside(w: EmbedWorld) -> Int:
     return n
 
 
+def mean_height(w: EmbedWorld) -> Real:
+    ref f = w.tanks[0].water
+    var sum = Float64(0)
+    for q in range(f.count()):
+        sum += Float64(f.py[q])
+    return Real(sum / Float64(f.count()))
+
+
 def deepest(w: EmbedWorld) raises -> Real:
-    """How far inside a body a particle is at most, in cells. The bodies moved after the water did, by a tick."""
+    """How far inside a body a particle is at most, in cells."""
     var poses = w.scene.query_poses()
     var worst = Real(0)
     for p in w.water_points(0):
@@ -314,7 +322,18 @@ def extremes(mut s: Suite) raises:
         out += outside(w)
     s.check(ok, "20 m/s, a lid over the tank, no water, all solid, tilted gravity: finite")
     s.check(out == 0, "and no particle leaves the tank")
-    print("  20 m/s: deepest particle in the body", round(deep, 2), "cells")
+    s.check(deep < 0.5, "at 20 m/s no particle gets deeper than half a cell into the box")
+    # and onto the bottom, which a box heavier than water reaches: only the tick it lands in can go deeper
+    var late = 0
+    for k in range(2):
+        var w = EmbedWorld(DT, v(0, -G, 0))
+        basin(w, 12, 16, 12, 8, 0.1)
+        var h = w.add_box(v(0.6, 1.1, 0.6), v(0.2, 0.2, 0.2), 192, False)
+        w.set_velocity(h, v(0, Real(-5) if k == 0 else Real(-20), 0), v(5, 3, 1))
+        for _ in range(90):
+            w.physics_tick()
+            late += 1 if deepest(w) > 0.5 else 0
+    s.check(late <= 1, "a box of 3 times the density thrown to the bottom: deeper for one tick at most")
 
 
 def crowd(mut s: Suite) raises:
@@ -334,18 +353,26 @@ def crowd(mut s: Suite) raises:
     var ok = True
     var deep = Real(0)
     var out = 0
+    var iters = 0
+    var solved = True
+    var sunk = Real(1e9)
     for t in range(1800):
         w.physics_tick()
+        iters += w.tanks[0].water.last.iters
+        solved = solved and w.tanks[0].water.last.converged
         if t % 60 == 59:
             ok = ok and finite(w)
             deep = max(deep, deepest(w))
             out += outside(w)
+            sunk = min(sunk, mean_height(w))
+    s.check(sunk > 0.345, "and the water keeps its volume: its mean height never falls below the 0.35 m it started with")
     var low = Real(1e9)
     var fast = Real(0)
     for h in w.bodies():
         if not w.scene.bset.is_static(slot(h)):
             low = min(low, w.state(h).pos[1])
             fast = max(fast, length(w.state(h).vel))
+    s.check(solved and iters < 30 * 1800, "the pressure converges in every tick, in under 30 iterations on average (80 with the diagonal alone)")
     print("  50 floaters after 30 s: lowest", round(low, 3), "m, fastest", round(fast, 3), "m/s, deepest particle", round(deep, 2), "cells")
     s.check(ok and out == 0, "50 mixed floaters for 30 s: finite, no particle outside")
     s.check(deep < 0.5, "no particle deeper than half a cell in a body")
