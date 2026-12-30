@@ -246,4 +246,22 @@ def main() raises:
     for _ in range(30):
         sz.step_soft(DT, ZERO)
     s.check(sz.angular_velocity(w3)[2] == 0, "motor with zero torque applies nothing")
+
+    # 4. Many: adding and changing joints costs the same for each, however many there are (#459)
+    var n = 2000
+    var sc = ContactScene6[QuatBody6]()
+    for i in range(n + 1):
+        _ = sc.add_sphere(QuatBody6.at_rest(Vec3(Real(i), 0, 0, 0), Inertia3.sphere(1, 0.2)), 0.2, False)
+    for i in range(n):
+        var j = sc.add_joint(Joint6.hinge(i, i + 1, Vec3(0.5, 0, 0, 0), Vec3(-0.5, 0, 0, 0), Vec3(0, 0, 1, 0)))
+        sc.set_joint_limits(j, -1, 1)
+    s.eqi(sc.ext_looks, 0, "adding and limiting 2000 joints looks at none of the others")
+    sc.step_soft(DT, ZERO)
+    s.eqi(sc.ext_looks, n, "the next step looks at each once")
+    sc.step_soft(DT, ZERO)
+    s.eqi(sc.ext_looks, n, "a step without a change at none")
+    sc.set_joint_limits(5, -2, 2)
+    sc.set_joint_limits(6, -2, 2)
+    sc.step_soft(DT, ZERO)
+    s.eqi(sc.ext_looks, 2 * n, "and after changes at each once more")
     s.finish()

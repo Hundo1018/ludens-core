@@ -20,7 +20,7 @@ box, 180 steps of 1/60 s, sleeping on.
      ROADMAP 17.19 the boxes and the capsule drifted by up to 3.1e-5: box
      axes were taken as act(unit) - act(0), rounding against the position,
      and two manifold tolerances were absolute lengths.)
-  3. Extreme: s = 2^-7 and 2^10, same; and the control -- the s = 2^7
+  3. Extreme: s = 2^-10, 2^-7 and 2^10, same; and the control -- the s = 2^7
      scene stepped WITHOUT UnitScale deviates by more than 0.1.
 """
 
@@ -81,7 +81,7 @@ def main() raises:
     var one = _run(1, UnitScale(1).apply(base))
     s.check(_worst(ref1, one) == 0, "UnitScale(1) is bit-identical to the plain config")
 
-    for k in [-7, -3, 4, 7, 10]:
+    for k in [-10, -7, -3, 4, 7, 10]:
         var sc = Real(1)
         if k > 0:
             for _ in range(k):

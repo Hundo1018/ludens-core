@@ -34,7 +34,8 @@ into or through static geometry.
 `World2`, so the two must give the same `hash()` as long as no body is swept;
 `benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
 time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6` yet: no gyroscopic term.
+replacement for `solver6` yet. A 3D body turns freely between impulses by
+`spin3.spin_on`, which keeps its angular momentum and energy.
 Its manifold points have no feature ids; warm starting matches them by
 position (`match_points`).
 """
@@ -132,6 +133,7 @@ from .shape3d import Shape3
 from .collide3d import cast3, collide3
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .flyby import GRAZE, PUSHES, Way, circle_passes, circle_passes_tile, stays_off
+from .spin3 import rate_at, spin_on
 from .motion import Motion
 from .tile2d import TileGrid2, Tile, collide_tile, solid_for_cast, ONE_WAY_TOLERANCE
 
@@ -221,6 +223,7 @@ comptime MATCH_DISTANCE: Real = 0.02  # metres (`match_points`)
 comptime MANIFOLD_MAX = 8  # no manifold has more points than this
 comptime REBOUND_SLACK: Float64 = 1e-5  # rounding of a clean bounce, relative (`Rebounds.scale`)
 comptime SWEEP_INSET: Real = 0.25
+comptime FAR_HEAVIER: Real = 10  # times the mass: `_sweep_moving` takes such a body for a wall
 # Bodies that moved less than this part of their inner radius are not swept
 # (Box2D v3's safety factor).
 comptime SWEEP_MIN_MOVE: Real = 0.5
@@ -3237,6 +3240,12 @@ struct World[D: Int](Movable):
                 self._apply[rich](ct.a, ct.b, sp.ra, sp.rb, t * imp)
                 self.points[p] = sp
 
+    @always_inline
+    def _turns_freely(self, i: Int) -> Bool:
+        """A 3D body whose rate changes while its angular momentum does not."""
+        var it = rebind[Vec3](self.inertia[i])
+        return self.motion[i] == Motion.dynamic and not self.fixed_rot[i] and not (self._locks and self.locked[i]) and not (it[0] == it[1] and it[1] == it[2])
+
     def _integrate_positions(mut self, h: Real):
         """The world inverse inertia stays as `_prepare` saw it until the
         tick ends: the effective masses of the contacts were computed with
@@ -3245,6 +3254,11 @@ struct World[D: Int](Movable):
         for k in range(len(self._active)):
             var i = self._active[k]
             self.c[i] = self.c[i] + self.v[i] * h
+            comptime if Self.D == 3:
+                if self._turns_freely(i):
+                    var q = spin_on(rebind[Quat](self.q[i]), rebind[Quat](self.q0[i]), rebind[Vec3](self.w[i]), rebind[Vec3](self.inertia[i]), h)
+                    self.q[i] = rebind[Self.R](q)
+                    continue
             self.q[i] = rot_integrate[Self.D](self.q[i], self.w[i], h)
 
     def _restitution(mut self):
@@ -3585,13 +3599,27 @@ struct World[D: Int](Movable):
             var by = self.c[j] - self.c0[j]
             if vdot[Self.D](go - by, go - by) <= least * least:
                 continue  # side by side: neither comes far into the other
+            if self.inv_m[i] * FAR_HEAVIER < self.inv_m[j] and vdot[Self.D](go, go) < vdot[Self.D](by, by):
+                continue  # the other is lighter and faster: it is held, and does not take this one along
             if not AABB[Self.D](min(lo, lo - by), max(hi, hi - by)).overlaps(self._box(j)):
                 continue
-            if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or self._pushed_apart(i, j) or not self._pair_ok(i, j):
+            if j == i or self.sensor[j] or self.one_way[j] or self.one_way[i] or not self._pair_ok(i, j):
+                continue
+            # a body that nothing moves, or one far heavier and slower, holds this one as a wall does. Of two others,
+            # one far heavier, that a contact pushed apart already none is held: a weight would take the plate under
+            # it along
+            var as_wall = self.motion[j] == Motion.kinematic or (
+                self.inv_m[j] * FAR_HEAVIER < self.inv_m[i] and vdot[Self.D](by, by) * 4 < vdot[Self.D](go, go)
+            )
+            var uneven = max(self.inv_m[i], self.inv_m[j]) > FAR_HEAVIER * min(self.inv_m[i], self.inv_m[j])
+            if not as_wall and uneven and self._pushed_apart(i, j):
                 continue
             var target = shape_place[Self.D](
                 self.shape[j], self.c0[j] - rot_rotate[Self.D](self.q[j], self.local_center[j]), self.q[j]
             )
+            if as_wall:
+                go = by + self._along_moving(core, ball, go - by, target)
+                continue
             var h = self._cast_core(core, ball, go - by, target)
             if h.hit and h.t < 1:
                 go = by + (go - by) * max(h.t, Real(0))
@@ -3599,6 +3627,31 @@ struct World[D: Int](Movable):
             # it may not be put into a wall for that
             var back = Self.V(0)
             go = go * self._sweep_fraction(i, go, inner, back)
+        return go
+
+    def _along_moving(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> Self.V:
+        """How far a body gets on its way `d` past one solid. What it touches
+        already does not end its way: it goes on along that, as in
+        `_sweep_along`."""
+        var go = d
+        var touched = List[Self.V]()
+        for turn in range(4):
+            var h = self._cast_core(core, ball, go, target)
+            var n: Self.V
+            if not h.hit:
+                n = self._turned_into(core, ball, go, target)
+                if n == Self.V(0):
+                    return go
+            elif h.t > 0:
+                return go * min(h.t, Real(1))
+            else:
+                n = self._normal_at(ball, target)
+            if vdot[Self.D](n, n) == 0 or turn == 3:
+                return Self.V(0)
+            touched.append(n)
+            go = way_along[Self.D](d, touched)
+            if vdot[Self.D](go, go) == 0:
+                return go
         return go
 
     def _sweep_fraction(mut self, i: Int, d: Self.V, inner: Real) -> Real:
@@ -3625,6 +3678,13 @@ struct World[D: Int](Movable):
             if self.sensor[j] or not self._pair_ok(i, j):
                 continue
             var h = self._cast_core(core, ball, d, self.world_shape[j])
+            if not h.hit and best > 0 and not self.one_way[j]:
+                # it turned into it since the last tick: it goes on along that
+                var n = self._turned_into(core, ball, d, self.world_shape[j])
+                if n != Self.V(0):
+                    best = 0
+                    at = n
+                    continue
             if h.hit and h.t < best:
                 if self.one_way[j]:
                     if h.normal[1] < Real(0.7) or self.drop_ticks[i] > 0:
@@ -3660,6 +3720,18 @@ struct World[D: Int](Movable):
         """The normal of `target` where a ball touches it, toward the ball."""
         var m = shape_collide[Self.D](target, ball, SPECULATIVE)
         return man_normal[Self.D](m) if man_count[Self.D](m) > 0 else Self.V(0)
+
+    def _turned_into(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> Self.V:
+        """The normal toward a body whose core overlaps `target` where its way
+        `d` begins, and goes deeper; 0 for any other. The core touched it at
+        the end of the last tick, and the body has turned since."""
+        if not ball_center_outside[Self.D](ball, target):
+            return Self.V(0)
+        var m = shape_collide[Self.D](target, core, Real(0))
+        if man_count[Self.D](m) == 0:
+            return Self.V(0)
+        var n = man_normal[Self.D](m)
+        return n if vdot[Self.D](n, d) < 0 else Self.V(0)
 
     @always_inline
     def _cast_core(self, core: Self.S, ball: Self.S, d: Self.V, target: Self.S) -> _SweepHit:
@@ -3698,14 +3770,16 @@ struct World[D: Int](Movable):
                 self.counters.incr(NAN_QUARANTINED)
             comptime if Self.D != 2:
                 if self.motion[i] == Motion.dynamic:
-                    # The spin was solved with the inertia at q0. Where it
-                    # changed on the way to q it can stand for more energy
-                    # there (free spin turns about itself and does not).
-                    var z = Self.V(0)
-                    var before = kinetic[Self.D](0, self.inertia[i], self.q0[i], z, self.w[i])
-                    var after = kinetic[Self.D](0, self.inertia[i], self.q[i], z, self.w[i])
-                    if after > before * (1 + REBOUND_SLACK):
-                        self.w[i] = self.w[i] * Real(sqrt(before / after))
+                    # the solver held the momentum over the inertia at q0
+                    if self._turns_freely(i):
+                        self.w[i] = rebind[Self.B](rate_at(rebind[Quat](self.q[i]), rebind[Quat](self.q0[i]), rebind[Vec3](self.w[i]), rebind[Vec3](self.inertia[i])))
+                    else:
+                        # locked axes: the same rate can stand for more energy at q
+                        var z = Self.V(0)
+                        var before = kinetic[Self.D](0, self.inertia[i], self.q0[i], z, self.w[i])
+                        var after = kinetic[Self.D](0, self.inertia[i], self.q[i], z, self.w[i])
+                        if after > before * (1 + REBOUND_SLACK):
+                            self.w[i] = self.w[i] * Real(sqrt(before / after))
                 self._place_inertia(i)
         if self.continuous:
             self._sweep()

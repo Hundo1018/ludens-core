@@ -10,6 +10,10 @@ runs the items last to first. Every run's exact snapshot
 (`scene_to_bytes`) must be equal: island runs to the island path dispatched
 serially (the island schedule itself differs from the global sweep), colour
 runs to the plain serial `cfg.parallel = False` step.
+
+Edges: a fan-out over 0 items runs nothing, over 1, 2 and 1000 items it runs
+each item exactly once, under every dispatcher; and the step of a world with
+no body, one body and one island is the same under every dispatcher.
 """
 
 from harness.runner import Suite
@@ -18,7 +22,7 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.solver_config import SolverConfig
 from physics.serialize import scene_to_bytes
-from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
+from scheduler.dispatch import Dispatch, HostPool, Opaque, Task, TaskFn, dispatch_for
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -46,6 +50,53 @@ def run(cfg: SolverConfig) raises -> List[UInt8]:
     return scene_to_bytes(sc)
 
 
+struct Count(Task):
+    """Item i adds 1 to slot i."""
+
+    var hits: List[Int]
+
+    def __init__(out self, n: Int):
+        self.hits = List[Int](length=n, fill=0)
+
+    def run(self, i: Int):
+        self.hits.unsafe_ptr().unsafe_mut_cast[True]().unsafe_offset(i)[] += 1
+
+
+def small_world(boxes: Int, d: Dispatch, on: Bool) raises -> List[UInt8]:
+    """No body at all (-1), or a floor with 0 or more boxes in one column."""
+    var sc = ContactScene6[QuatBody6]()
+    if boxes >= 0:
+        _ = sc.add(QuatBody6.at_rest(Vec3(0, -0.5, 0, 0), Inertia3.box(1, 5, 0.5, 5)), Vec3(5, 0.5, 5, 0), True)
+    for j in range(boxes):
+        _ = sc.add(QuatBody6.at_rest(Vec3(0, 0.3 + 0.52 * Real(j), 0, 0), Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    var cfg = SolverConfig()
+    cfg.parallel = on
+    cfg.dispatch = d
+    for _ in range(30):
+        sc.step(DT, Vec3(0, -9.8, 0, 0), cfg)
+    return scene_to_bytes(sc)
+
+
+def edges(mut s: Suite, names: List[String]) raises:
+    var ds: List[Dispatch] = [
+        Dispatch.parallel(), Dispatch.serial(), Dispatch.reverse(), Dispatch.host(HostPool(host_reverse, None)), Dispatch.work_stealing(),
+    ]
+    for k in range(len(ds)):
+        var once = True
+        for n in [0, 1, 2, 1000]:
+            var task = Count(1000)
+            dispatch_for(ds[k], task, n)
+            for i in range(1000):
+                if task.hits[i] != (1 if i < n else 0):
+                    once = False
+        s.check(once, names[k] + ": 0, 1, 2 and 1000 items each run exactly once")
+        var same = True
+        for boxes in [-1, 0, 1, 6]:
+            if small_world(boxes, ds[k], True) != small_world(boxes, ds[k], False):
+                same = False
+        s.check(same, names[k] + ": no body, only a floor, one box, one column step as without a fan-out")
+
+
 def main() raises:
     var s = Suite("dispatch")
     var base_cfg = SolverConfig()
@@ -57,6 +108,7 @@ def main() raises:
     names.append("reverse")
     names.append("host (C ABI, reversed)")
     names.append("work stealing")
+    edges(s, names)
     for mode in range(2):
         var island_ref = List[UInt8]()
         for k in [1, 0, 2, 3, 4]:

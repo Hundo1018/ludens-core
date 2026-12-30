@@ -18,7 +18,7 @@ wide, stands on seams and over holes, and the sides of cells are nearer than the
   4. Bodies that move in the plane, centred on it, in random maps, also from a place where only their centre is free:
      none leaves the plane.
   5. A body that starts inside a wall stays in the plane, as a 2D body does there.
-  6. 25 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
+  6. 21 scenes of the families above, of planks that come up through a hole, of long boxes that spin at up to 300 rad/s
      and of boxes that a block pushes at a wall: each goes wrong when one rule is left out.
 """
 
@@ -234,9 +234,10 @@ def spins(mut dice: Dice) raises -> Fate:
 
 def goes_wrong(which: Int) raises -> Bool:
     """Scene `which` % 1000 of the family `which` // 1000: 1 a ball sunk over holes, 2 over rows, 3 a plank that comes
-    up through a hole, 4 a ball that flies into a row, 5 a long box that spins."""
-    var kind = which // 1000
-    var dice = Dice(UInt64(which % 1000 + 100000 * kind))
+    up through a hole, 4 a ball that flies into a row, 5 a long box that spins. From 100000 up `which` is the
+    seed itself, its first digit the family."""
+    var kind = which // 1000 if which < 100000 else which // 100000
+    var dice = Dice(UInt64(which % 1000 + 100000 * kind if which < 100000 else which))
     var f = rolls_sunk(dice, kind) if kind < 3 else (turns_up(dice) if kind == 3 else (in_slot(dice) if kind == 4 else spins(dice)))
     return f.hang > 3 or f.inside > (0 if kind == 3 else 4) or f.past > 0 or f.slower > 0.5 or f.free > 2
 
@@ -437,10 +438,11 @@ def main() raises:
     s.eqi(past, 0, what + ": the centre goes through a solid cell")
     s.check(gain < 1.05, what + ": the most kinetic energy over the first, without gravity " + String(gain))
 
-    # 6. scenes that go wrong without one of the rules
+    # 6. scenes that go wrong without one of the rules. Each was run with its first velocity changed by up to 2e-5 of
+    # itself, 41 times on x86-64 with and without FMA and on arm64: none goes wrong with all rules
     var scenes: List[Int] = [
         1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3501, 4027, 4251, 4280, 4635, 5006,
-        5309, 5500, 5518,
+        5126, 5500, 303088,
     ]
     bad = ""
     for which in scenes:

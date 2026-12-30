@@ -187,4 +187,18 @@ def main() raises:
     except:
         errs += 1
     s.check(errs == 3, "corrupted, truncated, wrong version: raise")
+    # a log that is not UTF-8 under a checksum that fits (#498)
+    var log_bytes = blob.copy()
+    log_bytes[24] = 0xFF  # after magic, version and the length of the log
+    var sum = UInt64(0xCBF29CE484222325)
+    for i in range(len(log_bytes) - 8):
+        sum = (sum ^ UInt64(log_bytes[i])) * UInt64(0x100000001B3)
+    for k in range(8):
+        log_bytes[len(log_bytes) - 8 + k] = UInt8((sum >> UInt64(8 * k)) & 0xFF)
+    var why = String("")
+    try:
+        _ = unpack(log_bytes)
+    except e:
+        why = String(e)
+    s.check(why.find("not UTF-8") is not None, "a log that is not UTF-8 is refused, and says why")
     s.finish()
