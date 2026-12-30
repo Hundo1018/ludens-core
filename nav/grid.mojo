@@ -18,8 +18,8 @@ so the same input gives the same path on every platform. With orthogonal moves e
 Dial's bucket queue (`BucketQueue`), which pops in the same (key, index) order: same paths, about 38 % less time.
 `find_many[D]`: many A* queries over worker threads, equal to running them in order (serial under `LUDENS_SERIAL`).
 `flow_many[D]`: many flow fields (one per goal set) over worker threads, equal cell by cell to building them in order.
-`find(..., jump=True)`: Jump Point Search (Harabor & Grastien 2011) on D = 2 with diagonal moves and one cost on
-every passable cell: the same cost as A*, about a tenth of the cells expanded; elsewhere `jump` is plain A*.
+`find(..., jump=True)`: Jump Point Search (Harabor & Grastien 2011) for diagonal moves and one cost on every passable
+cell: the same cost as A* with fewer cells expanded (`nav.grid_jump`); elsewhere `jump` is plain A*.
 
 `field_of_view[D]`: a cell within `radius` (centre distance) is visible when the segment between the two cell centres
 enters the interior of no blocked cell other than the target (blocked targets are visible: you see the wall). The walk
@@ -38,6 +38,7 @@ from std.sys import num_physical_cores
 from std.sys.defines import get_defined_bool
 from max.algorithm import parallelize
 from geometry.vec import Real
+from nav.grid_jump import NOTHING, JumpMap
 from nav.path import MinHeap
 
 # `-D LUDENS_SERIAL=True` (the wasm build, scheduler.build_opts): `find_many` runs on the calling thread.
@@ -388,73 +389,6 @@ def reachable[D: Int](g: GridMap[D], a: Cell, b: Cell, diagonal: Bool = False) -
     return False
 
 
-def _sign(v: Int) -> Int:
-    return 1 if v > 0 else (-1 if v < 0 else 0)
-
-
-def _uniform_cost[D: Int](g: GridMap[D]) -> Int:
-    """The one cost every passable cell has, or 0 (costs differ, or nothing is passable)."""
-    var c = 0
-    for i in range(g.count()):
-        if g.passable(i):
-            var v = Int(g.cost[i])
-            if c == 0:
-                c = v
-            elif v != c:
-                return 0
-    return c
-
-
-def _open[D: Int](g: GridMap[D], x: Int, y: Int) -> Bool:
-    """D = 2: (x, y) is inside and passable."""
-    if x < 0 or y < 0 or x >= Int(g.size[0]) or y >= Int(g.size[1]):
-        return False
-    return g.passable(y * Int(g.size[0]) + x)
-
-
-def _jump_line[D: Int](g: GridMap[D], x0: Int, y0: Int, dx: Int, dy: Int, gx: Int, gy: Int) -> Int:
-    """A straight jump (one of dx, dy is 0) from (x0, y0): the index of the first cell that is the goal or has a forced
-    neighbour, or -1 when a blocked cell or the edge comes first. Forced: a side cell that is open while the cell
-    behind it is blocked (no corner cutting, so the side cell is reached best through this one)."""
-    var x = x0
-    var y = y0
-    while True:
-        x += dx
-        y += dy
-        if not _open(g, x, y):
-            return -1
-        if x == gx and y == gy:
-            return y * Int(g.size[0]) + x
-        if dx != 0:
-            if (_open(g, x, y - 1) and not _open(g, x - dx, y - 1)) or (
-                _open(g, x, y + 1) and not _open(g, x - dx, y + 1)
-            ):
-                return y * Int(g.size[0]) + x
-        else:
-            if (_open(g, x - 1, y) and not _open(g, x - 1, y - dy)) or (
-                _open(g, x + 1, y) and not _open(g, x + 1, y - dy)
-            ):
-                return y * Int(g.size[0]) + x
-
-
-def _jump[D: Int](g: GridMap[D], x0: Int, y0: Int, dx: Int, dy: Int, gx: Int, gy: Int) -> Int:
-    """A jump from (x0, y0) along (dx, dy); a diagonal step needs both side cells open, and a diagonal jump stops
-    where either straight jump from the cell finds something."""
-    if dx == 0 or dy == 0:
-        return _jump_line(g, x0, y0, dx, dy, gx, gy)
-    var x = x0
-    var y = y0
-    while True:
-        if not (_open(g, x + dx, y) and _open(g, x, y + dy) and _open(g, x + dx, y + dy)):
-            return -1
-        x += dx
-        y += dy
-        if x == gx and y == gy:
-            return y * Int(g.size[0]) + x
-        if _jump_line(g, x, y, dx, 0, gx, gy) >= 0 or _jump_line(g, x, y, 0, dy, gx, gy) >= 0:
-            return y * Int(g.size[0]) + x
-
-
 struct GridPath(Copyable, Movable):
     var found: Bool
     var cells: List[Cell]
@@ -478,6 +412,7 @@ struct GridAStar[D: Int](Movable):
     var gen: Int
     var heap: MinHeap
     var bq: BucketQueue
+    var jumps: JumpMap[Self.D]
 
     def __init__(out self):
         self.g = List[Real]()
@@ -487,23 +422,23 @@ struct GridAStar[D: Int](Movable):
         self.gen = 0
         self.heap = MinHeap()
         self.bq = BucketQueue()
+        self.jumps = JumpMap[Self.D]()
 
     def find(
         mut self, grid: GridMap[Self.D], start: Cell, goal: Cell, diagonal: Bool = True, jump: Bool = False
     ) -> GridPath:
-        """Cheapest route from `start` to `goal`. `jump=True` with diagonal moves on D = 2 with every passable cell
-        at one cost runs Jump Point Search (`_jps`): the same cost, possibly another route of that cost, about a
-        tenth of the cells expanded. Otherwise `jump` is ignored and this is plain A*: weighted cells (JPS needs one
-        cost), D = 3, and axis-only moves, where the bucket-queue A* measured faster than JPS (0.5 to 0.8 times;
-        `benchmarks/bench_grid_nav.mojo`)."""
+        """Cheapest route from `start` to `goal`. `jump=True` with diagonal moves and every passable cell at one cost
+        runs Jump Point Search (`_jps`): the same cost, possibly another route of that cost. It first reads the whole
+        grid (0.5 ms for 64^3 cells), so it pays on long routes round walls and loses on short or open ones;
+        `find_many` reads it once per thread. Otherwise `jump` is ignored and this is plain A*: weighted cells (it
+        needs one cost) and axis-only moves, where the bucket-queue A* measured faster (`benchmarks/bench_grid_nav.mojo`)."""
         var out = GridPath()
         if not grid.passable_at(start) or not grid.passable_at(goal):
             return out^
-        comptime if Self.D == 2:
-            if jump and diagonal:
-                var uc = _uniform_cost(grid)
-                if uc > 0:
-                    return self._jps(grid, start, goal, uc)
+        if jump and diagonal:
+            var one = self.jumps.build(grid.size, grid.cost, grid.owner)
+            if one > 0:
+                return self._jps(grid, start, goal, one)
         var n = grid.count()
         if len(self.g) != n:
             self.g = List[Real](length=n, fill=0)
@@ -571,7 +506,6 @@ struct GridAStar[D: Int](Movable):
         out.cost = self.g[t]
         return out^
 
-
     def _alloc(mut self, n: Int):
         if len(self.g) != n:
             self.g = List[Real](length=n, fill=0)
@@ -582,27 +516,26 @@ struct GridAStar[D: Int](Movable):
         self.gen += 1
 
     def _jps(mut self, grid: GridMap[Self.D], start: Cell, goal: Cell, c: Int) -> GridPath:
-        """Jump Point Search (Harabor & Grastien 2011) for D = 2 and one cost `c` on every passable cell, with this
-        module's no-corner-cutting rule (the rules of PathFinding.js `JPFMoveDiagonallyIfNoObstacles`). Diagonal
-        moves only: with axis moves alone `find` keeps the bucket-queue A*, which measured faster. A* runs over jump points only; a jump walks a straight or diagonal line
-        and stops at the goal or at a cell with a forced neighbour, so the cells between two jump points are never
-        pushed. The heuristic is the octile distance times `c`, still admissible. The route between jump
-        points is filled in cell by cell; `expanded` counts jump points."""
+        """Jump Point Search over `self.jumps`, already built from `grid`, whose passable cells all cost `c`: A* over
+        jump points only (`nav.grid_jump` says which), so the cells between two of them are never pushed. The
+        heuristic is the octile distance times `c`. The route between jump points is filled in cell by cell;
+        `expanded` counts jump points."""
         var out = GridPath()
         self._alloc(grid.count())
         var gen = self.gen
         self.heap.clear()
-        var w = Int(grid.size[0])
         var s = grid.index(start)
         var t = grid.index(goal)
-        var gx = Int(goal[0])
-        var gy = Int(goal[1])
+        var border = Cell(0)
+        comptime for a in range(Self.D):
+            border[a] = 1
+        var aim = goal + border
         var cr = Real(c)
         self.g[s] = 0
         self.parent[s] = -1
         self.stamp[s] = gen
         self.heap.push(heuristic[Self.D](start, goal, True) * cr, s)
-        var dirs = List[Int]()  # pairs dx, dy
+        var dirs = List[Int]()
         var reached = False
         while len(self.heap) > 0:
             var u = self.heap.pop()
@@ -613,76 +546,47 @@ struct GridAStar[D: Int](Movable):
             if u == t:
                 reached = True
                 break
-            var x = u % w
-            var y = u // w
-            dirs.clear()
+            var uc = grid.cell(u)
             var p = self.parent[u]
-            if p < 0:
-                for dy in range(-1, 2):
-                    for dx in range(-1, 2):
-                        if dx != 0 or dy != 0:
-                            dirs.append(dx)
-                            dirs.append(dy)
-            else:
-                var dx = _sign(x - p % w)
-                var dy = _sign(y - p // w)
-                if dx != 0 and dy != 0:
-                    dirs.append(0)
-                    dirs.append(dy)
-                    dirs.append(dx)
-                    dirs.append(0)
-                    dirs.append(dx)
-                    dirs.append(dy)
-                elif dx != 0:
-                    dirs.append(dx)
-                    dirs.append(0)
-                    for e in range(-1, 2, 2):
-                        dirs.append(0)
-                        dirs.append(e)
-                        dirs.append(dx)
-                        dirs.append(e)
-                else:
-                    dirs.append(0)
-                    dirs.append(dy)
-                    for e in range(-1, 2, 2):
-                        dirs.append(e)
-                        dirs.append(0)
-                        dirs.append(e)
-                        dirs.append(dy)
-            for k in range(len(dirs) // 2):
-                var dx = dirs[2 * k]
-                var dy = dirs[2 * k + 1]
-                var j = _jump(grid, x, y, dx, dy, gx, gy)
-                if j < 0 or self.closed[j] == gen:
+            var came = -1 if p < 0 else self.jumps.turns.code_of(_toward(grid.cell(p), uc))
+            self.jumps.steps_from(uc + border, came, dirs)
+            for d in dirs:
+                var n = self.jumps.jump(uc + border, d, aim)
+                if n == NOTHING:
                     continue
-                var steps = max(abs(j % w - x), abs(j // w - y))
-                var ng = self.g[u] + Real(steps) * (_SQRT2 if dx != 0 and dy != 0 else 1.0) * cr
+                var jc = uc + self.jumps.turns.off[d] * Int64(n)
+                var j = grid.index(jc)
+                if self.closed[j] == gen:
+                    continue
+                var ng = self.g[u] + Real(n) * _len_of(self.jumps.turns.axes[d]) * cr
                 if self.stamp[j] != gen or ng < self.g[j]:
                     self.stamp[j] = gen
                     self.g[j] = ng
                     self.parent[j] = u
-                    self.heap.push(ng + heuristic[Self.D](grid.cell(j), goal, True) * cr, j)
+                    self.heap.push(ng + heuristic[Self.D](jc, goal, True) * cr, j)
         if not reached:
             return out^
-        var jp = List[Int]()
+        var points = List[Int]()
         var q = t
         while q >= 0:
-            jp.append(q)
-            q = self.parent[q] if q != s else -1
+            points.append(q)
+            q = self.parent[q]
         out.cells.append(start)
-        for k in range(len(jp) - 1, 0, -1):
-            var a = jp[k]
-            var b = jp[k - 1]
-            var dx = _sign(b % w - a % w)
-            var dy = _sign(b // w - a // w)
-            var cc = grid.cell(a)
-            while grid.index(cc) != b:
-                cc[0] += Int64(dx)
-                cc[1] += Int64(dy)
-                out.cells.append(cc)
+        for k in range(len(points) - 1, 0, -1):
+            var at = grid.cell(points[k])
+            var to = grid.cell(points[k - 1])
+            var o = _toward(at, to)
+            while at != to:
+                at += o
+                out.cells.append(at)
         out.found = True
         out.cost = self.g[t]
         return out^
+
+
+def _toward(a: Cell, b: Cell) -> Cell:
+    """The step from `a` toward `b`, which is a whole number of equal steps away."""
+    return min(max(b - a, Cell(-1)), Cell(1))
 
 
 struct _FindTask[D: Int](Copyable):
@@ -711,8 +615,16 @@ struct _FindTask[D: Int](Copyable):
         var lo = k * self.chunk
         var hi = min(lo + self.chunk, len(self.starts[]))
         var a = GridAStar[Self.D]()
+        ref g = self.grid[]
+        # one jump map serves the whole chunk
+        var one = a.jumps.build(g.size, g.cost, g.owner) if self.jump and self.diagonal else 0
         for q in range(lo, hi):
-            self.out[][q] = a.find(self.grid[], self.starts[][q], self.goals[][q], self.diagonal, self.jump)
+            var s = self.starts[][q]
+            var t = self.goals[][q]
+            if one > 0 and g.passable_at(s) and g.passable_at(t):
+                self.out[][q] = a._jps(g, s, t, one)
+            else:
+                self.out[][q] = a.find(g, s, t, self.diagonal)
 
 
 def find_many[D: Int](

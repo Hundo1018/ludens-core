@@ -3,8 +3,8 @@
 A 256 x 256 tile grid and a 64^3 voxel volume, 25 % random walls (seed fixed), costs 1..3. Rows: A* from one corner
 region to the opposite one (8 / 26 neighbours, and 4 / 6), the Dijkstra flow field toward one goal (every cell gets
 its next step), and the field of view at radius 16 (2D) / 8 (3D) from the middle. Times are per call; `N` is the cell
-count. Jump Point Search needs one cost, so its rows use copies with every open cell at cost 1 (25 % and 3 % walls)
-and put plain A* beside it (all neighbours; axis-only JPS measured slower than the bucket-queue A*, so `find` does
+count. Jump Point Search needs one cost, so its rows use copies with every open cell at cost 1 (25 % and 3 % walls,
+and rooms with doorways) and put plain A* beside it (all neighbours; axis-only JPS measured slower than the bucket-queue A*, so `find` does
 not use it). The field of view rows set each ring sweep beside the segment walk per cell it equals.
 wasm64 against native: `scripts/grid_wasm_bench.py`.
 `flow_many` rows (#238): 8 goal sets (one random goal each), serial against all cores, 256^2 and 1024^2 (2D) and 64^3;
@@ -35,6 +35,25 @@ def make[D: Int](size: Cell) raises -> GridMap[D]:
     for i in range(g.count()):
         g.cost[i] = 0 if r.below(100) < 25 else UInt8(1 + r.below(3))
     return g^
+
+
+def in_rooms[D: Int](c: Cell) -> Bool:
+    """Rooms of 8 cells a side; most walls have a doorway 2 cells wide at a place that changes from wall to wall."""
+    var walls = 0
+    var axis = 0
+    var id = 0
+    comptime for a in range(D):
+        if c[a] % 9 == 8:
+            walls += 1
+            axis = a
+        id = id * 7 + Int(c[a] // 9)
+    if walls != 1:
+        return walls == 0
+    var door = (id * 5 + axis * 3) % 11  # 7 and more: none
+    comptime for a in range(D):
+        if a != axis and not (door <= Int(c[a] % 9) <= door + 1):
+            return False
+    return door < 7
 
 
 def run[D: Int](mut t: BenchTable, size: Cell, a: Cell, b: Cell, mid: Cell, radius: Float32, label: String) raises:
@@ -82,27 +101,32 @@ def run[D: Int](mut t: BenchTable, size: Cell, a: Cell, b: Cell, mid: Cell, radi
         _ = find_many[D](g, starts, ends, True, w)
         var nm = "serial" if w == 1 else "all cores"
         t.add(label + " find_many 64 routes, all neighbours, " + nm, n, "batch", Int(perf_counter_ns()) - t2, 1)
-    comptime if D == 2:
-        # Jump Point Search against A* on one-cost copies (25 % and 3 % walls), corner to corner
-        for which in range(2):
-            var gu = g.copy()
-            if which == 1:
-                var rs = Rng(1754)
-                for i in range(gu.count()):
-                    gu.cost[i] = 0 if rs.below(100) < 3 else 1
+    # Jump Point Search against A* on one-cost copies (25 % and 3 % walls, rooms), corner to corner; then the 64 routes
+    for which in range(3):
+        var gu = g.copy()
+        if which == 1:
+            var rs = Rng(1754)
             for i in range(gu.count()):
-                if gu.cost[i] != 0:
-                    gu.cost[i] = 1
-            gu.cost[gu.index(a)] = 1
-            gu.cost[gu.index(b)] = 1
-            var tag = "25 % walls" if which == 0 else "3 % walls"
-            for jp in range(2):
-                var tj = Int(perf_counter_ns())
-                var ex = 0
-                for _ in range(REPS):
-                    ex = astar.find(gu, a, b, True, jp == 1).expanded
-                var nm = "JPS" if jp == 1 else "A*"
-                t.add(label + " one cost, " + tag + ", " + nm + ", all neighbours (" + String(ex) + " expanded)", n, "find", Int(perf_counter_ns()) - tj, REPS)
+                gu.cost[i] = 0 if rs.below(100) < 3 else 1
+        elif which == 2:
+            for i in range(gu.count()):
+                gu.cost[i] = 1 if in_rooms[D](gu.cell(i)) else 0
+        for i in range(gu.count()):
+            if gu.cost[i] != 0:
+                gu.cost[i] = 1
+        gu.cost[gu.index(a)] = 1
+        gu.cost[gu.index(b)] = 1
+        var tag = ["25 % walls", "3 % walls", "rooms"][which]
+        for jp in range(2):
+            var tj = Int(perf_counter_ns())
+            var ex = 0
+            for _ in range(REPS):
+                ex = astar.find(gu, a, b, True, jp == 1).expanded
+            var nm = "JPS" if jp == 1 else "A*"
+            t.add(label + " one cost, " + tag + ", " + nm + ", all neighbours (" + String(ex) + " expanded)", n, "find", Int(perf_counter_ns()) - tj, REPS)
+            var tm = Int(perf_counter_ns())
+            _ = find_many[D](gu, starts, ends, True, 1, jp == 1)
+            t.add(label + " one cost, " + tag + ", " + nm + ", find_many 64 routes, serial", n, "batch", Int(perf_counter_ns()) - tm, 1)
     var vis = 0
     t0 = Int(perf_counter_ns())
     for _ in range(REPS):
