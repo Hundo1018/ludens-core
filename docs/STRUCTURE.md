@@ -2256,7 +2256,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 26 modules, 311 public declarations
+## physics2d (layer 4) — 26 modules, 315 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2326,6 +2326,7 @@ What depends on the dimension in the rigid-body code written over `D` (ROADMAP 1
 - `def kinetic[D: Int](mass: Float32, inertia: BT[D], q: Rot2 if (D == Int(2)) else Quat, v: VT[D], w: BT[D]) -> Float64`
 - `def push_both(k: Vec3, free: Vec2) -> Vec2`
 - `def rebound_passes(points: Int) -> Int`
+- `def rot_between[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat, t: Float32) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_delta[D: Int](q: Rot2 if (D == Int(2)) else Quat, q0: Rot2 if (D == Int(2)) else Quat) -> Rot2 if (D == Int(2)) else Quat`
 - `def rot_finite[D: Int](q: Rot2 if (D == Int(2)) else Quat) -> Bool`
 - `def rot_identity[D: Int]() -> Rot2 if (D == Int(2)) else Quat`
@@ -2422,7 +2423,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
 - `def way_along[D: Int](d: VT[D], touched: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]]) -> VT[D]`
-- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
+- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `SWEEP_MIN_TURN`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2444,6 +2445,7 @@ Balls that pass a shape in the air within a tick (ROADMAP 17.107, #300).
 
 ### `physics2d/gain.mojo`
 A group of touching bodies ends a tick with no more kinetic energy than it had and gravity and forces gave it (ROADMAP 17.107, issue #354).
+- `def join(mut parent: List[Int], a: Int, b: Int)`
 - `def root(parent: List[Int], i: Int) -> Int`
 - `def shrink_gain[D: Int](bodies: List[Int], given: List[Float64], parent: List[Int], mut touched: List[Bool], mut fixed: List[Bool], mut driven: List[Bool], tol: Float64, mass: List[Float32], inertia: List[SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]], q0: List[Rot2 if (D == Int(2)) else Quat], mut v: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]], mut w: List[SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]])`
 - aliases: `GAIN_SLACK`
@@ -2535,6 +2537,7 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `TileGrid2` — 7 methods
 - `def cells_under(grid: TileGrid2, x: Int, y: Int, body: Poly2, depth: Float32 = 0.02) -> Int`
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None, held: Int = Int(0)) -> Manifold2`
+- `def covered(grid: TileGrid2, x: Int, y: Int, n: Vec2) -> Bool`
 - `def flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int`
 - `def floor_real(x: Float32) -> Real`
 - `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Bool`
