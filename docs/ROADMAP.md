@@ -34,7 +34,7 @@
   - 17.46:test_ccd_shapes / test_ccd6 只有 hull/橢球/複合子彈、旋轉板、1e4 m/s、對撞、起始接觸、SDF、島平行、逐 body 模式;車輛裂縫、碎片 hull、NaN、多面取最早、1e3 鏈都沒有測試;段內寫「待辦:無」。(2026-12-22 補齊,見該條)
   - 17.53:只有 QueryIndex(BVH)== linear 的 parity;DBVH/grid/tree 後端沒有;SceneQuery 改為「保留、兩者不接」,不是題目給的兩個選項之一,CATEGORY 仍把 SceneQuery 列為 seam。
   - 17.75:FrameArena.from_block 存在,但 _collect_pairs 等求解器暫存沒有改走它(引擎內零使用者);17.75 把它推給 17.79,17.79 未做。
-  - 17.84:examples/22_diffsolver_sysid.mojo 仍只辨識球的 μ,沒有盒堆可微子集;狀態 ✅ 未提此項,只在 17.20 遺留待辦有「盒 / 膠囊外擴」;接觸梯度偏差「尚未修正」。
+  - 17.84:examples/22_diffsolver_sysid.mojo 仍只辨識球的 μ,沒有盒堆可微子集;狀態 ✅ 未提此項,只在 17.20 遺留待辦有「盒 / 膠囊外擴」;接觸梯度偏差「尚未修正」。 **12-24 補齊(盒堆、恢復係數、關節、落地時刻;`docs/design/17.84-diff-boxes.md` 的 11 項驗收全數達成),改回 ✅。**
   - 另:13.8 程式與測試都在,表格說明已改成現況;13.7 交付的是 diffsolver 子集(設計決定,維持 ✅)。
 - **2026-12-14 狀態校正**(查核「宣稱完成但驗收未達」,`scope-audit/findings.md`):下列條目由 ✅ 改為 🔶,缺的部分是原始驗收 gate 要求、至今沒有程式、測試或數字:
   1.3 與 4.1(Dzhanibekov 10⁶ 步能量漂移曲線、各 integrator 同圖;現有只到 1e5 步單點)、
@@ -2940,7 +2940,7 @@
 | 15.3 | [comptime 自動伴隨式生成](ROADMAP_HISTORY.md#153-comptime-自動伴隨式生成---完成2026-08-11) | ✅ |  | 步驟以小型線性直線程式描述,用 comptime for 在編譯期展開前向與伴隨,8.48 ns,比 runtime tape 快 5.9×,有 27 checks 測試與 bench_diffsim 一列。 |
 | 17.18 | [批次多世界步進(13.9 落地)](ROADMAP_HISTORY.md#1718-批次多世界步進139-落地--wave-b) | ✅ | B | `BatchReal[W]` 讓 17.20 的 `SphereWorld` 每個 SIMD lane 跑一個世界,`step_worlds_parallel[W]` 再把批次分到各核,N ≥ 64 時約 7.4×(lane)/ 22×(lane × 核)於純量循序。 |
 | 17.20 | [剛體 solver 可微化收尾(13.7)](ROADMAP_HISTORY.md#1720-剛體-solver-可微化收尾137--wave-b) | ✅ | B | `SolverField` 係數環加上 `physics/diffsolver.mojo` 的 `SphereWorld[F]`(動態球 + 靜態平面)以與 `ContactScene6` 相同的每幀演算法提供可微接觸 / 摩擦步進,四種係數環梯度一致,並有 μ 系統識別範例。 |
-| 17.84 | [數值 / 可微深化](#1784-數值--可微深化--wave-c) | 🔶 | C | 共用 gradcheck、精度與可重現性政策、求解器多樣性、AD 深度、接觸梯度的平滑變體 |
+| 17.84 | [數值 / 可微深化](#1784-數值--可微深化--wave-c) | ✅ | C | 共用 gradcheck、精度與可重現性政策、求解器多樣性、AD 深度、接觸梯度的平滑變體 |
 
 ### 已完成條目的遺留待辦
 
@@ -2996,7 +2996,7 @@
 
 #### 17.84 數值 / 可微深化 — Wave C
 
-> **狀態**:✅ 完成(CPU;GPU 批次屬第 7 層)(2026-10-18:MINRES、平行 SpMV、多重網格 PCG、Hessian-vector、隱式微分、批次 × 反向、
+> **狀態**:✅ 完成(CPU;GPU 批次屬第 7 層;2026-12-14 因缺盒堆退回 🔶,12-24 補齊後改回)(2026-10-18:MINRES、平行 SpMV、多重網格 PCG、Hessian-vector、隱式微分、批次 × 反向、
 > 精度 / 旗標政策與漂移檢查、四個可微測試改用 gradcheck、衝量夾限 / 摩擦錐平滑變體與偏差來源定位;見下方 2026-10-18 進度註)。
 > **進度註(2026-12-24,盒堆的可微子集,切片 1:盒與膠囊;設計與 11 項驗收在 `docs/design/17.84-diff-boxes.md`)**:12-14 稽核指出缺盒堆與恢復係數的辨識。
 > `SphereWorld[F]` 改名 `DiffWorld[F]`,一份程式涵蓋球、盒、膠囊與固定盒;接觸特徵由正式的 narrowphase 從數值選出,接觸點再以 `F` 重算(`collision/manifold_field.mojo`)。
