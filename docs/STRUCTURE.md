@@ -1058,7 +1058,7 @@ Reference/incident-edge contact clipping for 2D convex polygons.
 ### `collision/collider_set.mojo`
 Collider registry + shape-pair dispatch (audit cluster 6, finding F1).
 - struct `ColliderRow` — 1 methods
-- struct `ColliderSet` — 63 methods
+- struct `ColliderSet` — 67 methods
 - struct `CompoundSpec` : Sized — 6 methods
 - struct `Pose3` — 0 methods
 - struct `ShapeDesc` — 0 methods
@@ -1524,7 +1524,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 94 modules, 555 public declarations
+## physics (layer 4) — 94 modules, 558 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -2068,7 +2068,10 @@ Six-DOF rigid-body dynamics: quat+inertia-tensor baseline vs motor/screw.
 - struct `QuatBody6` : Body6 — 26 methods
 - struct `ScrewBody6` : Body6 — 28 methods
 - `def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Float32) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
+- `def placed_shape[B: Body6](field: Bool, b: B, local: List[Float32]) -> List[Float32]`
 - `def placed_vertices[B: Body6](b: B, local: List[Float32]) -> List[Float32]`
+- `def turns_field(q: Quat) -> Bool`
+- aliases: `FIELD_TURN`
 
 ### `physics/rigid_air_part.mojo`
 A rigid body with torque as a `Coupler` part (ROADMAP 17.61).
