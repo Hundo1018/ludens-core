@@ -2562,7 +2562,7 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `SolverPoint2` — 0 methods
 - struct `World2` — 42 methods
 
-## gameplay (layer 5) — 52 modules, 353 public declarations
+## gameplay (layer 5) — 52 modules, 356 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
@@ -2694,6 +2694,7 @@ Combat wiring (ROADMAP 17.71): animation events to hitboxes to damage and reacti
 - struct `HitWindow` — 2 methods
 - `def deal_damage(hits: List[HitResult], mut rules: Rules, mut actors: List[Actor], base: Int, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
 - `def explode_movers[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: Vec3, radius: Float32, speed: Float32, mut movers: List[Mover], filter: QueryFilter = QueryFilter.all()) -> Int`
+- `def hits_through(hits: List[HitResult], rules: Rules, actors: List[Actor], dtype: Int) -> List[HitResult]`
 - `def knockback(hits: List[HitResult], mut movers: List[Mover], speed: Float32)`
 - `def projectile_damage(hits: List[ProjectileHit], body_actor: List[Int], mut rules: Rules, mut actors: List[Actor], base: Int, near: Float32, far: Float32, far_frac: Float32, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
 - `def targets_from_hits(hits: List[HitResult]) -> List[Int]`
@@ -2859,9 +2860,10 @@ Gameplay rules: attributes, tags, effects, damage (ROADMAP 17.70).
 - struct `EffectInst` — 0 methods
 - struct `EffectKind` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `Evaluator` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `HitRule` — 0 methods
 - struct `ModOp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Modifier` — 0 methods
-- struct `Rules` — 5 methods
+- struct `Rules` — 9 methods
 - struct `Stacking` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `TagRegistry` — 2 methods
 - `def actor_from_bytes(b: List[UInt8]) -> Actor`
@@ -2884,6 +2886,7 @@ Componentised rules subset (ROADMAP 17.70 (a)): the duration buff and the period
 ### `gameplay/rules_table.mojo`
 Effects and abilities from text tables (ROADMAP 17.70: data-driven definitions instead of code).
 - `def load_abilities(text: String, mut ab: Abilities, mut reg: TagRegistry, attrs: List[String], dtypes: List[String], effects: Dict[String, Int], mut names: Dict[String, Int])`
+- `def load_damage_types(text: String, mut rules: Rules, mut reg: TagRegistry, dtypes: List[String], effects: Dict[String, Int])`
 - `def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: List[String], mut names: Dict[String, Int])`
 - `def load_records[T: Copyable & Deinitable](text: String, template: T, schema: TypeSchema, enums: Dict[String, List[String]], tag_fields: List[String], mut reg: TagRegistry) -> List[Tuple[String, T]]`
 
