@@ -142,7 +142,7 @@ from .islands import (
 from .ccd6 import ccd_advance, ccd_advance_island, TickStart
 from .body_set import CcdMode
 from .collide_par import narrow_parallel, prep_parallel, pairs_parallel, NARROW_PAR_MIN, BP_PAR_MIN
-from .soft_couple import softbody_pass
+from .soft_couple import SOFT_LOAD_MASS, SOFT_LOAD_TURN, softbody_pass
 
 
 # The `_Pt` / `_LV` / `_Half` wrappers that used to sit here existed for one
@@ -3529,8 +3529,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         # "collect_pairs", "sleep", "nan_scan" by name -- never
         # "warm_start"/"integrate"/"soft_pass", which were never part of
         # either's contract). The five phases below stay in their original
-        # per-substep INTERLEAVED order (warm start -> solve -> integrate ->
-        # soft pass -> relax, repeated `substeps` times) -- only the tracing
+        # per-substep INTERLEAVED order (warm start -> soft pass -> solve ->
+        # integrate -> relax, repeated `substeps` times) -- only the tracing
         # granularity changes, not the algorithm.
         self.trace.begin("solve")
         # ROADMAP 17.99: poses move only at `integrate_pose` / `ccd_advance`, so
@@ -3552,6 +3552,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         f += self.bset.spread_force[i]
                         turn = self.bset.spread_torque[i]
                     self.bset.bodies[i].integrate_force(h, f, turn)
+            var free = List[Vec3]()  # the velocities without what the bodies' contacts and joints pass on
+            if len(self.softs) > 0:
+                for i in range(len(self.bset.bodies)):
+                    free.append(self.bset.bodies[i].linear_velocity())
+                    free.append(self.bset.bodies[i].omega_world())
             # Warm start: re-apply accumulated impulses; the soft solve's
             # -impulseScale·acc decay is the matching counter-term.
             if colored:
@@ -3563,6 +3568,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 warm_start_ext(self.bset, self.joints, self.jext, -2)
             if len(self.drives) > 0:
                 warm_start_drives(self.bset, self.drives)
+            if len(self.softs) > 0:
+                self._soft_substep(h, gravity, max(iters, cfg.soft_min_iters), ccd, dt if sub == 0 else Real(0), sub == 0, sub % 2 == 1, free)
             joint_sweep(
                 self.bset, self.joints, h, bias_rate, mass_scale, impulse_scale, True, iters, -2
             )
@@ -3588,9 +3595,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         if self.bset.any_props and self.bset.locks[i] != 0:
                             self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
-            # soft bodies: XPBD lattice + particle-vs-body coupling, at the
-            # substep's POST-integration poses (rigid impulses land next substep)
-            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index, dt if sub == 0 else Real(0), self.kin_mesh, self.kin_at, sub == 0)
             if not colored:
                 prepare_into(self.sweep, self.bset, pairs, 0, len(pairs))  # the poses just moved
             # relax: remove the bias energy (velocity-only, no bias)
@@ -3615,6 +3619,55 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         restitution_pass(self.bset, pairs, 0, len(pairs), 4, cfg.restitution_threshold)
         add_restitution_impulse(self.bset, pairs, 0, len(pairs))
         self._finish_step(pairs^, own, dt, gravity, cfg)
+
+    def _soft_substep(mut self, h: Real, gravity: Vec3, iters: Int, ccd: Bool, mesh_lead: Real, first: Bool, back: Bool, free: List[Vec3]):
+        """The soft bodies' substep, between the warm start and the rigid
+        solve: what they push goes into the bodies' velocities, and the solve
+        hands it on to what those stand on and lean against in the same
+        substep (#507).
+
+        A body that carries others weighs on a soft body with all of them.
+        `free` has each body's linear and angular velocity before the warm
+        start; what the warm start added is the load. The body then counts as
+        1 + |load| / (g h) times as heavy, at most `SOFT_LOAD_MASS`, and as
+        much harder to turn, at most `SOFT_LOAD_TURN`; it moves by its free
+        velocity, and by the turning part of the load over that inertia. The
+        rest of the load goes back on afterwards. With 1 and 1 a 1 kg plate
+        under 50 kg slides off a soft block; with the turning part left out a
+        stack of four rocks until it falls."""
+        var awake = False
+        for s in range(len(self.softs)):
+            awake = awake or not self.softs[s].asleep
+        if not awake:
+            return
+        var here = self.bset.bodies.copy()
+        var held = List[Real]()
+        var gh = max(sqrt(dot(gravity, gravity)) * h, Real(1e-6))
+        for i in range(len(here)):
+            var dv = here[i].linear_velocity() - free[2 * i]
+            var k = 1 + sqrt(dot(dv, dv)) / gh
+            held.append(min(k, SOFT_LOAD_MASS))
+            held.append(min(k, SOFT_LOAD_TURN))
+            if self.bset.inactive(i):
+                continue
+            var turn = here[i].omega_world() - free[2 * i + 1]
+            self.bset.bodies[i].set_velocity(free[2 * i], free[2 * i + 1] + turn / held[2 * i + 1])
+            if self.bset.any_props and self.bset.locks[i] != 0:
+                self.bset.apply_locks(i)
+            self.bset.bodies[i].integrate_pose(h)
+        softbody_pass(
+            self.softs, self.bset, self.colliders, h, gravity, iters, ccd, back, held, self.step_index, mesh_lead,
+            self.kin_mesh, self.kin_at, first,
+        )
+        for i in range(len(here)):
+            var turn = here[i].omega_world() - free[2 * i + 1]
+            var v = self.bset.bodies[i].linear_velocity() + here[i].linear_velocity() - free[2 * i]
+            var w = self.bset.bodies[i].omega_world() + turn * (1 - 1 / held[2 * i + 1])
+            swap(self.bset.bodies[i], here[i])
+            for s in range(len(self.softs)):
+                if i in self.softs[s].touched:
+                    self.bset.bodies[i].set_velocity(v, w)
+                    break
 
     def _finish_step(
         mut self, var pairs: List[ContactConstraint], own: Span[Real, MutUnsafeUntrackedOrigin], dt: Real, gravity: Vec3, cfg: SolverConfig

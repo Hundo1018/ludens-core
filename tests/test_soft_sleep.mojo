@@ -133,17 +133,19 @@ def not_yet(mut s: Suite) raises:
         var far = length(a.softs[0].pts[3].x - was)
         early = early or (a.softs[0].asleep and far > 0.0005)
     s.check(not early, "a lattice held at one side does not sleep while it swings")
-    # a box pulled along the top: friction leaves it about 2.5 cm/s
+    # a box pulled along the top, some cm/s
     var b = loaded()
     run(b, 300)
     var slept = False
-    for _ in range(300):
+    var x0 = b.bset.bodies[1].pos[0]
+    for _ in range(120):
         var u = b.bset.bodies[1].vel
-        b.bset.bodies[1].vel = v(0.05, u[1], u[2])
+        b.bset.bodies[1].vel = v(0.1, u[1], u[2])
         b.bset.sleeping[1] = False
         b.step_soft(DT, G)
         slept = slept or b.softs[0].asleep
-    s.check(not slept, "a box kept sliding at some cm/s keeps the cube awake")
+    var far = b.bset.bodies[1].pos[0] - x0
+    s.check(not slept and far > 0.04 and b.bset.bodies[1].pos[1] > 0.8, "a box kept sliding at some cm/s keeps the cube awake")
     var c = floor()
     _ = c.add_soft(cube())
     var id = c.add(body(v(0, 0.9, 0)), v(0.2, 0.2, 0.2), False)

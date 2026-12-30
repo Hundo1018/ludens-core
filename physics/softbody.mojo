@@ -154,10 +154,13 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
         return prev^
 
     def solve_edges(mut self, h: Real, iters: Int):
-        """XPBD Gauss-Seidel over the lattice edges."""
+        """XPBD Gauss-Seidel over the lattice edges, forwards and backwards in
+        turn: always the same way round, what each sweep leaves over leans to
+        one side and a load on the body creeps off it (#507)."""
         var alpha_h = self.alpha / (h * h)
-        for _ in range(iters):
-            for e in range(len(self.edges)):
+        for it in range(iters):
+            for e0 in range(len(self.edges)):
+                var e = len(self.edges) - 1 - e0 if it % 2 == 1 else e0
                 var ed = self.edges[e]
                 var pa = self.pts[ed.a]
                 var pb = self.pts[ed.b]
