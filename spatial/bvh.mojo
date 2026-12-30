@@ -460,22 +460,28 @@ struct BVH[dim: Int](Copyable, Defaultable, Movable):
         self._raycast(n.left, ray, best, best_t)
         self._raycast(n.right, ray, best, best_t)
 
-    def ray_leaves(self, ray: Ray[Self.dim], mut out: List[Int]):
+    def ray_leaves(self, ray: Ray[Self.dim], mut out: List[Int], room: Real = 0):
         """Every leaf whose box the ray segment [0, max_t] enters, descending
         only nodes it enters (ROADMAP 17.53: a long diagonal ray over a mesh
-        visits the boxes along it, not every box inside its bounding box)."""
+        visits the boxes along it, not every box inside its bounding box).
+        Boxes are tested `room` larger on every side: more than rounding, and
+        a ray along the side of a box finds it (#505)."""
         if self.root >= 0:
-            self._ray_leaves(self.root, ray, out)
+            self._ray_leaves(self.root, ray, room, out)
 
-    def _ray_leaves(self, node: Int, ray: Ray[Self.dim], mut out: List[Int]):
+    def _ray_leaves(self, node: Int, ray: Ray[Self.dim], room: Real, mut out: List[Int]):
         var n = self.nodes[node]
-        if not ray_aabb(ray, n.box).hit:
+        var box = n.box
+        comptime for k in range(Self.dim):
+            box.min[k] -= room
+            box.max[k] += room
+        if not ray_aabb(ray, box).hit:
             return
         if n.is_leaf():
             out.append(n.proxy)
             return
-        self._ray_leaves(n.left, ray, out)
-        self._ray_leaves(n.right, ray, out)
+        self._ray_leaves(n.left, ray, room, out)
+        self._ray_leaves(n.right, ray, room, out)
 
     def query_region(self, box: AABB[Self.dim], mut out: List[Int]):
         if self.root < 0:
