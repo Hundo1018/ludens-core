@@ -58,6 +58,25 @@ struct CgResult(Copyable, ImplicitlyCopyable, Movable):
     var residual: Real  # final ||b - Ax|| / ||b||
 
 
+trait Preconditioner:
+    """An approximate inverse of the operator, symmetric and positive definite."""
+
+    def solve(self, r: List[Float64], mut z: List[Float64]):
+        """`z` = M^-1 `r`."""
+        ...
+
+
+struct _Diagonal(Preconditioner, Movable):
+    var minv: List[Float64]
+
+    def __init__(out self, var minv: List[Float64]):
+        self.minv = minv^
+
+    def solve(self, r: List[Float64], mut z: List[Float64]):
+        for i in range(len(self.minv)):
+            z[i] = self.minv[i] * r[i]
+
+
 def cg[Op: LinearOperator](
     a: Op, b: List[Real], mut x: List[Real],
     tol: Real = 1e-6, max_iters: Int = 0,
@@ -67,7 +86,10 @@ def cg[Op: LinearOperator](
     `max_iters = 0` means `n`, the dimension — in exact arithmetic CG converges
     in at most that many steps, so needing more is a statement about rounding,
     not about the algorithm."""
-    return _krylov[Op](a, b, x, tol, max_iters, False)
+    var one = zeros64(a.size())
+    for i in range(len(one)):
+        one[i] = 1.0
+    return pcg_with(a, _Diagonal(one^), b, x, tol, max_iters)
 
 
 def pcg[Op: LinearOperator](
@@ -85,31 +107,26 @@ def pcg[Op: LinearOperator](
     `bench_numerics` reports both regimes rather than only the flattering one:
     a preconditioner that helped everywhere would be a sign of a measurement
     error, not of a good preconditioner."""
-    return _krylov[Op](a, b, x, tol, max_iters, True)
+    var diag = zeros(a.size())
+    a.diagonal(diag)
+    var minv = zeros64(len(diag))
+    for i in range(len(diag)):
+        # A zero diagonal means the row is entirely off-diagonal; the
+        # identity is the only safe choice and costs one multiply.
+        minv[i] = 1.0 / Float64(diag[i]) if diag[i] != 0 else 1.0
+    return pcg_with(a, _Diagonal(minv^), b, x, tol, max_iters)
 
 
-def _krylov[Op: LinearOperator](
-    a: Op, b: List[Real], mut x: List[Real],
-    tol: Real, max_iters: Int, precondition: Bool,
+def pcg_with[Op: LinearOperator, M: Preconditioner](
+    a: Op, m: M, b: List[Real], mut x: List[Real],
+    tol: Real = 1e-6, max_iters: Int = 0,
 ) -> CgResult:
-    """CG and PCG share everything but the preconditioner, so they share the
-    body: two copies of a Krylov recurrence that must agree on the unpreconditioned
+    """CG with any preconditioner. CG and PCG share everything else, so they share
+    this body: two copies of a Krylov recurrence that must agree on the unpreconditioned
     case would be two chances to make the same subtle sign error differently."""
     var n = a.size()
     var limit = max_iters if max_iters > 0 else n
     var tol64 = Float64(tol)
-
-    var minv = zeros64(n)
-    if precondition:
-        var diag = zeros(n)
-        a.diagonal(diag)
-        for i in range(n):
-            # A zero diagonal means the row is entirely off-diagonal; the
-            # identity is the only safe choice and costs one multiply.
-            minv[i] = 1.0 / Float64(diag[i]) if diag[i] != 0 else 1.0
-    else:
-        for i in range(n):
-            minv[i] = 1.0
 
     var b64 = zeros64(n)
     widen(b, b64)
@@ -136,8 +153,7 @@ def _krylov[Op: LinearOperator](
         return CgResult(True, False, 0, Real(rel))
 
     var z = zeros64(n)
-    for i in range(n):
-        z[i] = minv[i] * r[i]
+    m.solve(r, z)
     var p = zeros64(n)
     for i in range(n):
         p[i] = z[i]
@@ -162,8 +178,7 @@ def _krylov[Op: LinearOperator](
         if rel <= tol64:
             narrow(x64, x)
             return CgResult(True, False, k + 1, Real(rel))
-        for i in range(n):
-            z[i] = minv[i] * r[i]
+        m.solve(r, z)
         var rz_new = dot64(r, z)
         scale_add64(rz_new / rz_old, p, z)  # p = z + beta * p
         rz_old = rz_new
