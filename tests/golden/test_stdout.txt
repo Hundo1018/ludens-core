@@ -2615,7 +2615,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 24
   300 over such rows: stand still 0 | lose half of their speed 51
-  300 that fly into such a row: stand still 0 | lose half of their speed 108
+  300 that fly into such a row: stand still 0 | lose half of their speed 110
 [PASS] dim_tiles_deep - 45 / 45 checks
 --- tests/test_dim_turning.mojo ---
 [PASS] dim_turning - 40 / 40 checks
