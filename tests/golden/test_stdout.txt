@@ -1341,6 +1341,10 @@ wfc 20 x 20: sea / shore / land 187 183 30  forbidden pairs 0
   middle plane liquid cells: 3-D 40  2-D 48  initial 40.715042
   reseed every 20 steps: volume 0.06944445  no reseed 0.06944445
 [PASS] levelset_particles3 - 5 / 5 checks
+--- tests/test_levelset_vortex.mojo ---
+  held vortex, area after 1 s over the first: particles 32^2 0.9982639  64^2 0.97990495 | no particles 64^2 0.27917027
+  held, liquid cells at 24^2: 2-D 40  3-D middle plane 40
+[PASS] levelset_vortex - 5 / 5 checks
 --- tests/test_levelset_water.mojo ---
   still water, 1 s: max face speed 1.6391277e-07  volume ratio 1.0
   dam break front x: 0.453125 0.921875 0.984375 0.984375 0.984375 0.984375
