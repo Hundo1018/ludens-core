@@ -1260,7 +1260,7 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - aliases: `QueryIndex`
 
-## nav (layer 3) — 8 modules, 62 public declarations
+## nav (layer 3) — 9 modules, 64 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
@@ -1289,6 +1289,11 @@ Grid tools over a dimension parameter `D` (2 or 3): A* and Jump Point Search, Di
 - `def line_clear[D: Int](g: GridMap[D], a: Cell, b: Cell) -> Bool`
 - `def reachable[D: Int](g: GridMap[D], a: Cell, b: Cell, diagonal: Bool = False) -> Bool`
 - aliases: `Cell`
+
+### `nav/grid_jump.mojo`
+Jump Point Search moves on a grid of D = 2 or 3 axes, without corner cutting (ROADMAP 17.109, issue #174).
+- struct `JumpMap` — 5 methods
+- aliases: `NOTHING`
 
 ### `nav/heightfield.mojo`
 Voxel heightfield and compact walkable field for navmesh baking (ROADMAP 17.14).
