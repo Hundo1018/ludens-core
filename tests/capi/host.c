@@ -695,6 +695,17 @@ int main(void) {
         int64_t e2 = ld_world_change_level(lw, rows, rn, NULL, sp, 1);
         int64_t e3 = ld_world_instantiate(lw, rows, rn, 12345, NULL, 0);
         ld_world_hash(lw, &after);
+        /* names and scene rows that are not UTF-8 (#498) */
+        int64_t u1 = ld_world_transfer_size(lw, (const uint8_t*)"zo\xffne");
+        uint8_t none8[8] = {0};
+        int32_t u2 = ld_world_transfer_load(lw, (const uint8_t*)"zo\xffne", none8, 8);
+        char row0 = rows[0];
+        rows[0] = (char)0xFF;
+        int64_t u3 = ld_world_change_level(lw, rows, rn, NULL, sp, 8);
+        rows[0] = row0;
+        uint64_t uh = 0;
+        ld_world_hash(lw, &uh);
+        printf("not_utf8 size %lld load %d level %lld same %d\n", (long long)u1, u2, (long long)u3, uh == before);
         ld_entity lroot = 0, oldsp = sp[1];
         int64_t nc = ld_world_change_level(lw, rows, rn, &lroot, sp, 8);
         ld_entity mnt2 = ld_world_kept_entity(lw, mnt);

@@ -26,7 +26,8 @@ written as f32.
 `vdb_grid(bytes)` reads the first grid back into a `SparseVolume` (both
 value layouts, every metadata byte kind); it raises on what it cannot hold
 or does not decode: half floats, blosc codecs other than LZ4, other grid
-types or transforms, root-level tiles, mismatched offsets, truncation.
+types or transforms, root-level tiles, mismatched offsets, truncation,
+names that are not UTF-8.
 
 Checked against the real reader: `pixi run vdb-check` opens the file with
 OpenVDB's Python module (`scripts/vdb_check.py`, conda-forge `openvdb`)
@@ -372,9 +373,12 @@ def _rd_f64(d: List[UInt8], mut at: Int) raises -> Float64:
 def _rd_string(d: List[UInt8], mut at: Int) raises -> String:
     var n = _rd_u32(d, at)
     _need(d, at, n)
-    var s = String(unsafe_from_utf8=Span(d)[at : at + n])
+    var bytes = Span(d)[at : at + n]
     at += n
-    return s^
+    try:
+        return String(from_utf8=bytes)
+    except:
+        raise Error("vdb_grid: name is not UTF-8")
 
 
 def _rd_mask(d: List[UInt8], mut at: Int, n: Int) raises -> List[Bool]:

@@ -108,13 +108,23 @@ def _get_int(data: List[UInt8], mut pos: Int) raises -> Int:
     return Int(u)
 
 
+def read_text(data: List[UInt8], mut pos: Int, n: Int, who: String) raises -> String:
+    """The `n` bytes at `pos` as text, and `pos` moved past them. Raises
+    "<who>: truncated string" or "<who>: name is not UTF-8": for names in
+    bytes that come from a file or a host, which may be damaged."""
+    if n < 0 or n > len(data) - pos:
+        raise Error(who + ": truncated string")
+    var bytes = Span(data)[pos : pos + n]
+    pos += n
+    try:
+        return String(from_utf8=bytes)
+    except:
+        raise Error(who + ": name is not UTF-8")
+
+
 def _get_str(data: List[UInt8], mut pos: Int) raises -> String:
     var n = _get_int(data, pos)
-    if n < 0 or pos + n > len(data):
-        raise Error("schema: truncated blob (string)")
-    var s = String(unsafe_from_utf8=Span(data)[pos : pos + n])
-    pos += n
-    return s^
+    return read_text(data, pos, n, "schema")
 
 
 def write_value[T: AnyType](v: T, schema: TypeSchema, mut out: List[UInt8]):
@@ -164,7 +174,7 @@ def read_value[T: AnyType](
         var fname = _get_str(data, pos)
         var tname = _get_str(data, pos)
         var size = _get_int(data, pos)
-        if size < 0 or pos + size > len(data):
+        if size < 0 or size > len(data) - pos:
             raise Error("schema: truncated blob (field bytes)")
         guard case .some(j) = schema.find(fname) else:
             rep.dropped += 1
@@ -230,7 +240,7 @@ def read_values[T: Copyable](
         var fname = _get_str(data, pos)
         var tname = _get_str(data, pos)
         var size = _get_int(data, pos)
-        if size < 0:
+        if size < 0 or size > len(data):
             raise Error("schema: corrupt field size")
         guard case .some(j) = schema.find(fname) else:
             rep.dropped += 1
@@ -253,7 +263,7 @@ def read_values[T: Copyable](
     var rec = 0
     for i in range(len(sizes)):
         rec += sizes[i]
-    if count < 0 or pos + count * rec > len(data):
+    if count < 0 or (rec > 0 and count > (len(data) - pos) // rec):
         raise Error("schema: truncated batch")
     for _ in range(count):
         var v = template.copy()

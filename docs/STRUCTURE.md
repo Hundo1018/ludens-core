@@ -480,7 +480,7 @@ Dimension-generic vector math built on SIMD.
 - `def vlanes(d: Int) -> Int`
 - aliases: `PadW`, `Real`, `Vec2`, `Vec3`, `WorldType`
 
-## ecs (layer 2) — 25 modules, 94 public declarations
+## ecs (layer 2) — 25 modules, 95 public declarations
 
 ### `ecs/archetype.mojo`
 Archetype (table) ECS backend — the "ECS storage in pictures" model.
@@ -590,6 +590,7 @@ Reflection and a type registry (ROADMAP 17.11).
 - struct `TypeRegistry` — 4 methods
 - struct `TypeSchema` — 1 methods
 - `def address_of[T: AnyType](ref v: T) -> Int`
+- `def read_text(data: List[UInt8], mut pos: Int, n: Int, who: String) -> String`
 - `def read_value[T: AnyType](mut v: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def read_values[T: Copyable](mut out: List[T], template: T, schema: TypeSchema, data: List[UInt8], mut pos: Int) -> ReadReport`
 - `def schema_of[T: AnyType](version: Int = Int(1)) -> TypeSchema`
@@ -2253,7 +2254,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 25 modules, 301 public declarations
+## physics2d (layer 4) — 26 modules, 311 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2357,7 +2358,7 @@ Entities that each have their own dimension (ROADMAP 17.107, step 2).
 - `def inertia_about_z(inertia_body: Vec3, q: Quat) -> Real`
 - `def section_of(s: Shape3, q: Quat, z: Float32) -> Poly2`
 - `def shadow_of(s: Shape3, q: Quat) -> Poly2`
-- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `EDGE_SPEED`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
+- aliases: `ABOVE`, `ANY_CELL`, `BELOW`, `COS_QUARTER`, `EDGE_SPEED`, `MIXED_MASS_RATIO`, `RIM_GAP`, `STOOD`, `across`, `already`, `apart`, `face`, `ok`, `refused_in_use`, `refused_invalid`, `refused_joints`, `refused_locks`, `refused_native_2d`, `refused_occupied`, `refused_overlap`
 
 ### `physics2d/dim_over.mojo`
 Where a 3D body lies over a 2D shape (ROADMAP 17.107).
@@ -2419,7 +2420,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
 - `def way_along[D: Int](d: VT[D], touched: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]]) -> VT[D]`
-- aliases: `B`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
+- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2518,6 +2519,13 @@ The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedr
 - struct `Shape3` — 13 methods
 - aliases: `GroundRef`, `HullRef`
 
+### `physics2d/spin3.mojo`
+A 3D body that turns freely, for one step.
+- `def over(l: Vec3, inertia: Vec3) -> Vec3`
+- `def rate_at(q: Quat, q0: Quat, w: Vec3, inertia: Vec3) -> Vec3`
+- `def spin_on(q: Quat, q0: Quat, w: Vec3, inertia: Vec3, h: Float32) -> Quat`
+- aliases: `FINEST`, `MOST_PARTS`, `SLACK`, `STILL`
+
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `Side` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
@@ -2525,6 +2533,7 @@ Tile grid collision for `physics2d` (ROADMAP 17.106).
 - struct `TileGrid2` — 7 methods
 - `def cells_under(grid: TileGrid2, x: Int, y: Int, body: Poly2, depth: Float32 = 0.02) -> Int`
 - `def collide_tile(grid: TileGrid2, x: Int, y: Int, body: Poly2, speculative: Float32, allow_one_way: Bool, one_way_depth: Float32 = 0.02, middle: Optional[SIMD[.float32, 2]] = None, held: Int = Int(0)) -> Manifold2`
+- `def flat_way(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Int`
 - `def floor_real(x: Float32) -> Real`
 - `def holds(grid: TileGrid2, x: Int, y: Int, tile: Poly2, n: Vec2, under: Int) -> Bool`
 - `def lowest_between(body: Poly2, left: Float32, right: Float32) -> Real`
