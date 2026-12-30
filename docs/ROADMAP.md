@@ -1403,8 +1403,11 @@
 >   (`ColliderSet.move_trimesh`:頂點、BVH、world AABB 重建,active-edge 旗標保留),body 沒動的網格跳過。`test_kinematic_mesh` 6/6:8×8 格 4 m 平台以 1 m/s
 >   上升 2 s,網格頂點 y 2.999998 = body、箱底間隙 −2.5e-5;平台以 1 m/s 橫移 1.5 s,箱子靠摩擦 vx 1.0000001;120 次重放後旗標不變;靜態網格不動;
 >   teleport 後網格跟著走。成本 O(三角形) / 移動網格 / 步,給平台與門,不給整個關卡。
->   12-28(#458):靜態網格被 `teleport` 時也跟著走(之前只有姿態改變，碰撞、射線、重疊留在原地);高度場與 SDF 存的是世界座標，
->   `teleport` 會報錯。測試 `tests/test_teleport_mesh.mojo`。
+>   12-28(#458):靜態網格被 `teleport` 時也跟著走(之前只有姿態改變，碰撞、射線、重疊留在原地);測試 `tests/test_teleport_mesh.mojo`。
+>   12-30(#458):高度場也跟著走(`teleport`、`teleport_many`、運動學速度、父實體)。`HeightField` 多一個高度偏移 `oy`,移動只改原點
+>   (ox、oy、oz),高度資料不動，所以來回 1000 次後原點與高度逐位元相同，成本 O(16 × 16 區塊數)。body 座標下的原點和網格的頂點放在同一份清單
+>   (`kin_local`),存檔、還原、換原點共用同一條路，存檔格式不變。高度場不能轉:`teleport`、`move_to`、角速度會報錯，父實體轉動時它停在原地、
+>   `error` 說明原因。沒有移動過的高度場輸出不變。SDF 仍存世界座標，`teleport` 會報錯。測試 `tests/test_move_heightfield.mojo`。
 > - **`hull_manifold` 深度修正(collision,2026-10-13)**:做上面那條時量到 —— 箱子靜置在 8×8 格上、跨兩格(x = −0.05)會在約 70 步後從左側格子翻下並漂走
 >   (2 s 後 x −0.07、y 1.2476;x = 0 與 x > 0 正常),靜態網格同樣發生,與 kinematic 無關。原因:SAT 軸來自 b(三角形)時,裁切點在三角形上、
 >   深度卻用 a 的面「第一個頂點沿 n 的高度」當參考平面,所有點同一深度,箱子微傾時看不到自己哪一側在下沉,左側四個 manifold 全讀成分離。

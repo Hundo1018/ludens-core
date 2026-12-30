@@ -8,8 +8,8 @@ while contacts, rays and overlaps stayed at the old one.
              comes to rest on it at the same height; the same through `teleport_many`.
   no drift   moved 1000 times and back: every vertex is where the first move put it.
   carried on a moved mesh goes through a save, an undo and a shift of the origin.
-  extremes   teleported to where it is: the save does not change by a byte; a heightfield refuses, and with it in the list
-             `teleport_many` moves nothing; moved from under a sleeping box, the box falls.
+  extremes   teleported to where it is: the save does not change by a byte; a heightfield refuses to turn, and with
+             it in the list `teleport_many` moves nothing; moved from under a sleeping box, the box falls.
 """
 from embed.undo import UndoLog
 from embed.world import EmbedWorld, unpack_body
@@ -127,14 +127,14 @@ def extremes(mut s: Suite) raises:
     before = w.save()
     var refused = 0
     try:
-        w.teleport(g, v(1, 0, 0), Quat.identity())
+        w.teleport(g, v(1, 0, 0), turned(v(0, 1, 0), 0.3))
     except:
         refused += 1
     try:
-        w.teleport_many([ball, h, g], [v(1, 1, 1), v(1, 1, 1), v(1, 1, 1)], [Quat.identity(), Quat.identity(), Quat.identity()])
+        w.teleport_many([ball, h, g], [v(1, 1, 1), v(1, 1, 1), v(1, 1, 1)], [Quat.identity(), Quat.identity(), turned(v(0, 1, 0), 0.3)])
     except:
         refused += 1
-    s.check(refused == 2 and w.save() == before, "a heightfield cannot be moved, and a list with one in it moves nothing")
+    s.check(refused == 2 and w.save() == before, "a heightfield cannot be turned, and a list with one in it moves nothing")
 
     var f = EmbedWorld(DT, v(0, -9.8, 0))
     var flat = f.add_trimesh(v(0, 0, 0), [v(-2, 0, -2), v(-2, 0, 2), v(2, 0, 2), v(2, 0, -2)], [0, 1, 2, 0, 2, 3])

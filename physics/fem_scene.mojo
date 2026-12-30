@@ -273,7 +273,7 @@ def point_contact[B: Body6](scene: ContactScene6[B], b: Int, x: Vec3, x_prev: Ve
         var n = d * (1 / dl) if d2 > 1e-12 else Vec3(0, 1, 0, 0)
         return (True, cen + n * rr, n)
     var from_x = x_prev
-    if kind == ShapeKind.trimesh and scene.bset.is_kinematic(b):
+    if (kind == ShapeKind.trimesh or kind == ShapeKind.heightfield) and scene.bset.is_kinematic(b):
         from_x = x_prev + body.velocity_at(x_prev) * dt  # the mesh moved with its body since
     return scene.colliders.soft_particle_contact(b, scene.bset.pose3(b), x, from_x, r)
 

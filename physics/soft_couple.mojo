@@ -274,7 +274,7 @@ def softbody_pass[B: Body6](
     inflated box, and a crossing snaps it back to the entry face. Slow
     paths never trigger the sweep, so ccd=False results are unchanged.
 
-    `kin_mesh` / `kin_at`: the kinematic triangle meshes and the pose their
+    `kin_mesh` / `kin_at`: the kinematic triangle meshes and heightfields and the pose their
     vertices were last placed at. The scene places them once per step while
     the bodies move every substep, so a particle is taken into the frame of
     the placed vertices for the query and the answer back: the mesh then
@@ -327,7 +327,7 @@ def softbody_pass[B: Body6](
                     var pv = Vec3(prev[i * 3], prev[i * 3 + 1], prev[i * 3 + 2], 0)
                     var px = p.x
                     var placed = -1
-                    if kind == ShapeKind.trimesh and len(kin_mesh) > 0 and bset.is_kinematic(b):
+                    if (kind == ShapeKind.trimesh or kind == ShapeKind.heightfield) and len(kin_mesh) > 0 and bset.is_kinematic(b):
                         for k in range(len(kin_mesh)):
                             if kin_mesh[k] == b:
                                 placed = k
