@@ -136,6 +136,7 @@ from .islands import (
     refresh_islands,
     update_sleep,
     wake_island,
+    wake_islands,
 )
 from .ccd6 import ccd_advance, ccd_advance_island, TickStart
 from .body_set import CcdMode
@@ -510,14 +511,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             ex.collide = False
         return ex
 
-    def remove_joint(mut self, c: Int) raises:
+    def remove_joint(mut self, c: Int, wake_bodies: Bool = True) raises:
         """Take joint `c` out of the simulation. The slot stays (joint indices do not shift, so drives, break
         thresholds and held indices stay valid) and becomes a `JointKind.broken` one, which nothing solves, and a
-        body it referenced can then be removed. Removing a joint twice is an error."""
+        body it referenced can then be removed. Removing a joint twice is an error. Its bodies wake, since one may have
+        hung on it (#439), unless `wake_bodies` is False (`remove_body`)."""
         if c < 0 or c >= len(self.joints):
             raise Error("ContactScene6.remove_joint: joint index out of range")
         if self.joints[c].kind == JointKind.broken:
             raise Error("ContactScene6.remove_joint: the joint is already removed or broken")
+        if wake_bodies:
+            for i in [self.joints[c].a, self.joints[c].b]:
+                if i >= 0:
+                    wake_island(self.bset, i)
         self.joints[c].kind = JointKind.broken
         self.joints[c].acc = Vec3(0, 0, 0, 0)
         self.joints[c].acc_ang = Vec3(0, 0, 0, 0)
@@ -940,7 +946,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                     " joint; remove the joint first"
                 )
 
-    def remove_body(mut self, id: BodyId) raises:
+    def remove_body(mut self, id: BodyId, wake_touching: Bool = True) raises:
         """ROADMAP 17.0i: full body removal -- the 17.0g-1 deferral
         `physics/body_set.mojo`'s module docstring flagged (`BodySet.remove`/
         `is_valid` existed and were tested, but nothing on `ContactScene6`
@@ -964,11 +970,16 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         `i` via the `at` parameter (`ColliderSet.add`'s docstring). Until then the slot is blank, so a snapshot does not
         carry the shape of a body that is gone (17.43), and every candidate-pair loop in `_collect_pairs` skips
         `is_removed` bodies before touching `self.colliders` at that index. The vertices stay in the tables until the
-        scene is loaded."""
+        scene is loaded.
+
+        What touched the body wakes, with its island: it may have rested on it (#439; Box2D's and PhysX's default).
+        `wake_touching=False` is for unloading a part of the world, where what stays should stay as it is."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.remove_body: invalid BodyId")
         var i = id.index()
         self.check_removable(id)
+        if wake_touching:
+            self._wake_touching(i)
         var flagged = self.bset.report[i] or self.bset.ccd_mode[i] == .bullet
         self.bset.remove(id)
         if flagged:
@@ -987,6 +998,19 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 kept.append(self.cache[c])
         self.cache = kept^
 
+    def _wake_touching(mut self, i: Int):
+        """Wake body `i` and everything it touched in the last step, each with its island: for a change after which
+        body `i` may no longer hold them up."""
+        wake_island(self.bset, i)
+        var who = List[Int]()
+        for c in range(len(self.cache)):
+            var a = self.cache[c].a
+            var b = self.cache[c].b
+            if (a == i and self.bset.sleeping[b]) or (b == i and self.bset.sleeping[a]):
+                who.append(b if a == i else a)
+        if len(who) > 0:
+            wake_islands(self.bset, who)
+
     def _check_body_index(self, i: Int, who: String) raises:
         """audit E12: `i` is a raw `Int` (not a `BodyId`) on every `set_*`
         below -- unlike `set_kinematic`/`set_velocity`/etc, which predate
@@ -999,14 +1023,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6." + who + ": body index out of range")
 
     def set_filter(mut self, i: Int, category: UInt32, mask: UInt32) raises:
-        """Which layer body `i` is on, and which layers it collides with."""
+        """Which layer body `i` is on, and which layers it collides with. A change wakes what it touched (#439)."""
         self._check_body_index(i, "set_filter")
+        if self.colliders.category[i] != category or self.colliders.mask[i] != mask:
+            self._wake_touching(i)
         self.colliders.set_filter(i, category, mask)
 
     def set_sensor(mut self, i: Int, on: Bool) raises:
         """A sensor overlaps but never pushes: it reports contact events and is
-        skipped by every solve pass. Trigger volumes are the point."""
+        skipped by every solve pass. Trigger volumes are the point. A change wakes what it touched (#439)."""
         self._check_body_index(i, "set_sensor")
+        if self.colliders.is_sensor(i) != on:
+            self._wake_touching(i)
         self.colliders.set_sensor(i, on)
 
     def set_restitution(mut self, i: Int, e: Real) raises:
@@ -1219,8 +1247,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         self.bset.island[i] = -1  # recomputed by the next `islands.refresh_islands`
-        # ROADMAP 17.45: a triangle mesh moves with its body from now on --
-        # remember its vertices in the body frame (once)
+        self._hold_mesh(i)
+
+    def _hold_mesh(mut self, i: Int):
+        """ROADMAP 17.45: a triangle mesh moves with its body from now on: its vertices in the body's frame are worked out
+        once, so however often it moves they do not drift."""
         if self.colliders.shape[i] == ShapeKind.trimesh and self._kin_index(i) < 0:
             ref m = self.colliders.meshes[self.colliders.mesh_id[i]]
             var loc = List[Real](capacity=len(m.v))
@@ -1230,6 +1261,17 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 loc.append(l[1])
                 loc.append(l[2])
             self._put_kin(i, loc^, Pose6(self.bset.bodies[i].position(), self.bset.bodies[i].rotation()))
+
+    def _moves(self, i: Int, pose: Pose6) -> Bool:
+        var p = self.bset.bodies[i].position()
+        var q = self.bset.bodies[i].rotation()
+        return p[0] != pose.pos[0] or p[1] != pose.pos[1] or p[2] != pose.pos[2] or q.x != pose.rot.x or q.y != pose.rot.y or q.z != pose.rot.z or q.w != pose.rot.w
+
+    def _check_place(self, i: Int, pose: Pose6, who: String) raises:
+        """Heightfields and distance fields are in world coordinates: their body cannot go anywhere (#458)."""
+        var k = self.colliders.shape[i]
+        if (k == ShapeKind.heightfield or k == ShapeKind.sdf) and self._moves(i, pose):
+            raise Error("ContactScene6." + who + ": a heightfield or distance field cannot be moved")
 
     def set_kinematic_mesh(mut self, id: BodyId, local: List[Real]) raises:
         """`set_kinematic` of a triangle mesh whose vertices in the body's frame the caller has. Without them they are
@@ -1308,7 +1350,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.motion[i] = BodyMotion.static
 
     def _refresh_kinematic_meshes(mut self) raises:
-        """Re-place each kinematic mesh at its body's current pose (vertices,
+        """Re-place each mesh that moves (kinematic, or static and teleported) at its body's current pose (vertices,
         BVH, world AABB; active-edge flags kept). Runs before a step (a pose
         set between steps) and after it (so scene queries between steps see
         the mesh where its body is); a mesh whose body has not moved since it
@@ -1316,8 +1358,6 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         platforms and doors, not for a level."""
         for k in range(len(self.kin_mesh)):
             var i = self.kin_mesh[k]
-            if not self.bset.is_kinematic(i):
-                continue
             var pos = self.bset.bodies[i].position()
             var rot = self.bset.bodies[i].rotation()
             ref at = self.kin_at[k]
@@ -1905,15 +1945,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         cache entries that reference it -- an impulse accumulator anchored
         to the OLD position must never be re-applied at the new one next
         frame (it would inject a spurious impulse at a contact point that
-        no longer describes real overlap)."""
+        no longer describes real overlap). What touched the body wakes too (#439).
+        A triangle mesh goes along, static or not; a heightfield or distance field cannot, and raises (#458)."""
         if not self.bset.is_valid(id):
             raise Error("ContactScene6.teleport: invalid BodyId")
         var i = id.index()
+        self._check_place(i, pose, "teleport")
+        if self._moves(i, pose):
+            self._hold_mesh(i)
         self.bset.bodies[i].set_pose(pose)
-        # #180: wake the island first, while `sleeping[i]` still says whether
-        # it was asleep (`wake_island` skips its scan for an awake body); the
-        # result is the same as clearing `sleeping[i]` first.
-        wake_island(self.bset, i)
+        if self._kin_index(i) >= 0:
+            self._refresh_kinematic_meshes()
+        self._wake_touching(i)
         self.bset.sleeping[i] = False
         self.bset.sleep_timer[i] = 0
         var kept = List[ContactConstraint]()
@@ -1933,15 +1976,30 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for id in ids:
             if not self.bset.is_valid(id):
                 raise Error("ContactScene6.teleport_many: invalid BodyId")
+        for k in range(len(ids)):
+            self._check_place(ids[k].index(), poses[k], "teleport_many")
         var n = len(self.bset.bodies)
         var moved = List[Bool](length=n, fill=False)
+        for id in ids:
+            moved[id.index()] = True
+        var touched = List[Int]()  # what slept on a body that goes (#439)
+        for c in range(len(self.cache)):
+            var a = self.cache[c].a
+            var b = self.cache[c].b
+            if moved[a] and self.bset.sleeping[b]:
+                touched.append(b)
+            if moved[b] and self.bset.sleeping[a]:
+                touched.append(a)
+        if len(touched) > 0:
+            wake_islands(self.bset, touched)
         var wake_lbl = Dict[Int, Bool]()
         for k in range(len(ids)):
             var i = ids[k].index()
+            if self._moves(i, poses[k]):
+                self._hold_mesh(i)
             self.bset.bodies[i].set_pose(poses[k].copy())
             self.bset.sleeping[i] = False
             self.bset.sleep_timer[i] = 0
-            moved[i] = True
             if self.bset.is_dynamic(i) and self.bset.island[i] >= 0:  # -1 is no island (`wake_island`)
                 wake_lbl[self.bset.island[i]] = True
         if len(wake_lbl) > 0:
@@ -1954,6 +2012,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             if not moved[self.cache[c].a] and not moved[self.cache[c].b]:
                 kept.append(self.cache[c])
         self.cache = kept^
+        if len(self.kin_mesh) > 0:
+            self._refresh_kinematic_meshes()
 
     def shift_origin(mut self, d: Vec3) raises:
         """Origin rebasing (ROADMAP 17.8): the world origin moves to `d`, so
