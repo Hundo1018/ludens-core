@@ -16,6 +16,8 @@ without a check stops this program.
      Scenes: contact reports, tiers, sleeping bodies, compound, ellipsoid,
      bullet and contact model; soft body on a moving mesh and height field.
   3. The intact saves load, and saving again gives the same bytes.
+
+The counts are not printed: they change with every change of the physics.
 """
 
 from std.math import nan, inf
@@ -238,6 +240,5 @@ def main() raises:
                 ok += 1
             else:
                 raised += 1
-        print("  " + names[k] + ":", len(good), "bytes, one changed at a time: raised", raised, " loaded and stepped", ok)
         s.check(raised > 0 and ok > 0, names[k] + ": every damaged save raises or steps")
     s.finish()
