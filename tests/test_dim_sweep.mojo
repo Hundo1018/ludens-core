@@ -327,6 +327,26 @@ def thrown_on_tiles(count: Int, seed: Int) raises -> Tuple[Int, Int]:
     return (deep, past)
 
 
+def caught_in_weight(nudge: Real) raises -> Real:
+    """How far a thin plate gets under a row of tiles when a weight of 2000
+    times its mass lands on it at 60 m/s and goes on with it inside (#491)."""
+    var w = World[2](Vec2(0, -10))
+    var g = TileGrid2(Vec2(-100, -1), 1, 200, 1)
+    for x in range(200):
+        g.set(x, 0, Tile.solid)
+    w.set_tiles(g^)
+    var p = w.add_body(Poly2.box(0.0072828257, 0.5513059), Vec2(0, 0.8), Rot2.from_angle(-1.0217768), Motion.dynamic, 1).slot
+    var half: Real = 0.21368352
+    var heavy = 2000 / w.inv_m[p] / (4 * half * half)
+    var q = w.add_body(Poly2.box(half, half), Vec2(-0.23605074, 1.9), Rot2.from_angle(1.7365398), Motion.dynamic, heavy).slot
+    w.v[q] = Vec2(nudge, -60)
+    var low: Real = 0
+    for _ in range(30):
+        w.step(DT)
+        low = min(low, shape_bounds[2](w.world_shape[p])[0][1])
+    return -low
+
+
 def main() raises:
     var s = Suite("dim_sweep")
 
@@ -476,4 +496,10 @@ def main() raises:
     var row = thrown_on_tiles(1000, 491)
     s.eqi(row[0], 0, "1000 thin plates thrown on a row of tiles: none gets a corner more than 3 cm under it")
     s.eqi(row[1], 0, "and none goes through")
+
+    # 11. a plate that a weight has caught inside itself
+    var under = 0
+    for k in range(-20, 21):
+        under += Int(caught_in_weight(Real(k) * 1e-3) > 0.05)
+    s.eqi(under, 0, "41 plates inside a weight that slides on a row of tiles: none gets a corner more than 5 cm under it")
     s.finish()

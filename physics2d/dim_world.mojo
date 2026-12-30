@@ -3612,14 +3612,17 @@ struct World[D: Int](Movable):
                 break
         return go
 
-    def _pushed_apart(self, i: Int, j: Int) -> Bool:
-        """Did a contact push bodies i and j apart in the last tick already?"""
+    def _pushed_apart(self, i: Int, j: Int, ever: Bool = False) -> Bool:
+        """Did a contact push bodies i and j apart in the last tick already?
+        `ever`: at any time in it. Once the two part, the last pass of the
+        solver, which only takes speed, leaves no impulse."""
         var was = self.prev_index.get((min(i, j) << 32) | (max(i, j) + 1), -1)
         if was < 0:
             return False
         ref ct = self.prev_contacts[was]
         for p in range(ct.first, ct.first + ct.count):
-            if self.prev_points[p].normal_impulse > 0:
+            ref sp = self.prev_points[p]
+            if (sp.max_normal_impulse if ever else sp.normal_impulse) > 0:
                 return True
         return False
 
@@ -3722,6 +3725,8 @@ struct World[D: Int](Movable):
                 continue
             var h = self._cast_core(core, ball, go - by, target)
             if h.hit and h.t < 1:
+                if h.t <= 0 and uneven and self._pushed_apart(i, j, ever=True):
+                    continue  # a plate caught inside a weight comes out of it, and is not taken along (#491)
                 go = by + (go - by) * max(h.t, Real(0))
         if go != d:
             # it may not be put into a wall for that
