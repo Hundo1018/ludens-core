@@ -604,9 +604,71 @@ def jps_vs_astar(mut s: Suite) raises:
     s.check(exp_jps * 3 < exp_astar, "JPS expands under a third of A*'s cells (" + String(exp_jps) + " against " + String(exp_astar) + ")")
 
 
+def jps3_vs_astar(mut s: Suite) raises:
+    """The same on D = 3 (26 moves): random walls 0 / 5 / 15 / 30 / 50 / 65 %, a 3D checkerboard with holes, rooms with
+    doorways, a field of pillars, one straight shaft, a slab one cell thick, and lines longer than 64 and 128 cells
+    (the scan is by words of 64) along each axis; cost 1 and cost 7."""
+    var r = Rng(1755)
+    var bad = 0
+    var found = 0
+    var exp_astar = 0
+    var exp_jps = 0
+    for kind in range(14):
+        var size = Cell(14, 11, 12, 0)
+        if kind == 9:
+            size = Cell(1, 1, 40, 0)
+        elif kind == 10:
+            size = Cell(30, 1, 30, 0)
+        elif kind == 11:
+            size = Cell(140, 5, 4, 0)
+        elif kind == 12:
+            size = Cell(4, 131, 5, 0)
+        elif kind == 13:
+            size = Cell(5, 4, 66, 0)
+        var g = GridMap[3](size)
+        for i in range(g.count()):
+            var c = g.cell(i)
+            var wall = False
+            if kind < 6:
+                wall = r.below(100) < [0, 5, 15, 30, 50, 65][kind]
+            elif kind == 6:
+                wall = (c[0] + c[1] + c[2]) % 2 == 1 and r.below(3) > 0
+            elif kind == 7:
+                wall = (c[0] % 5 == 4 or c[1] % 5 == 4 or c[2] % 5 == 4) and r.below(8) > 0
+            elif kind == 8:
+                wall = c[0] % 3 == 1 and c[2] % 3 == 1
+            elif kind >= 10:
+                wall = r.below(100) < 20
+            g.cost[i] = 0 if wall else 1
+        for cost in [1, 7]:
+            for i in range(g.count()):
+                if g.cost[i] != 0:
+                    g.cost[i] = UInt8(cost)
+            var a = GridAStar[3]()
+            for _ in range(300):
+                var p0 = random_cell(g, r)
+                var p1 = random_cell(g, r)
+                var want = a.find(g, p0, p1, True)
+                var got = a.find(g, p0, p1, True, True)
+                if want.found != got.found:
+                    bad += 1
+                    continue
+                if not want.found:
+                    continue
+                found += 1
+                exp_astar += want.expanded
+                exp_jps += got.expanded
+                if abs(want.cost - got.cost) > 1e-5 * max(Real(1), want.cost) or not path_ok(g, got, True):
+                    bad += 1
+                elif got.cells[0] != p0 or got.cells[len(got.cells) - 1] != p1:
+                    bad += 1
+    s.check(bad == 0 and found > 5000, "3D JPS equals A* cost on 14 maps x 2 costs (" + String(found) + " routes, " + String(bad) + " differ)")
+    s.check(exp_jps * 2 < exp_astar, "3D JPS expands under half of A*'s cells (" + String(exp_jps) + " against " + String(exp_astar) + ")")
+
+
 def jps_falls_back(mut s: Suite) raises:
     """`jump=True` where JPS does not apply is plain A*, route for route: weighted 2D cells, axis-only moves on one
-    cost, D = 3. A 2D map whose only differing cost is under an owned cell (owned cells are not passable, so it still
+    cost, both in 2D and 3D. A 2D map whose only differing cost is under an owned cell (owned cells are not passable, so it still
     counts as one cost) does use JPS."""
     var r = Rng(1752)
     var bad = 0
@@ -632,12 +694,18 @@ def jps_falls_back(mut s: Suite) raises:
     if pj.expanded >= pa.expanded or abs(pj.cost - pa.cost) > 1e-4:
         bad += 1
     var g3 = random_grid[3](Cell(10, 10, 10, 0), 25, 1, r)
+    var gw = g3.copy()  # the same walls, costs 1..3
+    for i in range(gw.count()):
+        if gw.cost[i] != 0:
+            gw.cost[i] = UInt8(1 + r.below(3))
     var a3 = GridAStar[3]()
     for _ in range(60):
         var p0 = random_cell(g3, r)
         var p1 = random_cell(g3, r)
         for diag in range(2):
-            if not same_path(a3.find(g3, p0, p1, diag == 1), a3.find(g3, p0, p1, diag == 1, True)):
+            var want = a3.find(gw, p0, p1, True) if diag == 1 else a3.find(g3, p0, p1, False)
+            var got = a3.find(gw, p0, p1, True, True) if diag == 1 else a3.find(g3, p0, p1, False, True)
+            if not same_path(want, got):
                 bad += 1
     var starts = List[Cell]()
     var goals = List[Cell]()
@@ -649,7 +717,7 @@ def jps_falls_back(mut s: Suite) raises:
     for q in range(len(starts)):
         if not same_path(many[q], a.find(g1, starts[q], goals[q], True, True)):
             bad += 1
-    s.check(bad == 0, "jump=True is plain A* on weighted 2D, axis-only and 3D, uses JPS past an owned cell, find_many(jump) equals serial (" + String(bad) + " differ)")
+    s.check(bad == 0, "jump=True is plain A* on weighted cells and axis-only moves in 2D and 3D, uses JPS past an owned cell, find_many(jump) equals serial (" + String(bad) + " differ)")
 
 
 def fov3_sweep_vs_lines(mut s: Suite) raises:
@@ -868,6 +936,7 @@ def main() raises:
     flow_many_vs_serial[3](s, Cell(12, 12, 12, 0), "3D 12^3")
     flow_many_extremes(s)
     jps_vs_astar(s)
+    jps3_vs_astar(s)
     jps_falls_back(s)
     fov_sweep_vs_lines(s)
     fov3_sweep_vs_lines(s)

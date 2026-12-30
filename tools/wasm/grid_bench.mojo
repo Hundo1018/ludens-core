@@ -101,6 +101,8 @@ def run(which: Int, reps: Int) raises -> Tuple[UInt64, Float64]:
         return run_d[2](5, reps, Cell(256, 256, 0, 0), Cell(1, 1, 0, 0), Cell(254, 254, 0, 0), Cell(128, 128, 0, 0), 16)
     if which == 11:
         return run_d[3](6, reps, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8)
+    if which == 12:
+        return run_d[3](5, reps, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8)
     return run_d[3](which - 5, reps, Cell(64, 64, 64, 0), Cell(1, 1, 1, 0), Cell(62, 62, 62, 0), Cell(32, 32, 32, 0), 8)
 
 
@@ -122,6 +124,6 @@ def grid_ms(which: Int64, reps: Int64) abi("C") -> Float64:
 
 
 def main() raises:
-    for which in range(12):
+    for which in range(13):
         var r = run(which, 3)
         print(which, r[1], hex(r[0]))
