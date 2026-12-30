@@ -79,7 +79,9 @@ So on a plane seen from the side, and without gravity, what leans through the
 plane stands on the 2D bodies with its cross-section, unless it swings down on them
 (`_tips_on`). What hangs in front of the floor that it stands on, below the
 floor's top, does not swing down on the next block or tile of that floor
-(`_foot`, #427), and nothing swings down on an edge that gravity presses it on.
+(`_foot`, #427), nor what hangs in front of the floor that its cross-section
+falls to (`_falls_to`, #457), and nothing swings down on an edge that gravity
+presses it on.
 A pair that lay on each other in the last tick goes on doing so while the second holds, however deep
 the plate is, until the way out in the plane is the shorter one. In a gap that
 is narrower than the body, that way leads into the next 2D body: it goes on
@@ -234,6 +236,7 @@ from .dim_over import (
     points_over,
     plate_cast,
     plate_gap,
+    farthest_on,
     nearest_on,
     FACE_DEPTH,
     OVER_MAX,
@@ -2794,6 +2797,8 @@ struct MixedWorld(Movable):
             var down = dot(g, look.u) * m.normal[0] + dot(g, look.v) * m.normal[1]
             if down > 0 and Real(2) * down * down > dot(g, g):
                 return False  # gravity presses it on that edge: it stands there, however it leans
+        elif self._falls_to(s, plate, look):
+            return False  # what is in front of the floor below its cross-section hangs there
         # when its cross-section comes to touch that, as it moves now
         var near = Real.max
         var beside = Real.max
@@ -2846,6 +2851,19 @@ struct MixedWorld(Movable):
                 var past = self._overhang(s, plate, look, m.normal)
                 return past > LINEAR_SLOP and p.sep < _STEEP * past
         return False
+
+    def _falls_to(self, s: _Slice, plate: Plate, look: Above) -> Bool:
+        """Is the `plate` the floor that the cross-section of `s` falls to? The
+        plane cuts the 3D body through its middle, and gravity takes the
+        lowest point of the cross-section to the plate."""
+        var g = self.w3.gravity
+        var down = Vec2(dot(g, look.u), dot(g, look.v))
+        if dot2(down, down) == 0 or outside(s.placed, Vec2(s.centre[0], s.centre[1])) > 0:
+            return False
+        var low = farthest_on(s.placed, down * (1 / sqrt(dot2(down, down))))
+        var way = nearest_on(plate.s[], low) - low
+        var along = dot2(way, down)
+        return along > 0 and Real(2) * along * along > dot2(way, way) * dot2(down, down)
 
     def _overhang(self, s: _Slice, plate: Plate, look: Above, n: Vec2) -> Real:
         """How far the 3D body of `s`, whose cross-section is beside the `plate`

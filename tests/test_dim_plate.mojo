@@ -93,6 +93,10 @@ them on a plane of any orientation, on either side of it.
      them, on the three floors and on tiles, each dropped from 41 heights
      within 0.4 mm. They touch nothing for a tick and stay in the plane all the
      same: none leaves it (#457).
+ 21. Four more, which the plane cuts through the middle, on the two
+     floors that stand still and on the row of loose blocks. The lower edge swings to
+     the front of the floor before the cross-section comes down on it: none
+     leaves the plane.
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -830,4 +834,12 @@ def main() raises:
         for n in range(-20, 21):
             out += Int(thin_leaves(of[0], of[1], Real(n) * Real(1e-5)))
         s.eqi(out, 0, "a plate that hops, 41 falls of " + String(of[1]) + " on floor " + String(of[0]) + ": out of the plane")
+
+    # 21. its lower edge swings to the front of the floor before the
+    # cross-section, right above that floor, comes down on it
+    for of in [(0, 100266), (1, 100266), (2, 24), (2, 10270)]:
+        out = 0
+        for n in range(-20, 21):
+            out += Int(thin_leaves(of[0], of[1], Real(n) * Real(1e-5)))
+        s.eqi(out, 0, "a plate above its floor, 41 falls of " + String(of[1]) + " on floor " + String(of[0]) + ": out of the plane")
     s.finish()
