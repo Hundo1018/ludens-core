@@ -2069,6 +2069,8 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
   lattice on a box, 4 s: lowest particle  period 1 0.03333336  period 4 0.03333336
   period 4 phase 1: the lattice moved on 15 of the first 60 steps (start y 1.0 )
 [PASS] soft_period - 5 / 5 checks
+--- tests/test_soft_sleep.mojo ---
+[PASS] soft bodies sleep - 40 / 40 checks
 --- tests/test_soft_water.mojo ---
   one particle (5 cm cell) after 5 s: height -0.0033610163  at density 500 (Archimedes 0), 0.014673021  at 250 (0.0125)
   soft cube 0.2 m, density 500, after 5 s: top 0.17015126  bottom -0.1746848  extent 0.34483606  (corner-up 0.346) max speed 0.11690789
@@ -3139,3 +3141,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] move_heightfield - 39 / 39 checks
 --- tests/test_ray_grid_lines.mojo ---
 [PASS] rays on a heightfield's grid lines - 37 / 37 checks
+--- tests/test_soft_load.mojo ---
+[PASS] loads on soft bodies - 22 / 22 checks

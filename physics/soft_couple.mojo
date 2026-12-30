@@ -14,6 +14,58 @@ from .body_set import BodySet
 from .softbody import SoftBody
 
 
+# How many times as heavy, and as hard to turn, a body counts at most for the others that press on it (#507). Slabs of
+# equal mass in stacks of up to 5, and 5 to 150 kg on a 1 kg plate, stay up and come to rest with 5 to 12 and 1.25 to 2.
+comptime SOFT_LOAD_MASS: Real = 8
+comptime SOFT_LOAD_TURN: Real = 1.5
+
+
+def _push_body[B: Body6](mut bset: BodySet[B], held: List[Real], b: Int, x: Vec3, to: Vec3, w: Real, h: Real, most: Real) -> Vec3:
+    """Where a particle (or a point of a triangle) of inverse mass `w` at `x` goes when the surface of body `b` asks it to
+    go to `to`; `b` gets the opposite impulse and wakes. The two share the way by their inverse masses at the contact,
+    as in XPBD (Müller et al. 2020, "Detailed Rigid Body Simulation with Extended Position Based Dynamics"), one
+    after the other. `b`'s pose is where its velocity takes it by the end of the substep, and moves along; the scene
+    puts it back before the rigid solve, so a body held by others is not pushed into them. A particle that went all the
+    way shook a stack on a soft body until it fell (#507). `held` has two factors a body, on its mass and on its inertia,
+    for what presses on it (`ContactScene6._soft_substep`): the push has to stop the load as well.
+
+    At most `most` is left to the body: the particle's radius, so that its centre does not stay inside, and 0 for a
+    swept hit, which has to end on the face (the next sweep starts there)."""
+    if not bset.is_dynamic(b):
+        return to
+    var dx = to - x
+    var l = sqrt(dot(dx, dx))
+    if l <= Real(1e-12):
+        return to
+    var n = dx / l
+    var kl = held[2 * b]
+    var ka = held[2 * b + 1]
+    # what an impulse of 1 N s against the body does to its velocity
+    var ghost = bset.bodies[b].copy()
+    ghost.halt()
+    ghost.apply_impulse(-n, to)
+    var u = ghost.linear_velocity()
+    var o = ghost.omega_world()
+    if bset.any_props and bset.locks[b] != 0:
+        u = bset.free_part(b, u)
+        for k in range(3):
+            if (bset.locks[b] >> (k + 3)) & 1:
+                o[k] = 0
+    var wb = -dot(u / kl + cross(o / ka, to - bset.bodies[b].position()), n)
+    var left = min(l * (wb / (w + wb)), most)
+    var j = (l - left) / (w * h)
+    var v = bset.bodies[b].linear_velocity()
+    var a = bset.bodies[b].omega_world()
+    bset.bodies[b].set_velocity(u * (j / kl), o * (j / ka))
+    bset.bodies[b].integrate_pose(h)
+    bset.bodies[b].set_velocity(v + u * j, a + o * j)
+    if bset.sleeping[b]:
+        bset.sleeping[b] = False
+        bset.sleep_mixed = True  # #180: one body's sleep state set
+        bset.sleep_timer[b] = 0
+    return to - n * left
+
+
 def soft_fric[B: Body6](
     bset: BodySet[B], b: Int, x0: Vec3, pv: Vec3, nw: Vec3, nrm: Vec3,
     h: Real, mu: Real,
@@ -38,7 +90,7 @@ def soft_fric[B: Body6](
     return nw - st * (corr / stl)
 
 
-def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Real], h: Real):
+def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Real], h: Real, back: Bool, held: List[Real]):
     """The triangles between the particles against every collider (#379).
 
     A triangle has the particles' radius. When a collider comes nearer than
@@ -85,7 +137,8 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
                 nrm[fc.a] += m
                 nrm[fc.b] += m
                 nrm[fc.c] += m
-        for f in range(len(soft.faces)):
+        for f0 in range(len(soft.faces)):
+            var f = len(soft.faces) - 1 - f0 if back else f0
             var fc = soft.faces[f]
             var id: Array[Int, 3] = [fc.a, fc.b, fc.c]
             for k in range(3):
@@ -127,25 +180,25 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
                 # the collider is in or behind the triangle, but a solid keeps
                 # it outside: ask again from a triangle moved inwards until it
                 # is clear of the collider and the collider in front of it
-                var back = r + max(d.dist, 0)
-                var far = 9 * back
-                while back < far:
+                var inward = r + max(d.dist, 0)
+                var far = 9 * inward
+                while inward < far:
                     for k in range(3):
-                        tri[k] = soft.pts[id[k]].x - out * back
+                        tri[k] = soft.pts[id[k]].x - out * inward
                     d = shape_distance(colliders, b, pose, tri, 0, 2 * far)[0]
                     if not d.overlap and dot(d.normal, out) > 0:
                         break
-                    back *= 2
+                    inward *= 2
                 # No deeper than the two can have come in this substep: a body
                 # that reaches over a corner is beside this face, not in it.
                 var u = _weights(d.pa, tri[0], tri[1], tri[2])
                 var rise = -bset.bodies[b].velocity_at(d.pb) * h
                 for k in range(3):
                     rise += (soft.pts[id[k]].x - old[k]) * u[k]
-                through = back < far and r + back - d.dist <= 2 * r + max(dot(rise, out), 0)
+                through = inward < far and r + inward - d.dist <= 2 * r + max(dot(rise, out), 0)
                 if through:
                     n = out
-                    depth = r + back - d.dist
+                    depth = r + inward - d.dist
                     at = d.pa
                 elif near.overlap:
                     continue
@@ -169,15 +222,12 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
             var to = now - n * depth
             if soft.mu > 0:
                 to = soft_fric(bset, b, now, was, to, n, h, soft.mu)
-            var lam = (to - now) / den
+            soft.touch(b)
+            var lam = (_push_body(bset, held, b, now, to, den, h, r) - now) / den
             for k in range(3):
                 soft.pts[id[k]].x += lam * (soft.pts[id[k]].w * w[k])
             if bset.is_dynamic(b):
-                bset.bodies[b].apply_impulse(lam * (-1 / h), to)
-                if bset.sleeping[b]:
-                    bset.sleeping[b] = False
-                    bset.sleep_mixed = True
-                    bset.sleep_timer[b] = 0
+                pose = bset.pose3(b)
 
 
 @always_inline
@@ -259,10 +309,13 @@ def softbody_pass[B: Body6](
     gravity: Vec3,
     iters: Int,
     ccd: Bool,
+    back: Bool,
+    held: List[Real],
     step: Int = 0,
     mesh_lead: Real = 0,
     kin_mesh: List[Int] = List[Int](),
     kin_at: List[Pose6] = List[Pose6](),
+    first: Bool = True,
 ):
     """One XPBD substep for every soft body: predict, solve the lattice
     distance constraints, collide particles against every box (pushing
@@ -283,13 +336,25 @@ def softbody_pass[B: Body6](
     `mesh_lead`: dt of the scene step in the first substep, 0 in the others;
     a body with a period missed (period - 1) such steps of the mesh's motion.
 
+    `back`: go through the particles and triangles from the last to the
+    first, every other substep: always the same way round, what is left over
+    pushes a body the same way each time and it creeps off (#507). `held`:
+    see `_push_body`.
+
+    `first`: the first substep of a scene step, which starts `SoftBody.touched` anew. A sleeping soft body is
+    left alone (`physics.soft_sleep`).
+
     ROADMAP 17.85 per-object period: a soft body with `period` p > 1 runs
     only on scene steps where (step + phase) % p == 0, with p times the
     substep (catch-up, no simulated time lost); p = 1 is the plain pass."""
     for s in range(len(softs)):
+        if softs[s].asleep:
+            continue
         var per = softs[s].period
         if per > 1 and (step + softs[s].phase) % per != 0:
             continue
+        if first:
+            softs[s].touched.clear()
         var h = h_step * Real(per) if per > 1 else h_step
         var np = len(softs[s].pts)
         var r = softs[s].radius
@@ -299,7 +364,8 @@ def softbody_pass[B: Body6](
         # particle vs every collider (bodies default to boxes in this
         # scene; hull/trimesh/heightfield route through `ColliderSet`
         # below, sphere/capsule keep their own exact closed forms here).
-        for i in range(np):
+        for i0 in range(np):
+            var i = np - 1 - i0 if back else i0
             var p = softs[s].pts[i]
             if p.w == 0:
                 continue  # kinematic (17.65): colliders do not push it
@@ -339,14 +405,16 @@ def softbody_pass[B: Body6](
                     var res = colliders.soft_particle_contact(
                         b, bset.pose3(b), px, pv, r
                     )
+                    var swept = False
                     if ccd:
                         var seg = px - pv
                         var sl = sqrt(dot(seg, seg))
                         if sl > r:
                             var hit = ray_collider(colliders, b, bset.pose3(b), pv, seg / sl, sl + r)
                             if hit.hit and not hit.start_solid and hit.t <= sl + r:
-                                var back = max(hit.t - r, Real(0))
-                                res = (True, pv + seg * (back / sl) + hit.normal * Real(1e-4), hit.normal)
+                                var along = max(hit.t - r, Real(0))
+                                swept = True
+                                res = (True, pv + seg * (along / sl) + hit.normal * Real(1e-4), hit.normal)
                     if res[0]:
                         if placed >= 0:
                             ref at = kin_at[placed]
@@ -363,22 +431,8 @@ def softbody_pass[B: Body6](
                                 ),
                                 nw3, res[2], h, smu,
                             )
-                        var dx3 = nw3 - p.x
-                        p.x = nw3
-                        # audit E3: a pinned particle (p.w == 0, infinite
-                        # mass) would make 1/p.w = inf here -- skip the
-                        # reaction impulse for it, same as any other
-                        # infinite-mass coupling (the pushout above
-                        # already moved the particle; only the equal-
-                        # and-opposite push into the RIGID body needs
-                        # a finite particle mass to compute).
-                        if bset.is_dynamic(b) and p.w != 0:
-                            var j3 = dx3 * (-(1 / p.w) / h)
-                            bset.bodies[b].apply_impulse(j3, nw3)
-                            if bset.sleeping[b]:
-                                bset.sleeping[b] = False
-                                bset.sleep_mixed = True  # #180: one body's sleep state set
-                                bset.sleep_timer[b] = 0
+                        softs[s].touch(b)
+                        p.x = _push_body(bset, held, b, p.x, nw3, p.w, h, Real(0) if swept else r)
                     continue
                 if kind != ShapeKind.box:
                     # sphere / capsule: radial pushout from the closest
@@ -405,6 +459,7 @@ def softbody_pass[B: Body6](
                     var d2 = dot(dvec, dvec)
                     var nw2 = p.x
                     var hit = False
+                    var swept = False
                     if ccd:
                         # swept segment vs the inflated sphere
                         # (quadratic, earliest root in [0,1]) — and it
@@ -420,9 +475,7 @@ def softbody_pass[B: Body6](
                             prev[i * 3 + 2],
                             0,
                         )
-                        var s0 = pv2 + bset.bodies[
-                            b
-                        ].linear_velocity() * h
+                        var s0 = pv2 + bset.bodies[b].linear_velocity() * h
                         var seg = p.x - s0
                         var oc = s0 - cen
                         var cc2 = dot(oc, oc) - rr * rr
@@ -440,6 +493,7 @@ def softbody_pass[B: Body6](
                                     )
                                     nw2 = cen + ed * (rr / el)
                                     hit = True
+                                    swept = True
                     if not hit and d2 < rr * rr:
                         var dist = sqrt(max(d2, Real(1e-12)))
                         nw2 = cen + dvec * (rr / dist)
@@ -460,15 +514,8 @@ def softbody_pass[B: Body6](
                             smu,
                         )
                     if hit:
-                        var dx2 = nw2 - p.x
-                        p.x = nw2
-                        if bset.is_dynamic(b) and p.w != 0:  # E3
-                            var j2 = dx2 * (-(1 / p.w) / h)
-                            bset.bodies[b].apply_impulse(j2, nw2)
-                            if bset.sleeping[b]:
-                                bset.sleeping[b] = False
-                                bset.sleep_mixed = True  # #180: one body's sleep state set
-                                bset.sleep_timer[b] = 0
+                        softs[s].touch(b)
+                        p.x = _push_body(bset, held, b, p.x, nw2, p.w, h, Real(0) if swept else r)
                     continue
                 var lp = bset.bodies[b].to_local(p.x)
                 var hh = colliders.half[b]
@@ -562,16 +609,8 @@ def softbody_pass[B: Body6](
                         h,
                         smu,
                     )
-                var dx = nw - p.x
-                p.x = nw
-                if bset.is_dynamic(b) and p.w != 0:  # E3: pinned particle
-                    # equal-and-opposite impulse into the dynamic body
-                    var j = dx * (-(1 / p.w) / h)
-                    bset.bodies[b].apply_impulse(j, nw)
-                    if bset.sleeping[b]:
-                        bset.sleeping[b] = False
-                        bset.sleep_mixed = True  # #180: one body's sleep state set
-                        bset.sleep_timer[b] = 0
+                softs[s].touch(b)
+                p.x = _push_body(bset, held, b, p.x, nw, p.w, h, Real(0) if swept else r)
             softs[s].pts[i] = p
-        surface_pass(softs[s], bset, colliders, prev, h)
+        surface_pass(softs[s], bset, colliders, prev, h, back, held)
         softs[s].finish(prev, h)
