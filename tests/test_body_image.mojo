@@ -175,7 +175,8 @@ def test_columns(mut s: Suite):
     var once = names("material_mu material_hz material_zeta drives rules softs tier_iters tier_substeps tier_period")
     var result = names("broken_joints peak_force peak_torque load_force load_torque jsum_f jsum_t jspan jexcess jexcess_up"
                        " sensor_pairs events _prev_keys _prev_peak _cur_keys _cur_peak")
-    var caches = names("cache _held _spare _spare2 _clo _chi island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega")
+    var caches = names("cache _held _spare _spare2 _clo _chi island_sweeps _np_lo _np_cnt _np_slo _np_scnt _np_raws _np_sraws _np_pose _np_vel _np_omega"
+                       " spring_meet _spring_at")
     missing = String()
     var scene = list_columns[Scene]()
     for name in scene:

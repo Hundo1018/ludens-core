@@ -126,7 +126,7 @@ from .joints6 import (
     warm_start_drives, drive_sweep, joint_island,
 )
 from .joint_ext import (
-    JointExt, JointRow, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
+    JointExt, JointRow, MotorMode, count_springs, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
     joint_coordinate,
 )
 from .island_work import IslandWork
@@ -202,6 +202,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var jext: List[JointExt]
     var any_ext: Bool
     var ext_changed: Bool  # `any_ext` is to be counted again
+    var any_spring: Bool
+    var spring_meet: List[Int]  # `joint_ext.count_springs`, taken at the start of a step while `any_spring`
+    var _spring_at: List[Int]
     var ext_looks: Int  # joints looked at for that so far: once each per step after a change, never while joints are added
     # ROADMAP 17.45: kinematic triangle meshes -- body index and the mesh's
     # vertices in that body's frame; re-placed at the body pose every step
@@ -327,6 +330,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.jext = List[JointExt]()
         self.any_ext = False
         self.ext_changed = False
+        self.any_spring = False
+        self.spring_meet = List[Int]()
+        self._spring_at = List[Int]()
         self.ext_looks = 0
         self.kin_mesh = List[Int]()
         self.kin_local = List[List[Real]]()
@@ -610,17 +616,25 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.ext_changed = True
 
     def _count_ext(mut self):
-        """`any_ext` for the step about to run."""
-        if not self.ext_changed:
-            return
+        """`any_ext`, `any_spring` and `spring_meet` for the step about to run."""
+        if self.ext_changed:
+            self._look_at_ext()
+        if self.any_spring:
+            count_springs(self.bset, self.joints, self.jext, self._spring_at, self.spring_meet)
+
+    def _look_at_ext(mut self):
         self.ext_changed = False
         self.ext_looks += len(self.joints)
         var any = False
+        var spring = False
         for c in range(len(self.joints)):
             var k = self.joints[c].kind
             if k == JointKind.slider or k == JointKind.rope or self.jext[c].active():
                 any = True
+            if self.jext[c].s_hertz > 0:
+                spring = True
         self.any_ext = any
+        self.any_spring = spring
 
     def set_joint_break(mut self, j: Int, force: Real, torque: Real) raises:
         """Joint `j` releases once its constraint force exceeds `force` (N)
@@ -1575,9 +1589,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._ensure_ext()
 
     def set_joint_spring(mut self, j: Int, hertz: Real, zeta: Real, rest: Real) raises:
-        """Spring-damper on the joint coordinate toward `rest` (soft
-        constraint: natural frequency `hertz`, damping ratio `zeta`;
-        hertz <= 0 removes it)."""
+        """Spring-damper on the joint coordinate toward `rest` (natural
+        frequency `hertz`, damping ratio `zeta`; hertz <= 0 removes it).
+        Without damping it keeps its energy up to 38 Hz at 4 substeps of
+        1/60 s, n springs on one body up to 38 / sqrt(n) Hz; stiffer than
+        that it loses some, so that it stays stable (`joint_ext._spring_coeffs`)."""
         var c = self._ext_index(j, "set_joint_spring")
         self.jext[c].s_hertz = hertz
         self.jext[c].s_zeta = zeta
@@ -2670,7 +2686,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 self.bset, self.joints, h, bias_rate, mass_scale, impulse_scale, True, iters, label
             )
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, mass_scale, impulse_scale, True, iters, label)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, mass_scale, impulse_scale, True, iters, label)
             soft_sweep_prepared(
                 self.bset, pairs, scp[], plo, phi, h, bias_rate, mass_scale,
                 impulse_scale, True, iters, mu, self.max_push,
@@ -2691,7 +2707,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         self.bset.bodies[i].integrate_pose(h)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, label)
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, label)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, 1, 0, False, 2, label)
             prepare_into(scp[], self.bset, pairs, plo, phi)
             soft_sweep_prepared(self.bset, pairs, scp[], plo, phi, h, bias_rate, 1, 0, False, 2, mu)
             self._report_substep(pairs, plo, phi, label, sub, substeps, h)
@@ -3555,7 +3571,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 self.bset, self.joints, h, bias_rate, mass_scale, impulse_scale, True, iters, -2
             )
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, mass_scale, impulse_scale, True, iters, -2)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, mass_scale, impulse_scale, True, iters, -2)
             if len(self.drives) > 0:
                 drive_sweep(self.bset, self.drives, h, iters)
             if colored:
@@ -3584,7 +3600,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             # relax: remove the bias energy (velocity-only, no bias)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, -2)
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, -2)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, 1, 0, False, 2, -2)
             if colored:
                 sweep_colored(
                     self.bset, pairs, self.sweep, clo, chi, h, bias_rate, 1, 0, False, 2, mu,
