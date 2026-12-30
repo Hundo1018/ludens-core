@@ -20,6 +20,7 @@ from .entity import Entity
 from .world import World
 from .storage import StorageBackend
 from .component import ComponentType
+from .schema import read_text
 
 
 def _f64_bits(v: Float64) -> UInt64:
@@ -216,13 +217,7 @@ struct HostComponents(Movable):
         for _ in range(nc):
             var ln = _get(d, at)
             at += 8
-            if ln < 0 or at + ln > len(d):
-                raise Error("HostComponents.from_bytes: truncated")
-            var chars = List[UInt8]()
-            for k in range(ln):
-                chars.append(d[at + k])
-            var name = String(unsafe_from_utf8=chars)
-            at += ln
+            var name = read_text(d, at, ln, "HostComponents.from_bytes")
             var sz = _get(d, at)
             at += 8
             var cid = hc.register(name, sz)
@@ -235,7 +230,7 @@ struct HostComponents(Movable):
                 at += 16
                 hc.row_of[cid][e.id] = r
                 hc.row_ent[cid].append(e)
-            if at + rows * sz > len(d):
+            if rows > 0 and sz > (len(d) - at) // rows:
                 raise Error("HostComponents.from_bytes: truncated")
             for k in range(rows * sz):
                 hc.data[cid].append(d[at + k])

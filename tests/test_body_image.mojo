@@ -236,6 +236,8 @@ def test_rows(mut s: Suite) raises:
     s.eqi(d.record(all, now, zero).n, 0, "which are 0")
     s.eqi(d.record(all, zero, r).n, len(impulses), "all of them")
     s.eqi(d.record(all, sc.joint_row(other), kept).n, 0, "and the next joint is unchanged")
+    sc.any_ext = False
+    sc.step_soft(1.0 / 60, O)  # which counts `any_ext` again
     s.check(sc.any_break and sc.any_ext, "the scene samples its loads and solves its limits again")
 
 

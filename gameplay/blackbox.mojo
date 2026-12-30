@@ -12,6 +12,8 @@ an FNV-1a 64 checksum of everything before it. `unpack` raises on a bad
 magic, unknown version, truncation or checksum mismatch.
 """
 
+from ecs.schema import read_text
+
 comptime BB_MAGIC = 0x42424C44  # "LDBB"
 comptime BB_VERSION = 1
 
@@ -79,7 +81,7 @@ def pack(bb: BlackBox) -> List[UInt8]:
 
 def _bytes(b: List[UInt8], mut at: Int, end: Int) raises -> List[UInt8]:
     var n = _get(b, at, end)
-    if n < 0 or at + n > end:
+    if n < 0 or n > end - at:
         raise Error("blackbox: truncated section")
     var out = List[UInt8](capacity=n)
     for k in range(n):
@@ -101,7 +103,9 @@ def unpack(b: List[UInt8]) raises -> BlackBox:
     var at2 = end
     if _fnv(b, end) != _get(b, at2, len(b)):
         raise Error("blackbox: checksum mismatch")
-    var log = String(unsafe_from_utf8=_bytes(b, at, end))
+    var text = _bytes(b, at, end)
+    var tp = 0
+    var log = read_text(text, tp, len(text), "blackbox")
     var nc = _get(b, at, end)
     if nc < 0 or nc > 1 << 20:
         raise Error("blackbox: corrupt counter count")

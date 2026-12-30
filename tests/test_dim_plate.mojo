@@ -86,6 +86,9 @@ them on a plane of any orientation, on either side of it.
      leaves the plane. 40 throws that went wrong before, on a row of blocks and
      on a row of loose ones: at most 6 do. Those stick in the joint between
      two blocks, which hold them from the sides only (#449).
+ 19. 20 more such throws on the two rows, which all left the plane while the
+     plate that the plane cuts through its middle could count as lying on the
+     block beside it: at most 3 do (#457).
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -295,7 +298,8 @@ def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
 
 def thin_leaves(floor: Int, seed: Int) raises -> Bool:
     """Does a plate 2 to 4 cm thick (from seed 10000 on, 4 to 5 cm), dropped
-    turned any way on a floor in a plane seen from the side, leave the plane?"""
+    turned any way on a floor in a plane seen from the side, leave the plane?
+    The thickness goes by the last five digits of the seed."""
     var d = Dice(UInt64(seed) * 7919)
     for _ in range(3):
         _ = d.next(0, 1)
@@ -309,8 +313,8 @@ def thin_leaves(floor: Int, seed: Int) raises -> Bool:
         for x in range(-5, 6):
             _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
         _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
-    var lo: Real = 0.01 if seed < 10000 else 0.02
-    var hi: Real = 0.02 if seed < 10000 else 0.025
+    var lo: Real = 0.01 if seed % 100000 < 10000 else 0.02
+    var hi: Real = 0.02 if seed % 100000 < 10000 else 0.025
     var thin = Vec3(d.next(0.4, 0.8), d.next(lo, hi), d.next(0.2, 0.6), 0)
     var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
     var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
@@ -800,4 +804,14 @@ def main() raises:
     ]:
         out += Int(thin_leaves(2, k))
     s.check(out <= 6, "40 throws of them on rows of blocks: out of the plane " + String(out) + " (at most 6)")
+
+    # 19. held by the sides of two blocks, with its middle in the plane
+    out = 0
+    for k in [101270, 212203, 212703]:
+        out += Int(thin_leaves(1, k))
+    for k in [
+        519, 736, 1074, 10972, 100249, 100250, 100443, 100888, 101140, 101209, 101214, 101270, 111028, 112348, 112724, 200706, 200927
+    ]:
+        out += Int(thin_leaves(2, k))
+    s.check(out <= 3, "20 throws of them into the joints between blocks: out of the plane " + String(out) + " (at most 3)")
     s.finish()
