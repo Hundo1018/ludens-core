@@ -5323,6 +5323,10 @@ struct MixedWorld(Movable):
         self._mark_across()
         for sub in range(substeps):
             var push = dt if sub == 0 else Real(0)  # forces act at the start of the tick
+            if sub > 0:
+                self.w3._find_again(h)
+                for pk in range(np):
+                    self.w2s[pk]._find_again(h)
             self.w3._integrate_velocities(h, push)
             self.w3._warm_start()
             self.w3._warm_start_joints()

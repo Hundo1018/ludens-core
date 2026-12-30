@@ -302,12 +302,12 @@ def depth_at(c: Vec3, q: Quat, h: Vec3, mid: Vec3, half: Vec3, tilt: Quat) -> Re
     return lo
 
 
-def wall_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, held: Motion) raises -> Real:
+def wall_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, held: Motion, dense: Real = 1e5) raises -> Real:
     """How deep a plate 1 cm thick (x 0 to 2, z = 0) gets into a board that
     falls past its rim, by all six faces of the board, in each of 40 ticks.
     `rim_depth` stops once the board lies flat."""
     var w = World[3](Vec3(0, 0, -pull, 0))
-    var p = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), held, 1e5).slot
+    var p = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), held, dense).slot
     if held != Motion.static:
         w.gravity_scale[p] = 0
         w.v[p] = Vec3(0, 0.5, 0, 0)
@@ -319,6 +319,31 @@ def wall_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, held
         w.step(DT)
         most = max(most, depth_at(w.c[i], w.q[i], h, w.c[p], Vec3(1, 3, 0, 0), w.q[p]))
     return most
+
+
+def energy_left(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, dense: Real, bounce: Real) raises -> Float64:
+    """The kinetic energy after 40 ticks of a board that falls past the rim
+    of a free plate, both with restitution `bounce`, over that at the start."""
+    var w = World[3](Vec3(0, 0, 0, 0))
+    var ids: List[Int] = [w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), Motion.dynamic, dense).slot]
+    ids.append(w.add_body(Shape3.box(h[0], h[1], h[2]), at, q, Motion.dynamic, 1).slot)
+    w.v[ids[1]] = v
+    w.w[ids[1]] = Vec3(0, spin, 0, 0)
+    var first: Float64 = 0
+    var now: Float64 = 0
+    for k in range(2):
+        w.restitution[ids[k]] = bounce
+    for t in range(41):
+        if t > 0:
+            w.step(DT)
+        now = 0
+        for k in range(2):
+            var i = ids[k]
+            var u = w.q[i].conjugate().rotate(w.w[i])
+            now += Float64(w.mass[i] * (w.v[i] * w.v[i]).reduce_add() + (w.inertia[i] * u * u).reduce_add())
+        if t == 0:
+            first = now
+    return now / first
 
 
 def under_weight[D: Int](ratio: Real, count: Int, seed: Int) raises -> Tuple[Int, Int]:
@@ -529,6 +554,10 @@ def main() raises:
     var real = 0
     var real_driven = 0
     var real_heavy = 0
+    var dense: List[Real] = [1, 5, 15, 50]  # plates of 0.12, 0.6, 1.8 and 6 kg
+    var real_light = [0, 0, 0, 0]
+    var left: List[Float64] = [0, 0, 0, 0]
+    var gains = 0
     while boards < 600:
         var h = Vec3(between(rng, 0.04, 0.12), between(rng, 0.1, 0.4), between(rng, 0.5, 2), 0)
         var tilt = between(rng, 1, 40) * Real(3.14159265 / 180.0)
@@ -546,6 +575,10 @@ def main() raises:
         real += Int(wall_depth(h, at, turn, v, spin, pull, .static) - h[0] * 0.25 > 0.05)
         real_driven += Int(wall_depth(h, at, turn, v, spin, pull, .kinematic) - h[0] * 0.25 > 0.05)
         real_heavy += Int(wall_depth(h, at, turn, v, spin, pull, .dynamic) - h[0] * 0.25 > 0.05)
+        for k in range(4):
+            real_light[k] += Int(wall_depth(h, at, turn, v, spin, pull, .dynamic, dense[k]) - h[0] * 0.25 > 0.05)
+            gains += Int(energy_left(h, at, turn, v, spin, dense[k], 0) > 1.001)
+            left[k] += energy_left(h, at, turn, v, spin, dense[k], 1) / 600
         at_driven += Int(rim_depth(h, at, turn, v, spin, pull, True, .kinematic)[0] - h[0] * 0.25 > 0.05)
         at_heavy += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic)[0] - h[0] * 0.25 > 0.05)
         at_even += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic, 15)[0] - h[0] * 0.25 > 0.05)
@@ -562,6 +595,12 @@ def main() raises:
     s.eqi(real, 0, "all 40 ticks and faces: none of 600 boards takes a fixed plate more than 5 cm in")
     s.eqi(real_driven, 0, "nor a plate that is driven along at 0.5 m/s")
     s.eqi(real_heavy, 0, "nor a free one of 12 t")
+    var names = ["0.12", "0.6", "1.8", "6"]
+    for k in range(4):
+        s.check(real_light[k] <= 2, "nor one of " + names[k] + " kg, but for " + String(real_light[k]) + " (at most 2)")
+    s.eqi(gains, 0, "none of them ends with more energy than it began with")
+    for k in range(4):
+        s.check(left[k] > 0.7, "with restitution 1 a plate of " + names[k] + " kg and the board keep more than 0.7 of it on average")
 
     # 9. a thin plate between the floor and a weight that hits it at 60 m/s
     for ratio in [Real(12), Real(100), Real(2000)]:
