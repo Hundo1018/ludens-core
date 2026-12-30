@@ -100,6 +100,7 @@ from collision.material import Combine
 from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
+from .soft_sleep import rest_soft_bodies, wake_soft_bodies, wake_soft_body
 from .contact6 import (
     island_color,
     ContactConstraint,
@@ -463,6 +464,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_soft_period: period must be >= 1 and phase >= 0")
         self.softs[s].period = period
         self.softs[s].phase = phase % period
+
+    def wake_soft(mut self, s: Int) raises:
+        """Wake soft body `s` and the bodies that sleep with it (#231). Moving or pushing a particle, or changing a
+        body it touches, does so by itself; this is for what it cannot see, such as a static mesh edited in place."""
+        if s < 0 or s >= len(self.softs):
+            raise Error("ContactScene6.wake_soft: soft body index out of range")
+        wake_soft_body(self.softs[s], self.bset)
 
     def add_soft(mut self, var sb: SoftBody) -> Int:
         self.softs.append(sb^)
@@ -926,6 +934,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var dz = p[2] - cz
             if dx * dx + dz * dz <= reach * reach:
                 wake_island(self.bset, i)
+        for s in range(len(self.softs)):
+            if self.softs[s].asleep and self.softs[s].over(cx, cz, radius):
+                wake_soft_body(self.softs[s], self.bset)
         return edited
 
     def check_removable(self, id: BodyId) raises:
@@ -3452,6 +3463,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.trace.begin("islands")
         var edges = self._constraint_edges(pairs)
         refresh_islands(self.bset, edges, len(pairs), self._scratch)
+        if len(self.softs) > 0:
+            wake_soft_bodies(self.softs, self.bset, self.colliders, dt)
         self.trace.end()
         # graph coloring (colored=True): greedy smallest-free-color over the
         # DYNAMIC-body adjacency (a shared static must not chain colors, or
@@ -3577,7 +3590,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         self.bset.bodies[i].integrate_pose(h)
             # soft bodies: XPBD lattice + particle-vs-body coupling, at the
             # substep's POST-integration poses (rigid impulses land next substep)
-            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index, dt if sub == 0 else Real(0), self.kin_mesh, self.kin_at)
+            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index, dt if sub == 0 else Real(0), self.kin_mesh, self.kin_at, sub == 0)
             if not colored:
                 prepare_into(self.sweep, self.bset, pairs, 0, len(pairs))  # the poses just moved
             # relax: remove the bias energy (velocity-only, no bias)
@@ -3613,6 +3626,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         (ROADMAP 17.100 item 6: the island path used to skip `_report_excess`
         and `_hold_loads` and to drop pairs in no island)."""
         self.trace.begin("sleep")
+        if len(self.softs) > 0:
+            rest_soft_bodies(self.softs, self.bset, self.colliders, dt, cfg, self._scratch)
         update_sleep(self.bset, dt, cfg, self._scratch)
         self.trace.end()
         self.trace.begin("nan_scan")

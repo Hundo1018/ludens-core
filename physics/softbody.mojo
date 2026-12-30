@@ -29,6 +29,7 @@ bit-identical repeat runs in `test_softbody`).
 
 from std.math import sqrt, isfinite
 from geometry.vec import Real, Vec3, dot
+from .rigid6 import Pose6
 from .continuum import ContinuumSolver, ContinuumHealth
 from .state_io import StateWriter, StateReader
 
@@ -82,6 +83,13 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
     # substep), offset by `phase`; 1 = every step
     var period: Int
     var phase: Int
+    # Sleep (#231, `physics.soft_sleep`). Written by the scene.
+    var asleep: Bool
+    var still: Real  # s at rest so far
+    var touched: List[Int]  # bodies it touched in the last step it ran
+    var near: List[Int]  # the bodies of its group since `still` began, or as it fell asleep
+    var near_at: List[Pose6]  # where they were then
+    var mark: List[Vec3]  # where the particles were then
 
     def __init__(out self):
         self.pts = List[SP]()
@@ -93,12 +101,35 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
         self.mu = 0.5
         self.period = 1
         self.phase = 0
+        self.asleep = False
+        self.still = 0
+        self.touched = List[Int]()
+        self.near = List[Int]()
+        self.near_at = List[Pose6]()
+        self.mark = List[Vec3]()
+
+    def stir(mut self):
+        """Awake, and its time at rest starts again."""
+        self.asleep = False
+        self.still = 0
+        self.near.clear()
+        self.near_at.clear()
+        self.mark.clear()
+
+    @always_inline
+    def touch(mut self, b: Int):
+        if b not in self.touched:
+            self.touched.append(b)
 
     def shift(mut self, d: Vec3):
         """Origin rebasing (ROADMAP 17.8): every particle moves by `-d`;
         velocities and rest lengths are translation-invariant."""
         for i in range(len(self.pts)):
             self.pts[i].x -= d
+        for i in range(len(self.mark)):
+            self.mark[i] -= d
+        for k in range(len(self.near_at)):
+            self.near_at[k].pos -= d
 
     # ---- substep pieces shared with `soft_couple.softbody_pass` ------------------
     def predict(mut self, h: Real, gravity: Vec3) -> List[Real]:
@@ -279,6 +310,16 @@ struct SoftBody(Movable, Deinitable, ContinuumSolver):
                         sb.faces.append(SFace(q, p1, q + su + sv))
                         sb.faces.append(SFace(q, q + su + sv, p2))
         return sb^
+
+    def over(self, cx: Real, cz: Real, radius: Real) -> Bool:
+        """Whether a particle is above or below the disc around (cx, cz), its own radius included."""
+        var far = radius + self.radius
+        for p in self.pts:
+            var dx = p.x[0] - cx
+            var dz = p.x[2] - cz
+            if dx * dx + dz * dz <= far * far:
+                return True
+        return False
 
     def top_y(self) -> Real:
         var m = self.pts[0].x[1]

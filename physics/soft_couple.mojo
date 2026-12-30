@@ -169,6 +169,7 @@ def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: 
             var to = now - n * depth
             if soft.mu > 0:
                 to = soft_fric(bset, b, now, was, to, n, h, soft.mu)
+            soft.touch(b)
             var lam = (to - now) / den
             for k in range(3):
                 soft.pts[id[k]].x += lam * (soft.pts[id[k]].w * w[k])
@@ -263,6 +264,7 @@ def softbody_pass[B: Body6](
     mesh_lead: Real = 0,
     kin_mesh: List[Int] = List[Int](),
     kin_at: List[Pose6] = List[Pose6](),
+    first: Bool = True,
 ):
     """One XPBD substep for every soft body: predict, solve the lattice
     distance constraints, collide particles against every box (pushing
@@ -283,13 +285,20 @@ def softbody_pass[B: Body6](
     `mesh_lead`: dt of the scene step in the first substep, 0 in the others;
     a body with a period missed (period - 1) such steps of the mesh's motion.
 
+    `first`: the first substep of a scene step, which starts `SoftBody.touched` anew. A sleeping soft body is
+    left alone (`physics.soft_sleep`).
+
     ROADMAP 17.85 per-object period: a soft body with `period` p > 1 runs
     only on scene steps where (step + phase) % p == 0, with p times the
     substep (catch-up, no simulated time lost); p = 1 is the plain pass."""
     for s in range(len(softs)):
+        if softs[s].asleep:
+            continue
         var per = softs[s].period
         if per > 1 and (step + softs[s].phase) % per != 0:
             continue
+        if first:
+            softs[s].touched.clear()
         var h = h_step * Real(per) if per > 1 else h_step
         var np = len(softs[s].pts)
         var r = softs[s].radius
@@ -363,6 +372,7 @@ def softbody_pass[B: Body6](
                                 ),
                                 nw3, res[2], h, smu,
                             )
+                        softs[s].touch(b)
                         var dx3 = nw3 - p.x
                         p.x = nw3
                         # audit E3: a pinned particle (p.w == 0, infinite
@@ -460,6 +470,7 @@ def softbody_pass[B: Body6](
                             smu,
                         )
                     if hit:
+                        softs[s].touch(b)
                         var dx2 = nw2 - p.x
                         p.x = nw2
                         if bset.is_dynamic(b) and p.w != 0:  # E3
@@ -562,6 +573,7 @@ def softbody_pass[B: Body6](
                         h,
                         smu,
                     )
+                softs[s].touch(b)
                 var dx = nw - p.x
                 p.x = nw
                 if bset.is_dynamic(b) and p.w != 0:  # E3: pinned particle
