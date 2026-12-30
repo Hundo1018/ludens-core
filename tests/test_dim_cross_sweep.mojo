@@ -62,7 +62,8 @@ ends it with half of itself under the plate.
      displacements of 5 cm to 300 m.
  11. 2D bodies at 20 to 1000 m/s against 3D boxes, balls and capsules that
      move, turn in the plane, or are pushed away: no centre ends a tick more
-     than 2 cm inside, as between two 2D bodies (#446). One that is caught
+     than 2 cm inside one that is driven, as between two 2D bodies (#446), and
+     at most 2 of 600 inside one that is free. One that is caught
      between such a box and a thin 2D wall is not put through the wall, and
      the energy of a solid that nothing drives never exceeds the start by
      more than 5 % (one of 1200 gets 2 % from the contact, with the sweep off too).
@@ -1541,8 +1542,18 @@ def main() raises:
                 if not driven:
                     gain = max(gain, got[1])
             var what = String("600 shots at a 3D solid that ", "is driven" if driven else "is free", ", turning at ", turn, " rad/s: ")
-            s.eqi(sunk, 0, what + "no centre is more than 2 cm inside")
-            s.check(gain < 1.05, what + String("at most 5 % of energy is gained: ", gain))
+            s.eqi(sunk, 0, what + "more than 2 cm inside")
+            s.check(gain < 1.001, what + String("at most 0.1 % of energy is gained: ", gain))
+    # light solids, which a shot sets spinning at up to 100 rad/s (#486): these seeds had 19 of the 42 of 24000 that sank
+    # in. The solid was put back on its way after the shot had been put beside it, and one that turned by more than half
+    # a radian in a tick went over the centre of the shot
+    for turn in [Real(0), Real(6)]:
+        var sunk = 0
+        for seed in [1002, 1006, 1011, 1014]:
+            var moving = Dice(UInt64(seed))
+            for k in range(600):
+                sunk += Int(at_moving_solid(moving, k, turn, False)[0])
+        s.eqi(sunk, 0, "2400 shots at a free 3D solid, turning at " + String(turn) + " rad/s when they come: more than 2 cm inside")
     var between = Dice(447)
     var behind = 0
     for _ in range(400):

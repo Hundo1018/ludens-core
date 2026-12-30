@@ -184,4 +184,23 @@ def main() raises:
     s.check(far <= 2, "more than 5 cm for at most 2 (" + String(far) + ")")
     s.check(tile_sunk <= 7, "the same boards beside a wall of tiles: more than 2 cm for at most 7 (" + String(tile_sunk) + ")")
     s.check(tile_far <= 2, "more than 5 cm for at most 2 (" + String(tile_far) + ")")
+
+    # a board whose lower corner comes down on the plate 2 cm from the rim (#419). The sweep stopped it there, and the
+    # next tick took the two for bodies beside each other, for that was the shorter way out: nothing held its fall, the
+    # rim got up to 16 cm in, and the second one stood still in the air at 50 m/s. 21 speeds that differ by 2e-5 each
+    var late = 0
+    for tiles in range(2):
+        for k in range(2):
+            var h = Vec3(0.073995814, 0.22969794, 0.999313, 0) if k == 0 else Vec3(0.114854574, 0.12751544, 1.4073479, 0)
+            var tilt = Real(11.734868) if k == 0 else Real(10.046491)
+            var at = Vec3(0.09471543, 0, 1.1784266, 0) if k == 0 else Vec3(0.10679199, 0, 1.5857685, 0)
+            var v = Vec3(1.5776923, 0, -70.324165, 0) if k == 0 else Vec3(1.3095424, 0, -49.947716, 0)
+            var spin = Real(-2.7932878) if k == 0 else Real(-1.9047527)
+            var pull = Real(10) if k == 0 else Real(0)
+            for n in range(-10, 11):
+                var f = Real(1) + Real(n) * Real(2e-5)
+                var got = board(h, at, Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt * DEG), v * f, spin, pull, True, tiles == 1)
+                late += Int(got[0] - h[0] * 0.25 > 0.05)
+    s.eqi(late, 0, "two boards that land with a corner 2 cm inside the rim, 84 falls: the rim stays less than 5 cm in")
+
     s.finish()

@@ -8,7 +8,7 @@ and have no `2` or `3` of their own beyond shapes and the tile grid.
 
 from std.math import sqrt, isfinite, atan2
 from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross, tangent_basis
-from geometry.quat import Quat
+from geometry.quat import Quat, slerp
 from geometry.mat3 import Mat3x3
 from geometry.trig import sin, cos
 from .shape2d import Rot2, dot2, cross2, cross_sv, right_perp, len2, PI
@@ -312,6 +312,15 @@ def rot_onto[D: Int](axis: VT[D]) -> RotT[D]:
         if u[0] < -0.99999:
             return rebind[RotT[D]](Quat(0, 0, 1, 0))  # half a turn about z
         return rebind[RotT[D]](Quat(0, -u[2], u[1], 1 + u[0]).normalized())
+
+
+def rot_between[D: Int](a: RotT[D], b: RotT[D], t: Real) -> RotT[D]:
+    """The rotation at part `t` of the short way round from a to b."""
+    comptime if D == 2:
+        var angle = rebind[Real](rot_log[D](rot_delta[D](b, a)))
+        return rebind[RotT[D]](Rot2.from_angle(angle * t).mul(rebind[Rot2](a)))
+    else:
+        return rebind[RotT[D]](slerp(rebind[Quat](a), rebind[Quat](b), t))
 
 
 def rot_log[D: Int](q: RotT[D]) -> BT[D]:

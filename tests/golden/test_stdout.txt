@@ -2543,9 +2543,9 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_cross_sweep.mojo ---
-[PASS] dim_cross_sweep - 133 / 133 checks
+[PASS] dim_cross_sweep - 135 / 135 checks
 --- tests/test_dim_energy.mojo ---
-[PASS] dim_energy - 59 / 59 checks
+[PASS] dim_energy - 84 / 84 checks
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 89 / 89 checks
 --- tests/test_dim_extreme.mojo ---
@@ -2591,7 +2591,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_rim.mojo ---
-[PASS] dim_rim - 29 / 29 checks
+[PASS] dim_rim - 30 / 30 checks
 --- tests/test_dim_roll_rest.mojo ---
 [PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---
@@ -2605,19 +2605,19 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
-[PASS] dim_plate - 81 / 81 checks
+[PASS] dim_plate - 87 / 87 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
-[PASS] dim_sweep - 32 / 32 checks
+[PASS] dim_sweep - 43 / 43 checks
 --- tests/test_dim_tiles.mojo ---
 [PASS] dim_tiles - 141 / 141 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 24
   300 over such rows: stand still 0 | lose half of their speed 51
-  300 that fly into such a row: stand still 0 | lose half of their speed 108
-[PASS] dim_tiles_deep - 44 / 44 checks
+  300 that fly into such a row: stand still 0 | lose half of their speed 110
+[PASS] dim_tiles_deep - 45 / 45 checks
 --- tests/test_dim_turning.mojo ---
 [PASS] dim_turning - 40 / 40 checks
 --- tests/test_query2d.mojo ---

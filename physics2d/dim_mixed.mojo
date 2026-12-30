@@ -101,7 +101,10 @@ static bodies of a world (`_sweep_across`, `tests/test_dim_cross_sweep.mojo`).
 
 `max_mass_ratio` holds across dimensions (`_cross_mass`): a light 2D body
 under a heavy 3D body, or the reverse, acts with at least the heavier mass /
-`max_mass_ratio` in all its contact rows.
+`max_mass_ratio` in all its contact rows, if something holds the group.
+
+A group that touches across the dimensions ends a tick with no more kinetic
+energy than it may have, as one inside a world does (`_limit_across`).
 
 The 3D-2D rows start each tick from last tick's impulses of the same pair,
 from the nearest point on the 3D body (`match_points`).
@@ -170,7 +173,7 @@ limit of `World._restitution` holds for a group across the worlds
 
 from std.math import atan, round, sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize, tangent_basis
-from geometry.quat import Quat
+from geometry.quat import Quat, slerp
 from geometry.aabb import AABB
 from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
@@ -183,7 +186,8 @@ from .hull3 import Hull3
 from .hull_plane import few_corners, hull_chord, hull_extent, hull_section_points, hull_shadow_points
 from .collide2d import Manifold2, collide, SPECULATIVE, LINEAR_SLOP
 from .distance2d import distance, CAST_TOLERANCE
-from .dim_math import push_both, rebound_passes, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
+from .gain import GAIN_SLACK, join, root
+from .dim_math import kinetic, push_both, rebound_passes, rub_both, SolverAim, PAIR_EVEN, PAIR_ROUNDS, PAIR_IMPACT
 from .dim_world import (
     World,
     Shape3,
@@ -281,6 +285,7 @@ comptime _TURN: Real = 6.283185307179586
 comptime _WALL_PART: Real = 0.25  # a wall holds this much of a capsule's radius to both sides of the place where they touch
 comptime _HOLD = 8  # points that hold a hull on a 2D body
 comptime RIM_GAP: Real = 0.001  # m that the sweep leaves between a body's core and a rim that stops it
+comptime _CORE_DEEP: Real = 1.75  # sqrt(3): this many insets is the corner of a core from the corner of its body at most
 comptime _ALONG: Real = 1e-5  # the part of a motion along a surface that rounding may turn into it
 comptime _APART: Real = -0.48  # cos 118.7 degrees: rims that push a body from directions this far apart, as three around it do, wedge it
 
@@ -836,6 +841,89 @@ struct _Request(Copyable, ImplicitlyCopyable, Movable):
     var joined: Bool  # with everything joined to it
 
 
+struct _Group(Copyable, ImplicitlyCopyable, Movable):
+    """Bodies that touch, of any world (`MixedWorld._limit_across`)."""
+
+    var across: Bool  # a contact between the dimensions is in it
+    var fixed: Bool  # by a static body
+    var driven: Bool  # something does work on it
+    var quick: Bool
+    var mass: Float64
+    var may: Float64  # the energy it may have, and has
+    var now: Float64
+    var base: Vec3  # its momentum, after `settle` what its velocities are measured from
+    var over: Bool  # a 3D body lies on a 2D one in it
+    var falls: Float64  # the energy of its velocities along `n`, if they stay
+    var held: Int  # directions along which planes hold it: none, `n`, all but `n`, all
+    var n: Vec3
+    var scale: Real
+
+    def __init__(out self):
+        self.across = False
+        self.fixed = False
+        self.driven = False
+        self.quick = False
+        self.mass = 0
+        self.may = 0
+        self.now = 0
+        self.base = Vec3(0, 0, 0, 0)
+        self.over = False
+        self.falls = 0
+        self.held = 0
+        self.n = Vec3(0, 0, 0, 0)
+        self.scale = 1
+
+    def add(mut self, mass: Real, v: Vec3, may: Float64, now: Float64):
+        self.mass += Float64(mass)
+        self.base = self.base + v * mass
+        self.may += may
+        self.now += now
+        if self.slides():
+            self.falls += 0.5 * Float64(mass) * Float64(dot(v, self.n)) * Float64(dot(v, self.n))
+
+    def slides(self) -> Bool:
+        """All its contacts between the dimensions are beside the bodies of one
+        plane. Those have no force along the normal: a box that falls along a
+        wall must not be slowed for what a crate that presses it gained."""
+        return self.held == 1 and not self.over
+
+    def shrink(self, v: Vec3) -> Vec3:
+        var d = v - self.base
+        var stays = self.n * dot(d, self.n) if self.slides() else Vec3(0, 0, 0, 0)
+        return self.base + stays + (d - stays) * self.scale
+
+    def hold(mut self, n: Vec3):
+        """It has a contact between the dimensions in the plane of normal n."""
+        if self.held == 0:
+            self.held = 1
+            self.n = n
+        elif self.held == 1:
+            var c = cross(self.n, n)
+            var size = dot(c, c)
+            if size > 1e-6:
+                self.held = 2
+                self.n = c / sqrt(size)
+        elif self.held == 2 and abs(dot(self.n, n)) > 1e-3:
+            self.held = 3
+
+    def settle(mut self):
+        """`scale`: what its velocities relative to `base` are multiplied by."""
+        if self.driven or not (self.now > self.may * (1 + GAIN_SLACK)):
+            return
+        var p = self.base
+        if self.fixed or self.held == 3:
+            p = Vec3(0, 0, 0, 0)
+        elif self.held == 1:
+            p = p - self.n * dot(self.n, p)
+        elif self.held == 2:
+            p = self.n * dot(self.n, p)
+        self.base = p * Real(1 / self.mass)
+        var whole = 0.5 * self.mass * Float64(dot(self.base, self.base)) + self.falls
+        var inner = self.now - whole
+        if inner > 0:
+            self.scale = Real(sqrt(min(max(self.may - whole, Float64(0)) / inner, Float64(1))))
+
+
 comptime MIXED_MASS_RATIO: Real = 10
 """`World.max_mass_ratio` of every world a `MixedWorld` makes. A lowered
 plate 1 mm thick weighs 0.0004 kg; with the option off, 0.5 kg bodies on it
@@ -924,6 +1012,7 @@ struct _Face(Anchored, Copyable, ImplicitlyCopyable, Movable):
     var total: Real  # normal and tangent impulse of the tick so far
     var total_t: Vec2
     var struck: Bool  # it took an impulse in this tick
+    var swept: Bool  # the first row of a pair: the sweep put the 3D body on the 2D body in this tick
 
     @always_inline
     def anchor(self) -> Vec3:
@@ -1075,6 +1164,8 @@ struct _Cross(Copyable, ImplicitlyCopyable, Movable):
     var gen_b: UInt32
     var scale_a: Real  # contact mass scales of this tick (`World._cs`)
     var scale_b: Real
+    var lifts: Bool  # an edge below the cross-section carries the weight of a, and pushes a up as it sets it upright
+    var faced: Bool  # `_sweep_moving_solids` has put the two apart in this tick
 
     @always_inline
     def of_pair(self, plane: Int, a: Int, b: Int) -> Bool:
@@ -1209,7 +1300,7 @@ struct _Touched(Copyable, ImplicitlyCopyable, Movable):
 @fieldwise_init
 struct _Landed(Copyable, ImplicitlyCopyable, Movable):
     """3D body `a` came down on 2D body `b`, or on the tile map (-1), inside a
-    tick, from this side of the plane, and the two have no contact yet
+    tick, from this side of the plane, and no contact holds it there yet
     (`MixedWorld._sweep_across`)."""
 
     var plane: Int
@@ -1397,6 +1488,8 @@ struct MixedWorld(Movable):
     var _taken: List[_Taken]
     var _grounds: List[Int]  # the 3D bodies that are meshes or height fields
     var _bounces: Bool  # a pair of a 3D and a 2D body will rebound in this tick
+    var _cross_pushed: List[Bool]  # per `cross` and per `faces`: it began the tick with an impulse
+    var _face_pushed: List[Bool]
     var _laid: List[Tuple[Int, CellMark]]  # in this tick: `_cross_key` of a 3D body and a tile map, and a cell that its cross-section touches
     var _deep3: List[Int]  # 3D bodies that began this tick deep in a 2D one, and per plane the 2D bodies deep in a static 3D one
     var _deep2: List[List[Int]]
@@ -1443,6 +1536,8 @@ struct MixedWorld(Movable):
         self._landed = List[_Landed]()
         self._taken = List[_Taken]()
         self._grounds = List[Int]()
+        self._cross_pushed = List[Bool]()
+        self._face_pushed = List[Bool]()
         self._bounces = False
         self._laid = List[Tuple[Int, CellMark]]()
         self._deep3 = List[Int]()
@@ -2451,7 +2546,7 @@ struct MixedWorld(Movable):
         var reach = _reach(self.w3.shape[i])
         ref ws = self.w3.world_shape[i]
         var ext = _extent(ws, _toward(pl.n, pc[2]))
-        if far < reach and (zone or ext - far >= FACE_DEPTH or (lies and ext > far and self._stood(pk, i))):
+        if far < reach and (zone or ext - far >= FACE_DEPTH or (lies and ext > far and (self._stood(pk, i) or self._stays_in(pk, i, pc[2])))):
             var section: Poly2
             try:
                 section = section_of(self.w3.shape[i], pl.rel(self.w3.q[i]), pc[2])
@@ -2485,6 +2580,20 @@ struct MixedWorld(Movable):
         if out.sides | out.tips != 0:
             out.half = Vec2(_either(ws, pl.u), _either(ws, pl.v)) + LINEAR_SLOP
         return out
+
+    def _stays_in(self, pk: Int, i: Int, z: Real) -> Bool:
+        """Does the plane cut 3D body i, its centre at height z, and does the
+        body stay in it? With gravity in the plane and no speed along the
+        normal nothing takes it out, and it did not lie on the side of
+        anything there. A thin plate that hopped while it was parallel to the
+        plane touched nothing for one tick, and counted as lying on the side
+        of the floor when it came back."""
+        var g = self.w3.gravity
+        var n = self.planes[pk].n
+        var down = dot(g, n)
+        if dot(g, g) == 0 or Real(2) * down * down > dot(g, g) or abs(dot(self.w3.v[i], n)) > _COMES:
+            return False
+        return not (i < len(self._lay3) and self._lay3[i]) and _extent(self.w3.world_shape[i], _toward(n, z)) > abs(z)
 
     def _stood(self, pk: Int, i: Int) -> Bool:
         """Was 3D body i held with its cross-section in the last tick, on a
@@ -2646,6 +2755,9 @@ struct MixedWorld(Movable):
             var deep = FACE_DEPTH
             for k in range(m.count):
                 deep = max(deep, -m.point(k).separation)
+            if self._came_down(s, j):
+                # the sweep stops the core on the plate: that far in is not a way in from beside it
+                deep = max(deep, _CORE_DEEP * SWEEP_INSET * shape_inner_radius[3](self.w3.shape[s.a], self.w3.local_center[s.a]))
             if points_over(self.w3.world_shape[s.a], self._above(s, j, met, dt), plate, pts, deep):
                 return met
             if deep > FACE_DEPTH and self._stays(s.plane, j) and not self._has_room(s, m.normal * -deep):
@@ -2860,6 +2972,12 @@ struct MixedWorld(Movable):
             if f.gen_a == self.w3.gen[i] and f.gen_b == self._gen2(pk, j):
                 return f.side
         return 0
+
+    def _came_down(self, s: _Slice, j: Int) -> Bool:
+        """Did the sweep put the 3D body of `s` on 2D body j, or on the tile
+        map (-1), in the last tick?"""
+        var k = self.prev_face_index.get(_cross_key(s.plane, s.a, j), -1)
+        return k < -2 or (k >= 0 and self.prev_faces[k].swept)
 
     def _shallow_at(self, s: _Slice, m: Manifold2) -> Int:
         """On which sides the 3D body's surface leaves the plane at less than
@@ -3353,6 +3471,10 @@ struct MixedWorld(Movable):
             ref of = self.prev_faces[k]
             self.prev_face_index[_cross_key(of.plane, of.a, of.b)] = k
             self._lay3[of.a] = True
+        for on in self._landed:
+            var k = self.prev_face_index.get(_cross_key(on.plane, on.a, on.b), -1)
+            if k >= 0:
+                self.prev_faces[k].swept = True
         # the 3D bodies that have to see all of a plane: also the sensors at
         # rest, whose overlaps with bodies at rest go on
         var seers = self.w3._active.copy()
@@ -3880,7 +4002,8 @@ struct MixedWorld(Movable):
             _Cross(
                 pk, i, j, -1, m.normal, first, m.count,
                 PairMaterial(self.w3._material(i), self.w2s[pk]._material(j)),
-                self._belt(pk, i, j), Vec3(0, 0, 0, 0), True, self.w3.gen[i], self._gen2(pk, j), 1, 1,
+                self._belt(pk, i, j), Vec3(0, 0, 0, 0), True, self.w3.gen[i], self._gen2(pk, j), 1, 1, False,
+                False,
             )
         )
 
@@ -3959,6 +4082,7 @@ struct MixedWorld(Movable):
             mid2 = mid2 + s.placed.vert(k) * (Real(1) / Real(s.placed.count))
         var first = len(self.cross_points)
         var npts = 0
+        var lifts = False
         for k in range(m.count):
             var cp = m.point(k)
             var ra = cp.point - centre
@@ -4001,6 +4125,7 @@ struct MixedWorld(Movable):
                     var low = _lowest_edge(self.w3.world_shape[i], at, pl.n, out, ch)
                     if low:
                         edge = Int(low.value() - ch[0] > ch[1] - low.value())
+                        lifts = dot(self.w3.gravity, out) * self.w3.gravity_scale[i] > 0
                         ch[edge] = low.value()
                 for end in range(2):
                     var h = ch[end] + (LINEAR_SLOP if end == 0 else -LINEAR_SLOP)
@@ -4042,6 +4167,8 @@ struct MixedWorld(Movable):
                 self._gen2(pk, j),
                 1,
                 1,
+                lifts,
+                False,
             )
         )
 
@@ -4101,6 +4228,7 @@ struct MixedWorld(Movable):
                 total=0,
                 total_t=Vec2(0, 0),
                 struck=False,
+                swept=False,
             )
         )
 
@@ -4332,7 +4460,14 @@ struct MixedWorld(Movable):
         `max_mass_ratio` holds across dimensions: a 2D plate under a heavy 3D
         box acts, in every contact row it is in, with at least the box's
         mass / `max_mass_ratio`, and so do the 2D bodies stacked with it.
-        A body with any such contact counts as held there (`World.ext_held`).
+        A group that something holds in any of the worlds is held in all
+        (`World.ext_held`). A 3D and a 2D body that meet in flight are not:
+        scaled, they made up to 13 % of their momentum in one tick. A plane
+        gives no way along its normal, but nothing holds a loose 2D body in the
+        plane: with one that lies under a 3D body taken for held, the momentum
+        in the plane changed by up to 16 %. The 3D bodies that gravity presses
+        on it are held, for what is stacked on them: a box 100 times as heavy
+        as the two below it sank by 98 mm else, not by 10.
         Called before the worlds' `_prepare`, which reads it.
 
         A 3D body on the rim of a plate wedges it aside, and counts as well.
@@ -4349,14 +4484,53 @@ struct MixedWorld(Movable):
         for pk in range(len(self.w2s)):
             self.w2s[pk].ext_mass = List[Real](length=len(self.w2s[pk].alive), fill=0)
             self.w2s[pk].ext_held = List[Bool](length=len(self.w2s[pk].alive), fill=False)
+        if len(self.cross) + len(self.faces) == 0:
+            return
+        var at = self._offsets()
+        var n = at[len(self.w2s)]
+        var parent = List[Int](capacity=n)
+        for i in range(n):
+            parent.append(i)
+        var held = List[Bool](length=n, fill=False)
+        self.w3._join_held(parent, held, 0)
+        for pk in range(len(self.w2s)):
+            self.w2s[pk]._join_held(parent, held, at[pk])
         for k in range(len(self.cross)):
-            self.w3.ext_held[self.cross[k].a] = True
-            if self.cross[k].b >= 0:  # not the tile map
-                self.w2s[self.cross[k].plane].ext_held[self.cross[k].b] = True
+            var a = self.cross[k].a
+            var pk = self.cross[k].plane
+            var b = self.cross[k].b
+            var gives = b >= 0 and self.w2s[pk].motion[b] == Motion.dynamic  # b < 0: the tile map
+            if self.w3.motion[a] == Motion.dynamic and gives:
+                join(parent, a, at[pk] + b)
+                continue
+            held[a] = True
+            if b >= 0:
+                held[at[pk] + b] = True
         for k in range(len(self.faces)):
-            self.w3.ext_held[self.faces[k].a] = True
-            if self.faces[k].b >= 0:  # not the tile map
-                self.w2s[self.faces[k].plane].ext_held[self.faces[k].b] = True
+            var a = self.faces[k].a
+            var b = self.faces[k].b
+            var pk = self.faces[k].plane
+            if b >= 0 and self.w3.motion[a] == Motion.dynamic and self.w2s[pk].motion[b] == Motion.dynamic:
+                join(parent, a, at[pk] + b)
+                continue
+            held[a] = True
+            if b >= 0:
+                held[at[pk] + b] = True
+        for i in range(n):
+            if held[i]:
+                held[root(parent, i)] = True
+        for k in range(len(self.cross)):
+            var a = self.cross[k].a
+            var pk = self.cross[k].plane
+            self.w3.ext_held[a] = held[root(parent, a)]
+            if self.cross[k].b >= 0:
+                self.w2s[pk].ext_held[self.cross[k].b] = held[root(parent, at[pk] + self.cross[k].b)]
+        for k in range(len(self.faces)):
+            var a = self.faces[k].a
+            self.w3.ext_held[a] = self.w3.ext_held[a] or held[root(parent, a)] or self._pressed(self.faces[k].plane)
+            if self.faces[k].b >= 0:
+                var b = at[self.faces[k].plane] + self.faces[k].b
+                self.w2s[self.faces[k].plane].ext_held[self.faces[k].b] = held[root(parent, b)]
         for k in range(len(self.cross)):
             var ct = self.cross[k]
             var pk = ct.plane
@@ -4544,9 +4718,165 @@ struct MixedWorld(Movable):
             m.vb = m.vb + self.w2s[pk]._free_part(b, j) * (self.w2s[pk].inv_m[b] * sb)
             m.wb = m.wb + self.w2s[pk].inv_i[b] * sb * cross2(rb, j)
 
+    def _offsets(self) -> List[Int]:
+        """Where the bodies of each plane begin in a list of the bodies of all
+        worlds, the 3D ones first; last the length of that list."""
+        var at = List[Int](capacity=len(self.w2s) + 1)
+        var n = len(self.w3.alive)
+        for pk in range(len(self.w2s)):
+            at.append(n)
+            n += len(self.w2s[pk].alive)
+        at.append(n)
+        return at^
+
+    def _limit_across(mut self):
+        """`physics2d.gain` for the groups that touch across the dimensions,
+        which `World._limit_gain` leaves alone: a slab of 3D that a 2D box slid
+        along got 2.2 % more energy than it had.
+
+        What such a group has too much is taken from the velocities relative
+        to its centre of mass, along the directions in which its momentum is
+        its own: those in the planes of all its 2D bodies. Along the normals
+        the planes hold it, as a static body does (`_Group`).
+
+        A group in which an edge carries a leaning body is left alone
+        (`_Cross.lifts`): the contact does work as it sets the body upright.
+        Without that, twice as many boxes stayed on an edge."""
+        var at = self._offsets()
+        var n = at[len(self.w2s)]
+        var parent = List[Int](capacity=n)
+        for i in range(n):
+            parent.append(i)
+        var touched = List[Bool](length=n, fill=False)
+        var fixed = List[Bool](length=n, fill=False)
+        var driven = List[Bool](length=n, fill=False)
+        var across = List[Bool](length=n, fill=False)
+        self.w3._join_gain(parent, touched, fixed, driven, 0)
+        for pk in range(len(self.w2s)):
+            self.w2s[pk]._join_gain(parent, touched, fixed, driven, at[pk])
+        for k in range(len(self.cross)):
+            ref ct = self.cross[k]
+            var hit = self._cross_pushed[k]
+            for p in range(ct.first, ct.first + ct.count):
+                hit = hit or self.cross_points[p].struck
+            self._join_gain_across(parent, fixed, driven, across, at[ct.plane], ct.plane, ct.a, ct.b, hit, ct.lifts or dot2(ct.belt, ct.belt) > 0)
+        for k in range(len(self.faces)):
+            ref f = self.faces[k]
+            var hit = self._face_pushed[k] or f.struck
+            self._join_gain_across(parent, fixed, driven, across, at[f.plane], f.plane, f.a, f.b, hit, dot2(f.belt, f.belt) > 0)
+        var g = List[_Group](length=n, fill=_Group())
+        for i in range(n):
+            var r = root(parent, i)
+            g[r].across = g[r].across or across[i]
+            g[r].fixed = g[r].fixed or fixed[i]
+            g[r].driven = g[r].driven or driven[i]
+        for k in range(len(self.cross)):
+            var a = self.cross[k].a
+            var r = root(parent, a if self.w3.motion[a] == Motion.dynamic else at[self.cross[k].plane] + max(self.cross[k].b, 0))
+            g[r].hold(self.planes[self.cross[k].plane].n)
+        for k in range(len(self.faces)):
+            var a = self.faces[k].a
+            var r = root(parent, a if self.w3.motion[a] == Motion.dynamic else at[self.faces[k].plane] + max(self.faces[k].b, 0))
+            g[r].hold(self.planes[self.faces[k].plane].n)
+            g[r].over = True
+        for k in range(len(self.w3._active)):
+            var i = self.w3._active[k]
+            var r = root(parent, i)
+            if g[r].across and self.w3.motion[i] == Motion.dynamic:
+                g[r].add(self.w3.mass[i], self.w3.v[i], self.w3._given[i], self.w3._kinetic(i))
+        for pk in range(len(self.w2s)):
+            ref w = self.w2s[pk]
+            var pl = self.planes[pk]
+            for k in range(len(w._active)):
+                var i = w._active[k]
+                var r = root(parent, at[pk] + i)
+                if g[r].across and w.motion[i] == Motion.dynamic:
+                    g[r].add(w.mass[i], pl.u * w.v[i][0] + pl.v * w.v[i][1], w._given[i], w._kinetic(i))
+        for r in range(n):
+            if g[r].across:
+                g[r].settle()
+        # a group of which no body is faster than the speed of rest is left alone
+        var tol3 = Float64(self.w3.lin_sleep_tol) * Float64(self.w3.lin_sleep_tol)
+        for k in range(len(self.w3._active)):
+            var i = self.w3._active[k]
+            var r = root(parent, i)
+            if g[r].scale < 1 and self.w3.motion[i] == Motion.dynamic:
+                var e = kinetic[3](self.w3.mass[i], self.w3.inertia[i], self.w3.q0[i], self.w3.v[i] - g[r].base, self.w3.w[i])
+                g[r].quick = g[r].quick or e > 0.5 * Float64(self.w3.mass[i]) * tol3
+        for pk in range(len(self.w2s)):
+            ref w = self.w2s[pk]
+            var pl = self.planes[pk]
+            var tol2 = Float64(w.lin_sleep_tol) * Float64(w.lin_sleep_tol)
+            for k in range(len(w._active)):
+                var i = w._active[k]
+                var r = root(parent, at[pk] + i)
+                if g[r].scale < 1 and w.motion[i] == Motion.dynamic:
+                    var base = Vec2(dot(g[r].base, pl.u), dot(g[r].base, pl.v))
+                    var e = kinetic[2](w.mass[i], w.inertia[i], w.q0[i], w.v[i] - base, w.w[i])
+                    g[r].quick = g[r].quick or e > 0.5 * Float64(w.mass[i]) * tol2
+        for k in range(len(self.w3._active)):
+            var i = self.w3._active[k]
+            var r = root(parent, i)
+            if g[r].quick and self.w3.motion[i] == Motion.dynamic:
+                self.w3.v[i] = g[r].shrink(self.w3.v[i])
+                self.w3.w[i] = self.w3.w[i] * g[r].scale
+        for pk in range(len(self.w2s)):
+            ref w = self.w2s[pk]
+            var pl = self.planes[pk]
+            for k in range(len(w._active)):
+                var i = w._active[k]
+                var r = root(parent, at[pk] + i)
+                if g[r].quick and w.motion[i] == Motion.dynamic:
+                    var base = Vec2(dot(g[r].base, pl.u), dot(g[r].base, pl.v))
+                    w.v[i] = base + (w.v[i] - base) * g[r].scale
+                    w.w[i] = w.w[i] * g[r].scale
+
+    def _join_gain_across(
+        self,
+        mut parent: List[Int],
+        mut fixed: List[Bool],
+        mut driven: List[Bool],
+        mut across: List[Bool],
+        at: Int,
+        pk: Int,
+        a: Int,
+        b: Int,
+        hit: Bool,
+        belt: Bool,
+    ):
+        """One contact of 3D body a and 2D body b (-1: the tile map) of plane
+        pk, whose bodies begin at `at`."""
+        var da = self.w3.motion[a] == Motion.dynamic
+        var db = b >= 0 and self.w2s[pk].motion[b] == Motion.dynamic
+        if not da and not db:
+            return
+        var i = a if da else at + b
+        across[i] = True  # also if it took no impulse: `World._limit_gain` left it out
+        if da and db:
+            across[at + b] = True
+        if not hit:
+            return
+        driven[i] = driven[i] or belt
+        if da and db:
+            join(parent, a, at + b)
+            return
+        fixed[i] = True
+        if (b >= 0 and self.w2s[pk]._moves(b)) if da else self.w3._moves(a):
+            driven[i] = True
+
     def _mark_across(mut self):
         """Energy goes from one world to the other through these contacts:
-        `World._limit_gain` leaves the bodies' groups alone."""
+        `World._limit_gain` leaves the bodies' groups alone, and
+        `_limit_across` takes them."""
+        self._cross_pushed.clear()
+        for k in range(len(self.cross)):
+            var push = False
+            for p in range(self.cross[k].first, self.cross[k].first + self.cross[k].count):
+                push = push or self.cross_points[p].normal_impulse > 0
+            self._cross_pushed.append(push)
+        self._face_pushed.clear()
+        for k in range(len(self.faces)):
+            self._face_pushed.append(self.faces[k].normal_impulse > 0)
         for k in range(len(self.cross)):
             self.w3._worked_on[self.cross[k].a] = True
             if self.cross[k].b >= 0:
@@ -4997,13 +5327,16 @@ struct MixedWorld(Movable):
             self._rebound_across()
         else:
             self.w3._restitution()
-        self.w3._limit_gain()
-        self.w3._finish_joints(dt)
-        self.w3._end_motion(dt)
+        var gained = self.w3._limit_gain()
         for pk in range(np):
             if not self._bounces:
                 self.w2s[pk]._restitution()
-            self.w2s[pk]._limit_gain()
+            gained = self.w2s[pk]._limit_gain() or gained
+        if gained and len(self.cross) + len(self.faces) > 0:
+            self._limit_across()
+        self.w3._finish_joints(dt)
+        self.w3._end_motion(dt)
+        for pk in range(np):
             self.w2s[pk]._finish_joints(dt)
             self.w2s[pk]._end_motion(dt)
         self._sweep_across(dt)
@@ -5305,41 +5638,82 @@ struct MixedWorld(Movable):
             if self.w2s[pk].motion[j] != Motion.dynamic:
                 continue
             var c0 = self.w2s[pk].c0[j]
-            # where the 3D body carries the place at which this one began: not round a body that turns by more than half
-            # a radian in this tick, which would take a rigid turn for the way of what it only touches
-            var p0 = pl.from_plane(c0[0], c0[1], 0)
-            var part = self.w3.q[i] * self.w3.q0[i].conjugate()
-            var spins = abs(part.w) < COS_QUARTER
-            var p1 = p0 + self.w3.c[i] - self.w3.c0[i] if spins else self.w3.c[i] + self.w3.q[i].rotate(self.w3.q0[i].conjugate().rotate(p0 - self.w3.c0[i]))
-            var by3 = pl.dir_to_plane(p1 - p0)
-            var by = Vec2(by3[0], by3[1])
-            var d = self.w2s[pk].c[j] - c0 - by
+            # A body that turns by more than half a radian is taken in several steps. Its whole turn would take a rigid
+            # turn for the way of what it only touches, and without the turn its surface went over the centre of a small
+            # body, which the cast then left to the contact: 22 of 24000 shots ended up to 36 cm inside a light solid
+            var c3 = self.w3.c0[i]
+            var q3 = self.w3.q0[i]
+            var part = self.w3.q[i] * q3.conjugate()
+            var steps = 1
+            if abs(part.w) < COS_QUARTER:
+                # the angle is at most pi times the sine of its half
+                steps = 1 + Int(Real(6.2831855) * sqrt(part.x * part.x + part.y * part.y + part.z * part.z))
+            var all = self.w2s[pk].c[j] - c0
             var inner = shape_inner_radius[2](self.w2s[pk].shape[j], self.w2s[pk].local_center[j])
-            if dot2(d, d) <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
-                continue  # side by side: neither comes far into the other
-            var s = self._slice(pk, i, 0)
-            if not s.across:
-                continue
             var q = self.w2s[pk].q[j]
-            var start = shape_place[2](self.w2s[pk].shape[j], c0 + by - q.rotate(self.w2s[pk].local_center[j]), q)
-            var core = shape_inset[2](start, SWEEP_INSET * inner)
-            var ball = shape_ball[2](c0 + by, SWEEP_INSET * inner)
-            var go = d
-            var touched = List[Vec2]()
-            for turn in range(4):
-                var h = self.w2s[pk]._cast_core(core, ball, go, s.placed)
-                if not h.hit or h.t >= 1:
-                    break
-                if h.t > 0 or turn == 3 or dot2(h.normal, h.normal) == 0:
-                    go = go * max(h.t, Real(0))
-                    break
-                # it touches the solid already: it goes on along it
-                touched.append(h.normal)
-                go = way_along[2](d, touched)
-            if go != d:
+            var on = Vec2(0, 0)
+            var stopped = False
+            for step in range(1, steps + 1):
+                var last = step == steps
+                var f = Real(step) / Real(steps)
+                var c1 = self.w3.c[i] if last else self.w3.c0[i] + (self.w3.c[i] - self.w3.c0[i]) * f
+                var q1 = self.w3.q[i] if last else slerp(self.w3.q0[i], self.w3.q[i], f)
+                # where the 3D body carries the place at which this one is
+                var p0 = pl.from_plane(c0[0] + on[0], c0[1] + on[1], 0)
+                var by3 = pl.dir_to_plane(c1 + q1.rotate(q3.conjugate().rotate(p0 - c3)) - p0)
+                var by = on + Vec2(by3[0], by3[1])
+                c3 = c1
+                q3 = q1
+                var d = (all if last else all * f) - by
+                on = by + d
+                if steps == 1 and dot2(d, d) <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
+                    self.cross[k].faced = True
+                    break  # side by side: neither comes far into the other
+                var solid = self._section_at(pk, i, c1, q1, last)
+                if solid.count == 0:
+                    continue
+                var start = shape_place[2](self.w2s[pk].shape[j], c0 + by - q.rotate(self.w2s[pk].local_center[j]), q)
+                var core = shape_inset[2](start, SWEEP_INSET * inner)
+                var ball = shape_ball[2](c0 + by, SWEEP_INSET * inner)
+                var go = d
+                var touched = List[Vec2]()
+                for turn in range(4):
+                    var h = self.w2s[pk]._cast_core(core, ball, go, solid)
+                    if not h.hit or h.t >= 1:
+                        break
+                    if h.t > 0 or turn == 3 or dot2(h.normal, h.normal) == 0:
+                        go = go * max(h.t, Real(0))
+                        break
+                    # it touches the solid already: it goes on along it
+                    touched.append(h.normal)
+                    go = way_along[2](d, touched)
+                self.cross[k].faced = True
+                if go != d:
+                    on = by + go
+                    stopped = True
+            if stopped:
                 # it may not be put into a wall of its own plane for that
-                self.w2s[pk].c[j] = c0 + self.w2s[pk]._sweep_along(j, by + go, inner)
+                var free = self.w2s[pk]._sweep_along(j, on, inner)
+                self.cross[k].faced = free == on
+                self.w2s[pk].c[j] = c0 + free
                 self.sweep_hits += 1
+
+    def _section_at(self, pk: Int, i: Int, c: Vec3, q: Quat, now: Bool) -> Poly2:
+        """The cross-section of 3D body i in plane pk with its centre at `c`,
+        turned by `q`, which is where it is `now` or was on its way there. No
+        vertices when it does not go through the plane."""
+        if now:
+            var s = self._slice(pk, i, 0)
+            return s.placed if s.across else Poly2()
+        var pl = self.planes[pk]
+        var pc = pl.to_plane(c)
+        if abs(pc[2]) >= _reach(self.w3.shape[i]):
+            return Poly2()
+        try:
+            var s = section_of(self.w3.shape[i], pl.rel(q), pc[2])
+            return s if s.count == 0 else shape_place[2](s, Vec2(pc[0], pc[1]), Rot2.identity())
+        except:
+            return Poly2()
 
     def _keep_taken(mut self, pk: Int):
         """Forgets the bodies of plane pk that are back on their side."""
@@ -5446,8 +5820,8 @@ struct MixedWorld(Movable):
                 by = Vec3(c[0], c[1], 0, 0)
                 turn = self._turned(pk, j, dt)
             if self._sweep_plate(m, way, j, -1, by, turn, best):
-                if abs(came[2] - by[2]) <= _COMES * dt and self._beside_now(_cross_key(pk, i, j)):
-                    continue  # it only turned, beside the plate
+                if abs(came[2] - by[2]) <= _COMES * dt and (self._beside_now(_cross_key(pk, i, j)) or self._stays_in(pk, i, m.at[2])):
+                    continue  # it only turned, beside the plate or over it
                 self._landed.append(_Landed(pk, i, j, side, self.w3.gen[i], self.w2s[pk].gen[j]))
         if self._has_tiles(pk):
             self._sweep_cells(m, way, best)
@@ -5455,8 +5829,8 @@ struct MixedWorld(Movable):
 
     def _sweep_plate(self, m: _Move, way: _Way, j: Int, cell: Int, by: Vec3, turn: Real, mut best: PlateHit) -> Bool:
         """Does the body come down on 2D body j, or on a cell of the tile map
-        (-1), without a contact with it? Where that, or its rim, stops the body
-        before `best`, that is the new `best`. The plate moves `by` in the tick
+        (-1), where no contact has held it yet? Where that, or its rim, stops
+        the body before `best`, that is the new `best`. The plate moves `by` in the tick
         and turns by `turn`."""
         var lies = self._lies(_cross_key(m.plane, m.a, j)) if j >= 0 else self._lies_on_cell(m.plane, m.a, cell)
         if lies == ABOVE + BELOW - way.side and outside(self._plate(m.plane, j, cell, 0), Vec2(m.at[0], m.at[1])) <= 0:
@@ -5521,13 +5895,17 @@ struct MixedWorld(Movable):
                 h.normal = Vec3(0, 0, Real(1) if h.normal[2] > 0 else Real(-1), 0)
             if h.t <= 0 and not along_rim and (part == 0 or dot(m.go, h.normal) >= way.least):
                 continue
+            # the 2D body was put beside where this one ends the tick. Put back on its way after that, a light solid took
+            # it in: the 2D body does not wait where the two met. Only in the plane: a box still comes down on the plate
+            if abs(h.normal[2]) < STEEPEST and j >= 0 and self._faced(_cross_key(m.plane, m.a, j)):
+                break
             # in a gap that is too narrow for it, rims hold it from opposite sides, and it comes down on them
             var over = held and (way.pressed or self._stays(m.plane, j) or goes[2] * goes[2] > goes[0] * goes[0] + goes[1] * goes[1]) and outside(ps, Vec2(ends[0], ends[1])) <= 0
             var on_it = way.wedged or ((comes or over) and abs(h.normal[2]) >= STEEPEST and not (held and part == 1))
             # beside it, only a body that goes through the plane there is held
             if on_it or abs(m.at[2] + m.go[2] * h.t) <= m.past:
                 best = h
-                return lands or (on_it and lies == 0)
+                return lands or on_it
             if m.at[2] * m.z >= 0:
                 break
         return lands
@@ -5607,7 +5985,7 @@ struct MixedWorld(Movable):
                 if k == Tile.empty or (k == Tile.one_way and not way.pressed) or not cells.has(x, y):
                     continue
                 var cell = y * g.width + x
-                if self._sweep_plate(m, way, -1, cell, Vec3(0, 0, 0, 0), 0, best):
+                if self._sweep_plate(m, way, -1, cell, Vec3(0, 0, 0, 0), 0, best) and not self._stays_in(pk, m.a, m.at[2]):
                     self._landed.append(_Landed(pk, m.a, -1, way.side, self.w3.gen[m.a], 0))
 
     def _sweep_section(self, m: _Move) -> _SweepHit:
@@ -5770,6 +6148,11 @@ struct MixedWorld(Movable):
         """Does the pair have a contact in the plane in this tick, pressed or not?"""
         var a = self._first_cross(key)
         return a < len(self.cross) and _cross_key(self.cross[a].plane, self.cross[a].a, self.cross[a].b) == key
+
+    def _faced(self, key: Int) -> Bool:
+        """Has `_sweep_moving_solids` put this pair apart in this tick?"""
+        var a = self._first_cross(key)
+        return a < len(self.cross) and self.cross[a].faced and _cross_key(self.cross[a].plane, self.cross[a].a, self.cross[a].b) == key
 
     def _held_beside(self, key: Int, cell: Int = -1) -> Bool:
         """Did the rim push the pair with this `_cross_key` apart in this tick,

@@ -442,13 +442,18 @@ def main() raises:
     # itself, 41 times on x86-64 with and without FMA and on arm64: none goes wrong with all rules
     var scenes: List[Int] = [
         1009, 1053, 1088, 1093, 1413, 1506, 1534, 1631, 2003, 2071, 2093, 2525, 3501, 4027, 4251, 4280, 4635, 5006,
-        5126, 5500, 303088,
+        5126, 5500,
     ]
     bad = ""
     for which in scenes:
         if goes_wrong(which):
             bad += " " + String(which)
     s.check(bad == "", String(len(scenes)) + " scenes that need one of the rules each: wrong" + bad)
+    # and one that shows it in the way it goes: where there is room beside the cell, the rim lets the plank by
+    # (`_has_room`). Without that it comes 0.30 m from its height, with it 0.455 m
+    var dice = Dice(UInt64(303088))
+    var by = turns_up(dice).off
+    s.check(by > 0.4, "a plank under the rim of a hole gets out past it, " + String(by) + " m from its height")
     for kind in [4, 5]:
         var n = 0
         for k in range(500):

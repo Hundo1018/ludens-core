@@ -44,7 +44,7 @@ from geometry.quat import Quat
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, Tile
-from physics2d.dim_world import World, Shape3
+from physics2d.dim_world import World, Shape3, shape_bounds
 from physics2d.motion import Motion
 
 comptime DT: Real = 1.0 / 60.0
@@ -256,6 +256,77 @@ def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate
     return (far, first)
 
 
+def under_weight[D: Int](ratio: Real, count: Int, seed: Int) raises -> Tuple[Int, Int]:
+    """Thin plates that a box of `ratio` times their mass drives into the
+    floor at 60 m/s, turned at random. How many get a corner more than 10 cm
+    under the floor in 0.7 s, and how many weights got faster."""
+    var rng = Pcg32.seeded(UInt64(seed))
+    var deep = 0
+    var faster = 0
+    for _ in range(count):
+        var thin = between(rng, 0.0005, 0.02)
+        var a = between(rng, 0.2, 0.6)
+        var b = between(rng, 0.2, 0.6)
+        var half = between(rng, 0.15, 0.35)
+        var x = between(rng, -0.2, 0.2)
+        var z = between(rng, -0.2, 0.2)
+        var t = List[Real]()
+        for _k in range(6):
+            t.append(between(rng, -3, 3))
+        var low: Real = 0
+        var speed: Real = 0
+        comptime if D == 2:
+            var w = World[2](Vec2(0, -10))
+            w.max_mass_ratio = 0
+            _ = w.add_body(Poly2.box(4000, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
+            var p = w.add_body(Poly2.box(thin, a), Vec2(0, 0.8), Rot2.from_angle(t[0]), Motion.dynamic, 1).slot
+            var q = w.add_body(Poly2.box(half, half), Vec2(x, 1.9), Rot2.from_angle(t[1]), Motion.dynamic, ratio / w.inv_m[p] / (4 * half * half)).slot
+            w.v[q] = Vec2(0, -60)
+            for _t in range(40):
+                w.step(DT)
+                low = min(low, shape_bounds[2](w.world_shape[p])[0][1])
+                speed = max(speed, abs(w.v[q][1]))
+        else:
+            var w = World[3](Vec3(0, -10, 0, 0))
+            w.max_mass_ratio = 0
+            _ = w.add_body(Shape3.box(4000, 0.5, 4000), Vec3(0, -0.5, 0, 0), Quat.identity(), Motion.static, 1)
+            var p = w.add_body(Shape3.box(thin, a, b), Vec3(0, 0.8, 0, 0), Quat.from_euler(t[0], t[1] / 2, t[2]), Motion.dynamic, 1).slot
+            var q = w.add_body(Shape3.box(half, half, half), Vec3(x, 1.9, z, 0), Quat.from_euler(t[3], t[4] / 2, t[5]), Motion.dynamic, ratio / w.inv_m[p] / (8 * half * half * half)).slot
+            w.v[q] = Vec3(0, -60, 0, 0)
+            for _t in range(40):
+                w.step(DT)
+                low = min(low, shape_bounds[3](w.world_shape[p])[0][1])
+                speed = max(speed, abs(w.v[q][1]))
+        deep += Int(low < -0.1)
+        faster += Int(speed > 61)
+    return (deep, faster)
+
+
+def thrown_on_tiles(count: Int, seed: Int) raises -> Tuple[Int, Int]:
+    """Thin plates thrown on a row of solid tiles at 60 m/s, turning. How many
+    get a corner more than 3 cm under the row, and how many go through it."""
+    var rng = Pcg32.seeded(UInt64(seed))
+    var deep = 0
+    var past = 0
+    for _ in range(count):
+        var w = World[2](Vec2(0, -10))
+        var g = TileGrid2(Vec2(-100, -1), Real(1), 200, 1)
+        for x in range(200):
+            g.set(x, 0, Tile.solid)
+        w.set_tiles(g^)
+        var shape = Poly2.box(between(rng, 0.0005, 0.02), between(rng, 0.2, 0.6))
+        var p = w.add_body(shape, Vec2(0, 0.8), Rot2.from_angle(between(rng, -3, 3)), Motion.dynamic, 1).slot
+        w.v[p] = Vec2(between(rng, -20, 20), -60)
+        w.w[p] = between(rng, -60, 60)
+        var low: Real = 0
+        for _t in range(60):
+            w.step(DT)
+            low = min(low, shape_bounds[2](w.world_shape[p])[0][1])
+        deep += Int(low < -0.03)
+        past += Int(w.c[p][1] < 0)
+    return (deep, past)
+
+
 def main() raises:
     var s = Suite("dim_sweep")
 
@@ -391,4 +462,18 @@ def main() raises:
     s.check(at_driven <= 4, "the same past a plate that is driven along at 0.5 m/s: " + String(at_driven) + " (at most 4)")
     s.check(at_heavy <= 4, "and past a free one of 12 t: " + String(at_heavy) + " (at most 4)")
     s.check(at_even <= 4, "and past a free one of 1.8 kg: " + String(at_even) + " (at most 4)")
+
+    # 9. a thin plate between the floor and a weight that hits it at 60 m/s
+    for ratio in [Real(12), Real(100), Real(2000)]:
+        var in3 = under_weight[3](ratio, 300, 484)
+        var in2 = under_weight[2](ratio, 300, 484)
+        var name = " of 300 plates under " + String(Int(ratio)) + " times their mass"
+        s.eqi(in3[0], 0, "D = 3: a corner more than 10 cm under the floor, none" + name)
+        s.eqi(in2[0], 0, "D = 2: a corner more than 10 cm under the floor, none" + name)
+        s.eqi(in3[1] + in2[1], 0, "and the weight never gets faster")
+
+    # 10. a corner that slides over the seams of a tile floor
+    var row = thrown_on_tiles(1000, 491)
+    s.eqi(row[0], 0, "1000 thin plates thrown on a row of tiles: none gets a corner more than 3 cm under it")
+    s.eqi(row[1], 0, "and none goes through")
     s.finish()
