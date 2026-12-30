@@ -43,9 +43,9 @@ P3 gap, measured as a diagnostic (2026-10-27): the middle-plane count is 40 here
 in 2-D at the same grid. Plain level sets agree (2-D 4 cells, 3-D mid plane 4 cells),
 so the level set itself matches. The gap is not the combination rule (2-D with the
 order-independent rule is still 48), and not the seed density (2-D with 8 seeds per
-cell gives 53, not 40). It is not attributed. The remaining candidates are the 3-D
-particle geometry: out-of-plane corrections and the 5 x 5 x 5 reach stencil, which the
-2-D code does not have.
+cell gives 53, not 40). Cause (2026-12-30, #94, `test_levelset_vortex`): the free disk is
+an unstable flow, and a change of 1e-2 dx in the first phi already moves the 2-D 48 to
+40 .. 45. In a held vortex both have 40.
 
 The 2-D overshoot and the lack of convergence are recorded in the 17.60 note;
 these bounds test the 3-D code's consistency with its own 2-D counterpart, not
