@@ -18,6 +18,10 @@ escape flags on a snapshot give +14.7 % volume, a per-cell min / max merge
 gives +24.3 %; the 3-D scheme does both, so the 2-D and 3-D schemes differ).
 `advect` uses the velocity after the level-set step, so this is first order
 in time.
+
+How well it keeps volume (`tests/test_levelset_vortex.mojo`, a disk turned for
+1 s by a given vortex, sampled 4 x 4 per cell): -0.2 %, -2.0 %, -0.3 % at 32^2,
+64^2, 128^2 cells; without particles all of it, 72 % and 40 % are lost.
 """
 
 from std.math import floor, sqrt

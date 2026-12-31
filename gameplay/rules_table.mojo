@@ -15,6 +15,12 @@ Effects (`load_effects`):
   (a mul value is the fractional increase, as `rules` stores it: 0.2 is
   +20 %, stored 200); stacking: refresh / count.
 
+Damage types (`load_damage_types`, after the effects; a type that needs no
+rule needs no line):
+    physical immune=State.Hurt after_hit=hurt
+  what `Rules.hit` does with the type: refused under any of the `immune`
+  tags, and a target that was hurt gets the effect `after_hit`.
+
 Abilities (`load_abilities`):
     fireball cost_attr=mana cost=30.0 cooldown=cool cooldown_tag=Cooldown.Fireball
              blocked=State.Stunned targets=2 damage=25.0 dtype=fire effects=burn
@@ -136,6 +142,33 @@ def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: Li
                 raise Error("rules_table: line " + String(line) + ": unknown key '" + key + "'")
         var stacking: Stacking = .count(max_stacks) if count else .refresh()
         names[w[0]] = rules.define(EffectDef(_kind(kind, duration, period, line), attr, op, value, grants, immune, stacking))
+
+
+def load_damage_types(text: String, mut rules: Rules, mut reg: TagRegistry, dtypes: List[String], effects: Dict[String, Int]) raises:
+    for item in _lines(text):
+        var line = item[0]
+        ref w = item[1]
+        var dtype = _index(dtypes, w[0], "damage type", line)
+        var immune = UInt64(0)
+        var after = -1
+        for k in range(1, len(w)):
+            var kv = w[k].split("=")
+            if len(kv) != 2:
+                raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
+            var key = String(kv[0])
+            var v = String(kv[1])
+            if key == "immune":
+                immune = _tags(reg, v)
+            elif key == "after_hit":
+                if v not in effects:
+                    raise Error("rules_table: line " + String(line) + ": unknown effect '" + v + "'")
+                after = effects[v]
+            else:
+                raise Error("rules_table: line " + String(line) + ": unknown key '" + key + "'")
+        try:
+            rules.set_hit_rule(dtype, immune, after)
+        except e:
+            raise Error("rules_table: line " + String(line) + ": " + String(e))
 
 
 def load_abilities(

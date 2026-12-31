@@ -221,6 +221,9 @@ from .dim_world import (
     rot_rotate,
     SWEEP_INSET,
     SWEEP_MIN_MOVE,
+    SWEEP_MIN_TURN,
+    rot_between,
+    ang_speed,
     Soft,
     _mix,
     _SweepHit,
@@ -352,6 +355,18 @@ def _convex_or_capsule(pts: List[Vec2], point_ok: Bool, many: Bool = False) rais
             return Poly2.circle(Vec2(0, 0), LINEAR_SLOP) if point_ok else Poly2()
         return Poly2.capsule(a, b, LINEAR_SLOP)
     return few_corners(hull) if many else Poly2.polygon(hull)
+
+
+def _core_through(core: Poly2, ball: Poly2, over: Bool, plate: Poly2) -> Bool:
+    """Is the cross-section of a core in the plate? Not where the centre of
+    the body, unless it is `over` the plane, is in it."""
+    if not over and not ball_center_outside[2](ball, plate):
+        return False
+    var m = collide(plate, core, Real(0))
+    for p in range(m.count):
+        if m.point(p).separation < -LINEAR_SLOP:
+            return True
+    return False
 
 
 def section_of(s: Shape3, q: Quat, z: Real) raises -> Poly2:
@@ -5308,6 +5323,10 @@ struct MixedWorld(Movable):
         self._mark_across()
         for sub in range(substeps):
             var push = dt if sub == 0 else Real(0)  # forces act at the start of the tick
+            if sub > 0:
+                self.w3._find_again(h)
+                for pk in range(np):
+                    self.w2s[pk]._find_again(h)
             self.w3._integrate_velocities(h, push)
             self.w3._warm_start()
             self.w3._warm_start_joints()
@@ -5423,6 +5442,7 @@ struct MixedWorld(Movable):
             var i = self.w3._active[k]
             if self.w3.motion[i] != Motion.dynamic or self.w3.sensor[i]:
                 continue
+            self._limit_turn(i, spread)
             var came = self.w3.c[i] - self.w3.c0[i]
             var is_deep = len(deep) > 0 and deep[i]
             if not is_deep and not (dot(came, came) > LINEAR_SLOP * LINEAR_SLOP):
@@ -5472,6 +5492,97 @@ struct MixedWorld(Movable):
             if h.hit or turned:
                 self.w3.c[i] = self.w3.c0[i] + d * h.t
                 self.sweep_hits += 1
+
+    def _limit_turn(mut self, i: Int, spread: List[Vec2]):
+        """`World._limit_turn` for 3D body i and the planes that gravity presses
+        it on: cuts its turn in this tick where it takes the core through a 2D
+        body that nothing pushes, or a solid tile. A board that a rim had set
+        turning by 0.7 radians a tick turned through the plate, and stayed in
+        it. Not on a plane seen from the side: there more planks went past the
+        wall that they swung to (16 of 12000 for 4), and the sections are swept.
+        `spread` as in `_sweep_across`."""
+        var began = self.w3.q0[i]
+        var end = self.w3.q[i]
+        if ang_speed[3](rot_log[3](rot_delta[3](end, began))) < SWEEP_MIN_TURN:
+            return
+        var inner = shape_inner_radius[3](self.w3.shape[i], self.w3.local_center[i])
+        if not self._turned_flat(i, end, inner, spread) or self._turned_flat(i, began, inner, spread):
+            return
+        # a board that rolls off a plate leaves it by as much as its end turns into it, and was held for 13 ticks
+        if not self._turned_flat(i, end, inner, spread, True):
+            return
+        var free: Real = 0
+        var held: Real = 1
+        for _ in range(6):
+            var mid = (free + held) / 2
+            if self._turned_flat(i, rot_between[3](began, end, mid), inner, spread):
+                held = mid
+            else:
+                free = mid
+        self.w3.q[i] = rot_between[3](began, end, free)
+        if self.w3._turns_freely(i):
+            self.w3.w[i] = rot_rotate[3](rot_delta[3](self.w3.q[i], end), self.w3.w[i])
+        self.w3._place_inertia(i)
+        self.sweep_hits += 1
+
+    def _turned_flat(mut self, i: Int, q: Quat, inner: Real, spread: List[Vec2], after: Bool = False) -> Bool:
+        """Does the core of 3D body i, turned to `q` where the tick began, go
+        through a 2D body that nothing pushes, or a solid tile, that its
+        centre is outside of? With `after`, where the tick ends, unless its
+        centre went through the plane in it."""
+        var small = SWEEP_INSET * inner
+        for pk in range(len(self.planes)):
+            var tiles = self._has_tiles(pk)
+            if not self._pressed(pk) or (len(self.w2s[pk]._statics) + len(self.w2s[pk].order) == 0 and not tiles):
+                continue
+            var pl = self.planes[pk]
+            var at = pl.to_plane(self.w3.c0[i])
+            var to = pl.to_plane(self.w3.c[i])
+            var ends = after and at[2] * to[2] > 0
+            if ends:
+                at = to
+            var turned = pl.rel(q)
+            var off = at - turned.rotate(self.w3.local_center[i])
+            if abs(off[2]) >= _reach(self.w3.shape[i]):
+                continue
+            var core: Poly2
+            try:
+                core = section_of(shape_inset[3](self.w3.shape[i], small), turned, off[2])
+            except:
+                continue
+            if core.count == 0:
+                continue
+            core = shape_place[2](core, Vec2(off[0], off[1]), Rot2.identity())
+            var over = abs(at[2]) > small
+            var ball = shape_ball[2](Vec2(at[0], at[1]), small)
+            var b = core.bounds()
+            var near = List[Int]()
+            _ = _resting_near(self.w2s[pk], True, Place.static, AABB[2](b[0], b[1]), near)
+            var far = spread[pk][1] if ends else Real(0)
+            self._moving_near(pk, AABB[2](b[0] - Vec2(far, far), b[1] + Vec2(far, far)), spread[pk][0], near)
+            for k in range(len(near)):
+                var j = near[k]
+                if self.w2s[pk].motion[j] == Motion.dynamic or self.w2s[pk].sensor[j] or self.w2s[pk].one_way[j] or self.w3.one_way[i]:
+                    continue
+                if not self._filter_ok(pk, i, j):
+                    continue
+                var plate = self.w2s[pk].world_shape[j]
+                if ends:
+                    var qj = self.w2s[pk].q[j]
+                    plate = shape_place[2](self.w2s[pk].shape[j], self.w2s[pk].c[j] - qj.rotate(self.w2s[pk].local_center[j]), qj)
+                if _core_through(core, ball, over, plate):
+                    return True
+            if tiles:
+                ref g = self.w2s[pk].tiles
+                var c0 = g.cell_of(b[0])
+                var c1 = g.cell_of(b[1])
+                for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
+                    for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
+                        if g.get(x, y) == Tile.empty or g.get(x, y) == Tile.one_way:
+                            continue
+                        if _core_through(core, ball, over, g.cell_shape(x, y)):
+                            return True
+        return False
 
     def _meets_3d(self, i: Int) -> Bool:
         """Does 3D body i have a contact with another 3D body in this tick?"""

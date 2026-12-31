@@ -7,7 +7,10 @@ a single vortex psi = A sin^2(pi x) sin^2(pi y) (zero normal flow on the walls),
 set on the faces before the first step and kept divergence-free by the
 projection. A disk of radius 0.15 m is centred on the box centre (0.5, 0.5),
 which is the vortex's stagnation point (zero velocity there), and is stirred
-for 1 s. Volume (cells with phi < 0, times dx^2) is compared at the end with and
+for 1 s. The disk is free water, turning under negative
+pressure, which is an unstable flow: its volume after 1 s depends on rounding and
+does not converge. `test_levelset_vortex` shows this and tests the particles in a
+held flow. Volume (cells with phi < 0, times dx^2) is compared at the end with and
 without the particle correction; the particle correction must keep more of it.
 
 Reseeding (`LevelSetParticles.reseed`, every 20 steps, target 4 per band cell,
