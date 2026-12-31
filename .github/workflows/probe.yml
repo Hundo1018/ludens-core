@@ -1,0 +1,32 @@
+# Temporary (#511 review): the energy probe on this branch and on main. Never merged; the branch is deleted afterwards.
+name: probe-energy
+on:
+  push:
+    branches: [feature/probe-511-energy]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [feature/probe-511-energy, main]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/pixi-install
+      - run: bash scripts/build_engine.sh > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - name: probe
+        run: |
+          git fetch -q --depth 1 origin feature/probe-511-energy
+          git show FETCH_HEAD:probes/soft_energy.mojo > /tmp/soft_energy.mojo
+          git rev-parse HEAD
+          time pixi run mojo run -I build /tmp/soft_energy.mojo > /tmp/energy.txt || { tail -30 /tmp/energy.txt; exit 1; }
+          grep '^S 0 ' /tmp/energy.txt | head -60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: energy-${{ matrix.ref == 'main' && 'main' || 'pr511' }}
+          path: /tmp/energy.txt
