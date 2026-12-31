@@ -182,6 +182,7 @@
 "geometry.vec" = { status = "exposed" }
 "nav.crowd" = { status = "pending", issue = 159 }
 "nav.grid" = { status = "pending", issue = 159 }
+"nav.grid_jump" = { status = "internal", reason = "由 nav.grid 的 GridAStar 呼叫：跳點搜尋的走法" }
 "nav.heightfield" = { status = "exposed" }
 "nav.hpa" = { status = "pending", issue = 159 }
 "nav.nav_input" = { status = "pending", issue = 159 }

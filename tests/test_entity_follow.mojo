@@ -322,7 +322,7 @@ def _shapes(mut s: Suite) raises:
     s.check(w.error.byte_length() == 0, "no error so far")
     w.set_entity_parent(w.entity_of(f), w.entity_of(p))
     _tick(w, 2)
-    s.check(w.scene.bset.is_static(w._id(f).index()) and w.error.byte_length() > 0, "a heightfield cannot move: it stays, and the world's error says so")
+    s.check(w.scene.bset.is_static(w._id(f).index()) and w.error.byte_length() > 0, "a heightfield cannot turn: it stays, and the world's error says so")
 
 
 def _level(mut s: Suite) raises:

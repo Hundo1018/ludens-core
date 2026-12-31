@@ -437,8 +437,8 @@ def _put_part(mut world: EmbedWorld, i: Int, p: MeshPart) raises:
         sc._put_kin(i, p.kin.copy(), p.kin_at)
     else:
         sc._drop_kin(i)
-    if sc.colliders.meshes[sc.colliders.mesh_id[i]].v != p.v:
-        sc.colliders.move_trimesh(i, p.v)
+    if sc.colliders.place_of(sc.colliders.row(i)) != p.v:
+        sc.colliders.put(i, p.v)
 
 
 def _wake_over(world: EmbedWorld, g: GroundEdit, mut wake: List[Int]):

@@ -348,7 +348,9 @@ def main() raises:
     y = fresh()
     yh = few(y)
     y.teleport(yh[1], Vec3(0, 5, 0, 0), Quat.identity())
-    s.check(not_a_scene(y, "is not the shape in"), "nor a static mesh whose body was put elsewhere without it")
+    var z = fresh()
+    import_scene(z, export_scene(y))
+    s.check(z.scene.colliders.meshes[0].v == y.scene.colliders.meshes[0].v, "a static mesh that was put elsewhere is (#458)")
     y = EmbedWorld(DT, G)
     y.set_solver(6, 4)  # the host's, not in a save, like a material id
     y.load(w.save())

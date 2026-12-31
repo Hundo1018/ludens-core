@@ -512,6 +512,19 @@ seam, every scheduler produces identical results (see `test_scheduler_parity`);
 the table shows what each strategy *costs*.
 
 @bench benchmarks/bench_scheduler.mojo
+## Scheduler — what a dispatcher costs per step (ROADMAP 17.75)
+
+Every parallel loop of the engine goes through `dispatch_for`, and a host can
+put its own job system behind it. `test_dispatch` proves the result does not
+depend on the choice; these tables are the price. `host, inline` is a C
+callback that runs the items on the calling thread, so its distance from
+`serial` is the cost of the C boundary, a few nanoseconds per item. The pool
+columns have a floor of about 10 microseconds per fan-out, and it was about 200
+for a single item in another run on the same machine, so work below that is
+cheaper on `serial`. The last table is the non-blocking step: how much of a
+frame's host work hides behind the physics when the two run side by side.
+
+@bench benchmarks/bench_dispatch.mojo
 ## Foundation — linear algebra (scalar vs SIMD)
 
 @bench benchmarks/bench_linalg.mojo

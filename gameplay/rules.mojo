@@ -30,6 +30,16 @@ while active). `Stacking`: refresh (one instance, duration reset) or count
 DAMAGE. `damage(target, amount, type)`: resistance per type (fixed point
 percent, capped at 100 %), then shield, then health; returns the health
 lost; a target at 0 health is reported once in `deaths`.
+
+HITS. `hit` is `damage` from a blow: first the type's `HitRule`, if it has
+one (`set_hit_rule`), refuses it when the target has any of the rule's
+`immune_if` tags; one that takes shield or health and does not kill then
+gives the target the rule's `after_hit` effect. Invulnerable for N ticks
+after a hit is a `lasting(N)` effect that grants a tag, with that tag in
+`immune_if`: it is in the actor's bytes like any effect, and `ticks_left` is
+what a game blinks with. A hit at tick t refuses the rest of that tick and
+the next N - 1; one at t + N lands. Periodic effects use `damage`: poison
+neither gives it nor is refused.
 """
 
 comptime FX = 1000  # fixed point: 1.0 == 1000
@@ -160,6 +170,14 @@ struct EffectDef(Copyable, ImplicitlyCopyable, Movable):
     var grants: UInt64  # tag bits while active
     var immune_if: UInt64  # blocked when the target has any of these
     var stacking: Stacking
+
+
+@fieldwise_init
+struct HitRule(Copyable, ImplicitlyCopyable, Movable):
+    """What `Rules.hit` does with one damage type."""
+
+    var immune_if: UInt64  # refused when the target has any of these tags
+    var after_hit: Int  # effect given to a target that was hurt, -1: none
 
 
 @fieldwise_init
@@ -337,12 +355,14 @@ struct Rules(Movable):
     """Effect definitions plus the per-tick driver for a set of actors."""
 
     var defs: List[EffectDef]
+    var hit_rules: List[HitRule]  # by damage type; a type past the end has none
     var health_attr: Int
     var deaths: List[Int]  # actors that reached 0 health this tick
     var tick: Int
 
     def __init__(out self, health_attr: Int):
         self.defs = List[EffectDef]()
+        self.hit_rules = List[HitRule]()
         self.health_attr = health_attr
         self.deaths = List[Int]()
         self.tick = 0
@@ -424,6 +444,51 @@ struct Rules(Movable):
             a.dead = True
             self.deaths.append(idx)
         return lost
+
+    def set_hit_rule(mut self, dtype: Int, immune_if: UInt64, after_hit: Int) raises:
+        """Hits of type `dtype` are refused by a target with any of the tags
+        `immune_if`, and give one that they hurt the effect `after_hit` (-1:
+        none), which has to be a `lasting` one."""
+        if dtype < 0 or dtype >= 64:
+            raise Error(String("Rules.set_hit_rule: damage type ", dtype, " is not in 0 .. 63"))
+        if after_hit < -1 or after_hit >= len(self.defs):
+            raise Error(String("Rules.set_hit_rule: no effect ", after_hit))
+        if after_hit >= 0:
+            if case .lasting(_) = self.defs[after_hit].kind:
+                pass
+            else:
+                raise Error("Rules.set_hit_rule: the effect after a hit has to last a number of ticks")
+        while len(self.hit_rules) <= dtype:
+            self.hit_rules.append(HitRule(0, -1))
+        self.hit_rules[dtype] = HitRule(immune_if, after_hit)
+
+    def refuses(self, a: Actor, dtype: Int) -> Bool:
+        """Whether a hit of this type does nothing to `a` now, by its tags."""
+        if dtype >= len(self.hit_rules) or self.hit_rules[dtype].immune_if == 0:
+            return False
+        return (a.all_tags(self.defs) & self.hit_rules[dtype].immune_if) != 0
+
+    def hit(mut self, mut a: Actor, idx: Int, amount: Int, dtype: Int, source: Int) -> Int:
+        """`damage` from a blow by `source`, under the type's `HitRule`.
+        Returns the health lost."""
+        if self.refuses(a, dtype):
+            return 0
+        var shield = a.shield
+        var lost = self.damage(a, idx, amount, dtype)
+        if dtype < len(self.hit_rules) and self.hit_rules[dtype].after_hit >= 0 and (lost > 0 or a.shield < shield):
+            _ = self.apply(a, self.hit_rules[dtype].after_hit, source)
+        return lost
+
+    def ticks_left(self, a: Actor, def_id: Int) -> Int:
+        """Ticks until the last instance of effect `def_id` on `a` ends: 0
+        when it has none, -1 when one never ends."""
+        var left = 0
+        for e in a.effects:
+            if e.def_id == def_id:
+                if e.expires < 0:
+                    return -1
+                left = max(left, e.expires - self.tick)
+        return left
 
     def step(mut self, mut actors: List[Actor]):
         """Advance one tick: periodic effects fire, expired effects end."""

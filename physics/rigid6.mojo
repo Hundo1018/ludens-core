@@ -340,6 +340,25 @@ def placed_vertices[B: Body6](b: B, local: List[Real]) -> List[Real]:
     return out^
 
 
+def placed_shape[B: Body6](field: Bool, b: B, local: List[Real]) -> List[Real]:
+    """Where body `b` puts what `ContactScene6.kin_local` holds: a mesh's vertices, or a heightfield's (`field`) origin, which
+    only its position moves."""
+    if not field or len(local) != 3:
+        return placed_vertices(b, local)
+    var p = b.position()
+    return [p[0] + local[0], p[1] + local[1], p[2] + local[2]]
+
+
+comptime FIELD_TURN: Real = 1e-6
+"""A rotation whose vector part is no larger is none for a heightfield: what is left when a turned parent's rotation and its
+inverse are multiplied."""
+
+
+def turns_field(q: Quat) -> Bool:
+    """A heightfield is a grid along x and z: it can go anywhere, but not turned like this (#458)."""
+    return not (abs(q.x) <= FIELD_TURN and abs(q.y) <= FIELD_TURN and abs(q.z) <= FIELD_TURN)
+
+
 @fieldwise_init
 struct QuatBody6(
     Body6, Copyable, ImplicitlyCopyable, Movable, Deinitable

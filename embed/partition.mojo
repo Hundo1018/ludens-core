@@ -387,7 +387,7 @@ def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKin
         tops.extend(groups[k].tops())
     # what was used last is used first again: from the end, so that a group that comes back finds the order it had
     tops.reverse()
-    world._despawn_trees(tops)
+    world._despawn_trees(tops, wake=False)
     world._drop_characters()
     world.stream.settle(went, Dict[Int, Int]())
 

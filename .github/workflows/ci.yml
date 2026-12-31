@@ -307,12 +307,16 @@ jobs:
   # once (#417). A shard that got no runner or failed is run again alone. `macos-gate` joins the logs,
   # checks that every file ran once and compares the golden, as `gate` does for x86-64.
   # The shards do not run `arch-check`; the `checks` job does, and it does not depend on the platform.
+  # Two at a time: a job that waits 15 min for a macOS runner is cancelled, and in the three nightlies of
+  # 2026-12-27 to 12-29 two of the four shards were, each time, while the other two ran. Two rounds of
+  # 35 to 51 min take no longer than the arm job (70 to 120 min).
   macos-shard:
     needs: fresh
     if: >-
       github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && needs.fresh.outputs.run == 'true')
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         shard: [1, 2, 3, 4]
     runs-on: macos-15

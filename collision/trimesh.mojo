@@ -422,7 +422,7 @@ comptime BLOCK_CORNERS = BLOCK_SIDE * BLOCK_SIDE
 struct HeightField(Copyable, Movable, Deinitable):
     """A regular grid of heights, triangulated implicitly.
 
-    `h[iz * nx + ix]` is the height at grid corner (ix, iz); the cell between
+    `oy + h[iz * nx + ix]` is the height at grid corner (ix, iz); the cell between
     four corners is two triangles split along its (ix+iz) diagonal, alternating
     per cell so the tessellation has no directional bias — a ball rolled across
     a uniform slope should not drift sideways because every diagonal ran the
@@ -440,6 +440,7 @@ struct HeightField(Copyable, Movable, Deinitable):
     var cell: Real
     var ox: Real  # world x of grid corner (0, 0)
     var oz: Real
+    var oy: Real  # added to every height: a field is moved by its origin, `h` stays what it was made with or dug to (#458)
     # ROADMAP 17.30: min/max height of each BLOCK_SIDE x BLOCK_SIDE block of corners, so a
     # local edit re-derives the field's vertical bounds from the touched
     # blocks plus the block table instead of rescanning every height.
@@ -474,6 +475,7 @@ struct HeightField(Copyable, Movable, Deinitable):
         self.cell = cell
         self.ox = ox
         self.oz = oz
+        self.oy = 0
         self.nbx = (nx + BLOCK_SIDE - 1) // BLOCK_SIDE
         self.nbz = (nz + BLOCK_SIDE - 1) // BLOCK_SIDE
         self.active_cos = 2
@@ -496,13 +498,13 @@ struct HeightField(Copyable, Movable, Deinitable):
         self.bmax[bz * self.nbx + bx] = hi
 
     def height_at(self, ix: Int, iz: Int) -> Real:
-        return self.h[min(max(iz, 0), self.nz - 1) * self.nx + min(max(ix, 0), self.nx - 1)]
+        return self.oy + self.h[min(max(iz, 0), self.nz - 1) * self.nx + min(max(ix, 0), self.nx - 1)]
 
     def set_height(mut self, ix: Int, iz: Int, y: Real):
-        """Set one corner (ignored outside the grid)."""
+        """Set one corner to height `y` (ignored outside the grid)."""
         if ix < 0 or iz < 0 or ix >= self.nx or iz >= self.nz:
             return
-        self.h[iz * self.nx + ix] = y
+        self.h[iz * self.nx + ix] = y - self.oy
         self._refresh_block(ix // BLOCK_SIDE, iz // BLOCK_SIDE)
 
     def _corners_in(self, cx: Real, cz: Real, radius: Real) -> Tuple[Int, Int, Int, Int]:
@@ -532,7 +534,7 @@ struct HeightField(Copyable, Movable, Deinitable):
         return (ix, min(ix + BLOCK_SIDE, self.nx), iz, min(iz + BLOCK_SIDE, self.nz))
 
     def read_block(self, b: Int, mut out: List[Real]):
-        """Append the `BLOCK_CORNERS` heights of block `b`, row by row; 0 where a block at the border has no corner."""
+        """Append the `BLOCK_CORNERS` heights of block `b` as `h` has them (without `oy`), row by row; 0 where a block at the border has no corner."""
         var ix0, ix1, iz0, iz1 = self.block_corners(b)
         for iz in range(iz0, iz0 + BLOCK_SIDE):
             for ix in range(ix0, ix0 + BLOCK_SIDE):
@@ -579,10 +581,10 @@ struct HeightField(Copyable, Movable, Deinitable):
             lo = min(lo, self.bmin[i])
             hi = max(hi, self.bmax[i])
         return AABB[3](
-            Vec3(self.ox, lo, self.oz, 0),
+            Vec3(self.ox, self.oy + lo, self.oz, 0),
             Vec3(
                 self.ox + Real(self.nx - 1) * self.cell,
-                hi,
+                self.oy + hi,
                 self.oz + Real(self.nz - 1) * self.cell,
                 0,
             ),
@@ -603,7 +605,7 @@ struct HeightField(Copyable, Movable, Deinitable):
         var cz = min(max(iz, 0), self.nz - 1)
         return Vec3(
             self.ox + Real(cx) * self.cell,
-            self.h[cz * self.nx + cx],
+            self.oy + self.h[cz * self.nx + cx],
             self.oz + Real(cz) * self.cell,
             0,
         )
@@ -843,10 +845,10 @@ struct HeightField(Copyable, Movable, Deinitable):
             lo = min(lo, self.h[i])
             hi = max(hi, self.h[i])
         return AABB[3](
-            Vec3(self.ox, lo, self.oz, 0),
+            Vec3(self.ox, self.oy + lo, self.oz, 0),
             Vec3(
                 self.ox + Real(self.nx - 1) * self.cell,
-                hi,
+                self.oy + hi,
                 self.oz + Real(self.nz - 1) * self.cell,
                 0,
             ),

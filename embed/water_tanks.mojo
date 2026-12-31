@@ -280,8 +280,6 @@ struct WorldTank(Copyable, Movable):
             if not sc.bset.inactive(i):
                 body.vel = b.linear_velocity()
                 body.omega = b.omega_world()
-                body.pos -= body.vel * dt
-                body.turn = body.omega * -dt
                 fastest = max(fastest, length(body.vel))
             if not sc.bset.impulse_inert(i):
                 var iw = InvInertiaW.of(b.rotation(), b.get_inertia())

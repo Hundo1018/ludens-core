@@ -147,7 +147,7 @@ ball of 7232 particles: sphericity isotropic 1.1089714  anisotropic 1.0873793 ; 
   2 s mixed tree: max |q_batch - q_cpu| 3.5762786865234375e-07  energy drift cpu 0.12426090240478516  batch 0.1242380142211914
 [PASS] artic_batch - 11 / 11 checks
 --- tests/test_async_step.mojo ---
-[PASS] async_step - 11 / 11 checks
+[PASS] async_step - 19 / 19 checks
 --- tests/test_backend_parity.mojo ---
 [PASS] backend_parity - 71 / 71 checks
 --- tests/test_ball_joint.mojo ---
@@ -205,7 +205,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
   gen_bindings: up to date (164 functions);  rust host hash 96c935701afd7da4  c host hash 96c935701afd7da4
-[PASS] capi - 155 / 155 checks
+[PASS] capi - 156 / 156 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 64336 bytes ( 527 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -605,7 +605,7 @@ lattice: 50 / 50  ring: 12
   batch vs scalar worst lane difference: 0.0
 [PASS] diffsolver - 26 / 26 checks
 --- tests/test_dispatch.mojo ---
-[PASS] dispatch - 10 / 10 checks
+[PASS] dispatch - 20 / 20 checks
 --- tests/test_distance2d.mojo ---
 [PASS] distance2d - 42 / 42 checks
 --- tests/test_distance_field.mojo ---
@@ -768,9 +768,9 @@ displacement grid vs exact sums: worst 8.2701445e-06 m
   dam break 0.25 x 0.5 m: front at 0.3 s 0.8683679  0.5 s 1.5221658  speed / sqrt(g h0) 1.4767787  (Ritter 2)
 [PASS] flip - 3 / 3 checks
 --- tests/test_flip3.mojo ---
-still pool 0.5 s: 5760 particles, max speed 2.4978073e-07  worst |p/g - (h + dx/2 - y)| 2.2351742e-08
+still pool 0.5 s: 5760 particles, max speed 2.2056282e-07  worst |p/g - (h + dx/2 - y)| 5.9604645e-08
 dam break slab 0.5 s: front 3-D 1.5221659  2-D 1.5221658  ratio 1.0000001
-corner column 0.4 s: front along x 1.0538338  along z 1.053834
+corner column 0.4 s: front along x 1.0538338  along z 1.0538338
 [PASS] flip3 - 4 / 4 checks
 --- tests/test_flip_apic.mojo ---
 spinning disc 0.5 s, angular momentum kept: APIC 0.9825302  PIC 0.2478888  FLIP 0.95 0.92845464 ;  velocity noise about rigid rotation: APIC 0.041591182  PIC 0.13507183  FLIP 0.057575773
@@ -815,7 +815,7 @@ lone spray after 0.1 s: u 1.0  v -0.97999996  (-g t -0.98 )
   300 objectives, 5000 events: linear completed 300  indexed 300  same order True
   inventory: 25 of item 0 (stack 10) leaves 0 ; 3 of item 1 (stack 1) leaves 2
   100000 draws: shares 70.011 25.002 4.987 % (70 / 25 / 5), weight 0: 0  item 1 counts 2 .. 4
-[PASS] flow - 14 / 14 checks
+[PASS] flow - 16 / 16 checks
 --- tests/test_flow_levels.mojo ---
 checkpoint: bytes 3593  restored at tick 60  items at 120 13 13  pickups 8  gold 18
 respawn: checkpoint items 8  keep-none bag 8 0  keep-inventory bag 13 5
@@ -944,7 +944,7 @@ after 120 more ticks: events 41 / 41 live welds 29 / 29
 --- tests/test_gpu_raycast.mojo ---
 [PASS] gpu_raycast - 0 / 0 checks
 --- tests/test_grid_nav.mojo ---
-[PASS] grid_nav - 51 / 51 checks
+[PASS] grid_nav - 53 / 53 checks
 --- tests/test_harness.mojo ---
 [PASS] harness - 4 / 4 checks
 --- tests/test_hash_grid.mojo ---
@@ -966,7 +966,7 @@ hover 5 s: y 2.9999475  up.y 1.0  heading 0.49997857  tail thrust -3.2666419 ( 3
   20 bodies teleported ( 40 were asleep): batch == sequential right after True  and for 60 steps True
   Health on 88 entities: compile-time vs host component agree True
 query_host[Tag](Health, Mana): 13 entities
-[PASS] host_bulk - 9 / 9 checks
+[PASS] host_bulk - 12 / 12 checks
 --- tests/test_hull.mojo ---
   face-face: hit 1.0  count 4.0  |n.y| 1.0  depth 0.19999999
   box-box reference: |n.y| 1.0  depth 0.19999999
@@ -1068,6 +1068,9 @@ query_host[Tag](Health, Mana): 13 entities
    376 hulls of 5 corners land turning on a grid : lowest corner after the first step -2.2344663739204407 mm
    588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 13 | lowest corner -34.29245948791504 mm
 [PASS] hull_irregular - 95 / 95 checks
+--- tests/test_hurt.mojo ---
+  a hit every tick lands at 1 31 61 91  health 80  ticks left 30 29 1 30
+[PASS] hurt - 18 / 18 checks
 --- tests/test_hvp.mojo ---
 Rosenbrock: H v worst relative error 1.7881325e-06  gradient -215.60004 -88.000015
 GA motor x'^3: H v 40.88824 -23.359138  central difference of RevReal gradients 40.874863 -23.35763
@@ -1177,7 +1180,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   thrown up at 4 m/s: peak 3.807562  free flight 3.8163266
   jointed overlapping boxes, collide False : top moved 0.0
   jointed overlapping boxes, collide True : top moved 0.099346116
-[PASS] joints_ext - 19 / 19 checks
+[PASS] joints_ext - 22 / 22 checks
 --- tests/test_joints_lib.mojo ---
   prismatic along gravity: q = -4.910215  qd = -9.799982
   prismatic across gravity: q = 0.0
@@ -1341,6 +1344,10 @@ wfc 20 x 20: sea / shore / land 187 183 30  forbidden pairs 0
   middle plane liquid cells: 3-D 40  2-D 48  initial 40.715042
   reseed every 20 steps: volume 0.06944445  no reseed 0.06944445
 [PASS] levelset_particles3 - 5 / 5 checks
+--- tests/test_levelset_vortex.mojo ---
+  held vortex, area after 1 s over the first: particles 32^2 0.9982639  64^2 0.97990495 | no particles 64^2 0.27917027
+  held, liquid cells at 24^2: 2-D 40  3-D middle plane 40
+[PASS] levelset_vortex - 5 / 5 checks
 --- tests/test_levelset_water.mojo ---
   still water, 1 s: max face speed 1.6391277e-07  volume ratio 1.0
   dam break front x: 0.453125 0.921875 0.984375 0.984375 0.984375 0.984375
@@ -1557,7 +1564,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
 [PASS] noise - 11 / 11 checks
 --- tests/test_np_reuse.mojo ---
   tiered stacks (200 boxes): candidates copied over 120 steps 16358
-  sleeping stacks + filter change at step 150: copied after the change 2848
+  sleeping stacks + filter change at step 150: copied after the change 2788
   heightfield raised under resting boxes at step 120: box at x 0, y 0.2997069
 [PASS] np_reuse - 12 / 12 checks
 --- tests/test_numerics.mojo ---
@@ -1571,7 +1578,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   singular system — converged False  stalled True  residual 3466872600000000.0
   uniform diagonal — cg 64  pcg 64
   diagonal spanning 1e6 — cg 196 conv True  | pcg 84 conv True
-[PASS] numerics - 36 / 36 checks
+[PASS] numerics - 37 / 37 checks
 --- tests/test_numerics_deep.mojo ---
   rosenbrock: correct gradient best error 1.1233944304588246e-10 at h 1e-06   sign bug 1.038961038967738
     h 0.01  error 0.00022263450834972528
@@ -1601,7 +1608,7 @@ round trip: quantize_rotation 10000 / 10000 ; plain rounding off on 161 of 10000
   sampling 1 in 4 over 10000 records: kept 2496
   telemetry on: records 12300   scene identical to telemetry off: True
   black box: 21729 bytes (snapshot 21348 , inputs 50 )  replay to tick 150 identical: True
-[PASS] ops - 11 / 11 checks
+[PASS] ops - 12 / 12 checks
 --- tests/test_par_spmv.mojo ---
 CG n 16384 : serial 154 iterations, parallel 154
 [PASS] par_spmv - 4 / 4 checks
@@ -1847,7 +1854,7 @@ replay: scripted run equals live True  posts one frame later differ True
 [PASS] sat - 9 / 9 checks
 --- tests/test_save.mojo ---
   one second after loading: save vs snapshot max position difference 4.6372414e-05
-[PASS] save - 11 / 11 checks
+[PASS] save - 17 / 17 checks
 --- tests/test_save_checkpoint.mojo ---
   tick 60: save checkpoint 1008 bytes, full checkpoint (scene snapshot) 2729 bytes
   coins at tick 60 11  at tick 120 21
@@ -1902,7 +1909,7 @@ water : hash differs after one more tick
 --- tests/test_scheduler_parity.mojo ---
 [PASS] scheduler_parity - 147 / 147 checks
 --- tests/test_schema.mojo ---
-[PASS] schema - 22 / 22 checks
+[PASS] schema - 24 / 24 checks
 --- tests/test_sdf.mojo ---
 [PASS] sdf - 15 / 15 checks
 --- tests/test_sdf3.mojo ---
@@ -2383,13 +2390,14 @@ observer at x = 100: proxies 13
   fastest particle after the undo 5.9311056 m/s
 [PASS] undo_ropes - 10 / 10 checks
 --- tests/test_unit_scale.mojo ---
+  s = 2^-10: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^-7: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^-3: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^4: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^7: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^10: per body |pos/s - pos_1|: 0.0 0.0 0.0 0.0 0.0 0.0
   s = 2^7 without UnitScale: worst |pos/s - pos_1| = 0.26330333948135376
-[PASS] unit_scale - 12 / 12 checks
+[PASS] unit_scale - 14 / 14 checks
 --- tests/test_vbd_cloth.mojo ---
   max horizontal neighbour distance: 0.05003960536914813
   xpbd same-budget max distance: 0.05000007152557374
@@ -2403,7 +2411,7 @@ observer at x = 100: proxies 13
   far_raw: bytes 794631 fnv1a 0x3598965166a8aa44
   empty: bytes 312 fnv1a 0x155af3f4692f348a
   empty_raw: bytes 320 fnv1a 0x6e3c0146564f95ca
-[PASS] vdb_file - 26 / 26 checks
+[PASS] vdb_file - 40 / 40 checks
 --- tests/test_vdb_zip.mojo ---
 [PASS] vdb_zip - 14 / 14 checks
 --- tests/test_vec.mojo ---
@@ -2542,11 +2550,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_cross.mojo ---
 [PASS] dim_cross - 134 / 134 checks
 --- tests/test_dim_cross_sweep.mojo ---
-[PASS] dim_cross_sweep - 124 / 124 checks
+[PASS] dim_cross_sweep - 135 / 135 checks
 --- tests/test_dim_energy.mojo ---
-[PASS] dim_energy - 59 / 59 checks
+[PASS] dim_energy - 84 / 84 checks
 --- tests/test_dim_events.mojo ---
-[PASS] dim_events - 89 / 89 checks
+[PASS] dim_events - 91 / 91 checks
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 63 / 63 checks
 --- tests/test_dim_face.mojo ---
@@ -2590,7 +2598,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_rim.mojo ---
-[PASS] dim_rim - 22 / 22 checks
+[PASS] dim_rim - 32 / 32 checks
 --- tests/test_dim_roll_rest.mojo ---
 [PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---
@@ -2604,19 +2612,19 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_planes.mojo ---
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
-[PASS] dim_plate - 80 / 80 checks
+[PASS] dim_plate - 91 / 91 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
-[PASS] dim_sweep - 29 / 29 checks
+[PASS] dim_sweep - 58 / 58 checks
 --- tests/test_dim_tiles.mojo ---
 [PASS] dim_tiles - 141 / 141 checks
 --- tests/test_dim_tiles_deep.mojo ---
   300 balls sunk in a floor: stand still 0 | lose half of their speed 0
   300 over holes narrower than their cross-section: stand still 0 | lose half of their speed 24
   300 over such rows: stand still 0 | lose half of their speed 51
-  300 that fly into such a row: stand still 0 | lose half of their speed 108
-[PASS] dim_tiles_deep - 44 / 44 checks
+  300 that fly into such a row: stand still 0 | lose half of their speed 110
+[PASS] dim_tiles_deep - 45 / 45 checks
 --- tests/test_dim_turning.mojo ---
 [PASS] dim_turning - 40 / 40 checks
 --- tests/test_query2d.mojo ---
@@ -2757,7 +2765,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   box 3 m out at 10 rad/s: speed off 30 m/s by at most 0.034765244
 [PASS] entity_follow - 54 / 54 checks
 --- tests/test_entity_events.mojo ---
-  random pile: 56322 deliveries, 853 parent changes, 28 entities left
+  random pile: 59638 deliveries, 853 parent changes, 28 entities left
 [PASS] entity_events - 49 / 49 checks
 --- tests/test_levels.mojo ---
 [PASS] levels - 72 / 72 checks
@@ -3062,57 +3070,58 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] tall_stacks - 24 / 24 checks
 --- tests/test_world_water.mojo ---
   push over rho g V (sphere, box, turned box, capsule, hull, plus sign): 1.0 1.0 1.0 1.0 1.0 1.0
-  height of the floats less what it should be, in cells: -0.12 -0.13 0.14 0.27
-  raft: fastest particle 0.49 m/s, the raft 0.013 m/s, lowest cosine of its tilt 0.9971
-  asleep for 3 ticks, then hit: fastest 0.013 m/s
-  20 m/s: deepest particle in the body 1.77 cells
-  50 floaters after 30 s: lowest 0.632 m, fastest 0.166 m/s, deepest particle 0.31 cells
-[PASS] world_water - 48 / 48 checks
+  height of the floats less what it should be, in cells: -0.12 -0.1 0.14 0.29
+  raft: fastest particle 0.14 m/s, the raft 0.0 m/s, lowest cosine of its tilt 1.0
+  asleep for 3 ticks, then hit: fastest 0.014 m/s
+  50 floaters after 30 s: lowest 0.657 m, fastest 0.136 m/s, deepest particle 0.25 cells
+[PASS] world_water - 52 / 52 checks
 --- tests/test_flip_solids.mojo ---
-2-D  solid 0  push / (rho g V) 1.0051637  sideways -0.00021123378 0.0
-2-D  solid 1  push / (rho g V) 1.0048907  sideways -0.00016366072 0.0
-2-D  solid 2  push / (rho g V) 1.0050445  sideways -0.00020191002 0.0
-2-D  still water with solids after 2 s: top speed 0.017362507
-3-D  solid 0  push / (rho g V) 1.0050399  sideways -4.9872244e-05 6.4488355e-05
-3-D  solid 1  push / (rho g V) 1.0049291  sideways 2.0410343e-05 4.5235625e-05
-3-D  solid 2  push / (rho g V) 1.0050482  sideways 4.2051946e-05 3.923412e-05
-3-D  still water with solids after 2 s: top speed 0.016201539
-2-D  extreme 0  body -0.2571855 0.33302537  water top speed 5.0202904
-2-D  extreme 1  body 1.847615 -1.3490807  water top speed 0.41555077
-2-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3519855
+2-D  solid 0  push / (rho g V) 1.0051653  sideways -0.0002102892 0.0
+2-D  solid 1  push / (rho g V) 1.0048455  sideways -0.0001743989 0.0
+2-D  solid 2  push / (rho g V) 1.0050391  sideways -8.176277e-05 0.0
+2-D  still water with solids after 2 s: top speed 0.01890493
+3-D  solid 0  push / (rho g V) 1.0050302  sideways -4.8053775e-05 5.9181148e-05
+3-D  solid 1  push / (rho g V) 1.0049174  sideways 1.4965475e-05 3.9723254e-05
+3-D  solid 2  push / (rho g V) 1.0050348  sideways 5.7194724e-05 3.6757705e-05
+3-D  still water with solids after 2 s: top speed 0.014286831
+2-D  extreme 0  body -0.06270863 -0.45418155  water top speed 3.7870016
+2-D  extreme 1  body 1.8131605 -1.3534945  water top speed 0.47603878
+2-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3519852
 2-D  extreme 3  body 0.0 -2.3519993  water top speed 0.0
-2-D  extreme 4  body -0.018195271 0.98544264  water top speed 1.4991897
-3-D  extreme 0  body -0.48054445 -3.2108777  water top speed 4.1165223
-3-D  extreme 1  body 1.8277714 -1.4204293  water top speed 0.4503233
-3-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3520908
+2-D  extreme 4  body -0.03149992 1.0326234  water top speed 1.6749012
+3-D  extreme 0  body -0.4274794 -3.048783  water top speed 3.852656
+3-D  extreme 1  body 1.8458958 -1.412866  water top speed 0.42721945
+3-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3520885
 3-D  extreme 3  body 0.0 -2.3519993  water top speed 0.0
-3-D  extreme 4  body 0.009371956 1.6750808  water top speed 2.278322
-2-D  density 0.01  draught -0.0076407194  expected 0.003  off by -0.21281439 cells
-2-D  density 0.1  draught 0.016822994  expected 0.030000001  off by -0.26354015 cells
-2-D  density 0.3  draught 0.07478875  expected 0.09  off by -0.3042251 cells
-2-D  density 0.5  draught 0.14301613  expected 0.15  off by -0.13967752 cells
-2-D  density 0.9  draught 0.27373263  expected 0.27  off by 0.07465243 cells
-2-D  fastest float 0.8133231
-3-D  density 0.01  draught -0.02325821  expected 0.003  off by -0.5251642 cells
-3-D  density 0.1  draught 0.029638946  expected 0.030000001  off by -0.0072211027 cells
-3-D  density 0.3  draught 0.08747083  expected 0.09  off by -0.05058348 cells
-3-D  density 0.5  draught 0.1442459  expected 0.15  off by -0.115082264 cells
-3-D  density 0.9  draught 0.2598919  expected 0.27  off by -0.20216227 cells
-3-D  fastest float 1.2086664
-2-D  level 0.6  after 4 s + 0.15160221  after 31 s + 0.14999998  V / A 0.14999999
-3-D  level 0.6  after 4 s + 0.07364595  after 31 s + 0.07515818  V / A 0.075
+3-D  extreme 4  body 0.053841233 1.7069366  water top speed 2.1239464
+2-D  density 0.01  draught -0.007823825  expected 0.003  off by -0.2164765 cells
+2-D  density 0.1  draught 0.023664653  expected 0.030000001  off by -0.12670696 cells
+2-D  density 0.3  draught 0.07485014  expected 0.09  off by -0.30299723 cells
+2-D  density 0.5  draught 0.1429762  expected 0.15  off by -0.14047623 cells
+2-D  density 0.9  draught 0.2520248  expected 0.27  off by -0.35950422 cells
+2-D  fastest float 0.82238364
+3-D  density 0.01  draught -0.023096442  expected 0.003  off by -0.52192885 cells
+3-D  density 0.1  draught 0.029652536  expected 0.030000001  off by -0.0069493055 cells
+3-D  density 0.3  draught 0.08790022  expected 0.09  off by -0.041995645 cells
+3-D  density 0.5  draught 0.14276347  expected 0.15  off by -0.1447308 cells
+3-D  density 0.9  draught 0.25978008  expected 0.27  off by -0.20439863 cells
+3-D  fastest float 1.2053204
+2-D  level 0.6  after 4 s + 0.1489538  after 31 s + 0.15021735  V / A 0.14999999
+3-D  level 0.6  after 4 s + 0.074716985  after 31 s + 0.074290454  V / A 0.075
 2-D  covered side faces 1474  open + covered off by 0.0
 3-D  covered side faces 16892  open + covered off by 0.0
-2-D  box of 6 cells thrown: speed 2 -> 0.35930598  worst momentum error 0.107217066 of its own
-2-D  box of 12 cells thrown: speed 2 -> 0.40766257  worst momentum error 0.032350242 of its own
-3-D  box of 6 cells thrown: speed 2 -> 0.646702  worst momentum error 0.1899332 of its own
-2-D  dam break: crate moved 1.04 m, now 0.0 m/s
-3-D  dam break: crate moved 1.0115345 m, now 0.23764533 m/s
-2-D  paddle: water in front 0.834049  behind 0.17763142  far ahead 0.5414584
-3-D  paddle: water in front 0.8343188  behind 0.1686949  far ahead 0.54185236
-[PASS] flip_solids - 30 / 30 checks
+2-D  box of 6 cells thrown: speed 2 -> 0.37130967
+2-D  box of 12 cells thrown: speed 2 -> 0.422824
+3-D  box of 6 cells thrown: speed 2 -> 0.6266167
+2-D  dam break: crate moved 1.0384679 m, now 0.008906952 m/s
+3-D  dam break: crate moved 1.0362489 m, now -0.054778095 m/s
+2-D  paddle: water in front 0.8331234  behind 0.16857432  far ahead 0.54123914
+3-D  paddle: water in front 0.8327831  behind 0.17382632  far ahead 0.54172313
+[PASS] flip_solids - 33 / 33 checks
 --- tests/test_snapshot_switches.mojo ---
 [PASS] snapshot_switches - 48 / 48 checks
+--- tests/test_wake_lost_support.mojo ---
+[PASS] wake_lost_support - 57 / 57 checks
 --- tests/test_ccd_locks.mojo ---
   one free axis, serial : off the line by at most 0.0
   side-on heap, serial : out of the plane by at most 0.0  tipped 0.0
@@ -3127,3 +3136,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] ccd_locks - 18 / 18 checks
 --- tests/test_force_timing.mojo ---
 [PASS] force_timing - 20 / 20 checks
+--- tests/test_teleport_mesh.mojo ---
+[PASS] teleport_mesh - 21 / 21 checks
+--- tests/test_move_heightfield.mojo ---
+[PASS] move_heightfield - 39 / 39 checks

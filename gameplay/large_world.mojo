@@ -263,7 +263,7 @@ struct WorldPartition(Movable):
             self.specs[i].rot = b.rotation()
             self.specs[i].vel = b.linear_velocity()
             self.specs[i].omega = b.omega_world()
-            scene.remove_body(id)
+            scene.remove_body(id, wake_touching=False)
         self.live[i] = False
 
     def update(mut self, mut scene: ContactScene6[QuatBody6], origin: WorldPos, observers: List[WorldPos], tick: Int) raises:

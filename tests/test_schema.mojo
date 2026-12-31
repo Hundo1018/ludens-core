@@ -125,6 +125,25 @@ def _scene(cfg: SolverConfig) -> Real:
     return sc.bset.bodies[1].position()[1]
 
 
+def _next(mut rng: UInt64) -> Int:
+    rng = rng * 6364136223846793005 + 1442695040888963407
+    return Int(rng >> 33)
+
+
+def _damaged(blob: List[UInt8], mut rng: UInt64) -> List[UInt8]:
+    """A copy with 1 to 4 bytes changed; one copy in four has a whole 8-byte
+    word set to the largest Int, a length that overflows when added to."""
+    var out = blob.copy()
+    if _next(rng) % 4 == 0:
+        var at = _next(rng) % (len(out) - 7)
+        for k in range(8):
+            out[at + k] = 0x7F if k == 7 else 0xFF
+        return out^
+    for _ in range(1 + _next(rng) % 4):
+        out[_next(rng) % len(out)] = UInt8(_next(rng) % 256)
+    return out^
+
+
 def main() raises:
     var s = Suite("schema")
 
@@ -250,6 +269,25 @@ def main() raises:
     except:
         raised = True
     s.check(raised, "record of another type raises")
+
+    var rng = UInt64(498)
+    var utf8 = 0
+    var refused = 0
+    for k in range(600):
+        var z = Transform.at(Vec3(0, 0, 0, 0))
+        var zp = 0
+        var hurt = _damaged(blob, rng)
+        if k < len(ts.name.as_bytes()):
+            hurt = blob.copy()
+            hurt[16 + k] = 0xFF  # a letter of the type name, after magic and length
+        try:
+            _ = read_value(z, ts, hurt, zp)
+        except e:
+            refused += 1
+            if String(e).find("not UTF-8") is not None:
+                utf8 += 1
+    s.check(utf8 >= len(ts.name.as_bytes()), "a type name that is not UTF-8 is refused, and says why")
+    s.check(refused > 100 and refused < 600, "600 damaged records: some refused, some read, none stops the process")
 
     var bad = 0
     try:
