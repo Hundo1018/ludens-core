@@ -256,6 +256,96 @@ def rim_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, plate
     return (far, first)
 
 
+def meets(c: Vec3, x: Vec3, y: Vec3, z: Vec3, h: Vec3, mid: Vec3, u: Vec3, v: Vec3) -> Bool:
+    """Whether the rectangle mid +- u +- v has a point in the box (centre c, axes x y z, half sizes h): the rectangle is
+    cut by the six faces, one after the other."""
+    var poly: List[Vec3] = [mid - u - v, mid + u - v, mid + u + v, mid - u + v]
+    for f in range(6):
+        var n = x if f // 2 == 0 else (y if f // 2 == 1 else z)
+        var half = h[0] if f // 2 == 0 else (h[1] if f // 2 == 1 else h[2])
+        if f % 2 == 1:
+            n = -n
+        var cut = List[Vec3]()
+        for k in range(len(poly)):
+            var p = poly[k]
+            var q = poly[(k + 1) % len(poly)]
+            var dp = ((p - c) * n).reduce_add() - half
+            var dq = ((q - c) * n).reduce_add() - half
+            if dp <= 0:
+                cut.append(p)
+            if (dp < 0 and dq > 0) or (dp > 0 and dq < 0):
+                cut.append(p + (q - p) * (dp / (dp - dq)))
+        if len(cut) == 0:
+            return False
+        poly = cut^
+    return True
+
+
+def depth_at(c: Vec3, q: Quat, h: Vec3, mid: Vec3, half: Vec3, tilt: Quat) -> Real:
+    """How deep the wall (a rectangle, `half` wide in x and y, turned by `tilt`) is in the box: the largest distance from
+    a point of the wall to the nearest of the six faces. Negative outside: how much the box has to grow to touch it."""
+    var x = q.rotate(Vec3(1, 0, 0, 0))
+    var y = q.rotate(Vec3(0, 1, 0, 0))
+    var z = q.rotate(Vec3(0, 0, 1, 0))
+    var u = tilt.rotate(Vec3(half[0], 0, 0, 0))
+    var v = tilt.rotate(Vec3(0, half[1], 0, 0))
+    var lo: Real = -0.2
+    var hi = min(h[0], min(h[1], h[2]))
+    if not meets(c, x, y, z, h - Vec3(lo, lo, lo, 0), mid, u, v):
+        return lo
+    for _ in range(18):
+        var at = (lo + hi) / 2
+        if meets(c, x, y, z, h - Vec3(at, at, at, 0), mid, u, v):
+            lo = at
+        else:
+            hi = at
+    return lo
+
+
+def wall_depth(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, pull: Real, held: Motion, dense: Real = 1e5) raises -> Real:
+    """How deep a plate 1 cm thick (x 0 to 2, z = 0) gets into a board that
+    falls past its rim, by all six faces of the board, in each of 40 ticks.
+    `rim_depth` stops once the board lies flat."""
+    var w = World[3](Vec3(0, 0, -pull, 0))
+    var p = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), held, dense).slot
+    if held != Motion.static:
+        w.gravity_scale[p] = 0
+        w.v[p] = Vec3(0, 0.5, 0, 0)
+    var i = w.add_body(Shape3.box(h[0], h[1], h[2]), at, q, Motion.dynamic, 1).slot
+    w.v[i] = v
+    w.w[i] = Vec3(0, spin, 0, 0)
+    var most: Real = -1
+    for _ in range(40):
+        w.step(DT)
+        most = max(most, depth_at(w.c[i], w.q[i], h, w.c[p], Vec3(1, 3, 0, 0), w.q[p]))
+    return most
+
+
+def energy_left(h: Vec3, at: Vec3, q: Quat, v: Vec3, spin: Real, dense: Real, bounce: Real) raises -> Float64:
+    """The kinetic energy after 40 ticks of a board that falls past the rim
+    of a free plate, both with restitution `bounce`, over that at the start."""
+    var w = World[3](Vec3(0, 0, 0, 0))
+    var ids: List[Int] = [w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), Motion.dynamic, dense).slot]
+    ids.append(w.add_body(Shape3.box(h[0], h[1], h[2]), at, q, Motion.dynamic, 1).slot)
+    w.v[ids[1]] = v
+    w.w[ids[1]] = Vec3(0, spin, 0, 0)
+    var first: Float64 = 0
+    var now: Float64 = 0
+    for k in range(2):
+        w.restitution[ids[k]] = bounce
+    for t in range(41):
+        if t > 0:
+            w.step(DT)
+        now = 0
+        for k in range(2):
+            var i = ids[k]
+            var u = w.q[i].conjugate().rotate(w.w[i])
+            now += Float64(w.mass[i] * (w.v[i] * w.v[i]).reduce_add() + (w.inertia[i] * u * u).reduce_add())
+        if t == 0:
+            first = now
+    return now / first
+
+
 def under_weight[D: Int](ratio: Real, count: Int, seed: Int) raises -> Tuple[Int, Int]:
     """Thin plates that a box of `ratio` times their mass drives into the
     floor at 60 m/s, turned at random. How many get a corner more than 10 cm
@@ -461,6 +551,13 @@ def main() raises:
     var at_driven = 0
     var at_heavy = 0
     var at_even = 0
+    var real = 0
+    var real_driven = 0
+    var real_heavy = 0
+    var dense: List[Real] = [1, 5, 15, 50]  # plates of 0.12, 0.6, 1.8 and 6 kg
+    var real_light = [0, 0, 0, 0]
+    var left: List[Float64] = [0, 0, 0, 0]
+    var gains = 0
     while boards < 600:
         var h = Vec3(between(rng, 0.04, 0.12), between(rng, 0.1, 0.4), between(rng, 0.5, 2), 0)
         var tilt = between(rng, 1, 40) * Real(3.14159265 / 180.0)
@@ -475,6 +572,13 @@ def main() raises:
         boards += 1
         var past = rim_depth(h, at, turn, v, spin, pull, True)[0] - h[0] * 0.25
         deep += Int(past > 0.05)
+        real += Int(wall_depth(h, at, turn, v, spin, pull, .static) - h[0] * 0.25 > 0.05)
+        real_driven += Int(wall_depth(h, at, turn, v, spin, pull, .kinematic) - h[0] * 0.25 > 0.05)
+        real_heavy += Int(wall_depth(h, at, turn, v, spin, pull, .dynamic) - h[0] * 0.25 > 0.05)
+        for k in range(4):
+            real_light[k] += Int(wall_depth(h, at, turn, v, spin, pull, .dynamic, dense[k]) - h[0] * 0.25 > 0.05)
+            gains += Int(energy_left(h, at, turn, v, spin, dense[k], 0) > 1.001)
+            left[k] += energy_left(h, at, turn, v, spin, dense[k], 1) / 600
         at_driven += Int(rim_depth(h, at, turn, v, spin, pull, True, .kinematic)[0] - h[0] * 0.25 > 0.05)
         at_heavy += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic)[0] - h[0] * 0.25 > 0.05)
         at_even += Int(rim_depth(h, at, turn, v, spin, pull, True, .dynamic, 15)[0] - h[0] * 0.25 > 0.05)
@@ -482,6 +586,21 @@ def main() raises:
     s.check(at_driven <= 4, "the same past a plate that is driven along at 0.5 m/s: " + String(at_driven) + " (at most 4)")
     s.check(at_heavy <= 4, "and past a free one of 12 t: " + String(at_heavy) + " (at most 4)")
     s.check(at_even <= 4, "and past a free one of 1.8 kg: " + String(at_even) + " (at most 4)")
+
+    var flat = Quat.from_axis_angle(Vec3(0, 1, 0, 0), 3.14159265 / 2)
+    var lies = depth_at(Vec3(1, 0, 0.07, 0), flat, Vec3(0.1, 0.3, 1, 0), Vec3(1, 0, 0, 0), Vec3(1, 1, 0, 0), Quat.identity())
+    var beside = depth_at(Vec3(1, 1.31, 0, 0), Quat.identity(), Vec3(0.1, 0.3, 1, 0), Vec3(1, 0, 0, 0), Vec3(1, 1, 0, 0), Quat.identity())
+    s.almost(Float64(lies), 0.03, "the measure: a plate 3 cm into a board that lies on it", tol=1e-5)
+    s.almost(Float64(beside), -0.01, "the measure: a plate 1 cm beside a board", tol=1e-5)
+    s.eqi(real, 0, "all 40 ticks and faces: none of 600 boards takes a fixed plate more than 5 cm in")
+    s.eqi(real_driven, 0, "nor a plate that is driven along at 0.5 m/s")
+    s.eqi(real_heavy, 0, "nor a free one of 12 t")
+    var names = ["0.12", "0.6", "1.8", "6"]
+    for k in range(4):
+        s.check(real_light[k] <= 2, "nor one of " + names[k] + " kg, but for " + String(real_light[k]) + " (at most 2)")
+    s.eqi(gains, 0, "none of them ends with more energy than it began with")
+    for k in range(4):
+        s.check(left[k] > 0.7, "with restitution 1 a plate of " + names[k] + " kg and the board keep more than 0.7 of it on average")
 
     # 9. a thin plate between the floor and a weight that hits it at 60 m/s
     for ratio in [Real(12), Real(100), Real(2000)]:
