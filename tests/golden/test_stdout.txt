@@ -2671,7 +2671,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 5461
 [PASS] relations_join - 7 / 7 checks
 --- tests/test_spin_stability.mojo ---
-[PASS] spin_stability - 14 / 14 checks
+[PASS] spin_stability - 17 / 17 checks
 --- tests/test_tendon_wrap.mojo ---
   symmetric d 1.0 r 0.5 : tendon 2.2556495666503906  hand 2.2556503
   symmetric d 2.0 r 0.5 : tendon 4.125663757324219  hand 4.125663601349496
@@ -2720,7 +2720,7 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   car at 60 m/s over the crack: lowest chassis bottom 0.1889 final x 127.4554 up 0.9997 | CCD off: 0.1889 127.4554
   the same drive without the crack: final x 126.1513 up 0.9997 | speed 1 s after the crack 45.3822 flat 44.5395
   car dropped at 80 m/s: lowest chassis bottom 0.0 up 1.0 | CCD off: 0.0
-  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 19
+  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 23
   NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.1249
   three walls 0.3 m apart at 2 m a step: largest x with CCD -0.1249 , without -0.1249
   one-triangle wall: largest x with CCD -0.0999 , without -0.0999
