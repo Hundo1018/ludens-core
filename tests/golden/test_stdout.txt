@@ -1068,6 +1068,9 @@ query_host[Tag](Health, Mana): 13 entities
    376 hulls of 5 corners land turning on a grid : lowest corner after the first step -2.2344663739204407 mm
    588 hulls of 5, 8 and 14 corners, 5 steps: more than 5 mm deep 13 | lowest corner -34.29245948791504 mm
 [PASS] hull_irregular - 95 / 95 checks
+--- tests/test_hurt.mojo ---
+  a hit every tick lands at 1 31 61 91  health 80  ticks left 30 29 1 30
+[PASS] hurt - 18 / 18 checks
 --- tests/test_hvp.mojo ---
 Rosenbrock: H v worst relative error 1.7881325e-06  gradient -215.60004 -88.000015
 GA motor x'^3: H v 40.88824 -23.359138  central difference of RevReal gradients 40.874863 -23.35763
@@ -1341,6 +1344,10 @@ wfc 20 x 20: sea / shore / land 187 183 30  forbidden pairs 0
   middle plane liquid cells: 3-D 40  2-D 48  initial 40.715042
   reseed every 20 steps: volume 0.06944445  no reseed 0.06944445
 [PASS] levelset_particles3 - 5 / 5 checks
+--- tests/test_levelset_vortex.mojo ---
+  held vortex, area after 1 s over the first: particles 32^2 0.9982639  64^2 0.97990495 | no particles 64^2 0.27917027
+  held, liquid cells at 24^2: 2-D 40  3-D middle plane 40
+[PASS] levelset_vortex - 5 / 5 checks
 --- tests/test_levelset_water.mojo ---
   still water, 1 s: max face speed 1.6391277e-07  volume ratio 1.0
   dam break front x: 0.453125 0.921875 0.984375 0.984375 0.984375 0.984375
@@ -2549,7 +2556,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_energy.mojo ---
 [PASS] dim_energy - 84 / 84 checks
 --- tests/test_dim_events.mojo ---
-[PASS] dim_events - 89 / 89 checks
+[PASS] dim_events - 91 / 91 checks
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 63 / 63 checks
 --- tests/test_dim_face.mojo ---
@@ -2593,7 +2600,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_rim.mojo ---
-[PASS] dim_rim - 30 / 30 checks
+[PASS] dim_rim - 32 / 32 checks
 --- tests/test_dim_roll_rest.mojo ---
 [PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---
@@ -2611,7 +2618,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
-[PASS] dim_sweep - 44 / 44 checks
+[PASS] dim_sweep - 58 / 58 checks
 --- tests/test_dim_tiles.mojo ---
 [PASS] dim_tiles - 141 / 141 checks
 --- tests/test_dim_tiles_deep.mojo ---
