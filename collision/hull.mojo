@@ -61,24 +61,10 @@ comptime FaceNormals = LocalList[Real, 192]
 struct HullShape(Copyable, Movable, Deinitable):
     """Convex hull: LOCAL-frame vertices plus its face normals, stored FLAT.
 
-    Both lists are `List[Real]` with stride 3, and so is the CONSTRUCTOR
-    ARGUMENT, because on this nightly a `List[Vec3]` silently loses data the
-    moment it crosses a function boundary. Reduced to a probe: build eight
-    vertices, return the list, pass it to another function, copy it out — the
-    last two elements come back as copies of earlier ones. It reproduces with
-    `for ref` and with indexing, borrowed and `var`-owned alike, at a
-    pre-reserved capacity so no reallocation is involved; only reading the list
-    inside the function that built it, or passing it as an unbound rvalue,
-    gives the right answer. That is a miscompile, not a lifetime mistake.
-
-    The visible damage was a box that reported 5 face normals instead of 6, a
-    resting hull that sank through the floor, and a crash once several hulls
-    were alive. The engine already had the rule that would have prevented it —
-    "never put a width-3 vector in a reallocating slot" (`geometry/mat.mojo`) —
-    and this module is the evidence that it has to extend to the API, not just
-    to storage: struct-wrapping the element (the `SkinVert` mitigation) fixed
-    the teardown crash but left the data corruption in place. So no `List[Vec3]`
-    is passed, returned or stored anywhere on this path.
+    Both lists are `List[Real]` with stride 3, and so is the constructor
+    argument: 12 bytes per point, where a `List[Vec3]` takes 16. (Until Mojo
+    1.0 a list of width-3 vectors also lost its last elements when it crossed a
+    function boundary; `Vec3` has four lanes since, and `List[Vec3]` is safe.)
 
     The faces are the reason this is a hull and not just a point cloud. GJK
     needs only `support()`, so detection works on a bare cloud — but building a
@@ -1237,12 +1223,3 @@ def hull_manifold[oa: ImmOrigin, ob: ImmOrigin](
         return miss
     return hull_patch(a.poly, b.poly, faces_a, faces_b, t.value(), margin, move, seams)
 
-
-# NOTE: a `hull_manifold_cloud(a, b)` convenience that rebuilt the hulls from
-# the point clouds used to live here. It was removed rather than kept: on this
-# nightly the callee saw its borrowed face lists as EMPTY when they were built
-# inside that wrapper — the identical code inlined at the call site returned the
-# full four-point patch, and neither binding the lists to locals nor binding the
-# result before returning changed it. Rather than ship an API that silently
-# degrades a contact patch to one point, callers build a `HullShape` and pass
-# its `world_normals`, which is what `ContactScene6` does anyway.

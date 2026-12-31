@@ -176,8 +176,6 @@ def _recycle_check(
     want: List[Int],
     labels: List[String],
 ) raises:
-    # module level: a nested def cannot infer the capture convention of an
-    # outer `var` on this nightly
     for i in range(len(want)):
         su.eqi(got[i], want[i], name + " recycle: " + labels[i])
 

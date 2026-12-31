@@ -1,1 +1,1 @@
-# ludens-core test harness package (no `mojo test` / `testing` stdlib in this nightly).
+# ludens-core test harness package: `Suite` prints what the golden gate compares, which `std.testing` does not.

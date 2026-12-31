@@ -201,8 +201,6 @@ def main() raises:
         for k in range(180):
             var ph = k % 16
             var y = Real(0.1) * (Real(ph if ph < 8 else 16 - ph) / 4 - 1)  # triangle wave, +-0.1 m
-            # through a method: assigning mh.cc.position / velocity directly
-            # here sent the Mojo 1.1 compiler into a loop (no result in 5 min)
             mh.cc.teleport(Vec3(0, y, 0, 0))
             mh.update(sh, Vec3(0, 0, 0, 0), False, False, DT, Vec3(0, 0, 0, 0), bob)
         changes.append(mh.mode_changes)
