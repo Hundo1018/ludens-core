@@ -2264,7 +2264,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 26 modules, 315 public declarations
+## physics2d (layer 4) — 26 modules, 319 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2418,6 +2418,7 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def man_point[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> VT[D]`
 - `def man_sep[D: Int](m: Manifold2 if (D == Int(2)) else ContactManifold[Int(3)], k: Int) -> Real`
 - `def match_points[T: Anchored, cap: Int = Int(8)](now: List[T], first: Int, count: Int, was: List[T], was_first: Int, was_count: Int) -> SIMD[.int32, cap]`
+- `def rot_chord[D: Int](a: Rot2 if (D == Int(2)) else Quat, b: Rot2 if (D == Int(2)) else Quat) -> Real`
 - `def shape_ball[D: Int](center: VT[D], r: Float32) -> Poly2 if (D == Int(2)) else Shape3`
 - `def shape_bounds[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Tuple[SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(4) if (D == Int(3)) else D]]`
 - `def shape_cast[D: Int](a: Poly2 if (D == Int(2)) else Shape3, d: VT[D], b: Poly2 if (D == Int(2)) else Shape3) -> _SweepHit`
@@ -2430,8 +2431,9 @@ One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 - `def shape_is_round[D: Int](s: Poly2 if (D == Int(2)) else Shape3) -> Bool`
 - `def shape_mass[D: Int](s: Poly2 if (D == Int(2)) else Shape3, density: Float32) -> Tuple[Float32, SIMD[.float32, Int(4) if (D == Int(3)) else D], SIMD[.float32, Int(1) if identical(D, 2) else Int(4)]]`
 - `def shape_place[D: Int](s: Poly2 if (D == Int(2)) else Shape3, origin: VT[D], q: Rot2 if (D == Int(2)) else Quat) -> Poly2 if (D == Int(2)) else Shape3`
+- `def shape_turn_change[D: Int](s: Poly2 if (D == Int(2)) else Shape3, center: VT[D]) -> Real`
 - `def way_along[D: Int](d: VT[D], touched: List[SIMD[.float32, Int(4) if (D == Int(3)) else D]]) -> VT[D]`
-- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `R`, `REBOUND_SLACK`, `S`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `SWEEP_MIN_TURN`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
+- aliases: `B`, `FAR_HEAVIER`, `II`, `ISLAND_GAP`, `M`, `MANIFOLD_MAX`, `MATCH_DISTANCE`, `ManT`, `OUT_OF_REACH`, `R`, `REBOUND_SLACK`, `S`, `SAME_SIDE`, `STICK_SPEED`, `SWEEP_INSET`, `SWEEP_MIN_MOVE`, `SWEEP_MIN_TURN`, `ShapeT`, `TURN_ROUNDING`, `V`, `WAY_ROUNDING`, `move`, `nowhere`, `sleep`, `static`
 
 ### `physics2d/distance2d.mojo`
 2D distance and shape cast (ROADMAP 17.106): GJK on the core polygons of two `Poly2`, then the radii; a translational cast by conservative advancement.
@@ -2562,7 +2564,7 @@ A 2D rigid-body world (ROADMAP 17.106): circles, capsules and convex polygons, s
 - struct `SolverPoint2` — 0 methods
 - struct `World2` — 42 methods
 
-## gameplay (layer 5) — 52 modules, 353 public declarations
+## gameplay (layer 5) — 52 modules, 356 public declarations
 
 ### `gameplay/abilities.mojo`
 Abilities on top of `rules` (ROADMAP 17.70): activation conditions, cost, cooldown, targets, cancel, cues.
@@ -2694,6 +2696,7 @@ Combat wiring (ROADMAP 17.71): animation events to hitboxes to damage and reacti
 - struct `HitWindow` — 2 methods
 - `def deal_damage(hits: List[HitResult], mut rules: Rules, mut actors: List[Actor], base: Int, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
 - `def explode_movers[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], center: Vec3, radius: Float32, speed: Float32, mut movers: List[Mover], filter: QueryFilter = QueryFilter.all()) -> Int`
+- `def hits_through(hits: List[HitResult], rules: Rules, actors: List[Actor], dtype: Int) -> List[HitResult]`
 - `def knockback(hits: List[HitResult], mut movers: List[Mover], speed: Float32)`
 - `def projectile_damage(hits: List[ProjectileHit], body_actor: List[Int], mut rules: Rules, mut actors: List[Actor], base: Int, near: Float32, far: Float32, far_frac: Float32, dtype: Int, source: Int, mut events: Channel[DamageEvent]) -> Int`
 - `def targets_from_hits(hits: List[HitResult]) -> List[Int]`
@@ -2859,9 +2862,10 @@ Gameplay rules: attributes, tags, effects, damage (ROADMAP 17.70).
 - struct `EffectInst` — 0 methods
 - struct `EffectKind` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `Evaluator` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- struct `HitRule` — 0 methods
 - struct `ModOp` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
 - struct `Modifier` — 0 methods
-- struct `Rules` — 5 methods
+- struct `Rules` — 9 methods
 - struct `Stacking` : EnumLike, Equatable, Writable, __Union — 0 methods
 - struct `TagRegistry` — 2 methods
 - `def actor_from_bytes(b: List[UInt8]) -> Actor`
@@ -2884,6 +2888,7 @@ Componentised rules subset (ROADMAP 17.70 (a)): the duration buff and the period
 ### `gameplay/rules_table.mojo`
 Effects and abilities from text tables (ROADMAP 17.70: data-driven definitions instead of code).
 - `def load_abilities(text: String, mut ab: Abilities, mut reg: TagRegistry, attrs: List[String], dtypes: List[String], effects: Dict[String, Int], mut names: Dict[String, Int])`
+- `def load_damage_types(text: String, mut rules: Rules, mut reg: TagRegistry, dtypes: List[String], effects: Dict[String, Int])`
 - `def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: List[String], mut names: Dict[String, Int])`
 - `def load_records[T: Copyable & Deinitable](text: String, template: T, schema: TypeSchema, enums: Dict[String, List[String]], tag_fields: List[String], mut reg: TagRegistry) -> List[Tuple[String, T]]`
 
