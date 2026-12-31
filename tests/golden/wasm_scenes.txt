@@ -9,6 +9,6 @@ levels 8a72b98e9e8c45af
 world12x240 16d463e0b5a11e59
 world1012x120 a0465e16be45be5f
 callback b86b500bdbe2224c
-soft bc731d3ec9104465
+soft 4e35df14ed689eb0
 world2d f95600e75c56d622
 hurt af48a87eb8472525
