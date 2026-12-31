@@ -21,6 +21,10 @@ step 3). dt = 1/60, gravity 10 m/s^2. Cases 1 to 6 run with D = 2 and D = 3.
      the collision mask holds between dimensions.
   9. Two entities that keep touching while both are lowered: STAY, not ENDED
      and BEGAN. A sensor in the way refuses neither lowering nor raising.
+ 10. 300 boards that turn past the rim of a free plate 1 cm thick: their
+     contact is found again in every substep, with other points and another
+     normal (#481). The pushes of each tick, by the events, are the change of
+     momentum of the board.
 """
 
 from std.math import sqrt
@@ -28,6 +32,7 @@ from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from collision.contact_events import ContactEvent, ContactPhase
+from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, Tile
 from physics2d.dim_world import World, Shape3, BodyId, VT, BT, ShapeT, rot_identity, shape_place
@@ -395,6 +400,37 @@ def changes(mut s: Suite) raises:
     s.check(w.w2s[0].sensor[w.body(zone3).slot], "and stays a sensor")
 
 
+def turning(mut s: Suite) raises:
+    # 10.
+    var rng = Pcg32.seeded(481)
+    var ticks = 0
+    var again = 0
+    var worst: Real = 0
+    for _ in range(300):
+        var h = Vec3(Real(rng.next_f32()) * 0.08 + 0.04, 0.25, Real(rng.next_f32()) * 1.5 + 0.5, 0)
+        var tilt = Real(rng.next_f32()) * 0.6 + 0.02
+        var w = World[3](Vec3(0, 0, 0, 0))
+        w.events_on = True
+        _ = w.add_body(Shape3.box(1, 3, 0.005), Vec3(1, 0, 0, 0), Quat.identity(), Motion.dynamic, Real(rng.next_f32()) * 50 + 1)
+        var at = Vec3(h[2] * tilt - h[0] - Real(rng.next_f32()) * 0.1, 0, h[2] + 0.2, 0)
+        var i = w.add_body(Shape3.box(h[0], h[1], h[2]), at, Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt), Motion.dynamic, 1).slot
+        w.v[i] = Vec3(1, 0, -5 - Real(rng.next_f32()) * 70, 0)
+        for _t in range(40):
+            var was = w.v[i]
+            w.step(DT)
+            var push = Vec3(0, 0, 0, 0)
+            for e in range(len(w._last)):
+                push += w._last[e].push  # what the events are made of
+            if dot(push, push) == 0:
+                continue
+            ticks += 1
+            again += len(w._again)
+            var miss = (w.v[i] - was) * w.mass[i] - push
+            worst = max(worst, sqrt(dot(miss, miss)) / (w.mass[i] * 80))
+    s.check(ticks > 1000 and again > 1000, "turning boards: " + String(ticks) + " ticks with a push, " + String(again) + " contacts found again")
+    s.check(worst < 1e-4, "the events give all that the plate gave them, off by at most " + String(worst) + " of m * 80 m/s")
+
+
 def main() raises:
     var s = Suite("dim_events")
     both[2](s)
@@ -402,4 +438,5 @@ def main() raises:
     tiles(s)
     across(s)
     changes(s)
+    turning(s)
     s.finish()
