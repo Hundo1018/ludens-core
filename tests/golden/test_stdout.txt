@@ -2716,7 +2716,7 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
 --- tests/test_snapshot_corrupt.mojo ---
   A (rigid shapes, joint, drive, compound): 4972 bytes; 250 files with 1-4 flipped bits: loaded and stepped 173  raised 77  crashed 0
   B (mesh, heightfield, soft body): 6424 bytes; 250 files with 1-4 flipped bits: loaded and stepped 72  raised 178  crashed 0
-  C (hinge ext, D6): 1560 bytes; 250 files with 1-4 flipped bits: loaded and stepped 147  raised 103  crashed 0
+  C (hinge ext, D6): 1560 bytes; 250 files with 1-4 flipped bits: loaded and stepped 143  raised 107  crashed 0
 [PASS] snapshot_corrupt - 12 / 12 checks
 --- tests/test_ccd_gate.mojo ---
   car at 60 m/s over the crack: lowest chassis bottom 0.1889 final x 127.4554 up 0.9997 | CCD off: 0.1889 127.4554
