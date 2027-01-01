@@ -69,8 +69,6 @@ struct Inertia3(Copyable, ImplicitlyCopyable, Movable, Deinitable):
         return Self(mass, i, i, i)
 
     @staticmethod
-    @no_inline  # one compiled copy: inlined with literal arguments, the sums fold without FMA while a caller with run-time
-    # arguments (the C-ABI library) fuses them on FMA targets, and the inertia differs by 1 ulp (17.96; test_capi 0.8)
     def capsule(mass: Real, r: Real, hl: Real) -> Self:
         """Solid capsule, axis = local Y (cylinder + two hemispheres; the
         standard engine formula, mass split by volume)."""
@@ -311,10 +309,8 @@ trait Body6(Copyable, Movable, Deinitable):
     def add_velocity(mut self, dv: Vec3, dw: Vec3): ...
 
 
-@no_inline
 def placed_vertices[B: Body6](b: B, local: List[Real]) -> List[Real]:
-    """`local`, flat points in the body's frame, in the world. Not inlined: an undo compares what two callers got bit for
-    bit, and with fused multiply-add each inlined copy may round differently (ROADMAP 17.43)."""
+    """`local`, flat points in the body's frame, in the world. An undo compares what two callers got bit for bit."""
     var out = List[Real](capacity=len(local))
     for k in range(len(local) // 3):
         var p = b.act(Vec3(local[3 * k], local[3 * k + 1], local[3 * k + 2], 0))

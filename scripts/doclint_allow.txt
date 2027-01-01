@@ -8,3 +8,6 @@ scheduler/fsm.mojo  # historical: a misplaced path, the FSM is procedural/fsm.mo
 examples/08_wgpu_motor_skinning.mojo  # historical: removed with the wgpu demo (3.4)
 examples/20_contact_solver_2d.mojo  # historical: removed with the 2D physics path (2026-09-29)
 physics/solver.mojo  # historical: removed with the 2D physics path (2026-09-29)
+scripts/ci_log_extract.py  # history: read the per-platform goldens and fp dumps from CI logs; no job prints them since 17.96
+scripts/golden_tol.py  # history: compared arm64 output by tolerance until 17.96 made it bit-identical
+tests/platform_lines.txt  # history: the lines golden_tol.py compared by text only

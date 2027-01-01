@@ -4,7 +4,7 @@ The engine's trigonometry must not depend on the platform's libm: glibc, musl an
 `Math.sin` round differently, so a wasm module and a native build would drift apart. This module
 is a line-by-line port of musl's `sinf` / `cosf` (`__sindf`, `__cosdf`, medium-size `__rem_pio2f`):
 single-precision results, double-precision intermediates, no libm call. Compiled from the same
-source for native and wasm64 (no FMA contraction on `--target-cpu x86-64`), both produce the same
+source for native and wasm64 (no FMA contraction, `scripts/target_flags.py`), both produce the same
 bits; `scripts/trig_parity.py` checks the port against musl's own object code.
 
 Engine packages above `geometry` import `sin` / `cos` from here, not from `std.math`

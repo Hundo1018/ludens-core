@@ -46,17 +46,12 @@ from .coupling import CouplingPort
 from .state_io import StateWriter, StateReader
 
 
-@no_inline
 def sphere_drive(pos: Vec3, vel: Vec3, omega: Vec3, origin: Vec3, dx: Real, dt: Real) -> Tuple[Vec3, Vec3, Vec3]:
     """Lattice position, velocity and angular velocity of a coupled sphere
-    (one compiled function shared by `LbmCoupler` and `LbmSpherePort`, so
-    both paths round the same way on every target: inlined copies can fuse
-    multiply-adds differently, which broke their bit-for-bit parity on
-    aarch64)."""
+    (shared by `LbmCoupler` and `LbmSpherePort`, which agree bit for bit)."""
     return ((pos - origin) * (1 / dx), vel * (dt / dx), omega * dt)
 
 
-@no_inline
 def sphere_load(obj_f: Vec3, obj_t: Vec3, rho: Real, dx: Real, dt: Real, radius: Real, gravity: Vec3) -> Tuple[Vec3, Vec3]:
     """SI force (fluid + buoyancy) and torque on a coupled sphere from the
     lattice's momentum exchange (shared, see `sphere_drive`)."""
