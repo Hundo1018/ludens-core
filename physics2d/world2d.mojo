@@ -60,12 +60,6 @@ struct BodyId2(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
     var slot: Int
     var gen: UInt32
 
-    def __eq__(self, other: Self) -> Bool:
-        return self.slot == other.slot and self.gen == other.gen
-
-    def __ne__(self, other: Self) -> Bool:
-        return not (self == other)
-
     def write_to[W: Writer](self, mut w: W):
         w.write("BodyId2(", self.slot, ",", self.gen, ")")
 
