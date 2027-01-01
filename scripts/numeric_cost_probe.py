@@ -20,9 +20,12 @@ host CPU. Times are wall clock on a shared machine, so differences under about
 """
 
 import os
+import platform
 import subprocess
 import sys
 import tempfile
+
+from target_flags import FP_MODE
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = "benchmarks/probes/numeric_cost.mojo"
@@ -32,8 +35,15 @@ VARIANTS = [
     ("x86-64 + FMA only", ["--target-cpu", "x86-64", "--target-features", "+fma"]),
     ("haswell without FMA (AVX2)", ["--target-cpu", "haswell", "--target-features", "-fma"]),
     ("haswell (AVX2 + FMA)", ["--target-cpu", "haswell"]),
+    ("haswell, contract=off (AVX2, FMA only where the code asks)", ["--target-cpu", "haswell", *FP_MODE]),
     ("native host CPU", []),
 ]
+ARM_VARIANTS = [  # the reference is what scripts/target_flags.py gives; the other shows what `contract=off` costs
+    ("neoverse-n1, contract=off (reference)", ["--target-cpu", "neoverse-n1", *FP_MODE]),
+    ("neoverse-n1 (implicit FMA)", ["--target-cpu", "neoverse-n1"]),
+]
+if platform.machine() in ("aarch64", "arm64"):
+    VARIANTS = ARM_VARIANTS
 WORKLOADS = ["pile", "motor"]
 RSQRT_PROBE = "benchmarks/probes/rsqrt_cost.mojo"
 RSQRT_VARIANTS = [

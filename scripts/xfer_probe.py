@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from target_flags import target_flags
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build/xfer"
 BEFORE, AFTER = 60, 120
@@ -21,8 +23,8 @@ def mojo(*args: str) -> str:
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     src = "experiments/xfer_probe.mojo"
-    mojo("build", "--target-cpu", "x86-64", "-I", "build", src, "-o", str(OUT / "a"))
-    mojo("build", "--target-cpu", "x86-64", "-I", "build", "-D", "XFER_EXTRA=True", src, "-o", str(OUT / "b"))
+    mojo("build", *target_flags(), "-I", "build", src, "-o", str(OUT / "a"))
+    mojo("build", *target_flags(), "-I", "build", "-D", "XFER_EXTRA=True", src, "-o", str(OUT / "b"))
     blob = str(OUT / "world.blob")
     ref = subprocess.run([str(OUT / "a"), "save", blob, str(BEFORE), str(AFTER)], capture_output=True, text=True, check=True).stdout
     got = subprocess.run([str(OUT / "b"), "load", blob, str(AFTER)], capture_output=True, text=True, check=True).stdout

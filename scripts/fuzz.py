@@ -18,6 +18,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from target_flags import target_flags
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TESTS = [
     "tests/test_sap.mojo",
@@ -33,9 +35,8 @@ def parse_range(r: str) -> range:
 
 
 def build(test: str, out: Path) -> None:
-    cpu = os.environ.get("LUDENS_TARGET_CPU", "x86-64")
     subprocess.run(
-        ["mojo", "build", "--target-cpu", cpu, "-D", "ASSERT=all", "-I", "build", "-o", str(out), test],
+        ["mojo", "build", *target_flags(), "-D", "ASSERT=all", "-I", "build", "-o", str(out), test],
         cwd=ROOT, check=True, capture_output=True,
     )
 

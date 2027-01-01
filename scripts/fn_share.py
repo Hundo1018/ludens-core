@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 
+from target_flags import target_flags
+
 ROW = re.compile(r"\s*([\d,]+)\s+\(\s*([\d.]+)%\)\s+(.*)")
 TOTAL = re.compile(r"\s*([\d,]+)\s+(\(\s*[\d.]+%\))?\s*PROGRAM TOTALS")
 
@@ -45,7 +47,7 @@ def rows(text, names):
 def profile(probe, names):
     with tempfile.TemporaryDirectory() as d:
         exe = os.path.join(d, "probe")
-        subprocess.run(["mojo", "build", "--target-cpu", "x86-64", "-I", "build", probe, "-o", exe], check=True)
+        subprocess.run(["mojo", "build", *target_flags(), "-I", "build", probe, "-o", exe], check=True)
         out = os.path.join(d, "cg.out")
         subprocess.run(["valgrind", "--tool=callgrind", "--callgrind-out-file=" + out, exe], check=True, capture_output=True)
         total, incl = rows(annotate(out, True), names)

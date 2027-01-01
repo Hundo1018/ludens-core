@@ -100,13 +100,10 @@ comptime _FNV_OFFSET = UInt64(0xCBF29CE484222325)
 comptime _FNV_PRIME = UInt64(0x100000001B3)
 
 
-@no_inline
 def teleport_rotation(rot: Quat) -> Quat:
     """The rotation `teleport` stores for `rot`: scaled by 1 / |rot| with exactly the arithmetic `teleport` and
     `teleport_many` use (they call this), so a host can predict what `state()` returns after a teleport.
-    `rot` must be non-zero (teleport raises otherwise). Not inlined: one compiled body for every caller, so the
-    compiler cannot contract the sum of squares into fused multiply-adds at one call site and not at another (inlined,
-    11 % of 10 000 random rotations came out different in the last bits)."""
+    `rot` must be non-zero (teleport raises otherwise)."""
     var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
     var s = 1 / n2 ** 0.5
     return Quat(rot.x * s, rot.y * s, rot.z * s, rot.w * s)

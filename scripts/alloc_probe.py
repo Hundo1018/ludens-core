@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 
+from target_flags import target_flags
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE = "benchmarks/probes/alloc_probe.mojo"
 # scenes that must not allocate once warm, and the control that proves the counter counts
@@ -223,8 +225,7 @@ def main():
         with open(c, "w") as f:
             f.write(SHIM)
         subprocess.run(["cc", "-O2", "-shared", "-fPIC", c, "-o", so, "-ldl"], check=True)
-        cpu = ["--target-cpu", "x86-64"] if os.uname().machine == "x86_64" else []
-        subprocess.run(["mojo", "build", "--debug-level", "line-tables"] + cpu + ["-I", "build", PROBE, "-o", exe], cwd=ROOT, check=True)
+        subprocess.run(["mojo", "build", "--debug-level", "line-tables", *target_flags(), "-I", "build", PROBE, "-o", exe], cwd=ROOT, check=True)
         env = dict(os.environ, LD_PRELOAD=so)
         r = subprocess.run([exe], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
         if r.returncode != 0:
