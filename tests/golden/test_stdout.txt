@@ -2726,7 +2726,7 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   car at 60 m/s over the crack: lowest chassis bottom 0.1886 final x 126.5571 up 0.9998 | CCD off: 0.1886 126.5571
   the same drive without the crack: final x 126.5538 up 0.9998 | speed 1 s after the crack 44.8132 flat 44.8129
   car dropped at 80 m/s: lowest chassis bottom 0.0 up 1.0 | CCD off: 0.0
-  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 23
+  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 25
   NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.1249
   three walls 0.3 m apart at 2 m a step: largest x with CCD -0.1249 , without -0.1249
   one-triangle wall: largest x with CCD -0.0999 , without -0.0999
