@@ -4487,7 +4487,7 @@ def _cap(n: Int) -> Int:
 def _finite(x: Real) raises -> Real:
     """A geometry value read from a snapshot (hull, mesh, heightfield):
     NaN or infinity there breaks the collision code, so it raises (#207)."""
-    if not (x == x) or x > Real.max or x < -Real.max:
+    if not isfinite(x):  # `Real.max` is infinity: comparing with it let infinity through (#520)
         raise Error("physics.serialize: corrupt snapshot (non-finite geometry)")
     return x
 
@@ -4523,6 +4523,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var iy = r.rf()
         var iz = r.rf()
         var half = r.rv()
+        if not (_finite(half[0]) >= 0 and _finite(half[1]) >= 0 and _finite(half[2]) >= 0):
+            raise Error("physics.serialize: corrupt snapshot (negative half extent)")
         # Pre-17.0g-2 `is_static` bit: still written (`write_state`), kept
         # here only for the token stream's position -- superseded by the
         # authoritative `motion` field read below, which is what
@@ -4796,7 +4798,13 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         raise Error("physics.serialize: corrupt snapshot (negative event-key count)")
     sc._prev_keys = List[Int](capacity=_cap(nk))
     for _ in range(nk):
-        sc._prev_keys.append(r.ri())
+        # a "contact ended" event reads the two bodies of its key, and the event diff merges two sorted lists (#520)
+        var key = r.ri()
+        if key < 0 or key >> 42 >= len(sc.bset.bodies) or (key >> 21) & 0x1FFFFF >= len(sc.bset.bodies):
+            raise Error("physics.serialize: corrupt snapshot (event key body index out of range)")
+        if len(sc._prev_keys) > 0 and key < sc._prev_keys[len(sc._prev_keys) - 1]:
+            raise Error("physics.serialize: corrupt snapshot (event keys out of order)")
+        sc._prev_keys.append(key)
     # ROADMAP 17.85: tier phase clock, table, plan.
     sc.step_index = r.ri()
     var nt = r.ri()
@@ -4827,7 +4835,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         sc.tier_of.append(t)
     sc._trim_tiers()
     var nil = r.ri()
-    if nil < 0 or nil > len(sc.bset.bodies):
+    if nil != len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")
     sc.bset.island = List[Int]()
     sc.bset.sleep_mixed = True  # #180: labels from the file; the next refresh rebuilds them
