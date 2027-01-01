@@ -44,7 +44,7 @@ from geometry.vec import Real
 from physics.body_image import BodyImage, read_flags
 from physics.joint_ext import JointRow
 from physics.joints6 import JointKind
-from physics.rigid6 import placed_vertices, Pose6, QuatBody6
+from physics.rigid6 import placed_shape, Pose6, QuatBody6
 
 comptime REST_BLOCK = 256  # bodies whose sleep state is compared at once
 
@@ -183,8 +183,11 @@ struct Extra(Movable):
         )
         if len(part) > 0:
             ref p = part[0]
-            if kept.shape == ShapeKind.trimesh and self.shelf.meshes[kept.mesh_id].v != p.v:
-                _ = self.shelf.place_mesh(kept.mesh_id, p.v)
+            if self.shelf.place_of(kept) != p.v:
+                if kept.shape == ShapeKind.trimesh:
+                    _ = self.shelf.place_mesh(kept.mesh_id, p.v)
+                else:
+                    _ = self.shelf.place_heightfield(kept.mesh_id, p.v)
             self.shelf.set_surface_of(kept, p.surface)
             im.kin = p.kin.copy()
             im.kin_at = p.kin_at
@@ -471,7 +474,7 @@ def _close_part(mut st: Step, row: SlotRow, was: MeshPart, world: EmbedWorld, i:
     if not whole and len(was.kin) > 0:
         var body = row.body.body.copy()
         body.set_pose(was.kin_at)
-        old = placed_vertices(body, was.kin) != was.v
+        old = placed_shape(row.shape.shape == ShapeKind.heightfield, body, was.kin) != was.v
     if old:
         e.before.append(was.copy())
         e.before[0].surface = Surface()

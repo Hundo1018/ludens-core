@@ -194,6 +194,7 @@ LES 對照列,`test_lbm_les` 的 seam 從此有量測(見末列)。
 | 可微接觸模型:剛性衝量 vs 軟性罰函數 | physics/diffrigid.mojo(`rollout_rigid`／`rollout_soft`) | 同一接觸態射的兩個可微化;梯度對兩模型各自定義 | `test_diffrigid` | `bench_diffrigid` |
 | 動畫混合:線性(norm-lerp)vs DLB vs 測地(等速螺旋) | procedural/anim.mojo(`BLEND_LINEAR`／`BLEND_DLB`／`BLEND_GEODESIC`) | §3 表示函子在姿態混合上的作用;測地留在運動流形上 | `test_anim` | `bench_anim` |
 | 線性解:全域 CG/PCG vs 局部 Jacobi 掃;Jacobi 前條件子 on/off | numerics/cg.mojo、sparse.mojo | 同一線性系統的迭代子家族;matrix-free 與顯式 CSR 兩路徑 | `test_numerics` | `bench_numerics` |
+| `Preconditioner`(trait):對角線 / 水的 MIC(0)(17.97) | numerics/cg.mojo、physics/flip_water.mojo | 同一線性系統、同一容許誤差,換的是 M⁻¹ | `test_numerics`、`test_world_water` | `bench_world_water` |
 | FEM 隱式步的線性解:matrix-free CG / 組裝後稀疏 Cholesky(RCM)/ IC(0)-PCG(17.84,`FemBody.solver`) | physics/fem.mojo、numerics/cholesky.mojo | 同一 `A = M − dt² ∂f/∂x` 系統的三種解法;組裝矩陣作用於向量 = matrix-free 運算子(2.7e-5 / 57.9);2 s 懸臂尖端軌跡三者差 ≤ 2.1e-7 m;非對稱系統另有 GMRES(m)(`numerics/gmres.mojo`,`test_solvers`) | `test_fem_solvers`、`test_solvers` | `bench_fem` |
 | LBM Smagorinsky LES vs 純 BGK(常數為 0 ⇒ 逐位相同) | fluid/lbm.mojo(`eddy_viscosity`) | 同一碰撞算子的湍流閉合變體;優勢區是粗網格高 Re(BGK 發散、LES 收斂) | `test_lbm_les` | `bench_lbm`(LES 表) |
 | 編輯的還原:欄位差分 `UndoLog` vs 整份快照 `SnapshotUndo`(17.43,`EditLog` trait) | embed/undo.mojo | 同一「編輯 ↦ 還原點」態射的兩種表示:差分只存變了的欄位與被刪物體的整列,快照存兩份世界;編輯後沒跑 tick 時,兩者還原出的世界除了暖啟動值與空格位的使用次數以外逐位相同。中間跑過 tick 就不同:快照連模擬的結果一起退回,差分只退編輯 | `test_undo_parity`(69 種編輯打亂順序的 24 組腳本,每個還原點相同,再跑 120 tick 仍相同) | `bench_undo` |
@@ -480,7 +481,7 @@ O(island size) 或常數(最後一段倍率略高於線性,讀作單次呼叫量
 
 | Seam | 檔案 | 範疇論解讀 | 定律測試 | Benchmark |
 |---|---|---|---|---|
-| 派發器:`parallelize` / 串行 / 反序 / 宿主 C 回呼(`Dispatch`,`dispatch_for`) | scheduler/dispatch.mojo、physics/solver6.mojo、physics/contact6.mojo、physics/diffsolver.mojo | 各 fan-out 的項寫不相交狀態,故結果是項集合上的函數、與執行順序與執行緒無關;定律是四種派發的快照位元組相同 | `test_dispatch`(island 與同色 fan-out,四種派發) | 尚無(待補每步派發開銷列) |
+| 派發器:`parallelize` / 串行 / 反序 / 宿主 C 回呼(`Dispatch`,`dispatch_for`) | scheduler/dispatch.mojo、physics/solver6.mojo、physics/contact6.mojo、physics/diffsolver.mojo | 各 fan-out 的項寫不相交狀態,故結果是項集合上的函數、與執行順序與執行緒無關;定律是四種派發的快照位元組相同 | `test_dispatch`(island 與同色 fan-out,五種派發;0 / 1 / 2 / 1000 個工作各執行一次) | `bench_dispatch`(單次派發、每步 × island 數 × 每組大小、worker 數、非同步步進的重疊率) |
 
 ### 2.27 凸形表示:點雲 vs support mapping(Phase 17.52,2026-10-13)
 

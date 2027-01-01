@@ -13,6 +13,8 @@
                (PlayerV2: a field added, one removed) by field name.
   extreme      a missing section reads as empty; bad magic, a truncated
                blob and a newer save format raise; an empty save loads.
+  damaged      a section, type or field name that is not UTF-8 raises; 600
+               copies with random damage are refused or read (#498).
 """
 
 from harness.runner import Suite
@@ -57,6 +59,51 @@ def _level() raises -> ContactScene6[QuatBody6]:
         b.vel = Vec3(0.5, 0, 0.2, 0)
         _ = sc.add(b^, Vec3(0.3, 0.3, 0.3, 0), False)
     return sc^
+
+
+def _next(mut rng: UInt64) -> Int:
+    rng = rng * 6364136223846793005 + 1442695040888963407
+    return Int(rng >> 33)
+
+
+def _damaged(blob: List[UInt8], mut rng: UInt64) -> List[UInt8]:
+    """A copy with 1 to 4 bytes changed; one copy in four has a whole 8-byte
+    word set to the largest Int, a length that overflows when added to."""
+    var out = blob.copy()
+    if _next(rng) % 4 == 0:
+        var at = _next(rng) % (len(out) - 7)
+        for k in range(8):
+            out[at + k] = 0x7F if k == 7 else 0xFF
+        return out^
+    for _ in range(1 + _next(rng) % 4):
+        out[_next(rng) % len(out)] = UInt8(_next(rng) % 256)
+    return out^
+
+
+def _refused(blob: List[UInt8]) -> String:
+    """What reading both sections says; "" when they read."""
+    try:
+        var r = SaveReader(blob.copy())
+        var inv = List[Item]()
+        _ = r.read("inventory", Item(0, 0), inv)
+        var pl = List[PlayerV1]()
+        _ = r.read("player", PlayerV1(0, 0, Vec3(0, 0, 0, 0), False), pl, 1, "Player")
+        return ""
+    except e:
+        return String(e)
+
+
+def _find(blob: List[UInt8], text: String) -> Int:
+    var t = text.as_bytes()
+    for i in range(len(blob) - len(t) + 1):
+        var same = True
+        for k in range(len(t)):
+            if blob[i + k] != t[k]:
+                same = False
+                break
+        if same:
+            return i
+    return -1
 
 
 def main() raises:
@@ -149,5 +196,19 @@ def main() raises:
     s.eqi(bad, 3, "bad magic, truncation and a newer format raise")
     var empty = SaveReader(SaveWriter().bytes())
     s.check(not empty.has("player"), "an empty save loads")
+
+    # ---- damaged names (#498) -----------------------------------------------------
+    var whole = w.bytes()
+    s.eq(_refused(whole), "", "the undamaged save reads")
+    for name in ["player", "Player", "legacy_flag", "inventory"]:
+        var one = whole.copy()
+        one[_find(whole, name)] = 0xFF
+        s.check(_refused(one).find("not UTF-8") is not None, "a 0xFF in '" + name + "' is refused, and says why")
+    var rng = UInt64(498)
+    var refused = 0
+    for _ in range(600):
+        if _refused(_damaged(whole, rng)) != "":
+            refused += 1
+    s.check(refused > 100 and refused < 600, "600 damaged copies: some refused, some read, none stops the process")
 
     s.finish()

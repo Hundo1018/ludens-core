@@ -5,6 +5,8 @@
   * `gate_soft`: a soft cube dropped on a rigid ground (the C-ABI has no soft entry).
   * `gate_world2d`: 60 boxes, circles and capsules dropped on a tile floor with one-way tiles
     (`physics2d.World2`, ROADMAP 17.106; the C-ABI has no 2D entry yet).
+  * `gate_hurt`: three actors under 600 ticks of blows and burning, invulnerable for some ticks after a hit
+    (`gameplay.rules`, #175; the C-ABI has no rules entry yet).
   * `gate_mixed`: a `MixedWorld` (ROADMAP 17.107) whose 3D bodies cross and lie on a plane with 2D bodies:
     spinning capsules, boxes and a hanging chain of joints with angle limits. Its angles come from
     `sin`, `cos`, `acos` and `atan2` (#468).
@@ -21,6 +23,7 @@ from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
 from embed.world import fnv1a
+from gameplay.rules import Actor, EffectDef, FX, Rules, actor_to_bytes
 from geometry.vec import Vec2
 from physics2d.world2d import World2
 from physics2d.motion import Motion
@@ -113,6 +116,42 @@ def world2d_hash() raises -> UInt64:
     return w.hash()
 
 
+def hurt_hash() raises -> UInt64:
+    var r = Rules(0)
+    var hurt = r.define(EffectDef(.lasting(20), 0, .add, 0, 1, 0, .refresh()))
+    var burn = r.define(EffectDef(.periodic(45, 9), 0, .add, -FX // 4, 2, 0, .refresh()))
+    r.set_hit_rule(0, 1, hurt)
+    var actors = List[Actor]()
+    for i in range(3):
+        var a = Actor(1, 2)
+        a.attrs.set_base(0, 60 * FX)
+        a.shield = i * 5 * FX
+        a.resist[0] = 150 * i
+        actors.append(a^)
+    var seen = List[UInt8]()
+    for t in range(600):
+        r.step(actors)
+        var who = (t * 7) % 3
+        if t % 4 == 0:
+            _ = r.hit(actors[who], who, (1 + t % 5) * FX, (t // 4) % 2, t % 2)
+        if t % 50 == 0:
+            _ = r.apply(actors[who], burn, 9)
+        for i in range(3):
+            seen.append(UInt8(r.ticks_left(actors[i], hurt)))
+        if t % 100 == 99:
+            for i in range(3):
+                seen.extend(actor_to_bytes(actors[i]))
+    return fnv1a(seen)
+
+
+@export
+def gate_hurt() abi("C") -> UInt64:
+    try:
+        return hurt_hash()
+    except:
+        return 0
+
+
 def mixed_hash() raises -> UInt64:
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     _ = w.add_plane(Plane3.xy())
@@ -180,4 +219,5 @@ def main() raises:
     print("callback", hex(callback_hash()))
     print("soft    ", hex(soft_hash()))
     print("world2d ", hex(world2d_hash()))
+    print("hurt    ", hex(hurt_hash()))
     print("mixed   ", hex(mixed_hash()))

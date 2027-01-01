@@ -26,7 +26,7 @@ from diag.counters import GAMELOOP_DEBT_DROPPED
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.body_set import BodyId
-from physics.rigid6 import Inertia3, Pose6, QuatBody6
+from physics.rigid6 import Inertia3, Pose6, QuatBody6, turns_field
 from physics.joints6 import JointKind, Joint6
 from physics.solver6 import ContactScene6, StatePick
 from collision.broadphase import BroadPhase
@@ -505,11 +505,23 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self._set_asset(self._id(h), asset)
 
     def _make_kinematic(mut self, id: BodyId) raises:
-        var asset = self.asset_of(id.index())
-        if asset != 0 and asset in self.assets and self.assets[asset].kind == AssetKind.mesh:
-            self.scene.set_kinematic_mesh(id, self.assets[asset].values)
-        else:
-            self.scene.set_kinematic(id)
+        self._hold_asset(id.index())
+        self.scene.set_kinematic(id)
+
+    def _hold_asset(mut self, i: Int) raises:
+        """Before body `i` moves for the first time: a mesh or height field made of an asset is the asset in its own frame,
+        without a rounding, so a scene can still hold it (`hold_local`)."""
+        var k = self.scene.colliders.shape[i]
+        if k != ShapeKind.trimesh and k != ShapeKind.heightfield:
+            return
+        var asset = self.asset_of(i)
+        if asset == 0 or asset not in self.assets:
+            return
+        ref a = self.assets[asset]
+        if a.kind == AssetKind.mesh:
+            self.scene.hold_local(i, a.values)
+        elif a.kind == AssetKind.heightfield:
+            self.scene.hold_local(i, [a.ox, -self.scene.bset.bodies[i].position()[1], a.oz])
 
     def set_kinematic(mut self, h: Int64) raises:
         """Make a live body kinematic (ROADMAP 17.24): moved by its velocity, unaffected by forces."""
@@ -716,9 +728,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """`_despawn_trees` for one."""
         self._despawn_trees([e])
 
-    def _despawn_trees(mut self, tops: List[Entity]) raises:
+    def _despawn_trees(mut self, tops: List[Entity], wake: Bool = True) raises:
         """Remove `tops`, none below another, and their descendants with their bodies and every joint of those bodies.
-        Raises before the first change when a drive or the fractured object holds one of the bodies."""
+        Raises before the first change when a drive or the fractured object holds one of the bodies. What touched the
+        bodies wakes, unless `wake` is False (unloading: `ContactScene6.remove_body`)."""
         var gone = List[Entity]()
         for e in tops:
             gone.extend(self.ents.ecs.rels.subtree(e))
@@ -740,10 +753,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             for j in range(len(self.scene.joints)):
                 ref jt = self.scene.joints[j]
                 if jt.kind != JointKind.broken and ((jt.a >= 0 and hit[jt.a]) or (jt.b >= 0 and hit[jt.b])):
-                    self.scene.remove_joint(j)
+                    self.scene.remove_joint(j, wake)
             for id in ids:
                 self._unseat(id)
-                self.scene.remove_body(id)
+                self.scene.remove_body(id, wake)
         for x in gone:
             var id = self.ents.body(x)
             if id.slot >= 0:
@@ -1230,12 +1243,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             else:
                 self.scene.set_velocity(id, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
 
-    def _can_move(mut self, slot: Int) raises -> Bool:
-        """Heightfields and distance fields are in world coordinates and cannot follow anything; the world's error says
-        so. A triangle mesh can once it is kinematic."""
+    def _can_move(mut self, slot: Int, rot: Quat) raises -> Bool:
+        """Distance fields are in world coordinates and cannot follow anything, and a heightfield not to where it would be
+        turned (`rot`); the world's error says so. A triangle mesh and a heightfield can once they are kinematic."""
         var k = self.scene.colliders.shape[slot]
-        if k == ShapeKind.heightfield or k == ShapeKind.sdf:
-            self.error = "a heightfield or distance field cannot follow its parent: body slot " + String(slot) + " stays where it is"
+        if k == ShapeKind.sdf or (k == ShapeKind.heightfield and turns_field(rot)):
+            var what = "a distance field cannot follow" if k == ShapeKind.sdf else "a heightfield cannot turn with"
+            self.error = what + " its parent: body slot " + String(slot) + " stays where it is"
             return False
         if self.scene.bset.is_static(slot):
             self._make_kinematic(self.scene.bset.id_of(slot))
@@ -1267,7 +1281,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     if not q.same(b.at):
                         var k = self.scene.colliders.shape[id.index()]
                         if k == ShapeKind.trimesh or k == ShapeKind.heightfield or k == ShapeKind.sdf:
-                            if not self._can_move(id.index()):
+                            if not self._can_move(id.index(), q.rot):
                                 continue
                             mesh = True
                         ids.append(id)
@@ -1337,7 +1351,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             ref b = self.scene.bset.bodies[i]
             if not EntityPose(b.position(), b.rotation()).same(q):
                 var s = self.scene.colliders.shape[i]
-                if not q.finite() or ((s == ShapeKind.trimesh or s == ShapeKind.heightfield or s == ShapeKind.sdf) and not self._can_move(i)):
+                if not q.finite() or ((s == ShapeKind.trimesh or s == ShapeKind.heightfield or s == ShapeKind.sdf) and not self._can_move(i, q.rot)):
                     continue
                 ids.append(self.scene.bset.id_of(i))
                 to.append(Pose6(q.pos, q.rot))
@@ -1389,8 +1403,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if to.same(self.ents.plan.at[k]):
                 if self.scene.bset.is_kinematic(i):
                     self.scene.set_velocity(id, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
-            elif to.finite() and self._can_move(i):
-                self.scene.move_to(id, Pose6(to.pos, to.rot), Real(self.dt))
+            elif to.finite():
+                if self._can_move(i, to.rot):
+                    self.scene.move_to(id, Pose6(to.pos, to.rot), Real(self.dt))
+                elif self.scene.bset.is_kinematic(i):  # it followed until now
+                    self.scene.set_velocity(id, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
         self.scene.colliders.set_carriers(carriers^)
 
     def _settle(mut self) raises:
@@ -1414,14 +1431,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if to.same(self.ents.plan.at[k]) and (self.scene.bset.is_static(i) or _still(b.linear_velocity(), b.omega_world())):
                 continue  # not moved since it was placed (just attached: the last bits of its pose are its own)
             quiet = False
-            if not to.finite() or not (here.same(to) or self._can_move(i)):
+            if not to.finite() or not (here.same(to) or self._can_move(i, to.rot)):
                 continue
-            self.scene.bset.bodies[i].set_pose(Pose6(to.pos, to.rot))
+            self.scene.bset.bodies[i].set_pose(self.scene._fit(i, Pose6(to.pos, to.rot)))
             var h = self.ents.ecs.get[BodyLocal](self.ents.plan.ent[k])
             h.at = to
             self.ents.ecs.set(self.ents.plan.ent[k], h)
             self.ents.plan.at[k] = to
-            mesh = mesh or self.scene.colliders.shape[i] == ShapeKind.trimesh
+            mesh = mesh or self.scene.colliders.shape[i] == ShapeKind.trimesh or self.scene.colliders.shape[i] == ShapeKind.heightfield
         self.ents.plan.quiet = quiet
         if mesh:
             self.scene._refresh_kinematic_meshes()
@@ -1872,7 +1889,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if n2 < 1e-12:
             raise Error("teleport: quaternion must be non-zero")
         var id = self._id(h)
-        self.scene.teleport(id, Pose6(pos, teleport_rotation(rot)))
+        var to = Pose6(pos, teleport_rotation(rot))
+        self.scene._check_place(id.index(), to, "teleport")
+        if self.scene._moves(id.index(), to):
+            self._hold_asset(id.index())
+        self.scene.teleport(id, to)
         self._teleported(id)
 
     def teleport_many(mut self, hs: List[Int64], pos: List[Vec3], rot: List[Quat]) raises:
@@ -1890,6 +1911,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 raise Error("teleport_many: quaternion must be non-zero")
             ids.append(self._id(hs[k]))
             poses.append(Pose6(pos[k], teleport_rotation(r)))
+        for k in range(len(ids)):
+            self.scene._check_place(ids[k].index(), poses[k], "teleport_many")
+        for k in range(len(ids)):
+            if self.scene._moves(ids[k].index(), poses[k]):
+                self._hold_asset(ids[k].index())
         self.scene.teleport_many(ids, poses)
         if not self.ents.on or self.ents.ecs.rels.is_empty():
             return
@@ -2123,8 +2149,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var by = Vec3(d[0], d[1], d[2], 0)
         self.scene.shift_origin(by)
         for i in range(len(self.scene.bset.bodies)):
-            if self.scene.colliders.shape[i] == ShapeKind.heightfield and not self.scene.bset.is_removed(i) and self.asset_of(i) == 0:
-                # made from coordinates (`add_heightfield`), its body is at the scene's origin and stays there: contacts are
+            if self.scene.colliders.shape[i] == ShapeKind.heightfield and not self.scene.bset.is_removed(i) and self.asset_of(i) == 0 and self._stays(i):
+                # made from coordinates (`add_heightfield`), its body is at the scene's origin and stays there until the
+                # field is moved or has a parent: contacts are
                 # measured from the body, and after 1.6e7 m of shifts a box on such a field did not come to rest
                 self.scene.bset.bodies[i].set_pose(Pose6(self.scene.bset.bodies[i].position() + by, self.scene.bset.bodies[i].rotation()))
         for k in range(len(self.ropes)):
@@ -2137,6 +2164,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.characters[k].shift(by)
         self.ents.shift(by, self.scene.bset)
         self.origin = WorldPos.from_local(by, self.origin)
+
+    def _stays(self, i: Int) -> Bool:
+        """Body `i` was never moved and has no parent."""
+        if self.scene._kin_index(i) >= 0:
+            return False
+        var e = self.ents.entity_of(self.scene.bset.id_of(i)) if self.ents.on else Entity(-1, -1)
+        return e.id < 0 or not self.ents.ecs.has[BodyLocal](e)
 
     def world_position(self, h: Int64) raises -> WorldPos:
         """Where the body is in the world."""

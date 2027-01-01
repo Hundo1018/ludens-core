@@ -11,7 +11,12 @@
      runs elsewhere), and after `finish` the history has advanced.
   3. Extreme: a zero-tick frame; begin twice; execute or finish with a stale
      handle; finish before execute; finish twice; teleport while in flight
-     -- each raises, and the runtime stays usable afterwards.
+     -- each raises, and the runtime stays usable afterwards; a step begun
+     and never finished before its runtime goes away.
+  4. Everything the host can take over at once: `test_system_stack`'s falling
+     tower at uneven frames, stepped split, its islands and its collision run
+     by a host callback (last to first) -- the same bytes as blocking and
+     serial, for gravity along -Y and along +X.
 """
 
 from harness.runner import Suite
@@ -21,6 +26,7 @@ from ecs.transform import Transform
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.serialize import scene_to_bytes
 from gameplay.runtime import Runtime, RigidBodyRef, StepHandle
+from scheduler.dispatch import Dispatch, HostPool, Opaque, TaskFn
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -40,6 +46,56 @@ def _world() -> Rt:
     b.vel = Vec3(3, 0, 0, 0)
     _ = rt.spawn_sphere(b^, 0.5, False)
     return rt^
+
+
+def host_reverse(ctx: Optional[Opaque], n: Int64, task: TaskFn, data: Opaque) abi("C"):
+    """A stand-in host job system: runs every item, last to first."""
+    var i = Int(n) - 1
+    while i >= 0:
+        task(data, Int64(i))
+        i -= 1
+
+
+def _towers(sideways: Bool) raises -> Rt:
+    """Three 9-box towers dropped 0.4 m; `sideways` turns the world so that
+    +X is down."""
+    var rt = Rt(DT, Vec3(9.8, 0, 0, 0) if sideways else G)
+    var floor = Vec3(1, 0, 0, 0) if sideways else Vec3(0, -1, 0, 0)
+    var size = Vec3(1, 30, 30, 0) if sideways else Vec3(30, 1, 30, 0)
+    _ = rt.spawn_body(QuatBody6.at_rest(floor, Inertia3.box(1, size[0], size[1], size[2])), size, True)
+    for t in range(3):
+        for i in range(9):
+            var up = 0.65 + 0.5 * Real(i)
+            var p = Vec3(-up, Real(t) * 3, 0, 0) if sideways else Vec3(Real(t) * 3, up, 0, 0)
+            _ = rt.spawn_body(QuatBody6.at_rest(p, Inertia3.box(1, 0.25, 0.25, 0.25)), Vec3(0.25, 0.25, 0.25, 0), False)
+    return rt^
+
+
+def host_takes_over(mut s: Suite) raises:
+    for turn in range(2):
+        var plain = _towers(turn == 1)
+        var host = _towers(turn == 1)
+        plain.cfg.parallel = True
+        plain.cfg.dispatch = Dispatch.serial()
+        host.cfg.parallel = True
+        host.cfg.parallel_collision = True
+        host.cfg.dispatch = Dispatch.host(HostPool(host_reverse, None))
+        var alphas = True
+        for f in range(200):
+            var a1 = plain.advance(_frame_dt(f))
+            var h = host.begin_advance(_frame_dt(f))
+            host.execute(h)
+            if host.finish(h) != a1:
+                alphas = False
+        var way = "+X" if turn == 1 else "-Y"
+        s.check(alphas, "gravity " + way + ": host dispatcher and split step give the same alpha every frame")
+        s.check(
+            scene_to_bytes(plain.scene) == scene_to_bytes(host.scene),
+            "gravity " + way + ": host dispatcher and split step end in the same bytes",
+        )
+        # the towers stand: the top box is 8.5 box heights up
+        ref top = host.scene.bset.bodies[27]
+        s.almost(Float64(-top.position()[0] if turn == 1 else top.position()[1]), 4.25, "gravity " + way + ": the towers stand", tol=0.03)
 
 
 def _frame_dt(f: Int) -> Float64:
@@ -132,4 +188,19 @@ def main() raises:
     s.check(raised, "finish twice raises")
     _ = rt.advance(Float64(DT))
     s.check(not rt.in_flight, "runtime usable with blocking advance afterwards")
+
+    # begun, with and without `execute`, and never finished
+    for run in range(2):
+        var dropped = _world()
+        _ = dropped.advance(Float64(DT))
+        var hd = dropped.begin_advance(Float64(DT))
+        if run == 1:
+            dropped.execute(hd)
+        s.check(
+            dropped.in_flight and len(dropped.published) == len(dropped.scene.bset.bodies),
+            "a step begun" + (" and executed" if run == 1 else "") + ", then its runtime dropped",
+        )
+
+    # ---- 4. ---------------------------------------------------------------
+    host_takes_over(s)
     s.finish()

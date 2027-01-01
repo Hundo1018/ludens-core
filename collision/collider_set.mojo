@@ -695,6 +695,38 @@ struct ColliderSet(Movable, Deinitable):
         self.meshes[row] = m^
         return bb
 
+    def move_heightfield(mut self, i: Int, origin: List[Real]) raises:
+        """Put corner (0, 0) of heightfield collider `i` at `origin` (x, the height that 0 stands for, z), its heights as
+        they are, and refresh its box (#458). O(blocks)."""
+        var box = self.place_heightfield(self.mesh_id[i], origin)
+        self.world_aabb[i] = box
+        self.half[i] = box.half_extents()
+
+    def place_heightfield(mut self, row: Int, origin: List[Real]) -> AABB[3]:
+        """`move_heightfield` for row `row` of `fields`, whether or not a collider has it: returns the new bounds."""
+        self.epoch += 1
+        ref f = self.fields[row]
+        f.ox = origin[0]
+        f.oy = origin[1]
+        f.oz = origin[2]
+        return f.bounds_blocks()
+
+    def place_of(self, r: ColliderRow) -> List[Real]:
+        """What moving the mesh or heightfield that `r` names changes: a mesh's vertices, a field's origin."""
+        if r.shape == ShapeKind.trimesh:
+            return self.meshes[r.mesh_id].v.copy()
+        if r.shape == ShapeKind.heightfield:
+            ref f = self.fields[r.mesh_id]
+            return [f.ox, f.oy, f.oz]
+        return List[Real]()
+
+    def put(mut self, i: Int, to: List[Real]) raises:
+        """Make `to` what `place_of` gives for collider `i`, a mesh or heightfield."""
+        if self.shape[i] == ShapeKind.heightfield:
+            self.move_heightfield(i, to)
+        else:
+            self.move_trimesh(i, to)
+
     def add_heightfield(
         mut self, heights: List[Real], nx: Int, nz: Int,
         cell: Real, ox: Real = 0, oz: Real = 0, at: Int = -1,
@@ -726,14 +758,15 @@ struct ColliderSet(Movable, Deinitable):
         self.sdfs.append(grid^)
         return i
 
-    def shift_static(mut self, d: Vec3) raises:
+    def shift_static(mut self, d: Vec3, held: List[Int] = List[Int]()) raises:
         """Origin rebasing (ROADMAP 17.8): move every WORLD-space static shape
         by `-d` -- triangle meshes and heightfields store world coordinates
         (their owning body's pose is ignored, see `add_trimesh`). Each is
         rebuilt through its constructor from the shifted source data, so the
         BVH, normals and per-block bounds come out exactly as if it had been
         added at the new coordinates; `world_aabb` follows. Box, sphere,
-        capsule and hull shapes are body-relative and need nothing."""
+        capsule and hull shapes are body-relative and need nothing. The
+        heightfields in `held` move with their body and are left to the caller."""
         self.epoch += 1  # 17.85: invalidates the narrowphase reuse cache
         for i in range(len(self.shape)):
             var k = self.shape[i]
@@ -756,12 +789,15 @@ struct ColliderSet(Movable, Deinitable):
                     self.meshes[mi] = m^
                     self.world_aabb[i] = self.meshes[mi].bounds()
                 case == ShapeKind.heightfield:
+                    if i in held:
+                        continue
                     var fi = self.mesh_id[i]
                     ref f = self.fields[fi]
                     var h = f.h.copy()
                     for j in range(len(h)):
                         h[j] -= d[1]
                     var nf = HeightField(h, f.nx, f.nz, f.cell, f.ox - d[0], f.oz - d[2])
+                    nf.oy = f.oy
                     nf.active_cos = f.active_cos
                     nf.material = f.material.copy()
                     self.fields[fi] = nf^
@@ -949,7 +985,7 @@ struct ColliderSet(Movable, Deinitable):
                 ref a = self.fields[r.mesh_id]
                 ref b = src.fields[o.mesh_id]
                 return (
-                    a.nx == b.nx and a.nz == b.nz and a.cell == b.cell and a.ox == b.ox and a.oz == b.oz
+                    a.nx == b.nx and a.nz == b.nz and a.cell == b.cell and a.ox == b.ox and a.oy == b.oy and a.oz == b.oz
                     and a.active_cos == b.active_cos and a.h == b.h and a.material == b.material
                 )
             case == ShapeKind.sdf:

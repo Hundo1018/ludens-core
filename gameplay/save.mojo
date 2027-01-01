@@ -29,7 +29,7 @@ from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Pose6
 from physics.solver6 import ContactScene6
 from physics.contact6 import ContactConstraint
-from ecs.schema import schema_of, write_values, read_values, ReadReport, TypeSchema
+from ecs.schema import schema_of, write_values, read_values, read_text, ReadReport, TypeSchema
 
 comptime _SAVE_MAGIC = 0x4C534156  # "LSAV"
 comptime SAVE_FORMAT = 1
@@ -60,11 +60,7 @@ def _put_str(mut out: List[UInt8], s: String):
 
 def _get_str(data: List[UInt8], mut pos: Int) raises -> String:
     var n = _get(data, pos)
-    if n < 0 or pos + n > len(data):
-        raise Error("save: truncated string")
-    var s = String(unsafe_from_utf8=Span(data)[pos : pos + n])
-    pos += n
-    return s^
+    return read_text(data, pos, n, "save")
 
 
 struct SaveWriter(Movable):
@@ -132,7 +128,7 @@ struct SaveReader(Movable):
         for _ in range(n):
             self.names.append(_get_str(self.data, pos))
             var size = _get(self.data, pos)
-            if size < 0 or pos + size > len(self.data):
+            if size < 0 or size > len(self.data) - pos:
                 raise Error("save: truncated section")
             self.offsets.append(pos)
             self.sizes.append(size)

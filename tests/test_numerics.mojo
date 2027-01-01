@@ -25,7 +25,7 @@ EXTREME     a zero right-hand side, a one-degree-of-freedom system, a singular
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from numerics.sparse import CsrMatrix, poisson_1d
-from numerics.cg import cg, pcg, jacobi_solve
+from numerics.cg import cg, pcg, pcg_with, jacobi_solve, Preconditioner
 from numerics.vecops import zeros, norm2
 from physics.fem import FemBody, make_beam
 
@@ -35,6 +35,22 @@ def _ones(n: Int) -> List[Real]:
     for i in range(n):
         v[i] = 1
     return v^
+
+
+struct _GaussSeidel(Preconditioner, Movable):
+    """One sweep forth and one back over a tridiagonal matrix with `d` on the diagonal and -1 beside it."""
+
+    var d: Float64
+
+    def __init__(out self, d: Float64):
+        self.d = d
+
+    def solve(self, r: List[Float64], mut z: List[Float64]):
+        var n = len(r)
+        for i in range(n):
+            z[i] = (r[i] + (z[i - 1] if i > 0 else 0)) / self.d
+        for i in range(n - 2, -1, -1):
+            z[i] += z[i + 1] / self.d
 
 
 def _beam(young: Real) -> FemBody:
@@ -292,6 +308,21 @@ def main() raises:
         s_pcg.iters < s_cg.iters,
         "in fewer iterations than plain CG: this is the preconditioner earning"
         " its place, in the one regime where it can",
+    )
+
+    # ---- any other preconditioner: the same answer, sooner ----
+    var line = poisson_1d(64)
+    var load = _ones(64)
+    var by_diagonal = zeros(64)
+    var by_sweeps = zeros(64)
+    var r_diagonal = pcg(line, load, by_diagonal, 1e-6, 1000)
+    var r_sweeps = pcg_with(line, _GaussSeidel(2), load, by_sweeps, 1e-6, 1000)
+    var apart = Real(0)
+    for i in range(64):
+        apart = max(apart, abs(by_diagonal[i] - by_sweeps[i]) / by_diagonal[32])
+    s.check(
+        r_diagonal.converged and r_sweeps.converged and apart < 1e-4 and r_sweeps.iters < r_diagonal.iters,
+        "a preconditioner of the caller's own (`pcg_with`) gives the same solution in fewer iterations",
     )
 
     s.finish()

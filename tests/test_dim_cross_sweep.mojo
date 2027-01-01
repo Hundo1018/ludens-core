@@ -60,6 +60,13 @@ ends it with half of itself under the plate.
      is touched as often as before.
  10. `plate_cast` against `convex_distance`: 2000 random bodies, plates and
      displacements of 5 cm to 300 m.
+ 11. 2D bodies at 20 to 1000 m/s against 3D boxes, balls and capsules that
+     move, turn in the plane, or are pushed away: no centre ends a tick more
+     than 2 cm inside one that is driven, as between two 2D bodies (#446), and
+     at most 2 of 600 inside one that is free. One that is caught
+     between such a box and a thin 2D wall is not put through the wall, and
+     the energy of a solid that nothing drives never exceeds the start by
+     more than 5 % (one of 1200 gets 2 % from the contact, with the sweep off too).
 """
 
 from std.math import cos, exp, isfinite, log, sin, sqrt
@@ -1133,6 +1140,59 @@ def through_hole(n: Int, tiles: Bool) raises -> Int:
     return pushed
 
 
+def at_moving_solid(mut dice: Dice, k: Int, turn: Real, driven: Bool) raises -> Tuple[Bool, Real]:
+    """A 2D body flies at a 3D solid that moves in the plane. Did its centre
+    end a tick more than 2 cm inside, and the largest energy over the first."""
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    var kind = (k // 4) % 3
+    var solid = Shape3.box(1, 0.6, 0.8) if kind == 0 else (Shape3.sphere(0.7) if kind == 1 else Shape3.capsule(0.4, 0.6))
+    var rock = w.add_3d(solid, Vec3(0, 0, 0, 0), Quat.identity(), Motion.kinematic if driven else Motion.dynamic, dice.next(0.1, 10))
+    var go = Vec3(dice.next(-10, 10), dice.next(-10, 10), 0, 0)
+    w.w3.set_velocity(w.body(rock), go, Vec3(0, 0, turn, 0))
+    var a = dice.next(-3.1, 3.1)
+    var way = Vec2(cos(a), sin(a))
+    var speed = exp_between(dice, 20, 1000)
+    var size = dice.next(0.05, 0.3)
+    var shape = [Poly2.circle(Vec2(0, 0), size), Poly2.box(size, size), Poly2.capsule(Vec2(-size, 0), Vec2(size, 0), size * 0.5), Poly2.box(size, size * 0.5)][k % 4]
+    var e = w.add_2d(shape, way * Real(-3) + Vec2(-way[1], way[0]) * dice.next(-0.6, 0.6), Rot2.from_angle(a), Motion.dynamic, 1)
+    var j = w.body(e).slot
+    var i = w.body(rock).slot
+    w.w2s[0].v[j] = way * speed + Vec2(go[0], go[1])
+    var first = energy(w)
+    var most = first
+    var inside = False
+    for _ in range(30):
+        w.step(DT)
+        most = max(most, energy(w))
+        var c = w.w2s[0].c[j]
+        var p = w.w3.q[i].conjugate().rotate(Vec3(c[0], c[1], 0, 0) - w.w3.c[i])
+        var deep = min(1 - abs(p[0]), Real(0.6) - abs(p[1]))
+        if kind == 1:
+            deep = Real(0.7) - speed3(p)
+        elif kind == 2:
+            deep = Real(0.4) - speed3(p - Vec3(0, min(max(p[1], Real(-0.6)), Real(0.6)), 0, 0))
+        inside = inside or deep > 0.02
+    return (inside, Real(most / first))
+
+
+def caught(mut dice: Dice) raises -> Bool:
+    """A 3D block at 5 to 60 m/s runs a fast 2D body against a 2D wall 2 cm
+    thick. Is the body behind the wall?"""
+    var w = MixedWorld(Vec3(0, 0, 0, 0))
+    _ = w.add_2d(Poly2.box(0.01, 5), Vec2(0, 0), Rot2.identity(), Motion.static, 1)
+    var block = w.add_3d(Shape3.box(0.5, 2, 0.5), Vec3(-dice.next(1.2, 2.5), 0, 0, 0), Quat.identity(), Motion.kinematic, 1)
+    w.w3.set_velocity(w.body(block), Vec3(dice.next(5, 60), 0, 0, 0), Vec3(0, 0, 0, 0))
+    var size = dice.next(0.05, 0.2)
+    var e = w.add_2d(Poly2.box(size, size), Vec2(-0.3, dice.next(-1, 1)), Rot2.from_angle(dice.next(-3, 3)), Motion.dynamic, 1)
+    w.w2s[0].v[w.body(e).slot] = Vec2(-exp_between(dice, 20, 1000), dice.next(-20, 20))
+    for _ in range(4):
+        w.step(DT)
+        var c = w.w2s[0].c[w.body(e).slot]
+        if c[0] > 0 and abs(c[1]) < 4.5:
+            return True
+    return False
+
+
 def exp_between(mut dice: Dice, lo: Real, hi: Real) -> Real:
     return exp(dice.next(log(lo), log(hi)))
 
@@ -1469,4 +1529,34 @@ def main() raises:
     s.check(r[1] < 0.0011, "the body is within 1 mm of the plate at a hit")
     s.check(r[2] > 0.0004, "and never nearer than half of that on the way there")
     s.check(r[3] > 0.0004, "nor on the whole way when the cast misses")
+
+    # 11. solids that move
+    for turn in [Real(0), Real(6)]:
+        for driven in [True, False]:
+            var moving = Dice(446)
+            var sunk = 0
+            var gain: Real = 0
+            for k in range(600):
+                var got = at_moving_solid(moving, k, turn, driven)
+                sunk += Int(got[0])
+                if not driven:
+                    gain = max(gain, got[1])
+            var what = String("600 shots at a 3D solid that ", "is driven" if driven else "is free", ", turning at ", turn, " rad/s: ")
+            s.eqi(sunk, 0, what + "more than 2 cm inside")
+            s.check(gain < 1.001, what + String("at most 0.1 % of energy is gained: ", gain))
+    # light solids, which a shot sets spinning at up to 100 rad/s (#486): these seeds had 19 of the 42 of 24000 that sank
+    # in. The solid was put back on its way after the shot had been put beside it, and one that turned by more than half
+    # a radian in a tick went over the centre of the shot
+    for turn in [Real(0), Real(6)]:
+        var sunk = 0
+        for seed in [1002, 1006, 1011, 1014]:
+            var moving = Dice(UInt64(seed))
+            for k in range(600):
+                sunk += Int(at_moving_solid(moving, k, turn, False)[0])
+        s.eqi(sunk, 0, "2400 shots at a free 3D solid, turning at " + String(turn) + " rad/s when they come: more than 2 cm inside")
+    var between = Dice(447)
+    var behind = 0
+    for _ in range(400):
+        behind += Int(caught(between))
+    s.eqi(behind, 0, "400 bodies that a 3D block runs against a thin 2D wall: none is put through it")
     s.finish()

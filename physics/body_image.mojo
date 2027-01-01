@@ -33,8 +33,8 @@ struct BodyImage[B: Body6](Copyable, Movable):
     var row: BodyRow[Self.B]
     var shape: ColliderRow
     var tier: Int  # 17.85
-    # a kinematic triangle mesh, else empty: the vertices in the body's frame, the pose they were last placed at, and
-    # where that put them (`placed` alone: a fixed mesh read with `vertices`)
+    # a triangle mesh or heightfield that moves with its body, else empty: its vertices, or a field's origin, in the body's
+    # frame, the pose they were last placed at, and where that put them (`placed` alone: a fixed one read with `vertices`)
     var kin: List[Real]
     var kin_at: Pose6
     var placed: List[Real]
@@ -49,8 +49,8 @@ def read_image[B: Body6, BP: BroadPhase](sc: ContactScene6[B, BP], i: Int, verti
     if k >= 0:
         out.kin = sc.kin_local[k].copy()
         out.kin_at = sc.kin_at[k]
-    if k >= 0 or (vertices and out.shape.shape == ShapeKind.trimesh):
-        out.placed = sc.colliders.meshes[out.shape.mesh_id].v.copy()
+    if k >= 0 or vertices:
+        out.placed = sc.colliders.place_of(out.shape)
     return out^
 
 
@@ -76,8 +76,8 @@ def write_image[B: Body6, BP: BroadPhase](mut sc: ContactScene6[B, BP], id: Body
         sc._put_kin(i, im.kin.copy(), im.kin_at)
     else:
         sc._drop_kin(i)
-    if len(im.placed) > 0 and sc.colliders.meshes[im.shape.mesh_id].v != im.placed:
-        sc.colliders.move_trimesh(i, im.placed)
+    if len(im.placed) > 0 and sc.colliders.place_of(im.shape) != im.placed:
+        sc.colliders.put(i, im.placed)
     if fresh:
         return
     var kept = List[ContactConstraint]()

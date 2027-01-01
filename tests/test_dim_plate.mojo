@@ -86,6 +86,17 @@ them on a plane of any orientation, on either side of it.
      leaves the plane. 40 throws that went wrong before, on a row of blocks and
      on a row of loose ones: at most 6 do. Those stick in the joint between
      two blocks, which hold them from the sides only (#449).
+ 19. 20 more such throws on the two rows, which all left the plane while the
+     plate that the plane cuts through its middle could count as lying on the
+     block beside it: at most 3 do (#457).
+ 20. Such plates that hop while they are parallel to the plane, which cuts
+     them, on the three floors and on tiles, each dropped from 41 heights
+     within 0.4 mm. They touch nothing for a tick and stay in the plane all the
+     same: none leaves it (#457).
+ 21. Four more, which the plane cuts through the middle, on the two
+     floors that stand still and on the row of loose blocks. The lower edge swings to
+     the front of the floor before the cross-section comes down on it: none
+     leaves the plane.
 """
 
 from std.math import atan2, sqrt, sin, cos, tan
@@ -293,15 +304,21 @@ def path_apart(t: Throw, fine: Int = 1) raises -> Tuple[Real, Real, Real]:
     return (apart, Real(len(way) - 1) * DT, Real(ticks) * DT)
 
 
-def thin_leaves(floor: Int, seed: Int) raises -> Bool:
+def thin_leaves(floor: Int, seed: Int, higher: Real = 0) raises -> Bool:
     """Does a plate 2 to 4 cm thick (from seed 10000 on, 4 to 5 cm), dropped
-    turned any way on a floor in a plane seen from the side, leave the plane?"""
+    turned any way on a floor in a plane seen from the side, leave the plane?
+    The thickness goes by the last five digits of the seed."""
     var d = Dice(UInt64(seed) * 7919)
     for _ in range(3):
         _ = d.next(0, 1)
     var w = MixedWorld(Vec3(0, -10, 0, 0))
     if floor == 0:
         _ = w.add_2d(Poly2.box(6, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    elif floor == 3:
+        var g = TileGrid2(Vec2(-6, -0.5), 0.5, 24, 1)
+        for x in range(24):
+            g.set(x, 0, Tile.solid)
+        w.w2s[0].set_tiles(g^)
     elif floor == 1:
         for x in range(-7, 8):
             _ = w.add_2d(Poly2.box(0.4, 0.5), Vec2(Real(x) * 0.8, -0.5), Rot2.identity(), Motion.static)
@@ -309,11 +326,11 @@ def thin_leaves(floor: Int, seed: Int) raises -> Bool:
         for x in range(-5, 6):
             _ = w.add_2d(Poly2.box(0.5, 0.2), Vec2(Real(x) * 1.02, -0.2), Rot2.identity(), Motion.dynamic, 1)
         _ = w.add_2d(Poly2.box(8, 0.5), Vec2(0, -0.9), Rot2.identity(), Motion.static)
-    var lo: Real = 0.01 if seed < 10000 else 0.02
-    var hi: Real = 0.02 if seed < 10000 else 0.025
+    var lo: Real = 0.01 if seed % 100000 < 10000 else 0.02
+    var hi: Real = 0.02 if seed % 100000 < 10000 else 0.025
     var thin = Vec3(d.next(0.4, 0.8), d.next(lo, hi), d.next(0.2, 0.6), 0)
     var q = Quat(d.next(-1, 1), d.next(-1, 1), d.next(-1, 1), d.next(-1, 1)).normalized()
-    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
+    var e = w.add_3d(Shape3.box(thin[0], thin[1], thin[2]), Vec3(0, 1.2 + higher, d.next(-0.6, 0.6) * thin[1], 0), q, Motion.dynamic, 1)
     var b = w.body(e).slot
     for _ in range(200):
         w.step(DT)
@@ -800,4 +817,29 @@ def main() raises:
     ]:
         out += Int(thin_leaves(2, k))
     s.check(out <= 6, "40 throws of them on rows of blocks: out of the plane " + String(out) + " (at most 6)")
+
+    # 19. held by the sides of two blocks, with its middle in the plane
+    out = 0
+    for k in [101270, 212203, 212703]:
+        out += Int(thin_leaves(1, k))
+    for k in [
+        519, 736, 1074, 10972, 100249, 100250, 100443, 100888, 101140, 101209, 101214, 101270, 111028, 112348, 112724, 200706, 200927
+    ]:
+        out += Int(thin_leaves(2, k))
+    s.check(out <= 3, "20 throws of them into the joints between blocks: out of the plane " + String(out) + " (at most 3)")
+
+    # 20. parallel to the plane and off the floor for a tick
+    for of in [(0, 100003), (1, 112053), (2, 101005), (3, 669), (3, 821), (3, 100277)]:
+        out = 0
+        for n in range(-20, 21):
+            out += Int(thin_leaves(of[0], of[1], Real(n) * Real(1e-5)))
+        s.eqi(out, 0, "a plate that hops, 41 falls of " + String(of[1]) + " on floor " + String(of[0]) + ": out of the plane")
+
+    # 21. its lower edge swings to the front of the floor before the
+    # cross-section, right above that floor, comes down on it
+    for of in [(0, 100266), (1, 100266), (2, 24), (2, 10270)]:
+        out = 0
+        for n in range(-20, 21):
+            out += Int(thin_leaves(of[0], of[1], Real(n) * Real(1e-5)))
+        s.eqi(out, 0, "a plate above its floor, 41 falls of " + String(of[1]) + " on floor " + String(of[0]) + ": out of the plane")
     s.finish()
