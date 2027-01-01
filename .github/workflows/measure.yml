@@ -12,7 +12,7 @@ jobs:
       - uses: ./.github/actions/pixi-install
       - run: pixi run build
       - run: for i in 1 2 3; do pixi run python3 scripts/numeric_cost_probe.py --runs 7; done
-      - name: reference scene, instructions are not available here: time of fp scenes' tests
+      - name: benches
         run: |
           for m in on off; do
             f="--target-cpu $([ "$(uname -m)" = x86_64 ] && echo x86-64 || echo neoverse-n1)"; [ $m = off ] && f="$f --fp-mode contract=off"
