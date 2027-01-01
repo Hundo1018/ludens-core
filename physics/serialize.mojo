@@ -30,9 +30,11 @@ token read instead of indexing past the end, and `read_state` range-checks
 every body/joint index it reads.
 """
 
+from geometry.quat import Quat
 from geometry.vec import Real, Vec3, WorldType, dot
 from physics.contact6 import ContactEffect, ContactRule
-from physics.rigid6 import QuatBody6
+from physics.rigid6 import Pose6, QuatBody6
+from physics.softbody import SFace
 from physics.solver6 import ContactScene6, StatePick, read_state, write_state, write_state_of
 from collision.broadphase import BroadPhase
 from collision.bp_dbvh import DbvhBroadPhase
@@ -44,8 +46,12 @@ comptime _VERSION_HANDLES = 8
 comptime _VERSION_SCALES = 9
 comptime _VERSION_RULES = 10
 comptime _VERSION_ROUNDS = 11
+comptime _VERSION_SOFTS = 13
 comptime _VERSION_SWITCHES = 12
-"""Format 12 (#440) is format 7 followed by the handle block, the mass-scale block, the contact rules and the cylinders,
+"""Format 13 (#231) is format 12, whose switches may then all be off, followed by what format 7 leaves out of the soft
+bodies (`_write_softs`): written when the scene has one.
+
+Format 12 (#440) is format 7 followed by the handle block, the mass-scale block, the contact rules and the cylinders,
 each of which may be empty here, and the scene-wide switches (`_write_switches`): written when one is on.
 
 Format 11 (ROADMAP 17.43) is format 7 followed by the handle block, the mass-scale block and the contact rules, each
@@ -326,10 +332,95 @@ def _write_switches[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6,
     out.wi(1 if sc.bset.load_stiffness else 0)
 
 
-def _read_switches[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
-    if r.ri() != 1:
+def _read_switches[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R, least: Int) raises:
+    var on = r.ri()
+    if on < least or on > 1:
         raise Error("physics.serialize: corrupt snapshot (switches)")
-    sc.set_load_stiffness(True)
+    if on == 1:
+        sc.set_load_stiffness(True)
+
+
+def _write_softs[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut out: W):
+    """Per soft body: its outside (`SoftBody.faces`, without which bodies pass between its particles) and its sleep:
+    asleep, time at rest, the bodies it touched, the bodies of its group and where they and the particles were."""
+    out.wi(len(sc.softs))
+    for s in range(len(sc.softs)):
+        ref soft = sc.softs[s]
+        out.wi(len(soft.faces))
+        for f in soft.faces:
+            out.wi(f.a)
+            out.wi(f.b)
+            out.wi(f.c)
+        out.wi(1 if soft.asleep else 0)
+        out.wf(soft.still)
+        out.wi(len(soft.touched))
+        for b in soft.touched:
+            out.wi(b)
+        out.wi(len(soft.near))
+        for k in range(len(soft.near)):
+            out.wi(soft.near[k])
+            out.wv(soft.near_at[k].pos)
+            var q = soft.near_at[k].rot
+            out.wf(q.w)
+            out.wf(q.x)
+            out.wf(q.y)
+            out.wf(q.z)
+        out.wi(len(soft.mark))
+        for x in soft.mark:
+            out.wv(x)
+
+
+def _read_softs[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R) raises:
+    if r.ri() != len(sc.softs):
+        raise Error("physics.serialize: corrupt snapshot (soft-body count)")
+    var nb = len(sc.bset.bodies)
+    for s in range(len(sc.softs)):
+        ref soft = sc.softs[s]
+        var np = len(soft.pts)
+        var nf = r.ri()
+        if nf < 0:
+            raise Error("physics.serialize: corrupt snapshot (soft-body face count)")
+        soft.faces.clear()
+        for _ in range(nf):
+            var a = r.ri()
+            var b = r.ri()
+            var c = r.ri()
+            if min(a, min(b, c)) < 0 or max(a, max(b, c)) >= np:
+                raise Error("physics.serialize: corrupt snapshot (soft-body face)")
+            soft.faces.append(SFace(a, b, c))
+        var asleep = r.ri()
+        soft.still = r.rf()
+        if asleep < 0 or asleep > 1 or not (soft.still >= 0 and soft.still < Real.max):
+            raise Error("physics.serialize: corrupt snapshot (soft-body sleep)")
+        soft.asleep = asleep == 1
+        var nt = r.ri()
+        if nt < 0 or nt > nb:
+            raise Error("physics.serialize: corrupt snapshot (soft-body contacts)")
+        for _ in range(nt):
+            soft.touched.append(_body_index(r, nb))
+        var nn = r.ri()
+        if nn < 0 or nn > nb:
+            raise Error("physics.serialize: corrupt snapshot (soft-body group)")
+        for _ in range(nn):
+            soft.near.append(_body_index(r, nb))
+            var p = r.rv()
+            var w = r.rf()
+            var x = r.rf()
+            var y = r.rf()
+            var z = r.rf()
+            soft.near_at.append(Pose6(p, Quat(x, y, z, w)))
+        var nm = r.ri()
+        if nm != 0 and nm != np:
+            raise Error("physics.serialize: corrupt snapshot (soft-body rest places)")
+        for _ in range(nm):
+            soft.mark.append(r.rv())
+
+
+def _body_index[R: StateReader](mut r: R, n: Int) raises -> Int:
+    var b = r.ri()
+    if b < 0 or b >= n:
+        raise Error("physics.serialize: corrupt snapshot (body of a soft body)")
+    return b
 
 
 def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut w: W):
@@ -345,6 +436,8 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         version = _VERSION_ROUNDS
     if sc.bset.load_stiffness:
         version = _VERSION_SWITCHES
+    if len(sc.softs) > 0:
+        version = _VERSION_SOFTS
     w.wi(version)
     write_state(sc, w)
     if version >= _VERSION_HANDLES:
@@ -357,11 +450,13 @@ def _write_all[W: StateWriter, BP: BroadPhase](sc: ContactScene6[QuatBody6, BP],
         _write_rounds(sc, w)
     if version >= _VERSION_SWITCHES:
         _write_switches(sc, w)
+    if version >= _VERSION_SOFTS:
+        _write_softs(sc, w)
 
 
 def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[QuatBody6, BP]:
     var version = r.ri()
-    if version < _VERSION or version > _VERSION_SWITCHES:
+    if version < _VERSION or version > _VERSION_SOFTS:
         raise Error("scene format version mismatch")
     var sc = ContactScene6[QuatBody6, BP]()
     read_state(sc, r)
@@ -375,7 +470,9 @@ def _read_all[R: StateReader, BP: BroadPhase](mut r: R) raises -> ContactScene6[
     if version >= _VERSION_ROUNDS:
         _read_rounds(sc, r, 1 if version == _VERSION_ROUNDS else 0)
     if version >= _VERSION_SWITCHES:
-        _read_switches(sc, r)
+        _read_switches(sc, r, 1 if version == _VERSION_SWITCHES else 0)
+    if version >= _VERSION_SOFTS:
+        _read_softs(sc, r)
     return sc^
 
 

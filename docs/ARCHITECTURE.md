@@ -130,7 +130,7 @@ touches and into `physics.solver6.ContactScene6`'s production step path
   reads them directly rather than `step`/`step_soft` taking new parameters
   (same ~100-call-site constraint as above). `step` wraps its phases
   (`collect_pairs` — broadphase + narrowphase together, `solve` — the whole
-  substep loop: warm start, joint/contact solve, integrate/ccd, soft pass,
+  substep loop: warm start, soft pass, joint/contact solve, integrate/ccd,
   and the bias-free relax sweep, `sleep`, `nan_scan`) in `self.trace.begin`/
   `.end` spans, one pair per phase per STEP rather than per substep (ROADMAP
   17.0i coarsened this from ~23 span pairs/step to 4, cutting traced-build

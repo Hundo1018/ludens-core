@@ -66,9 +66,7 @@ comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
 
 
-# Vertex lists are FLAT (x, y, z per vertex). A `List[Vec3]` loses its tail
-# elements when passed between functions on this nightly; `collision/hull.mojo`
-# carries the reduced probe.
+# Vertex lists are flat (x, y, z per vertex), as `HullShape` takes them.
 def _box_verts(h: Real) -> List[Real]:
     var v = List[Real](capacity=24)
     for sx in range(2):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Precompile every ludens-core package into build/*.mojoc, in dependency order.
-# This nightly only resolves cross-file imports through precompiled .mojoc on the
-# -I path (source dirs are not searched), so packages must be built before tests.
+# Precompiled packages let the tests and tools below share one parse of the engine;
+# `-I .` compiles from the source directories as well (test_hull: 58.5 s against 60.6 s CPU, Mojo 1.3.0).
 #
 # Outputs are staged OUTSIDE the -I path and moved in only when complete: the
 # compiler creates the output file before resolving imports (observed on
