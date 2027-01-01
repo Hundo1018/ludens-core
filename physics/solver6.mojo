@@ -100,6 +100,7 @@ from collision.material import Combine
 from .solver_config import SolverConfig, ImpulseEstimate, ContactSolve, MASS_RATIO_DEFAULT
 from .state_io import StateWriter, StateReader
 from .softbody import SoftBody, SP, SEdge
+from .soft_sleep import rest_soft_bodies, wake_soft_bodies, wake_soft_body
 from .contact6 import (
     island_color,
     ContactConstraint,
@@ -126,7 +127,7 @@ from .joints6 import (
     warm_start_drives, drive_sweep, joint_island,
 )
 from .joint_ext import (
-    JointExt, JointRow, MotorMode, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
+    JointExt, JointRow, MotorMode, count_springs, ext_sweep, warm_start_ext, ext_impulse, sample_ext_loads, D6Axis, D6_ALL_LOCKED,
     joint_coordinate,
 )
 from .island_work import IslandWork
@@ -141,7 +142,7 @@ from .islands import (
 from .ccd6 import ccd_advance, ccd_advance_island, TickStart
 from .body_set import CcdMode
 from .collide_par import narrow_parallel, prep_parallel, pairs_parallel, NARROW_PAR_MIN, BP_PAR_MIN
-from .soft_couple import softbody_pass
+from .soft_couple import SOFT_LOAD_MASS, SOFT_LOAD_TURN, softbody_pass
 
 
 # The `_Pt` / `_LV` / `_Half` wrappers that used to sit here existed for one
@@ -202,6 +203,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
     var jext: List[JointExt]
     var any_ext: Bool
     var ext_changed: Bool  # `any_ext` is to be counted again
+    var any_spring: Bool
+    var spring_meet: List[Int]  # `joint_ext.count_springs`, taken at the start of a step while `any_spring`
+    var _spring_at: List[Int]
     var ext_looks: Int  # joints looked at for that so far: once each per step after a change, never while joints are added
     # ROADMAP 17.45: kinematic triangle meshes -- body index and the mesh's
     # vertices in that body's frame; re-placed at the body pose every step
@@ -327,6 +331,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.jext = List[JointExt]()
         self.any_ext = False
         self.ext_changed = False
+        self.any_spring = False
+        self.spring_meet = List[Int]()
+        self._spring_at = List[Int]()
         self.ext_looks = 0
         self.kin_mesh = List[Int]()
         self.kin_local = List[List[Real]]()
@@ -463,6 +470,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             raise Error("ContactScene6.set_soft_period: period must be >= 1 and phase >= 0")
         self.softs[s].period = period
         self.softs[s].phase = phase % period
+
+    def wake_soft(mut self, s: Int) raises:
+        """Wake soft body `s` and the bodies that sleep with it (#231). Moving or pushing a particle, or changing a
+        body it touches, does so by itself; this is for what it cannot see, such as a static mesh edited in place."""
+        if s < 0 or s >= len(self.softs):
+            raise Error("ContactScene6.wake_soft: soft body index out of range")
+        wake_soft_body(self.softs[s], self.bset)
 
     def add_soft(mut self, var sb: SoftBody) -> Int:
         self.softs.append(sb^)
@@ -610,17 +624,25 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.ext_changed = True
 
     def _count_ext(mut self):
-        """`any_ext` for the step about to run."""
-        if not self.ext_changed:
-            return
+        """`any_ext`, `any_spring` and `spring_meet` for the step about to run."""
+        if self.ext_changed:
+            self._look_at_ext()
+        if self.any_spring:
+            count_springs(self.bset, self.joints, self.jext, self._spring_at, self.spring_meet)
+
+    def _look_at_ext(mut self):
         self.ext_changed = False
         self.ext_looks += len(self.joints)
         var any = False
+        var spring = False
         for c in range(len(self.joints)):
             var k = self.joints[c].kind
             if k == JointKind.slider or k == JointKind.rope or self.jext[c].active():
                 any = True
+            if self.jext[c].s_hertz > 0:
+                spring = True
         self.any_ext = any
+        self.any_spring = spring
 
     def set_joint_break(mut self, j: Int, force: Real, torque: Real) raises:
         """Joint `j` releases once its constraint force exceeds `force` (N)
@@ -926,6 +948,9 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
             var dz = p[2] - cz
             if dx * dx + dz * dz <= reach * reach:
                 wake_island(self.bset, i)
+        for s in range(len(self.softs)):
+            if self.softs[s].asleep and self.softs[s].over(cx, cz, radius):
+                wake_soft_body(self.softs[s], self.bset)
         return edited
 
     def check_removable(self, id: BodyId) raises:
@@ -1575,9 +1600,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self._ensure_ext()
 
     def set_joint_spring(mut self, j: Int, hertz: Real, zeta: Real, rest: Real) raises:
-        """Spring-damper on the joint coordinate toward `rest` (soft
-        constraint: natural frequency `hertz`, damping ratio `zeta`;
-        hertz <= 0 removes it)."""
+        """Spring-damper on the joint coordinate toward `rest` (natural
+        frequency `hertz`, damping ratio `zeta`; hertz <= 0 removes it).
+        Without damping it keeps its energy up to 38 Hz at 4 substeps of
+        1/60 s, n springs on one body up to 38 / sqrt(n) Hz; stiffer than
+        that it loses some, so that it stays stable (`joint_ext._spring_coeffs`)."""
         var c = self._ext_index(j, "set_joint_spring")
         self.jext[c].s_hertz = hertz
         self.jext[c].s_zeta = zeta
@@ -2670,7 +2697,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 self.bset, self.joints, h, bias_rate, mass_scale, impulse_scale, True, iters, label
             )
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, mass_scale, impulse_scale, True, iters, label)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, mass_scale, impulse_scale, True, iters, label)
             soft_sweep_prepared(
                 self.bset, pairs, scp[], plo, phi, h, bias_rate, mass_scale,
                 impulse_scale, True, iters, mu, self.max_push,
@@ -2691,7 +2718,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         self.bset.bodies[i].integrate_pose(h)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, label)
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, label)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, 1, 0, False, 2, label)
             prepare_into(scp[], self.bset, pairs, plo, phi)
             soft_sweep_prepared(self.bset, pairs, scp[], plo, phi, h, bias_rate, 1, 0, False, 2, mu)
             self._report_substep(pairs, plo, phi, label, sub, substeps, h)
@@ -3395,6 +3422,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.bset.cone = cfg.friction_cone
         self.bset.block = cfg.contact_solver == ContactSolve.block
         self.bset.block_hit_speed = cfg.block_hit_speed
+        self.bset.blow_iters = cfg.blow_iters
         self.colliders.reduce_mesh = cfg.reduce_mesh_contacts
         self._reset_joint_sums()
         debug_assert(cfg.substeps >= 1, "ContactScene6.step: cfg.substeps must be >= 1")
@@ -3452,6 +3480,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         self.trace.begin("islands")
         var edges = self._constraint_edges(pairs)
         refresh_islands(self.bset, edges, len(pairs), self._scratch)
+        if len(self.softs) > 0:
+            wake_soft_bodies(self.softs, self.bset, self.colliders, dt)
         self.trace.end()
         # graph coloring (colored=True): greedy smallest-free-color over the
         # DYNAMIC-body adjacency (a shared static must not chain colors, or
@@ -3516,8 +3546,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         # "collect_pairs", "sleep", "nan_scan" by name -- never
         # "warm_start"/"integrate"/"soft_pass", which were never part of
         # either's contract). The five phases below stay in their original
-        # per-substep INTERLEAVED order (warm start -> solve -> integrate ->
-        # soft pass -> relax, repeated `substeps` times) -- only the tracing
+        # per-substep INTERLEAVED order (warm start -> soft pass -> solve ->
+        # integrate -> relax, repeated `substeps` times) -- only the tracing
         # granularity changes, not the algorithm.
         self.trace.begin("solve")
         # ROADMAP 17.99: poses move only at `integrate_pose` / `ccd_advance`, so
@@ -3539,6 +3569,11 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         f += self.bset.spread_force[i]
                         turn = self.bset.spread_torque[i]
                     self.bset.bodies[i].integrate_force(h, f, turn)
+            var free = List[Vec3]()  # the velocities without what the bodies' contacts and joints pass on
+            if len(self.softs) > 0:
+                for i in range(len(self.bset.bodies)):
+                    free.append(self.bset.bodies[i].linear_velocity())
+                    free.append(self.bset.bodies[i].omega_world())
             # Warm start: re-apply accumulated impulses; the soft solve's
             # -impulseScale·acc decay is the matching counter-term.
             if colored:
@@ -3550,11 +3585,13 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                 warm_start_ext(self.bset, self.joints, self.jext, -2)
             if len(self.drives) > 0:
                 warm_start_drives(self.bset, self.drives)
+            if len(self.softs) > 0:
+                self._soft_substep(h, gravity, max(iters, cfg.soft_min_iters), ccd, dt if sub == 0 else Real(0), sub == 0, sub % 2 == 1, free)
             joint_sweep(
                 self.bset, self.joints, h, bias_rate, mass_scale, impulse_scale, True, iters, -2
             )
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, mass_scale, impulse_scale, True, iters, -2)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, mass_scale, impulse_scale, True, iters, -2)
             if len(self.drives) > 0:
                 drive_sweep(self.bset, self.drives, h, iters)
             if colored:
@@ -3575,15 +3612,12 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
                         if self.bset.any_props and self.bset.locks[i] != 0:
                             self.bset.apply_locks(i)
                         self.bset.bodies[i].integrate_pose(h)
-            # soft bodies: XPBD lattice + particle-vs-body coupling, at the
-            # substep's POST-integration poses (rigid impulses land next substep)
-            softbody_pass(self.softs, self.bset, self.colliders, h, gravity, max(iters, cfg.soft_min_iters), ccd, self.step_index, dt if sub == 0 else Real(0), self.kin_mesh, self.kin_at)
             if not colored:
                 prepare_into(self.sweep, self.bset, pairs, 0, len(pairs))  # the poses just moved
             # relax: remove the bias energy (velocity-only, no bias)
             joint_sweep(self.bset, self.joints, h, bias_rate, 1, 0, False, 2, -2)
             if self.any_ext:
-                ext_sweep(self.bset, self.joints, self.jext, h, bias_rate, 1, 0, False, 2, -2)
+                ext_sweep(self.bset, self.joints, self.jext, self.spring_meet, h, bias_rate, 1, 0, False, 2, -2)
             if colored:
                 sweep_colored(
                     self.bset, pairs, self.sweep, clo, chi, h, bias_rate, 1, 0, False, 2, mu,
@@ -3603,6 +3637,55 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         add_restitution_impulse(self.bset, pairs, 0, len(pairs))
         self._finish_step(pairs^, own, dt, gravity, cfg)
 
+    def _soft_substep(mut self, h: Real, gravity: Vec3, iters: Int, ccd: Bool, mesh_lead: Real, first: Bool, back: Bool, free: List[Vec3]):
+        """The soft bodies' substep, between the warm start and the rigid
+        solve: what they push goes into the bodies' velocities, and the solve
+        hands it on to what those stand on and lean against in the same
+        substep (#507).
+
+        A body that carries others weighs on a soft body with all of them.
+        `free` has each body's linear and angular velocity before the warm
+        start; what the warm start added is the load. The body then counts as
+        1 + |load| / (g h) times as heavy, at most `SOFT_LOAD_MASS`, and as
+        much harder to turn, at most `SOFT_LOAD_TURN`; it moves by its free
+        velocity, and by the turning part of the load over that inertia. The
+        rest of the load goes back on afterwards. With 1 and 1 a 1 kg plate
+        under 50 kg slides off a soft block; with the turning part left out a
+        stack of four rocks until it falls."""
+        var awake = False
+        for s in range(len(self.softs)):
+            awake = awake or not self.softs[s].asleep
+        if not awake:
+            return
+        var here = self.bset.bodies.copy()
+        var held = List[Real]()
+        var gh = max(sqrt(dot(gravity, gravity)) * h, Real(1e-6))
+        for i in range(len(here)):
+            var dv = here[i].linear_velocity() - free[2 * i]
+            var k = 1 + sqrt(dot(dv, dv)) / gh
+            held.append(min(k, SOFT_LOAD_MASS))
+            held.append(min(k, SOFT_LOAD_TURN))
+            if self.bset.inactive(i):
+                continue
+            var turn = here[i].omega_world() - free[2 * i + 1]
+            self.bset.bodies[i].set_velocity(free[2 * i], free[2 * i + 1] + turn / held[2 * i + 1])
+            if self.bset.any_props and self.bset.locks[i] != 0:
+                self.bset.apply_locks(i)
+            self.bset.bodies[i].integrate_pose(h)
+        softbody_pass(
+            self.softs, self.bset, self.colliders, h, gravity, iters, ccd, back, held, self.step_index, mesh_lead,
+            self.kin_mesh, self.kin_at, first,
+        )
+        for i in range(len(here)):
+            var turn = here[i].omega_world() - free[2 * i + 1]
+            var v = self.bset.bodies[i].linear_velocity() + here[i].linear_velocity() - free[2 * i]
+            var w = self.bset.bodies[i].omega_world() + turn * (1 - 1 / held[2 * i + 1])
+            swap(self.bset.bodies[i], here[i])
+            for s in range(len(self.softs)):
+                if i in self.softs[s].touched:
+                    self.bset.bodies[i].set_velocity(v, w)
+                    break
+
     def _finish_step(
         mut self, var pairs: List[ContactConstraint], own: Span[Real, MutUnsafeUntrackedOrigin], dt: Real, gravity: Vec3, cfg: SolverConfig
     ):
@@ -3613,6 +3696,8 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         (ROADMAP 17.100 item 6: the island path used to skip `_report_excess`
         and `_hold_loads` and to drop pairs in no island)."""
         self.trace.begin("sleep")
+        if len(self.softs) > 0:
+            rest_soft_bodies(self.softs, self.bset, self.colliders, dt, cfg, self._scratch)
         update_sleep(self.bset, dt, cfg, self._scratch)
         self.trace.end()
         self.trace.begin("nan_scan")
@@ -4402,7 +4487,7 @@ def _cap(n: Int) -> Int:
 def _finite(x: Real) raises -> Real:
     """A geometry value read from a snapshot (hull, mesh, heightfield):
     NaN or infinity there breaks the collision code, so it raises (#207)."""
-    if not (x == x) or x > Real.max or x < -Real.max:
+    if not isfinite(x):  # `Real.max` is infinity: comparing with it let infinity through (#520)
         raise Error("physics.serialize: corrupt snapshot (non-finite geometry)")
     return x
 
@@ -4438,6 +4523,8 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         var iy = r.rf()
         var iz = r.rf()
         var half = r.rv()
+        if not (_finite(half[0]) >= 0 and _finite(half[1]) >= 0 and _finite(half[2]) >= 0):
+            raise Error("physics.serialize: corrupt snapshot (negative half extent)")
         # Pre-17.0g-2 `is_static` bit: still written (`write_state`), kept
         # here only for the token stream's position -- superseded by the
         # authoritative `motion` field read below, which is what
@@ -4711,7 +4798,13 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         raise Error("physics.serialize: corrupt snapshot (negative event-key count)")
     sc._prev_keys = List[Int](capacity=_cap(nk))
     for _ in range(nk):
-        sc._prev_keys.append(r.ri())
+        # a "contact ended" event reads the two bodies of its key, and the event diff merges two sorted lists (#520)
+        var key = r.ri()
+        if key < 0 or key >> 42 >= len(sc.bset.bodies) or (key >> 21) & 0x1FFFFF >= len(sc.bset.bodies):
+            raise Error("physics.serialize: corrupt snapshot (event key body index out of range)")
+        if len(sc._prev_keys) > 0 and key < sc._prev_keys[len(sc._prev_keys) - 1]:
+            raise Error("physics.serialize: corrupt snapshot (event keys out of order)")
+        sc._prev_keys.append(key)
     # ROADMAP 17.85: tier phase clock, table, plan.
     sc.step_index = r.ri()
     var nt = r.ri()
@@ -4742,7 +4835,7 @@ def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, 
         sc.tier_of.append(t)
     sc._trim_tiers()
     var nil = r.ri()
-    if nil < 0 or nil > len(sc.bset.bodies):
+    if nil != len(sc.bset.bodies):
         raise Error("physics.serialize: corrupt snapshot (island label count)")
     sc.bset.island = List[Int]()
     sc.bset.sleep_mixed = True  # #180: labels from the file; the next refresh rebuilds them

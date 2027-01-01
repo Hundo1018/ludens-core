@@ -15,8 +15,7 @@ Fracture needs four geometric services, and they are all the same object:
 Storage is deliberately flat: `v` is x, y, z per vertex in FLOAT64, `t` is
 three vertex indices per triangle (CCW seen from outside), `tag` labels every
 triangle (`-1` = original surface, `>= 0` = the id given to the cut that made
-the triangle). No `List[Vec3]` is held, passed or returned anywhere here (the
-nightly's width-3 list hazard, see `collision/hull.mojo`), and float64 keeps
+the triangle). Float64 keeps
 a thousand successive cuts of one solid from drifting off the planes they cut
 along.
 
