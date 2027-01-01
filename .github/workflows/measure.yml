@@ -1,0 +1,24 @@
+name: measure
+on: { push: { branches: [feature/measure-contract-arm] } }
+jobs:
+  cost:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04-arm, macos-15, ubuntu-24.04] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pixi-install
+      - run: pixi run build
+      - run: for i in 1 2 3; do pixi run python3 scripts/numeric_cost_probe.py --runs 7; done
+      - name: reference scene, instructions are not available here: time of fp scenes' tests
+        run: |
+          for m in on off; do
+            f="--target-cpu $([ "$(uname -m)" = x86_64 ] && echo x86-64 || echo neoverse-n1)"; [ $m = off ] && f="$f --fp-mode contract=off"
+            pixi run mojo build $f -I build benchmarks/bench_rigid6.mojo -o build/b_$m
+            pixi run mojo build $f -I build benchmarks/bench_grid_fluid.mojo -o build/g_$m
+            pixi run mojo build $f -I build benchmarks/bench_pbf.mojo -o build/p_$m || true
+          done
+          for r in 1 2 3 4 5; do for m in on off; do for b in b g p; do [ -x build/${b}_$m ] && pixi run build/${b}_$m | sed "s/^/$b $m $r /" ; done; done; done > build/bench.txt || true
+          cat build/bench.txt
