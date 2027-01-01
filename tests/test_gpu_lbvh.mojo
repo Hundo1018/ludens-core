@@ -53,8 +53,7 @@ def _code_of(
     cmax: Vec3,
     i: Int,
 ) -> UInt32:
-    """Host reference Morton code — module level because a nested def cannot
-    infer the capture convention of an outer `var` on this nightly."""
+    """Host reference Morton code."""
     var c = (items[i].box.min + items[i].box.max) * 0.5
     var out = UInt32(0)
     for a in range(3):

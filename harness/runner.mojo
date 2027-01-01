@@ -1,7 +1,8 @@
 """A tiny test harness for ludens-core.
 
-This nightly has no `mojo test` command and no `testing` stdlib module, so each
-test file is a normal program: build a `Suite`, run checks, then call `finish()`.
+Each test file is a normal program: build a `Suite`, run checks, then call
+`finish()`. Not `std.testing.TestSuite`: the golden gate compares the printed line
+of every check, and `TestSuite` prints one line per function.
 `finish()` raises on any failure, giving a non-zero exit so a `&&`-chained pixi
 `test` task stops at the first failing file.
 

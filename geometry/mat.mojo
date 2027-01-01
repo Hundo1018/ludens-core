@@ -1,13 +1,12 @@
 """Dimension-generic dense linear algebra: square matrices + affine helpers.
 
 Matrices are stored **row-major in a flat `Array[Real, n*n]`** and every
-operation is a scalar `comptime for` loop — never width-3 SIMD. This is the same
-discipline as `vec.mojo`: width-3 `reduce_*`/realloc silently drops a lane in
-this nightly, so we never put a width-3 vector in a reallocating slot. A `Mat3`
+operation is a scalar `comptime for` loop — never width-3 SIMD, which does not
+compile (a SIMD width is a power of two). A `Mat3`
 is treated as a 2D affine transform (implicit last row `[0,0,1]`); a `Mat4` as a
 3D affine (implicit last row `[0,0,0,1]`).
 
-Width-4 SIMD *is* safe, so `transform_point4_simd` is offered as the SIMD fast
+`transform_point4_simd` is the SIMD fast
 path for the scalar-vs-SIMD benchmark axis.
 
 `Quat` lives in `quat.mojo`, which depends on this module (for matrix
