@@ -326,8 +326,7 @@ def _wd(mut w: BinWriter, x: Float64):
 
 
 def _rd(mut r: BinReader) raises -> Float64:
-    var u = UInt64(r.ri())
-    return Pointer(to=u).unsafe_bitcast[Float64]()[]
+    return Float64(from_bits=UInt64(r.ri()))
 
 
 def _below(mut r: BinReader, most: Int) raises -> Int:

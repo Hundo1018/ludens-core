@@ -26,7 +26,7 @@ Body ids are slot + generation (`BodyId2`); a removed body's id raises.
 """
 
 from std.math import sqrt, isfinite
-from std.memory import bitcast
+from diag.bytes import FNV_OFFSET, fnv1a
 from geometry.vec import Real, Vec2
 from diag.counters import Counters, NAN_QUARANTINED
 from .shape2d import (
@@ -1172,13 +1172,10 @@ struct World2(Movable):
     def hash(self) -> UInt64:
         """FNV-1a over every live body's centre, rotation and velocities
         (float32 bits): the native vs wasm64 determinism check."""
-        var h: UInt64 = 0xCBF29CE484222325
+        var h = FNV_OFFSET
         for i in range(len(self.alive)):
             if not self.alive[i]:
                 continue
             for x in [self.c[i][0], self.c[i][1], self.q[i].c, self.q[i].s, self.v[i][0], self.v[i][1], self.w[i]]:
-                var bits = UInt64(bitcast[DType.uint32, 1](Float32(x)))
-                for _ in range(4):
-                    h = (h ^ (bits & 0xFF)) * 0x100000001B3
-                    bits >>= 8
+                h = fnv1a(Float32(x).as_bytes[endian=.little](), h)
         return h

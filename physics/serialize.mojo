@@ -30,6 +30,7 @@ token read instead of indexing past the end, and `read_state` range-checks
 every body/joint index it reads.
 """
 
+from diag.bytes import put, take
 from geometry.vec import Real, Vec3, WorldType, dot
 from physics.contact6 import ContactEffect, ContactRule
 from physics.rigid6 import QuatBody6
@@ -155,8 +156,7 @@ struct _TextReader(StateReader, Movable, Deinitable):
             " patterns; a WorldType switch needs an explicit format"
             " migration, not a silent bit-width change"
         )
-        var u = UInt32(self.ri())
-        return Real(Pointer(to=u).unsafe_bitcast[Float32]()[])
+        return Real(Float32(from_bits=UInt32(self.ri())))
 
     def rv(mut self) raises -> Vec3:
         var x = self.rf()
@@ -403,14 +403,10 @@ struct BinWriter(StateWriter, Movable, Deinitable):
         self.b = List[UInt8]()
 
     def wi(mut self, i: Int):
-        var u = UInt64(i)
-        for k in range(8):
-            self.b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
+        put(self.b, i)
 
     def wf(mut self, f: Real):
-        var u = UInt32(_fbits(f))
-        for k in range(4):
-            self.b.append(UInt8((u >> UInt32(8 * k)) & 0xFF))
+        put(self.b, UInt32(_fbits(f)))
 
     def wv(mut self, v: Vec3):
         self.wf(v[0])
@@ -427,22 +423,10 @@ struct BinReader(StateReader, Movable, Deinitable):
         self.at = 0
 
     def ri(mut self) raises -> Int:
-        if self.at + 8 > len(self.d):
-            raise Error("physics.serialize: truncated binary snapshot")
-        var u = UInt64(0)
-        for k in range(8):
-            u |= UInt64(self.d[self.at + k]) << UInt64(8 * k)
-        self.at += 8
-        return Int(u)
+        return take[DType.int](self.d, self.at, "physics.serialize: truncated binary snapshot")
 
     def rf(mut self) raises -> Real:
-        if self.at + 4 > len(self.d):
-            raise Error("physics.serialize: truncated binary snapshot")
-        var u = UInt32(0)
-        for k in range(4):
-            u |= UInt32(self.d[self.at + k]) << UInt32(8 * k)
-        self.at += 4
-        return Real(Pointer(to=u).unsafe_bitcast[Float32]()[])
+        return Real(take[DType.float32](self.d, self.at, "physics.serialize: truncated binary snapshot"))
 
     def rv(mut self) raises -> Vec3:
         var x = self.rf()

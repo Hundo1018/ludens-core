@@ -12,6 +12,7 @@ an FNV-1a 64 checksum of everything before it. `unpack` raises on a bad
 magic, unknown version, truncation or checksum mismatch.
 """
 
+from diag.bytes import fnv1a, put, take
 from ecs.schema import read_text
 
 comptime BB_MAGIC = 0x42424C44  # "LDBB"
@@ -33,86 +34,60 @@ struct BlackBox(Copyable, Movable):
         self.tick = tick
 
 
-def _put(mut b: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
-def _get(b: List[UInt8], mut at: Int, end: Int) raises -> Int:
-    if at + 8 > end:
-        raise Error("blackbox: truncated")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[at + k]) << UInt64(8 * k)
-    at += 8
-    return Int(u)
-
-
-def _fnv(b: List[UInt8], n: Int) -> Int:
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(n):
-        h ^= UInt64(b[i])
-        h *= UInt64(0x100000001B3)
-    return Int(h)
+def _get(b: Span[UInt8, _], mut at: Int) raises -> Int:
+    return take[DType.int](b, at, "blackbox: truncated")
 
 
 def pack(bb: BlackBox) -> List[UInt8]:
     var b = List[UInt8]()
-    _put(b, BB_MAGIC)
-    _put(b, BB_VERSION)
+    put(b, BB_MAGIC)
+    put(b, BB_VERSION)
     var lb = bb.log.as_bytes()
-    _put(b, len(lb))
-    for c in lb:
-        b.append(c)
-    _put(b, len(bb.counters))
+    put(b, len(lb))
+    b.extend(lb)
+    put(b, len(bb.counters))
     for c in bb.counters:
-        _put(b, c)
-    _put(b, len(bb.snapshot))
-    for c in bb.snapshot:
-        b.append(c)
-    _put(b, len(bb.inputs))
-    for c in bb.inputs:
-        b.append(c)
-    _put(b, bb.tick)
-    _put(b, _fnv(b, len(b)))
+        put(b, c)
+    put(b, len(bb.snapshot))
+    b.extend(Span(bb.snapshot))
+    put(b, len(bb.inputs))
+    b.extend(Span(bb.inputs))
+    put(b, bb.tick)
+    put(b, fnv1a(b))
     return b^
 
 
-def _bytes(b: List[UInt8], mut at: Int, end: Int) raises -> List[UInt8]:
-    var n = _get(b, at, end)
-    if n < 0 or n > end - at:
+def _bytes(b: Span[UInt8, _], mut at: Int) raises -> List[UInt8]:
+    var n = _get(b, at)
+    if n < 0 or n > len(b) - at:
         raise Error("blackbox: truncated section")
-    var out = List[UInt8](capacity=n)
-    for k in range(n):
-        out.append(b[at + k])
     at += n
-    return out^
+    return List(b[at - n : at])
 
 
 def unpack(b: List[UInt8]) raises -> BlackBox:
     if len(b) < 24:
         raise Error("blackbox: truncated")
     var end = len(b) - 8
+    var body = Span(b)[:end]
     var at = 0
-    if _get(b, at, end) != BB_MAGIC:
+    if _get(body, at) != BB_MAGIC:
         raise Error("blackbox: bad magic")
-    var ver = _get(b, at, end)
+    var ver = _get(body, at)
     if ver != BB_VERSION:
         raise Error("blackbox: unknown version " + String(ver))
-    var at2 = end
-    if _fnv(b, end) != _get(b, at2, len(b)):
+    if fnv1a(body) != take[DType.uint64](b, end, "blackbox: truncated"):
         raise Error("blackbox: checksum mismatch")
-    var text = _bytes(b, at, end)
+    var text = _bytes(body, at)
     var tp = 0
     var log = read_text(text, tp, len(text), "blackbox")
-    var nc = _get(b, at, end)
+    var nc = _get(body, at)
     if nc < 0 or nc > 1 << 20:
         raise Error("blackbox: corrupt counter count")
     var counters = List[Int]()
     for _ in range(nc):
-        counters.append(_get(b, at, end))
-    var snap = _bytes(b, at, end)
-    var inputs = _bytes(b, at, end)
-    var tick = _get(b, at, end)
+        counters.append(_get(body, at))
+    var snap = _bytes(body, at)
+    var inputs = _bytes(body, at)
+    var tick = _get(body, at)
     return BlackBox(log, counters, snap, inputs, tick)

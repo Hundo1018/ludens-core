@@ -31,6 +31,7 @@ k forward. A resting or sleeping body costs nothing after its first frame.
 `delta=False` writes version 1 (every frame full); both read back the same.
 """
 
+from diag.bytes import take
 from geometry.vec import Real, Vec3
 from geometry.aabb import AABB
 from physics.rigid6 import QuatBody6
@@ -307,12 +308,8 @@ struct Capture(Movable):
 
 
 def _rd(d: List[UInt8], at: Int) raises -> Int:
-    if at < 0 or at > len(d) - 8:
-        raise Error("CaptureReader: truncated capture")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(d[at + k]) << UInt64(8 * k)
-    return Int(u)
+    var pos = at
+    return take[DType.int](d, pos, "CaptureReader: truncated capture")
 
 
 def _count(n: Int, left: Int, rec: Int, what: String) raises -> Int:

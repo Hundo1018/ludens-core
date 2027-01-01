@@ -19,41 +19,12 @@ This is the repo's own interchange container; the OpenVDB / NanoVDB file
 formats themselves are not written (no tool here to check them against).
 """
 
+from diag.bytes import fnv1a, put, take
 from .vec import Real
 
 comptime LEAF = 8
 comptime _LEAF3 = 512
 comptime _VERSION = 1
-
-
-def _f64_bits(v: Float64) -> UInt64:
-    var x = v
-    return Pointer(to=x).unsafe_bitcast[UInt64]()[]
-
-
-def _bits_f64(u: UInt64) -> Float64:
-    var x = u
-    return Pointer(to=x).unsafe_bitcast[Float64]()[]
-
-
-def _put(mut b: List[UInt8], v: UInt64, n: Int):
-    for k in range(n):
-        b.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
-def _get(d: List[UInt8], at: Int, n: Int) -> UInt64:
-    var v = UInt64(0)
-    for k in range(n):
-        v |= UInt64(d[at + k]) << UInt64(8 * k)
-    return v
-
-
-def _fnv(b: List[UInt8], n: Int) -> UInt64:
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(n):
-        h ^= UInt64(b[i])
-        h *= UInt64(0x100000001B3)
-    return h
 
 
 def _floor_div(a: Int, b: Int) -> Int:
@@ -136,29 +107,27 @@ struct SparseVolume(Movable):
         var b = List[UInt8]()
         for ch in [0x4C, 0x44, 0x53, 0x56]:  # "LDSV"
             b.append(UInt8(ch))
-        _put(b, UInt64(_VERSION), 4)
-        _put(b, _f64_bits(Float64(self.background)), 8)
-        _put(b, UInt64(len(self.leaves)), 8)
+        put(b, UInt32(_VERSION))
+        put(b, Float64(self.background))
+        put(b, len(self.leaves))
         for ref lf in self.leaves:
-            _put(b, UInt64(lf.ox & 0xFFFFFFFF), 4)
-            _put(b, UInt64(lf.oy & 0xFFFFFFFF), 4)
-            _put(b, UInt64(lf.oz & 0xFFFFFFFF), 4)
+            put(b, Int32(lf.ox))
+            put(b, Int32(lf.oy))
+            put(b, Int32(lf.oz))
             for word in range(_LEAF3 // 64):
                 var w = UInt64(0)
                 for bit in range(64):
                     if lf.mask[word * 64 + bit]:
                         w |= UInt64(1) << UInt64(bit)
-                _put(b, w, 8)
+                put(b, w)
             for o in range(_LEAF3):
                 if lf.mask[o]:
-                    _put(b, _f64_bits(Float64(lf.val[o])), 8)
-        _put(b, _fnv(b, len(b)), 8)
+                    put(b, Float64(lf.val[o]))
+        put(b, fnv1a(b))
         return b^
 
 
-def _i32(u: UInt64) -> Int:
-    var v = Int(u & 0xFFFFFFFF)
-    return v - (1 << 32) if v >= (1 << 31) else v
+comptime _CUT: StaticString = "decode_volume: truncated"
 
 
 def decode_volume(d: List[UInt8]) raises -> SparseVolume:
@@ -166,34 +135,31 @@ def decode_volume(d: List[UInt8]) raises -> SparseVolume:
     var n = len(d)
     if n < 32 or d[0] != 0x4C or d[1] != 0x44 or d[2] != 0x53 or d[3] != 0x56:
         raise Error("decode_volume: not a sparse volume (magic)")
-    if _get(d, n - 8, 8) != _fnv(d, n - 8):
-        raise Error("decode_volume: checksum mismatch")
-    var ver = Int(_get(d, 4, 4))
-    if ver != _VERSION:
-        raise Error("decode_volume: unknown version")
-    var vol = SparseVolume(Real(_bits_f64(_get(d, 8, 8))))
-    var leaves = Int(_get(d, 16, 8))
-    var at = 24
     var end = n - 8
+    var at = end
+    if take[DType.uint64](d, at, _CUT) != fnv1a(Span(d)[:end]):
+        raise Error("decode_volume: checksum mismatch")
+    at = 4
+    if take[DType.uint32](d, at, _CUT) != UInt32(_VERSION):
+        raise Error("decode_volume: unknown version")
+    var vol = SparseVolume(Real(take[DType.float64](d, at, _CUT)))
+    var leaves = take[DType.int](d, at, _CUT)
     for _ in range(leaves):
         if at + 12 + 64 > end:
             raise Error("decode_volume: truncated leaf header")
-        var ox = _i32(_get(d, at, 4))
-        var oy = _i32(_get(d, at + 4, 4))
-        var oz = _i32(_get(d, at + 8, 4))
-        at += 12
+        var ox = Int(take[DType.int32](d, at, _CUT))
+        var oy = Int(take[DType.int32](d, at, _CUT))
+        var oz = Int(take[DType.int32](d, at, _CUT))
         var mask = List[Bool](length=_LEAF3, fill=False)
         for word in range(_LEAF3 // 64):
-            var w = _get(d, at, 8)
-            at += 8
+            var w = take[DType.uint64](d, at, _CUT)
             for bit in range(64):
                 mask[word * 64 + bit] = ((w >> UInt64(bit)) & 1) == 1
         for o in range(_LEAF3):
             if mask[o]:
                 if at + 8 > end:
                     raise Error("decode_volume: truncated values")
-                var v = Real(_bits_f64(_get(d, at, 8)))
-                at += 8
+                var v = Real(take[DType.float64](d, at, _CUT))
                 var z = o // (LEAF * LEAF)
                 var y = (o // LEAF) % LEAF
                 var x = o % LEAF

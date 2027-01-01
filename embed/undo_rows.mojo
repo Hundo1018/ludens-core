@@ -1,6 +1,7 @@
 """What `embed.undo.UndoLog` keeps of each kind of thing in the world, as it is at one time (ROADMAP 17.43): the row of a
 body, of a joint, of a contact rule, the heights of a piece of terrain. `embed.undo_step` compares two of them."""
 
+from diag.bytes import FNV_OFFSET, fold
 from collision.collider_set import ColliderRow, Surface, ShapeKind
 from collision.trimesh import BLOCK_CORNERS
 from ecs.field_diff import DiffSpan, FieldDiffs, RowFields
@@ -269,12 +270,12 @@ def sleep_of(world: EmbedWorld, i: Int) -> SleepState:
 def _mix(var h: UInt64, v: Vec3, n: Int) -> UInt64:
     """FNV-1a, by number instead of by byte."""
     for k in range(n):
-        h = (h ^ UInt64(v[k].to_bits())) * 0x100000001B3
+        h = fold(h, UInt64(v[k].to_bits()))
     return h
 
 
 def _pose_bits(p: Vec3, q: Quat) -> UInt64:
-    return _mix(_mix(0xCBF29CE484222325, p, 3), Vec3(q.x, q.y, q.z, q.w), 4)
+    return _mix(_mix(FNV_OFFSET, p, 3), Vec3(q.x, q.y, q.z, q.w), 4)
 
 
 def _stand(b: QuatBody6, force: Vec3, torque: Vec3, can_sleep: Bool) -> UInt64:

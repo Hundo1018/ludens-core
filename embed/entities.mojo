@@ -636,7 +636,7 @@ struct _Reader(Movable):
 
     def real(mut self) raises -> Real:
         var bits = self.word()
-        var v = Pointer(to=bits).unsafe_bitcast[Float64]()[]
+        var v = Float64(from_bits=bits)
         if not isfinite(v) or not isfinite(Real(v)):
             raise Error("load: an entity's pose is not finite")
         return Real(v)

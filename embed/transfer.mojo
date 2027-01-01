@@ -27,7 +27,8 @@ State that is NOT in the blob and so is the new side's to rebuild:
 Only the world moves; the shell registers systems again. See ROADMAP 17.21 for hot reload of Mojo systems.
 """
 from std.sys import size_of
-from embed.world import EmbedWorld, fnv1a
+from diag.bytes import FNV_OFFSET, fnv1a, fold, peek, put
+from embed.world import EmbedWorld
 from geometry.vec import Real
 
 comptime TRANSFER_MAGIC = 0x3158444C  # "LDX1" little-endian
@@ -63,15 +64,6 @@ def transfer_status_name(status: Int) -> String:
     return "unknown"
 
 
-def _put(mut out: List[UInt8], v: UInt64):
-    for k in range(8):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
-def _fold(h: UInt64, v: UInt64) -> UInt64:
-    return (h ^ v) * UInt64(0x100000001B3)
-
-
 def _rbits(r: Real) -> UInt64:
     return UInt64(Float64(r).to_bits())
 
@@ -79,38 +71,38 @@ def _rbits(r: Real) -> UInt64:
 def settings_hash(world: EmbedWorld) -> UInt64:
     """Hash of everything outside the snapshot that changes what the next tick computes. Execution-only knobs
     (`parallel`, `workers`, `dispatch`, `parallel_collision`) are left out: they are bit-identical by contract."""
-    var h = UInt64(0xCBF29CE484222325)
-    h = _fold(h, UInt64(world.dt.to_bits()))
-    h = _fold(h, _rbits(world.gravity[0]))
-    h = _fold(h, _rbits(world.gravity[1]))
-    h = _fold(h, _rbits(world.gravity[2]))
-    h = _fold(h, _rbits(world.per_meter))
-    h = _fold(h, UInt64(world.max_steps))
+    var h = FNV_OFFSET
+    h = fold(h, UInt64(world.dt.to_bits()))
+    h = fold(h, _rbits(world.gravity[0]))
+    h = fold(h, _rbits(world.gravity[1]))
+    h = fold(h, _rbits(world.gravity[2]))
+    h = fold(h, _rbits(world.per_meter))
+    h = fold(h, UInt64(world.max_steps))
     ref c = world.cfg
-    h = _fold(h, _rbits(c.margin_base))
-    h = _fold(h, _rbits(c.lin_sleep_tol))
-    h = _fold(h, _rbits(c.ang_sleep_tol))
-    h = _fold(h, _rbits(c.sleep_time))
-    h = _fold(h, _rbits(c.restitution_threshold))
-    h = _fold(h, _rbits(c.block_hit_speed))
-    h = _fold(h, _rbits(c.max_push_speed))
-    h = _fold(h, UInt64(c.substeps))
-    h = _fold(h, UInt64(c.iters))
-    h = _fold(h, _rbits(c.hertz))
-    h = _fold(h, _rbits(c.zeta))
-    h = _fold(h, _rbits(c.default_friction))
-    h = _fold(h, UInt64(1) if c.ccd else UInt64(0))
-    h = _fold(h, UInt64(1) if c.colored else UInt64(0))
-    h = _fold(h, UInt64(1) if c.broadphase else UInt64(0))
-    h = _fold(h, UInt64(c.impulse_estimator == .last_substep))
-    h = _fold(h, UInt64(c.friction_cone == .elliptic))
-    h = _fold(h, UInt64(1) if c.reuse_still_pairs else UInt64(0))
-    h = _fold(h, UInt64(c.max_contacts))
-    h = _fold(h, UInt64(c.contact_solver == .block))
-    h = _fold(h, _rbits(c.max_mass_ratio))
-    h = _fold(h, UInt64(1) if c.reduce_mesh_contacts else UInt64(0))
-    h = _fold(h, UInt64(c.soft_min_iters))  # 17.100 item 4
-    h = _fold(h, UInt64(1) if c.stiffen_loaded else UInt64(0))  # #256
+    h = fold(h, _rbits(c.margin_base))
+    h = fold(h, _rbits(c.lin_sleep_tol))
+    h = fold(h, _rbits(c.ang_sleep_tol))
+    h = fold(h, _rbits(c.sleep_time))
+    h = fold(h, _rbits(c.restitution_threshold))
+    h = fold(h, _rbits(c.block_hit_speed))
+    h = fold(h, _rbits(c.max_push_speed))
+    h = fold(h, UInt64(c.substeps))
+    h = fold(h, UInt64(c.iters))
+    h = fold(h, _rbits(c.hertz))
+    h = fold(h, _rbits(c.zeta))
+    h = fold(h, _rbits(c.default_friction))
+    h = fold(h, UInt64(1) if c.ccd else UInt64(0))
+    h = fold(h, UInt64(1) if c.colored else UInt64(0))
+    h = fold(h, UInt64(1) if c.broadphase else UInt64(0))
+    h = fold(h, UInt64(c.impulse_estimator == .last_substep))
+    h = fold(h, UInt64(c.friction_cone == .elliptic))
+    h = fold(h, UInt64(1) if c.reuse_still_pairs else UInt64(0))
+    h = fold(h, UInt64(c.max_contacts))
+    h = fold(h, UInt64(c.contact_solver == .block))
+    h = fold(h, _rbits(c.max_mass_ratio))
+    h = fold(h, UInt64(1) if c.reduce_mesh_contacts else UInt64(0))
+    h = fold(h, UInt64(c.soft_min_iters))  # 17.100 item 4
+    h = fold(h, UInt64(1) if c.stiffen_loaded else UInt64(0))  # #256
     return h
 
 
@@ -118,28 +110,8 @@ def _names_hash(names: List[String]) -> UInt64:
     """Order-independent hash of a set of names (a sum of per-name hashes), so registration order does not matter."""
     var total = UInt64(0)
     for n in names:
-        var h = UInt64(0xCBF29CE484222325)
-        for b in n.as_bytes():
-            h = _fold(h, UInt64(b))
-        total += h * 0x9E3779B97F4A7C15 + 1
+        total += fnv1a(n.as_bytes()) * 0x9E3779B97F4A7C15 + 1
     return total ^ UInt64(len(names))
-
-
-def _rd(data: List[UInt8], pos: Int) -> Optional[UInt64]:
-    if pos < 0 or pos + 8 > len(data):
-        return None
-    var v = UInt64(0)
-    for k in range(8):
-        v |= UInt64(data[pos + k]) << UInt64(8 * k)
-    return v
-
-
-def _fnv_from(data: List[UInt8], start: Int) -> UInt64:
-    """`fnv1a` of data[start:], without copying the tail."""
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(start, len(data)):
-        h = (h ^ UInt64(data[i])) * UInt64(0x100000001B3)
-    return h
 
 
 # header layout, byte offsets of u64 fields
@@ -179,36 +151,36 @@ def transfer_save(world: EmbedWorld, registered: List[String]) raises -> List[UI
             mats.append(UInt64(world.material[i]))
             count += 1
     var body = List[UInt8]()
-    _put(body, UInt64(count))
+    put(body, UInt64(count))
     for v in mats:
-        _put(body, v)
-    _put(body, UInt64(len(inner)))
+        put(body, v)
+    put(body, UInt64(len(inner)))
     body.extend(inner^)
     var out = List[UInt8]()
-    _put(out, UInt64(TRANSFER_MAGIC))
-    _put(out, UInt64(TRANSFER_VERSION))
-    _put(out, UInt64(size_of[Real]()))
-    _put(out, settings_hash(world))
-    _put(out, _names_hash(registered))
-    _put(out, UInt64(len(body)))
-    _put(out, fnv1a(body))
+    put(out, UInt64(TRANSFER_MAGIC))
+    put(out, UInt64(TRANSFER_VERSION))
+    put(out, UInt64(size_of[Real]()))
+    put(out, settings_hash(world))
+    put(out, _names_hash(registered))
+    put(out, UInt64(len(body)))
+    put(out, fnv1a(body))
     out.extend(body^)
     return out^
 
 
 def transfer_info(blob: List[UInt8]) -> TransferInfo:
     """Read the header only. Never raises; a bad blob comes back with its status."""
-    var magic = _rd(blob, _O_MAGIC)
+    var magic = peek[DType.uint64](blob, _O_MAGIC)
     if not magic:
         return TransferInfo(XFER_TRUNCATED, 0, 0, 0, 0, 0, 0)
     if magic.value() != UInt64(TRANSFER_MAGIC):
         return TransferInfo(XFER_MAGIC, 0, 0, 0, 0, 0, 0)
-    var ver = _rd(blob, _O_VERSION)
-    var sc = _rd(blob, _O_SCALAR)
-    var sh = _rd(blob, _O_SETTINGS)
-    var reg = _rd(blob, _O_REGISTERED)
-    var n = _rd(blob, _O_LENGTH)
-    var ck = _rd(blob, _O_CHECKSUM)
+    var ver = peek[DType.uint64](blob, _O_VERSION)
+    var sc = peek[DType.uint64](blob, _O_SCALAR)
+    var sh = peek[DType.uint64](blob, _O_SETTINGS)
+    var reg = peek[DType.uint64](blob, _O_REGISTERED)
+    var n = peek[DType.uint64](blob, _O_LENGTH)
+    var ck = peek[DType.uint64](blob, _O_CHECKSUM)
     if not (ver and sc and sh and reg and n and ck):
         return TransferInfo(XFER_TRUNCATED, 0, 0, 0, 0, 0, 0)
     var status = XFER_OK
@@ -227,8 +199,8 @@ def transfer_check(world: EmbedWorld, blob: List[UInt8], registered: List[String
         return info.status
     if info.scalar_bytes != size_of[Real]():
         return XFER_SCALAR
-    var ck = _rd(blob, _O_CHECKSUM)
-    if not ck or _fnv_from(blob, _O_BODY) != ck.value():
+    var ck = peek[DType.uint64](blob, _O_CHECKSUM)
+    if not ck or fnv1a(Span(blob)[_O_BODY:]) != ck.value():
         return XFER_CORRUPT
     if info.settings != settings_hash(world):
         return XFER_SETTINGS
@@ -250,7 +222,7 @@ def transfer_load(mut world: EmbedWorld, blob: List[UInt8], registered: List[Str
             detail = " (blob " + String(info.scalar_bytes) + " bytes, here " + String(size_of[Real]()) + ")"
         raise Error("transfer_load(" + String(status) + "): " + transfer_status_name(status) + detail)
     var pos = _O_BODY
-    var count = Int(_rd(blob, pos).value())
+    var count = Int(peek[DType.uint64](blob, pos).value())
     pos += 8
     var slots = List[Int]()
     var gens = List[UInt32]()
@@ -258,16 +230,16 @@ def transfer_load(mut world: EmbedWorld, blob: List[UInt8], registered: List[Str
     if count < 0 or count > len(blob):
         raise Error("transfer_load(" + String(XFER_CORRUPT) + "): bad material count")
     for _ in range(count):
-        var a = _rd(blob, pos)
-        var b = _rd(blob, pos + 8)
-        var c = _rd(blob, pos + 16)
+        var a = peek[DType.uint64](blob, pos)
+        var b = peek[DType.uint64](blob, pos + 8)
+        var c = peek[DType.uint64](blob, pos + 16)
         pos += 24
         if not (a and b and c):
             raise Error("transfer_load(" + String(XFER_TRUNCATED) + "): truncated")
         slots.append(Int(a.value()))
         gens.append(UInt32(b.value()))
         ids.append(UInt32(c.value()))
-    var inner_len = _rd(blob, pos)
+    var inner_len = peek[DType.uint64](blob, pos)
     pos += 8
     if not inner_len or Int(inner_len.value()) < 0 or pos + Int(inner_len.value()) != len(blob):
         raise Error("transfer_load(" + String(XFER_TRUNCATED) + "): truncated")

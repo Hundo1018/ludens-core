@@ -19,7 +19,7 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
-from embed.world import fnv1a
+from diag.bytes import fnv1a
 from gameplay.rules import Actor, EffectDef, FX, Rules, actor_to_bytes
 from geometry.vec import Vec2
 from physics2d.world2d import World2
