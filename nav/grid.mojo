@@ -13,7 +13,7 @@ in a non-empty proper subset of the moved axes must be passable (Godot's `DIAGON
 `GridAStar[D]`: A* (Hart, Nilsson, Raphael 1968) with the octile distance generalised to D axes
 (`d3 sqrt(3) + (d2 - d3) sqrt(2) + (d1 - d2)` over the sorted |delta|, or Manhattan without diagonals), admissible
 because every cost is >= 1. `GridFlow[D]`: Dijkstra from one or more goals; every cell gets its cost to the nearest
-goal and the next cell on a shortest route (many agents, one goal). Both pop ties by cell index (`nav.path.MinHeap`),
+goal and the next cell on a shortest route (many agents, one goal). Both pop ties by cell index (`nav.path.SearchNode`),
 so the same input gives the same path on every platform. With orthogonal moves every key is an integer, so both use
 Dial's bucket queue (`BucketQueue`), which pops in the same (key, index) order: same paths, about 38 % less time.
 `find_many[D]`: many A* queries over worker threads, equal to running them in order (serial under `LUDENS_SERIAL`).
@@ -33,13 +33,14 @@ Occupancy: `can_place` / `place` / `release` boxes of `extent` cells with an own
 placement and answers whether `a` still reaches `b` (maze-building tower defence), leaving the grid as it was.
 """
 
+from std.collections import BinaryHeap
 from std.math import sqrt
 from std.sys import num_physical_cores
 from std.sys.defines import get_defined_bool
 from max.algorithm import parallelize
 from geometry.vec import Real
 from nav.grid_jump import NOTHING, JumpMap
-from nav.path import MinHeap
+from nav.path import SearchNode
 
 # `-D LUDENS_SERIAL=True` (the wasm build, scheduler.build_opts): `find_many` runs on the calling thread.
 comptime _SERIAL_ONLY = get_defined_bool["LUDENS_SERIAL", False]()
@@ -54,19 +55,19 @@ comptime _BUCKETS = 512  # > 255 (largest step cost) + 1 (largest heuristic chan
 
 struct BucketQueue(Movable, Sized):
     """Dial's bucket queue for integer keys that never fall below the last popped key (or, before the first pop, the
-    first key pushed after `clear`: that push starts the window) and never run more than `_BUCKETS - 1` ahead of it (orthogonal moves: step cost 1..255, Manhattan heuristic). Each bucket is a binary
-    min-heap of cell indices, so pops come out in (key, index) order: the same order as `nav.path.MinHeap`, hence
-    the same paths and expansion counts."""
+    first key pushed after `clear`: that push starts the window) and never run more than `_BUCKETS - 1` ahead of it (orthogonal moves: step cost 1..255, Manhattan heuristic). Each bucket is a heap of
+    cell indices, so pops come out in (key, index) order: the same order as `BinaryHeap[SearchNode]`, hence the same
+    paths and expansion counts. A bucket holds `~index`, because `BinaryHeap` pops its greatest element."""
 
-    var bucket: List[List[Int]]
+    var bucket: List[BinaryHeap[Int]]
     var cur: Int
     var n: Int
     var fresh: Bool  # no push since `clear`: the first push sets the window
 
     def __init__(out self):
-        self.bucket = List[List[Int]](capacity=_BUCKETS)
+        self.bucket = List[BinaryHeap[Int]](capacity=_BUCKETS)
         for _ in range(_BUCKETS):
-            self.bucket.append(List[Int]())
+            self.bucket.append(BinaryHeap[Int]())
         self.cur = 0
         self.n = 0
         self.fresh = True
@@ -87,42 +88,15 @@ struct BucketQueue(Movable, Sized):
             self.cur = key
             self.fresh = False
         debug_assert(key >= self.cur and key < self.cur + _BUCKETS, "BucketQueue: key outside the window")
-        ref h = self.bucket[key & (_BUCKETS - 1)]
-        h.append(v)
-        var i = len(h) - 1
-        while i > 0:
-            var p = (i - 1) // 2
-            if h[p] <= v:
-                break
-            h[i] = h[p]
-            i = p
-        h[i] = v
+        self.bucket[key & (_BUCKETS - 1)].push(~v)
         self.n += 1
 
     def pop(mut self) -> Int:
         """Smallest (key, index); the queue must not be empty."""
         while len(self.bucket[self.cur & (_BUCKETS - 1)]) == 0:
             self.cur += 1
-        ref h = self.bucket[self.cur & (_BUCKETS - 1)]
-        var top = h[0]
-        var last = h.pop()
-        var m = len(h)
-        if m > 0:
-            var i = 0
-            while True:
-                var l = 2 * i + 1
-                if l >= m:
-                    break
-                var c = l
-                if l + 1 < m and h[l + 1] < h[l]:
-                    c = l + 1
-                if h[c] >= last:
-                    break
-                h[i] = h[c]
-                i = c
-            h[i] = last
         self.n -= 1
-        return top
+        return ~self.bucket[self.cur & (_BUCKETS - 1)].pop()
 
 
 def _len_of(k: Int) -> Real:
@@ -410,7 +384,7 @@ struct GridAStar[D: Int](Movable):
     var stamp: List[Int]
     var closed: List[Int]
     var gen: Int
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
     var bq: BucketQueue
     var jumps: JumpMap[Self.D]
 
@@ -420,7 +394,7 @@ struct GridAStar[D: Int](Movable):
         self.stamp = List[Int]()
         self.closed = List[Int]()
         self.gen = 0
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
         self.bq = BucketQueue()
         self.jumps = JumpMap[Self.D]()
 
@@ -464,10 +438,10 @@ struct GridAStar[D: Int](Movable):
         if ints:
             self.bq.push(Int(h0), s)
         else:
-            self.heap.push(h0, s)
+            self.heap.push(SearchNode(h0, s))
         var reached = False
         while (len(self.bq) if ints else len(self.heap)) > 0:
-            var u = self.bq.pop() if ints else self.heap.pop()
+            var u = self.bq.pop() if ints else self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -492,7 +466,7 @@ struct GridAStar[D: Int](Movable):
                     if ints:
                         self.bq.push(Int(f), v)
                     else:
-                        self.heap.push(f, v)
+                        self.heap.push(SearchNode(f, v))
         if not reached:
             return out^
         var rev = List[Int]()
@@ -534,11 +508,11 @@ struct GridAStar[D: Int](Movable):
         self.g[s] = 0
         self.parent[s] = -1
         self.stamp[s] = gen
-        self.heap.push(heuristic[Self.D](start, goal, True) * cr, s)
+        self.heap.push(SearchNode(heuristic[Self.D](start, goal, True) * cr, s))
         var dirs = List[Int]()
         var reached = False
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -563,7 +537,7 @@ struct GridAStar[D: Int](Movable):
                     self.stamp[j] = gen
                     self.g[j] = ng
                     self.parent[j] = u
-                    self.heap.push(ng + heuristic[Self.D](jc, goal, True) * cr, j)
+                    self.heap.push(SearchNode(ng + heuristic[Self.D](jc, goal, True) * cr, j))
         if not reached:
             return out^
         var points = List[Int]()
@@ -736,13 +710,13 @@ struct GridFlow[D: Int](Movable):
 
     var cost: List[Real]
     var next: List[Int]
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
     var bq: BucketQueue
 
     def __init__(out self):
         self.cost = List[Real]()
         self.next = List[Int]()
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
         self.bq = BucketQueue()
 
     def build(mut self, grid: GridMap[Self.D], goals: List[Cell], diagonal: Bool = True) -> Int:
@@ -764,10 +738,10 @@ struct GridFlow[D: Int](Movable):
                 if ints:
                     self.bq.push(0, i)
                 else:
-                    self.heap.push(0, i)
+                    self.heap.push(SearchNode(0, i))
         var reached = 0
         while (len(self.bq) if ints else len(self.heap)) > 0:
-            var u = self.bq.pop() if ints else self.heap.pop()
+            var u = self.bq.pop() if ints else self.heap.pop().id
             if done[u]:
                 continue
             done[u] = True
@@ -786,7 +760,7 @@ struct GridFlow[D: Int](Movable):
                     if ints:
                         self.bq.push(Int(nc), v)
                     else:
-                        self.heap.push(nc, v)
+                        self.heap.push(SearchNode(nc, v))
         return reached
 
     def next_cell(self, grid: GridMap[Self.D], c: Cell) -> Cell:
