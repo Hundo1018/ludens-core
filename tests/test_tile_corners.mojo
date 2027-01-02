@@ -25,7 +25,8 @@ of two slopes, the crest before a slope, a slope on a wall (#345;
      one straight wall gave normals 0.1 to 0.4 degrees apart (#342).
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2
 from physics2d.distance2d import distance

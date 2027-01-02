@@ -13,7 +13,8 @@ Scenes are built by functions so the same checks can later run on
 `World[3]` (17.107). Numbers per scene are in `bench_solver_compare`.
 """
 
-from std.math import sqrt, sin, cos, pi
+from std.math import sqrt, pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6

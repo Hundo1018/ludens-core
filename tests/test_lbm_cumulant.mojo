@@ -31,7 +31,8 @@
   4. Extreme: n < 4 and nu <= 0 raise.
 """
 
-from std.math import sin, cos, pi, exp, tanh
+from std.math import pi, exp, tanh
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from fluid.lbm_cumulant import Lbm27

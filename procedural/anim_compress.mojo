@@ -15,7 +15,8 @@ keys. `ReducedClip.sample` has `AnimClip.sample`'s time mapping (loop
 wrap, clamp) and output layout; per bone it binary-searches the key list.
 """
 
-from std.math import sqrt, asin
+from std.math import sqrt
+from geometry.trig import asin
 from std.sys import size_of
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat, slerp

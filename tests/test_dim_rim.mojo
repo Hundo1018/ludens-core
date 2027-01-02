@@ -1,7 +1,8 @@
 # tier: integration
 """3D bodies at the rim of a 2D plate (17.107 step 3, issues #333 and #341): a box that leans on the rim of a wall and is
 rammed by a fast block does not get through the wall, and a leaning board that falls past a rim keeps the rim outside."""
-from std.math import abs, cos, sin
+from std.math import abs
+from geometry.trig import cos, sin
 from geometry.quat import Quat
 from geometry.vec import Real, Vec2, Vec3
 from harness.runner import Suite

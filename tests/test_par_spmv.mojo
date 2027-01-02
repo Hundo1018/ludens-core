@@ -10,7 +10,7 @@
   3. Extreme: one block (n = 16 < block) takes the serial path; n = 1.
 """
 
-from std.math import sin
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from numerics.sparse import CsrMatrix, ParallelCsr

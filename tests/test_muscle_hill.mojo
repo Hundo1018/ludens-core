@@ -16,7 +16,8 @@
      a slack muscle with no activation pulls nothing.
 """
 
-from std.math import sin, exp, isfinite
+from std.math import exp, isfinite
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.chain import Chain, ChainLink

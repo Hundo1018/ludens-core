@@ -195,8 +195,9 @@ Every platform (linux x86-64, linux-aarch64, darwin-arm64) compares the one
 golden bit for bit: `scripts/target_flags.py` keeps the compiler from fusing
 `a * b + c` on its own (§6). The arm64 platforms run nightly, not on every PR.
 
-One golden serves hosts with and without an accelerator. Checks and output
-that only exist under `has_accelerator()` go after `Suite.begin_device()`:
+One golden serves hosts with and without an accelerator, and every operating
+system. Checks and output that only some hosts have (`has_accelerator()`, the
+Linux wheel of `test_python_binding`) go after `Suite.begin_device()`:
 they count separately and print with a `[device]` tag, which the normalizer
 drops (device failures print `[FAIL] [device]` and still count). Before this,
 a golden recorded on a GPU-less cloud host failed on the GPU workstation and

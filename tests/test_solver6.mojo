@@ -1,5 +1,6 @@
 # tier: integration
-from std.math import atan2, cos, round, sqrt
+from std.math import atan2, round, sqrt
+from geometry.trig import cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

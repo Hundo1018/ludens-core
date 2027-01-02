@@ -16,7 +16,8 @@
                ground out of reach (foot left as animated).
 """
 
-from std.math import isfinite, sqrt, sin, cos
+from std.math import isfinite, sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat

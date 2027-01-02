@@ -19,7 +19,8 @@
      BGK tests are unchanged).
 """
 
-from std.math import pi, sin, log
+from std.math import pi, log
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from fluid.lbm import Lbm, Boundary, Cell

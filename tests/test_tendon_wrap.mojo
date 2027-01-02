@@ -11,7 +11,8 @@ Two references that do not use `physics.tendon`'s tangent-arc-tangent formula:
 
 Cases: the symmetric ones, 40 random placements where the wrap engages (both ends outside, arc > 0), and placements
 just past the onset (the arc a few milliradians)."""
-from std.math import sqrt, acos, pi
+from std.math import sqrt, pi
+from geometry.trig import acos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from physics.chain import Chain, ChainLink

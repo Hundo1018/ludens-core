@@ -22,7 +22,8 @@ Run:
     pixi run mojo run -I build examples/14_deformables.mojo
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from physics.fem import FemBody, make_beam
 from physics.mpm import MpmSolver

@@ -11,7 +11,8 @@
      > 10) within 2000 steps, MRT does not.
 """
 
-from std.math import sin, tanh, pi, isfinite, log
+from std.math import tanh, pi, isfinite, log
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from fluid.lbm import Lbm, Boundary

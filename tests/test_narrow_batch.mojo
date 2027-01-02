@@ -8,7 +8,8 @@ random orientations, a nonzero speculative margin, centres close enough that mos
 bit-for-bit: hit, count, normal, points, depths. Hull colliders are refused.
 """
 
-from std.math import sin, cos, sqrt
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

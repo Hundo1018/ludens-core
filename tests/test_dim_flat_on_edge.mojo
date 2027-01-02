@@ -16,7 +16,8 @@ about it, the point went to the other end, and so on in every tick.
      the ticks have one point.
   4. Ten links on ball joints over a step, boxes and hulls: asleep in 15 s.
 """
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

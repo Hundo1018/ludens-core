@@ -1,10 +1,10 @@
-"""geometry.trig must equal musl's sinf / cosf bit for bit (ROADMAP 17.89, #75).
+"""geometry.trig must equal musl's sinf / cosf and sin / cos bit for bit (ROADMAP 17.89, #75, 17.96).
 
-    pixi run trig-parity            # 8 M comparisons against libwasmrt_math.a
+    pixi run trig-parity            # 15 M comparisons against libwasmrt_math.a
     pixi run trig-parity -- --selftest
 
 libwasmrt_math.a comes from ludens-wasm-rt (`LUDENS_WASM_RT`, default ../ludens-wasm-rt): the same musl
-`sinf` / `cosf` the wasm module links, as native objects. Arguments past ~2^28 * pi/2 (musl's
+functions the wasm module links, as native objects. Arguments past ~2^28 * pi/2 (musl's
 multi-precision path) are excluded by the generator on purpose; the port documents that range.
 """
 

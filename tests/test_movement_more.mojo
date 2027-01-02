@@ -26,7 +26,7 @@
      0.2 m step and rests on it.
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat

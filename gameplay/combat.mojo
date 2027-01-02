@@ -25,7 +25,8 @@ two discrete poses, and the chord of a wide arc cuts inside it
 nearest. `HitStop` holds per-owner freeze counters in ticks.
 """
 
-from std.math import sqrt, acos
+from std.math import sqrt
+from geometry.trig import acos
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat, slerp
 from geometry.ray_capsule import ray_capsule

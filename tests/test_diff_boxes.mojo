@@ -5,7 +5,8 @@
 by scene: at every frame every body must be within 1 mm and 0.1 degrees of its production twin. A tumbling scene is
 compared until it has touched down on its last corner: after that both are right and differ by rounding that grows."""
 
-from std.math import acos, isfinite, pi, sqrt
+from std.math import isfinite, pi, sqrt
+from geometry.trig import acos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, normalize
 from geometry.quat import Quat

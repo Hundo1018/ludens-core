@@ -34,7 +34,8 @@
      stops; it does not sleep and wake in turns.
 """
 
-from std.math import cos, isfinite, nan, sin
+from std.math import isfinite, nan
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from diag.counters import NAN_QUARANTINED

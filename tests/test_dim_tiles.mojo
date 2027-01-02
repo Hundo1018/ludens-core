@@ -36,7 +36,8 @@ it lies on them as on a plate. Before, it fell through both.
      fro over a seam, 2000 fast boxes on one-way cells.
 """
 
-from std.math import cos, isfinite, sin, sqrt
+from std.math import isfinite, sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, cross, dot
 from geometry.quat import Quat

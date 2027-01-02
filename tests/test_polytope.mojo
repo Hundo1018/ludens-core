@@ -15,7 +15,8 @@
             empty hull instead of garbage; a hull with a duplicated point.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.polytope import Polytope, polytope_split, convex_hull
 

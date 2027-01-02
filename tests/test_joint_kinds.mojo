@@ -20,7 +20,8 @@
      finite; a gear between two static bodies does nothing.
 """
 
-from std.math import sqrt, cos, sin, isfinite
+from std.math import sqrt, isfinite
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat

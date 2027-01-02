@@ -13,7 +13,8 @@ Tracks are synthetic walks: the hip moves along the facing at a speed, two feet 
   extreme      no tracks, a track with no frames, tracks with different feet counts, too few velocities: each raises.
 """
 
-from std.math import sin, cos, atan2, sqrt
+from std.math import atan2, sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from procedural.motion_match import MotionTrack, MotionMatchDB, MotionMatcher, raw_feature, feature_dim

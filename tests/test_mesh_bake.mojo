@@ -19,7 +19,8 @@
      edges active); an all-degenerate soup repairs to nothing.
 """
 
-from std.math import sin, sqrt
+from std.math import sqrt
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, cross, length
 from geometry.mesh_bake import weld, repair, simplify, active_edges, bake_collision_mesh

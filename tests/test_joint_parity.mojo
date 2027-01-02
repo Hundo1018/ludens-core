@@ -17,7 +17,8 @@ The same 1 kg, 1 m bar hung from a pivot, as a `ContactScene6` hinge
      angles within 0.01 rad, overshoot under 0.02 rad.
 """
 
-from std.math import sqrt, asin, pi
+from std.math import sqrt, pi
+from geometry.trig import asin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

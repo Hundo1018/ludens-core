@@ -23,7 +23,7 @@ reactions reach the 17.67 mover and bonded fracture walls.
      radius explosion pushes nobody.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

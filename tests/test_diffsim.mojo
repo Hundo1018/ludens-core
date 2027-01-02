@@ -1,4 +1,4 @@
-# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
+# tier: component
 from harness.runner import Suite
 from geometry.vec import Real
 from geometry.field import RealF, DualReal, DualBatch, Tape, RevReal, rev_seed

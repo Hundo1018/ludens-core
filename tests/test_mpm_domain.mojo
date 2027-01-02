@@ -22,7 +22,7 @@
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.sdf3 import Sdf3
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from physics.mpm import MpmSolver
 
 comptime DX: Real = 0.05

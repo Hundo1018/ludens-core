@@ -17,7 +17,8 @@ whole trajectory, so a moment arm that is right on average and wrong
 instant-to-instant does not survive it.
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from physics.chain import Chain, ChainLink

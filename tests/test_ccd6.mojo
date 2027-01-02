@@ -1,5 +1,6 @@
 # tier: integration
-from std.math import asin, atan2, sqrt
+from std.math import atan2, sqrt
+from geometry.trig import asin
 from harness.runner import Suite
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3, dot, length, normalize

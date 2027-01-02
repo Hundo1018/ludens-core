@@ -18,7 +18,8 @@
   3. Extreme: a 10:1 disc (radii 1, 0.1, 1) dropped flat rests at y = 0.1.
 """
 
-from std.math import sin, cos, pi, sqrt
+from std.math import pi, sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat

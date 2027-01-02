@@ -27,7 +27,8 @@ in the floor plane), so the analytic slide is s = ½ g (sin θ − μ cos θ) t�
      pair's zero-mass side is a no-op (no NaN).
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import QuatBody6, Inertia3

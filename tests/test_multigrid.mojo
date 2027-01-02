@@ -16,7 +16,7 @@ frequency is present):
      of two raises; rhs = 0 gives p = 0 in 0 iterations.
 """
 
-from std.math import sin
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from numerics.sparse import LinearOperator

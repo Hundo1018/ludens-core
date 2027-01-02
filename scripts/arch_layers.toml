@@ -47,4 +47,6 @@ modules = [
     "geometry.shape",  # generic shape/polygon container -- ubiquitous test-fixture helper
     "scheduler.rng",   # deterministic PRNG -- ubiquitous fuzzing input source, not a scheduler seam
     "diag.local_list", # a list type for temporaries -- the collision code returns it (#308)
+    "diag.bytes",      # numbers as bytes and the FNV-1a hash -- how a module writes its save state (17.110)
+    "geometry.trig",   # sin, cos, acos, asin with the same bits everywhere -- all code takes them from here (17.96)
 ]

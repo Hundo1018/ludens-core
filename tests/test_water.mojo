@@ -19,7 +19,8 @@
      energy, the kinetic part is not counted).
 """
 
-from std.math import sqrt, cos, pi
+from std.math import sqrt, pi
+from geometry.trig import cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3

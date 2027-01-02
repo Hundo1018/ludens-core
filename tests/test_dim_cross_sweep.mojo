@@ -69,7 +69,8 @@ ends it with half of itself under the plate.
      more than 5 % (one of 1200 gets 2 % from the contact, with the sweep off too).
 """
 
-from std.math import cos, exp, isfinite, log, sin, sqrt
+from std.math import exp, isfinite, log, sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

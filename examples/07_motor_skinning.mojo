@@ -10,7 +10,8 @@ Run:
     pixi run mojo run -I build examples/07_motor_skinning.mojo
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from geometry.motor import Motor3

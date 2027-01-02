@@ -21,7 +21,8 @@
   8. A hull of another world is refused, by a `MixedWorld` too. Two runs of a heap give one hash.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, cross
 from geometry.quat import Quat

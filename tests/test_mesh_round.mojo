@@ -22,7 +22,8 @@ did not move at all: speed after 1 s -0.0006 m/s where rolling gives
      (17.46: meshes block from both sides).
 """
 
-from std.math import sin, cos, pi
+from std.math import pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
