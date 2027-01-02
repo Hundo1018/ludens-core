@@ -22,7 +22,8 @@ to the side.
      bodies, stay on it.
 """
 
-from std.math import cos, sin, sqrt, exp, log
+from std.math import sqrt, exp, log
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

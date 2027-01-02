@@ -17,7 +17,8 @@
      anchor points stay together (< 1 cm) and the trailer moves > 3 m.
 """
 
-from std.math import atan2, atan, sin
+from std.math import atan2, atan
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat

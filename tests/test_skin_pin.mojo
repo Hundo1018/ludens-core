@@ -16,7 +16,8 @@
      direction printed against 45 degrees), everything finite.
 """
 
-from std.math import sqrt, atan2, isfinite, cos, sin, pi
+from std.math import sqrt, atan2, isfinite, pi
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from physics.softbody import SoftBody

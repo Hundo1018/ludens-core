@@ -19,7 +19,8 @@
   4. Extreme: n < 4, nu dt / dx^2 > 1/6 and dt = 0 raise.
 """
 
-from std.math import sin, cos, exp, pi
+from std.math import exp, pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid import MacFluid2

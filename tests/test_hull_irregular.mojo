@@ -28,7 +28,7 @@ inflated: `hull_manifold` takes the margin and produces the speculative contact
                only along a face axis; margin 0 is exactly the old behaviour.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, normalize
 from geometry.quat import Quat

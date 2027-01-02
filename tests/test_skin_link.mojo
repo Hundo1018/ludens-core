@@ -18,7 +18,8 @@ unrotated. Mesh: a cylinder of radius 0.2 from y 0.9 to y 2.9 in rings of
      on the kinematic bone 0 and stays finite).
 """
 
-from std.math import sin, cos, isfinite
+from std.math import isfinite
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

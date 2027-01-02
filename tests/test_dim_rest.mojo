@@ -32,7 +32,8 @@ every case with D = 2 and D = 3.
      static body inside it once a tick, without an ENDED in between.
 """
 
-from std.math import cos, isfinite, nan, sin
+from std.math import isfinite, nan
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from diag.counters import NAN_QUARANTINED

@@ -33,7 +33,8 @@ Scene construction is a function (`ragdoll`) so the same checks can run on
 `World[3]` later (17.107).
 """
 
-from std.math import sqrt, sin, pi, acos
+from std.math import sqrt, pi, acos
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, cross, dot
 from geometry.quat import Quat

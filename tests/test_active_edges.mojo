@@ -47,7 +47,7 @@ inactive and `contact_gen` keeps the face normal there.
      corners that land, where they land (`_landings`).
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from std.random import random_float64, seed
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, cross, dot, length, normalize

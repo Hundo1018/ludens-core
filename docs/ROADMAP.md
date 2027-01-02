@@ -5063,6 +5063,13 @@
 >
 > x86-64 的發行目標是 SSE2、沒有 FMA,所以速度不變。
 > 兩種 arm64 機器關閉合併後,1e6 步自旋的漂移表逐位相同;開啟時盒堆與參考差 1.71e-5 m。
+>
+> **進度註(2027-01-03,macOS 的 sin / cos)**:關閉合併後,macOS 的 606 個測試檔全部通過,但 13 個檔印出的末位和 x86-64 不同(linux-aarch64 全部相同)。
+> 原因不在引擎:這些測試從 `std.math` 拿 `sin` / `cos` 造輸入,而 Mojo 1.3.0 的 `std.math` 只有 `sin` / `cos`(f32、f64)與 f64 的 `acos` / `asin` 呼叫作業系統的 libm
+> (17 個函式各編一支程式,用 `nm` 看),glibc 與 Apple 的捨入不同。`geometry/trig.mojo` 因此加上 f64(musl 的 `sin` / `cos`,`trig-parity` 1424 萬次比對 0 個不同;
+> 同一批輸入 glibc 有 3.2 % 與 musl 差末位),測試、範例、工具全部改從那裡拿,`trig-check` 一起檢查。
+> `test_python_binding` 的 wheel 只有 Linux 能建,它的 21 項移到 `begin_device()` 之後,共用一份 golden。
+> 還沒做:f64 的 `acos` / `asin`(`Real` 是 f32 時用不到)。
 
 #### 17.105 數值策略:逐位相同與快速兩種建置
 

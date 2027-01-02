@@ -18,7 +18,8 @@
      one point; ridged terrain is never negative.
 """
 
-from std.math import sqrt, cos, sin, pi, isfinite
+from std.math import sqrt, pi, isfinite
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from physics.rigid6 import QuatBody6, Inertia3

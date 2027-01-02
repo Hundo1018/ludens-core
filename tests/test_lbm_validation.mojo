@@ -23,7 +23,8 @@ happened to pass.
      limit Schiller-Naumann reduces to and it is exact.
 """
 
-from std.math import sqrt, pi, sin, log
+from std.math import sqrt, pi, log
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from fluid.lbm import Lbm, Boundary, Cell

@@ -18,7 +18,8 @@ and shin -- in a `ContactScene6`, driven by an animation pose.
                add_drive out of range raises; removing a driven body raises.
 """
 
-from std.math import sin, cos, acos, isfinite
+from std.math import acos, isfinite
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

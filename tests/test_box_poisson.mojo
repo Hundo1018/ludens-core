@@ -8,7 +8,8 @@ EXTREME     boxes with odd sides and holes, faces open from 1e-4 to 1, and bodie
             equation up in Float64, term by term as the module's docstring has it; the solver has to find a `b` like it.
             The preconditioner is symmetric and positive on the same boxes: conjugate gradients stall at 1e-5 otherwise.
 """
-from std.math import cos, pi, sqrt
+from std.math import pi, sqrt
+from geometry.trig import cos
 from geometry.vec import Real, Vec3, dot
 from harness.runner import Suite
 from numerics.box_poisson import BodyTerm, BoxPoisson

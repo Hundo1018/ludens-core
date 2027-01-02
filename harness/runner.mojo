@@ -15,10 +15,11 @@ Usage:
         s.eq(2 + 2, 4, "addition")
         s.finish()
 
-Device-dependent checks (GPU parity halves that only run under
-`has_accelerator()`) go after `s.begin_device()`. They count separately and
-their output carries a `[device]` tag, which the golden gate drops, so the
-recorded golden is the same on hosts with and without an accelerator. Print
+Checks that only some hosts can run (GPU parity halves under
+`has_accelerator()`, a tool that exists on one operating system) go after
+`s.begin_device()`. They count separately and their output carries a
+`[device]` tag, which the golden gate drops, so the recorded golden is the
+same on every host. Print
 device-only measurements as `"  [device] ..."`; mark the skipped half with
 `s.skip_device(reason)`.
 

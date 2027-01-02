@@ -20,7 +20,8 @@ Checks: the car rolls back (x falls by over 3 m) at mu 0.45; it climbs
 """
 
 from harness.runner import Suite
-from std.math import tan, cos, sin
+from std.math import tan
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import Inertia3, QuatBody6

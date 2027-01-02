@@ -17,7 +17,8 @@ fall, 30 m/s into a 0.1 m wall, 400 random sweeps against a cluttered scene
 a 5 mm ball fits between the rays."""
 
 from harness.runner import Suite
-from std.math import tan, sin, cos, sqrt
+from std.math import tan, sqrt
+from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat
 from physics.rigid6 import Inertia3, QuatBody6

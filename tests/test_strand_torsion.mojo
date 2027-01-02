@@ -22,7 +22,7 @@ Predictions, written before the run:
 Measured: first run: 5 of 6 pass; check 1 max error 3.7e-9 m against the 1e-9 bound (f32 rounding at 0.04 m). Tolerance changed to 1e-7 m; rerun in the roadmap note.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

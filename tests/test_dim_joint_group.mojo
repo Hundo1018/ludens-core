@@ -5,7 +5,8 @@ one, or not at all. A pose reached on the plane has to satisfy the 3D joints
 when the entities are raised.
 """
 
-from std.math import sqrt, isfinite, sin, cos, acos, atan2
+from std.math import sqrt, isfinite, acos, atan2
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.quat import Quat

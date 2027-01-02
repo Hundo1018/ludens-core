@@ -41,7 +41,8 @@ centre in both.
      to where the tick began when they touched the floor too.
 """
 
-from std.math import cos, isfinite, sin
+from std.math import isfinite
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

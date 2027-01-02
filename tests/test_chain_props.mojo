@@ -22,7 +22,8 @@ so I = 0.26 kg m^2 about the joint.
      explicit `step` within 1e-4 over 1 s; negative damping raises.
 """
 
-from std.math import sqrt, cos, sin, exp, pi
+from std.math import sqrt, exp, pi
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.chain import Chain, ChainLink, write_chain, read_chain

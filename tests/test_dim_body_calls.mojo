@@ -35,7 +35,8 @@
      them, and nothing changes.
 """
 
-from std.math import cos, inf, nan, sin
+from std.math import inf, nan
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from harness.runner import Suite
@@ -106,10 +107,10 @@ def steps[D: Int](mut w: World[D], n: Int):
 # 1. against a recording
 
 
-# what `check_random_calls` gave in both worlds, seeds 1 to 3
+# what `check_random_calls` gave in both worlds, seeds 1 to 3: `World[2]` here, and `World2` while it existed (core 2911102)
 def recorded_steps() -> List[UInt64]:
     """The hashes of all steps, folded into one."""
-    return [12328740952823717265, 508523232582450137, 17974640282277394398]
+    return [556293983203097200, 3206674650742400141, 437753785166842610]
 
 
 def check_random_calls(mut s: Suite) raises:

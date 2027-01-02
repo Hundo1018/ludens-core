@@ -18,7 +18,8 @@ them -- is free, locked or limited.
      leaves the bodies independent (free fall at g).
 """
 
-from std.math import sin, cos, atan2
+from std.math import atan2
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

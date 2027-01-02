@@ -287,22 +287,22 @@ def main() raises:
     var work = tmp + "/work"
     _ = os.makedirs(work)
 
-    # 1. wheel (Linux only: on another OS the builder must say so, ROADMAP 17.76)
+    # 1. wheel (Linux only: on another OS the builder must say so, ROADMAP 17.76). The rest needs that wheel, so its
+    # checks count apart: one golden serves every OS.
     var r = sp.run(Python.list("python3", "python/build_wheel.py", "--out", tmp + "/dist"), capture_output=True, text=True)
     var plat = String(Python.import_module("sys").platform)
-    if not plat.startswith("linux"):
-        s.check(
-            Int(py=r.returncode) != 0 and "Linux only" in String(r.stderr),
-            "build_wheel.py refuses on " + plat + " with a message",
-        )
+    var built = Int(py=r.returncode) == 0
+    var linux = plat.startswith("linux")
+    s.check(built if linux else (not built and "Linux only" in String(r.stderr)), "build_wheel.py builds on Linux and refuses elsewhere with a message")
+    if not (linux and built):
+        if linux:
+            print(String(r.stderr))
+        else:
+            s.skip_device("the wheel is Linux only, this is " + plat)
         _ = shutil.rmtree(tmp)
         s.finish()
         return
-    s.check(Int(py=r.returncode) == 0, "build_wheel.py succeeds")
-    if Int(py=r.returncode) != 0:
-        print(String(r.stderr))
-        s.finish()
-        return
+    s.begin_device()
     var whl = String(r.stdout).strip()
     var size = Int(py=os.path.getsize(whl))
     s.check(size > 0 and size < 16 * 1024 * 1024, "wheel size " + String(size // 1024) + " kB (< 16 MB)")

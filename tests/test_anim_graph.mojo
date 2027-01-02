@@ -18,7 +18,8 @@
                a frame's own features.
 """
 
-from std.math import sqrt, isfinite, acos, cos, sin
+from std.math import sqrt, isfinite, acos
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat

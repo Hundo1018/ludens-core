@@ -12,7 +12,7 @@
                asset any more. The world's hash does not change.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from embed.levels import change_level, instantiate
 from embed.scene_io import (
     body_record, export_scene, import_scene, restore_body, same_shape, SceneBody, SceneDoc, scene_diff,

@@ -29,7 +29,7 @@ count is 3. Only n = 32 is measured here. The claim that the count stays
 constant as n grows is not tested by this file.
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid3 import MacFluid3

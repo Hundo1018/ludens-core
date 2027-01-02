@@ -1,10 +1,10 @@
-"""Engine packages take sin / cos from geometry.trig, not std.math (ROADMAP 17.89, #75).
+"""Everything takes sin / cos from geometry.trig, not std.math (ROADMAP 17.89, #75, 17.96).
 
     pixi run trig-check [-- --selftest]
 
 libm's sin / cos differ between glibc, musl and a browser, so one call to `std.math.sin` in the engine
-breaks bit-identity between a native build and the wasm module. `geometry/trig.mojo` is the one
-place allowed to import them (for non-f32 types).
+breaks bit-identity between a native build and the wasm module. In a test it makes macOS print other last digits than
+the golden, which Linux recorded. Only the test of the port itself may import them, to compare the two.
 """
 
 import re
@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # every engine package of the layer table, so that a new one is not missed (physics2d was, #468)
 with open(ROOT / "scripts/arch_layers.toml", "rb") as _f:
     PACKAGES = sorted(tomllib.load(_f)["layers"])
-ALLOWED = {"geometry/trig.mojo"}
+PROGRAMS = ["examples", "tests", "tools"]
+ALLOWED = {"tests/test_trig.mojo"}
 IMPORT = re.compile(r"^\s*from\s+std\.math\s+import\s+(.+)$", re.M)
 QUALIFIED = re.compile(r"\bstd\.math\.(sin|cos)\b")
 
@@ -47,7 +48,7 @@ def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
     bad = []
-    for pk in PACKAGES:
+    for pk in PACKAGES + PROGRAMS:
         for f in sorted((ROOT / pk).rglob("*.mojo")):
             rel = f.relative_to(ROOT).as_posix()
             if rel in ALLOWED:
@@ -56,9 +57,9 @@ def main() -> int:
             if v:
                 bad.append(f"{rel}: std.math {', '.join(v)}")
     if bad:
-        print("trig-check: engine code must use geometry.trig:\n  " + "\n  ".join(bad))
+        print("trig-check: use geometry.trig:\n  " + "\n  ".join(bad))
         return 1
-    print("trig-check: OK (no std.math sin / cos in engine packages)")
+    print("trig-check: OK (no std.math sin / cos)")
     return 0
 
 

@@ -25,7 +25,7 @@ second is the contrast the header asked to record. Only this field is tested;
 the 2-D point-drag case of `test_fluid_flux` covers the point source.
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid3 import MacFluid3

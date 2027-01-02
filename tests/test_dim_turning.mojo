@@ -36,7 +36,8 @@ and the sweep of `World[D]` and `MixedWorld` have to hold.
      the one that landed, gets at most 5 cm under the plate in any of 1200.
 """
 
-from std.math import cos, exp, log, sin, sqrt
+from std.math import exp, log, sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, cross, dot
 from geometry.quat import Quat

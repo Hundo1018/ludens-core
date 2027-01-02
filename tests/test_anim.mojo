@@ -18,7 +18,8 @@ EXTREME     a single-frame clip, a zero-length clip, time far outside the clip
             negation — the same rotation, which a naive blend spins right round.
 """
 
-from std.math import sqrt, cos, sin, pi
+from std.math import sqrt, pi
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

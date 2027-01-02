@@ -6,7 +6,7 @@
   double pendulum via ABA: energy drift: 0.0029375432430075224
 [PASS] aba - 3 / 3 checks
 --- tests/test_abc_file.mojo ---
-  cloth: 25 vertices, 16 quads; 12 frames 6210 bytes, 1 frame 1590 bytes; fnv1a 0x7d3ba8ea4b10240b
+  cloth: 25 vertices, 16 quads; 12 frames 6210 bytes, 1 frame 1590 bytes; fnv1a 0xd19e87f57ab3115e
   cloth: bytes per extra frame 420 (positions 300 B)
   fan: 8 frames, 1..8 triangles, 3568 bytes; fnv1a 0x617263b7ce43ff1c
   spray + hair: 6 frames, 3..13 points, 3 strands x 4, 4819 bytes; fnv1a 0x768fe4a38c0caee0
@@ -745,7 +745,7 @@ E 1e5 cantilever after 2 s: implicit NH sag 0.5483684 ;  VBD relative error at 1
 displacement grid vs exact sums: worst 8.2701445e-06 m
 [PASS] fft_choppy_grid - 3 / 3 checks
 --- tests/test_fft_ocean.mojo ---
-  FFT 64: worst |FFT - DFT| 7.331371e-05 of 8.419345 ;  round trip 7.301569e-07
+  FFT 64: worst |FFT - DFT| 7.331371e-05 of 8.419344 ;  round trip 7.301569e-07
   one mode vs Gerstner Q = 0, 200 samples: worst height diff 2.3245811e-06  vertical velocity diff 0.0009074211
   Phillips 64^2, 200 m, wind 10 m/s, A 3e-6: significant height 4 sigma 2.2559695  max |eta| 1.5550722  grid vs sum at grid points 3.784895e-06  bilinear between 0.14695406
   2 x 1 x 2 box of density 1000 / 2 on the sea, 5 to 10 s: heave 0.62866914
@@ -827,11 +827,11 @@ recorder: bag at 240 20  at 130 18  first divergence -1  after editing tick 100 
   enstrophy eps 0 3.95215  eps 2 15.563265  ratio 3.9379234   energy eps 0 0.011855277  eps 2 0.03794464
 [PASS] fluid3_confinement - 4 / 4 checks
 --- tests/test_fluid3_flux.mojo ---
-  relative drift of the sums after 20 steps: flux 6.4391353e-10   semi-Lagrangian 0.0009326434
+  relative drift of the sums after 20 steps: flux 4.9341303e-10   semi-Lagrangian 0.0009326439
 [PASS] fluid3_flux - 1 / 1 checks
 --- tests/test_fluid3_multigrid.mojo ---
-  iterations: Jacobi 56  MGPCG 3   residual Jacobi 9.0397265e-07  MGPCG 9.713684e-07
-  max |u| diff / max |u| 2.651765e-06   divergence after: Jacobi 0.00021362305  MGPCG 0.00038146973   before 130.79042
+  iterations: Jacobi 56  MGPCG 3   residual Jacobi 9.0397276e-07  MGPCG 9.713682e-07
+  max |u| diff / max |u| 2.634657e-06   divergence after: Jacobi 0.00020980835  MGPCG 0.00037956238   before 130.79042
 [PASS] fluid3_multigrid - 6 / 6 checks
 --- tests/test_fluid3_point.mojo ---
   k 5 flux residual 3.6921733e-08  flux sub-steps 8804   semi-Lagrangian residual 2.793709
@@ -1094,8 +1094,8 @@ sphere collision: gradient -0.021388473 1.1984267 RevReal -0.021388473 1.1984267
   box on the centre vertex of a 4-triangle mesh: 4 triangle events, impulses sum 0.16333334  m g dt 0.16333334
 [PASS] impact_report - 24 / 24 checks
 --- tests/test_implicit.mojo ---
-compliance: adjoint CG 79 iterations; worst |implicit - exact| / max 3.0212198109613665e-09
-x.x: worst relative error vs central differences 0.0020882967992901956 ;  dL/ds 24.641733169555664 exact 2 L / s 24.64173526492216 ;  adjoint CG 92 iterations vs 962 solves for a full central difference
+compliance: adjoint CG 79 iterations; worst |implicit - exact| / max 2.07783437483217e-09
+x.x: worst relative error vs central differences 0.0024854811451128942 ;  dL/ds 24.641743659973145 exact 2 L / s 24.641731541163473 ;  adjoint CG 92 iterations vs 962 solves for a full central difference
 saddle: implicit -0.3460207901198977  central difference -0.34594534184484516
 [PASS] implicit - 4 / 4 checks
 --- tests/test_inertialize_motor.mojo ---
@@ -1235,7 +1235,7 @@ sphere SDF: open edges 0  volume 2.1380851  ( 2.1446605 )
   periodic box with an interpolated sphere: relative mass drift 0.000111298505
 [PASS] lbm_bounce - 5 / 5 checks
 --- tests/test_lbm_cumulant.mojo ---
-  Taylor-Green 32^3, nu 0.02, 400 steps: E/E0 cumulant 0.2877954  bgk 0.2876596  analytic 0.2912129090687301
+  Taylor-Green 32^3, nu 0.02, 400 steps: E/E0 cumulant 0.28779507  bgk 0.2876595  analytic 0.2912129090687301
   mass drift after 100 steps (16^3): 1.2500094956247379e-07
   Galilean error at u0 = 0.05 / 0.1 / 0.2: cumulant uncorrected 0.013448119 0.05517912 0.24503386  corrected -0.0003710389 7.879734e-05 0.026818275  bgk 0.008756757 0.035560966 0.15054452
   double shear layer, nu 1e-4: BGK survives 465 steps, cumulant 1963 (of 3000)
@@ -1340,7 +1340,7 @@ wfc 20 x 20: sea / shore / land 187 183 30  forbidden pairs 0
 [PASS] levelset_particles - 3 / 3 checks
 --- tests/test_levelset_particles3.mojo ---
   3-D volume: initial 0.07068584 plain 0.006944445 particles 0.06944445
-  z invariance: max |phi(k) - phi(mid)| / dx = 6.66976e-05
+  z invariance: max |phi(k) - phi(mid)| / dx = 6.41942e-05
   middle plane liquid cells: 3-D 40  2-D 48  initial 40.715042
   reseed every 20 steps: volume 0.06944445  no reseed 0.06944445
 [PASS] levelset_particles3 - 5 / 5 checks
@@ -1505,9 +1505,9 @@ mushy shear: solid |v| max 0.008365335  P1 rel. err 1.4783362e-07  isotropic |v|
 [PASS] multidof - 5 / 5 checks
 --- tests/test_multigrid.mojo ---
 n 32 : MGPCG 4 iterations error 5.9604645e-07 ;  Jacobi PCG 53 iterations error 9.536743e-07
-n 64 : MGPCG 4 iterations error 1.6093254e-06 ;  Jacobi PCG 96 iterations error 2.2649765e-06
-n 128 : MGPCG 4 iterations error 3.2186508e-06 ;  Jacobi PCG 160 iterations error 7.390976e-06
-symmetry: <Mu, v> -0.17845868474908527  <u, Mv> -0.17845868474908672
+n 64 : MGPCG 4 iterations error 2.2649765e-06 ;  Jacobi PCG 96 iterations error 1.8030405e-06
+n 128 : MGPCG 4 iterations error 3.0994415e-06 ;  Jacobi PCG 160 iterations error 7.2717667e-06
+symmetry: <Mu, v> -0.17845854544106526  <u, Mv> -0.17845854544106468
 [PASS] multigrid - 4 / 4 checks
 --- tests/test_multiphase.mojo ---
   t 0.29999998 s: oil - water mean height -0.1590943   equal densities -0.15942025
@@ -1685,7 +1685,7 @@ falloff: health 960 975 990  total 75  events 3
   lead: direction [0.9949875, 0.0, 0.1, 0.0]  closest approach 0.00075149536 m;  outrun: [0.0, 0.0, 0.0, 0.0]
 [PASS] projectile_pen - 9 / 9 checks
 --- tests/test_python_binding.mojo ---
-[PASS] python_binding - 22 / 22 checks
+[PASS] python_binding - 1 / 1 checks
 --- tests/test_quad_tree.mojo ---
 [PASS] quad_tree - 7 / 7 checks
 --- tests/test_quat.mojo ---
@@ -2042,7 +2042,7 @@ ragdoll bone 1 body after 1 s: 0.0 2.3997276 0.0
 [PASS] skin_link - 10 / 10 checks
 --- tests/test_skin_pin.mojo ---
   soft body: 9 pins, 60 steps: worst pin offset after a step 0.0  momentum y 5.2928925e-07
-  FEM beam: worst pinned-node offset 0.0  tip direction 40.788425 deg (bone 45, gravity sags it)
+  FEM beam: worst pinned-node offset 0.0  tip direction 40.788406 deg (bone 45, gravity sags it)
 [PASS] skin_pin - 6 / 6 checks
 --- tests/test_skin_vectors.mojo ---
 palette 0 : 0.4047821 0.29419497 0.38249925 0.7767208 -0.11966124 -0.13783512 0.16217858 0.018505186
@@ -2154,10 +2154,10 @@ checksum DLB 4194817077280392444  LBS 15795418236146614043
   two boxes at the same point: separation after 2 s 0.4997386
 [PASS] solver_stress - 15 / 15 checks
 --- tests/test_solvers.mojo ---
-  Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 4.10527e-06 ;  IC(0)-PCG 22 iterations error 5.170703e-06 shifted 0
-  shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1324883e-06 1.1324883e-06
+  Poisson 32 x 32: Cholesky error 7.1525574e-07  nnz(L) 23344 ;  CG 69 iterations error 3.9972365e-06 ;  IC(0)-PCG 22 iterations error 5.1259995e-06 shifted 0
+  shuffled grid: nnz(L) natural 81326  RCM 23344 ;  errors 1.1920929e-06 1.1920929e-06
   convection-diffusion n 1024: GMRES(30) 120 steps error 6.9856644e-05 ;  + Jacobi 120 error 6.914139e-05 ;  BiCGStab + Jacobi converged True error 6.4373016e-05
-  saddle point n 288 : CG converged False error 7.0232973 ;  MINRES 110 steps error 4.172325e-06 residual 9.622034e-07 ;  + |diag| 97 error 3.4570694e-06 ;  GMRES(30) 236 steps converged True
+  saddle point n 288 : CG converged False error 7.0232973 ;  MINRES 110 steps error 4.172325e-06 residual 9.712257e-07 ;  + |diag| 97 error 2.8014183e-06 ;  GMRES(30) 235 steps converged True
 [PASS] solvers - 11 / 11 checks
 --- tests/test_sparse_large.mojo ---
 [PASS] sparse_large - 6 / 6 checks
@@ -2372,7 +2372,7 @@ observer at x = 100: proxies 13
   Y-tree energy drift: 0.011869625054781965
 [PASS] tree - 5 / 5 checks
 --- tests/test_trig.mojo ---
-[PASS] trig - 11 / 11 checks
+[PASS] trig - 13 / 13 checks
 --- tests/test_trimesh.mojo ---
   flat mesh rest y 0.2497293  box-floor reference 0.24972883  speed 0.0
   ramp: y 0.17094503  above surface 0.2654311  speed 0.0
@@ -2825,7 +2825,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
   off the edge, box x after 0.75 s, mesh 1.1305853 box collider 1.1306046 highest 0.6999698
   off the edge, sphere x after 0.75 s, mesh 1.125002 box collider 1.125002 highest 0.6999917
   off the edge, capsule x after 0.75 s, mesh 1.125002 box collider 1.125002 highest 0.6999917
-  room: left 0 largest |coordinate| 1.336822
+  room: left 0 largest |coordinate| 1.3878143
   one triangle from behind at 60 m/s: largest x -0.09999942
 [PASS] mesh_two_sided - 52 / 52 checks
 --- tests/test_soft_two_sided.mojo ---

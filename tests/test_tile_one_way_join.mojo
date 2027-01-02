@@ -18,7 +18,8 @@ the solid cell and stopped. dt = 1/60.
      thrown at them, and long boxes that lean along the normal.
 """
 
-from std.math import cos, sqrt
+from std.math import sqrt
+from geometry.trig import cos
 from harness.runner import Suite
 from geometry.quat import Quat
 from geometry.vec import Real, Vec2, Vec3

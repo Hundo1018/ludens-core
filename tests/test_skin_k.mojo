@@ -17,7 +17,8 @@
      out of range raises.
 """
 
-from std.math import sqrt, isnan, sin, cos
+from std.math import sqrt, isnan
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

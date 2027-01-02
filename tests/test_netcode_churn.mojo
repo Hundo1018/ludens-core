@@ -8,7 +8,8 @@ time, in slots that other bodies have used since. Every strategy must end at the
 included.
 """
 
-from std.math import sin, isfinite
+from std.math import isfinite
+from geometry.trig import sin
 from harness.runner import Suite
 from diag.bytes import put
 from geometry.vec import Real, Vec3, length

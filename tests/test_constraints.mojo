@@ -30,7 +30,8 @@ measures it.
                 angle away from the direction of travel.
 """
 
-from std.math import sqrt, sin, cos, atan2, acos
+from std.math import sqrt, atan2, acos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.constraints import ConstraintSet, ConRow, ConKind

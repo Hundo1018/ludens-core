@@ -10,7 +10,8 @@ exactly on the circle (distance zero, where a subtraction of similar
 magnitudes can go negative under the square root).
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from scheduler.rng import SplitMix64, Rng
 from geometry.vec import Real, Vec3, normalize, length
