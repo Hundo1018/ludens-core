@@ -4000,9 +4000,9 @@ struct World[D: Int](Movable):
                     continue  # a plate caught inside a weight comes out of it, and is not taken along (#491)
                 go = by + (go - by) * max(h.t, Real(0))
         if go != d:
-            # it may not be put into a wall for that
-            var back = Self.V(0)
-            go = go * self._sweep_fraction(i, go, inner, back)
+            # it may not be put into a wall for that, and goes on along one that it touches: a plate deep in the floor
+            # with another beside it stood still in the air for 5 ticks
+            go = self._sweep_along(i, go, inner)
         return go
 
     def _stayed_out(self, i: Int, j: Int, inner: Real) -> Bool:
