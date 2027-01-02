@@ -13,7 +13,7 @@ One `step(dt)`:
   3. gravity on the v faces; wall faces 0;
   4. cells holding a particle are water, the rest air; solve
      -lap p = -div u dx^2 / dt over water cells only (p = 0 in air, no flux
-     through walls; matrix-free CG with `_WaterMic`), subtract dt grad p on
+     through walls; `numerics.box_poisson`), subtract dt grad p on
      faces next to water;
   5. back to the particles: FLIP (add the grid change) blended with PIC,
      `flip` = 0.95.
@@ -54,11 +54,13 @@ floating, displaced volume and momentum with bodies, in 2-D and 3-D.
 """
 
 from std.math import floor, sqrt
+from diag.trace import TraceBuffer
 from geometry.vec import Real, Vec3, cross, dot, length
-from numerics.sparse import LinearOperator
-from numerics.cg import CgResult, Preconditioner, pcg_with
+from numerics.box_poisson import BodyTerm, BoxPoisson
+from numerics.cg import CgResult
 
 comptime _SEEP: Real = 0.02  # how open a closed gap between a body that can move and what it lies on is to the pressure
+comptime _MOST_SOLVES = 500  # of a step's pressure: 48,000 steps of random tanks took 55 at most
 comptime _AIR = 0
 comptime _WATER = 1
 comptime _SKIN: Real = 0.05  # cells
@@ -268,183 +270,6 @@ def _sample[D: Int](f: List[Real], w: Int, h: Int, d: Int, dx: Real, x: Real, y:
     return s
 
 
-# -- the pressure equation --------------------------------------------------------------
-
-
-struct _Coupling(Movable):
-    """What the pressure does to one body: per water cell, the force and torque of unit pressure (times dx^(D-1))."""
-
-    var row: List[Int]  # water index
-    var f: List[Vec3]
-    var t: List[Vec3]
-    var minv: Real  # scaled by the density and dx^D
-    var ix: Vec3
-    var iy: Vec3
-    var iz: Vec3
-
-    def __init__(out self, b: FluidBody, scale: Real):
-        self.row = List[Int]()
-        self.f = List[Vec3]()
-        self.t = List[Vec3]()
-        self.minv = b.inv_mass * scale
-        self.ix = b.ix * scale
-        self.iy = b.iy * scale
-        self.iz = b.iz * scale
-
-    def answer(self, f: Vec3, t: Vec3) -> Tuple[Vec3, Vec3]:
-        return (f * self.minv, Vec3(dot(self.ix, t), dot(self.iy, t), dot(self.iz, t), 0))
-
-
-struct _WaterLaplacian(LinearOperator, Movable):
-    """-lap over the water cells (dx^2 = 1) through the open part of each face, p = 0 at the surface, plus the bodies.
-
-    `off[2 D w + s]` is the neighbour of water cell w on side s (-x, +x, -y, +y, -z, +z), or -1, and `coef` the weight."""
-
-    var sides: Int
-    var off: List[Int]
-    var coef: List[Real]
-    var diag: List[Real]
-    var bodies: List[_Coupling]
-
-    def __init__(out self, sides: Int, n: Int):
-        self.sides = sides
-        self.off = List[Int](length=sides * n, fill=-1)
-        self.coef = List[Real](length=sides * n, fill=0)
-        self.diag = List[Real](length=n, fill=0)
-        self.bodies = List[_Coupling]()
-
-    def size(self) -> Int:
-        return len(self.diag)
-
-    def apply(self, x: List[Real], mut out: List[Real]):
-        var m = self.sides
-        debug_assert(len(x) >= len(self.diag) and len(out) >= len(self.diag), "FlipWater: a vector is too short")
-        var off = self.off.unsafe_ptr()
-        var coef = self.coef.unsafe_ptr()
-        var at = x.unsafe_ptr()
-        for q in range(len(self.diag)):
-            var acc = self.diag[q] * at.unsafe_offset(q)[]
-            for s in range(m * q, m * q + m):
-                var o = off.unsafe_offset(s)[]
-                if o >= 0:
-                    acc -= coef.unsafe_offset(s)[] * at.unsafe_offset(o)[]
-            out[q] = acc
-        for b in range(len(self.bodies)):
-            ref c = self.bodies[b]
-            var f = Vec3(0)
-            var t = Vec3(0)
-            for e in range(len(c.row)):
-                f += c.f[e] * x[c.row[e]]
-                t += c.t[e] * x[c.row[e]]
-            var v = c.answer(f, t)
-            for e in range(len(c.row)):
-                out[c.row[e]] += dot(c.f[e], v[0]) + dot(c.t[e], v[1])
-
-    def diagonal(self, mut out: List[Real]):
-        for q in range(len(self.diag)):
-            out[q] = self.diag[q]
-        for b in range(len(self.bodies)):
-            ref c = self.bodies[b]
-            for e in range(len(c.row)):
-                var v = c.answer(c.f[e], c.t[e])
-                out[c.row[e]] += dot(c.f[e], v[0]) + dot(c.t[e], v[1])
-
-
-struct _WaterMic(Preconditioner, Movable):
-    """Modified incomplete Cholesky, MIC(0), of the water cells in their order (Bridson, "Fluid Simulation", ch. 5), as
-    (E - L) E^-1 (E - L^T) with L the lower neighbours' weights. A body counts by its diagonal only.
-
-    The diagonal alone needs 82 iterations for sloshing water in 32 x 16 x 32 cells, this 18, at twice the cost each."""
-
-    comptime KEEP: Float64 = 0.97  # how much of what the zero pattern drops goes into the diagonal
-    comptime SAFE: Float64 = 0.25  # a pivot smaller than this part of the diagonal is replaced by the diagonal
-    var sides: Int
-    var off: List[Int]
-    var coef: List[Float64]
-    var inv: List[Float64]
-
-    def __init__(out self, a: _WaterLaplacian):
-        var n = a.size()
-        var m = a.sides
-        self.sides = m
-        self.off = a.off.copy()
-        self.coef = List[Float64](length=len(a.coef), fill=0)
-        self.inv = List[Float64](length=n, fill=0)
-        var diag = List[Real](length=n, fill=0)
-        a.diagonal(diag)
-        for s in range(len(a.coef)):
-            self.coef[s] = Float64(a.coef[s])  # 0 where there is no neighbour
-        for q in range(n):
-            var e = Float64(diag[q])
-            for s in range(0, m, 2):
-                var o = self.off[m * q + s]
-                if o < 0:
-                    continue
-                var c = self.coef[m * q + s]
-                var rest = Float64(0)
-                for u in range(1, m, 2):
-                    if u != s + 1:
-                        rest += self.coef[m * o + u]
-                e -= c * (c + Self.KEEP * rest) * self.inv[o]
-            if e < Self.SAFE * Float64(diag[q]):
-                e = Float64(diag[q])
-            self.inv[q] = 1 / e if e > 0 else 0  # a cell closed on every side has an empty row
-
-    def solve(self, r: List[Float64], mut z: List[Float64]):
-        var m = self.sides
-        var n = len(self.inv)
-        debug_assert(len(r) >= n and len(z) >= n, "FlipWater: a vector is too short")
-        var off = self.off.unsafe_ptr()
-        var coef = self.coef.unsafe_ptr()
-        var inv = self.inv.unsafe_ptr()
-        var of = r.unsafe_ptr()
-        var to = z.unsafe_ptr()
-        for q in range(n):
-            var t = of.unsafe_offset(q)[]
-            for s in range(m * q, m * q + m, 2):
-                var o = off.unsafe_offset(s)[]
-                if o >= 0:
-                    t += coef.unsafe_offset(s)[] * to.unsafe_offset(o)[]
-            to.unsafe_offset(q)[] = t * inv.unsafe_offset(q)[]
-        for q in range(n - 1, -1, -1):
-            var t = Float64(0)
-            for s in range(m * q + 1, m * q + m, 2):
-                var o = off.unsafe_offset(s)[]
-                if o >= 0:
-                    t += coef.unsafe_offset(s)[] * to.unsafe_offset(o)[]
-            to.unsafe_offset(q)[] += t * inv.unsafe_offset(q)[]
-
-
-def _balance(op: _WaterLaplacian, airy: List[Bool], mut rhs: List[Real]):
-    """Water shut in by solids can only move about inside: each region of cells without an `airy` one gets its mean taken
-    off `rhs`. Left in, the equations have no solution, and the solver gives up on all of the water."""
-    var seen = List[Bool](length=len(rhs), fill=False)
-    var todo = List[Int]()
-    for first in range(len(rhs)):
-        if seen[first]:
-            continue
-        todo.clear()
-        todo.append(first)
-        seen[first] = True
-        var out = False
-        var sum = Float64(0)
-        var head = 0
-        while head < len(todo):
-            var q = todo[head]
-            head += 1
-            out = out or airy[q]
-            sum += Float64(rhs[q])
-            for s in range(op.sides * q, op.sides * (q + 1)):
-                var o = op.off[s]
-                if o >= 0 and op.coef[s] > 0 and not seen[o]:
-                    seen[o] = True
-                    todo.append(o)
-        if not out:
-            var mean = sum / Float64(len(todo))
-            for q in todo:
-                rhs[q] = Real(Float64(rhs[q]) - mean) if len(todo) > 1 else Real(0)
-
-
 # -- the water --------------------------------------------------------------------------
 
 
@@ -479,6 +304,7 @@ struct FlipWater[D: Int](Copyable, Movable):
     var mark: List[Int]
     var p: List[Real]
     var last: CgResult
+    var trace: TraceBuffer  # spans `equation` and `pressure` of a step; costs nothing without `-D LUDENS_TRACE`
 
     def __init__(out self, nx: Int, ny: Int, nz: Int, dx: Real, gravity: Real = 9.8, density: Real = 1000) raises:
         comptime assert Self.D == 2 or Self.D == 3, "FlipWater is 2-D or 3-D"
@@ -506,6 +332,7 @@ struct FlipWater[D: Int](Copyable, Movable):
         self.mark = List[Int](length=nx * ny * nz, fill=_AIR)
         self.p = List[Real](length=nx * ny * nz, fill=0)
         self.last = CgResult(True, False, 0, 0)
+        self.trace = TraceBuffer(capacity=8)
 
     def fill_box(mut self, x0: Real, y0: Real, z0: Real, x1: Real, y1: Real, z1: Real, per_axis: Int = 2):
         """Seed per_axis^D particles per cell (on a sub-grid) in the box. With solids, use one `per_axis` for all of it."""
@@ -968,56 +795,34 @@ struct FlipWater[D: Int](Copyable, Movable):
             for c in range(nc):
                 var at = c % nx if a == 0 else ((c // nx) % ny if a == 1 else c // (nx * ny))
                 part[c] = 0.75 * was[c] + 0.125 * (was[c - step] if at > 0 else was[c]) + 0.125 * (was[c + step] if at < n - 1 else was[c])
-        var index = List[Int](length=nc, fill=-1)
-        var cell_of = List[Int]()
-        for c in range(nc):
-            if self.mark[c] == _WATER:
-                index[c] = len(cell_of)
-                cell_of.append(c)
-        var nw = len(cell_of)
-        var op = _WaterLaplacian(2 * Self.D, nw)
-        var rhs = List[Real](length=nw, fill=0)
+        var op = BoxPoisson[Self.D](nx, ny, nz)
         var most = Real(0)
-        var airy = List[Bool](length=nw, fill=False)
-        for q in range(nw):
-            var c = cell_of[q]
-            var i = c % nx
-            var j = (c // nx) % ny
-            var k = c // (nx * ny)
-            var diag = Real(0)
-            var deep = True
-            for a in range(Self.D):
-                var f = self._face(a, i, j, k)
-                var at = i if a == 0 else (j if a == 1 else k)
-                var n = nx if a == 0 else (ny if a == 1 else nz)
-                for s in range(2):
-                    if (s == 0 and at == 0) or (s == 1 and at == n - 1):
+        for k in range(nz):
+            for j in range(ny):
+                for i in range(nx):
+                    var c = (k * ny + j) * nx + i
+                    if self.mark[c] != _WATER:
                         continue
-                    var o = open[a][f + (self._face_step(a) if s == 1 else 0)]
-                    var nb = c + (self._cell_step(a) if s == 1 else -self._cell_step(a))
-                    if index[nb] >= 0:
-                        op.off[2 * Self.D * q + 2 * a + s] = index[nb]
-                        op.coef[2 * Self.D * q + 2 * a + s] = o
-                        diag += o
-                    else:
-                        diag += o / self._theta(phi[nb])
-                        deep = deep and o <= 0
-            airy[q] = not deep
-            op.diag[q] = diag
-            var over = fill[c] + min(part[c], Real(1)) - 1
-            if not deep:
-                over = max(over, Real(0))
-            if part[c] < 0.9:
-                rhs[q] = min(max(over, Real(-0.25)), Real(0.25))
-            most = max(most, abs(rhs[q]))
+                    var q = op.slot(i, j, k)
+                    self._weigh(op, q, i, j, k, open, phi)
+                    var over = fill[c] + min(part[c], Real(1)) - 1
+                    if op.grids[0].leak[q] > 0:
+                        over = max(over, Real(0))
+                    if part[c] < 0.9:
+                        op.rhs[q] = min(max(over, Real(-0.25)), Real(0.25))
+                    most = max(most, abs(op.rhs[q]))
         if most < 0.01:
             return
-        _balance(op, airy, rhs)
-        var x = List[Real](length=nw, fill=0)
-        _ = pcg_with(op, _WaterMic(op), rhs, x, 1e-2, 100)
+        op.balance()
+        op.finish()
+        _ = op.solve(1e-2, 100)
         var psi = List[Real](length=nc, fill=0)
-        for q in range(nw):
-            psi[cell_of[q]] = x[q]
+        for k in range(nz):
+            for j in range(ny):
+                for i in range(nx):
+                    var c = (k * ny + j) * nx + i
+                    if self.mark[c] == _WATER:
+                        psi[c] = op.x[op.slot(i, j, k)]
         # the shift across each face, in length
         var su = List[Real](length=len(self.u), fill=0)
         var sv = List[Real](length=len(self.v), fill=0)
@@ -1068,69 +873,43 @@ struct FlipWater[D: Int](Copyable, Movable):
         var ny = self.ny
         var nz = self.nz
         var nc = nx * ny * nz
+        self.trace.begin("equation")
         var solid = len(open) > 0
-        var index = List[Int](length=nc, fill=-1)
-        var cell_of = List[Int]()
-        for c in range(nc):
-            if self.mark[c] == _WATER:
-                index[c] = len(cell_of)
-                cell_of.append(c)
-        var nw = len(cell_of)
-        var op = _WaterLaplacian(2 * Self.D, nw)
-        var rhs = List[Real](length=nw, fill=0)
+        var op = BoxPoisson[Self.D](nx, ny, nz)
         var free = not solid
-        for q in range(nw):
-            var c = cell_of[q]
-            var i = c % nx
-            var j = (c // nx) % ny
-            var k = c // (nx * ny)
-            var div = Real(0)
-            var diag = Real(0)
-            for a in range(Self.D):
-                var f = self._face(a, i, j, k)
-                var g = f + self._face_step(a)
-                var af = open[a][f] if solid else Real(1)
-                var ag = open[a][g] if solid else Real(1)
-                if a == 0:
-                    div = ag * self._vel(a, g) - af * self._vel(a, f)
-                else:
-                    div = div + ag * self._vel(a, g) - af * self._vel(a, f)
-                var at = i if a == 0 else (j if a == 1 else k)
-                var n = nx if a == 0 else (ny if a == 1 else nz)
-                for s in range(2):
-                    if (s == 0 and at == 0) or (s == 1 and at == n - 1):
+        for k in range(nz):
+            for j in range(ny):
+                for i in range(nx):
+                    var c = (k * ny + j) * nx + i
+                    if self.mark[c] != _WATER:
                         continue
-                    var o = af if s == 0 else ag
-                    var nb = c - self._cell_step(a) if s == 0 else c + self._cell_step(a)
-                    if index[nb] >= 0:
-                        op.off[2 * Self.D * q + 2 * a + s] = index[nb]
-                        op.coef[2 * Self.D * q + 2 * a + s] = o
-                        diag += o
-                    elif solid:
-                        diag += o / self._theta(phi[nb])
-                        free = free or o > 0
-                    else:
-                        diag += o
-            op.diag[q] = diag
-            rhs[q] = -(div / self.dx) * self.dx * self.dx / dt
+                    var q = op.slot(i, j, k)
+                    var div = Real(0)
+                    for a in range(Self.D):
+                        var f = self._face(a, i, j, k)
+                        var g = f + self._face_step(a)
+                        var af = open[a][f] if solid else Real(1)
+                        var ag = open[a][g] if solid else Real(1)
+                        div += ag * self._vel(a, g) - af * self._vel(a, f)
+                    op.rhs[q] = -div * self.dx / dt
+                    op.x[q] = self.p[c]
+                    self._weigh(op, q, i, j, k, open, phi)
+                    free = free or op.grids[0].leak[q] > 0
         if solid:
-            self._couple(dt, covers, index, bodies, op, rhs)
-            if not free and nw > 0:
+            self._couple(dt, covers, bodies, op)
+            if not free:
                 # no surface: the pressure is known up to a constant, and only a net inflow of 0 can be met
-                var mean = Float64(0)
-                for q in range(nw):
-                    mean += Float64(rhs[q])
-                mean /= Float64(nw)
-                for q in range(nw):
-                    rhs[q] = Real(Float64(rhs[q]) - mean)
-        var x = List[Real](length=nw, fill=0)
-        for q in range(nw):
-            x[q] = self.p[cell_of[q]]
-        var r = pcg_with(op, _WaterMic(op), rhs, x, 1e-6, 4 * nw + 10)
-        for c in range(nc):
-            self.p[c] = 0
-        for q in range(nw):
-            self.p[cell_of[q]] = x[q]
+                op.balance()
+        self.trace.end()
+        self.trace.begin("pressure")
+        op.finish()
+        var r = op.solve(1e-6, _MOST_SOLVES)
+        self.trace.end()
+        for k in range(nz):
+            for j in range(ny):
+                for i in range(nx):
+                    var c = (k * ny + j) * nx + i
+                    self.p[c] = op.x[op.slot(i, j, k)] if self.mark[c] == _WATER else 0
         var s = dt / self.dx
         for k in range(nz):
             for j in range(ny):
@@ -1155,13 +934,8 @@ struct FlipWater[D: Int](Copyable, Movable):
         # the bodies' share: dt rho dx^(D-1) J p
         var unit = dt * self.density * (self.dx * self.dx if Self.D == 3 else self.dx)
         for b in range(len(op.bodies)):
-            ref c = op.bodies[b]
-            var f = Vec3(0)
-            var t = Vec3(0)
-            for e in range(len(c.row)):
-                f += c.f[e] * x[c.row[e]]
-                t += c.t[e] * x[c.row[e]]
-            bodies[b].push(f * unit, t * unit)
+            var h = op.bodies[b].rows.gather(op.x)
+            bodies[b].push(h[0] * unit, h[1] * unit)
         return r
 
     @staticmethod
@@ -1169,13 +943,31 @@ struct FlipWater[D: Int](Copyable, Movable):
         """How far from a water centre to an air centre the surface is, from the air centre's distance to it."""
         return max(min(1 - air, Real(1)), _THETA_MIN)
 
-    def _couple(self, dt: Real, covers: List[_Cover], index: List[Int], bodies: List[FluidBody], mut op: _WaterLaplacian, mut rhs: List[Real]):
+    def _weigh(self, mut op: BoxPoisson[Self.D], q: Int, i: Int, j: Int, k: Int, open: List[List[Real]], phi: List[Real]):
+        """The faces of water cell (i, j, k), slot `q`: to water by how open they are, to air by that over the distance to
+        the surface. Without solids `open` and `phi` are empty: all open, and the surface is at the air cell's centre."""
+        var c = (k * self.ny + j) * self.nx + i
+        for a in range(Self.D):
+            var f = self._face(a, i, j, k)
+            var at = i if a == 0 else (j if a == 1 else k)
+            var n = self.nx if a == 0 else (self.ny if a == 1 else self.nz)
+            for s in range(2):
+                if (s == 0 and at == 0) or (s == 1 and at == n - 1):
+                    continue
+                var o = open[a][f + (self._face_step(a) if s == 1 else 0)] if len(open) > 0 else Real(1)
+                var nb = c + (self._cell_step(a) if s == 1 else -self._cell_step(a))
+                if self.mark[nb] == _WATER:
+                    op.grids[0].w[2 * a + s][q] = o
+                else:
+                    op.grids[0].leak[q] += o / self._theta(phi[nb]) if len(phi) > 0 else o
+
+    def _couple(self, dt: Real, covers: List[_Cover], bodies: List[FluidBody], mut op: BoxPoisson[Self.D]):
         """The bodies' terms: their velocity in the divergence, their mass in the matrix."""
         var scale = self.density * (self.dx * self.dx * self.dx if Self.D == 3 else self.dx * self.dx)
-        var slot = List[Int](length=len(rhs), fill=-1)
+        var line = List[Int](length=len(op.rhs), fill=-1)
         var e = 0
         for b in range(len(bodies)):
-            var c = _Coupling(bodies[b], scale)
+            var c = BodyTerm(bodies[b].inv_mass * scale, bodies[b].ix * scale, bodies[b].iy * scale, bodies[b].iz * scale)
             while e < len(covers) and covers[e].body == b:
                 var a = covers[e].axis
                 var at = self._face_cell(a, covers[e].face)
@@ -1190,21 +982,21 @@ struct FlipWater[D: Int](Copyable, Movable):
                     # side 0: the cell below the face, whose outward direction is +axis
                     if (side == 0 and on == 0) or (side == 1 and on == n):
                         continue
-                    var q = index[cell - self._cell_step(a) if side == 0 else cell]
-                    if q < 0:
+                    if self.mark[cell - self._cell_step(a) if side == 0 else cell] != _WATER:
                         continue
+                    var i = SIMD[DType.int32, 4](Int32(at[0]), Int32(at[1]), Int32(at[2]), 0)
+                    if side == 0:
+                        i[a] -= 1
+                    var q = op.slot(Int(i[0]), Int(i[1]), Int(i[2]))
                     var s = covers[e].s if side == 0 else -covers[e].s
-                    if slot[q] < 0:
-                        slot[q] = len(c.row)
-                        c.row.append(q)
-                        c.f.append(Vec3(0))
-                        c.t.append(Vec3(0))
-                    c.f[slot[q]] += axis * s
-                    c.t[slot[q]] += arm * s
-                    rhs[q] -= s * speed * self.dx / dt
+                    if line[q] < 0:
+                        line[q] = c.rows.n
+                        c.rows.append(q)
+                    c.rows.add(line[q], axis * s, arm * s)
+                    op.rhs[q] -= s * speed * self.dx / dt
                 e += 1
-            for r in range(len(c.row)):
-                slot[c.row[r]] = -1
+            for k in range(c.rows.n):
+                line[c.rows.at[k]] = -1
             op.bodies.append(c^)
 
     def _solid_faces(mut self, open: List[List[Real]], covers: List[_Cover], bodies: List[FluidBody]):

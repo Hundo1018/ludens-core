@@ -2800,10 +2800,10 @@ range. The three worlds take their ticks in turn; times are medians.
 
 ## 3-D water that carries bodies (17.97)
 
-One tick of an `EmbedWorld` whose water tank (32 x 16 x 32 cells, 65,536
-particles) is solved together with the bodies in it, on one thread. Compare the
-floats with the sloshing tank: level water starts from the last tick's pressure
-and needs few iterations.
+One tick of an `EmbedWorld` whose water tank is solved together with the bodies
+in it, on one thread. Compare the floats with the sloshing tank: level water
+starts from the last tick's pressure, which already solves its equation, so
+most of its ticks take no iteration at all.
 
 @bench benchmarks/bench_world_water.mojo
 

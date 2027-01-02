@@ -189,6 +189,7 @@
 "nav.path" = { status = "exposed" }
 "nav.volume" = { status = "pending", issue = 159 }
 "numerics.bicgstab" = { status = "pending", issue = 159 }
+"numerics.box_poisson" = { status = "internal", reason = "水的壓力解，只經由 physics.flip_water 使用" }
 "numerics.cg" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "numerics.cholesky" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "numerics.dense" = { status = "pending", issue = 159 }

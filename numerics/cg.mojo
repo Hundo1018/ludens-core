@@ -117,74 +117,125 @@ def pcg[Op: LinearOperator](
     return pcg_with(a, _Diagonal(minv^), b, x, tol, max_iters)
 
 
+trait KrylovSystem:
+    """A x = b with its vectors: what `conjugate_gradients` needs done to them, however they are laid out."""
+
+    def start(mut self) -> Tuple[Float64, Float64]:
+        """`r` = b - A x; returns |b| and |r|."""
+        ...
+
+    def zero(mut self):
+        """`x` = 0: the answer when b is."""
+        ...
+
+    def precondition(mut self) -> Float64:
+        """`z` = M^-1 r; returns r . z."""
+        ...
+
+    def search(mut self, beta: Float64) -> Float64:
+        """`p` = z + beta p; returns p . A p."""
+        ...
+
+    def advance(mut self, alpha: Float64) -> Float64:
+        """`x` += alpha p, r -= alpha A p; returns |r|."""
+        ...
+
+
+def conjugate_gradients[S: KrylovSystem](mut s: S, tol: Float64, limit: Int) -> CgResult:
+    """The recurrence and when it ends, for every solver here that preconditions: two copies that must agree would be two
+    chances to make the same subtle sign error differently."""
+    var sizes = s.start()
+    if sizes[0] == 0:
+        # A zero right-hand side has the zero solution, and the relative
+        # residual would be 0/0. Leaving a non-zero starting guess in place
+        # would be wrong, so it is cleared explicitly.
+        s.zero()
+        return CgResult(True, False, 0, 0)
+    var rel = sizes[1] / sizes[0]
+    if rel <= tol:
+        return CgResult(True, False, 0, Real(rel))
+    var rz_old = Float64(0)
+    for k in range(limit):
+        var rz = s.precondition()
+        var pap = s.search(rz / rz_old if k > 0 else 0)
+        if not (pap > 0):
+            # p^T A p <= 0 means A is not positive definite along p. Continuing
+            # would step the wrong way along that direction and return a
+            # confidently wrong answer, so the solve stops and says so.
+            return CgResult(False, True, k, Real(rel))
+        rel = s.advance(rz / pap) / sizes[0]
+        if rel <= tol:
+            return CgResult(True, False, k + 1, Real(rel))
+        rz_old = rz
+    return CgResult(False, False, limit, Real(rel))
+
+
+struct _Listed[Op: LinearOperator, M: Preconditioner, oa: Origin[mut=False], om: Origin[mut=False]](KrylovSystem, Movable):
+    """An operator and a preconditioner on flat lists."""
+
+    var a: Pointer[Self.Op, Self.oa]
+    var m: Pointer[Self.M, Self.om]
+    var b: List[Float64]
+    var x: List[Float64]
+    var r: List[Float64]
+    var z: List[Float64]
+    var p: List[Float64]
+    var ap: List[Float64]
+    var narrowed: List[Real]
+    var applied: List[Real]
+
+    def __init__(out self, ref [Self.oa] a: Self.Op, ref [Self.om] m: Self.M, b: List[Real], x: List[Real]):
+        var n = a.size()
+        self.a = Pointer(to=a)
+        self.m = Pointer(to=m)
+        self.b = zeros64(n)
+        self.x = zeros64(n)
+        widen(b, self.b)
+        widen(x, self.x)
+        self.r = zeros64(n)
+        self.z = zeros64(n)
+        self.p = zeros64(n)
+        self.ap = zeros64(n)
+        self.narrowed = zeros(n)
+        self.applied = zeros(n)
+
+    def start(mut self) -> Tuple[Float64, Float64]:
+        narrow(self.x, self.narrowed)
+        self.a[].apply(self.narrowed, self.applied)
+        for i in range(len(self.r)):
+            self.r[i] = self.b[i] - Float64(self.applied[i])
+        return (norm64(self.b), norm64(self.r))
+
+    def zero(mut self):
+        for i in range(len(self.x)):
+            self.x[i] = 0
+
+    def precondition(mut self) -> Float64:
+        self.m[].solve(self.r, self.z)
+        return dot64(self.r, self.z)
+
+    def search(mut self, beta: Float64) -> Float64:
+        scale_add64(beta, self.p, self.z)
+        narrow(self.p, self.narrowed)
+        self.a[].apply(self.narrowed, self.applied)
+        widen(self.applied, self.ap)
+        return dot64(self.p, self.ap)
+
+    def advance(mut self, alpha: Float64) -> Float64:
+        axpy64(alpha, self.p, self.x)
+        axpy64(-alpha, self.ap, self.r)
+        return norm64(self.r)
+
+
 def pcg_with[Op: LinearOperator, M: Preconditioner](
     a: Op, m: M, b: List[Real], mut x: List[Real],
     tol: Real = 1e-6, max_iters: Int = 0,
 ) -> CgResult:
-    """CG with any preconditioner. CG and PCG share everything else, so they share
-    this body: two copies of a Krylov recurrence that must agree on the unpreconditioned
-    case would be two chances to make the same subtle sign error differently."""
-    var n = a.size()
-    var limit = max_iters if max_iters > 0 else n
-    var tol64 = Float64(tol)
-
-    var b64 = zeros64(n)
-    widen(b, b64)
-    var bnorm = norm64(b64)
-    if bnorm == 0:
-        # A zero right-hand side has the zero solution, and the relative
-        # residual would be 0/0. Leaving a non-zero starting guess in place
-        # would be wrong, so it is cleared explicitly.
-        for i in range(n):
-            x[i] = 0
-        return CgResult(True, False, 0, 0)
-
-    var x64 = zeros64(n)
-    widen(x, x64)
-    var ax = zeros(n)
-    var scratch = zeros(n)
-    a.apply(x, ax)
-    var r = zeros64(n)
-    for i in range(n):
-        r[i] = b64[i] - Float64(ax[i])
-
-    var rel = norm64(r) / bnorm
-    if rel <= tol64:
-        return CgResult(True, False, 0, Real(rel))
-
-    var z = zeros64(n)
-    m.solve(r, z)
-    var p = zeros64(n)
-    for i in range(n):
-        p[i] = z[i]
-    var rz_old = dot64(r, z)
-    var ap = zeros64(n)
-
-    for k in range(limit):
-        narrow(p, scratch)
-        a.apply(scratch, ax)
-        widen(ax, ap)
-        var pap = dot64(p, ap)
-        if pap <= 0:
-            # p^T A p <= 0 means A is not positive definite along p. Continuing
-            # would step the wrong way along that direction and return a
-            # confidently wrong answer, so the solve stops and says so.
-            narrow(x64, x)
-            return CgResult(False, True, k, Real(norm64(r) / bnorm))
-        var alpha = rz_old / pap
-        axpy64(alpha, p, x64)
-        axpy64(-alpha, ap, r)
-        rel = norm64(r) / bnorm
-        if rel <= tol64:
-            narrow(x64, x)
-            return CgResult(True, False, k + 1, Real(rel))
-        m.solve(r, z)
-        var rz_new = dot64(r, z)
-        scale_add64(rz_new / rz_old, p, z)  # p = z + beta * p
-        rz_old = rz_new
-
-    narrow(x64, x)
-    return CgResult(False, False, limit, Real(norm64(r) / bnorm))
+    """CG with any preconditioner."""
+    var s = _Listed(a, m, b, x)
+    var r = conjugate_gradients(s, Float64(tol), max_iters if max_iters > 0 else a.size())
+    narrow(s.x, x)
+    return r
 
 
 def jacobi_solve[Op: LinearOperator](
