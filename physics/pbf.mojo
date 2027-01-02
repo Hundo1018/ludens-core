@@ -149,27 +149,24 @@ struct PbfFluid(Movable):
     def _cell_of(self, cx: Int, cy: Int, cz: Int) -> Int:
         return (cz * self.ny + cy) * self.nx + cx
 
-    def _clampi(self, v: Int, hi: Int) -> Int:
-        return 0 if v < 0 else (hi - 1 if v >= hi else v)
-
     def _rebuild_grid(mut self):
         """Counting sort into a uniform grid over the PREDICTED positions."""
         var ncell = self.nx * self.ny * self.nz
         var n = self.count()
         var cid = List[Int]()
         for i in range(n):
-            var cx = self._clampi(Int((self.px[i] - self.lo[0]) / H), self.nx)
-            var cy = self._clampi(Int((self.py[i] - self.lo[1]) / H), self.ny)
-            var cz = self._clampi(Int((self.pz[i] - self.lo[2]) / H), self.nz)
+            var cx = Int((self.px[i] - self.lo[0]) / H).clamp(0, self.nx - 1)
+            var cy = Int((self.py[i] - self.lo[1]) / H).clamp(0, self.ny - 1)
+            var cz = Int((self.pz[i] - self.lo[2]) / H).clamp(0, self.nz - 1)
             var c = self._cell_of(cx, cy, cz)
             cid.append(c)
         self.grid.build(cid, ncell)
 
     def _neighbors(self, i: Int, mut out: List[Int]):
         out.clear()
-        var cx = self._clampi(Int((self.px[i] - self.lo[0]) / H), self.nx)
-        var cy = self._clampi(Int((self.py[i] - self.lo[1]) / H), self.ny)
-        var cz = self._clampi(Int((self.pz[i] - self.lo[2]) / H), self.nz)
+        var cx = Int((self.px[i] - self.lo[0]) / H).clamp(0, self.nx - 1)
+        var cy = Int((self.py[i] - self.lo[1]) / H).clamp(0, self.ny - 1)
+        var cz = Int((self.pz[i] - self.lo[2]) / H).clamp(0, self.nz - 1)
         for dz in range(-1, 2):
             var z2 = cz + dz
             if z2 < 0 or z2 >= self.nz:

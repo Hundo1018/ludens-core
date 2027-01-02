@@ -25,9 +25,8 @@ rule is that comparable methods get compared:
 They expose the same two operations (`candidates`, `tri`), so the solver has
 one code path and the benchmark can put them side by side on identical terrain.
 
-Vertex storage is flat `List[Real]`, stride 3. On this nightly a `List[Vec3]`
-silently loses its tail elements the moment it crosses a function boundary —
-`collision/hull.mojo` carries the reduced probe.
+Vertex storage is flat `List[Real]`, stride 3: 12 bytes per vertex, where a
+`List[Vec3]` takes 16.
 """
 
 from diag.local_list import LocalList

@@ -13,6 +13,7 @@ therefore every result, is unchanged (the golden test output is the identity
 gate for the move).
 """
 
+from std.bit import pop_count
 from std.math import sqrt
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 from geometry.vec import Real, Vec3, dot, cross, tangent_basis
@@ -1347,15 +1348,6 @@ def _block_points[B: Body6, //, cnt: Int](
     return True
 
 
-def _popcount(m: Int) -> Int:
-    var c = 0
-    var v = m
-    while v > 0:
-        c += v & 1
-        v >>= 1
-    return c
-
-
 def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
     """The first active set that fits, largest first (the full set is mask
     2^cnt - 1). The sets are fixed when compiling: the loops unroll and need
@@ -1363,7 +1355,7 @@ def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Re
     comptime for less in range(cnt + 1):
         comptime for i in range(1 << cnt):
             comptime mask = (1 << cnt) - 1 - i
-            comptime if _popcount(mask) == cnt - less:
+            comptime if pop_count(mask) == cnt - less:
                 if _block_try[cnt, cnt - less, mask](A, b, x):
                     return True
     return False

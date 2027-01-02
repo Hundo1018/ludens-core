@@ -48,9 +48,7 @@ struct SpringArm(Copyable, Movable):
         self.filter = QueryFilter.all()
 
     def aim(mut self, yaw: Real, pitch: Real):
-        """Set the boom angles. Use this rather than assigning the fields
-        in a loop that also calls `update`: that pattern sent the Mojo 1.1
-        compiler into a loop (bench_sequence, test_movement)."""
+        """Set the boom angles."""
         self.yaw = yaw
         self.pitch = pitch
 
