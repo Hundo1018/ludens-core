@@ -5621,8 +5621,10 @@ struct MixedWorld(Movable):
             var d = came
             var h = PlateHit.miss()
             var rims = True
+            var still = True
             for turn in range(2):
                 rims = turn == 0
+                still = True
                 touched.clear()
                 var out = Vec3(0, 0, 0, 0)
                 d = self._sweep_sections(i, came, is_deep, touched)
@@ -5631,6 +5633,7 @@ struct MixedWorld(Movable):
                     if not h.hit or h.t > 0:
                         break
                     touched.append(h.normal)
+                    still = still and not h.moves
                     if dot(h.out, h.out) > 0 and not self._meets_3d(i):
                         out = out + h.out
                     d = self._sweep_sections(i, way_along[3](came, touched) + out, is_deep, touched)
@@ -5661,6 +5664,20 @@ struct MixedWorld(Movable):
             if h.hit or turned:
                 self.w3.c[i] = self.w3.c0[i] + d * h.t
                 self.sweep_hits += 1
+                if still and dot(d, d) * h.t * h.t <= Real(1e-4) * dot(came, came):
+                    self._stop_at(i, touched)
+
+    def _stop_at(mut self, i: Int, touched: List[Vec3]):
+        """Takes from 3D body i the speed into the surfaces at rest that it
+        touched when the tick began, and that left it no way at all. Its
+        contacts had the tick for that, and did not: the far half of a board
+        in the corner of three plates was behind two of them, the rims held
+        it there, and it kept 17 m/s into the corner for 15 ticks."""
+        for _ in range(3):
+            for k in range(len(touched)):
+                var into = dot(self.w3.v[i], touched[k])
+                if into < 0:
+                    self.w3.v[i] = self.w3.v[i] - touched[k] * into
 
     def _limit_turn(mut self, i: Int, spread: List[Vec2]):
         """`World._limit_turn` for 3D body i and the planes that gravity presses
@@ -6203,6 +6220,7 @@ struct MixedWorld(Movable):
             # beside it, only a body that goes through the plane there is held
             if on_it or abs(m.at[2] + m.go[2] * h.t) <= m.past:
                 best = h
+                best.moves = dot(by, by) > 0 or turn != 0
                 return lands or on_it
             if m.at[2] * m.z >= 0:
                 break
