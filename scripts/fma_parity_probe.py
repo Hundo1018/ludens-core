@@ -7,17 +7,21 @@ arrive as run-time arguments) and by a Mojo program through EmbedWorld (the size
 Both are compiled for --cpu. Each prints the world hash at tick 0 and after --ticks; the script compares them and
 exits non-zero on a difference.
 
-Why this exists: an expression such as `hy * hy + hz * hz` is fused into one FMA (one rounding) or not (two) per
-inlined copy. A mass-property function inlined into both programs then differs by 1 ulp between them, the hash
-differs at tick 0, and the worlds drift apart (seen in test_capi on linux-aarch64 with Inertia3.capsule). The x86-64
-test target has no FMA, so the test suite cannot see it there; this probe compiles for an FMA CPU on purpose.
+Why this exists: left to itself the compiler fuses an expression such as `hy * hy + hz * hz` into one FMA (one
+rounding) or not (two) per inlined copy, so a mass-property function inlined into both programs differs by 1 ulp
+between them and the worlds drift apart (seen in test_capi on linux-aarch64 with Inertia3.capsule, #135).
+scripts/target_flags.py turns that off. The x86-64 test target has no FMA, so the test suite cannot see it if the flag
+gets lost; this probe compiles for an FMA CPU on purpose. Without the flag it fails (capsule).
 Sizes are chosen not to be exactly representable (0.3, 0.7, 0.45) so that a fused and an unfused sum differ.
 """
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from target_flags import target_flags
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -86,12 +90,12 @@ def main():
         d = Path(d)
         (d / "probe.c").write_text(c_src)
         (d / "probe.mojo").write_text(m_src)
-        subprocess.run(["mojo", "build", "--emit", "shared-lib", "--target-cpu", args.cpu, "-I", "build", "-o",
-                        str(d / "libludens.so"), "embed/capi.mojo"], cwd=ROOT, check=True)
+        subprocess.run(["bash", "scripts/capi.sh", str(d / "libludens.so")], cwd=ROOT, check=True,
+                       env=dict(os.environ, LUDENS_TARGET_CPU=args.cpu))
         subprocess.run(["gcc", "-std=c99", "-I" + str(ROOT / "embed"), str(d / "probe.c"), "-L" + str(d), "-lludens",
                         "-lm", "-Wl,-rpath," + str(d), "-o", str(d / "probe_c")], check=True)
         c_out = subprocess.run([str(d / "probe_c")], capture_output=True, text=True, check=True).stdout.split("\n")
-        m_out = subprocess.run(["mojo", "run", "--target-cpu", args.cpu, "-I", "build", str(d / "probe.mojo")], cwd=ROOT,
+        m_out = subprocess.run(["mojo", "run", *target_flags(args.cpu), "-I", "build", str(d / "probe.mojo")], cwd=ROOT,
                                capture_output=True, text=True, check=True).stdout.split("\n")
     bad = 0
     print(f"cpu {args.cpu}, {args.ticks} ticks: world hash from the C-ABI library vs native Mojo")

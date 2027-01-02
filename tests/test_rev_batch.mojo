@@ -10,9 +10,7 @@ d x / d mu for all 8.
   1. Ordinary: lane k of both gradients and of the primal x matches a
      `RevReal` run of world k (measured: bit for bit; asserted: gradients
      within 1e-4 of the largest, primal exact). The tape types' primal
-     differs from `RealF` / `BatchReal` by 1 ulp (1.2e-7, printed): the
-     taped arithmetic is lowered without the FMA contractions the plain
-     types get.
+     equals `RealF` / `BatchReal` bit for bit (the difference is printed).
   2. Integration: the tape has as many nodes as one `RevReal` world's
      (printed): eight worlds cost one recording, not eight.
   3. Extreme: a NaN launch speed in world 3 leaves the other lanes'

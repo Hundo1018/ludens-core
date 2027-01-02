@@ -25,19 +25,14 @@ import subprocess
 import sys
 import tempfile
 
+from target_flags import target_flags
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBES = "benchmarks/probes"
 
 
-def cpu_flags():
-    cpu = os.environ.get("LUDENS_TARGET_CPU", "")
-    if not cpu and os.uname().machine == "x86_64":
-        cpu = "x86-64"
-    return ["--target-cpu", cpu] if cpu else []
-
-
 def build(src, out):
-    cmd = ["mojo", "build"] + cpu_flags() + ["-I", "build", "-I", PROBES, os.path.join(PROBES, src), "-o", out]
+    cmd = ["mojo", "build"] + target_flags() + ["-I", "build", "-I", PROBES, os.path.join(PROBES, src), "-o", out]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     if r.returncode != 0:
         sys.stderr.write(r.stdout + r.stderr)

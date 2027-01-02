@@ -120,7 +120,7 @@ def run(mut sc: ContactScene6[QuatBody6], steps: Int) raises:
 
 def main() raises:
     var s = Suite("solver_extreme")
-    # Measured on x86-64 (comments only; FMA moves the last digits).
+    # Measured on x86-64 (comments only).
 
     # 1. spheres at one centre: separated 0.5994 m (2 r = 0.6) after 2 s
     var a = coincident_spheres()

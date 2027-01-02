@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keys for reusing a test file's output in CI when none of its inputs changed (ROADMAP 17.81).
 
-    printf '%s\\n' tests/test_*.mojo | python3 scripts/test_cache.py keys --flags "--target-cpu x86-64"
+    printf '%s\\n' tests/test_*.mojo | python3 scripts/test_cache.py keys --flags "$(python3 scripts/target_flags.py)"
     python3 scripts/test_cache.py --selftest
 
 Prints `<file> <key>` per input line, or `<file> -` when the file must always run. The key is a SHA-256 over:
@@ -103,7 +103,7 @@ def selftest():
     fails += Keys(override={str(g): (ROOT / g).read_text() + "\n"}).key(t) == base  # its package changed
     gp = sorted((ROOT / "gameplay").rglob("*.mojo"))[0].relative_to(ROOT)
     fails += Keys(override={str(gp): (ROOT / gp).read_text() + "\n"}).key(t) != base  # an unrelated package
-    fails += Keys(flags="--target-cpu skylake").key(t) == base  # flags
+    fails += Keys(flags="-D OTHER=1").key(t) == base  # flags
     fails += Keys(override={"pixi.lock": "x"}).key(t) == base  # toolchain
     fails += Keys(override={t: (ROOT / t).read_text() + "\n"}).key(t) == base  # the test itself
     fails += Keys().key("tests/test_capi.mojo") != "-"  # starts processes

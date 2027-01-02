@@ -68,12 +68,9 @@ def skin_motor(
         out[i] = _skin2(bones[idx_a[i]], bones[idx_b[i]], w_a[i], 1 - w_a[i], rest[i])
 
 
-@no_inline
 def _skin2(a: Motor3, b: Motor3, wa: Real, wb: Real, p: Vec3) -> Vec3:
-    """One vertex of 2-bone DLB. Not inlined on purpose: `skin_motor` and
-    `skin_motor_k` (K = 2) both call it, so they share one compiled body
-    and round identically. Inlined into each caller, the same expression
-    rounded differently in 41 of 500 vertices (up to 3e-7, `test_skin_k`)."""
+    """One vertex of 2-bone DLB, for `skin_motor` and `skin_motor_k` (K = 2),
+    which agree bit for bit (`test_skin_k`)."""
     return blend2(a, b, wa, wb).apply_point(p)
 
 

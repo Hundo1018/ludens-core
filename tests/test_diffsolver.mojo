@@ -172,9 +172,8 @@ def main() raises:
     for k in range(W):
         vb[k] = Real(0.5) * Real(k)
     var bwld = _run[BatchReal[W]](ground, BatchReal[W](vb), BatchReal[W].const(mu), 60)
-    # Lane-wise IEEE ops, but the SIMD and scalar code paths are not
-    # bit-identical after contact (~1e-6 over 60 frames; FMA contraction
-    # differs between the two lowerings) -- measured, so bounded here.
+    # Lane-wise IEEE ops: with implicit multiply-adds off (`scripts/target_flags.py`)
+    # a lane rounds exactly as its scalar world does.
     var worst = Real(0)
     for k in range(W):
         var sw = _run[RealF](ground, RealF(vb[k]), RealF(mu), 60)
@@ -182,7 +181,7 @@ def main() raises:
         worst = max(worst, abs(sw.bodies[0].pos.y.v - bwld.bodies[0].pos.y.v[k]))
         worst = max(worst, abs(sw.bodies[0].omega.z.v - bwld.bodies[0].omega.z.v[k]))
     print("  batch vs scalar worst lane difference:", worst)
-    s.check(worst <= 1e-4, "batch: every lane matches its scalar world (<= 1e-4)")
+    s.check(worst == 0, "batch: every lane matches its scalar world bit for bit")
 
     var vn = vb
     vn[3] = Real(0) / Real(0)

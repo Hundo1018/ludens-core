@@ -117,14 +117,6 @@ def record_line(arc, payload):
 LINUX_ONLY = "build_wheel: Linux only (ldd + ELF RUNPATH rewrite); no wheel for "
 
 
-def target_cpu():
-    """The CPU the library is compiled for: the one the tests compile for (scripts/run_tests.sh), "" is the host.
-    Built for the host, an arm64 library rounds otherwise than the native programs it is compared with, and may not
-    start on an older arm64 machine."""
-    fixed = {"x86_64": "x86-64", "aarch64": "neoverse-n1"}
-    return os.environ.get("LUDENS_TARGET_CPU") or fixed.get(os.uname().machine, "")
-
-
 def build(out_dir, prebuilt=None):
     if not sys.platform.startswith("linux"):
         raise SystemExit(LINUX_ONLY + sys.platform)
@@ -136,8 +128,7 @@ def build(out_dir, prebuilt=None):
     if prebuilt:
         shutil.copy2(prebuilt, lib)
     else:
-        cpu = target_cpu()
-        subprocess.run(["mojo", "build", "--emit", "shared-lib", *(["--target-cpu", cpu] if cpu else []), "-I", "build", "-o", lib, "embed/capi.mojo"], cwd=ROOT, check=True)
+        subprocess.run(["bash", "scripts/capi.sh", lib], cwd=ROOT, check=True)
     for name, src in bundled_deps(lib):
         dst = os.path.join(pkg, name)
         shutil.copy2(os.path.realpath(src), dst)

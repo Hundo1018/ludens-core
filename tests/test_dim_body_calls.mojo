@@ -6,8 +6,6 @@
   1. `World[2]` and `World2` given the same 300 random calls over 600 steps
      (`set_transform`, `set_velocity`, `move_to`, forces, impulses, filters,
      gravity scale, `drop_through`, tiles) have the same hash in every step.
-     With FMA, which the compiler uses for other sums in each of the two, only
-     the first second is compared, to 1 cm.
   2. `wake`, `is_sleeping`, `set_can_sleep`: the whole island, no other.
   3. `set_sleep_thresholds`: of one body, below 0 the world's again.
   4. `set_transform`: places the body's origin, keeps the velocity, wakes its
@@ -30,7 +28,6 @@
 """
 
 from std.math import cos, inf, nan, sin
-from std.time import perf_counter_ns
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
 from harness.runner import Suite
@@ -102,20 +99,7 @@ def steps[D: Int](mut w: World[D], n: Int):
 # 1. against World2
 
 
-@no_inline
-def square_minus(a: Real, b: Real) -> Real:
-    return a * a - b
-
-
-def built_with_fma() -> Bool:
-    """True if this build rounds `a * a - b` once: 2^-24 is left of
-    (1 + 2^-12)^2 - (1 + 2^-11), which is 0 when the square is rounded first."""
-    var one: Real = 1 if perf_counter_ns() > 0 else 2  # not known to the compiler
-    return square_minus(one + Real(1) / 4096, 1 + Real(1) / 2048) != 0
-
-
 def check_world2(mut s: Suite) raises:
-    var fma = built_with_fma()
     for seed in range(1, 4):
         var a = World[2](Vec2(0, -10))
         var b = World2(Vec2(0, -10))
@@ -148,7 +132,6 @@ def check_world2(mut s: Suite) raises:
             a.set_can_sleep(ia[k], False)
             b.set_can_sleep(ib[k], False)
         var differ = -1
-        var apart: Real = 0
         for t in range(600):
             if t % 2 == 0:
                 var k = 2 + Int(rng.next_u32() % 20)
@@ -200,14 +183,8 @@ def check_world2(mut s: Suite) raises:
             b.step(DT)
             if differ < 0 and a.hash() != b.hash():
                 differ = t
-            if t < 60:
-                for k in range(22):
-                    var d = a.c[ia[k].slot] - b.c[ib[k].slot]
-                    apart = max(apart, abs(d[0]), abs(d[1]))
         var tag = "World[2] and World2 after the same calls, seed " + String(seed)
-        s.check(differ < 0 or fma, tag + ": first step that differs " + String(differ))
-        # 12 seeds with FMA: 1 cm apart after 77 steps at the earliest
-        s.check(apart < 0.01, tag + ": " + String(apart) + " m apart in the first second")
+        s.check(differ < 0, tag + ": first step that differs " + String(differ))
 
 
 # ----------------------------------------------------------------------
