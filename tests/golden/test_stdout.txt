@@ -1959,7 +1959,7 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791672  two-way 0.0034571327
   at 1.125 s: clip 8 t 0.1875 weight 0.5 ; from clip 7 t 1.125 ;  at 3.5 s: clip 9 t 0.5 weight 1.0
   events 2 : 11 at tick 31   12 at tick 91 (sequence 3 )
   platform end x 4.0333266  box x 3.8322744  released at vx 1.9998794 ;  0.5 s later x 5.033253 (free flight 5.033266 ) y -0.3186464 ( -0.3084342 )
-[PASS] sequence_player - 8 / 8 checks
+[PASS] sequence_player - 20 / 20 checks
 --- tests/test_serialize.mojo ---
   blob bytes: 23266
 [PASS] serialize - 8 / 8 checks
