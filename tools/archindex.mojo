@@ -64,7 +64,7 @@ def join_dotted(parts: List[String], start: Int) -> String:
 def csv_contains(csv: String, item: String) -> Bool:
     if csv.byte_length() == 0:
         return False
-    var parts = csv.split(",")
+    var parts = List(csv.split(","))
     for p in parts:
         if String(p.strip()) == item:
             return True
@@ -78,7 +78,7 @@ def read_text(path: String) raises -> String:
 
 def read_lines(path: String) raises -> List[String]:
     var content = read_text(path)
-    var raw = content.splitlines()
+    var raw = List(content.splitlines())
     var out = List[String]()
     for r in raw:
         out.append(String(r))
