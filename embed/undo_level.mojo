@@ -18,6 +18,7 @@ from physics.body_image import read_flags
 from physics.body_set import BodyId
 from physics.joint_ext import JointRow
 from physics.joints6 import JointKind
+from embed.world_error import WorldError
 
 
 @fieldwise_init
@@ -124,7 +125,7 @@ struct Level(Movable):
     def names_nothing(self) -> Bool:
         return len(self.bodies) + len(self.grounds) + len(self.joints) + len(self.ropes) + len(self.cloths) + len(self.tanks) + len(self.ents) == 0
 
-    def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool) raises:
+    def add_body(mut self, world: EmbedWorld, h: Int64, existed: Bool) raises WorldError:
         if h in self.body_at:
             return
         var i = unpack_body(h).index()
@@ -157,7 +158,7 @@ struct Level(Movable):
             ref f = world.scene.colliders.fields[field_of(world, h)]
             self.add_ground(world, h, List(range(f.nbx * f.nbz)))
 
-    def add_entity(mut self, world: EmbedWorld, e: Entity, existed: Bool) raises:
+    def add_entity(mut self, world: EmbedWorld, e: Entity, existed: Bool) raises WorldError:
         """An entity and its body."""
         self._keep_entity(EntityBefore(e, existed, entity_row(world, e), due_of(world, e)))
         var id = world.ents.body(e)
@@ -172,7 +173,7 @@ struct Level(Movable):
         self.ent_at[pack_entity(x.e)] = len(self.ents)
         self.ents.append(x)
 
-    def is_behind(self, world: EmbedWorld) raises -> Bool:
+    def is_behind(self, world: EmbedWorld) raises WorldError -> Bool:
         """Is a named entity still in the ECS although its body, or that of one above it, was removed through the scene? It
         goes when the world looks at its entities the next time."""
         for x in self.ents:
@@ -202,7 +203,7 @@ struct Level(Movable):
             if self.grounds[k].take(b):
                 f.read_block(b, self.grounds[k].h)
 
-    def add_joint(mut self, world: EmbedWorld, slot: Int, existed: Bool) raises:
+    def add_joint(mut self, world: EmbedWorld, slot: Int, existed: Bool) raises WorldError:
         var row = joint_at_rest(world, slot)
         if not existed:
             row.joint.kind = JointKind.broken
@@ -221,7 +222,7 @@ struct Level(Movable):
         self.rope_at[r] = len(self.ropes)
         self.ropes.append(RopeBefore(r, rope^))
 
-    def add_cloth(mut self, world: EmbedWorld, c: Int, existed: Bool) raises:
+    def add_cloth(mut self, world: EmbedWorld, c: Int, existed: Bool) raises WorldError:
         if c in self.cloth_at:
             return
         var cloth = world.cloths[c].copy() if existed else WorldCloth.gone()
@@ -229,7 +230,7 @@ struct Level(Movable):
         self.cloth_at[c] = len(self.cloths)
         self.cloths.append(ClothBefore(c, cloth^))
 
-    def add_tank(mut self, world: EmbedWorld, t: Int, existed: Bool) raises:
+    def add_tank(mut self, world: EmbedWorld, t: Int, existed: Bool) raises WorldError:
         if t in self.tank_at:
             return
         self.tank_at[t] = len(self.tanks)

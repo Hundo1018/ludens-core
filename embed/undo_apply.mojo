@@ -20,6 +20,7 @@ from physics.islands import wake_islands
 from physics.joint_ext import JointRow
 from physics.joints6 import AngularDrive, JointKind
 from physics.rigid6 import QuatBody6
+from embed.world_error import WorldError
 
 
 struct Bodies(Movable):
@@ -28,7 +29,7 @@ struct Bodies(Movable):
     var gone: List[Bool]  # by slot; empty for none
     var back: Dict[Int, Int64]
 
-    def __init__(out self, st: Step, world: EmbedWorld, undo: Bool) raises:
+    def __init__(out self, st: Step, world: EmbedWorld, undo: Bool) raises WorldError:
         """Raises when they cannot be."""
         self.gone = List[Bool]()
         self.back = Dict[Int, Int64]()
@@ -55,7 +56,7 @@ struct Bodies(Movable):
     def is_gone(self, i: Int) -> Bool:
         return len(self.gone) > 0 and self.gone[i]
 
-    def has(self, world: EmbedWorld, h: Int64) raises -> Bool:
+    def has(self, world: EmbedWorld, h: Int64) raises WorldError -> Bool:
         if h < 0:
             return False
         var i = unpack_body(h).index()
@@ -78,7 +79,7 @@ def look(st: Step, mut world: EmbedWorld):
             return
 
 
-def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
+def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises WorldError:
     """Raise when something done outside the log is in the way of the step."""
     ref sc = world.scene
     var then = Bodies(st, world, undo)
@@ -145,7 +146,7 @@ def check(st: Step, world: EmbedWorld, undo: Bool, f: Fields) raises:
             raise Error("UndoLog: a heightfield of this step was removed or replaced since, outside the log")
 
 
-def _check_ropes(edits: List[RopeEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
+def _check_ropes(edits: List[RopeEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises WorldError:
     var named = Dict[Int, Bool]()
     for r in edits:
         named[r.number] = True
@@ -168,7 +169,7 @@ def _check_ropes(edits: List[RopeEdit], then: Bodies, world: EmbedWorld, undo: B
                 raise Error("UndoLog: a rope made outside the log hangs on a body of this step")
 
 
-def _check_cloths(edits: List[ClothEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises:
+def _check_cloths(edits: List[ClothEdit], then: Bodies, world: EmbedWorld, undo: Bool) raises WorldError:
     var named = Dict[Int, Bool]()
     for c in edits:
         named[c.number] = True
@@ -191,7 +192,7 @@ def _check_cloths(edits: List[ClothEdit], then: Bodies, world: EmbedWorld, undo:
                 raise Error("UndoLog: a cloth made outside the log is held by a body of this step")
 
 
-def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
+def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises WorldError:
     if not world.is_alive(h):
         raise Error("UndoLog: a body of this step was removed since, outside the log")
     var now = MeshPart(world, unpack_body(h).index())
@@ -204,7 +205,7 @@ def _check_mesh(m: MeshEdit, h: Int64, world: EmbedWorld) raises:
         raise Error("UndoLog: a mesh of this step was replaced since, outside the log")
 
 
-def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
+def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises WorldError:
     """Put the world on the side of the step from before it (`undo`) or after it."""
     var now = st.tick >= 0 and st.tick == world.tick  # no tick since: who slept on that side sleeps again, exactly so,
     var exact = now
@@ -277,7 +278,7 @@ def apply(mut st: Step, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
         wake_islands(world.scene.bset, wake)
 
 
-def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, now: Bool, f: Fields, moved: List[Int]) raises:
+def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, now: Bool, f: Fields, moved: List[Int]) raises WorldError:
     """What follows an entity or body (slots `moved`) that the step put somewhere goes along at once, wherever that is by
     now, and not with the speed that would take it there in the next tick. Only one that was on its way there on that
     side too, in this same tick, stays."""
@@ -294,7 +295,7 @@ def _apply_places(st: Step, mut world: EmbedWorld, undo: Bool, now: Bool, f: Fie
     world._put_carried(ids, stay)
 
 
-def _apply_joints(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, there: Bool, mut wake: List[Int]) raises:
+def _apply_joints(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, there: Bool, mut wake: List[Int]) raises WorldError:
     """The joints that are there afterwards, or those that are not: bodies come and go in between."""
     var slots = List[Int]()
     var rows = List[JointRow]()
@@ -311,7 +312,7 @@ def _apply_joints(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, there:
     world.scene.set_joint_rows(slots, rows)
 
 
-def _apply_bodies(mut st: Step, mut world: EmbedWorld, undo: Bool, mut cold: List[Int], mut wake: List[Int]) raises:
+def _apply_bodies(mut st: Step, mut world: EmbedWorld, undo: Bool, mut cold: List[Int], mut wake: List[Int]) raises WorldError:
     """Bodies removed, made, or given another shape."""
     var gone = List[Int]()
     for e in st.bodies:
@@ -372,7 +373,7 @@ def _in_use(world: EmbedWorld, r: ColliderRow) -> Bool:
     return False
 
 
-def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32, asset: UInt64) raises:
+def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32, asset: UInt64) raises WorldError:
     if user != world.get_user(h):
         world.set_user(h, user)
     if material != world.get_material(h):
@@ -381,7 +382,7 @@ def _put_host(mut world: EmbedWorld, h: Int64, user: UInt64, material: UInt32, a
         world.set_asset(h, asset)
 
 
-def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut cold: List[Int], mut wake: List[Int]) raises:
+def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut cold: List[Int], mut wake: List[Int]) raises WorldError:
     """Bodies changed in place."""
     for e in st.bodies:
         if e.span.n == 0:
@@ -404,7 +405,7 @@ def _apply_fields(st: Step, mut world: EmbedWorld, undo: Bool, f: Fields, mut co
             wake.append(i)
 
 
-def _apply_extra(x: Extra, bodies: List[BodyEdit], mut world: EmbedWorld, undo: Bool, mut wake: List[Int]) raises:
+def _apply_extra(x: Extra, bodies: List[BodyEdit], mut world: EmbedWorld, undo: Bool, mut wake: List[Int]) raises WorldError:
     ref sc = world.scene
     for m in x.meshes:
         var i = unpack_body(bodies[m.body].handle).index()
@@ -431,7 +432,7 @@ def _apply_extra(x: Extra, bodies: List[BodyEdit], mut world: EmbedWorld, undo: 
         _put_material(world, m.index, m.before if undo else m.after)
 
 
-def _put_part(mut world: EmbedWorld, i: Int, p: MeshPart) raises:
+def _put_part(mut world: EmbedWorld, i: Int, p: MeshPart) raises WorldError:
     ref sc = world.scene
     if len(p.kin) > 0:
         sc._put_kin(i, p.kin.copy(), p.kin_at)

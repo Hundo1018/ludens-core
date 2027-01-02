@@ -205,7 +205,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
   gen_bindings: up to date (164 functions);  rust host hash 9b756d9c2af11635  c host hash 9b756d9c2af11635
-[PASS] capi - 156 / 156 checks
+[PASS] capi - 157 / 157 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63712 bytes ( 522 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows
@@ -528,7 +528,7 @@ state_io snapshot of the pair: 16744 bytes
   crowd: spawn/orca time 4.2333336 min sep -0.57427394 late 0.05675167
   crowd: spawn/rvo time 4.3333335 min sep -0.56428266 late 0.09153372
   crowd: spawn/force time 7.7000003 min sep -0.5642853 late 0.088178396
-[PASS] crowd - 52 / 52 checks
+[PASS] crowd - 55 / 55 checks
 --- tests/test_cylinder.mojo ---
   rolling down 20 deg: 8 segments 2.2345428  16 segments 2.2345424  analytic 2/3 g sin 2.2345319
   standing r 0.3 hl 0.7 on a 16-gon base: y 0.6998984  axis y 1.0
@@ -2699,7 +2699,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 5461
 [PASS] relations_join - 7 / 7 checks
 --- tests/test_spin_stability.mojo ---
-[PASS] spin_stability - 14 / 14 checks
+[PASS] spin_stability - 17 / 17 checks
 --- tests/test_tendon_wrap.mojo ---
   symmetric d 1.0 r 0.5 : tendon 2.2556495666503906  hand 2.2556503
   symmetric d 2.0 r 0.5 : tendon 4.125663757324219  hand 4.125663601349496
@@ -2748,7 +2748,7 @@ relations_join: edges at the end 179 despawns 480 has checks 432000 join rows 54
   car at 60 m/s over the crack: lowest chassis bottom 0.1886 final x 126.5571 up 0.9998 | CCD off: 0.1886 126.5571
   the same drive without the crack: final x 126.5538 up 0.9998 | speed 1 s after the crack 44.8132 flat 44.8129
   car dropped at 80 m/s: lowest chassis bottom 0.0 up 1.0 | CCD off: 0.0
-  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 23
+  debris of six cubes: at least 12 fragments each; crossed the wall with CCD 0 , without 25
   NaN velocity: quarantined 1 times; its position finite True ; the other bullet's largest x -0.1249
   three walls 0.3 m apart at 2 m a step: largest x with CCD -0.1249 , without -0.1249
   one-triangle wall: largest x with CCD -0.0999 , without -0.0999
@@ -3174,3 +3174,5 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] rays on a heightfield's grid lines - 37 / 37 checks
 --- tests/test_soft_load.mojo ---
 [PASS] loads on soft bodies - 22 / 22 checks
+--- tests/test_soft_on_board.mojo ---
+[PASS] soft_on_board - 26 / 26 checks

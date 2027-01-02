@@ -3395,6 +3395,18 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         for ref jt in self.joints:
             if _scaled_linear(jt.kind) and self.bset.is_dynamic(jt.a) and self.bset.is_dynamic(jt.b):
                 _uf_union(parent, jt.a, jt.b)
+        var ride = self._scratch.scratch[Real](n, 0)
+        # A soft body weighs on what it touched in the last step (#515), not on what it hits now. It holds nothing up:
+        # what lies on it alone is not scaled.
+        for s in range(len(self.softs)):
+            var ms = Real(0)
+            for ref p in self.softs[s].pts:
+                if p.w > 0:
+                    ms += 1 / p.w
+            for b in self.softs[s].touched:
+                if self.bset.is_dynamic(b):
+                    var r = _uf_find(parent, b)
+                    ride[r] = max(ride[r], ms)
         # What holds a group up: a contact (a speculative one lands within this
         # step) or a joint with a body that is not dynamic.
         var held = self._scratch.scratch[Bool](n, False)
@@ -3407,7 +3419,7 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         var gmax = self._scratch.scratch[Real](n, 0)
         for i in range(n):
             var r = _uf_find(parent, i)
-            gmax[r] = max(gmax[r], m[i])
+            gmax[r] = max(gmax[r], max(m[i], ride[i]))
         var prev = self._scratch.scratch[Real](len(self.bset.cscale), 1)
         for i in range(len(prev)):
             prev[i] = self.bset.cscale[i]

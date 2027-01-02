@@ -8,6 +8,7 @@ from gameplay.large_world import WorldPos
 from physics.serialize import BinReader, BinWriter
 from std.math import isfinite
 from std.memory import OwnedPointer
+from embed.world_error import WorldError
 
 
 @fieldwise_init
@@ -27,7 +28,7 @@ struct StreamSpec(Copyable, ImplicitlyCopyable, Movable):
     def gap(self) -> Float64:
         return self.unload_radius - self.load_radius
 
-    def check(self) raises:
+    def check(self) raises WorldError:
         if not (self.load_radius > 0) or not (self.unload_radius > self.load_radius) or not isfinite(self.unload_radius):
             raise Error("streaming: need 0 < load radius < unload radius, both finite")
         if self.budget < 0:
@@ -261,7 +262,7 @@ struct StreamState(Copyable, Movable):
             w.b.extend(p.has[].bytes.copy())
 
     @staticmethod
-    def read(mut r: BinReader, joints: Int, ropes: Int, cloths: Int) raises -> Self:
+    def read(mut r: BinReader, joints: Int, ropes: Int, cloths: Int) raises WorldError -> Self:
         """`joints`, `ropes`, `cloths`: how many the world has."""
         var out = Self()
         var bits = _below(r, 4)
@@ -325,19 +326,19 @@ def _wd(mut w: BinWriter, x: Float64):
     w.wi(Int(x.to_bits()))
 
 
-def _rd(mut r: BinReader) raises -> Float64:
+def _rd(mut r: BinReader) raises WorldError -> Float64:
     var u = UInt64(r.ri())
     return Pointer(to=u).unsafe_bitcast[Float64]()[]
 
 
-def _below(mut r: BinReader, most: Int) raises -> Int:
+def _below(mut r: BinReader, most: Int) raises WorldError -> Int:
     var n = r.ri()
     if n < 0 or n >= most:
         raise Error("load: bad number of an unloaded part")
     return n
 
 
-def _count(mut r: BinReader, each: Int) raises -> Int:
+def _count(mut r: BinReader, each: Int) raises WorldError -> Int:
     var n = r.ri()
     if n < 0 or n > (len(r.d) - r.at) // each:
         raise Error("load: length mismatch of an unloaded part")

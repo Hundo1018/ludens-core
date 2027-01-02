@@ -21,6 +21,7 @@ Path points carry a flag: `PathLink.offmesh` on a point means the segment that
 STARTS there is an off-mesh traversal (jump / ladder), not a walk.
 """
 
+from std.collections import BinaryHeap
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot
 from nav.navmesh import NavMesh, dist3
@@ -63,69 +64,17 @@ trait PathFinder(Movable, Deinitable):
         ...
 
 
-struct MinHeap(Movable, Sized):
-    """Binary min-heap of (key, id); ties broken by id so pops are
-    deterministic. Lazy deletion: callers skip stale entries."""
+@fieldwise_init
+struct SearchNode(Comparable, ImplicitlyCopyable):
+    """An entry of a search's open list: a graph node and its key. `BinaryHeap` pops its greatest element, so "less"
+    means "later": the smallest (key, id) comes out first, and ties by id make the pops deterministic. A search does not
+    remove an entry whose node got a smaller key; it skips the stale one when it comes out."""
 
-    var key: List[Real]
-    var id: List[Int]
+    var key: Real
+    var id: Int
 
-    def __init__(out self):
-        self.key = List[Real]()
-        self.id = List[Int]()
-
-    def __len__(self) -> Int:
-        return len(self.id)
-
-    def clear(mut self):
-        self.key.clear()
-        self.id.clear()
-
-    def _less(self, i: Int, j: Int) -> Bool:
-        if self.key[i] != self.key[j]:
-            return self.key[i] < self.key[j]
-        return self.id[i] < self.id[j]
-
-    def _swap(mut self, i: Int, j: Int):
-        var k = self.key[i]
-        self.key[i] = self.key[j]
-        self.key[j] = k
-        var d = self.id[i]
-        self.id[i] = self.id[j]
-        self.id[j] = d
-
-    def push(mut self, k: Real, v: Int):
-        self.key.append(k)
-        self.id.append(v)
-        var i = len(self.id) - 1
-        while i > 0:
-            var p = (i - 1) // 2
-            if not self._less(i, p):
-                break
-            self._swap(i, p)
-            i = p
-
-    def pop(mut self) -> Int:
-        var top = self.id[0]
-        var last = len(self.id) - 1
-        self._swap(0, last)
-        _ = self.key.pop()
-        _ = self.id.pop()
-        var i = 0
-        var n = len(self.id)
-        while True:
-            var l = 2 * i + 1
-            var r = l + 1
-            var m = i
-            if l < n and self._less(l, m):
-                m = l
-            if r < n and self._less(r, m):
-                m = r
-            if m == i:
-                break
-            self._swap(i, m)
-            i = m
-        return top
+    def __lt__(self, o: Self) -> Bool:
+        return self.key > o.key if self.key != o.key else self.id > o.id
 
 
 def _cross2(u: Vec3, v: Vec3) -> Real:
@@ -204,7 +153,7 @@ struct PolyFunnel(PathFinder):
     var stamp: List[Int]
     var closed: List[Int]
     var gen: Int
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
 
     def __init__(out self, smooth: Bool = True):
         self.smooth = smooth
@@ -215,7 +164,7 @@ struct PolyFunnel(PathFinder):
         self.stamp = List[Int]()
         self.closed = List[Int]()
         self.gen = 0
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
 
     def _reset(mut self, n: Int):
         if len(self.g) != n:
@@ -244,10 +193,10 @@ struct PolyFunnel(PathFinder):
         self.pos[sp] = start
         self.parent_link[sp] = -1
         self.stamp[sp] = gen
-        self.heap.push(dist3(start, goal), sp)
+        self.heap.push(SearchNode(dist3(start, goal), sp))
         var reached = False
         while len(self.heap) > 0:
-            var p = self.heap.pop()
+            var p = self.heap.pop().id
             if self.closed[p] == gen:
                 continue
             self.closed[p] = gen
@@ -280,7 +229,7 @@ struct PolyFunnel(PathFinder):
                     self.g[q] = ng
                     self.pos[q] = entry
                     self.parent_link[q] = l
-                    self.heap.push(ng + h, q)
+                    self.heap.push(SearchNode(ng + h, q))
         if not reached:
             res.append(-1)
             return res^
@@ -418,7 +367,7 @@ struct GridAStar(PathFinder):
     var stamp: List[Int]
     var closed: List[Int]
     var gen: Int
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
 
     def __init__(out self):
         self.g = List[Real]()
@@ -427,7 +376,7 @@ struct GridAStar(PathFinder):
         self.stamp = List[Int]()
         self.closed = List[Int]()
         self.gen = 0
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
 
     def find(mut self, mesh: NavMesh, start: Vec3, goal: Vec3) -> NavPath:
         var out = NavPath()
@@ -452,10 +401,10 @@ struct GridAStar(PathFinder):
         self.g[ss] = 0
         self.parent[ss] = -1
         self.stamp[ss] = gen
-        self.heap.push(dist3(mesh.field.world_floor(ss), goal_c), ss)
+        self.heap.push(SearchNode(dist3(mesh.field.world_floor(ss), goal_c), ss))
         var reached = False
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -474,7 +423,7 @@ struct GridAStar(PathFinder):
                     self.g[v] = ng
                     self.parent[v] = u
                     self.parent_om[v] = -1
-                    self.heap.push(ng + dist3(mesh.field.world_floor(v), goal_c), v)
+                    self.heap.push(SearchNode(ng + dist3(mesh.field.world_floor(v), goal_c), v))
             for e in range(len(om[0])):
                 if om[0][e] != u:
                     continue
@@ -487,7 +436,7 @@ struct GridAStar(PathFinder):
                     self.g[v] = ng
                     self.parent[v] = u
                     self.parent_om[v] = om[3][e]
-                    self.heap.push(ng + dist3(mesh.field.world_floor(v), goal_c), v)
+                    self.heap.push(SearchNode(ng + dist3(mesh.field.world_floor(v), goal_c), v))
         if not reached:
             return out^
         var rev = List[Int]()
@@ -515,14 +464,14 @@ struct FlowField(Movable):
     var cost: List[Real]
     var next: List[Int]
     var next_om: List[Int]
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
 
     def __init__(out self):
         self.goal = -1
         self.cost = List[Real]()
         self.next = List[Int]()
         self.next_om = List[Int]()
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
 
     def build(mut self, mesh: NavMesh, goal: Vec3) -> Bool:
         """Returns False when the goal is not on the mesh."""
@@ -538,9 +487,9 @@ struct FlowField(Movable):
         var done = List[Bool](length=n, fill=False)
         self.heap.clear()
         self.cost[self.goal] = 0
-        self.heap.push(0, self.goal)
+        self.heap.push(SearchNode(0, self.goal))
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if done[u]:
                 continue
             done[u] = True
@@ -554,7 +503,7 @@ struct FlowField(Movable):
                     self.cost[v] = nc
                     self.next[v] = u
                     self.next_om[v] = -1
-                    self.heap.push(nc, v)
+                    self.heap.push(SearchNode(nc, v))
             # off-mesh edge v -> u: v's next hop is u through the link
             for e in range(len(om[0])):
                 if om[1][e] != u:
@@ -567,7 +516,7 @@ struct FlowField(Movable):
                     self.cost[v] = nc
                     self.next[v] = u
                     self.next_om[v] = om[3][e]
-                    self.heap.push(nc, v)
+                    self.heap.push(SearchNode(nc, v))
         return True
 
     def cost_at(self, mesh: NavMesh, p: Vec3) -> Real:
