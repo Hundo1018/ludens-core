@@ -872,7 +872,6 @@ struct FlipWater[D: Int](Copyable, Movable):
         var nx = self.nx
         var ny = self.ny
         var nz = self.nz
-        var nc = nx * ny * nz
         self.trace.begin("equation")
         var solid = len(open) > 0
         var op = BoxPoisson[Self.D](nx, ny, nz)
