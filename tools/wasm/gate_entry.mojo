@@ -11,6 +11,9 @@
     spinning capsules, boxes and a hanging chain of joints with angle limits. Its angles come from
     `sin`, `cos`, `acos` and `atan2` (#468).
 
+  * `gate_moves`: a character in 2D and one in 3D under 1200 ticks of random input with the wall slide, wall
+    jump and dash on (`gameplay.movement`, #175).
+
 Each returns one hash. Native, `main` prints them; wasm64, `gate_*` are exports:
 
   pixi run wasm-gate          # builds this entry for both targets and compares
@@ -24,6 +27,10 @@ from physics.solver6 import ContactScene6
 from physics.softbody import SoftBody
 from embed.world import fnv1a
 from gameplay.rules import Actor, EffectDef, FX, Rules, actor_to_bytes
+from collision.walk_scene import WalkScene, WalkV
+from gameplay.character import CharacterControllerOf
+from gameplay.movement import MoverOf
+from gameplay.world_walk import WorldWalk
 from geometry.vec import Vec2
 from physics2d.dim_world import World
 from physics2d.shape2d import Poly2, Rot2
@@ -186,6 +193,59 @@ def mixed_hash() raises -> UInt64:
     return w.hash()
 
 
+def wander[W: WalkScene](mut sc: W, mut bytes: List[UInt8]):
+    """Random input for 1200 ticks; the position and mode of every tick go into `bytes`."""
+    var at = WalkV[W.Dim](0)
+    at[1] = 1
+    var m = MoverOf[W.Dim](CharacterControllerOf[W.Dim](at))
+    m.cfg.max_jumps = 2
+    m.moves.slide_speed = 1.5
+    m.moves.jump_out = 5
+    m.moves.dash_speed = 15
+    var g = WalkV[W.Dim](0)
+    g[1] = -9.8
+    var seed = UInt32(7)
+    var wish = WalkV[W.Dim](0)
+    for t in range(1200):
+        seed = seed * 1664525 + 1013904223
+        var k = Int(seed >> 24)
+        if t % 20 == 0:
+            wish[0] = Real(k % 7) - 3
+            comptime if W.Dim == 3:
+                wish[2] = Real(k % 5) - 2
+        m.update(sc, wish, k % 16 == 0, k % 4 != 0, Real(1.0 / 60.0), g, [], False, k % 64 == 1)
+        for j in range(W.Dim):
+            var b = bitcast[DType.uint32, 1](m.cc.position[j])
+            for i in range(4):
+                bytes.append(UInt8((b >> UInt32(8 * i)) & 0xFF))
+        bytes.append(UInt8(m.mode.code()))
+
+
+def moves_hash() raises -> UInt64:
+    var bytes = List[UInt8]()
+    var w = World[2](Vec2(0, -9.8))
+    var sc = ContactScene6[QuatBody6]()
+    # a floor, two tall walls, a slab to dash and jump over
+    var centre: List[Vec3] = [Vec3(0, -1, 0, 0), Vec3(-4, 10, 0, 0), Vec3(4, 10, 0, 0), Vec3(1, 0.5, 0, 0)]
+    var half: List[Vec3] = [Vec3(30, 1, 30, 0), Vec3(1, 10, 30, 0), Vec3(1, 10, 30, 0), Vec3(0.2, 0.5, 1, 0)]
+    for i in range(4):
+        _ = w.add_body(Poly2.box(half[i][0], half[i][1]), Vec2(centre[i][0], centre[i][1]), Rot2.identity(), Motion.static)
+        _ = sc.add(QuatBody6.at_rest(centre[i], Inertia3.box(1, 1, 1, 1)), half[i], True)
+    var flat = WorldWalk(w)
+    wander(flat, bytes)
+    wander(sc, bytes)
+    _ = w^
+    return fnv1a(bytes)
+
+
+@export
+def gate_moves() abi("C") -> UInt64:
+    try:
+        return moves_hash()
+    except:
+        return 0
+
+
 @export
 def gate_mixed() abi("C") -> UInt64:
     try:
@@ -221,3 +281,4 @@ def main() raises:
     print("world2d ", hex(world2d_hash()))
     print("hurt    ", hex(hurt_hash()))
     print("mixed   ", hex(mixed_hash()))
+    print("moves   ", hex(moves_hash()))
