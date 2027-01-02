@@ -14,7 +14,8 @@ added to the radius, so the polygon is as far outside as inside.
 `tests/test_dim_capsule_mixed.mojo` measures it.
 """
 
-from std.math import acos, atan2, cos, sin, sqrt
+from std.math import acos, atan2, sqrt
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec2, Vec3, dot
 from .collide2d import LINEAR_SLOP
 from .shape2d import Poly2, dot2, len2, norm2, right_perp

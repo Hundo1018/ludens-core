@@ -9,10 +9,13 @@ place allowed to import them (for non-f32 types).
 
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = "diag geometry numerics spatial procedural fluid ecs scheduler collision nav physics ai gameplay embed".split()
+# every engine package of the layer table, so that a new one is not missed (physics2d was, #468)
+with open(ROOT / "scripts/arch_layers.toml", "rb") as _f:
+    PACKAGES = sorted(tomllib.load(_f)["layers"])
 ALLOWED = {"geometry/trig.mojo"}
 IMPORT = re.compile(r"^\s*from\s+std\.math\s+import\s+(.+)$", re.M)
 QUALIFIED = re.compile(r"\bstd\.math\.(sin|cos)\b")
@@ -34,8 +37,9 @@ def selftest() -> int:
         ("from std.math import sqrt, floor\nfrom geometry.trig import sin, cos\n", []),
         ("x = std.math.sin(1.0)\n", ["sin"]),
     ]
-    ok = all(violations(t) == want for t, want in cases)
-    print(f"[{'PASS' if ok else 'FAIL'}] trig-check selftest - {len(cases)} cases")
+    missing = [d.name for d in ROOT.iterdir() if (d / "__init__.mojo").exists() and d.name not in {*PACKAGES, "harness"}]
+    ok = all(violations(t) == want for t, want in cases) and not missing
+    print(f"[{'PASS' if ok else 'FAIL'}] trig-check selftest - {len(cases)} cases, packages not looked at: {missing or 'none'}")
     return 0 if ok else 1
 
 
