@@ -205,7 +205,7 @@ broadphase items before / after removing 400: 401 1   re-added box slot 1  y 0.2
 [PASS] camera_spring - 8 / 8 checks
 --- tests/test_capi.mojo ---
   gen_bindings: up to date (164 functions);  rust host hash 9b756d9c2af11635  c host hash 9b756d9c2af11635
-[PASS] capi - 156 / 156 checks
+[PASS] capi - 157 / 157 checks
 --- tests/test_capture.mojo ---
   120 frames, 4 keyframes: 63712 bytes ( 522 per frame incl. keyframes )
   draw_frame(100): 18 commands = 5 body points + 13 contact arrows

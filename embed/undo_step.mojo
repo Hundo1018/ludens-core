@@ -45,6 +45,7 @@ from physics.body_image import BodyImage, read_flags
 from physics.joint_ext import JointRow
 from physics.joints6 import JointKind
 from physics.rigid6 import placed_shape, Pose6, QuatBody6
+from embed.world_error import WorldError
 
 comptime REST_BLOCK = 256  # bodies whose sleep state is compared at once
 
@@ -175,7 +176,7 @@ struct Extra(Movable):
         self.materials = List[MaterialEdit]()
         self.drives = List[List[DriveRow]]()
 
-    def add(mut self, world: EmbedWorld, row: SlotRow, part: List[MeshPart]) raises -> Int:
+    def add(mut self, world: EmbedWorld, row: SlotRow, part: List[MeshPart]) raises WorldError -> Int:
         """`row` is a body of `world`, now or earlier in the same transaction; `part` (none or one) is of the same time."""
         var kept = self.shelf.copy_geometry(world.scene.colliders, row.shape)
         var im = BodyImage[QuatBody6](
@@ -379,7 +380,7 @@ struct Step(Movable):
 # ------------------------------------------------------------------ recording
 
 
-def close(level: Level, world: EmbedWorld, f: Fields) raises -> Step:
+def close(level: Level, world: EmbedWorld, f: Fields) raises WorldError -> Step:
     """What changed since `level` was opened."""
     var st = Step(level.name, level.merge_key)
     st.tick = level.tick if world.tick == level.tick else -1
@@ -429,7 +430,7 @@ def close(level: Level, world: EmbedWorld, f: Fields) raises -> Step:
     return st^
 
 
-def _close_body(mut st: Step, level: Level, b: BodyBefore, world: EmbedWorld, f: Fields, turned: Bool) raises:
+def _close_body(mut st: Step, level: Level, b: BodyBefore, world: EmbedWorld, f: Fields, turned: Bool) raises WorldError:
     var i = unpack_body(b.handle).index()
     var there = world.is_alive(b.handle)
     if not b.existed and not there:
@@ -508,7 +509,7 @@ def _close_grounds(mut st: Step, level: Level, world: EmbedWorld):
             st.more[0].grounds.append(out^)
 
 
-def _close_joints(mut st: Step, level: Level, world: EmbedWorld, f: Fields) raises:
+def _close_joints(mut st: Step, level: Level, world: EmbedWorld, f: Fields) raises WorldError:
     ref sc = world.scene
     for j in level.joints:
         _close_joint(st, level, j.slot, j.row, world, f)
@@ -527,7 +528,7 @@ def _close_joints(mut st: Step, level: Level, world: EmbedWorld, f: Fields) rais
         _close_joint(st, level, c, old, world, f)
 
 
-def _close_joint(mut st: Step, level: Level, slot: Int, was: JointRow, world: EmbedWorld, f: Fields) raises:
+def _close_joint(mut st: Step, level: Level, slot: Int, was: JointRow, world: EmbedWorld, f: Fields) raises WorldError:
     var now = joint_at_rest(world, slot)
     var e = JointEdit(slot, st.diffs.record(f.joint, was, now), NOBODY, NOBODY, NOBODY, NOBODY)
     if e.span.n == 0 and st.merge_key == 0:
@@ -576,7 +577,7 @@ def _close_rest(mut st: Step, level: Level, world: EmbedWorld):
                 st.rest.append(SleepEdit(i, a, b, 0, 0))
 
 
-def mark_rest(mut st: Step, world: EmbedWorld, f: Fields) raises:
+def mark_rest(mut st: Step, world: EmbedWorld, f: Fields) raises WorldError:
     """Keep how the bodies in `rest` stand before and after the step, which ends in the world as it is now. `apply` puts
     nobody to sleep who does not stand like that afterwards. What the first part of a drag has kept (`join`) stays: the
     game may have moved a body between the two parts."""
@@ -609,7 +610,7 @@ def mark_rest(mut st: Step, world: EmbedWorld, f: Fields) raises:
             r.at_before = stand(st.more[0].images[e.before].im.row)
 
 
-def join(mut a: Step, b: Step, f: Fields) raises -> Bool:
+def join(mut a: Step, b: Step, f: Fields) raises WorldError -> Bool:
     """Make `a` followed by `b`, which ends in the world as it is now, one step (`mark_rest` is still to do). False, with `a`
     as it was, when they are not two parts of one drag: the same merge key, the same bodies and joints, and nothing made,
     removed or given another shape."""
