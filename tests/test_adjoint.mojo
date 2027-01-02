@@ -1,4 +1,4 @@
-# tier: component
+# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
 """Compile-time adjoint generation (architecture law v3).
 
 `physics/adjoint.mojo` describes one integration step as a small program and
@@ -34,7 +34,6 @@ only observable here that can see any of it.
 """
 
 from harness.runner import Suite
-from harness.target import FUSED_PRODUCTS
 from geometry.vec import Real
 from geometry.field import RealF, DualReal, DualBatch, Tape, RevReal, rev_seed
 from harness.adjoint_cases import DRAG_PROGRAM, drag_generated, drag_rollout, run_program
@@ -137,9 +136,7 @@ def _drag(mut s: Suite):
         if g[1] != 0:
             bounced += 1
     s.check(same, "6 flights: values and gradients are finite")
-    # The unrolled program rounds a product and a sum once where the machine
-    # can; a tape's operations are apart, so there the two are only close.
-    s.check(apart <= (1e-3 if FUSED_PRODUCTS else 0.0), "value and gradient equal to the tape's, bit for bit without fused products")
+    s.check(apart == 0, "value and gradient equal to the tape's, bit for bit")
     s.check(bounced >= 3, "the ground is part of it: the height it starts at matters")
     s.check(worst < 2e-3, "and forward mode agrees")
 

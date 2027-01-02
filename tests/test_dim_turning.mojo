@@ -1,7 +1,7 @@
 # tier: integration
 """Bodies that turn fast or touch at the start of the tick (ROADMAP 17.107
 step 3, #334, #335, #382): what the contact margin, the memory of a one-way row
-and the sweep of `World[D]`, `World2` and `MixedWorld` have to hold.
+and the sweep of `World[D]` and `MixedWorld` have to hold.
 
   1. A long capsule or box that turns lands on a row of tiles, solid and
      one-way, on one-way bodies: none of 600 gets through. Its end comes down
@@ -46,7 +46,6 @@ from physics2d.dim_math import push_both, rub_both
 from physics2d.dim_mixed import MixedWorld
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2
-from physics2d.world2d import World2
 
 comptime DT: Real = 1.0 / 60.0
 comptime DEG: Real = 3.14159265358979 / 180.0
@@ -104,18 +103,6 @@ def falls_2d(s: Landing, kind: Tile) raises -> Bool:
     for _ in range(60):
         w.step(DT)
         if w.c[b][1] < 0:
-            return True
-    return False
-
-
-def falls_old(s: Landing, kind: Tile) raises -> Bool:
-    var w = World2(Vec2(0, -10))
-    w.set_tiles(row(s.cell, kind))
-    var b = w.add_body(s.flat(), s.at, Rot2.from_angle(s.angle), .dynamic)
-    w.set_velocity(b, s.v)
-    for _ in range(60):
-        w.step(DT)
-        if w.c[b.slot][1] < 0:
             return True
     return False
 
@@ -371,17 +358,15 @@ def main() raises:
     # 1. landings
     for kind in [Tile.solid, Tile.one_way]:
         var name = String("solid tiles" if kind == Tile.solid else "one-way tiles")
-        var n: List[Int] = [0, 0, 0, 0]
+        var n: List[Int] = [0, 0, 0]
         for k in range(600):
             var l = Landing(k)
             n[0] += Int(falls_2d(l, kind))
-            n[1] += Int(falls_old(l, kind))
-            n[2] += Int(falls_3d(l, kind, False))
-            n[3] += Int(falls_3d(l, kind, True))
+            n[1] += Int(falls_3d(l, kind, False))
+            n[2] += Int(falls_3d(l, kind, True))
         s.eqi(n[0], 0, name + ": of 600 turning 2D capsules get through")
-        s.eqi(n[1], 0, name + ": in World2")
-        s.eqi(n[2], 0, name + ": 3D capsules across the plane")
-        s.eqi(n[3], 0, name + ": 3D boxes across the plane")
+        s.eqi(n[1], 0, name + ": 3D capsules across the plane")
+        s.eqi(n[2], 0, name + ": 3D boxes across the plane")
     var through = 0
     for k in range(600):
         through += Int(falls_on_platforms(Landing(k)))

@@ -11,7 +11,7 @@ of two slopes, the crest before a slope, a slope on a wall (#345;
      any angle and are pressed 5 or 20 mm on: a contact holds them, and none
      says that they are deeper than that. At a line between two cells it did,
      up to 1.7 m, and the solver threw the body off.
-  3. A ball and a box of `World[2]` and a ball of `World2` pass the top of a
+  3. A ball and a box of `World[2]` pass the top of a
      roof and the crest of a slope at 0 to 2 m/s. They get as deep into it as
      into a polygon of the same outline, to within 1 mm, and stay on top at
      0 m/s.
@@ -31,7 +31,6 @@ from geometry.vec import Real, Vec2
 from physics2d.distance2d import distance
 from physics2d.shape2d import Poly2, Rot2, Xf2, dot2, len2
 from physics2d.dim_world import Material, World
-from physics2d.world2d import World2
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile, TileGrid2, collide_tile
 
@@ -234,23 +233,6 @@ def passes(roof: Bool, ball: Bool, size: Real, v: Real, tiles: Bool) raises -> T
     return (deep, w.c[e.slot][1])
 
 
-def rolls(roof: Bool, size: Real, v: Real, tiles: Bool) raises -> Tuple[Real, Real]:
-    """`passes` for a ball of `World2`."""
-    var w = World2(Vec2(0, -10))
-    if tiles:
-        w.set_tiles(ground(roof))
-    else:
-        _ = w.add_body(outline(roof), Vec2(0, 0), Rot2.identity(), Motion.static, 1)
-    var at = Vec2(1, 1.001 + size) if roof else Vec2(-0.5, size)
-    var e = w.add_body(Poly2.circle(Vec2(0, 0), size), at, Rot2.identity(), Motion.dynamic, 1)
-    w.v[e.slot] = Vec2(v, 0)
-    var deep: Real = 0
-    for _ in range(60):
-        w.step(DT)
-        deep = max(deep, into(roof, Poly2.circle(w.position(e), size)))
-    return (deep, w.position(e)[1])
-
-
 def stands_still(seed: Int) raises -> Int:
     """A body flies into a random map of 6 x 6 m. The most ticks in a row, of
     40, in which it stands still though it has speed."""
@@ -355,12 +337,6 @@ def main() raises:
                     s.check(a[0] < b[0] + 0.001, what + ": " + String(a[0] * 1000) + " mm deep, on a polygon " + String(b[0] * 1000))
                     if roof and v == 0:
                         s.check(a[1] > 0.999 + size, what + " stays on top: " + String(a[1]))
-                    if ball:
-                        var c = rolls(roof, size, v, True)
-                        var d = rolls(roof, size, v, False)
-                        s.check(c[0] < d[0] + 0.001, "World2, " + what + ": " + String(c[0] * 1000) + " mm deep, on a polygon " + String(d[0] * 1000))
-                        if roof and v == 0:
-                            s.check(c[1] > 0.999 + size, "World2, " + what + " stays on top: " + String(c[1]))
 
     # 4. random flights
     for seed in [830, 1307, 2934, 3517, 3706, 5379]:

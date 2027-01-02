@@ -42,6 +42,8 @@ the next N - 1; one at t + N lands. Periodic effects use `damage`: poison
 neither gives it nor is refused.
 """
 
+from diag.bytes import put, take
+
 comptime FX = 1000  # fixed point: 1.0 == 1000
 
 
@@ -512,55 +514,43 @@ struct Rules(Movable):
                 i += 1
 
 
-def _put(mut b: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(b: List[UInt8], mut at: Int) raises -> Int:
-    if at + 8 > len(b):
-        raise Error("rules: truncated state")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[at + k]) << UInt64(8 * k)
-    at += 8
-    return Int(u)
+    return take[DType.int](b, at, "rules: truncated state")
 
 
 def actor_to_bytes(a: Actor) -> List[UInt8]:
     var b = List[UInt8]()
     var n = len(a.attrs.base)
-    _put(b, n)
+    put(b, n)
     for i in range(n):
-        _put(b, a.attrs.base[i])
-        _put(b, a.attrs.lo[i])
-        _put(b, a.attrs.hi[i])
-    _put(b, a.attrs.modifier_count())
+        put(b, a.attrs.base[i])
+        put(b, a.attrs.lo[i])
+        put(b, a.attrs.hi[i])
+    put(b, a.attrs.modifier_count())
     for m in a.attrs.mods:
         if m.attr < 0:
             continue
-        _put(b, m.attr)
-        _put(b, m.op.code())
-        _put(b, m.value)
-        _put(b, m.source)
-        _put(b, m.priority)
-    _put(b, a.attrs.next_handle)
-    _put(b, a.attrs.mode.code())
-    _put(b, Int(a.tags))
-    _put(b, len(a.effects))
+        put(b, m.attr)
+        put(b, m.op.code())
+        put(b, m.value)
+        put(b, m.source)
+        put(b, m.priority)
+    put(b, a.attrs.next_handle)
+    put(b, a.attrs.mode.code())
+    put(b, Int(a.tags))
+    put(b, len(a.effects))
     for e in a.effects:
-        _put(b, e.def_id)
-        _put(b, e.source)
-        _put(b, e.expires)
-        _put(b, e.next_period)
-        _put(b, e.handle)
-        _put(b, e.started)
-    _put(b, a.shield)
-    _put(b, len(a.resist))
+        put(b, e.def_id)
+        put(b, e.source)
+        put(b, e.expires)
+        put(b, e.next_period)
+        put(b, e.handle)
+        put(b, e.started)
+    put(b, a.shield)
+    put(b, len(a.resist))
     for r in a.resist:
-        _put(b, r)
-    _put(b, 1 if a.dead else 0)
+        put(b, r)
+    put(b, 1 if a.dead else 0)
     return b^
 
 

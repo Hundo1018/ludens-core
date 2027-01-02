@@ -12,7 +12,8 @@ and the awake bodies at the end.
 from std.time import perf_counter_ns
 from harness.bench import BenchTable
 from geometry.vec import Real, Vec2
-from physics2d.world2d import World2
+from physics2d.dim_world import World
+from physics2d.shape2d import Poly2, Rot2
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
 
@@ -34,19 +35,19 @@ def tile_grid() raises -> TileGrid2:
     return g^
 
 
-def scene(mut w: World2, n: Int) raises:
+def scene(mut w: World[2], n: Int) raises:
     w.set_tiles(tile_grid())
     var cols = 50
     for i in range(n):
         var x = 3.0 + Real(i % cols) * 1.0 + Real((i // cols) % 2) * 0.25
         var y = 10.0 + Real(i // cols) * 1.1
         if i % 2 == 0:
-            _ = w.add_box(Vec2(x, y), 0.4, 0.4, Motion.dynamic)
+            _ = w.add_body(Poly2.box(0.4, 0.4), Vec2(x, y), Rot2.identity(), Motion.dynamic)
         else:
-            _ = w.add_circle(Vec2(x, y), 0.4, Motion.dynamic)
+            _ = w.add_body(Poly2.circle(Vec2(0, 0), 0.4), Vec2(x, y), Rot2.identity(), Motion.dynamic)
 
 
-def run(mut w: World2, ticks: Int) -> Int:
+def run(mut w: World[2], ticks: Int) -> Int:
     var t0 = Int(perf_counter_ns())
     for _ in range(ticks):
         w.step(DT)
@@ -56,10 +57,10 @@ def run(mut w: World2, ticks: Int) -> Int:
 def main() raises:
     var t = BenchTable("2D world on the same scene (17.106)")
     for n in [100, 500, 2000]:
-        var w = World2(Vec2(0, -9.8))
+        var w = World[2](Vec2(0, -9.8))
         scene(w, n)
         var fall = run(w, 300)
         var settle = run(w, 300)
-        t.add("World2, fall and pile (ticks 0-299), 65536-cell TileGrid2", n, "step", fall, 300)
-        t.add("World2, settled (ticks 300-599), " + String(w.awake_count()) + " awake", n, "step", settle, 300)
+        t.add("World[2], fall and pile (ticks 0-299), 65536-cell TileGrid2", n, "step", fall, 300)
+        t.add("World[2], settled (ticks 300-599), " + String(w.awake_count()) + " awake", n, "step", settle, 300)
     t.print_report()

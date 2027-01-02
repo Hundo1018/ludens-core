@@ -629,132 +629,48 @@ struct MacFluid[D: Int](Movable):
         and each sub-step is itself a conservative flux update, so the total is
         still conserved. Without sub-cycling the 17.61 k = 5 run goes to NaN
         within 3 steps (face speeds reach 1000 m/s against dx / dt = 3.75)."""
-        comptime if Self.D == 2:
-
-            var umax = Real(0)
-            for c in range(self.n * self.n):
-                umax = max(umax, max(abs(self.u[c]), abs(self.v[c])))
-            var need = 2 * umax * dt / self.dx
-            var sub = 1
-            if need > 1:
-                sub = Int(ceil(need))
-            var h = dt / Real(sub) / self.dx
-            self.flux_substeps += sub
-            for _ in range(sub):
-                self._flux_once(h)
-        else:
-
-            var umax = Real(0)
-            for c in range(self.cells()):
-                umax = max(umax, max(abs(self.u[c]), max(abs(self.v[c]), abs(self.w[c]))))
-            var need = 3 * umax * dt / self.dx
-            var sub = 1
-            if need > 1:
-                sub = Int(ceil(need))
-            var h = dt / Real(sub) / self.dx
-            self.flux_substeps += sub
-            for _ in range(sub):
-                self._flux_once(h)
+        var umax = Real(0)
+        for c in range(self.cells()):
+            umax = max(umax, abs(self.u[c]), abs(self.v[c]))
+            comptime if Self.D == 3:
+                umax = max(umax, abs(self.w[c]))
+        var need = Real(Self.D) * umax * dt / self.dx
+        var sub = Int(ceil(need)) if need > 1 else 1
+        var h = dt / Real(sub) / self.dx
+        self.flux_substeps += sub
+        for _ in range(sub):
+            self._flux_once(h)
 
     def _flux_once(mut self, h: Real):
-        """One conservative flux update with step h = sub-step / dx. Each dimension keeps its own
-        body as it was before the merge: written as one, the flux tests changed on aarch64 (FMA contraction)."""
-        comptime if Self.D == 2:
+        """One conservative flux update with step h = sub-step / dx. The velocity component d is carried through each
+        side of its face cell along axis a by the mean of the two a-velocities that touch that side."""
+        var old = [self.u.copy(), self.v.copy(), self.w.copy()]
+        var new = [self.u.copy(), self.v.copy(), self.w.copy()]
+        for k in range(self.n if Self.D == 3 else 1):
+            for j in range(self.n):
+                for i in range(self.n):
+                    var c = self.idx(i, j, k)
+                    var up = self._beside(i, j, k, 1)
+                    var down = self._beside(i, j, k, -1)
+                    comptime for d in range(Self.D):
+                        var net = Real(0)
+                        comptime for a in range(Self.D):
+                            # the cell one up along a and one down along d
+                            var corner = c if a == d else self.idx(
+                                i + Int(a == 0) - Int(d == 0), j + Int(a == 1) - Int(d == 1), k + Int(a == 2) - Int(d == 2)
+                            )
+                            var ahead = 0.5 * (old[a][corner] + old[a][up[a]])
+                            var behind = 0.5 * (old[a][down[d]] + old[a][c])
+                            var flow = ahead * old[d][c if ahead > 0 else up[a]] - behind * old[d][down[a] if behind > 0 else c]
+                            net = flow if a == 0 else net + flow
+                        new[d][c] = old[d][c] - h * net
+        swap(self.u, new[0])
+        swap(self.v, new[1])
+        swap(self.w, new[2])
 
-            var n = self.n
-            var u0 = self.u.copy()
-            var v0 = self.v.copy()
-            var nu_ = List[Real](length=n * n, fill=0)
-            var nv_ = List[Real](length=n * n, fill=0)
-            for j in range(n):
-                var jm = self._w(j - 1)
-                var jp = self._w(j + 1)
-                for i in range(n):
-                    var im = self._w(i - 1)
-                    var ip = self._w(i + 1)
-                    # u face: east / west sides at x = i +- 1/2, speed from u
-                    var c = j * n + i
-                    var ue = 0.5 * (u0[c] + u0[j * n + ip])
-                    var fe = ue * (u0[c] if ue > 0 else u0[j * n + ip])
-                    var uw = 0.5 * (u0[j * n + im] + u0[c])
-                    var fw = uw * (u0[j * n + im] if uw > 0 else u0[c])
-                    # u face: north / south sides at y = j + 1, j, speed from v at x = i +- 1/2
-                    var vn = 0.5 * (v0[jp * n + im] + v0[jp * n + i])
-                    var fnorth = vn * (u0[c] if vn > 0 else u0[jp * n + i])
-                    var vs = 0.5 * (v0[j * n + im] + v0[j * n + i])
-                    var fs = vs * (u0[jm * n + i] if vs > 0 else u0[c])
-                    nu_[c] = u0[c] - h * ((fe - fw) + (fnorth - fs))
-                    # v face: east / west sides at x = i + 1, i, speed from u at y = j +- 1/2
-                    var ve = 0.5 * (u0[jm * n + ip] + u0[j * n + ip])
-                    var ge = ve * (v0[c] if ve > 0 else v0[j * n + ip])
-                    var vw = 0.5 * (u0[jm * n + i] + u0[j * n + i])
-                    var gw = vw * (v0[j * n + im] if vw > 0 else v0[c])
-                    # v face: north / south sides at y = j + 1/2, j - 1/2, speed from v
-                    var vv_n = 0.5 * (v0[c] + v0[jp * n + i])
-                    var gn = vv_n * (v0[c] if vv_n > 0 else v0[jp * n + i])
-                    var vv_s = 0.5 * (v0[jm * n + i] + v0[c])
-                    var gs = vv_s * (v0[jm * n + i] if vv_s > 0 else v0[c])
-                    nv_[c] = v0[c] - h * ((ge - gw) + (gn - gs))
-            self.u = nu_^
-            self.v = nv_^
-        else:
-
-            var m = self.cells()
-            var u0 = self.u.copy()
-            var v0 = self.v.copy()
-            var w0 = self.w.copy()
-            var nu_ = List[Real](length=m, fill=0)
-            var nv_ = List[Real](length=m, fill=0)
-            var nw_ = List[Real](length=m, fill=0)
-            for k in range(self.n):
-                for j in range(self.n):
-                    for i in range(self.n):
-                        # u face: x sides speed from u; y sides from v; z sides from w
-                        var c = self.idx(i, j, k)
-                        var ue = 0.5 * (u0[c] + u0[self.idx(i + 1, j, k)])
-                        var fe = ue * (u0[c] if ue > 0 else u0[self.idx(i + 1, j, k)])
-                        var uw = 0.5 * (u0[self.idx(i - 1, j, k)] + u0[c])
-                        var fw = uw * (u0[self.idx(i - 1, j, k)] if uw > 0 else u0[c])
-                        var vn = 0.5 * (v0[self.idx(i - 1, j + 1, k)] + v0[self.idx(i, j + 1, k)])
-                        var fnorth = vn * (u0[c] if vn > 0 else u0[self.idx(i, j + 1, k)])
-                        var vs = 0.5 * (v0[self.idx(i - 1, j, k)] + v0[c])
-                        var fs = vs * (u0[self.idx(i, j - 1, k)] if vs > 0 else u0[c])
-                        var wt = 0.5 * (w0[self.idx(i - 1, j, k + 1)] + w0[self.idx(i, j, k + 1)])
-                        var ft = wt * (u0[c] if wt > 0 else u0[self.idx(i, j, k + 1)])
-                        var wb = 0.5 * (w0[self.idx(i - 1, j, k)] + w0[c])
-                        var fb = wb * (u0[self.idx(i, j, k - 1)] if wb > 0 else u0[c])
-                        nu_[c] = u0[c] - h * ((fe - fw) + (fnorth - fs) + (ft - fb))
-                        # v face: x sides speed from u; y sides from v; z sides from w
-                        ue = 0.5 * (u0[self.idx(i + 1, j - 1, k)] + u0[self.idx(i + 1, j, k)])
-                        fe = ue * (v0[c] if ue > 0 else v0[self.idx(i + 1, j, k)])
-                        uw = 0.5 * (u0[self.idx(i, j - 1, k)] + u0[c])
-                        fw = uw * (v0[self.idx(i - 1, j, k)] if uw > 0 else v0[c])
-                        var vnv = 0.5 * (v0[c] + v0[self.idx(i, j + 1, k)])
-                        fnorth = vnv * (v0[c] if vnv > 0 else v0[self.idx(i, j + 1, k)])
-                        var vsv = 0.5 * (v0[self.idx(i, j - 1, k)] + v0[c])
-                        fs = vsv * (v0[self.idx(i, j - 1, k)] if vsv > 0 else v0[c])
-                        wt = 0.5 * (w0[self.idx(i, j - 1, k + 1)] + w0[self.idx(i, j, k + 1)])
-                        ft = wt * (v0[c] if wt > 0 else v0[self.idx(i, j, k + 1)])
-                        wb = 0.5 * (w0[self.idx(i, j - 1, k)] + w0[c])
-                        fb = wb * (v0[self.idx(i, j, k - 1)] if wb > 0 else v0[c])
-                        nv_[c] = v0[c] - h * ((fe - fw) + (fnorth - fs) + (ft - fb))
-                        # w face: x sides speed from u; y sides from v; z sides from w
-                        ue = 0.5 * (u0[self.idx(i + 1, j, k - 1)] + u0[self.idx(i + 1, j, k)])
-                        fe = ue * (w0[c] if ue > 0 else w0[self.idx(i + 1, j, k)])
-                        uw = 0.5 * (u0[self.idx(i, j, k - 1)] + u0[c])
-                        fw = uw * (w0[self.idx(i - 1, j, k)] if uw > 0 else w0[c])
-                        vn = 0.5 * (v0[self.idx(i, j + 1, k - 1)] + v0[self.idx(i, j + 1, k)])
-                        fnorth = vn * (w0[c] if vn > 0 else w0[self.idx(i, j + 1, k)])
-                        vs = 0.5 * (v0[self.idx(i, j, k - 1)] + v0[c])
-                        fs = vs * (w0[self.idx(i, j - 1, k)] if vs > 0 else w0[c])
-                        var wtw = 0.5 * (w0[c] + w0[self.idx(i, j, k + 1)])
-                        ft = wtw * (w0[c] if wtw > 0 else w0[self.idx(i, j, k + 1)])
-                        var wbw = 0.5 * (w0[self.idx(i, j, k - 1)] + w0[c])
-                        fb = wbw * (w0[self.idx(i, j, k - 1)] if wbw > 0 else w0[c])
-                        nw_[c] = w0[c] - h * ((fe - fw) + (fnorth - fs) + (ft - fb))
-            self.u = nu_^
-            self.v = nv_^
-            self.w = nw_^
+    def _beside(self, i: Int, j: Int, k: Int, by: Int) -> SIMD[DType.int, 4]:
+        """The cells `by` away from (i, j, k) along x, y and z."""
+        return SIMD[DType.int, 4](self.idx(i + by, j, k), self.idx(i, j + by, k), self.idx(i, j, k + by), 0)
 
     # ------------------------------------------------------- 3-D confinement
     def _centre_velocity(self) -> Tuple[List[Real], List[Real], List[Real]]:

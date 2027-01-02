@@ -131,9 +131,9 @@ def main() raises:
     for r in [le, lr, lm, lv]:
         e6.append(abs(Float64(spin_energy(r[1], ibox)) / e0 - 1.0))
         l6.append(abs(_len(spin_momentum_world(r[0], r[1], ibox)) / l0 - 1.0))
-    # not printed: the roundoff path differs with FMA (skylake: lgvci E
-    # 1.9e-3, L 6.6e-4; x86-64: 1.2e-3, 1.7e-4), so the golden would differ
-    # per platform; the numbers are in BENCHMARK_REPORT (table 3)
+    # not printed: the numbers are in BENCHMARK_REPORT (table 3). They are
+    # roundoff (lgvci E 1.2e-3, L 1.7e-4; 1.9e-3 and 6.6e-4 in a build that
+    # merged multiply-adds), hence the wide bounds.
     s.check(e6[0] > 0.1, "1e6: euler energy error grows past 10 %")
     s.check(e6[1] < 2e-4 and e6[2] < 2e-4, "1e6: rk2 and midpoint energy within 2e-4")
     s.check(e6[3] < 6e-3, "1e6: lgvci energy within 6e-3 (f32 roundoff class)")

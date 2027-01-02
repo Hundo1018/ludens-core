@@ -22,6 +22,7 @@ flat `List[Int]` stride 3, CCW seen from outside.
 """
 
 from std.math import sqrt, atan2, floor
+from diag.bytes import FNV_OFFSET, fold
 from .vec import Real, Vec3, dot, cross, length
 from .distance_field import DistanceField3
 from std.collections import Dict
@@ -440,13 +441,11 @@ def _weld_exact(verts: List[Real], idx: List[Int]) -> List[Int]:
     need the shared ones to be one vertex)."""
     var nv = len(verts) // 3
     var canon = List[Int](length=nv, fill=-1)
-    var seen = Dict[Int, Int]()  # hashed position -> first vertex with it
+    var seen = Dict[UInt64, Int]()  # hashed position -> first vertex with it
     for i in range(nv):
-        var h = 1469598103934665603
+        var h = FNV_OFFSET
         for a in range(3):
-            var x = verts[3 * i + a]
-            var bits = Int(Pointer(to=x).unsafe_bitcast[UInt32]()[])
-            h = (h ^ bits) * 1099511628211
+            h = fold(h, UInt64(verts[3 * i + a].to_bits()))
         var j = seen.get(h, -1)
         if j >= 0 and verts[3 * j] == verts[3 * i] and verts[3 * j + 1] == verts[3 * i + 1] and verts[3 * j + 2] == verts[3 * i + 2]:
             canon[i] = j

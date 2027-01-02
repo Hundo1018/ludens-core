@@ -1,9 +1,8 @@
-"""ROADMAP 17.107 probe: `World[D]` (`dim_world.mojo`) against `World2` and
-`solver6`.
+"""ROADMAP 17.107 probe: `World[D]` (`dim_world.mojo`), and `solver6` beside
+its D = 3.
 
   1. D = 2 on the scene of `bench_world2d` (256 x 256 tile level, N boxes and
-     circles): the hash after 600 ticks must equal `World2`'s, and the step
-     time is compared (acceptance: at most 1.2 x `World2`).
+     circles): the step time and the hash after 600 ticks.
   2. D = 3 on a 3D version of that level (the 90 static boxes of
      `bench_2d_axislock` made 32 m deep, two walls at z = +-16.5, N boxes and
      spheres dropped in 5 rows along z, no axis locks), next to
@@ -19,7 +18,6 @@ interleaved. Run:
 from std.time import perf_counter_ns
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat
-from physics2d.world2d import World2
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, Tile
 from physics.rigid6 import Inertia3, QuatBody6
@@ -62,15 +60,6 @@ def spawn3(i: Int) -> Vec3:
     var layer = i // COLS
     var k = i % COLS
     return Vec3(3.0 + Real(k % 10) * 1.0 + Real(layer % 2) * 0.25, 10.0 + Real(layer) * 1.1, Real(k // 10 - 2) * 1.0 + Real(layer % 2) * 0.25, 0)
-
-
-def scene_world2(mut w: World2, n: Int) raises:
-    w.set_tiles(tile_grid())
-    for i in range(n):
-        if i % 2 == 0:
-            _ = w.add_box(spawn(i), 0.4, 0.4, Motion.dynamic)
-        else:
-            _ = w.add_circle(spawn(i), 0.4, Motion.dynamic)
 
 
 def scene_d2(mut w: World[2], n: Int) raises:
@@ -147,53 +136,25 @@ def hex(h: UInt64) -> String:
 
 
 def bench() raises:
-    print("## 17.107 probe: World[D] against World2 and solver6")
+    print("## 17.107 probe: World[D] against solver6")
     print()
     print("| N | program | fall (0-299) ms/tick | settled (300-599) ms/tick | awake | hash after 600 |")
     print("|---:|---|---:|---:|---:|---|")
     for n in [100, 500, 2000]:
-        var best_a = [Int.max, Int.max]
-        var best_b = [Int.max, Int.max]
-        var ha: UInt64 = 0
-        var hb: UInt64 = 0
-        var awake_a = 0
-        var awake_b = 0
-        for rep in range(REPS):
-            var a = World2(Vec2(0, -9.8))
-            scene_world2(a, n)
-            var b = World[2](Vec2(0, -9.8))
-            scene_d2(b, n)
+        var best = [Int.max, Int.max]
+        var h: UInt64 = 0
+        var awake = 0
+        for _ in range(REPS):
+            var w = World[2](Vec2(0, -9.8))
+            scene_d2(w, n)
             for win in range(2):
-                # alternate which program runs first
-                var ta: Int
-                var tb: Int
-                if rep % 2 == 0:
-                    var t0 = Int(perf_counter_ns())
-                    for _ in range(300):
-                        a.step(DT)
-                    var t1 = Int(perf_counter_ns())
-                    for _ in range(300):
-                        b.step(DT)
-                    ta = t1 - t0
-                    tb = Int(perf_counter_ns()) - t1
-                else:
-                    var t0 = Int(perf_counter_ns())
-                    for _ in range(300):
-                        b.step(DT)
-                    var t1 = Int(perf_counter_ns())
-                    for _ in range(300):
-                        a.step(DT)
-                    tb = t1 - t0
-                    ta = Int(perf_counter_ns()) - t1
-                best_a[win] = min(best_a[win], ta)
-                best_b[win] = min(best_b[win], tb)
-            ha = a.hash()
-            hb = b.hash()
-            awake_a = a.awake_count()
-            awake_b = b.awake_count()
-        print("|", n, "| World2 |", ms(best_a[0], 300), "|", ms(best_a[1], 300), "|", awake_a, "|", hex(ha), "|")
-        print("|", n, "| World[2] |", ms(best_b[0], 300), "|", ms(best_b[1], 300), "|", awake_b, "|", hex(hb), "|")
-        print("|", n, "| World[2] / World2 |", Float64(best_b[0]) / Float64(best_a[0]), "|", Float64(best_b[1]) / Float64(best_a[1]), "| | ", "same" if ha == hb else "DIFFERENT", "|")
+                var t0 = Int(perf_counter_ns())
+                for _ in range(300):
+                    w.step(DT)
+                best[win] = min(best[win], Int(perf_counter_ns()) - t0)
+            h = w.hash()
+            awake = w.awake_count()
+        print("|", n, "| World[2] |", ms(best[0], 300), "|", ms(best[1], 300), "|", awake, "|", hex(h), "|")
     for n in [100, 500, 2000]:
         var best_a = [Int.max, Int.max]
         var best_b = [Int.max, Int.max]

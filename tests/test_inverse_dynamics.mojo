@@ -235,7 +235,7 @@ def main() raises:
     # 5. finite differences: the Euler-Lagrange torque with dH/dq and dV/dq
     #    by central differences (eps 1e-2) against the Newton-Euler sweep, on
     #    the serial chain, the tree and the forest. Worst relative error
-    #    |ID - FD| / (|tau| + 1), not printed (FMA moves the digits):
+    #    |ID - FD| / (|tau| + 1), not printed:
     #    f32 x86-64 / skylake: 2-link 1.3e-4 / 6.5e-5, 8-link 5.1e-4 / 5.4e-4,
     #    tree 2.3e-4, forest 1.7e-4. f64 build: 3.7e-5 .. 1.6e-4 at eps 1e-2
     #    and 3.7e-9 .. 1.6e-8 at eps 1e-4 (falls as eps^2: truncation of the

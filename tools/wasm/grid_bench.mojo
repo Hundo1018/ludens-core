@@ -10,6 +10,7 @@ hash and `grid_ms(which, reps)` the ms per call.
 """
 
 from std.time import perf_counter_ns
+from diag.bytes import FNV_OFFSET, fold
 from geometry.vec import Real
 from nav.grid import Cell, GridMap, GridAStar, GridFlow, field_of_view
 
@@ -33,24 +34,20 @@ def make[D: Int](size: Cell) raises -> GridMap[D]:
     return g^
 
 
-def _mix(h: UInt64, v: UInt64) -> UInt64:
-    return (h ^ v) * 0x100000001B3
-
-
 def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, radius: Real) raises -> Tuple[UInt64, Float64]:
     var g = make[D](size)
     g.cost[g.index(a)] = 1
     g.cost[g.index(b)] = 1
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     var t0 = perf_counter_ns()
     if op <= 1:
         var astar = GridAStar[D]()
         for _ in range(reps):
             var p = astar.find(g, a, b, op == 1)
-            h = _mix(h, UInt64(p.cost.to_bits()))
-            h = _mix(h, UInt64(p.expanded))
+            h = fold(h, UInt64(p.cost.to_bits()))
+            h = fold(h, UInt64(p.expanded))
             for c in p.cells:
-                h = _mix(h, UInt64(g.index(c)))
+                h = fold(h, UInt64(g.index(c)))
     elif op <= 3:
         var flow = GridFlow[D]()
         var goals = List[Cell]()
@@ -58,8 +55,8 @@ def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, r
         for _ in range(reps):
             _ = flow.build(g, goals, op == 3)
         for i in range(len(flow.cost)):
-            h = _mix(h, UInt64(flow.cost[i].to_bits()))
-            h = _mix(h, UInt64(flow.next[i] + 1))
+            h = fold(h, UInt64(flow.cost[i].to_bits()))
+            h = fold(h, UInt64(flow.next[i] + 1))
     elif op == 5:
         # Jump Point Search: every open cell at cost 1
         for i in range(g.count()):
@@ -69,10 +66,10 @@ def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, r
         t0 = perf_counter_ns()
         for _ in range(reps):
             var p = astar.find(g, a, b, True, True)
-            h = _mix(h, UInt64(p.cost.to_bits()))
-            h = _mix(h, UInt64(p.expanded))
+            h = fold(h, UInt64(p.cost.to_bits()))
+            h = fold(h, UInt64(p.expanded))
             for c in p.cells:
-                h = _mix(h, UInt64(g.index(c)))
+                h = fold(h, UInt64(g.index(c)))
     elif op == 6:
         # field of view three times as far over 3 % walls
         var rs = Rng(1750)
@@ -83,13 +80,13 @@ def run_d[D: Int](op: Int, reps: Int, size: Cell, a: Cell, b: Cell, mid: Cell, r
             var v = field_of_view[D](g, mid, radius * 3)
             for i in range(len(v)):
                 if v[i]:
-                    h = _mix(h, UInt64(i))
+                    h = fold(h, UInt64(i))
     else:
         for _ in range(reps):
             var v = field_of_view[D](g, mid, radius)
             for i in range(len(v)):
                 if v[i]:
-                    h = _mix(h, UInt64(i))
+                    h = fold(h, UInt64(i))
     var ms = Float64(perf_counter_ns() - t0) / 1e6 / Float64(reps)
     return (h, ms)
 

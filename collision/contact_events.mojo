@@ -10,7 +10,8 @@ touching the impulse solver, and what will let 17.13 queries watch overlaps
 without depending on physics at all.
 """
 
-from geometry.vec import Real, Vec3
+from std.math import sqrt
+from geometry.vec import Real, Vec3, dot
 
 enum ContactPhase(Equatable, ImplicitlyCopyable, Writable):
     """What happened to a contact this step. `code` is the number in the C-ABI records (`EVENT_*`)."""
@@ -148,6 +149,8 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
     var normal: Vec3
     var tvel: Vec3
     var push: Vec3
+    var extra: Vec3  # what `take_out` took from `push`, and from `impulse`
+    var extra_impulse: Real
 
     def __init__(out self, a: Int, b: Int, feat: Int, *, sensor: Bool, sure: Bool = True):
         self.a = a
@@ -161,6 +164,15 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
         self.normal = Vec3(0, 0, 0, 0)
         self.tvel = Vec3(0, 0, 0, 0)
         self.push = Vec3(0, 0, 0, 0)
+        self.extra = Vec3(0, 0, 0, 0)
+        self.extra_impulse = 0
+
+    def put_back(mut self):
+        """Undoes `take_out`: what the solver computed."""
+        self.push = self.push + self.extra
+        self.impulse += self.extra_impulse
+        self.extra = Vec3(0, 0, 0, 0)
+        self.extra_impulse = 0
 
     def key(self) -> Int:
         return pack_key(self.a & 0x1FFFFF, self.b & 0x1FFFFF, self.feat)
@@ -174,6 +186,8 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
             self.tvel = o.tvel
         self.impulse += o.impulse
         self.push = self.push + o.push
+        self.extra = self.extra + o.extra
+        self.extra_impulse += o.extra_impulse
         self.approach = max(self.approach, o.approach)
         self.sure = self.sure or o.sure
 
@@ -184,7 +198,90 @@ struct Touch(Copyable, ImplicitlyCopyable, Movable):
         t.normal = -self.normal
         t.tvel = -self.tvel
         t.push = -self.push
+        t.extra = -self.extra
         return t
+
+
+def take_out(mut touches: List[Touch], over: List[Vec3], gives: List[Bool], gravity: Vec3):
+    """Takes the weight that scaled masses add out of the reports. A solver
+    that lets a light body act as a heavier one (`max_mass_ratio`) holds it up
+    with more than its weight: `over[i]` is that upward impulse of body i in
+    this step, and what it rests on got it too. `gives[i]`: body i is dynamic.
+
+    As `physics.solver6.ContactScene6._report_excess`: each touch that holds a
+    body up against `gravity` is an edge from that body to the one that holds
+    it. From the top down, what a body has too much (its own and what came
+    from above) leaves through its edges, each in proportion to what it holds.
+    An edge never gives more than it holds. In a ring of bodies that hold one
+    another up the one with the lowest number goes first."""
+    var g = sqrt(dot(gravity, gravity))
+    var any = False
+    for i in range(len(over)):
+        any = any or (gives[i] and (over[i][0] != 0 or over[i][1] != 0 or over[i][2] != 0))
+    if g == 0 or not any:
+        return
+    var up = gravity * (Real(-1) / g)
+    var n = len(over)
+    var nt = len(touches)
+    var head = List[Int](length=n, fill=-1)  # first edge of a body, an edge is a touch
+    var next = List[Int](length=nt, fill=-1)
+    var holds = List[Real](length=nt, fill=0)
+    var sum = List[Real](length=n, fill=0)
+    var above = List[Int](length=n, fill=0)
+    for k in range(nt):
+        var t = touches[k]
+        var s = dot(t.push, up)
+        var top = t.b if s > 0 else t.a
+        var low = t.a if s > 0 else t.b
+        if t.sensor or s == 0 or top < 0 or not gives[top]:
+            continue
+        holds[k] = abs(s)
+        next[k] = head[top]
+        head[top] = k
+        sum[top] += holds[k]
+        if low >= 0 and gives[low]:
+            above[low] += 1
+    var queue = List[Int](capacity=n)
+    for i in range(n):
+        if gives[i] and above[i] == 0:
+            queue.append(i)
+    var much = over.copy()
+    var done = List[Bool](length=n, fill=False)
+    var at = 0
+    var ring = 0
+    while True:
+        var i: Int
+        if at < len(queue):
+            i = queue[at]
+            at += 1
+        else:
+            while ring < n and (done[ring] or not gives[ring]):
+                ring += 1
+            if ring == n:
+                break
+            i = ring
+        if done[i]:
+            continue
+        done[i] = True
+        var k = head[i]
+        while k >= 0:
+            var low = touches[k].a if touches[k].b == i else touches[k].b
+            var part = much[i] * (holds[k] / sum[i])
+            var size = dot(part, up)
+            if size > holds[k]:
+                part = part * (holds[k] / size)
+            # `push` is the impulse on b
+            var on_b = part if touches[k].b == i else -part
+            touches[k].extra = on_b
+            touches[k].push = touches[k].push - on_b
+            touches[k].extra_impulse = min(dot(on_b, touches[k].normal), touches[k].impulse)
+            touches[k].impulse -= touches[k].extra_impulse
+            if low >= 0 and gives[low]:
+                much[low] = much[low] + part
+                above[low] -= 1
+                if above[low] == 0:
+                    queue.append(low)
+            k = next[k]
 
 
 struct TouchLog(Movable):

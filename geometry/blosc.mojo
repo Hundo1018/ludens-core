@@ -11,11 +11,12 @@ its default compressor. Raises on a bad or truncated chunk, a compressor other
 than LZ4, and a size that does not match the expected count.
 """
 
+from diag.bytes import take
+
 
 def _le32(c: List[UInt8], at: Int) raises -> Int:
-    if at < 0 or at + 4 > len(c):
-        raise Error("blosc: truncated chunk")
-    return Int(c[at]) | (Int(c[at + 1]) << 8) | (Int(c[at + 2]) << 16) | (Int(c[at + 3]) << 24)
+    var pos = at
+    return Int(take[DType.uint32](c, pos, "blosc: truncated chunk"))
 
 
 def _lz4_len(src: List[UInt8], mut at: Int, base: Int) raises -> Int:

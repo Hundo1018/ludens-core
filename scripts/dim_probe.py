@@ -1,5 +1,5 @@
 """ROADMAP 17.107 probe: one rigid-body world over the dimension `D`
-(`physics2d/dim_world.mojo`) against `World2` and `solver6`.
+(`physics2d/dim_world.mojo`), against a recording for D = 2 and `solver6` for D = 3.
 
     pixi run python3 scripts/dim_probe.py              # wall clock + instruction counts
     pixi run python3 scripts/dim_probe.py --no-time    # instruction counts only
@@ -12,10 +12,12 @@ Needs `pixi run build` first. Wall clock: `dim_world_main` pinned to one core
 so scene construction is not counted; these do not depend on the host load.
 `--wasm` builds `dim_world_wasm.mojo` through ludens-wasm-rt (LUDENS_WASM_RT,
 default ../ludens-wasm-rt, at the rev in tools/wasm/wasm_rt.rev) as the native
-reference build and as wasm64, and compares the six hashes (World2, World[2],
+reference build and as wasm64, and compares the four hashes (World[2],
 World[3] at 100 and 500 bodies, 300 ticks).
-Exit 1 when `World[2]`'s hash differs from `World2`'s or its instruction
-count exceeds `--limit` (default 1.2) times `World2`'s.
+Exit 1 when `World[2]`'s hash differs from `RECORDED` or its instruction
+count exceeds `--limit` (default 1.2) times the recorded one: that of the
+separate 2D world (17.106) on the day it was deleted. Only the default
+`--bodies` and `--ticks` are recorded.
 """
 
 import argparse
@@ -25,19 +27,16 @@ import subprocess
 import sys
 import tempfile
 
+from target_flags import target_flags
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBES = "benchmarks/probes"
-
-
-def cpu_flags():
-    cpu = os.environ.get("LUDENS_TARGET_CPU", "")
-    if not cpu and os.uname().machine == "x86_64":
-        cpu = "x86-64"
-    return ["--target-cpu", cpu] if cpu else []
+# (bodies, ticks) -> (instructions of `World2`, the hash of both), --target-cpu x86-64
+RECORDED = {(500, 300): (2351409013, "d5c7482b901258fc")}
 
 
 def build(src, out):
-    cmd = ["mojo", "build"] + cpu_flags() + ["-I", "build", "-I", PROBES, os.path.join(PROBES, src), "-o", out]
+    cmd = ["mojo", "build"] + target_flags() + ["-I", "build", "-I", PROBES, os.path.join(PROBES, src), "-o", out]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     if r.returncode != 0:
         sys.stderr.write(r.stdout + r.stderr)
@@ -65,7 +64,7 @@ NODE_JS = """
 import { readFileSync } from "node:fs";
 const { instantiate } = await import(process.argv[2]);
 const rt = await instantiate(readFileSync(process.argv[3]));
-for (const d of [0n, 2n, 3n]) for (const n of [100n, 500n]) {
+for (const d of [2n, 3n]) for (const n of [100n, 500n]) {
   const h = BigInt.asUintN(64, rt.exports.dw_hash(d, n, 300n)).toString(16).padStart(16, "0");
   console.log(String(d), String(n), h);
 }
@@ -79,7 +78,7 @@ def wasm():
     if not os.path.isfile(manifest):
         raise SystemExit("dim_probe: ludens-wasm-rt not found at %s (set LUDENS_WASM_RT)" % rt)
     mojo = "pixi run --manifest-path '%s' mojo" % os.path.join(ROOT, "pixi.toml")
-    names = {"0": "World2", "2": "World[2]", "3": "World[3]"}
+    names = {"2": "World[2]", "3": "World[3]"}
     with tempfile.TemporaryDirectory() as d:
         ref = os.path.join(d, "ref")
         mod = os.path.join(d, "dw.wasm")
@@ -104,7 +103,7 @@ def wasm():
     print()
     print("| program | bodies | native | wasm64 | |")
     print("|---|---:|---|---|---|")
-    ok = len(a) == 6 and len(b) == 6
+    ok = len(a) == 4 and len(b) == 4
     for x, y in zip(a, b, strict=False):
         same = x == y
         ok = ok and same
@@ -137,8 +136,8 @@ def main():
             print()
         ic = os.path.join(d, "icount")
         build("dim_world_icount.mojo", ic)
-        programs = ["w2", "d2"] + ([] if a.no_3d else ["s6", "d3"])
-        names = {"w2": "World2", "d2": "World[2]", "s6": "solver6", "d3": "World[3]"}
+        programs = ["d2"] + ([] if a.no_3d else ["s6", "d3"])
+        names = {"d2": "World[2]", "s6": "solver6", "d3": "World[3]"}
         steps = {}
         hashes = {}
         print("## instruction counts, %d bodies, %d ticks (cachegrind, scene construction subtracted)" % (a.bodies, a.ticks))
@@ -151,13 +150,16 @@ def main():
             steps[p] = full - base
             hashes[p] = h
             print("| %s | %d | %d | %s |" % (names[p], steps[p], steps[p] // a.ticks, h))
-        r2 = steps["d2"] / steps["w2"]
-        print("| World[2] / World2 | %.4f | | %s |" % (r2, "same" if hashes["d2"] == hashes["w2"] else "DIFFERENT"))
+        ok = True
+        was = RECORDED.get((a.bodies, a.ticks))
+        if was:
+            r2 = steps["d2"] / was[0]
+            ok = hashes["d2"] == was[1] and r2 <= a.limit
+            print("| World[2] / recorded | %.4f | | %s |" % (r2, "same" if hashes["d2"] == was[1] else "DIFFERENT"))
         if not a.no_3d:
             print("| World[3] / solver6 | %.4f | | |" % (steps["d3"] / steps["s6"]))
-        ok = hashes["d2"] == hashes["w2"] and r2 <= a.limit
         print()
-        print("dim_probe: %s (limit %.2f)" % ("ok" if ok else "FAILED", a.limit))
+        print("dim_probe: %s" % (("ok (limit %.2f)" if ok else "FAILED (limit %.2f)") % a.limit if was else "nothing recorded for these --bodies and --ticks"))
         return 0 if ok else 1
 
 

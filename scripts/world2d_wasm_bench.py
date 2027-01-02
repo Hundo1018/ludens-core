@@ -1,4 +1,4 @@
-"""World2 per-tick cost and hash, native reference build vs wasm64 on node (ROADMAP 17.106).
+"""World[2] per-tick cost and hash, native reference build vs wasm64 on node (ROADMAP 17.106).
 
     python3 scripts/world2d_wasm_bench.py                 # build both, run, markdown table on stdout
     python3 scripts/world2d_wasm_bench.py --reuse --reps 5

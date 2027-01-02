@@ -1,4 +1,4 @@
-# tier: component
+# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
 """Abilities (ROADMAP 17.70, `gameplay.abilities`).
 
 Fireball: costs 30 mana, 60-tick cooldown (an effect granting

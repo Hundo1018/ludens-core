@@ -16,7 +16,7 @@ falling heap lost half of its speed.
 A group of which no body is faster than the speed at which bodies fall asleep
 is left alone, so what rests keeps every bit.
 
-Used by `World[D]` and `World2`, which find the groups (`_limit_gain`).
+Used by `World[D]`, which finds the groups (`_limit_gain`).
 `MixedWorld._limit_across` does the same for groups of both dimensions.
 """
 from std.math import sqrt

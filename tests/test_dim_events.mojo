@@ -25,6 +25,8 @@ step 3). dt = 1/60, gravity 10 m/s^2. Cases 1 to 6 run with D = 2 and D = 3.
      contact is found again in every substep, with other points and another
      normal (#481). The pushes of each tick, by the events, are the change of
      momentum of the board.
+ 11. The same for 300 boards that turn on a 2D plate that moves, and on tiles
+     (#419).
 """
 
 from std.math import sqrt
@@ -429,6 +431,45 @@ def turning(mut s: Suite) raises:
             worst = max(worst, sqrt(dot(miss, miss)) / (w.mass[i] * 80))
     s.check(ticks > 1000 and again > 1000, "turning boards: " + String(ticks) + " ticks with a push, " + String(again) + " contacts found again")
     s.check(worst < 1e-4, "the events give all that the plate gave them, off by at most " + String(worst) + " of m * 80 m/s")
+
+    # the same between the dimensions (#419): a 2D plate, and tiles
+    for tiles in range(2):
+        ticks = 0
+        again = 0
+        worst = 0
+        for _ in range(300):
+            var h = Vec3(Real(rng.next_f32()) * 0.08 + 0.04, 0.25, Real(rng.next_f32()) * 1.5 + 0.5, 0)
+            var tilt = Real(rng.next_f32()) * 0.6 + 0.02
+            var w = MixedWorld(Vec3(0, 0, 0, 0))
+            w.events_on = True
+            if tiles == 1:
+                var g = TileGrid2(Vec2(0, -1), 0.5, 4, 4)
+                for y in range(4):
+                    for x in range(4):
+                        g.set(x, y, Tile.solid)
+                w.w2s[0].set_tiles(g^)
+            else:
+                _ = w.add_2d(Poly2.box(1, 1), Vec2(1, 0), Rot2.identity(), Motion.dynamic, Real(rng.next_f32()) * 50 + 1)
+            var at = Vec3(h[2] * tilt - h[0] - Real(rng.next_f32()) * 0.1, 0, h[2] + 0.2, 0)
+            var i = w.body(w.add_3d(Shape3.box(h[0], h[1], h[2]), at, Quat.from_axis_angle(Vec3(0, 1, 0, 0), tilt), Motion.dynamic, 1)).slot
+            w.w3.v[i] = Vec3(1, 0, -5 - Real(rng.next_f32()) * 70, 0)
+            for _t in range(40):
+                var was = w.w3.v[i]
+                w.step(DT)
+                var push = Vec3(0, 0, 0, 0)
+                for e in range(len(w._last)):
+                    push += w._last[e].push
+                if dot(push, push) == 0:
+                    continue
+                ticks += 1
+                for k in range(len(w.faces)):
+                    again += Int(w.faces[k].again)
+                var miss = (w.w3.v[i] - was) * w.w3.mass[i] - push
+                worst = max(worst, sqrt(dot(miss, miss)) / (w.w3.mass[i] * 80))
+        var on = String("tiles") if tiles == 1 else String("a 2D plate")
+        s.check(ticks > 1000 and again > 1000, "boards that turn on " + on + ": " + String(ticks) + " ticks with a push, " + String(again) + " points found again")
+        # what is left is the limit on energy (`_limit_across`), which takes speed and is no push: without it 1e-5
+        s.check(worst < 5e-3, "the events give all that " + on + " gave them, off by at most " + String(worst) + " of m * 80 m/s")
 
 
 def main() raises:
