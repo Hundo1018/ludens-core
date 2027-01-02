@@ -1,4 +1,4 @@
-# tier: component
+# tier: unit
 """Third-order cumulant relaxation `omega3` of the D3Q27 collision
 (ROADMAP 17.60, `fluid.lbm_cumulant`, `Lbm27.omega3`).
 

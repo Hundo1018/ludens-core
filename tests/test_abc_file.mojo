@@ -1,4 +1,4 @@
-# tier: component
+# tier: unit
 """Alembic (Ogawa) files (ROADMAP 17.63, `geometry.abc_file`).
 
   1. Ordinary: a 5 x 5-vertex cloth (16 quads) waving for 12 frames at

@@ -1,4 +1,4 @@
-# tier: component
+# tier: unit
 """Convex polytopes for fracture (ROADMAP 17.5): hull, plane split, measures.
 
   ordinary  a box has the textbook volume / centroid / inertia; splitting it by
