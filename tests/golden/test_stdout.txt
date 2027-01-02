@@ -528,7 +528,7 @@ state_io snapshot of the pair: 16744 bytes
   crowd: spawn/orca time 4.2333336 min sep -0.57427394 late 0.05675167
   crowd: spawn/rvo time 4.3333335 min sep -0.56428266 late 0.09153372
   crowd: spawn/force time 7.7000003 min sep -0.5642853 late 0.088178396
-[PASS] crowd - 52 / 52 checks
+[PASS] crowd - 55 / 55 checks
 --- tests/test_cylinder.mojo ---
   rolling down 20 deg: 8 segments 2.2345428  16 segments 2.2345424  analytic 2/3 g sin 2.2345319
   standing r 0.3 hl 0.7 on a 16-gon base: y 0.6998984  axis y 1.0
