@@ -2554,26 +2554,26 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   final 18.116701 3.5966122 hash 0xddb4ce45b02d39eb
 [PASS] character2d - 27 / 27 checks
 --- tests/test_character_dims.mojo ---
-  flat | 2D 6.000005 0.010500014 | 3D 6.000005 0.00999999 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
-  step 0.2 m up and off | 2D 5.9437304 0.010500014 | 3D 5.943452 0.009999931 | apart 0.0007351637 at tick 24 | modes differ 0 | z 0.0
-  ramp 20 deg up | 2D 4.535985 1.2853596 | 3D 4.535984 1.284859 | apart 0.000500679 at tick 123 | modes differ 0 | z 0.0
-  ramp 20 deg down | 2D 4.373491e-06 0.010500014 | 3D 4.373491e-06 0.00999999 | apart 0.00050002337 at tick 150 | modes differ 0 | z 0.0
-  ramp 60 deg stops it | 2D -0.042375002 0.00916028 | 3D -0.042374954 0.00868994 | apart 0.00047034025 at tick 11 | modes differ 0 | z 0.0
-  wall | 2D 2.1895 0.010500014 | 3D 2.19 0.00999999 | apart 0.0005002022 at tick 43 | modes differ 0 | z 0.0
-  held jumps | 2D 6.6666617 0.010499895 | 3D 6.6666617 0.00999999 | apart 0.0005002022 at tick 84 | modes differ 0 | z 0.0
-  tapped jumps against a wall | 2D 2.194355 0.010500014 | 3D 2.1947913 0.00999999 | apart 0.0005002022 at tick 43 | modes differ 0 | z 0.0
-  double jump | 2D 6.6666617 1.3906939 | 3D 6.6666617 1.3901937 | apart 0.0005002022 at tick 39 | modes differ 0 | z 0.0
-  jump under a ceiling | 2D 1.9999988 0.010499954 | 3D 1.9999988 0.00999999 | apart 0.00050008297 at tick 50 | modes differ 0 | z 0.0
-  ledge climb | 2D 3.8994982 1.0075276 | 3D 3.8999982 1.0072777 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
-  vault | 2D 4.399498 0.007531047 | 3D 4.399998 0.0072777867 | apart 0.0005002022 at tick 59 | modes differ 0 | z 0.0
-  ladder and over its top | 2D 2.8833327 3.0104997 | 3D 2.8833327 3.0099998 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
-  water | 2D 2.9999979 0.3248672 | 3D 2.9999979 0.3248672 | apart 0.0 at tick -1 | modes differ 0 | z 0.0
-  slide down 30 deg | 2D -1.3689575 2.843969 | 3D -1.3677785 2.84416 | apart 0.0011789799 at tick 58 | modes differ 0 | z 0.0
-  glide | 2D 3.999997 0.010500014 | 3D 3.999997 0.00999999 | apart 0.00050002337 at tick 179 | modes differ 0 | z 0.0
-  external push | 2D 3.3419075 0.23648995 | 3D 3.3419075 0.23598999 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
-  Quake model | 2D 7.880922 1.327693 | 3D 7.880922 1.327193 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
-  rounded box on a ledge | 2D 4.996377 0.010500014 | 3D 4.9963007 0.010049999 | apart 0.005252838 at tick 35 | modes differ 0 | z 8.245099e-30
-  30 m/s into a 0.1 m wall | 2D 2.6395001 0.010500014 | 3D 2.6399999 0.00999999 | apart 0.00050002337 at tick 1 | modes differ 0 | z 0.0
+  flat | 2D 6.000005 0.010500014 | 3D 6.000005 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+  step 0.2 m up and off | 2D 5.9437304 0.010500014 | 3D 5.943452 0.009999931 | apart 0.0007351637 | modes differ 0 | z 0.0
+  ramp 20 deg up | 2D 4.535985 1.2853596 | 3D 4.535984 1.284859 | apart 0.000500679 | modes differ 0 | z 0.0
+  ramp 20 deg down | 2D 4.373491e-06 0.010500014 | 3D 4.373491e-06 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+  ramp 60 deg stops it | 2D -0.042375002 0.00916028 | 3D -0.042374954 0.00868994 | apart 0.00047034025 | modes differ 0 | z 0.0
+  wall | 2D 2.1895 0.010500014 | 3D 2.19 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+  held jumps | 2D 6.6666617 0.010499895 | 3D 6.6666617 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+  tapped jumps against a wall | 2D 2.194355 0.010500014 | 3D 2.1947913 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+  double jump | 2D 6.6666617 1.3906939 | 3D 6.6666617 1.3901937 | apart 0.0005002022 | modes differ 0 | z 0.0
+  jump under a ceiling | 2D 1.9999988 0.010499954 | 3D 1.9999988 0.00999999 | apart 0.00050008297 | modes differ 0 | z 0.0
+  ledge climb | 2D 3.8994982 1.0075276 | 3D 3.8999982 1.0072777 | apart 0.00050002337 | modes differ 0 | z 0.0
+  vault | 2D 4.399498 0.007531047 | 3D 4.399998 0.0072777867 | apart 0.0005002022 | modes differ 0 | z 0.0
+  ladder and over its top | 2D 2.8833327 3.0104997 | 3D 2.8833327 3.0099998 | apart 0.00050002337 | modes differ 0 | z 0.0
+  water | 2D 2.9999979 0.3248672 | 3D 2.9999979 0.3248672 | apart 0.0 | modes differ 0 | z 0.0
+  slide down 30 deg | 2D -1.3689575 2.843969 | 3D -1.3677785 2.84416 | apart 0.0011789799 | modes differ 0 | z 0.0
+  glide | 2D 3.999997 0.010500014 | 3D 3.999997 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+  external push | 2D 3.3419075 0.23648995 | 3D 3.3419075 0.23598999 | apart 0.00050002337 | modes differ 0 | z 0.0
+  Quake model | 2D 7.880922 1.327693 | 3D 7.880922 1.327193 | apart 0.00050002337 | modes differ 0 | z 0.0
+  rounded box on a ledge | 2D 4.996377 0.010500014 | 3D 4.9963007 0.010049999 | apart 0.005252838 | modes differ 0 | z 8.245099e-30
+  30 m/s into a 0.1 m wall | 2D 2.6395001 0.010500014 | 3D 2.6399999 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
 [PASS] character_dims - 89 / 89 checks
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
