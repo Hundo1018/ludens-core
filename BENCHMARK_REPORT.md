@@ -4215,7 +4215,7 @@ One side-view level (256 x 256 tiles of 1 m: an 8-row floor, side walls to
 row 40, a staircase of 6-tile platforms) and N dynamic bodies (half 0.8 m
 boxes, half 0.4 m circles) dropped into it. The first table is the 3D
 solver with the 2.5D locks of 17.48 (tiles merged per row into static
-boxes, broadphase on); the second is `physics2d.World2` with the tile grid
+boxes, broadphase on); the second is `physics2d.dim_world.World[2]` with the tile grid
 as is. Mean step time over ticks 0..299 (fall and pile) and 300..599.
 Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
@@ -5581,27 +5581,27 @@ the coarse 64-direction setting is still 10-14x slower and fails on stairs.
 
 | variant | N | op | ns/op | Mops/s | total ms |
 |---|---:|---|---:|---:|---:|
-| shape sweep | 0 | update | 1669.58 | 0.60 | 0.20 |
-| ray sweep | 0 | update | 51483.42 | 0.02 | 6.18 |
-| ray sweep, 64 dirs | 0 | update | 21090.50 | 0.05 | 2.53 |
-| shape sweep | 16 | update | 2934.50 | 0.34 | 0.35 |
-| ray sweep | 16 | update | 76992.40 | 0.01 | 9.24 |
-| ray sweep, 64 dirs | 16 | update | 40913.27 | 0.02 | 4.91 |
-| shape sweep | 64 | update | 6361.53 | 0.16 | 0.76 |
-| ray sweep | 64 | update | 123302.48 | 0.01 | 14.80 |
-| ray sweep, 64 dirs | 64 | update | 80564.12 | 0.01 | 9.67 |
-| shape sweep | 256 | update | 18682.22 | 0.05 | 2.24 |
-| ray sweep | 256 | update | 282434.77 | 0.00 | 33.89 |
-| ray sweep, 64 dirs | 256 | update | 186783.22 | 0.01 | 22.41 |
-| shape sweep | 0 | capsule sweep | 16392.02 | 0.06 | 3.28 |
-| ray sweep | 0 | capsule sweep | 33615.08 | 0.03 | 6.72 |
-| ray sweep, 64 dirs | 0 | capsule sweep | 16131.80 | 0.06 | 3.23 |
-| shape sweep | 64 | capsule sweep | 51910.06 | 0.02 | 10.38 |
-| ray sweep | 64 | capsule sweep | 163819.91 | 0.01 | 32.76 |
-| ray sweep, 64 dirs | 64 | capsule sweep | 83714.97 | 0.01 | 16.74 |
-| shape sweep | 256 | capsule sweep | 57188.75 | 0.02 | 11.44 |
-| ray sweep | 256 | capsule sweep | 205406.01 | 0.00 | 41.08 |
-| ray sweep, 64 dirs | 256 | capsule sweep | 193830.07 | 0.01 | 38.77 |
+| shape sweep | 0 | update | 1298.71 | 0.77 | 0.16 |
+| ray sweep | 0 | update | 40210.63 | 0.02 | 4.83 |
+| ray sweep, 64 dirs | 0 | update | 17186.62 | 0.06 | 2.06 |
+| shape sweep | 16 | update | 1712.65 | 0.58 | 0.21 |
+| ray sweep | 16 | update | 54572.46 | 0.02 | 6.55 |
+| ray sweep, 64 dirs | 16 | update | 28355.26 | 0.04 | 3.40 |
+| shape sweep | 64 | update | 3606.59 | 0.28 | 0.43 |
+| ray sweep | 64 | update | 80311.61 | 0.01 | 9.64 |
+| ray sweep, 64 dirs | 64 | update | 47542.83 | 0.02 | 5.71 |
+| shape sweep | 256 | update | 10460.03 | 0.10 | 1.26 |
+| ray sweep | 256 | update | 153562.14 | 0.01 | 18.43 |
+| ray sweep, 64 dirs | 256 | update | 113303.54 | 0.01 | 13.60 |
+| shape sweep | 0 | capsule sweep | 12532.34 | 0.08 | 2.51 |
+| ray sweep | 0 | capsule sweep | 27010.62 | 0.04 | 5.40 |
+| ray sweep, 64 dirs | 0 | capsule sweep | 12758.69 | 0.08 | 2.55 |
+| shape sweep | 64 | capsule sweep | 37133.44 | 0.03 | 7.43 |
+| ray sweep | 64 | capsule sweep | 78027.18 | 0.01 | 15.61 |
+| ray sweep, 64 dirs | 64 | capsule sweep | 42481.64 | 0.02 | 8.50 |
+| shape sweep | 256 | capsule sweep | 39817.44 | 0.03 | 7.96 |
+| ray sweep | 256 | capsule sweep | 128966.14 | 0.01 | 25.79 |
+| ray sweep, 64 dirs | 256 | capsule sweep | 86889.43 | 0.01 | 17.38 |
 
 
 

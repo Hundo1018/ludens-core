@@ -29,7 +29,7 @@ from gameplay.character import (
     ShapeSweep,
     RaySweep,
 )
-from collision.world_query import QueryFilter
+from collision.walk_scene import WalkFilter, WalkShape
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)
@@ -190,7 +190,7 @@ def _drive[S: CharacterSweep](id: Int, box_rounding: Real = -1) raises -> Run:
         steps = 30
     elif id == 16:
         steps = 60
-    var c = CharacterControllerOf[S](start, CharacterConfig.default(), box_rounding)
+    var c = CharacterControllerOf[3, S](start, CharacterConfig.default(), box_rounding)
     var top = Real(-1e9)
     var front = Real(-1e9)
     for k in range(steps):
@@ -280,7 +280,7 @@ def main() raises:
     var shp = ShapeSweep()
     for k in range(301):
         var at = Vec3(0.5 + Real(k) * 0.002, 0.91, 0, 0)
-        var h = shp.box(fl, Vec3(0.3, 0.9, 0.3, 0), 0.05, Quat.identity(), at, Vec3(0, -1, 0, 0), 0.27, QueryFilter.all())
+        var h = shp.cast(fl, WalkShape[3](Vec3(0, 1, 0, 0), 0.6, 0.3, 0.05, Quat.identity()), at, Vec3(0, -1, 0, 0), 0.27, WalkFilter.all())
         if not h.hit or h.normal[1] < 0.99:
             bad += 1
     s.eqi(bad, 0, "#266: shape_cast down onto the floor reports an up normal at all 301 places")
@@ -307,20 +307,21 @@ def main() raises:
             _ = sc.add_sphere(_st(p), 0.2 + _rng(st) * 0.8, True)
         else:
             _ = sc.add_capsule(_st(p), 0.1 + _rng(st) * 0.4, 0.2 + _rng(st), True)
+    var capsule = WalkShape[3](Vec3(0, 1, 0, 0), 0.6, 0.3, -1, Quat.identity())
     var shape = ShapeSweep()
     var ray = RaySweep()
-    var f = QueryFilter.all()
+    var f = WalkFilter.all()
     var both = 0
     var earlier = 0
     var ray_missed = 0
     var late = List[Real]()
     for _ in range(400):
         var a = Vec3(_rng(st) * 16 - 8, 0.5 + _rng(st) * 3, _rng(st) * 16 - 8, 0)
-        var b = a + Vec3(0, 1.2, 0, 0)
+        var mid = a + Vec3(0, 0.6, 0, 0)
         var d = Vec3(_rng(st) * 2 - 1, _rng(st) * 2 - 1, _rng(st) * 2 - 1, 0)
         d = d / length(d)
-        var hs = shape.capsule(sc, a, b, 0.3, d, 4, f)
-        var hr = ray.capsule(sc, a, b, 0.3, d, 4, f)
+        var hs = shape.cast(sc, capsule, mid, d, 4, f)
+        var hr = ray.cast(sc, capsule, mid, d, 4, f)
         if hs.hit and hr.hit:
             both += 1
             if hr.t < hs.t - 1e-3:
@@ -362,10 +363,9 @@ def main() raises:
             var y = Real(0.15) + Real(iy) * 0.25
             var z = Real(-0.27) + Real(iz) * 0.108
             _ = ps.add_sphere(_st(Vec3(1.5, y, z, 0)), 0.005, True)
-            var a = Vec3(0, 0.4, 0, 0)
-            var b = Vec3(0, 1.6, 0, 0)
-            var hs = shape.capsule(ps, a, b, 0.3, Vec3(1, 0, 0, 0), 3, f)
-            var hr = ray.capsule(ps, a, b, 0.3, Vec3(1, 0, 0, 0), 3, f)
+            var mid = Vec3(0, 1, 0, 0)
+            var hs = shape.cast(ps, capsule, mid, Vec3(1, 0, 0, 0), 3, f)
+            var hr = ray.cast(ps, capsule, mid, Vec3(1, 0, 0, 0), 3, f)
             if hs.hit and hs.body == 1:
                 dot_hits += 1
                 if not (hr.hit and hr.body == 1):

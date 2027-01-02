@@ -3,7 +3,7 @@ raycast approximation, one `update` each.
 
 The same walk as `bench_character` (circles over a floor scattered with N
 static boxes and steps) run with `CharacterController` (`ShapeSweep`) and
-`CharacterControllerOf[RaySweep]`, plus one capsule sweep in isolation.
+`CharacterControllerOf[3, RaySweep]`, plus one capsule sweep in isolation.
 `RaySweep` casts up to 1 + 256 + 32 x 5 = 417 rays per sweep before the two
 refinement squares (about half of them face the move); its rays go through
 `ray_cast_batch`, one query index per sweep. "64 dirs" is the coarse
@@ -19,7 +19,8 @@ from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
 from gameplay.character import CharacterControllerOf, CharacterConfig, CharacterSweep, ShapeSweep, RaySweep
-from collision.world_query import QueryFilter
+from geometry.quat import Quat
+from collision.walk_scene import WalkFilter, WalkShape
 
 comptime STEPS = 120
 comptime CASTS = 200
@@ -38,7 +39,7 @@ def _scene(n: Int) -> ContactScene6[QuatBody6]:
 
 def _walk[S: CharacterSweep](mut table: BenchTable, name: String, n: Int, sw: S = S()):
     var sc = _scene(n)
-    var c = CharacterControllerOf[S](Vec3(0, 0.92, 0, 0), CharacterConfig.default(), -1, sw)
+    var c = CharacterControllerOf[3, S](Vec3(0, 0.92, 0, 0), CharacterConfig.default(), -1, sw)
     var t0 = now()
     for i in range(STEPS):
         var a = Real(i) * 0.05
@@ -49,13 +50,14 @@ def _walk[S: CharacterSweep](mut table: BenchTable, name: String, n: Int, sw: S 
 
 def _cast[S: CharacterSweep](mut table: BenchTable, name: String, n: Int, sw: S = S()):
     var sc = _scene(n)
-    var f = QueryFilter.all()
+    var f = WalkFilter.all()
+    var capsule = WalkShape[3](Vec3(0, 1, 0, 0), 0.6, 0.3, -1, Quat.identity())
     var t0 = now()
     var acc = Real(0)
     for i in range(CASTS):
         var a = Real(i) * 0.031
         var d = Vec3(cos(a), Real(-0.2), sin(a), 0)
-        var h = sw.capsule(sc, Vec3(0, 0.32, 0, 0), Vec3(0, 1.52, 0, 0), 0.3, d / 1.0198039, 3, f)
+        var h = sw.cast(sc, capsule, Vec3(0, 0.92, 0, 0), d / 1.0198039, 3, f)
         acc += h.t
     table.add(name, n, "capsule sweep", now() - t0, CASTS)
     keep(acc)

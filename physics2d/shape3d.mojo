@@ -23,7 +23,7 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
 
     var kind: ShapeKind  # `sphere`, `box`, `capsule`, `hull`, `trimesh` or `heightfield`
     var h: Vec3  # half extents (box); (0, half length of the axis, 0) for a capsule
-    var r: Real  # radius (sphere, capsule); above 0 for a hull: its `core`
+    var r: Real  # radius (sphere, capsule, rounded box); above 0 for a hull: its `core`
     var _store: Optional[Pointer[NoneType, MutUnsafeUntrackedOrigin]]  # the `Hull3` or `Ground3`; one field: a step copies shapes a lot
     var c: Vec3
     var a0: Vec3
@@ -53,6 +53,12 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
     @staticmethod
     def box(hx: Real, hy: Real, hz: Real) -> Self:
         return Self(ShapeKind.box, Vec3(hx, hy, hz, 0), 0)
+
+    @staticmethod
+    def rounded_box(hx: Real, hy: Real, hz: Real, r: Real) -> Self:
+        """A box of these outer half extents whose edges and corners are round
+        with radius `r`. For queries (`dim_query`): not the shape of a body."""
+        return Self(ShapeKind.box, Vec3(hx - r, hy - r, hz - r, 0), r)
 
     @staticmethod
     def capsule(r: Real, half_len: Real) -> Self:
@@ -136,4 +142,6 @@ struct Shape3(Copyable, ImplicitlyCopyable, Movable):
             h = (g.hi - g.lo) * Real(0.5)
             c = c + self.turned((g.hi + g.lo) * Real(0.5))
         var e = abs(self.a0) * h[0] + abs(self.a1) * h[1] + abs(self.a2) * h[2]
+        if self.r > 0:
+            e = e + Vec3(self.r, self.r, self.r, 0)
         return (c - e, c + e)

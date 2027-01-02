@@ -1,11 +1,13 @@
 # tier: integration
 """The functions of `World[D]` that move, push, wake and set up one body
 (ROADMAP 17.103, 17.107 step 3), D = 2 and D = 3. They mean what they mean in
-`World2` and `ContactScene6`. dt = 1/60.
+`ContactScene6`. dt = 1/60.
 
-  1. `World[2]` and `World2` given the same 300 random calls over 600 steps
+  1. `World[2]` given 300 random calls over 600 steps
      (`set_transform`, `set_velocity`, `move_to`, forces, impulses, filters,
-     gravity scale, `drop_through`, tiles) have the same hash in every step.
+     gravity scale, `drop_through`, tiles) has the recorded hash in every step.
+     The recording is from when the separate 2D world `World2`, now deleted,
+     gave the same hashes.
   2. `wake`, `is_sleeping`, `set_can_sleep`: the whole island, no other.
   3. `set_sleep_thresholds`: of one body, below 0 the world's again.
   4. `set_transform`: places the body's origin, keeps the velocity, wakes its
@@ -23,7 +25,13 @@
   7. `set_velocity`: 0 wakes nobody, the rest does.
   8. `set_filter`, `set_gravity_scale`, `drop_through`, `set_tile`: a sleeping
      body falls when they take its support away.
-  9. A removed body and numbers that are not finite raise in every one of
+  9. Where a body is and how it is set up: `position` is the origin and
+     `center` the centre of mass, `velocity_at` is that of a point that turns
+     with the body, `body_count` and `id_of` follow a removal,
+     `set_friction(0)` lets a box that sleeps on a slope slide, `set_damping`
+     slows it, `set_restitution` throws it back, `set_one_way` lets it up
+     through a platform and holds it from above. Bad values raise.
+ 10. A removed body and numbers that are not finite raise in every one of
      them, and nothing changes.
 """
 
@@ -34,7 +42,6 @@ from harness.runner import Suite
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
 from physics2d.tile2d import TileGrid2, Tile
-from physics2d.world2d import World2, BodyId2
 from physics2d.dim_joint import JointDef
 from physics2d.dim_math import ang_speed, rot_rotate, vlen
 from physics2d.dim_world import World, Shape3, BodyId, VT, BT, RotT, ShapeT, rot_identity
@@ -96,95 +103,79 @@ def steps[D: Int](mut w: World[D], n: Int):
 
 
 # ----------------------------------------------------------------------
-# 1. against World2
+# 1. against a recording
 
 
-def check_world2(mut s: Suite) raises:
+# what `check_random_calls` gave in both worlds, seeds 1 to 3
+def recorded_steps() -> List[UInt64]:
+    """The hashes of all steps, folded into one."""
+    return [12328740952823717265, 508523232582450137, 17974640282277394398]
+
+
+def check_random_calls(mut s: Suite) raises:
+    var all_steps = recorded_steps()
     for seed in range(1, 4):
         var a = World[2](Vec2(0, -10))
-        var b = World2(Vec2(0, -10))
-        a.continuous = False  # `World2` has no sweep
+        a.continuous = False  # recorded without the sweep
         var ia = List[BodyId]()
-        var ib = List[BodyId2]()
         var rng = Pcg32.seeded(UInt64(seed))
 
         def r(mut rng: Pcg32) -> Real:
             return Real(rng.next_f32())
 
-        def add(mut a: World[2], mut b: World2, mut ia: List[BodyId], mut ib: List[BodyId2], shape: Poly2, pos: Vec2, motion: Motion) raises:
+        def add(mut a: World[2], mut ia: List[BodyId], shape: Poly2, pos: Vec2, motion: Motion) raises:
             ia.append(a.add_body(shape, pos, Rot2.identity(), motion))
-            ib.append(b.add_body(shape, pos, Rot2.identity(), motion))
 
-        add(a, b, ia, ib, Poly2.box(20, 0.5), Vec2(0, -0.5), Motion.static)
-        add(a, b, ia, ib, Poly2.box(2, 0.2), Vec2(-6, 2), Motion.kinematic)
+        add(a, ia, Poly2.box(20, 0.5), Vec2(0, -0.5), Motion.static)
+        add(a, ia, Poly2.box(2, 0.2), Vec2(-6, 2), Motion.kinematic)
         for k in range(20):
             var shape = Poly2.box(0.3 + r(rng) * 0.4, 0.3 + r(rng) * 0.4) if k % 3 > 0 else Poly2.circle(Vec2(0, 0), 0.2 + r(rng) * 0.4)
-            add(a, b, ia, ib, shape, Vec2(r(rng) * 20 - 10, 1 + Real(k)), Motion.dynamic)
-        for q in range(2):
-            var g = TileGrid2(Vec2(4, 2), 1, 6, 2)
-            for x in range(6):
-                g.set(x, 0, Tile.one_way if x % 2 == 0 else Tile.solid)
-            if q == 0:
-                a.set_tiles(g^)
-            else:
-                b.set_tiles(g^)
+            add(a, ia, shape, Vec2(r(rng) * 20 - 10, 1 + Real(k)), Motion.dynamic)
+        var g = TileGrid2(Vec2(4, 2), 1, 6, 2)
+        for x in range(6):
+            g.set(x, 0, Tile.one_way if x % 2 == 0 else Tile.solid)
+        a.set_tiles(g^)
         for k in range(2, 22):
             a.set_can_sleep(ia[k], False)
-            b.set_can_sleep(ib[k], False)
-        var differ = -1
+        var steps_hash: UInt64 = 0
         for t in range(600):
             if t % 2 == 0:
                 var k = 2 + Int(rng.next_u32() % 20)
                 var x = r(rng) * 2 - 1
                 var y = r(rng) * 2 - 1
                 var i = ia[k]
-                var j = ib[k]
                 var what = Int(rng.next_u32() % 11)
                 if what == 0:
                     a.set_transform(i, Vec2(x * 10, 5 + y * 3), Rot2(cos(x * 3), sin(x * 3)))
-                    b.set_transform(j, Vec2(x * 10, 5 + y * 3), Rot2(cos(x * 3), sin(x * 3)))
                 elif what == 1:
                     a.set_velocity(i, Vec2(x * 10, y * 10), x * 5)
-                    b.set_velocity(j, Vec2(x * 10, y * 10), x * 5)
                 elif what == 2:
                     a.add_force(i, Vec2(x * 100, y * 100))
-                    b.add_force(j, Vec2(x * 100, y * 100))
                 elif what == 3:
                     a.add_torque(i, x * 50)
-                    b.add_torque(j, x * 50)
                 elif what == 4:
                     a.apply_impulse(i, Vec2(x * 3, y * 3), a.c[i.slot] + Vec2(y, x) * 0.3)
-                    b.apply_impulse(j, Vec2(x * 3, y * 3), b.c[j.slot] + Vec2(y, x) * 0.3)
                 elif what == 5:
                     var mask: UInt32 = 0xFFFFFFFF if x > 0 else 1
                     var category: UInt32 = 1 if y > 0 else 3
                     a.set_filter(i, category, mask)
-                    b.set_filter(j, category, mask)
                 elif what == 6:
                     a.set_gravity_scale(i, 1 + y)
-                    b.set_gravity_scale(j, 1 + y)
                 elif what == 7:
                     a.drop_through(i, 15)
-                    b.drop_through(j, 15)
                 elif what == 8:
                     var kind = [Tile.empty, Tile.solid, Tile.one_way][k % 3]
                     a.set_tile(k % 6, t % 2, kind)
-                    b.set_tile(k % 6, t % 2, kind)
                 elif what == 9:
                     a.wake(i)
-                    b.wake(j)
                 else:
                     a.add_force(ia[0], Vec2(5, 5))
-                    b.add_force(ib[0], Vec2(5, 5))
             var target = Vec2(-6 + sin(Real(t) * 0.02) * 3, 2 + sin(Real(t) * 0.05))
             a.move_to(ia[1], target, Rot2.identity(), DT)
-            b.move_to(ib[1], target, DT)
             a.step(DT)
-            b.step(DT)
-            if differ < 0 and a.hash() != b.hash():
-                differ = t
-        var tag = "World[2] and World2 after the same calls, seed " + String(seed)
-        s.check(differ < 0, tag + ": first step that differs " + String(differ))
+            steps_hash = (steps_hash ^ a.hash()) * 0x100000001B3
+        var tag = "300 random calls, seed " + String(seed)
+        s.check(steps_hash == all_steps[seed - 1], tag + ": the hash over all steps, " + String(steps_hash))
 
 
 # ----------------------------------------------------------------------
@@ -645,6 +636,100 @@ def w_floor() -> BodyId:
     return BodyId(0, 0)
 
 
+def check_state[D: Int](mut s: Suite, tag: String) raises:
+    # 9
+    var w = World[D](vec[D](0, 0))
+    var a = crate(w, 1, 2)
+    var b = crate(w, 5, 2)
+    s.eqi(w.body_count(), 2, tag + "two bodies")
+    s.check(w.id_of(a.slot) == a and a != b, tag + "id_of gives the handle of the slot")
+    w.set_velocity(a, vec[D](3, 0), spin[D](2))
+    s.check(vlen[D](w.velocity(a) - vec[D](3, 0)) == 0 and ang_speed[D](w.angular_velocity(a)) == 2, tag + "the velocities that were set")
+    s.check(vlen[D](w.velocity_at(a, vec[D](1, 2.5)) - vec[D](2, 0)) < 1e-6, tag + "velocity_at the top: 3 - 2 x 0.5 m/s")
+    s.check(vlen[D](w.velocity_at(a, vec[D](1.5, 2)) - vec[D](3, 1)) < 1e-6, tag + "velocity_at the side: 1 m/s upwards too")
+    s.almost(Float64(w.body_mass(a)), 1, tag + "mass of a cube of density 1", tol=1e-5)
+    comptime if D == 2:
+        # a triangle whose centre of mass is at (1, 1) of its origin
+        ref flat = rebind[World[2]](w)
+        var t = flat.add_body(Poly2.polygon([Vec2(0, 0), Vec2(3, 0), Vec2(0, 3)]), Vec2(10, 0), Rot2(0, 1), Motion.dynamic)
+        s.check(vlen[2](flat.position(t) - Vec2(10, 0)) < 1e-5, "2D: position is the origin of a triangle")
+        s.check(vlen[2](flat.center(t) - Vec2(9, 1)) < 1e-5, "2D: center is its centre of mass, turned a quarter")
+        flat.remove_body(t)
+    w.remove_body(b)
+    s.eqi(w.body_count(), 1, tag + "one is removed")
+    var c = crate(w, 5, 2)
+    s.check(c.slot == b.slot and c != b and w.id_of(c.slot) == c, tag + "the next one has the slot, not the handle")
+
+    # on a slope of 0.3 rad friction 0.6 holds a box
+    w = World[D](vec[D](0, -10))
+    var floor_id = w.add_body(box[D](60, 0.5, 5), vec[D](0.5 * sin(Real(0.3)), -0.5 * cos(Real(0.3))), turn[D](0.3), Motion.static)
+    var e = w.add_body(box[D](0.5, 0.5, 0.5), vec[D](-0.5 * sin(Real(0.3)), 0.5 * cos(Real(0.3))), turn[D](0.3), Motion.dynamic)
+    _ = settle(w, 240)
+    s.check(w.is_sleeping(e), tag + "a box sleeps on the slope")
+    w.set_friction(floor_id, w.friction[floor_id.slot])
+    s.check(w.is_sleeping(e), tag + "the friction it has already wakes nobody")
+    w.set_friction(floor_id, 0)
+    steps(w, 60)
+    var fast = vlen[D](w.velocity(e))
+    s.almost(Float64(fast), 10 * 0.29552, tag + "set_friction 0: the sleeper slides, m/s after a second", tol=0.06)
+    w.set_damping(e, 5, 5)
+    steps(w, 240)
+    # v' = g sin - 5 v
+    s.almost(Float64(vlen[D](w.velocity(e))), 10 * 0.29552 / 5, tag + "set_damping 5: the speed that is left", tol=0.01)
+
+    w = World[D](vec[D](0, -10))
+    _ = floor(w)
+    var ball = crate(w, 0, 1.5)
+    w.set_restitution(ball, 1)
+    w.set_restitution(w.id_of(0), 1)
+    var up: Real = 0
+    for _ in range(60):
+        w.step(DT)
+        up = max(up, w.velocity(ball)[1])
+    s.check(up > 3.5, tag + "set_restitution 1: falls 1 m and leaves at " + String(up) + " m/s")
+
+    w = World[D](vec[D](0, -10))
+    var stage = w.add_body(box[D](3, 0.1, 3), vec[D](0, 2), rot_identity[D](), Motion.static)
+    w.set_one_way(stage, True)
+    var jumper = crate(w, 0, 0.5)
+    w.set_velocity(jumper, vec[D](0, 9), BT[D](0))
+    steps(w, 180)
+    s.almost(Float64(w.position(jumper)[1]), 2.6, tag + "set_one_way: up through the platform and on it", tol=0.02)
+    w.set_one_way(stage, False)
+    w.set_transform(jumper, vec[D](0, 0.5), rot_identity[D]())
+    w.set_velocity(jumper, vec[D](0, 9), BT[D](0))
+    var high: Real = 0
+    for _ in range(60):
+        w.step(DT)
+        high = max(high, w.position(jumper)[1])
+    s.check(high < 1.45, tag + "off again: it gets up to " + String(high))
+
+    var bad = 0
+    for k in range(9):
+        try:
+            if k == 0:
+                w.set_friction(jumper, -1)
+            elif k == 1:
+                w.set_friction(jumper, nan[DType.float32]())
+            elif k == 2:
+                w.set_restitution(jumper, 1.5)
+            elif k == 3:
+                w.set_restitution(jumper, nan[DType.float32]())
+            elif k == 4:
+                w.set_damping(jumper, -1, 0)
+            elif k == 5:
+                w.set_damping(jumper, 0, inf[DType.float32]())
+            elif k == 6:
+                w.set_one_way(jumper, True)
+            elif k == 7:
+                _ = w.position(BodyId(jumper.slot, jumper.gen + 1))
+            else:
+                _ = w.add_body(box[D](1, 0, 1), vec[D](0, 0), rot_identity[D](), Motion.dynamic)
+        except:
+            bad += 1
+    s.eqi(bad, 9, tag + "bad values, an old handle and a dynamic box without a volume raise")
+
+
 def check[D: Int](mut s: Suite) raises:
     var tag = String(D) + "D "
     check_wake[D](s, tag)
@@ -653,12 +738,13 @@ def check[D: Int](mut s: Suite) raises:
     check_move_to[D](s, tag)
     check_push[D](s, tag)
     check_supports[D](s, tag)
+    check_state[D](s, tag)
     check_refusals[D](s, tag)
 
 
 def main() raises:
     var s = Suite("dim_body_calls")
-    check_world2(s)
+    check_random_calls(s)
     check[2](s)
     check[3](s)
     check_tiles(s)

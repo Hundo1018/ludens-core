@@ -24,6 +24,7 @@
 "collision.clip" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.collider_set" = { status = "exposed" }
 "collision.contact_events" = { status = "exposed" }
+"collision.walk_scene" = { status = "internal", reason = "角色看到的世界的 trait；宿主經由 EmbedWorld 的角色使用" }
 "collision.contact_gen" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "collision.gpu_narrow" = { status = "pending", issue = 159 }
 "collision.gpu_raycast" = { status = "pending", issue = 159 }
@@ -89,7 +90,6 @@
 "gameplay.blackbox" = { status = "pending", issue = 159 }
 "gameplay.camera_rig" = { status = "pending", issue = 159 }
 "gameplay.character" = { status = "exposed" }
-"gameplay.character2d" = { status = "pending", issue = 173 }
 "gameplay.checkpoint" = { status = "pending", issue = 159 }
 "gameplay.combat" = { status = "pending", issue = 159 }
 "gameplay.dialogue" = { status = "pending", issue = 159 }
@@ -100,7 +100,6 @@
 "gameplay.hit_pipeline" = { status = "pending", issue = 159 }
 "gameplay.host_inbox" = { status = "pending", issue = 159 }
 "gameplay.interpolation" = { status = "pending", issue = 159 }
-"gameplay.jump_feel" = { status = "pending", issue = 173 }
 "gameplay.inventory" = { status = "pending", issue = 159 }
 "gameplay.large_world" = { status = "exposed" }
 "gameplay.level_flow" = { status = "exposed" }
@@ -132,6 +131,7 @@
 "gameplay.vehicle_tunnel" = { status = "pending", issue = 159 }
 "gameplay.vehicle_wheel" = { status = "pending", issue = 159 }
 "gameplay.watercraft" = { status = "pending", issue = 159 }
+"gameplay.world_walk" = { status = "pending", issue = 173 }
 "geometry.aabb" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "geometry.abc_file" = { status = "pending", issue = 159 }
 "geometry.blosc" = { status = "pending", issue = 159 }
@@ -306,11 +306,11 @@
 "physics2d.dim_over" = { status = "pending", issue = 194 }
 "physics2d.dim_tiles" = { status = "pending", issue = 194 }
 "physics2d.dim_world" = { status = "pending", issue = 194 }
-"physics2d.flyby" = { status = "internal", reason = "World2、World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
+"physics2d.flyby" = { status = "internal", reason = "World[D] 與 MixedWorld 建接觸前的判斷,只經由它們使用" }
 "physics2d.spin3" = { status = "internal", reason = "World[3] 每個子步的自由轉動,只經由它使用" }
-"physics2d.gain" = { status = "internal", reason = "World[D] 與 World2 的動能上限,只經由它們使用" }
+"physics2d.gain" = { status = "internal", reason = "World[D] 的動能上限,只經由它使用" }
 "physics2d.motion" = { status = "pending", issue = 194 }
-"physics2d.collide2d" = { status = "internal", reason = "World2 的窄相,只經由 physics2d.world2d 使用" }
+"physics2d.collide2d" = { status = "internal", reason = "World[2] 的窄相,只經由 dim_world 使用" }
 "physics2d.capsule3" = { status = "internal", reason = "MixedWorld 裡膠囊的影子與截面,只經由 dim_mixed 與 dim_over 使用" }
 "physics2d.collide3d" = { status = "internal", reason = "World[3] 的窄相與投射,只經由 dim_world 使用" }
 "physics2d.collide_hull" = { status = "internal", reason = "World[3] 凸包的窄相與投射,只經由 collide3d 使用" }
@@ -322,10 +322,9 @@
 "physics2d.hull3" = { status = "pending", issue = 194 }
 "physics2d.shape3d" = { status = "pending", issue = 194 }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
-"physics2d.query2d" = { status = "pending", issue = 173 }
+"physics2d.dim_query" = { status = "pending", issue = 173 }
 "physics2d.shape2d" = { status = "pending", issue = 173 }
 "physics2d.tile2d" = { status = "pending", issue = 173 }
-"physics2d.world2d" = { status = "pending", issue = 173 }
 "procedural.anim" = { status = "pending", issue = 159 }
 "procedural.anim_compress" = { status = "pending", issue = 159 }
 "procedural.anim_events" = { status = "pending", issue = 159 }

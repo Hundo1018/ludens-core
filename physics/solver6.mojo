@@ -72,7 +72,9 @@ from collision.world_query import (
     QueryShape,
     QueryIndex,
     query_index as wq_query_index,
+    pose3_of,
 )
+from collision.walk_scene import WalkFilter, WalkHit, WalkPush, WalkScene, WalkShape, WalkV
 from geometry.gjk_distance import ConvexDistance
 from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeKind
 from geometry.sdf_grid import SdfGrid
@@ -188,7 +190,21 @@ def _excess_jn(pr: ContactConstraint, jn: Real) -> Real:
     return jn + along if pr.excess_up == pr.a else jn - along
 
 
-struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Deinitable):
+def _walk_filter(f: WalkFilter) -> QueryFilter:
+    return QueryFilter(f.mask, f.own, False)
+
+
+def _walk_hit(h: Hit) -> WalkHit[3]:
+    if not h.hit:
+        return WalkHit[3]()
+    return WalkHit[3](h.body, h.t, h.point, h.normal, h.start_solid)
+
+
+def _walk_box(s: WalkShape[3]) -> QueryShape:
+    return QueryShape.rounded_box(Vec3(s.radius, s.half_height + s.radius, s.radius, 0), s.rounding)
+
+
+struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Deinitable, WalkScene):
     """Boxes (dynamic or static) under gravity with contact impulses."""
 
     var bset: BodySet[Self.B]  # body identity + per-body SoA (F5): bodies,
@@ -2174,6 +2190,75 @@ struct ContactScene6[B: Body6, BP: BroadPhase = DbvhBroadPhase[3]](Movable, Dein
         if len(self._held) > 0:
             return wq_shape_penetrations_indexed(self.colliders, self._held[0], shape, pose, f)
         return wq_shape_penetrations(self.colliders, self.query_poses(), shape, pose, f)
+
+    # 17.107 step 4 -- the world a kinematic character walks in.
+    comptime Dim = 3
+
+    def walk_cast(self, s: WalkShape[3], at: Vec3, d: Vec3, dist: Real, f: WalkFilter) -> WalkHit[3]:
+        if s.is_box():
+            return _walk_hit(self.shape_cast(_walk_box(s), pose3_of(at, s.orient), d, dist, _walk_filter(f)))
+        var h = s.axis * s.half_height
+        return _walk_hit(self.capsule_cast(at - h, at + h, s.radius, d, dist, _walk_filter(f)))
+
+    def walk_overlaps(self, s: WalkShape[3], at: Vec3, f: WalkFilter) -> List[WalkPush[3]]:
+        var found: List[Penetration]
+        if s.is_box():
+            found = self.shape_penetrations(_walk_box(s), pose3_of(at, s.orient), _walk_filter(f))
+        else:
+            var h = s.axis * s.half_height
+            found = self.capsule_penetrations(at - h, at + h, s.radius, _walk_filter(f))
+        var out = List[WalkPush[3]](capacity=len(found))
+        for p in found:
+            out.append(WalkPush[3](p.normal, p.depth))
+        return out^
+
+    def walk_ray(self, o: Vec3, d: Vec3, dist: Real, f: WalkFilter) -> WalkHit[3]:
+        return _walk_hit(self.ray_cast(o, d, dist, _walk_filter(f)))
+
+    def walk_rays(self, o: List[Vec3], d: Vec3, dist: Real, f: WalkFilter) -> List[WalkHit[3]]:
+        var dirs = List[Vec3](capacity=len(o))
+        for _ in range(len(o)):
+            dirs.append(d)
+        var out = List[WalkHit[3]](capacity=len(o))
+        for h in self.ray_cast_batch(o, dirs, dist, _walk_filter(f)):
+            out.append(_walk_hit(h))
+        return out^
+
+    def walk_bodies(self) -> Int:
+        return len(self.bset.bodies)
+
+    def walk_alive(self, body: Int) -> Bool:
+        return not self.bset.is_removed(body)
+
+    def walk_point(self, body: Int, local: Vec3) -> Vec3:
+        return self.bset.bodies[body].act(local)
+
+    def walk_dynamic(self, body: Int) -> Bool:
+        return self.bset.is_dynamic(body)
+
+    def walk_moves(self, body: Int) -> Bool:
+        return self.bset.moves(body)
+
+    def walk_velocity(self, body: Int, p: Vec3) -> Vec3:
+        return self.bset.bodies[body].velocity_at(p)
+
+    def walk_turn(self, body: Int, up: Vec3) -> Real:
+        return dot(self.bset.bodies[body].omega_world(), up)
+
+    def walk_shove(mut self, body: Int, d: Vec3, speed: Real, share: Real, at: Vec3) -> Bool:
+        if not self.bset.is_dynamic(body):
+            return False
+        var im = self.bset.bodies[body].inv_mass()
+        if im <= 0:
+            return False
+        var rel = speed - dot(self.bset.bodies[body].velocity_at(at), d)
+        if rel <= 0:
+            return False
+        try:
+            self.apply_impulse(self.bset.id_of(body), d * (rel * share / im), at)
+        except:
+            pass
+        return True
 
     def closest_points(self, a: BodyId, b: BodyId, search: Real = 1e30) raises -> ConvexDistance:
         """Separation distance and closest points of two bodies' colliders

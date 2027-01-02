@@ -20,7 +20,7 @@ References: Gregorius, "The Separating Axis Test between Convex Polyhedra" (GDC
 from std.math import sqrt
 from geometry.vec import Real, Vec3, dot, cross
 from geometry.gjk import Support3
-from geometry.gjk_distance import support_distance
+from geometry.gjk_distance import ConvexDistance, support_distance
 from collision.collider_set import ShapeKind
 from collision.manifold import ContactManifold, spread4_core
 from .collide2d import LINEAR_SLOP
@@ -673,7 +673,7 @@ struct _Cast(Support3):
         self.s.c = s.c + by
 
     def radius(self) -> Real:
-        return Real(0) if _is_flat(self.s) else self.s.r
+        return Real(0) if self.s.kind == ShapeKind.hull else self.s.r
 
     def support_point(self, d: Vec3) -> Vec3:
         if self.s.kind == ShapeKind.sphere:
@@ -702,9 +702,20 @@ def hull_support(s: Shape3) -> _Cast:
     return _Cast(s, Vec3(0, 0, 0, 0))
 
 
-def cast_hull(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
-    """First fraction of `d` at which `a` touches `b`: Newton steps on GJK's
-    distance, as `collide3d._cast_round`."""
+@fieldwise_init
+struct Cast3(Copyable, ImplicitlyCopyable, Movable):
+    """What a shape that moves meets."""
+
+    var fraction: Real  # of the way
+    var point: Vec3
+    var normal: Vec3  # unit, toward the moving shape; against the way where the two overlap from the start
+
+
+def cast_solid[leaves: Bool](a: Shape3, d: Vec3, b: Shape3) -> Optional[Cast3]:
+    """The first touch of `a`, moved by `d` without turning, with `b`: Newton
+    steps on GJK's distance, as `collide3d._cast_round`. Neither is a mesh or
+    field. `leaves`: what overlaps `b` by its radius only and goes away does
+    not touch it."""
     # about b, so that the coordinates are small
     var near = a
     near.c = a.c - b.c
@@ -715,16 +726,42 @@ def cast_hull(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
     for it in range(_CAST_ITERS):
         var moving = _Cast(near, d * t)
         var g = support_distance(moving, moving.radius(), other, other.radius())
-        if g.overlap:
-            return t
+        if g.dist <= -moving.radius() - other.radius() if leaves else g.overlap:
+            return Cast3(t, b.c + g.pa, against(d))
         var vn = dot(d, g.normal)
         if g.dist <= CAST_TOLERANCE:
             if vn <= 0 and it == 0:
                 return None
-            return t
+            return Cast3(t, b.c + (g.pa + g.pb) * Real(0.5), -g.normal)
         if vn <= 0:
             return None
         t += (g.dist - Real(0.5) * CAST_TOLERANCE) / vn
         if t > 1:
             return None
     return None
+
+
+def against(d: Vec3) -> Vec3:
+    """The unit vector opposite to `d`; 0 for 0."""
+    var l = sqrt(dot(d, d))
+    return d * (Real(-1) / l) if l > 0 else d
+
+
+def cast_hull(a: Shape3, d: Vec3, b: Shape3) -> Optional[Real]:
+    """First fraction of `d` at which `a` touches `b`."""
+    var c = cast_solid[False](a, d, b)
+    return Optional(c.value().fraction) if c else None
+
+
+def gap3(a: Shape3, b: Shape3) -> ConvexDistance:
+    """GJK's distance, normal from a to b; `overlap`: even without their
+    radii they do, and there is no normal. Neither is a mesh or field."""
+    var near = a
+    near.c = a.c - b.c
+    var target = b
+    target.c = Vec3(0, 0, 0, 0)
+    var p = _Cast(near, target.c)
+    var q = _Cast(target, target.c)
+    var g = support_distance(p, p.radius(), q, q.radius())
+    g.overlap = g.dist <= -p.radius() - q.radius()
+    return g

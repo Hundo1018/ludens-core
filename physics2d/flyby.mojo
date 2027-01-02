@@ -5,7 +5,7 @@ tick for the whole tick, and pushed aside a ball that would have gone by.
 Before one is made for a ball that does not touch yet, `stays_off` looks at the
 free way of its centre: at the least distance to the shape.
 
-Used by `World2` and `World[D]` (a ball and a body or a tile) and by
+Used by `World[D]` (a ball and a body or a tile) and by
 `MixedWorld` (a 3D ball and a flat 2D shape).
 """
 

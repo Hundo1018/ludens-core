@@ -1448,6 +1448,22 @@ crush: first crushed at gap 1.7999995  (character 1.8 m)  highest head 3.0050004
 crawl: upright stops at x 1.19   lying reaches x 4.500008  (foot y 0.0072777867 )  stand under the bar refused True  stands after True
 sphere character: x 2.9511297  foot y 0.20999998  grounded True
 [PASS] movement_more - 11 / 11 checks
+--- tests/test_movement_wall_dash.mojo ---
+  2D slides from tick 12 at 1.5 .. 1.5 m/s, ends at 4.3376546
+  3D slides from tick 12 at 1.5 .. 1.5 m/s, ends at 4.3376536
+  slide 2D and 3D apart 0.00048947334
+  wall jump 2D and 3D apart 0.00048935413
+  dash 2D and 3D apart 0.00050002337
+  2D shaft: height 11.062164 after 265 ticks
+  3D shaft: height 11.0616665 after 265 ticks
+  shaft 2D and 3D apart 0.0005002022
+  2D 60 m/s dashes at a 0.1 m wall: furthest centre -11.639728
+  3D 60 m/s dashes at a 0.1 m wall: furthest centre -11.640224
+[PASS] movement_wall_dash - 88 / 88 checks
+--- tests/test_movement_water.mojo ---
+  3D swimming up 2 s: from the bottom 3.5666206  from the middle 4.288286
+  2D swimming up 2 s: from the bottom 3.5671206  from the middle 4.288286
+[PASS] movement_water - 10 / 10 checks
 --- tests/test_mpm.mojo ---
   particles: 240
   elastic  height 0.63239527  spread 0.20096022
@@ -2334,9 +2350,9 @@ observer at x = 100: proxies 13
 --- tests/test_timers.mojo ---
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
-[PASS] tile_corners - 95 / 95 checks
+[PASS] tile_corners - 74 / 74 checks
 --- tests/test_tile_one_way_join.mojo ---
-[PASS] tile_one_way_join - 71 / 71 checks
+[PASS] tile_one_way_join - 47 / 47 checks
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trace_runtime.mojo ---
@@ -2525,22 +2541,71 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   slide max |vy| 2.987776e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
-  platform x 4.0 box - platform -0.32910872
+  platform x 4.0 box - platform -0.32910895
   scene hash 0xf95600e75c56d622
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
   walked 5.749998
-  apex held 3.2666688 tapped 0.9333333
+  apex held 3.2666688 tapped 0.89999974
   wall x 1.3105 head top under ceiling 3.9895
-  ramp: airborne up 0 down 0 max feet error 0.0034358501
+  ramp: airborne up 0 down 0 max feet error 0.0034365654
   platform drift 5.1498413e-05
-  crate moved 6.755835
-  final 18.000034 3.631334 hash 0x8ad9bd53cd108ec1
+  crate moved 6.4088883
+  final 18.116701 3.5966122 hash 0xddb4ce45b02d39eb
 [PASS] character2d - 27 / 27 checks
+--- tests/test_character_dims.mojo ---
+  flat | 2D 6.000005 0.010500014 | 3D 6.000005 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 6.000005 0.010500014 | apart 0.00050002337 | modes differ 0 | z 6.915781e-30
+  step 0.2 m up and off | 2D 5.9437304 0.010500014 | 3D 5.943452 0.009999931 | apart 0.0007351637 | modes differ 0 | z 0.0
+    World[3] 5.9437304 0.010500014 | apart 0.0007352233 | modes differ 0 | z 8.1939525e-30
+  ramp 20 deg up | 2D 4.535985 1.2853596 | 3D 4.535984 1.284859 | apart 0.000500679 | modes differ 0 | z 0.0
+    World[3] 4.535984 1.2853589 | apart 0.00050002337 | modes differ 0 | z 2.51814e-16
+  ramp 20 deg down | 2D 4.373491e-06 0.010500014 | 3D 4.373491e-06 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 4.373491e-06 0.010500014 | apart 0.0005001426 | modes differ 0 | z 8.700739e-31
+  ramp 60 deg stops it | 2D -0.042375002 0.00916028 | 3D -0.042374954 0.00868994 | apart 0.00047034025 | modes differ 0 | z 0.0
+    World[3] -0.0423749 0.00916034 | apart 0.00047039986 | modes differ 0 | z 3.9330962e-17
+  wall | 2D 2.1895 0.010500014 | 3D 2.19 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+    World[3] 2.1895 0.010500014 | apart 0.00050002337 | modes differ 0 | z 4.704488e-30
+  held jumps | 2D 6.6666617 0.010499895 | 3D 6.6666617 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+    World[3] 6.6666617 0.010500014 | apart 0.0005002022 | modes differ 0 | z 4.390542e-30
+  tapped jumps against a wall | 2D 2.194355 0.010500014 | 3D 2.1947913 0.00999999 | apart 0.0005002022 | modes differ 0 | z 0.0
+    World[3] 2.194355 0.010500014 | apart 0.00050008297 | modes differ 0 | z 1.270841e-15
+  double jump | 2D 6.6666617 1.3906939 | 3D 6.6666617 1.3901937 | apart 0.0005002022 | modes differ 0 | z 0.0
+    World[3] 6.6666617 1.3906939 | apart 0.0005002022 | modes differ 0 | z 2.5304504e-30
+  jump under a ceiling | 2D 1.9999988 0.010499954 | 3D 1.9999988 0.00999999 | apart 0.00050008297 | modes differ 0 | z 0.0
+    World[3] 1.9999988 0.010500014 | apart 0.0005001426 | modes differ 0 | z 5.5220667e-18
+  ledge climb | 2D 3.8994982 1.0075276 | 3D 3.8999982 1.0072777 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 3.8994982 1.0075276 | apart 0.00050002337 | modes differ 0 | z 2.5341473e-30
+  vault | 2D 4.399498 0.007531047 | 3D 4.399998 0.0072777867 | apart 0.0005002022 | modes differ 0 | z 0.0
+    World[3] 4.3994985 0.0075277686 | apart 0.0005002022 | modes differ 0 | z 5.551115e-17
+  ladder and over its top | 2D 2.8833327 3.0104997 | 3D 2.8833327 3.0099998 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 2.8833327 3.0105 | apart 0.0005002022 | modes differ 0 | z 1.6072818e-30
+  water | 2D 2.9999979 0.3248672 | 3D 2.9999979 0.3248672 | apart 0.0 | modes differ 0 | z 0.0
+    World[3] 2.9999979 0.3248672 | apart 0.0 | modes differ 0 | z 0.0
+  slide down 30 deg | 2D -1.3689575 2.843969 | 3D -1.3677785 2.84416 | apart 0.0011789799 | modes differ 0 | z 0.0
+    World[3] -1.3689572 2.8439693 | apart 0.0011786828 | modes differ 0 | z 7.7381785e-16
+  glide | 2D 3.999997 0.010500014 | 3D 3.999997 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 3.999997 0.010500014 | apart 0.00050002337 | modes differ 0 | z 0.0
+  external push | 2D 3.3419075 0.23648995 | 3D 3.3419075 0.23598999 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 3.3419075 0.23648995 | apart 0.00050002337 | modes differ 0 | z 1.6072818e-30
+  Quake model | 2D 7.880922 1.327693 | 3D 7.880922 1.327193 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 7.880922 1.3276932 | apart 0.0005002022 | modes differ 0 | z 3.805922e-30
+  rounded box on a ledge | 2D 4.996377 0.010500014 | 3D 4.9963007 0.010049999 | apart 0.005252838 | modes differ 0 | z 8.245099e-30
+    World[3] 4.996377 0.010499895 | apart 0.005252838 | modes differ 0 | z 2.0011042e-27
+  30 m/s into a 0.1 m wall | 2D 2.6395001 0.010500014 | 3D 2.6399999 0.00999999 | apart 0.00050002337 | modes differ 0 | z 0.0
+    World[3] 2.6395 0.010500014 | apart 0.00050002337 | modes differ 0 | z 2.8944186e-30
+[PASS] character_dims - 149 / 149 checks
+--- tests/test_character_world3.mojo ---
+  rough ground: under 0 inside 0 deepest 0.0 stuck 0
+  a lift that sways off 0.03333354 ticks in the air 0
+  a turntable off 0.045570612 ticks in the air 0
+  a carousel off 0.047198534 ticks in the air 0
+  crate at 8.5043 walker 7.7601857
+[PASS] character_world3 - 16 / 16 checks
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_body_calls.mojo ---
-[PASS] dim_body_calls - 194 / 194 checks
+[PASS] dim_body_calls - 228 / 228 checks
 --- tests/test_dim_bounce_mixed.mojo ---
 [PASS] dim_bounce_mixed - 34 / 34 checks
 --- tests/test_dim_capsule.mojo ---
@@ -2558,7 +2623,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 95 / 95 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 63 / 63 checks
+[PASS] dim_extreme - 62 / 62 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_flat_on_edge.mojo ---
@@ -2568,7 +2633,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   chain of hulls with 8 substeps: awake 0
 [PASS] dim_flat_on_edge - 11 / 11 checks
 --- tests/test_dim_flyby.mojo ---
-[PASS] dim_flyby - 33 / 33 checks
+[PASS] dim_flyby - 27 / 27 checks
 --- tests/test_dim_force_once.mojo ---
 [PASS] dim_force_once - 47 / 47 checks
 --- tests/test_dim_ground.mojo ---
@@ -2580,13 +2645,15 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_hull_mixed.mojo ---
 [PASS] dim_hull_mixed - 42 / 42 checks
 --- tests/test_dim_impact.mojo ---
-[PASS] dim_impact - 13 / 13 checks
+[PASS] dim_impact - 11 / 11 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 171 / 171 checks
 --- tests/test_dim_joint_group.mojo ---
 [PASS] dim_joint_group - 270 / 270 checks
 --- tests/test_dim_joint_kinds.mojo ---
 [PASS] dim_joint_kinds - 94 / 94 checks
+--- tests/test_dim_mass_ratio.mojo ---
+[PASS] dim_mass_ratio - 64 / 64 checks
 --- tests/test_dim_material.mojo ---
 [PASS] dim_material - 103 / 103 checks
 --- tests/test_dim_one_way.mojo ---
@@ -2615,6 +2682,18 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_planes - 41 / 41 checks
 --- tests/test_dim_plate.mojo ---
 [PASS] dim_plate - 91 / 91 checks
+--- tests/test_dim_query.mojo ---
+  ray hits 783 other 0 apart 0.00092389056 tilt 1 off 0 early 0
+  ball hits 937 other 2 apart 0.00094899564 tilt 0 off 0 early 0
+  capsule hits 362 other 0 apart 0.0009489054 tilt 0 off 0 early 0
+  box hits 367 other 0 apart 0.0009409027 tilt 0 off 0 early 0
+  rounded box hits 386 other 0 apart 0.0009067793 tilt 0 off 0 early 0
+  both dimensions: hits 1926 differ 0 apart 2.2230572e-05 tilt 0.999999 other overlaps 0
+  pushes: ball held 1687 still in 0 missing 0
+  pushes: capsule held 1992 still in 0 missing 0
+  pushes: box held 1954 still in 0 missing 0
+  pushes: rounded box held 1943 still in 0 missing 0
+[PASS] dim_query - 72 / 72 checks
 --- tests/test_dim_request.mojo ---
 [PASS] dim_request - 32 / 32 checks
 --- tests/test_dim_sweep.mojo ---
@@ -2628,11 +2707,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 that fly into such a row: stand still 0 | lose half of their speed 110
 [PASS] dim_tiles_deep - 45 / 45 checks
 --- tests/test_dim_turning.mojo ---
-[PASS] dim_turning - 40 / 40 checks
+[PASS] dim_turning - 38 / 38 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3000001 1.2999289 max vy on the floor 0.0
   box over the step: max x 9.35552 max y 2.764137
-[PASS] query2d - 26 / 26 checks
+[PASS] query2d - 29 / 29 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 26993 nm
 [PASS] world_f64 - 9 / 9 checks

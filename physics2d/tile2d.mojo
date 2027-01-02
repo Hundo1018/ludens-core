@@ -17,7 +17,7 @@ slope has both of its edges exposed there.
 One-way cells expose only their top edge and only to a body whose lowest
 point was above it (within `ONE_WAY_TOLERANCE`) at the start of the step;
 a body jumping up through one, or one told to drop through
-(`World2.drop_through`), passes.
+(`World.drop_through`), passes.
 """
 
 from std.math import sqrt
