@@ -26,11 +26,12 @@ Seam `VolumeFinder`, two variants answering (start, goal) -> polyline:
 must be free), so smoothed segments never clip a blocked voxel.
 """
 
+from std.collections import BinaryHeap
 from std.math import sqrt, floor, ceil
 from geometry.vec import Real, Vec3, dot
 from nav.heightfield import NavBakeConfig, Heightfield, rasterize
 from nav.navmesh import dist3
-from nav.path import NavPath, MinHeap, PathLink
+from nav.path import NavPath, SearchNode, PathLink
 
 comptime _SQRT2: Real = 1.4142135623730951
 comptime _SQRT3: Real = 1.7320508075688772
@@ -436,7 +437,7 @@ struct SvoAStar(VolumeFinder):
     obstacle. Consecutive portals lie on the faces of one convex leaf, so the
     raw route is valid before smoothing."""
 
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
     var g: List[Real]
     var pos: List[Vec3]
     var parent: List[Int]
@@ -445,7 +446,7 @@ struct SvoAStar(VolumeFinder):
     var gen: Int
 
     def __init__(out self):
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
         self.g = List[Real]()
         self.pos = List[Vec3]()
         self.parent = List[Int]()
@@ -474,10 +475,10 @@ struct SvoAStar(VolumeFinder):
         self.pos[s] = start
         self.parent[s] = -1
         self.stamp[s] = gen
-        self.heap.push(dist3(start, goal), s)
+        self.heap.push(SearchNode(dist3(start, goal), s))
         var reached = False
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -501,7 +502,7 @@ struct SvoAStar(VolumeFinder):
                     self.g[v] = ng
                     self.pos[v] = pv
                     self.parent[v] = u
-                    self.heap.push(ng + h, v)
+                    self.heap.push(SearchNode(ng + h, v))
         if not reached:
             return out^
         var rev = List[Int]()
@@ -540,7 +541,7 @@ def portal(vol: VolumeNav, a: Int, b: Int) -> Vec3:
 struct VoxelAStar(VolumeFinder):
     """A* over free voxels, 26-connected without corner cutting."""
 
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
     var g: List[Real]
     var parent: List[Int]
     var stamp: List[Int]
@@ -548,7 +549,7 @@ struct VoxelAStar(VolumeFinder):
     var gen: Int
 
     def __init__(out self):
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
         self.g = List[Real]()
         self.parent = List[Int]()
         self.stamp = List[Int]()
@@ -578,10 +579,10 @@ struct VoxelAStar(VolumeFinder):
         self.g[s] = 0
         self.parent[s] = -1
         self.stamp[s] = gen
-        self.heap.push(0, s)
+        self.heap.push(SearchNode(0, s))
         var reached = False
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -625,7 +626,7 @@ struct VoxelAStar(VolumeFinder):
                             self.stamp[v] = gen
                             self.g[v] = ng
                             self.parent[v] = u
-                            self.heap.push(ng + dist3(vol.voxel_center(x, y, z), gc), v)
+                            self.heap.push(SearchNode(ng + dist3(vol.voxel_center(x, y, z), gc), v))
         if not reached:
             return out^
         var rev = List[Int]()

@@ -67,6 +67,7 @@ from embed.undo_rows import field_of, Fields
 from embed.undo_step import close, join, mark_rest, Step
 from embed.world import EmbedWorld, unpack_body
 from geometry.vec import Real
+from embed.world_error import WorldError
 
 comptime NO_LIMIT = 1 << 62
 
@@ -87,58 +88,58 @@ trait EditLog(Movable, Deinitable):
     The two agree on which steps a `merge_key` makes one if it is only used for transactions that change fields of the same
     things, such as a drag. One that makes or removes something, or replaces a shape, gets the key 0."""
 
-    def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0) raises:
+    def begin(mut self, mut world: EmbedWorld, name: String, merge_key: Int = 0) raises WorldError:
         ...
 
-    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises WorldError:
         ...
 
-    def created(mut self, world: EmbedWorld, h: Int64) raises:
+    def created(mut self, world: EmbedWorld, h: Int64) raises WorldError:
         ...
 
-    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises WorldError:
         ...
 
-    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises WorldError:
         ...
 
-    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         ...
 
-    def created_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def created_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         ...
 
-    def touch_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def touch_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         ...
 
-    def created_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def created_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         ...
 
-    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         ...
 
-    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         ...
 
-    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         ...
 
-    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         ...
 
-    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
+    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises WorldError:
         ...
 
-    def commit(mut self, mut world: EmbedWorld) raises:
+    def commit(mut self, mut world: EmbedWorld) raises WorldError:
         ...
 
-    def abort(mut self, mut world: EmbedWorld) raises:
+    def abort(mut self, mut world: EmbedWorld) raises WorldError:
         ...
 
-    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def undo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         ...
 
-    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def redo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         ...
 
     def steps(self) -> Int:
@@ -222,12 +223,12 @@ struct UndoLog(EditLog):
         self.levels.append(Level(world, name, merge_key))
         self.depth += 1
 
-    def _open(self, who: String) raises -> Int:
+    def _open(self, who: String) raises WorldError -> Int:
         if self.depth == 0:
             raise Error("UndoLog." + who + ": no open transaction")
         return self.depth - 1
 
-    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises WorldError:
         """Call before changing or removing body `h`. Touching a body twice in a transaction is harmless."""
         var n = self._open("touch")
         if world.is_alive(h):
@@ -237,9 +238,9 @@ struct UndoLog(EditLog):
             else:
                 self.levels[n].add_body(world, h, True)
         elif h not in self.levels[n].body_at:
-            raise Error("UndoLog.touch: the handle is not a live body")
+            raise WorldError(.stale, "UndoLog.touch: the handle is not a live body")
 
-    def _name(mut self, world: EmbedWorld, e: Entity, below: Bool) raises:
+    def _name(mut self, world: EmbedWorld, e: Entity, below: Bool) raises WorldError:
         var n = self.depth - 1
         if not below:
             self.levels[n].add_entity(world, e, True)
@@ -247,11 +248,11 @@ struct UndoLog(EditLog):
         for x in world.ents.ecs.rels.subtree(e):
             self.levels[n].add_entity(world, x, True)
 
-    def created(mut self, world: EmbedWorld, h: Int64) raises:
+    def created(mut self, world: EmbedWorld, h: Int64) raises WorldError:
         """Call right after adding body `h` inside the transaction."""
         var n = self._open("created")
         if not world.is_alive(h):
-            raise Error("UndoLog.created: the handle is not a live body")
+            raise WorldError(.stale, "UndoLog.created: the handle is not a live body")
         for k in range(self.depth):
             if h in self.levels[k].body_at:
                 raise Error("UndoLog.created: the body is already in this transaction")
@@ -261,7 +262,7 @@ struct UndoLog(EditLog):
         else:
             self.levels[n].add_body(world, h, False)
 
-    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises WorldError:
         """Call before changing or removing entity `e`, whether it has a body or not."""
         var n = self._open("touch_entity")
         if world.entity_alive(e):
@@ -269,7 +270,7 @@ struct UndoLog(EditLog):
         elif e not in self.levels[n].ent_at:
             raise Error("UndoLog.touch_entity: the handle is not a live entity")
 
-    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises WorldError:
         """Call right after making entity `e` inside the transaction. What was made below it is named too."""
         var n = self._open("created_entity")
         if not world.entity_alive(e):
@@ -284,13 +285,13 @@ struct UndoLog(EditLog):
             if not known:
                 self.levels[n].add_entity(world, x, False)
 
-    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         """Call before changing or removing joint `slot`. Touching it twice is harmless."""
         var n = self._open("touch_joint")
         if slot not in self.levels[n].joint_at:
             self.levels[n].add_joint(world, slot, True)
 
-    def created_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def created_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         """Call right after adding the joint in slot `slot` inside the transaction."""
         var n = self._open("created_joint")
         for k in range(self.depth):
@@ -298,7 +299,7 @@ struct UndoLog(EditLog):
                 raise Error("UndoLog.created_joint: the joint is already in this transaction")
         self.levels[n].add_joint(world, slot, False)
 
-    def touch_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def touch_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         """Call before cutting or removing rope `r`. Touching it twice is harmless."""
         var n = self._open("touch_rope")
         if r in self.levels[n].rope_at:
@@ -308,7 +309,7 @@ struct UndoLog(EditLog):
             self.touch_joint(world, j)
         self.levels[n].add_rope(world, r, True)
 
-    def created_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def created_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         """Call right after `add_rope` inside the transaction."""
         var n = self._open("created_rope")
         for k in range(self.depth):
@@ -319,12 +320,12 @@ struct UndoLog(EditLog):
             self.created_joint(world, j)
         self.levels[n].add_rope(world, r, False)
 
-    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         """Call before removing cloth `c`, letting go of a vertex or setting its wind. Touching it twice is harmless."""
         var n = self._open("touch_cloth")
         self.levels[n].add_cloth(world, world._cloth(c), True)
 
-    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         """Call right after `add_cloth` or `add_cloth_asset` inside the transaction."""
         var n = self._open("created_cloth")
         for k in range(self.depth):
@@ -332,12 +333,12 @@ struct UndoLog(EditLog):
                 raise Error("UndoLog.created_cloth: the cloth is already in this transaction")
         self.levels[n].add_cloth(world, world._cloth(c), False)
 
-    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         """Call before removing tank `t`. Touching it twice is harmless."""
         var n = self._open("touch_water_tank")
         self.levels[n].add_tank(world, world._tank(t), True)
 
-    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         """Call right after `add_water_tank` inside the transaction."""
         var n = self._open("created_water_tank")
         for k in range(len(self.levels)):
@@ -345,7 +346,7 @@ struct UndoLog(EditLog):
                 raise Error("UndoLog.created_water_tank: the tank is already in this transaction")
         self.levels[n].add_tank(world, world._tank(t), False)
 
-    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
+    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises WorldError:
         """Call before digging or raising heightfield `h` within `radius` of world (cx, cz), with what
         `ContactScene6.deform_heightfield` gets. It keeps the blocks of heights the edit can reach; `touch` keeps all."""
         var n = self._open("touch_terrain")
@@ -355,12 +356,12 @@ struct UndoLog(EditLog):
 
     # ------------------------------------------------------------------ closing a transaction
 
-    def commit(mut self, mut world: EmbedWorld) raises:
+    def commit(mut self, mut world: EmbedWorld) raises WorldError:
         """Close the innermost transaction. The outermost one becomes a step, unless it changed nothing: that leaves no
         step and keeps the redo chain."""
         _ = self._commit(world, True)
 
-    def _commit(mut self, mut world: EmbedWorld, may_join: Bool) raises -> Outcome:
+    def _commit(mut self, mut world: EmbedWorld, may_join: Bool) raises WorldError -> Outcome:
         """`commit`, and what became of the transaction. Without `may_join` it does not merge with the step before it."""
         var n = self._open("commit")
         var top = self._pop()
@@ -380,11 +381,11 @@ struct UndoLog(EditLog):
         finally:
             world.ents.ecs.rels.unwatch(top.watch)
 
-    def _pop(mut self) raises -> Level:
+    def _pop(mut self) raises WorldError -> Level:
         self.depth -= 1
         return self.levels.pop()
 
-    def _push(mut self, var st: Step, world: EmbedWorld, may_join: Bool) raises -> Outcome:
+    def _push(mut self, var st: Step, world: EmbedWorld, may_join: Bool) raises WorldError -> Outcome:
         self.drop_redo()
         var n = len(self.past)
         var came = Outcome.step
@@ -409,7 +410,7 @@ struct UndoLog(EditLog):
         """The world was loaded or cleared since the innermost `begin`: what that transaction names is not there any more."""
         return self.depth > 0 and self.levels[self.depth - 1].loads != world.loads
 
-    def abort(mut self, mut world: EmbedWorld) raises:
+    def abort(mut self, mut world: EmbedWorld) raises WorldError:
         """Take back what was done since the innermost `begin` and close that transaction. Raises, with the world and the
         transaction as they are, when something the transaction did not name is in the way."""
         _ = self._open("abort")
@@ -420,20 +421,20 @@ struct UndoLog(EditLog):
         var st = self._way_back(world)
         self._take_back(st, world)
 
-    def _way_back(self, mut world: EmbedWorld) raises -> Step:
+    def _way_back(self, mut world: EmbedWorld) raises WorldError -> Step:
         """What the innermost transaction did. Raises when something is in the way of taking it back."""
         var st = _close(self.levels[self.depth - 1], world, self.fields)
         look(st, world)
         check(st, world, True, self.fields)
         return st^
 
-    def _take_back(mut self, mut st: Step, mut world: EmbedWorld) raises:
+    def _take_back(mut self, mut st: Step, mut world: EmbedWorld) raises WorldError:
         apply(st, world, True, self.fields)
         world.ents.ecs.rels.unwatch(self._pop().watch)
 
     # ------------------------------------------------------------------ undo / redo
 
-    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def undo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         """Undo the latest step. False when there is none. Raises, with nothing changed and the step still on the stack,
         when something done outside the log is in the way."""
         if not self._ready(world, True):
@@ -441,13 +442,13 @@ struct UndoLog(EditLog):
         self._go(world, True)
         return True
 
-    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def redo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         if not self._ready(world, False):
             return False
         self._go(world, False)
         return True
 
-    def _ready(self, mut world: EmbedWorld, undo: Bool) raises -> Bool:
+    def _ready(self, mut world: EmbedWorld, undo: Bool) raises WorldError -> Bool:
         """Is there a step in that direction? Raises when something is in the way of it."""
         if self.depth > 0:
             raise Error("UndoLog." + ("undo" if undo else "redo") + ": a transaction is open")
@@ -461,7 +462,7 @@ struct UndoLog(EditLog):
             check(self.future[len(self.future) - 1], world, False, self.fields)
         return True
 
-    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises:
+    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises WorldError:
         if undo:
             apply(self.past[len(self.past) - 1], world, True, self.fields)
             self.future.append(self.past.pop())
@@ -470,7 +471,7 @@ struct UndoLog(EditLog):
             self.past.append(self.future.pop())
 
 
-def _close(level: Level, mut world: EmbedWorld, f: Fields) raises -> Step:
+def _close(level: Level, mut world: EmbedWorld, f: Fields) raises WorldError -> Step:
     if level.is_behind(world):
         world._sync_entities()
     return close(level, world, f)
@@ -493,7 +494,7 @@ struct Snapshot(Copyable, Equatable, Movable):
         self.material = world.material.copy()
         self.material_gen = world.material_gen.copy()
 
-    def put_back(self, mut world: EmbedWorld) raises:
+    def put_back(self, mut world: EmbedWorld) raises WorldError:
         world.load(self.data)
         world.material = self.material.copy()
         world.material_gen = self.material_gen.copy()
@@ -564,7 +565,7 @@ struct SnapshotUndo(EditLog):
         self.open.append(SnapshotStep(name, merge_key, List[Tuple[Int, Int64]](), Snapshot(world), Snapshot()))
         self.kinds.append(Dict[Int64, Int]())
 
-    def _name(mut self, kind: Int, id: Int64, there: Bool) raises:
+    def _name(mut self, kind: Int, id: Int64, there: Bool) raises WorldError:
         var n = len(self.open)
         if n == 0:
             raise Error("SnapshotUndo: no open transaction")
@@ -576,46 +577,46 @@ struct SnapshotUndo(EditLog):
         self.kinds[n - 1][id] = kinds | kind
         self.open[n - 1].named.append((kind, id))
 
-    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises:
+    def touch(mut self, world: EmbedWorld, h: Int64, below: Bool = True) raises WorldError:
         self._name(NAMED_BODY, h, world.is_alive(h))
 
-    def created(mut self, world: EmbedWorld, h: Int64) raises:
+    def created(mut self, world: EmbedWorld, h: Int64) raises WorldError:
         self._name(NAMED_NEW, h, world.is_alive(h))
 
-    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises:
+    def touch_entity(mut self, world: EmbedWorld, e: Int64, below: Bool = True) raises WorldError:
         self._name(NAMED_ENTITY, e, world.entity_alive(e))
 
-    def created_entity(mut self, world: EmbedWorld, e: Int64) raises:
+    def created_entity(mut self, world: EmbedWorld, e: Int64) raises WorldError:
         self._name(NAMED_NEW, e, world.entity_alive(e))
 
-    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def touch_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         self._name(NAMED_JOINT, Int64(slot), 0 <= slot < len(world.scene.joints))
 
-    def created_joint(mut self, world: EmbedWorld, slot: Int) raises:
+    def created_joint(mut self, world: EmbedWorld, slot: Int) raises WorldError:
         self._name(NAMED_NEW, Int64(slot), 0 <= slot < len(world.scene.joints))
 
-    def touch_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def touch_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         self._name(NAMED_ROPE, Int64(r), 0 <= r < len(world.ropes) and world.ropes[r].alive)
 
-    def created_rope(mut self, world: EmbedWorld, r: Int) raises:
+    def created_rope(mut self, world: EmbedWorld, r: Int) raises WorldError:
         self._name(NAMED_ROPE, Int64(r), 0 <= r < len(world.ropes) and world.ropes[r].alive)
 
-    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def touch_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         self._name(NAMED_CLOTH, Int64(c), 0 <= c < len(world.cloths) and world.cloths[c].alive)
 
-    def created_cloth(mut self, world: EmbedWorld, c: Int) raises:
+    def created_cloth(mut self, world: EmbedWorld, c: Int) raises WorldError:
         self._name(NAMED_CLOTH, Int64(c), 0 <= c < len(world.cloths) and world.cloths[c].alive)
 
-    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def touch_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         self._name(NAMED_TANK, Int64(t), 0 <= t < len(world.tanks) and world.tanks[t].alive)
 
-    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises:
+    def created_water_tank(mut self, world: EmbedWorld, t: Int) raises WorldError:
         self._name(NAMED_TANK, Int64(t), 0 <= t < len(world.tanks) and world.tanks[t].alive)
 
-    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises:
+    def touch_terrain(mut self, world: EmbedWorld, h: Int64, cx: Real, cz: Real, radius: Real) raises WorldError:
         self._name(NAMED_BODY, h, world.is_alive(h))
 
-    def commit(mut self, mut world: EmbedWorld) raises:
+    def commit(mut self, mut world: EmbedWorld) raises WorldError:
         if len(self.open) == 0:
             raise Error("SnapshotUndo.commit: no open transaction")
         var st = self.open.pop()
@@ -637,19 +638,19 @@ struct SnapshotUndo(EditLog):
         if self.past[n - 1].after == self.past[n - 1].before:
             _ = self.past.pop()
 
-    def abort(mut self, mut world: EmbedWorld) raises:
+    def abort(mut self, mut world: EmbedWorld) raises WorldError:
         if len(self.open) == 0:
             raise Error("SnapshotUndo.abort: no open transaction")
         _ = self.kinds.pop()
         self.open.pop().before.put_back(world)
 
-    def undo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def undo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         return self._go(world, True)
 
-    def redo(mut self, mut world: EmbedWorld) raises -> Bool:
+    def redo(mut self, mut world: EmbedWorld) raises WorldError -> Bool:
         return self._go(world, False)
 
-    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises -> Bool:
+    def _go(mut self, mut world: EmbedWorld, undo: Bool) raises WorldError -> Bool:
         if len(self.open) > 0:
             raise Error("SnapshotUndo: a transaction is open")
         if undo and len(self.past) > 0:

@@ -16,6 +16,7 @@ from physics.contact6 import ContactRule
 from physics.joint_ext import JointRow
 from physics.joints6 import AngularDrive
 from physics.rigid6 import Pose6, QuatBody6
+from embed.world_error import WorldError
 
 comptime NOBODY: Int64 = -1  # no body, e.g. at the end of a joint that is not there
 comptime LOST: Int64 = -2  # a body that was removed without being named to the log
@@ -399,7 +400,7 @@ def same_drives(a: List[DriveRow], b: List[DriveRow], values: Bool) -> Bool:
     return True
 
 
-def joint_at_rest(world: EmbedWorld, c: Int) raises -> JointRow:
+def joint_at_rest(world: EmbedWorld, c: Int) raises WorldError -> JointRow:
     """Joint slot `c` without the impulses of the last step."""
     var r = world.scene.joint_row(c)
     r.joint.acc = O

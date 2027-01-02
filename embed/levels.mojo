@@ -17,6 +17,7 @@ from gameplay.level_flow import LevelDirector, LoadLevel
 from gameplay.objectives import ObjectiveLog
 from geometry.quat import Quat
 from geometry.vec import Vec3
+from embed.world_error import WorldError
 
 
 struct LevelChange(Movable):
@@ -30,7 +31,7 @@ struct LevelChange(Movable):
         self.kept = kept^
 
 
-def instantiate(mut world: EmbedWorld, doc: SceneDoc, parent: Int64 = NO_ENTITY) raises -> List[Int64]:
+def instantiate(mut world: EmbedWorld, doc: SceneDoc, parent: Int64 = NO_ENTITY) raises WorldError -> List[Int64]:
     """Add the scene `doc` to `world` below `parent`, whose frame its poses are in. Returns the entity of each
     `doc.entities`, or of each body when it lists none. Raises, with nothing changed, for a bad document or parent."""
     validate_scene(doc)
@@ -41,7 +42,7 @@ def instantiate(mut world: EmbedWorld, doc: SceneDoc, parent: Int64 = NO_ENTITY)
     return fill_scene(world, doc, parent, at, True)
 
 
-def change_level(mut world: EmbedWorld, doc: SceneDoc) raises -> LevelChange:
+def change_level(mut world: EmbedWorld, doc: SceneDoc) raises WorldError -> LevelChange:
     """Replace everything that is not persistent by `doc`. Raises, with nothing changed, for a bad document and where
     `clear_level` does. Every handle from before is stale; `kept` has the new ones."""
     validate_scene(doc)
@@ -52,7 +53,7 @@ def change_level(mut world: EmbedWorld, doc: SceneDoc) raises -> LevelChange:
     return LevelChange(root, spawned^, kept^)
 
 
-def load_level(mut world: EmbedWorld, mut director: LevelDirector, cmd: LoadLevel, doc: SceneDoc, mut log: ObjectiveLog) raises -> LevelChange:
+def load_level(mut world: EmbedWorld, mut director: LevelDirector, cmd: LoadLevel, doc: SceneDoc, mut log: ObjectiveLog) raises WorldError -> LevelChange:
     """What a host does with a `LoadLevel` command once it has read the level's scene: change the level, then report it,
     which releases the gameplay events held since the request. A bad scene raises and leaves the old level and the
     director as they were, still loading, so the host can try another file. Placing the player at `cmd.spawn` is the

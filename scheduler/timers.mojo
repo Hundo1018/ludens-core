@@ -7,7 +7,7 @@ bit-for-bit -- the property 17.39 replay and 17.16 rollback both need.
 
 `TimerQueue` is the swap seam:
 
-  `TimerHeap`   textbook array-based binary min-heap keyed by
+  `TimerHeap`   `std.collections.BinaryHeap` keyed by
                 `(due_tick, schedule sequence)`. O(log N) schedule/cancel,
                 O(log N) per fired timer.
   `TimerWheel`  a two-level ring buffer (Netty `HashedWheelTimer` shape): a
@@ -53,6 +53,8 @@ the error-handling policy's "capacity/budget overflow -> diag counter" row
 does not apply here for the same reason it does not apply to `ecs`'s sparse
 entity index.
 """
+
+from std.collections import BinaryHeap
 
 
 @fieldwise_init
@@ -117,22 +119,21 @@ def _due_after(tick: Int, after_ticks: Int) -> Int:
 
 
 # =====================================================================
-# TimerHeap -- array-based binary min-heap
+# TimerHeap -- std.collections.BinaryHeap
 # =====================================================================
 
 
 @fieldwise_init
-struct _HeapEntry(Copyable, ImplicitlyCopyable, Movable):
+struct _HeapEntry(Comparable, ImplicitlyCopyable):
+    """`BinaryHeap` pops its greatest element, so "less" means "fires later": the smallest (due_tick, seq) comes first."""
+
     var due_tick: Int
     var seq: Int
     var id: Int
     var repeat_every: Int
 
-
-def _heap_less(a: _HeapEntry, b: _HeapEntry) -> Bool:
-    if a.due_tick != b.due_tick:
-        return a.due_tick < b.due_tick
-    return a.seq < b.seq
+    def __lt__(self, o: Self) -> Bool:
+        return self.due_tick > o.due_tick if self.due_tick != o.due_tick else self.seq > o.seq
 
 
 comptime _MARK_SLACK: Int = 64
@@ -140,62 +141,18 @@ comptime _MARK_SLACK: Int = 64
 
 
 struct TimerHeap(TimerQueue):
-    """Reference implementation. `canceled` is a lazy-deletion set: removing
+    """Reference implementation over `BinaryHeap`. `canceled` is a lazy-deletion set: removing
     an arbitrary element from an array heap without tracking its position
     would be O(N); marking it and skipping on pop is O(1) at cancel time and
     costs nothing extra at pop time (the pop already visits the entry)."""
 
-    var entries: List[_HeapEntry]
+    var entries: BinaryHeap[_HeapEntry]
     var canceled: Dict[Int, Bool]
     var next_seq: Int
     var tick: Int
 
     def current_tick(self) -> Int:
         return self.tick
-
-    def _swap(mut self, i: Int, j: Int):
-        var tmp = self.entries[i]
-        self.entries[i] = self.entries[j]
-        self.entries[j] = tmp
-
-    def _sift_up(mut self, i0: Int):
-        var i = i0
-        while i > 0:
-            var p = (i - 1) // 2
-            if _heap_less(self.entries[i], self.entries[p]):
-                self._swap(i, p)
-                i = p
-            else:
-                break
-
-    def _sift_down(mut self, i0: Int):
-        var i = i0
-        var n = len(self.entries)
-        while True:
-            var l = 2 * i + 1
-            var r = 2 * i + 2
-            var smallest = i
-            if l < n and _heap_less(self.entries[l], self.entries[smallest]):
-                smallest = l
-            if r < n and _heap_less(self.entries[r], self.entries[smallest]):
-                smallest = r
-            if smallest == i:
-                break
-            self._swap(i, smallest)
-            i = smallest
-
-    def _push(mut self, e: _HeapEntry):
-        self.entries.append(e)
-        self._sift_up(len(self.entries) - 1)
-
-    def _pop(mut self) -> _HeapEntry:
-        var top = self.entries[0]
-        var last = len(self.entries) - 1
-        self.entries[0] = self.entries[last]
-        _ = self.entries.pop()
-        if len(self.entries) > 0:
-            self._sift_down(0)
-        return top
 
     def schedule(
         mut self, after_ticks: Int, id: Int, repeat_every: Int = 0
@@ -206,7 +163,7 @@ struct TimerHeap(TimerQueue):
             raise Error("TimerHeap.schedule: repeat_every must be >= 0")
         var seq = self.next_seq
         self.next_seq += 1
-        self._push(
+        self.entries.push(
             _HeapEntry(_due_after(self.tick, after_ticks), seq, id, repeat_every)
         )
         return TimerHandle(seq)
@@ -214,14 +171,17 @@ struct TimerHeap(TimerQueue):
     def cancel(mut self, handle: TimerHandle):
         """Mark the timer; its entry is dropped, and the mark with it, when `advance` reaches it. A handle that is
         no longer queued (a one-shot that fired, a timer already dropped) has no entry to remove its mark, so once the
-        marks pass `2 * queued + 64` the ones without an entry are purged: at most that many marks, O(1) amortised."""
+        marks pass `2 * queued + 64` the marked entries are dropped and every mark with them: at most that many marks,
+        O(log queued) amortised."""
         self.canceled[handle.seq] = True
         if len(self.canceled) > 2 * len(self.entries) + _MARK_SLACK:
-            var keep = Dict[Int, Bool]()
-            for i in range(len(self.entries)):
-                if self.entries[i].seq in self.canceled:
-                    keep[self.entries[i].seq] = True
-            self.canceled = keep^
+            var kept = BinaryHeap[_HeapEntry](capacity=len(self.entries))
+            while len(self.entries) > 0:
+                var e = self.entries.pop()
+                if e.seq not in self.canceled:
+                    kept.push(e)
+            self.entries = kept^
+            self.canceled.clear()
 
     def advance(mut self, n_ticks: Int, mut fired: List[TimerFire]) raises:
         if n_ticks < 0:
@@ -229,15 +189,15 @@ struct TimerHeap(TimerQueue):
         var batch = List[TimerFire]()
         for _ in range(n_ticks):
             self.tick += 1
-            while len(self.entries) > 0 and self.entries[0].due_tick <= self.tick:
-                var e = self._pop()
+            while len(self.entries) > 0 and self.entries.peek().due_tick <= self.tick:
+                var e = self.entries.pop()
                 if e.seq in self.canceled:
                     # the entry is gone for good (a repeating one is not pushed again), so its mark can go too
                     _ = self.canceled.pop(e.seq, False)
                     continue
                 batch.append(TimerFire(TimerHandle(e.seq), e.id, self.tick))
                 if e.repeat_every > 0:
-                    self._push(
+                    self.entries.push(
                         _HeapEntry(
                             e.due_tick + e.repeat_every, e.seq, e.id, e.repeat_every
                         )

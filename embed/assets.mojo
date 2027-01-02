@@ -19,6 +19,7 @@ from physics.body_set import BodyId
 from physics.mass_props import hull_mass
 from physics.rigid6 import Inertia3, Pose6, QuatBody6, placed_vertices
 from physics.solver6 import ContactScene6
+from embed.world_error import WorldError
 
 
 enum AssetKind(Equatable, ImplicitlyCopyable, Writable):
@@ -68,7 +69,7 @@ struct ShapeAsset(Copyable, Movable):
         )
 
 
-def _flat(who: String, verts: List[Vec3]) raises -> List[Real]:
+def _flat(who: String, verts: List[Vec3]) raises WorldError -> List[Real]:
     var out = List[Real](capacity=3 * len(verts))
     for v in verts:
         if not (isfinite(v[0]) and isfinite(v[1]) and isfinite(v[2])):
@@ -79,7 +80,7 @@ def _flat(who: String, verts: List[Vec3]) raises -> List[Real]:
     return out^
 
 
-def hull_asset(who: String, verts: List[Vec3]) raises -> ShapeAsset:
+def hull_asset(who: String, verts: List[Vec3]) raises WorldError -> ShapeAsset:
     """The convex hull of 4 to 4096 points. `who` opens the message of an error."""
     if len(verts) < 4 or len(verts) > 4096:
         raise Error(who + ": need 4 to 4096 vertices")
@@ -90,7 +91,7 @@ def hull_asset(who: String, verts: List[Vec3]) raises -> ShapeAsset:
     return out^
 
 
-def mesh_asset(who: String, verts: List[Vec3], tris: List[Int]) raises -> ShapeAsset:
+def mesh_asset(who: String, verts: List[Vec3], tris: List[Int]) raises WorldError -> ShapeAsset:
     if len(verts) < 3 or len(tris) < 3 or len(tris) % 3 != 0:
         raise Error(who + ": need >= 3 vertices and a multiple of 3 indices")
     var out = ShapeAsset(AssetKind.mesh, _flat(who, verts))
@@ -101,7 +102,7 @@ def mesh_asset(who: String, verts: List[Vec3], tris: List[Int]) raises -> ShapeA
     return out^
 
 
-def field_asset(who: String, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises -> ShapeAsset:
+def field_asset(who: String, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises WorldError -> ShapeAsset:
     if nx < 2 or nz < 2 or len(heights) != nx * nz:
         raise Error(who + ": need nx, nz >= 2 and nx * nz heights")
     if not (cell > 0) or not isfinite(cell) or not isfinite(ox) or not isfinite(oz):
@@ -124,7 +125,7 @@ def turned(q: Quat) -> Bool:
 
 def place_asset[BP: BroadPhase](
     mut sc: ContactScene6[QuatBody6, BP], a: ShapeAsset, pos: Vec3, rot: Quat, mass: Real, is_static: Bool
-) raises -> BodyId:
+) raises WorldError -> BodyId:
     """A body of `a` with the asset's frame at `pos`, `rot`. A hull's own origin is its centre of mass, so its pose is not
     the one given; `mass` is its mass to the bit. A mesh and a height field are static, and a height field cannot turn."""
     var b = QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1))

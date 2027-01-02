@@ -24,10 +24,11 @@ are those of `PolyFunnel`. The abstract graph is rebuilt when
 `mesh.version` changes (obstacle carving, off-mesh links).
 """
 
+from std.collections import BinaryHeap
 from std.math import sqrt
 from geometry.vec import Real, Vec3
 from nav.navmesh import NavMesh, dist3
-from nav.path import NavPath, PathFinder, PolyFunnel, MinHeap
+from nav.path import NavPath, PathFinder, PolyFunnel, SearchNode
 
 
 struct HpaGraph(Movable):
@@ -154,7 +155,7 @@ struct HpaGraph(Movable):
         var dist = List[Real](length=n, fill=Real(-1))
         var done = List[Bool](length=n, fill=False)
         var touched = List[Int]()
-        var heap = MinHeap()
+        var heap = BinaryHeap[SearchNode]()
         for e in range(n):
             if not self.is_entrance[e]:
                 continue
@@ -204,7 +205,7 @@ struct HpaGraph(Movable):
         mut dist: List[Real],
         mut done: List[Bool],
         mut touched: List[Int],
-        mut heap: MinHeap,
+        mut heap: BinaryHeap[SearchNode],
     ):
         """Portal-graph Dijkstra from `from_node`, moving only through
         polygons of `tile`. Writes dist[] for every node reached (listed in
@@ -212,9 +213,9 @@ struct HpaGraph(Movable):
         heap.clear()
         dist[from_node] = 0
         touched.append(from_node)
-        heap.push(0, from_node)
+        heap.push(SearchNode(0, from_node))
         while len(heap) > 0:
-            var u = heap.pop()
+            var u = heap.pop().id
             if done[u]:
                 continue
             done[u] = True
@@ -231,7 +232,7 @@ struct HpaGraph(Movable):
                         if dist[v] < 0:
                             touched.append(v)
                         dist[v] = nd
-                        heap.push(nd, v)
+                        heap.push(SearchNode(nd, v))
 
 
 struct HierFunnel(PathFinder):
@@ -244,7 +245,7 @@ struct HierFunnel(PathFinder):
     var stamp: List[Int]
     var closed: List[Int]
     var gen: Int
-    var heap: MinHeap
+    var heap: BinaryHeap[SearchNode]
     var last_tiles: Int  # tiles searched in detail by the last query
     var last_abstract_expanded: Int
 
@@ -256,7 +257,7 @@ struct HierFunnel(PathFinder):
         self.stamp = List[Int]()
         self.closed = List[Int]()
         self.gen = 0
-        self.heap = MinHeap()
+        self.heap = BinaryHeap[SearchNode]()
         self.last_tiles = 0
         self.last_abstract_expanded = 0
 
@@ -264,7 +265,7 @@ struct HierFunnel(PathFinder):
         """In-tile costs from point p (on `poly`) to every portal node of its
         tile: Dijkstra seeded with p's own polygon's nodes."""
         var tile = mesh.p_rect[poly] >> 32
-        var heap = MinHeap()
+        var heap = BinaryHeap[SearchNode]()
         for i in range(self.graph.pn_start[poly], self.graph.pn_start[poly + 1]):
             var v = self.graph.pn[i]
             var d = dist3(p, self.graph.pos[v])
@@ -272,10 +273,10 @@ struct HierFunnel(PathFinder):
                 if cost[v] < 0:
                     touched.append(v)
                 cost[v] = d
-                heap.push(d, v)
+                heap.push(SearchNode(d, v))
         var done = List[Bool](length=self.graph.node_count(), fill=False)
         while len(heap) > 0:
-            var u = heap.pop()
+            var u = heap.pop().id
             if done[u]:
                 continue
             done[u] = True
@@ -290,7 +291,7 @@ struct HierFunnel(PathFinder):
                         if cost[v] < 0:
                             touched.append(v)
                         cost[v] = nd
-                        heap.push(nd, v)
+                        heap.push(SearchNode(nd, v))
 
     def find(mut self, mesh: NavMesh, start: Vec3, goal: Vec3) -> NavPath:
         var out = NavPath()
@@ -333,11 +334,11 @@ struct HierFunnel(PathFinder):
         self.g[S] = 0
         self.parent[S] = -1
         self.stamp[S] = gen
-        self.heap.push(dist3(start, goal), S)
+        self.heap.push(SearchNode(dist3(start, goal), S))
         var expanded = 0
         var reached = False
         while len(self.heap) > 0:
-            var u = self.heap.pop()
+            var u = self.heap.pop().id
             if self.closed[u] == gen:
                 continue
             self.closed[u] = gen
@@ -391,4 +392,4 @@ struct HierFunnel(PathFinder):
             self.stamp[v] = gen
             self.g[v] = ng
             self.parent[v] = u
-            self.heap.push(ng + dist3(pv, goal), v)
+            self.heap.push(SearchNode(ng + dist3(pv, goal), v))
