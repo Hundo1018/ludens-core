@@ -2632,7 +2632,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   box over the step: max x 9.35552 max y 2.764137
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
-  settling stack, top box |f32 - f64|: 48597 nm
+  settling stack, top box |f32 - f64|: 48645 nm
 [PASS] world_f64 - 9 / 9 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks
