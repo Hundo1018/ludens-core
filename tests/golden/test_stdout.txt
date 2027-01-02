@@ -2334,9 +2334,9 @@ observer at x = 100: proxies 13
 --- tests/test_timers.mojo ---
 [PASS] timers - 46 / 46 checks
 --- tests/test_tile_corners.mojo ---
-[PASS] tile_corners - 95 / 95 checks
+[PASS] tile_corners - 74 / 74 checks
 --- tests/test_tile_one_way_join.mojo ---
-[PASS] tile_one_way_join - 71 / 71 checks
+[PASS] tile_one_way_join - 47 / 47 checks
 --- tests/test_timers_integration.mojo ---
 [PASS] timers_integration - 9 / 9 checks
 --- tests/test_trace_runtime.mojo ---
@@ -2525,7 +2525,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   slide max |vy| 2.987776e-05 min vx 5.0
   fast circle x 9.799999
   impact 9.333331 rebound 4.6666656
-  platform x 4.0 box - platform -0.32910872
+  platform x 4.0 box - platform -0.32910895
   scene hash 0xf95600e75c56d622
 [PASS] world2d - 38 / 38 checks
 --- tests/test_character2d.mojo ---
@@ -2540,7 +2540,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_body_calls.mojo ---
-[PASS] dim_body_calls - 197 / 197 checks
+[PASS] dim_body_calls - 231 / 231 checks
 --- tests/test_dim_bounce_mixed.mojo ---
 [PASS] dim_bounce_mixed - 34 / 34 checks
 --- tests/test_dim_capsule.mojo ---
@@ -2558,7 +2558,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_events.mojo ---
 [PASS] dim_events - 91 / 91 checks
 --- tests/test_dim_extreme.mojo ---
-[PASS] dim_extreme - 63 / 63 checks
+[PASS] dim_extreme - 62 / 62 checks
 --- tests/test_dim_face.mojo ---
 [PASS] dim_face - 70 / 70 checks
 --- tests/test_dim_flat_on_edge.mojo ---
@@ -2568,7 +2568,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   chain of hulls with 8 substeps: awake 0
 [PASS] dim_flat_on_edge - 11 / 11 checks
 --- tests/test_dim_flyby.mojo ---
-[PASS] dim_flyby - 33 / 33 checks
+[PASS] dim_flyby - 27 / 27 checks
 --- tests/test_dim_force_once.mojo ---
 [PASS] dim_force_once - 47 / 47 checks
 --- tests/test_dim_ground.mojo ---
@@ -2580,7 +2580,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_hull_mixed.mojo ---
 [PASS] dim_hull_mixed - 42 / 42 checks
 --- tests/test_dim_impact.mojo ---
-[PASS] dim_impact - 13 / 13 checks
+[PASS] dim_impact - 11 / 11 checks
 --- tests/test_dim_joint.mojo ---
 [PASS] dim_joint - 171 / 171 checks
 --- tests/test_dim_joint_group.mojo ---
@@ -2628,11 +2628,11 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   300 that fly into such a row: stand still 0 | lose half of their speed 110
 [PASS] dim_tiles_deep - 45 / 45 checks
 --- tests/test_dim_turning.mojo ---
-[PASS] dim_turning - 40 / 40 checks
+[PASS] dim_turning - 38 / 38 checks
 --- tests/test_query2d.mojo ---
   ball after ramp 1.3000001 1.2999289 max vy on the floor 0.0
   box over the step: max x 9.35552 max y 2.764137
-[PASS] query2d - 26 / 26 checks
+[PASS] query2d - 29 / 29 checks
 --- tests/test_world_f64.mojo ---
   settling stack, top box |f32 - f64|: 26852 nm
 [PASS] world_f64 - 9 / 9 checks

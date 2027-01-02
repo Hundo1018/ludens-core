@@ -1,4 +1,4 @@
-"""A 2D platformer character on `physics2d.World2` (ROADMAP 17.106).
+"""A 2D platformer character on `physics2d.dim_world.World[2]` (ROADMAP 17.106).
 
     var c = Character2(w, Vec2(2, 3))
     every tick:
@@ -17,7 +17,7 @@ solver, and it pushes what it casts into with `push_force`.
     slope's tangent at the walk speed, and a character that was grounded
     is pulled down up to `snap` to stay on a slope or a step down.
     Steeper surfaces are walls (no climbing them by walking).
-  * one-way platforms (one-way tiles and `World2.set_one_way` bodies):
+  * one-way platforms (one-way tiles and `World.set_one_way` bodies):
     passed from below; stood on from above; down + jump drops through for
     `drop_ticks` ticks.
   * moving platforms: standing on a kinematic body carries the character
@@ -31,8 +31,8 @@ A value type with no wall clock: the same inputs give the same positions.
 from std.math import sqrt
 from geometry.vec import Real, Vec2
 from geometry.trig import cos
-from physics2d.shape2d import Poly2, dot2, len2, cross_sv
-from physics2d.world2d import World2, BodyId2
+from physics2d.shape2d import Poly2, Rot2, dot2, len2
+from physics2d.dim_world import World, BodyId
 from physics2d.motion import Motion
 from physics2d.tile2d import Tile
 from physics2d.distance2d import distance
@@ -62,12 +62,12 @@ struct CharConfig2(Copyable, ImplicitlyCopyable, Movable):
 
 struct Character2(Copyable, Movable):
     var cfg: CharConfig2
-    var body: BodyId2
+    var body: BodyId
     var pos: Vec2  # capsule centre
     var vel: Vec2
     var on_ground: Bool
     var ground_normal: Vec2
-    var ground_body: BodyId2  # slot -1: a tile or nothing
+    var ground_body: BodyId  # slot -1: a tile or nothing
     var ground_cell: Int
     var ground_one_way: Bool
     var drop: Int
@@ -75,17 +75,17 @@ struct Character2(Copyable, Movable):
     var mask: UInt32  # what blocks the character
     var cos_slope: Real
 
-    def __init__(out self, mut w: World2, pos: Vec2, cfg: CharConfig2 = CharConfig2.default()) raises:
+    def __init__(out self, mut w: World[2], pos: Vec2, cfg: CharConfig2 = CharConfig2.default()) raises:
         if not (cfg.radius > 0) or not (cfg.half_height > cfg.radius):
             raise Error("Character2: need radius > 0 and half_height > radius")
         self.cfg = cfg
         var h = cfg.half_height - cfg.radius
-        self.body = w.add_capsule(pos, Vec2(0, -h), Vec2(0, h), cfg.radius, Motion.kinematic)
+        self.body = w.add_body(Poly2.capsule(Vec2(0, -h), Vec2(0, h), cfg.radius), pos, Rot2.identity(), Motion.kinematic)
         self.pos = pos
         self.vel = Vec2(0, 0)
         self.on_ground = False
         self.ground_normal = Vec2(0, 1)
-        self.ground_body = BodyId2(-1, 0)
+        self.ground_body = BodyId(-1, 0)
         self.ground_cell = -1
         self.ground_one_way = False
         self.drop = 0
@@ -101,7 +101,7 @@ struct Character2(Copyable, Movable):
         return self.pos - Vec2(0, self.cfg.half_height)
 
     def update(
-        mut self, mut w: World2, wish_x: Real, jump_pressed: Bool, jump_held: Bool, down_held: Bool, dt: Real
+        mut self, mut w: World[2], wish_x: Real, jump_pressed: Bool, jump_held: Bool, down_held: Bool, dt: Real
     ) raises:
         """One tick before `w.step(dt)`. `wish_x` in [-1, 1] (clamped; not
         finite = 0)."""
@@ -114,9 +114,7 @@ struct Character2(Copyable, Movable):
         # moving platform under the feet
         var carry = Vec2(0, 0)
         if grounded and w.is_valid(self.ground_body) and w.motion[self.ground_body.slot] == Motion.kinematic:
-            var gb = self.ground_body
-            var r = self.feet() - w.center(gb)
-            carry = (w.velocity(gb) + cross_sv(w.angular_velocity(gb), r)) * dt
+            carry = w.velocity_at(self.ground_body, self.feet()) * dt
         # down + jump on a one-way platform drops through
         if grounded and self.ground_one_way and down_held and pressed:
             self.drop = self.cfg.drop_ticks
@@ -156,9 +154,9 @@ struct Character2(Copyable, Movable):
         self.jump.end(self.vel[1])
         if self.drop > 0:
             self.drop -= 1
-        w.move_to(self.body, self.pos, dt)
+        w.move_to(self.body, self.pos, Rot2.identity(), dt)
 
-    def _depenetrate(mut self, w: World2) raises:
+    def _depenetrate(mut self, w: World[2]) raises:
         """Push out of solid tiles and static / kinematic bodies the
         character overlaps (a platform moved into it)."""
         for _ in range(2):
@@ -172,8 +170,8 @@ struct Character2(Copyable, Movable):
                     self.pos = self.pos - r.normal * (self.cfg.skin - r.distance)
                     sh = self.shape()
                     moved = True
-            for i in range(w.slots()):
-                if not w.alive[i] or i == self.body.slot or w.motion[i] == Motion.dynamic or w.one_way[i]:
+            for i in range(len(w.alive)):
+                if not w.alive[i] or w.sensor[i] or i == self.body.slot or w.motion[i] == Motion.dynamic or w.one_way[i]:
                     continue
                 if (w.category[i] & self.mask) == 0:
                     continue
@@ -185,7 +183,7 @@ struct Character2(Copyable, Movable):
             if not moved:
                 return
 
-    def _slide(mut self, mut w: World2, d_in: Vec2, v_in: Vec2, dt: Real) raises -> Vec2:
+    def _slide(mut self, mut w: World[2], d_in: Vec2, v_in: Vec2, dt: Real) raises -> Vec2:
         var d = d_in
         var vx = v_in[0]
         var vy = v_in[1]
@@ -220,9 +218,9 @@ struct Character2(Copyable, Movable):
             d = rem
         return Vec2(vx, vy)
 
-    def _probe(mut self, w: World2, was_grounded: Bool) raises:
+    def _probe(mut self, w: World[2], was_grounded: Bool) raises:
         self.on_ground = False
-        self.ground_body = BodyId2(-1, 0)
+        self.ground_body = BodyId(-1, 0)
         self.ground_cell = -1
         self.ground_one_way = False
         if self.vel[1] > Real(1e-4):

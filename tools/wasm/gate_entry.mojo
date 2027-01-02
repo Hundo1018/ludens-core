@@ -4,7 +4,7 @@
     function pointers into this module, and they change the world while it steps.
   * `gate_soft`: a soft cube dropped on a rigid ground (the C-ABI has no soft entry).
   * `gate_world2d`: 60 boxes, circles and capsules dropped on a tile floor with one-way tiles
-    (`physics2d.World2`, ROADMAP 17.106; the C-ABI has no 2D entry yet).
+    (`physics2d.dim_world.World[2]`, ROADMAP 17.106; the C-ABI has no 2D entry yet).
   * `gate_hurt`: three actors under 600 ticks of blows and burning, invulnerable for some ticks after a hit
     (`gameplay.rules`, #175; the C-ABI has no rules entry yet).
 
@@ -22,7 +22,8 @@ from physics.softbody import SoftBody
 from embed.world import fnv1a
 from gameplay.rules import Actor, EffectDef, FX, Rules, actor_to_bytes
 from geometry.vec import Vec2
-from physics2d.world2d import World2
+from physics2d.dim_world import World
+from physics2d.shape2d import Poly2, Rot2
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
 from embed.capi import (
@@ -88,7 +89,7 @@ def soft_hash() raises -> UInt64:
 
 
 def world2d_hash() raises -> UInt64:
-    var w = World2()
+    var w = World[2](Vec2(0, -10))
     var g = TileGrid2(Vec2(0, 0), 1, 30, 8)
     for x in range(30):
         g.set(x, 0, Tile.solid)
@@ -98,11 +99,11 @@ def world2d_hash() raises -> UInt64:
     for i in range(60):
         var p = Vec2(2 + Real(i % 12) * 2.1, 6 + Real(i // 12) * 1.3)
         if i % 3 == 0:
-            _ = w.add_box(p, 0.4, 0.3, Motion.dynamic)
+            _ = w.add_body(Poly2.box(0.4, 0.3), p, Rot2.identity(), Motion.dynamic)
         elif i % 3 == 1:
-            _ = w.add_circle(p, 0.35, Motion.dynamic)
+            _ = w.add_body(Poly2.circle(Vec2(0, 0), 0.35), p, Rot2.identity(), Motion.dynamic)
         else:
-            _ = w.add_capsule(p, Vec2(-0.3, 0), Vec2(0.3, 0), 0.2, Motion.dynamic)
+            _ = w.add_body(Poly2.capsule(Vec2(-0.3, 0), Vec2(0.3, 0), 0.2), p, Rot2.identity(), Motion.dynamic)
     for _ in range(240):
         w.step(Real(1.0 / 60.0))
     return w.hash()

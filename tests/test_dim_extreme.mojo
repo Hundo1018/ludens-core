@@ -14,7 +14,7 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      apart.
   4. A tower of 10 boxes for 5 s: the top box drifts less than 0.05
      sideways and stays within 0.1 of its height. For D = 2 the drift is not
-     larger than `World2`'s on the same tower.
+     larger than that of the 2D world before `World[D]`.
   5. A NaN put into one body's velocity: the step goes on, the body is put
      back finite and at rest, `NAN_QUARANTINED` counts 1, another body keeps
      falling.
@@ -34,8 +34,7 @@ dt = 1/60, gravity 10 along -y. Each case runs once with D = 2 (boxes are
      never more than 0.02 into the floor.
   9. A small box at 40 m/s straight down onto a box 0.5 m thick that has
      gone to sleep on the floor (a tick moves it 0.67 m, more than the box):
-     it never gets below the sleeping box's top by more than 0.1. Also run
-     on `World2`.
+     it never gets below the sleeping box's top by more than 0.1.
  10. Case 7's 3D scene with 100 random plate poses and box offsets
      (`max_mass_ratio = 10`): no plate is ever more than 0.12 below the
      floor, at most 5 go deeper than 0.05, and every plate ends within 0.01
@@ -78,10 +77,10 @@ from geometry.quat import Quat
 from collision.manifold import Axes3, LastCorners, box_box_manifold
 from diag.counters import NAN_QUARANTINED
 from physics2d.shape2d import Poly2, Rot2
-from physics2d.world2d import World2
 from physics2d.dim_world import World, Shape3, shape_bounds
 from physics2d.motion import Motion
 
+comptime TOWER_DRIFT: Real = 0.0045  # the 2D world before `World[D]`: 0.00439
 comptime DT: Real = 1.0 / 60.0
 
 
@@ -218,25 +217,18 @@ def main() raises:
     # 4. a tower of 10 for 5 s
     var t2 = w2(10)
     var t3 = w3(10)
-    var old = World2(Vec2(0, -10))
     _ = box2(t2, 0, -0.5, 10, 0.5, Motion.static)
     _ = box3(t3, 0, -0.5, 10, 0.5, Motion.static)
-    _ = old.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
     var top2 = 0
     var top3 = 0
-    var top_old = old.add_box(Vec2(0, 0.5), 0.5, 0.5, Motion.dynamic)
     for k in range(10):
         top2 = box2(t2, 0, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
         top3 = box3(t3, 0, Real(0.5) + Real(k), 0.5, 0.5, Motion.dynamic)
-        if k > 0:
-            top_old = old.add_box(Vec2(0, Real(0.5) + Real(k)), 0.5, 0.5, Motion.dynamic)
     for _ in range(300):
         t2.step(DT)
         t3.step(DT)
-        old.step(DT)
-    var drift_old = abs(old.position(top_old)[0])
     s.check(abs(t2.c[top2][0]) < 0.05 and abs(t2.c[top2][1] - 9.5) < 0.1, "2D tower of 10: the top box stays in place")
-    s.check(abs(t2.c[top2][0]) <= drift_old + 1e-6, "2D tower of 10: drift not larger than World2's")
+    s.check(abs(t2.c[top2][0]) <= TOWER_DRIFT, "2D tower of 10: drifts " + String(t2.c[top2][0]) + " m")
     s.check(
         abs(t3.c[top3][0]) < 0.05 and abs(t3.c[top3][2]) < 0.05 and abs(t3.c[top3][1] - 9.5) < 0.1,
         "3D tower of 10: the top box stays in place, x = " + String(t3.c[top3][0]) + " y = " + String(t3.c[top3][1]),
@@ -359,33 +351,23 @@ def main() raises:
     var z3 = w3(10)
     _ = box3(z3, 0, -0.5, 10, 0.5, Motion.static)
     var zs3 = box3(z3, 0, 0.25, 0.25, 0.25, Motion.dynamic)
-    var zo = World2(Vec2(0, -10))
-    _ = zo.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
-    var zso = zo.add_box(Vec2(0, 0.25), 0.25, 0.25, Motion.dynamic)
     for _ in range(120):
         z2.step(DT)
         z3.step(DT)
-        zo.step(DT)
-    s.check(not z2.awake[zs2] and not z3.awake[zs3] and not zo.is_awake(zso), "sleeper: the boxes are asleep before the hit")
+    s.check(not z2.awake[zs2] and not z3.awake[zs3], "sleeper: the boxes are asleep before the hit")
     var zb2 = box2(z2, 0, 1.5, 0.05, 0.05, Motion.dynamic)
     var zb3 = box3(z3, 0, 1.5, 0.05, 0.05, Motion.dynamic)
-    var zbo = zo.add_box(Vec2(0, 1.5), 0.05, 0.05, Motion.dynamic)
     z2.v[zb2] = Vec2(0, -40)
     z3.v[zb3] = Vec3(0, -40, 0, 0)
-    zo.set_velocity(zbo, Vec2(0, -40), 0)
     var zl2: Real = 10
     var zl3: Real = 10
-    var zlo: Real = 10
     for _ in range(30):
         z2.step(DT)
         z3.step(DT)
-        zo.step(DT)
         zl2 = min(zl2, z2.c[zb2][1])
         zl3 = min(zl3, z3.c[zb3][1])
-        zlo = min(zlo, zo.position(zbo)[1])
     s.check(zl2 > 0.45, "2D sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zl2))
     s.check(zl3 > 0.45, "3D sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zl3))
-    s.check(zlo > 0.45, "World2 sleeper: the fast box does not pass into the sleeping one, lowest centre " + String(zlo))
     # 10. case 7 with random poses
     var seed: UInt64 = 20261212
     var deepest: Real = 10

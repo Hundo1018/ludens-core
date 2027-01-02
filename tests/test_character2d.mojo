@@ -1,6 +1,6 @@
 # tier: integration
 """2D platformer character (ROADMAP 17.106): `gameplay.character2d.Character2`
-on `physics2d.World2`, with `gameplay.jump_feel.JumpFeel`.
+on `physics2d.dim_world.World[2]`, with `gameplay.jump_feel.JumpFeel`.
 
 dt = 1/60, gravity (0, -10), default `CharConfig2` (capsule r 0.3, half
 height 0.6, 6 m/s, jump 8 m/s, coyote 6 ticks, buffer 6 ticks, cut 0.5).
@@ -29,7 +29,8 @@ height 0.6, 6 m/s, jump 8 m/s, coyote 6 ticks, buffer 6 ticks, cut 0.5).
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec2
-from physics2d.world2d import World2
+from physics2d.dim_world import World
+from physics2d.shape2d import Poly2, Rot2
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
 from gameplay.character2d import Character2
@@ -37,12 +38,12 @@ from gameplay.character2d import Character2
 comptime DT: Real = 1.0 / 60.0
 
 
-def level() raises -> World2:
+def level() raises -> World[2]:
     """40 x 20 tiles: floor row 0, walls at x 0 and 39, a ledge (rows 1-3,
     x 20..25), a one-way strip at row 3 (x 8..11), a ceiling block at row
     4 (x 30..32), and a ramp up from x 14 to the ledge... the ramp is
     x 17..19 rows 1..3."""
-    var w = World2()
+    var w = World[2](Vec2(0, -10))
     var g = TileGrid2(Vec2(0, 0), 1, 40, 20)
     for x in range(40):
         g.set(x, 0, Tile.solid)
@@ -64,12 +65,12 @@ def level() raises -> World2:
     return w^
 
 
-def tick(mut c: Character2, mut w: World2, wish: Real, press: Bool = False, held: Bool = False, down: Bool = False) raises:
+def tick(mut c: Character2, mut w: World[2], wish: Real, press: Bool = False, held: Bool = False, down: Bool = False) raises:
     c.update(w, wish, press, held, down, DT)
     w.step(DT)
 
 
-def settle(mut c: Character2, mut w: World2) raises:
+def settle(mut c: Character2, mut w: World[2]) raises:
     for _ in range(60):
         tick(c, w, 0)
 
@@ -232,22 +233,22 @@ def case_slope(mut s: Suite) raises:
 
 def case_platform(mut s: Suite) raises:
     var w = level()
-    var plat = w.add_box(Vec2(5, 2), 1.5, 0.1, Motion.kinematic)
+    var plat = w.add_body(Poly2.box(1.5, 0.1), Vec2(5, 2), Rot2.identity(), Motion.kinematic)
     var c = Character2(w, Vec2(5, 3.5))
     for _ in range(30):
-        w.move_to(plat, Vec2(5, 2), DT)
+        w.move_to(plat, Vec2(5, 2), Rot2.identity(), DT)
         tick(c, w, 0)
     s.check(c.on_ground and c.ground_body == plat, "stands on the platform")
     var dx0 = c.pos[0] - w.position(plat)[0]
     for k in range(120):
-        w.move_to(plat, Vec2(5 + Real(k + 1) * 2 * DT, 2), DT)
+        w.move_to(plat, Vec2(5 + Real(k + 1) * 2 * DT, 2), Rot2.identity(), DT)
         tick(c, w, 0)
     var dx = c.pos[0] - w.position(plat)[0]
     s.check(abs(dx - dx0) < 0.01, "carried by the 2 m/s platform")
     s.almost(Float64(w.position(plat)[0]), 9, "platform moved 4 m", tol=1e-3)
 
     var w2 = level()
-    var p2 = w2.add_box(Vec2(5, 3), 1.5, 0.1, Motion.kinematic)
+    var p2 = w2.add_body(Poly2.box(1.5, 0.1), Vec2(5, 3), Rot2.identity(), Motion.kinematic)
     w2.set_one_way(p2, True)
     var c2 = Character2(w2, Vec2(5, 2))
     settle(c2, w2)
@@ -260,7 +261,7 @@ def case_platform(mut s: Suite) raises:
 
 def case_crate(mut s: Suite) raises:
     var w = level()
-    var crate = w.add_box(Vec2(6, 1.4), 0.4, 0.4, Motion.dynamic)
+    var crate = w.add_body(Poly2.box(0.4, 0.4), Vec2(6, 1.4), Rot2.identity(), Motion.dynamic)
     var c = Character2(w, Vec2(3, 3))
     settle(c, w)
     var x0 = w.position(crate)[0]

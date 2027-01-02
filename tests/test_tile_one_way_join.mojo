@@ -3,7 +3,7 @@
 `physics2d/tile2d.mojo`). A body on the one-way cells slid against the side of
 the solid cell and stopped. dt = 1/60.
 
-  1. A box and a ball of `World[2]` and `World2` at 0.5 to 60 m/s from one-way
+  1. A box and a ball of `World[2]` at 0.5 to 60 m/s from one-way
      to solid cells, in both directions: as over solid cells only.
   2. Random bodies over a row in which each cell is solid or one-way: they
      rise no faster and get as far as over solid cells only.
@@ -28,7 +28,6 @@ from physics2d.dim_world import Material, Shape3, World
 from physics2d.motion import Motion
 from physics2d.shape2d import Poly2, Rot2, Xf2
 from physics2d.tile2d import Tile, TileGrid2, collide_tile, lowest_between
-from physics2d.world2d import World2
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -58,27 +57,13 @@ def low_of(s: Poly2) -> Real:
     return s.bounds()[0][1]
 
 
-def ride(var g: TileGrid2, shape: Poly2, from_x: Real, v: Real, friction: Real, ticks: Int, old: Bool) raises -> Ride:
+def ride(var g: TileGrid2, shape: Poly2, from_x: Real, v: Real, friction: Real, ticks: Int) raises -> Ride:
     """The body rests on the cells, whose top is y = 0, for a second and then
     gets the speed `v`."""
     var at = Vec2(from_x, -low_of(shape))
     var spin = -v / shape.radius if shape.count == 1 else Real(0)
     var out = Ride(0, 0)
     g.friction = friction
-    if old:
-        var w = World2(Vec2(0, -10))
-        var e = w.add_body(shape, at, Rot2.identity(), Motion.dynamic, 1)
-        w.set_tiles(g^)
-        for _ in range(60):
-            w.step(DT)
-        w.wake(e)
-        w.v[e.slot] = Vec2(v, 0)
-        w.w[e.slot] = spin
-        for _ in range(ticks):
-            w.step(DT)
-            out.up = max(out.up, abs(w.v[e.slot][1]))
-        out.x = w.position(e)[0]
-        return out
     var w = World[2](Vec2(0, -10))
     var e = w.add_body(shape, at, Rot2.identity(), Motion.dynamic, 1)
     w.set_tiles(g^)
@@ -117,7 +102,7 @@ def some_shape(mut dice: Dice) raises -> Poly2:
     return s^
 
 
-def mixed_row(seed: Int, old: Bool) raises -> Tuple[Ride, Ride]:
+def mixed_row(seed: Int) raises -> Tuple[Ride, Ride]:
     """A random body over a random row, and over the same row all solid."""
     var out = List[Ride]()
     for solid in range(2):
@@ -132,7 +117,7 @@ def mixed_row(seed: Int, old: Bool) raises -> Tuple[Ride, Ride]:
         var g = TileGrid2(Vec2(-50, -cell), cell, n, 1)
         for x in range(n):
             g.set(x, 0, Tile.one_way if dice.below(2) == 0 and solid == 0 else Tile.solid)
-        out.append(ride(g^, shape, dice.next(-1, 1), v, friction, 60, old))
+        out.append(ride(g^, shape, dice.next(-1, 1), v, friction, 60))
     return (out[0], out[1])
 
 
@@ -152,10 +137,10 @@ def over_slope(up: Bool, one_way: Bool, ball: Bool, v: Real) raises -> Ride:
         elif x == 20:
             g.set(x, 0, Tile.slope_up_left)
     var shape = Poly2.circle(Vec2(0, 0), 0.3) if ball else Poly2.box(0.3, 0.3)
-    return ride(g^, shape, -1.2, v, 0, 60, False)
+    return ride(g^, shape, -1.2, v, 0, 60)
 
 
-def from_below(seed: Int, drop: Bool, old: Bool) raises -> Tuple[Int, Int]:
+def from_below(seed: Int, drop: Bool) raises -> Tuple[Int, Int]:
     """A body among one-way cells below their top flies about in a room with
     solid cells in it. (ticks compared, ticks in which it is not where it is
     with no one-way cells) until it is above a one-way cell."""
@@ -180,28 +165,6 @@ def from_below(seed: Int, drop: Bool, old: Bool) raises -> Tuple[Int, Int]:
     var top = b.top(row)
     var asked = 0
     var other = 0
-    if old:
-        var p = World2(pull)
-        var q = World2(pull)
-        p.set_tiles(a^)
-        q.set_tiles(b^)
-        var i = p.add_body(shape, Vec2(0, 0), Rot2.from_angle(turn), Motion.dynamic, 1)
-        _ = q.add_body(shape, Vec2(0, 0), Rot2.from_angle(turn), Motion.dynamic, 1)
-        p.v[i.slot] = v
-        q.v[i.slot] = v
-        p.w[i.slot] = spin
-        q.w[i.slot] = spin
-        if drop:
-            p.drop_through(i, 200)
-            q.drop_through(i, 200)
-        for _ in range(90):
-            if not drop and low_of(p.world_shape[i.slot]) > top - 0.03:
-                break
-            p.step(DT)
-            q.step(DT)
-            asked += 1
-            other += Int(p.position(i) != q.position(i))
-        return (asked, other)
     var p = World[2](pull)
     var q = World[2](pull)
     p.set_tiles(a^)
@@ -368,30 +331,28 @@ def main() raises:
     var s = Suite("tile_one_way_join")
 
     # 1. one-way cells, then solid ones
-    for old in [False, True]:
-        for ball in [False, True]:
-            for v in [Real(0.5), Real(2), Real(5), Real(20), Real(60)]:
-                for way in [Real(1), Real(-1)]:
-                    var shape = Poly2.circle(Vec2(0, 0), 0.3) if ball else Poly2.box(0.3, 0.3)
-                    var a = ride(joined(Tile.one_way, Tile.solid) if way > 0 else joined(Tile.solid, Tile.one_way), shape, -way, v * way, 0.6, 60, old)
-                    var b = ride(joined(Tile.solid, Tile.solid), shape, -way, v * way, 0.6, 60, old)
-                    var what = String("World2, " if old else "World[2], ") + ("a ball" if ball else "a box") + " at " + String(v * way) + " m/s from one-way to solid cells: "
-                    s.check(same(a, b), what + "up " + String(a.up) + ", x " + String(a.x) + "; over solid ones " + String(b.up) + ", " + String(b.x))
+    for ball in [False, True]:
+        for v in [Real(0.5), Real(2), Real(5), Real(20), Real(60)]:
+            for way in [Real(1), Real(-1)]:
+                var shape = Poly2.circle(Vec2(0, 0), 0.3) if ball else Poly2.box(0.3, 0.3)
+                var a = ride(joined(Tile.one_way, Tile.solid) if way > 0 else joined(Tile.solid, Tile.one_way), shape, -way, v * way, 0.6, 60)
+                var b = ride(joined(Tile.solid, Tile.solid), shape, -way, v * way, 0.6, 60)
+                var what = String("World[2], ") + ("a ball" if ball else "a box") + " at " + String(v * way) + " m/s from one-way to solid cells: "
+                s.check(same(a, b), what + "up " + String(a.up) + ", x " + String(a.x) + "; over solid ones " + String(b.up) + ", " + String(b.x))
 
     # 2. random rows
-    for old in [False, True]:
-        var jumps = 0
-        var short = 0
-        var worst: Real = 0
-        for seed in range(150):
-            var r = mixed_row(seed, old)
-            jumps += Int(r[0].up > r[1].up * 1.05 + 0.02)
-            var off = abs(r[0].x - r[1].x)
-            short += Int(off > 0.05)
-            worst = max(worst, off)
-        var what = String("World2" if old else "World[2]") + ", 150 random bodies over rows of one-way and solid cells: "
-        s.eqi(jumps, 0, what + "thrown up")
-        s.eqi(short, 0, what + "more than 5 cm from where they get over solid ones, at most " + String(worst))
+    var jumps = 0
+    var short = 0
+    var worst: Real = 0
+    for seed in range(150):
+        var r = mixed_row(seed)
+        jumps += Int(r[0].up > r[1].up * 1.05 + 0.02)
+        var off = abs(r[0].x - r[1].x)
+        short += Int(off > 0.05)
+        worst = max(worst, off)
+    var what = String("World[2]") + ", 150 random bodies over rows of one-way and solid cells: "
+    s.eqi(jumps, 0, what + "thrown up")
+    s.eqi(short, 0, what + "more than 5 cm from where they get over solid ones, at most " + String(worst))
 
     # 3. slopes
     for up in [True, False]:
@@ -403,15 +364,14 @@ def main() raises:
                 s.check(abs(a.x - b.x) < 0.01 and a.up <= b.up * 1.01 + 0.01, what + "up " + String(a.up) + ", x " + String(a.x) + "; solid ones " + String(b.up) + ", " + String(b.x))
 
     # 4. from below and dropping through
-    for old in [False, True]:
-        for drop in [False, True]:
-            var asked = 0
-            var other = 0
-            for seed in range(200):
-                var r = from_below(seed, drop, old)
-                asked += r[0]
-                other += r[1]
-            s.eqi(other, 0, String("World2, " if old else "World[2], ") + String(asked) + " ticks of bodies " + ("that drop through" if drop else "below the top of") + " one-way cells: not where they are without them")
+    for drop in [False, True]:
+        var asked = 0
+        var other = 0
+        for seed in range(200):
+            var r = from_below(seed, drop)
+            asked += r[0]
+            other += r[1]
+        s.eqi(other, 0, String("World[2], ") + String(asked) + " ticks of bodies " + ("that drop through" if drop else "below the top of") + " one-way cells: not where they are without them")
 
     # 5. a 3D body in the plane of the tiles
     for ball in [False, True]:

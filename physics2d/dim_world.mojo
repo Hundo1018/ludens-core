@@ -1,6 +1,6 @@
 """One rigid-body world written over the dimension `D` (ROADMAP 17.107).
 
-`World[D]` is `physics2d.world2d.World2`'s step (Box2D v3 soft step,
+`World[D]` is a step like that of Box2D v3 (soft constraints in substeps,
 sort-and-sweep, speculative contacts, warm start, union-find sleeping, NaN
 guard) written once. What depends on the dimension is in the leaf functions
 at the top of this file, each a `comptime if D == 2 ... else ...`:
@@ -26,15 +26,12 @@ when its own pose or velocity is written; by `wake`, a push or `set_filter`;
 and when gravity or a tile it touches changes. Asleep, its contacts and joints
 report the forces of the last step that it was awake in.
 
-`World2` has no counterpart to the sweep at the end of the tick (`_sweep`,
-off with `continuous = False`): it stops bodies that the substeps carried
-into or through static geometry.
+The sweep at the end of the tick (`_sweep`, off with `continuous = False`)
+stops bodies that the substeps carried into or through static geometry.
 
-`D = 2` does the same floating-point operations in the same order as
-`World2`, so the two must give the same `hash()` as long as no body is swept;
-`benchmarks/probes/dim_world_bench.mojo` checks that and compares the step
-time (`scripts/dim_probe.py`). The 3D instance is a probe, not a
-replacement for `solver6` yet. A 3D body turns freely between impulses by
+`D = 2` took the place of a separate 2D world (17.106) that gave the same
+`hash()`; `scripts/dim_probe.py` and `tests/test_dim_body_calls.mojo` keep
+its recorded hashes. The 3D instance is not a replacement for `solver6` yet. A 3D body turns freely between impulses by
 `spin3.spin_on`, which keeps its angular momentum and energy.
 Its manifold points have no feature ids; warm starting matches them by
 position (`match_points`).
@@ -540,9 +537,18 @@ def _mix(h: UInt64, x: Real) -> UInt64:
 
 
 @fieldwise_init
-struct BodyId(Copyable, ImplicitlyCopyable, Movable):
+struct BodyId(Copyable, Equatable, ImplicitlyCopyable, Movable, Writable):
     var slot: Int
     var gen: UInt32
+
+    def __eq__(self, other: Self) -> Bool:
+        return self.slot == other.slot and self.gen == other.gen
+
+    def __ne__(self, other: Self) -> Bool:
+        return not (self == other)
+
+    def write_to[W: Writer](self, mut w: W):
+        w.write("(slot ", self.slot, ", gen ", self.gen, ")")
 
 
 comptime STICK_SPEED: Real = 0.01
@@ -976,7 +982,7 @@ struct World[D: Int](Movable):
     var _last_joint_dt: Real
     var _hold: Soft
     # surfaces and axis locks beyond friction and restitution. The two flags
-    # keep the plain step at the operations of `World2`
+    # keep the plain step free of their cost
     var _rich: Bool  # a body has a `set_material` or a surface velocity
     var _locks: Bool  # a body has an axis lock
     var _stirred: List[Int]  # bodies whose surface or locks changed since the last step
@@ -1230,6 +1236,8 @@ struct World[D: Int](Movable):
         if motion == Motion.dynamic and shape_is_ground[Self.D](shape):
             raise Error("World.add_body: a mesh or height field is static or kinematic")
         var md = shape_mass[Self.D](shape, density)
+        if motion == Motion.dynamic and not (md[0] > 0):
+            raise Error("World.add_body: a dynamic body needs a shape with a volume (an area in 2D)")
         var zero = Self.V(0)
         var slot: Int
         if len(self.free) > 0:
@@ -1361,6 +1369,77 @@ struct World[D: Int](Movable):
         m.friction = self.friction[i]
         m.restitution = self.restitution[i]
         return m
+
+    # ------------------------------------------------------------------
+    # where a body is and how it is set up
+
+    def body_count(self) -> Int:
+        """Live bodies."""
+        var n = 0
+        for i in range(len(self.alive)):
+            n += Int(self.alive[i])
+        return n
+
+    def id_of(self, slot: Int) -> BodyId:
+        return BodyId(slot, self.gen[slot])
+
+    def position(self, id: BodyId) raises -> Self.V:
+        """The body's origin (where `add_body` put it), not its centre of mass."""
+        return self._origin(self._checked(id, "position"))
+
+    def center(self, id: BodyId) raises -> Self.V:
+        return self.c[self._checked(id, "center")]
+
+    def rotation(self, id: BodyId) raises -> Self.R:
+        return self.q[self._checked(id, "rotation")]
+
+    def velocity(self, id: BodyId) raises -> Self.V:
+        """Of the centre of mass."""
+        return self.v[self._checked(id, "velocity")]
+
+    def angular_velocity(self, id: BodyId) raises -> Self.B:
+        return self.w[self._checked(id, "angular_velocity")]
+
+    def velocity_at(self, id: BodyId, at: Self.V) raises -> Self.V:
+        """Of the point of the body that is at `at` of the world."""
+        var i = self._checked(id, "velocity_at")
+        return self.v[i] + ang_cross[Self.D](self.w[i], at - self.c[i])
+
+    def body_mass(self, id: BodyId) raises -> Real:
+        return self.mass[self._checked(id, "body_mass")]
+
+    def set_friction(mut self, id: BodyId, mu: Real) raises:
+        """Only the coefficient; `set_material` sets the rest too."""
+        var i = self._checked(id, "set_friction")
+        if not (mu >= 0) or not isfinite(mu):
+            raise Error("World.set_friction: must be finite and >= 0")
+        if self.friction[i] != mu:
+            self.friction[i] = mu
+            self._wake_near(i)
+
+    def set_restitution(mut self, id: BodyId, e: Real) raises:
+        var i = self._checked(id, "set_restitution")
+        if not (e >= 0) or e > 1:
+            raise Error("World.set_restitution: must be in [0, 1]")
+        self.restitution[i] = e
+
+    def set_damping(mut self, id: BodyId, linear: Real, angular: Real) raises:
+        """The velocity lost per second, as a part of it."""
+        var i = self._checked(id, "set_damping")
+        if not (linear >= 0) or not (angular >= 0) or not isfinite(linear) or not isfinite(angular):
+            raise Error("World.set_damping: must be finite and >= 0")
+        self.lin_damp[i] = linear
+        self.ang_damp[i] = angular
+
+    def set_one_way(mut self, id: BodyId, on: Bool) raises:
+        """A static or kinematic platform that other bodies pass from below
+        and stand on from above (the body-shaped form of a one-way tile)."""
+        var i = self._checked(id, "set_one_way")
+        if on and self.motion[i] == Motion.dynamic:
+            raise Error("World.set_one_way: only static or kinematic bodies can be one-way")
+        if self.one_way[i] != on:
+            self.one_way[i] = on
+            self._wake_near(i)
 
     def material(self, id: BodyId) raises -> Material:
         return self._material(self._checked(id, "material"))
@@ -3167,7 +3246,7 @@ struct World[D: Int](Movable):
                 # The impulse of an impact is not a load that goes on: started
                 # from it, a pair that has rebounded is pushed again (energy
                 # x 28 in one tick, 3D boxes at restitution 1). Contacts
-                # without restitution keep theirs, as in `World2`.
+                # without restitution keep theirs.
                 if old >= 0 and (ct.restitution == 0 or abs(sp.rel_vel) <= self.restitution_threshold):
                     var oc = self.prev_contacts[old]
                     var from_point = Int(from_points[p - ct.first])
@@ -4325,8 +4404,7 @@ struct World[D: Int](Movable):
 
     def hash(self) -> UInt64:
         """FNV-1a over every live body's centre, rotation and velocities
-        (float32 bits); for D = 2 the same bytes in the same order as
-        `World2.hash`."""
+        (float32 bits)."""
         var h: UInt64 = 0xCBF29CE484222325
         for i in range(len(self.alive)):
             if not self.alive[i]:

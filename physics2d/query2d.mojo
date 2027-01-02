@@ -1,5 +1,5 @@
 """World queries for `physics2d` (ROADMAP 17.106): ray cast, shape cast and
-overlap tests against the bodies and the tile grid of a `World2`.
+overlap tests against the bodies and the tile grid of a `World[2]`.
 
     var h = raycast(w, Vec2(0, 5), Vec2(0, -10))      # down 10 m
     if h.hit:
@@ -10,21 +10,21 @@ the first thing it touches (`distance2d.cast`, conservative advancement,
 to within `CAST_TOLERANCE`). One-way tiles stop only a shape moving down
 whose lowest point starts above the tile top. Bodies are filtered by the
 `mask` against each body's category; `ignore` skips one body (the caster's
-own). Bodies are tested by bounding box first (a linear scan: queries are
-per character, not per body).
+own), and sensors are not seen. Bodies are tested by bounding box first (a
+linear scan: queries are per character, not per body).
 """
 
 from geometry.vec import Real, Vec2
 from .shape2d import Poly2, dot2, len2
 from .distance2d import cast, distance, Cast2
 from .tile2d import TileGrid2, Tile, ONE_WAY_TOLERANCE, solid_for_cast, floor_real
-from .world2d import World2, BodyId2
+from .dim_world import World, BodyId
 
 
 @fieldwise_init
 struct Hit2(Copyable, ImplicitlyCopyable, Movable):
     var hit: Bool
-    var body: BodyId2  # slot -1 for a tile
+    var body: BodyId  # slot -1 for a tile
     var cell: Int  # tile cell (y * width + x), -1 for a body
     var fraction: Real
     var point: Vec2
@@ -32,10 +32,10 @@ struct Hit2(Copyable, ImplicitlyCopyable, Movable):
 
     @staticmethod
     def miss() -> Self:
-        return Self(False, BodyId2(-1, 0), -1, 1, Vec2(0, 0), Vec2(0, 0))
+        return Self(False, BodyId(-1, 0), -1, 1, Vec2(0, 0), Vec2(0, 0))
 
 
-def _better(mut best: Hit2, c: Cast2, body: BodyId2, cell: Int):
+def _better(mut best: Hit2, c: Cast2, body: BodyId, cell: Int):
     if c.hit and (not best.hit or c.fraction < best.fraction):
         best = Hit2(True, body, cell, c.fraction, c.point, c.normal)
 
@@ -46,7 +46,7 @@ def _tile_ok(grid: TileGrid2, x: Int, y: Int, shape: Poly2, delta: Vec2, one_way
     return solid_for_cast(grid, x, y, shape.bounds()[0][1], delta[1])
 
 
-def _cast_tiles(w: World2, shape: Poly2, delta: Vec2, one_way: Bool, mut best: Hit2):
+def _cast_tiles(w: World[2], shape: Poly2, delta: Vec2, one_way: Bool, mut best: Hit2):
     ref g = w.tiles
     if g.width == 0 or g.height == 0:
         return
@@ -66,10 +66,10 @@ def _cast_tiles(w: World2, shape: Poly2, delta: Vec2, one_way: Bool, mut best: H
         for x in range(x0, x1 + 1):
             if not _tile_ok(g, x, y, shape, delta, one_way):
                 continue
-            _better(best, cast(shape, delta, g.cell_shape(x, y)), BodyId2(-1, 0), y * g.width + x)
+            _better(best, cast(shape, delta, g.cell_shape(x, y)), BodyId(-1, 0), y * g.width + x)
 
 
-def _ray_tiles(w: World2, o: Vec2, d: Vec2, one_way: Bool, mut best: Hit2):
+def _ray_tiles(w: World[2], o: Vec2, d: Vec2, one_way: Bool, mut best: Hit2):
     """Grid walk (Amanatides-Woo): cells in the order the ray enters them,
     so the first cell that hits is the nearest tile."""
     ref g = w.tiles
@@ -92,7 +92,7 @@ def _ray_tiles(w: World2, o: Vec2, d: Vec2, one_way: Bool, mut best: Hit2):
         if cx >= 0 and cy >= 0 and cx < g.width and cy < g.height and _tile_ok(g, cx, cy, shape, d, one_way):
             var c = cast(shape, d, g.cell_shape(cx, cy))
             if c.hit:
-                _better(best, c, BodyId2(-1, 0), cy * g.width + cx)
+                _better(best, c, BodyId(-1, 0), cy * g.width + cx)
                 return
         if tx < ty:
             t = tx
@@ -107,7 +107,7 @@ def _ray_tiles(w: World2, o: Vec2, d: Vec2, one_way: Bool, mut best: Hit2):
 
 
 def cast_shape(
-    w: World2,
+    w: World[2],
     shape: Poly2,
     delta: Vec2,
     mask: UInt32 = 0xFFFFFFFF,
@@ -117,14 +117,14 @@ def cast_shape(
 ) -> Hit2:
     """The first body or tile that `shape` (world frame) touches when moved
     by `delta`. `one_way = False` passes through one-way tiles and bodies
-    (dropping through). One-way bodies (`World2.set_one_way`) stop only a
+    (dropping through). One-way bodies (`World.set_one_way`) stop only a
     shape moving down whose lowest point starts above their top."""
     var best = Hit2.miss()
     var b = shape.bounds()
     var lo = min(b[0], b[0] + delta)
     var hi = max(b[1], b[1] + delta)
-    for i in range(w.slots()):
-        if not w.alive[i] or i == ignore or (w.category[i] & mask) == 0:
+    for i in range(len(w.alive)):
+        if not w.alive[i] or w.sensor[i] or i == ignore or (w.category[i] & mask) == 0:
             continue
         var ob = w.world_shape[i].bounds()
         if ob[0][0] > hi[0] or ob[1][0] < lo[0] or ob[0][1] > hi[1] or ob[1][1] < lo[1]:
@@ -138,17 +138,17 @@ def cast_shape(
 
 
 def raycast(
-    w: World2, origin: Vec2, delta: Vec2, mask: UInt32 = 0xFFFFFFFF, ignore: Int = -1, tiles: Bool = True, one_way: Bool = True
+    w: World[2], origin: Vec2, delta: Vec2, mask: UInt32 = 0xFFFFFFFF, ignore: Int = -1, tiles: Bool = True, one_way: Bool = True
 ) -> Hit2:
     """The first body or tile on the segment origin -> origin + delta."""
     return cast_shape(w, Poly2.circle(origin, 0), delta, mask, ignore, tiles, one_way)
 
 
-def overlap_aabb(w: World2, lo: Vec2, hi: Vec2, mask: UInt32 = 0xFFFFFFFF) -> List[BodyId2]:
+def overlap_aabb(w: World[2], lo: Vec2, hi: Vec2, mask: UInt32 = 0xFFFFFFFF) -> List[BodyId]:
     """Bodies whose bounding boxes overlap [lo, hi], in slot order."""
-    var out = List[BodyId2]()
-    for i in range(w.slots()):
-        if not w.alive[i] or (w.category[i] & mask) == 0:
+    var out = List[BodyId]()
+    for i in range(len(w.alive)):
+        if not w.alive[i] or w.sensor[i] or (w.category[i] & mask) == 0:
             continue
         var ob = w.world_shape[i].bounds()
         if ob[0][0] > hi[0] or ob[1][0] < lo[0] or ob[0][1] > hi[1] or ob[1][1] < lo[1]:
@@ -157,12 +157,12 @@ def overlap_aabb(w: World2, lo: Vec2, hi: Vec2, mask: UInt32 = 0xFFFFFFFF) -> Li
     return out^
 
 
-def overlap_shape(w: World2, shape: Poly2, mask: UInt32 = 0xFFFFFFFF, ignore: Int = -1) -> List[BodyId2]:
+def overlap_shape(w: World[2], shape: Poly2, mask: UInt32 = 0xFFFFFFFF, ignore: Int = -1) -> List[BodyId]:
     """Bodies whose shapes overlap `shape` (world frame), in slot order."""
-    var out = List[BodyId2]()
+    var out = List[BodyId]()
     var b = shape.bounds()
-    for i in range(w.slots()):
-        if not w.alive[i] or i == ignore or (w.category[i] & mask) == 0:
+    for i in range(len(w.alive)):
+        if not w.alive[i] or w.sensor[i] or i == ignore or (w.category[i] & mask) == 0:
             continue
         var ob = w.world_shape[i].bounds()
         if ob[0][0] > b[1][0] or ob[1][0] < b[0][0] or ob[0][1] > b[1][1] or ob[1][1] < b[0][1]:
@@ -172,7 +172,7 @@ def overlap_shape(w: World2, shape: Poly2, mask: UInt32 = 0xFFFFFFFF, ignore: In
     return out^
 
 
-def overlap_tiles(w: World2, shape: Poly2) -> List[Int]:
+def overlap_tiles(w: World[2], shape: Poly2) -> List[Int]:
     """Solid and slope (not one-way) tile cells that `shape` overlaps."""
     var out = List[Int]()
     ref g = w.tiles
