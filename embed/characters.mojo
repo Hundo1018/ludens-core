@@ -25,6 +25,7 @@ from physics.serialize import BinReader, BinWriter
 from physics.solver6 import ContactScene6
 
 from .entities import LevelMap
+from embed.world_error import WorldError
 
 comptime MAX_TICKS = 1 << 30
 comptime MAX_LADDERS = 1 << 16
@@ -75,7 +76,7 @@ struct CharacterSpec(Copyable, Movable):
         ]
 
     @staticmethod
-    def of(n: List[Real], c: List[Int]) raises -> Self:
+    def of(n: List[Real], c: List[Int]) raises WorldError -> Self:
         """From `numbers` and `counts`; raises when they are no character's."""
         if len(n) != 24 or len(c) != 6:
             raise Error("character: a spec has 24 numbers and 6 counts")
@@ -96,7 +97,7 @@ struct CharacterSpec(Copyable, Movable):
         out.check()
         return out^
 
-    def check(self) raises:
+    def check(self) raises WorldError:
         for x in self.numbers():
             if not isfinite(x) or x < 0:
                 raise Error("character: every number of a spec must be finite and >= 0")
@@ -155,7 +156,7 @@ struct WorldCharacter(Copyable, Movable):
     def rides(self) -> Bool:
         return self.mover.mode == .drive
 
-    def set_input(mut self, wish: Vec3, jump: Bool) raises:
+    def set_input(mut self, wish: Vec3, jump: Bool) raises WorldError:
         """The velocity wanted and whether jump is down, until the next call. A press is seen by one tick, also when it is
         let go before that."""
         if not (isfinite(wish[0]) and isfinite(wish[1]) and isfinite(wish[2])):
@@ -174,7 +175,7 @@ struct WorldCharacter(Copyable, Movable):
             self.mover._set_mode(.fall)
         self.ground = _nobody()
 
-    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], dt: Real, gravity: Vec3) raises:
+    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], dt: Real, gravity: Vec3) raises WorldError:
         """Before the scene's tick. The capsule must be alive."""
         var i = self.id.index()
         if not sc.bset.is_valid(self.ground):
@@ -213,7 +214,7 @@ struct WorldCharacter(Copyable, Movable):
         self.pressed = False
         self._put(sc.bset.bodies[self.id.index()].position())
 
-    def ride[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], body: BodyId, seat: Vec3) raises:
+    def ride[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], body: BodyId, seat: Vec3) raises WorldError:
         """Sit at `seat`, in the body's frame. The capsule touches nothing until it gets off."""
         if self.rides():
             raise Error("character: it rides already")
@@ -229,7 +230,7 @@ struct WorldCharacter(Copyable, Movable):
         sc.set_filter(i, sc.colliders.category[i], 0)
         self.settle(sc)
 
-    def get_off[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], at: Vec3) raises:
+    def get_off[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], at: Vec3) raises WorldError:
         """Leave the seat for `at`, in the body's frame, with the speed the body has there."""
         if not self.rides() or not sc.bset.is_valid(self.seat):
             raise Error("character: it rides nothing")
@@ -238,12 +239,12 @@ struct WorldCharacter(Copyable, Movable):
         self.mover.exit_vehicle(sc, Vec3(at[0], at[1], at[2], 0))
         self._off(sc)
 
-    def _off[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP]) raises:
+    def _off[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP]) raises WorldError:
         self.seat = _nobody()
         sc.set_filter(self.id.index(), sc.colliders.category[self.id.index()], self.layer)
         self.settle(sc)
 
-    def crouch[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], half_height: Real) raises -> Bool:
+    def crouch[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], half_height: Real) raises WorldError -> Bool:
         """Another height, the feet where they are. False, with nothing changed, when there is no room to stand up."""
         if not (half_height > 0) or not isfinite(half_height):
             raise Error("character: the half height must be finite and > 0")
@@ -277,7 +278,7 @@ struct WorldCharacter(Copyable, Movable):
             m.ladders[k].lo = m.ladders[k].lo - d
             m.ladders[k].hi = m.ladders[k].hi - d
 
-    def kept(self, m: LevelMap) raises -> Optional[Self]:
+    def kept(self, m: LevelMap) raises WorldError -> Optional[Self]:
         """This character after `clear_level` renumbered the bodies, or nothing when its capsule went."""
         var id = _moved(self.id, m)
         if id.slot < 0:
@@ -331,7 +332,7 @@ struct WorldCharacter(Copyable, Movable):
             w.wf(l.speed)
 
     @staticmethod
-    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises -> Self:
+    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises WorldError -> Self:
         var id = _read_id(sc, r)
         if id.slot < 0 or sc.colliders.shape[id.slot] != ShapeKind.capsule:
             raise Error("load: a character without its capsule")
@@ -401,7 +402,7 @@ struct WorldCharacter(Copyable, Movable):
         return out^
 
 
-def _moved(id: BodyId, m: LevelMap) raises -> BodyId:
+def _moved(id: BodyId, m: LevelMap) raises WorldError -> BodyId:
     var h = Int64(id.slot) | (Int64(id.gen) << 32)
     if id.slot < 0 or h not in m.bodies:
         return _nobody()
@@ -409,14 +410,14 @@ def _moved(id: BodyId, m: LevelMap) raises -> BodyId:
     return BodyId(Int(now & 0xFFFFFFFF), UInt32(now >> 32))
 
 
-def _bits(mut r: BinReader, below: Int) raises -> Int:
+def _bits(mut r: BinReader, below: Int) raises WorldError -> Int:
     var n = r.ri()
     if n < 0 or n >= below:
         raise Error("load: bad number of a character")
     return n
 
 
-def _read_id[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises -> BodyId:
+def _read_id[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises WorldError -> BodyId:
     var slot = r.ri()
     var gen = _bits(r, 1 << 32)
     if slot == -1:

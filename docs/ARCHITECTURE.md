@@ -82,6 +82,10 @@ Rules that follow from the table:
 4. **A recovered numerical failure must be visible in a test**: the test forces
    the failure (NaN injection, divergence) and asserts both that stepping
    continues and that the counter moved.
+5. **A caller never reads the text of an error to decide.** Where callers must
+   tell reasons apart, the error is a type with an enum (`embed.world_error.WorldError`:
+   the C layer picks `LD_ERR_STALE` or `LD_ERR_ARG` from its `kind`); an `Error`
+   from below converts to it implicitly.
 
 ### Where it is implemented (ROADMAP 17.0h)
 

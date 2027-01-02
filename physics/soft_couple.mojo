@@ -46,6 +46,9 @@ def _push_body[B: Body6](mut bset: BodySet[B], held: List[Real], b: Int, x: Vec3
     ghost.apply_impulse(-n, to)
     var u = ghost.linear_velocity()
     var o = ghost.omega_world()
+    if bset.mass_ratio > 0:  # as heavy as in its contact rows (#515)
+        u *= bset.cscale[b]
+        o *= bset.cscale[b]
     if bset.any_props and bset.locks[b] != 0:
         u = bset.free_part(b, u)
         for k in range(3):

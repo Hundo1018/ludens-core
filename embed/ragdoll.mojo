@@ -12,6 +12,7 @@ from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from .world import EmbedWorld
+from embed.world_error import WorldError
 
 enum RagdollShape(Equatable, ImplicitlyCopyable, Writable):
     case box
@@ -80,7 +81,7 @@ struct EmbedRagdoll(Movable):
         self.rest_rot = List[Quat]()
 
     @staticmethod
-    def build(mut world: EmbedWorld, spec: RagdollSpec, pos: Vec3, yaw: Real) raises -> Self:
+    def build(mut world: EmbedWorld, spec: RagdollSpec, pos: Vec3, yaw: Real) raises WorldError -> Self:
         """Add the figure at ground position `pos`, turned by `yaw` about +Y. Raises on a bad spec (no bodies, a joint
         naming a body that is not there, a mass that is not positive)."""
         if spec.bodies() == 0:
@@ -113,7 +114,7 @@ struct EmbedRagdoll(Movable):
             out.rest_rot.append(st.rot)
         return out^
 
-    def remove(mut self, mut world: EmbedWorld) raises:
+    def remove(mut self, mut world: EmbedWorld) raises WorldError:
         """Take the joints, then the bodies, out of the world."""
         for j in self.joints:
             world.remove_joint(j)

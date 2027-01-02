@@ -535,6 +535,9 @@ def main() raises:
             and Int(get(kv, "abi8_err", 3)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 4)) == LD_ERR_STALE
             and Int(get(kv, "abi8_err", 5)) == LD_ERR_ARG and Int(get(kv, "abi8_err", 6)) == LD_ERR_ARG,
             "0.8 errors: joint to a removed body -> STALE; negative rest, negative radius, unknown joint, bad material id, negative stiffness -> ARG; kinematic on a removed body -> STALE")
+    s.check(Int(get(kv, "poses_err", 0)) == LD_ERR_STALE and Int(get(kv, "poses_err", 1)) == LD_ERR_ARG
+            and Int(get(kv, "poses_err", 2)) == LD_ERR_ARG and Int(get(kv, "poses_err", 3)) == LD_ERR_ARG and get(kv, "poses_err", 4) == "2",
+            "ld_world_set_poses: a removed body -> STALE; a NaN position, a zero quaternion, a turned heightfield -> ARG")
     # names and scene rows that are not UTF-8 (#498)
     s.check(Int(get(kv, "not_utf8", 1)) == LD_ERR_STATE and Int(get(kv, "not_utf8", 3)) == LD_ERR_ARG
             and Int(get(kv, "not_utf8", 5)) == LD_ERR_ARG and get(kv, "not_utf8", 7) == "1",

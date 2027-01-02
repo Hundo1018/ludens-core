@@ -21,6 +21,7 @@ from physics.serialize import BinReader, BinWriter
 from physics.solver6 import ContactScene6
 from collision.broadphase import BroadPhase
 from collision.world_query import QueryIndex
+from embed.world_error import WorldError
 
 comptime MAX_ROPE_SEGMENTS = 4096
 
@@ -42,7 +43,7 @@ enum RopeHold(Equatable, ImplicitlyCopyable, Writable):
                 return 2
 
     @staticmethod
-    def from_code(c: Int) raises -> Self:
+    def from_code(c: Int) raises WorldError -> Self:
         if c == 0:
             return .free
         if c == 1:
@@ -95,7 +96,7 @@ struct RopeSpec(ImplicitlyCopyable, Movable):
         self.compliance = compliance
         self.break_tension = break_tension
 
-    def check(self) raises:
+    def check(self) raises WorldError:
         if not (self.length > 0) or not isfinite(self.length):
             raise Error("rope: the length must be finite and > 0")
         if self.segments < 1 or self.segments > MAX_ROPE_SEGMENTS:
@@ -152,7 +153,7 @@ struct WorldRope(Copyable, Movable):
     var joint: Int  # carries the load, -1 for none
     var alive: Bool
 
-    def __init__[BP: BroadPhase](out self, mut sc: ContactScene6[QuatBody6, BP], a: RopeEnd, b: RopeEnd, spec: RopeSpec, gravity: Vec3) raises:
+    def __init__[BP: BroadPhase](out self, mut sc: ContactScene6[QuatBody6, BP], a: RopeEnd, b: RopeEnd, spec: RopeSpec, gravity: Vec3) raises WorldError:
         """Laid between its ends (`laid`). Raises, with nothing changed, for a bad spec, a body that is not there, and a
         dynamic body on a rope whose other end is a world point: nothing would hold it."""
         spec.check()
@@ -166,7 +167,7 @@ struct WorldRope(Copyable, Movable):
                 p.append(e.at)
                 continue
             if not sc.bset.is_valid(e.id):
-                raise Error("rope: stale or unknown body handle")
+                raise WorldError(.stale, "rope: stale or unknown body handle")
             p.append(sc.bset.bodies[e.id.index()].act(e.at))
             movable += Int(sc.bset.is_dynamic(e.id.index()))
         if movable > 0 and (a.hold == RopeHold.point or b.hold == RopeHold.point):
@@ -195,7 +196,7 @@ struct WorldRope(Copyable, Movable):
         self.rope.end_body[e] = self.ends[e].id.index() if self.ends[e].hold == RopeHold.body else -1
         self.rope.end_local[e] = self.ends[e].at
 
-    def _wake[BP: BroadPhase](self, mut sc: ContactScene6[QuatBody6, BP]) raises:
+    def _wake[BP: BroadPhase](self, mut sc: ContactScene6[QuatBody6, BP]) raises WorldError:
         for e in self.ends:
             if e.hold == RopeHold.body and sc.bset.is_valid(e.id):
                 sc.wake(e.id)
@@ -214,7 +215,7 @@ struct WorldRope(Copyable, Movable):
         self.rope.cut[len(self.rope.cut) // 2] = True
         self._unjoin()
 
-    def unload[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP]) raises:
+    def unload[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP]) raises WorldError:
         """Take the load off: the bodies are not tied any more, and wake."""
         if self.joint < 0:
             return
@@ -223,7 +224,7 @@ struct WorldRope(Copyable, Movable):
         self._unjoin()
         self._wake(sc)
 
-    def cut[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], segment: Int) raises:
+    def cut[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], segment: Int) raises WorldError:
         if segment < 0 or segment >= len(self.rope.cut):
             raise Error("cut_rope: no such segment")
         self.rope.cut[segment] = True
@@ -286,7 +287,7 @@ struct WorldRope(Copyable, Movable):
     def bytes(self) -> Int:
         return size_of[Self]() + len(self.rope.x) * (2 * size_of[Vec3]() + 2 * size_of[Real]())
 
-    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], near: QueryIndex, dt: Real, gravity: Vec3) raises:
+    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], near: QueryIndex, dt: Real, gravity: Vec3) raises WorldError:
         """`near` indexes the bodies where they are now."""
         self.settle(sc)
         self.fit(sc, dt, gravity)
@@ -303,7 +304,7 @@ struct WorldRope(Copyable, Movable):
             if self.ends[e].hold != RopeHold.body:
                 self.ends[e].at = self.ends[e].at - d
 
-    def kept(self, m: LevelMap, loose: Bool = False) raises -> Optional[Self]:
+    def kept(self, m: LevelMap, loose: Bool = False) raises WorldError -> Optional[Self]:
         """This rope with the bodies renumbered by `m`, or nothing when one of its ends is not on a body that is in `m`;
         with `loose` an end may also be free or at a point of the world."""
         if not self.alive:
@@ -351,7 +352,7 @@ struct WorldRope(Copyable, Movable):
         self.alive = not gone
 
     @staticmethod
-    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises -> Self:
+    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises WorldError -> Self:
         var out = Self(gone=True)
         var live = r.ri()
         if live == 0:
