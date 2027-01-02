@@ -3723,7 +3723,9 @@ struct World[D: Int](Movable):
         100 bodies pressed on one wall push each other in by a few cm a tick,
         less than `SWEEP_MIN_MOVE`.
 
-        A turn is cut in the same way (`_limit_turn`), before the way."""
+        A turn is cut in the same way (`_limit_turn`), before the way. A body
+        that the two cuts leave where it was keeps the pose that the solver gave
+        it when that is clear of everything (`_ends_clear`)."""
         var deep = List[Bool](length=len(self.alive), fill=False)
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
@@ -3741,6 +3743,8 @@ struct World[D: Int](Movable):
             var i = self._active[k]
             if self.motion[i] != Motion.dynamic or self.sensor[i]:
                 continue
+            var turned = self.q[i]
+            var spin = self.w[i]
             self._limit_turn(i)
             var d = self.c[i] - self.c0[i]
             var d2 = vdot[Self.D](d, d)
@@ -3750,6 +3754,11 @@ struct World[D: Int](Movable):
             if not deep[i] and d2 <= (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner):
                 continue
             var go = self._sweep_along(i, d, inner)
+            if vdot[Self.D](go, go) <= Real(1e-4) * d2 and self._ends_clear(i, d, turned, inner):
+                go = d
+                self.q[i] = turned
+                self.w[i] = spin
+                self._place_inertia(i)
             if d2 > (SWEEP_MIN_MOVE * inner) * (SWEEP_MIN_MOVE * inner) and self._fast_head[i] >= 0:
                 go = self._sweep_moving(i, go, inner)
             if go != d:
@@ -3841,6 +3850,54 @@ struct World[D: Int](Movable):
                         if self._further_in(core, was, ball, rebind[Self.S](g.cell_shape(x, y))):
                             return True
         return False
+
+    def _ends_clear(mut self, i: Int, d: Self.V, q: Self.R, inner: Real) -> Bool:
+        """Is the core of body i, moved by `d` and turned to `q` in this tick,
+        no deeper than the slop, or than it began, in any static body or solid
+        tile, with none of them in the way of its middle? Then it went through
+        nothing. The turn and the way are
+        cut one by one, and a board that rolls off a wall needs both: its turn
+        alone took a corner 6 cm into the wall, its way alone was none while
+        another corner touched, and it stood still in the air for 131 ticks."""
+        var r = SWEEP_INSET * inner
+        var c = self.c0[i] + d
+        var ends = shape_place[Self.D](self.shape[i], c - rot_rotate[Self.D](q, self.local_center[i]), q)
+        var core = shape_inset[Self.D](ends, r)
+        var began = self.q0[i]
+        var was = shape_inset[Self.D](shape_place[Self.D](self.shape[i], self.c0[i] - rot_rotate[Self.D](began, self.local_center[i]), began), r)
+        var ball = shape_ball[Self.D](c, r)
+        var middle = shape_ball[Self.D](self.c0[i], r)
+        var b = shape_bounds[Self.D](ends)
+        var lo = min(b[0], self.c0[i] - r)
+        var hi = max(b[1], self.c0[i] + r)
+        var near = List[Int]()
+        self._resting(Place.static, AABB[Self.D](lo, hi), near)
+        for k in range(len(near)):
+            var j = near[k]
+            if self.sensor[j] or not self._pair_ok(i, j):
+                continue
+            if self.one_way[j] or not self._clear_of(core, ball, was, middle, d, self.world_shape[j]):
+                return False
+        comptime if Self.D == 2:
+            ref g = self.tiles
+            if g.width > 0 and g.height > 0:
+                var c0 = g.cell_of(rebind[Vec2](lo))
+                var c1 = g.cell_of(rebind[Vec2](hi))
+                for y in range(max(c0[1], 0), min(c1[1], g.height - 1) + 1):
+                    for x in range(max(c0[0], 0), min(c1[0], g.width - 1) + 1):
+                        if g.get(x, y) == Tile.empty:
+                            continue
+                        if g.get(x, y) == Tile.one_way or not self._clear_of(core, ball, was, middle, d, rebind[Self.S](g.cell_shape(x, y))):
+                            return False
+        return True
+
+    def _clear_of(self, core: Self.S, ball: Self.S, was: Self.S, middle: Self.S, d: Self.V, target: Self.S) -> Bool:
+        """`_ends_clear` for one of them: `core` with its middle `ball` where
+        the tick ends, `was` with `middle` where it began."""
+        if shape_cast[Self.D](middle, d, target).hit or not ball_center_outside[Self.D](ball, target):
+            return False
+        var deep = self._core_in(core, ball, target)
+        return deep <= LINEAR_SLOP or deep <= self._core_in(was, middle, target)
 
     def _further_in(self, core: Self.S, was: Self.S, ball: Self.S, target: Self.S) -> Bool:
         """Is `core` more than the slop in `target`, and deeper than `was`?"""
@@ -3994,9 +4051,9 @@ struct World[D: Int](Movable):
                     continue  # a plate caught inside a weight comes out of it, and is not taken along (#491)
                 go = by + (go - by) * max(h.t, Real(0))
         if go != d:
-            # it may not be put into a wall for that
-            var back = Self.V(0)
-            go = go * self._sweep_fraction(i, go, inner, back)
+            # it may not be put into a wall for that, and goes on along one that it touches: a plate deep in the floor
+            # with another beside it stood still in the air for 5 ticks
+            go = self._sweep_along(i, go, inner)
         return go
 
     def _stayed_out(self, i: Int, j: Int, inner: Real) -> Bool:

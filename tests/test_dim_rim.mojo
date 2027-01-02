@@ -144,6 +144,35 @@ def spun(board_seed: Int, tiles: Bool, f: Real) raises -> Real:
     return most / least
 
 
+def caught(p: List[Real], tiles: Bool, by: Real) raises -> Real:
+    """A board of the kind that `board` drops: half extents, tilt, x, speed along the plane and down, spin, gravity. How
+    deep the 2 m plate gets into it in 40 ticks, on whichever side of it the board is then, as a part of its half
+    thickness. `by` is added to its speed."""
+    var h = Vec3(p[0], p[1], p[2], 0)
+    var w = MixedWorld(Vec3(0, 0, -p[8], 0))
+    if tiles:
+        var g = TileGrid2(Vec2(0, -1), 0.5, 4, 4)
+        for y in range(4):
+            for x in range(4):
+                g.set(x, y, Tile.solid)
+        w.w2s[0].set_tiles(g^)
+    else:
+        _ = w.add_2d(Poly2.box(1, 1), Vec2(1, 0), Rot2.identity(), Motion.kinematic, 1)
+    var q = Quat.from_axis_angle(Vec3(0, 1, 0, 0), p[3] * DEG)
+    var i = w.body(w.add_3d(Shape3.box(h[0], h[1], h[2]), Vec3(p[4], 0, h[2] * cos(p[3] * DEG) + 0.2, 0), q, Motion.dynamic, 1)).slot
+    w.w3.v[i] = Vec3(p[5] + by, 0, p[6], 0)
+    w.w3.w[i] = Vec3(0, p[7], 0, 0)
+    var most: Real = -9
+    for _ in range(40):
+        w.step(DT)
+        var back = w.w3.q[i].conjugate()
+        for x in range(81):
+            for y in range(-4, 5):
+                var l = back.rotate(Vec3(Real(x) * 0.025, Real(y) * 0.25, 0, 0) - w.w3.c[i])
+                most = max(most, min(min(h[0] - abs(l[0]), h[1] - abs(l[1])), h[2] - abs(l[2])))
+    return most / h[0]
+
+
 def main() raises:
     var s = Suite("dim_rim")
 
@@ -190,7 +219,8 @@ def main() raises:
     # at random: tilt, thickness, length, speed, drift and spin. The core that is swept lies a quarter of the half
     # thickness inside the face. Boards whose lower end comes down on the plate are left out. Of 3000 boards 61 went more
     # than 5 cm in and 143 more than 2 cm before a turn was taken back in the plane (#419), then 3 and 13, and now 1 and 4.
-    # Beside a wall of tiles 24 and 26 of 3000 went more than 5 cm in, at the corners that two cells share (#474), now 1.
+    # Beside a wall of tiles 24 and 26 of 3000 went more than 5 cm in, at the corners that two cells share (#474), then 1. With
+    # the points found again in every substep none of these 700 does.
     var dice = Dice(3)
     var all = 0
     var sunk = 0
@@ -215,10 +245,10 @@ def main() raises:
         var over_cell = board(size, at, q, v, spin, pull, True, True)[0] - size[0] * 0.25
         tile_sunk += Int(over_cell > 0.02)
         tile_far += Int(over_cell > 0.05)
-    s.check(sunk <= 7, "700 boards at random: the rim is more than 2 cm behind the core's face for at most 7 (" + String(sunk) + ")")
-    s.check(far <= 2, "more than 5 cm for at most 2 (" + String(far) + ")")
-    s.check(tile_sunk <= 7, "the same boards beside a wall of tiles: more than 2 cm for at most 7 (" + String(tile_sunk) + ")")
-    s.check(tile_far <= 2, "more than 5 cm for at most 2 (" + String(tile_far) + ")")
+    s.check(sunk <= 2, "700 boards at random: the rim is more than 2 cm behind the core's face for at most 2 (" + String(sunk) + ")")
+    s.eqi(far, 0, "more than 5 cm for none")
+    s.check(tile_sunk <= 3, "the same boards beside a wall of tiles: more than 2 cm for at most 3 (" + String(tile_sunk) + ")")
+    s.eqi(tile_far, 0, "more than 5 cm for none")
 
     # a board whose lower corner comes down on the plate 2 cm from the rim (#419). The sweep stopped it there, and the
     # next tick took the two for bodies beside each other, for that was the shorter way out: nothing held its fall, the
@@ -256,5 +286,34 @@ def main() raises:
             for n in range(-5, 6):
                 middle += Int(spun(k, tiles == 1, Real(1) + Real(n) * Real(8e-5)) > 0.75)
     s.eqi(middle, 0, "boards that turn at 30 to 60 rad/s fall on a plate and on tiles, 154 falls: it never gets to the middle of one")
+
+    # boards that turn flat about the rim, most of them without gravity. The points and the normal at the rim were those
+    # of the start of the tick: in the last one the board turned by 10 to 20 degrees and came down with the plate in it
+    # (#419). Each stayed on the plate or on the tiles, with its middle in the plane, at all of 41 speeds
+    var boards: List[List[Real]] = [
+        [Real(0.08666107), 0.30038652, 1.5990963, 27.588861, 0.5245831, 2.8702242, -70.61616, -0.023725033, 0.0],
+        [Real(0.041412506), 0.24821189, 1.3979918, 15.78942, 0.15598601, 0.77026224, -53.1867, -2.038482, 0.0],
+        [Real(0.09684771), 0.15621127, 1.5631425, 15.311247, 0.13886453, 0.5505054, -73.354095, -2.026004, 0.0],
+        [Real(0.07473485), 0.39980143, 1.8763635, 18.128069, 0.33945382, -0.71388716, -42.01376, -2.544013, 0.0],
+        [Real(0.054119043), 0.17279145, 0.68089575, 24.630337, 0.047724575, 0.8948767, -40.607933, -0.9797869, 10.0],
+        [Real(0.056819815), 0.14997582, 1.6292825, 16.149782, 0.23006967, 1.632674, -67.61719, -2.0944967, 10.0],
+        [Real(0.094483584), 0.22084048, 1.7233946, 16.3499, 0.20779155, 0.16935873, -56.55303, 0.06516361, 0.0],
+        [Real(0.045934763), 0.16501068, 1.7284305, 17.130642, 0.27440917, 1.1309047, -68.3914, 0.04243946, 10.0],
+        [Real(0.07764919), 0.32668954, 1.8713311, 14.787289, 0.21586534, 0.34935117, -52.18704, 1.3491378, 0.0],
+        [Real(0.08666898), 0.25918895, 1.1350178, 16.284384, 0.10394203, 0.004318595, -52.405514, -1.6236194, 0.0],
+        [Real(0.04232161), 0.19998237, 1.6485901, 11.453193, 0.20502003, 2.7410417, -31.11853, 1.4786692, 10.0],
+        [Real(0.050900463), 0.26904595, 1.6900666, 12.44677, 0.15611377, 2.096085, -47.63387, 1.2759366, 0.0],
+        [Real(0.047109183), 0.15937564, 1.041776, 16.25446, 0.048653394, 1.4358606, -46.479923, 2.1627045, 0.0],
+        [Real(0.074273065), 0.15563896, 1.6482819, 15.884305, 0.32279938, -0.950552, -44.766582, -2.6236618, 0.0],
+        [Real(0.06043298), 0.22349451, 0.98514706, 14.940475, 0.12318057, -0.32203382, -40.489666, 0.07998276, 0.0],
+        [Real(0.043706767), 0.11282574, 1.7923658, 15.254594, 0.3030728, 1.6180842, -63.443344, 2.2297888, 0.0],
+        [Real(0.04397508), 0.14322779, 0.6683641, 13.271708, 0.02643197, 2.7965589, -60.475235, 0.10919595, 0.0],
+    ]
+    var stuck = 0
+    for k in range(len(boards)):
+        for tiles in range(2):
+            for n in range(-1, 2):
+                stuck += Int(caught(boards[k], tiles == 1, Real(n) * Real(2e-4)) > 0.5)
+    s.eqi(stuck, 0, "17 boards that turn flat about the rim of a plate and of tiles, 102 falls: it never gets past half of their half thickness")
 
     s.finish()
