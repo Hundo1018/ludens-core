@@ -16,4 +16,4 @@ jobs:
     with:
       commands: |
         pixi run build
-        LUDENS_TEST_JOBS=3 GATE_TIMEOUT=17000 pixi run gate
+        LUDENS_TEST_JOBS=3 LUDENS_TEST_KEEP_GOING=1 LUDENS_TEST_FLAGS=--disable-warnings GATE_TIMEOUT=17000 pixi run gate

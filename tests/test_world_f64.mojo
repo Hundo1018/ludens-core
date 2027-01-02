@@ -22,7 +22,7 @@ def probe(sp: PythonObject, build: String, mode: String, d: String) raises -> Li
     var r = sp.run(Python.list("mojo", "run", "-I", build, "benchmarks/large_world/probe.mojo", mode, d), capture_output=True, text=True)
     if Int(py=r.returncode) != 0:
         raise Error("probe failed (" + build + "): " + String(r.stderr))
-    var lines = String(r.stdout).strip().split("\n")
+    var lines = List(String(r.stdout).strip().split("\n"))
     var out = List[String]()
     for f in String(lines[len(lines) - 1]).split(" "):
         out.append(String(f))
