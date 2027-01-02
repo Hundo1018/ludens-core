@@ -1448,6 +1448,22 @@ crush: first crushed at gap 1.7999995  (character 1.8 m)  highest head 3.0050004
 crawl: upright stops at x 1.19   lying reaches x 4.500008  (foot y 0.0072777867 )  stand under the bar refused True  stands after True
 sphere character: x 2.9511297  foot y 0.20999998  grounded True
 [PASS] movement_more - 11 / 11 checks
+--- tests/test_movement_wall_dash.mojo ---
+  2D slides from tick 12 at 1.5 .. 1.5 m/s, ends at 4.3376546
+  3D slides from tick 12 at 1.5 .. 1.5 m/s, ends at 4.3376536
+  slide 2D and 3D apart 0.00048947334
+  wall jump 2D and 3D apart 0.00048935413
+  dash 2D and 3D apart 0.00050002337
+  2D shaft: height 11.062164 after 265 ticks
+  3D shaft: height 11.0616665 after 265 ticks
+  shaft 2D and 3D apart 0.0005002022
+  2D 60 m/s dashes at a 0.1 m wall: furthest centre -11.639728
+  3D 60 m/s dashes at a 0.1 m wall: furthest centre -11.640224
+[PASS] movement_wall_dash - 88 / 88 checks
+--- tests/test_movement_water.mojo ---
+  3D swimming up 2 s: from the bottom 3.5666206  from the middle 4.288286
+  2D swimming up 2 s: from the bottom 3.5671206  from the middle 4.288286
+[PASS] movement_water - 10 / 10 checks
 --- tests/test_mpm.mojo ---
   particles: 240
   elastic  height 0.63239527  spread 0.20096022
