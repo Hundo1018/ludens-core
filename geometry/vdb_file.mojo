@@ -34,6 +34,7 @@ OpenVDB's Python module (`scripts/vdb_check.py`, conda-forge `openvdb`)
 and compares every active voxel (`test_vdb_file` writes the files).
 """
 
+from diag.bytes import put, put_at, take
 from geometry.inflate import zlib_inflate
 from geometry.blosc import blosc_decode
 from .vec import Real
@@ -41,38 +42,13 @@ from .sparse_volume import SparseVolume, LEAF
 
 
 def _u32(mut b: List[UInt8], v: Int):
-    for k in range(4):
-        b.append(UInt8((v >> (8 * k)) & 0xFF))
-
-
-def _u64(mut b: List[UInt8], v: Int):
-    for k in range(8):
-        b.append(UInt8((v >> (8 * k)) & 0xFF))
-
-
-def _set_u64(mut b: List[UInt8], at: Int, v: Int):
-    for k in range(8):
-        b[at + k] = UInt8((v >> (8 * k)) & 0xFF)
-
-
-def _f32(mut b: List[UInt8], v: Real):
-    var x = Float32(v)
-    var u = Int(Pointer(to=x).unsafe_bitcast[UInt32]()[])
-    _u32(b, u)
-
-
-def _f64(mut b: List[UInt8], v: Float64):
-    var x = v
-    var u = Pointer(to=x).unsafe_bitcast[UInt64]()[]
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
+    put(b, UInt32(v & 0xFFFFFFFF))
 
 
 def _string(mut b: List[UInt8], s: String):
     var bytes = s.as_bytes()
     _u32(b, len(bytes))
-    for c in bytes:
-        b.append(c)
+    b.extend(bytes)
 
 
 def _mask(mut b: List[UInt8], bits: List[Bool]):
@@ -173,7 +149,7 @@ def vdb_bytes(
 
     var b = List[UInt8]()
     # header
-    _u64(b, 0x56444220)
+    put(b, 0x56444220)
     _u32(b, 224)
     _u32(b, 10)
     _u32(b, 0)
@@ -188,9 +164,9 @@ def vdb_bytes(
     _string(b, "Tree_float_5_4_3")
     _string(b, "")  # instance parent
     var pos_at = len(b)
-    _u64(b, 0)
-    _u64(b, 0)
-    _u64(b, 0)
+    put(b, 0)
+    put(b, 0)
+    put(b, 0)
     var grid_pos = len(b)
     _u32(b, 2 if active_mask else 0)  # compression: COMPRESS_ACTIVE_MASK or none
     # grid metadata: the name (the reader takes the grid's name from here)
@@ -201,18 +177,18 @@ def vdb_bytes(
     _string(b, "UniformScaleMap")
     var s = voxel_size
     for _ in range(3):
-        _f64(b, s)  # scale values
+        put(b, s)  # scale values
     for _ in range(3):
-        _f64(b, s)  # voxel size
+        put(b, s)  # voxel size
     for _ in range(3):
-        _f64(b, 1 / s)  # inverse scale
+        put(b, 1 / s)  # inverse scale
     for _ in range(3):
-        _f64(b, 1 / (s * s))  # inverse scale squared
+        put(b, 1 / (s * s))  # inverse scale squared
     for _ in range(3):
-        _f64(b, 1 / (2 * s))  # inverse twice scale
+        put(b, 1 / (2 * s))  # inverse twice scale
     # topology
     _u32(b, 1)  # buffer count
-    _f32(b, vol.background)
+    put(b, vol.background)
     _u32(b, 0)  # tiles
     _u32(b, len(tops))  # children
     for t in order:
@@ -261,13 +237,13 @@ def vdb_bytes(
                     var z = o & 7
                     var src = (z * LEAF + y) * LEAF + x
                     if lf.mask[src]:
-                        _f32(b, lf.val[src])
+                        put(b, lf.val[src])
                     elif not active_mask:
-                        _f32(b, vol.background)
+                        put(b, vol.background)
     var end_pos = len(b)
-    _set_u64(b, pos_at, grid_pos)
-    _set_u64(b, pos_at + 8, block_pos)
-    _set_u64(b, pos_at + 16, end_pos)
+    put_at(b, pos_at, grid_pos)
+    put_at(b, pos_at + 8, block_pos)
+    put_at(b, pos_at + 16, end_pos)
     return b^
 
 
@@ -280,7 +256,7 @@ def _inactive_values(mut b: List[UInt8], n: Int, background: Real, active_mask: 
         return
     b.append(6)
     for _ in range(n):
-        _f32(b, background)
+        put(b, background)
 
 
 def _leaf_mask(vol: SparseVolume, li: Int) -> List[Bool]:
@@ -308,31 +284,24 @@ struct VdbGrid(Movable):
         self.volume = volume^
 
 
+comptime _TRUNCATED: StaticString = "vdb_grid: truncated file"
+
+
 def _need(d: List[UInt8], at: Int, n: Int) raises:
     if n < 0 or at + n > len(d):
-        raise Error("vdb_grid: truncated file")
+        raise Error(_TRUNCATED)
 
 
 def _rd_u32(d: List[UInt8], mut at: Int) raises -> Int:
-    _need(d, at, 4)
-    var v = 0
-    for k in range(4):
-        v |= Int(d[at + k]) << (8 * k)
-    at += 4
-    return v
+    return Int(take[DType.uint32](d, at, _TRUNCATED))
 
 
 def _rd_i32(d: List[UInt8], mut at: Int) raises -> Int:
-    var v = _rd_u32(d, at)
-    return v - (1 << 32) if v >= (1 << 31) else v
+    return Int(take[DType.int32](d, at, _TRUNCATED))
 
 
 def _rd_u64(d: List[UInt8], mut at: Int) raises -> Int:
-    _need(d, at, 8)
-    var v = UInt64(0)
-    for k in range(8):
-        v |= UInt64(d[at + k]) << UInt64(8 * k)
-    at += 8
+    var v = take[DType.uint64](d, at, _TRUNCATED)
     if v > UInt64(1 << 62):
         raise Error("vdb_grid: offset out of range")
     return Int(v)
@@ -340,34 +309,18 @@ def _rd_u64(d: List[UInt8], mut at: Int) raises -> Int:
 
 def _rd_i64(d: List[UInt8], mut at: Int) raises -> Int:
     """A signed int64 (a negative value is a byte count, see _rd_stream_floats)."""
-    _need(d, at, 8)
-    var v = UInt64(0)
-    for k in range(8):
-        v |= UInt64(d[at + k]) << UInt64(8 * k)
-    at += 8
-    if v >> 63 != 0:
-        return -Int((~v) + 1)
-    if v > UInt64(1 << 62):
+    var v = take[DType.int](d, at, _TRUNCATED)
+    if v > 1 << 62:
         raise Error("vdb_grid: byte count out of range")
-    return Int(v)
+    return v
 
 
 def _rd_f32(d: List[UInt8], mut at: Int) raises -> Float32:
-    _need(d, at, 4)
-    var u = UInt32(0)
-    for k in range(4):
-        u |= UInt32(d[at + k]) << UInt32(8 * k)
-    at += 4
-    return Pointer(to=u).unsafe_bitcast[Float32]()[]
+    return take[DType.float32](d, at, _TRUNCATED)
 
 
 def _rd_f64(d: List[UInt8], mut at: Int) raises -> Float64:
-    _need(d, at, 8)
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(d[at + k]) << UInt64(8 * k)
-    at += 8
-    return Pointer(to=u).unsafe_bitcast[Float64]()[]
+    return take[DType.float64](d, at, _TRUNCATED)
 
 
 def _rd_string(d: List[UInt8], mut at: Int) raises -> String:

@@ -1,4 +1,4 @@
-"""How a 2D body moves: shared by `World2` and `World[D]`."""
+"""How a body of `World[D]` moves."""
 
 
 enum Motion(Equatable, ImplicitlyCopyable, Writable):

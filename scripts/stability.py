@@ -14,20 +14,20 @@ keeps only one overall timeout.
 """
 
 import argparse
-import os
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
+from target_flags import target_flags
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def build(test: str, out: Path) -> bool:
-    cpu = os.environ.get("LUDENS_TARGET_CPU", "x86-64")
     r = subprocess.run(
-        ["mojo", "build", "--target-cpu", cpu, "-D", "ASSERT=all", "-I", "build", "-o", str(out), test],
+        ["mojo", "build", *target_flags(), "-D", "ASSERT=all", "-I", "build", "-o", str(out), test],
         cwd=ROOT, capture_output=True,
         check=False,
     )

@@ -1,6 +1,6 @@
 # tier: integration
 """2D distance, casts and world queries (ROADMAP 17.106): `physics2d.distance2d`,
-`physics2d.query2d`, slope tiles and one-way bodies.
+`physics2d.dim_query`, slope tiles and one-way bodies.
 
   1. Distance: two circles 3 m apart (radii 0.5 + 1) = 1.5; box to box gap
      0.25; overlapping cores report `overlap` with core distance 0.
@@ -22,12 +22,12 @@
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec2
-from physics2d.shape2d import Poly2
+from physics2d.shape2d import Poly2, Rot2
 from physics2d.distance2d import distance, cast, CAST_TOLERANCE
-from physics2d.world2d import World2
+from physics2d.dim_world import World
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
-from physics2d.query2d import raycast, cast_shape, overlap_aabb, overlap_shape, overlap_tiles
+from physics2d.dim_query import raycast, cast_shape, overlap_aabb, overlap_shape, overlap_tiles
 
 comptime DT: Real = 1.0 / 60.0
 
@@ -56,8 +56,8 @@ def case_cast(mut s: Suite):
     s.check(not cast(mover, Vec2(0, 5), floor).hit, "moving away misses")
 
 
-def tile_world() raises -> World2:
-    var w = World2()
+def tile_world() raises -> World[2]:
+    var w = World[2](Vec2(0, -10))
     var g = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
         g.set(x, 0, Tile.solid)
@@ -73,7 +73,7 @@ def case_ray(mut s: Suite) raises:
     s.check(h.hit and h.cell == 2, "ray hits floor cell (2, 0)")
     s.almost(Float64(h.point[1]), 1, "at the floor top", tol=0.002)
     s.almost(Float64(h.normal[1]), 1, "normal +y", tol=1e-5)
-    var b = w.add_box(Vec2(2.5, 3), 0.5, 0.5, Motion.static)
+    var b = w.add_body(Poly2.box(0.5, 0.5), Vec2(2.5, 3), Rot2.identity(), Motion.static)
     var hb = raycast(w, Vec2(2.5, 5), Vec2(0, -10))
     s.check(hb.hit and hb.body == b and hb.cell == -1, "body in the way is hit first")
     s.almost(Float64(hb.point[1]), 3.5, "at the box top", tol=0.002)
@@ -87,19 +87,24 @@ def case_ray(mut s: Suite) raises:
 
 def case_overlap(mut s: Suite) raises:
     var w = tile_world()
-    var a = w.add_circle(Vec2(3, 3), 0.5, Motion.static)
-    var b = w.add_circle(Vec2(6, 3), 0.5, Motion.static)
-    _ = w.add_circle(Vec2(9, 3), 0.5, Motion.static)
+    var a = w.add_body(Poly2.circle(Vec2(0, 0), 0.5), Vec2(3, 3), Rot2.identity(), Motion.static)
+    var b = w.add_body(Poly2.circle(Vec2(0, 0), 0.5), Vec2(6, 3), Rot2.identity(), Motion.static)
+    _ = w.add_body(Poly2.circle(Vec2(0, 0), 0.5), Vec2(9, 3), Rot2.identity(), Motion.static)
     var l = overlap_aabb(w, Vec2(2, 2), Vec2(7, 4))
     s.check(len(l) == 2 and l[0] == a and l[1] == b, "overlap_aabb finds the two inside")
     var l2 = overlap_shape(w, Poly2.circle(Vec2(3.8, 3), 0.4))
     s.check(len(l2) == 1 and l2[0] == a, "overlap_shape finds the one touched")
+    w.set_sensor(a, True)
+    var l3 = overlap_aabb(w, Vec2(2, 2), Vec2(7, 4))
+    s.check(len(l3) == 1 and l3[0] == b and len(overlap_shape(w, Poly2.circle(Vec2(3.8, 3), 0.4))) == 0, "a sensor is not found")
+    s.check(raycast(w, Vec2(0, 3), Vec2(12, 0)).body == b, "a ray goes through it to the next one")
+    s.check(cast_shape(w, Poly2.circle(Vec2(0, 3), 0.1), Vec2(12, 0)).body == b, "a shape that is cast too")
     var cells = overlap_tiles(w, Poly2.box(0.8, 0.3, Vec2(5.5, 1)))
     s.check(len(cells) == 3, "a 1.6 m box sunk into the floor overlaps 3 cells")
 
 
 def case_slopes(mut s: Suite) raises:
-    var w = World2()
+    var w = World[2](Vec2(0, -10))
     var g = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
         g.set(x, 0, Tile.solid)
@@ -114,7 +119,7 @@ def case_slopes(mut s: Suite) raises:
         for y in range(1, 4):
             g.set(x, y, Tile.solid)
     w.set_tiles(g^)
-    var ball = w.add_circle(Vec2(6.8, 5), 0.3, Motion.dynamic)
+    var ball = w.add_body(Poly2.circle(Vec2(0, 0), 0.3), Vec2(6.8, 5), Rot2.identity(), Motion.dynamic)
     var max_vy: Real = 0
     for _ in range(240):
         w.step(DT)
@@ -126,7 +131,7 @@ def case_slopes(mut s: Suite) raises:
     s.almost(Float64(p[1]), 1.3, "and rests on the floor", tol=0.01)
     print("  ball after ramp", p[0], p[1], "max vy on the floor", max_vy)
 
-    var w2 = World2()
+    var w2 = World[2](Vec2(0, -10))
     var g2 = TileGrid2(Vec2(0, 0), 1, 20, 10)
     for x in range(20):
         g2.set(x, 0, Tile.solid)
@@ -136,11 +141,11 @@ def case_slopes(mut s: Suite) raises:
         g2.set(x, 1, Tile.solid)
     g2.friction = 0
     w2.set_tiles(g2^)
-    var box = w2.add_box(Vec2(2, 1.25), 0.25, 0.25, Motion.dynamic)
+    var box = w2.add_body(Poly2.box(0.25, 0.25), Vec2(2, 1.25), Rot2.identity(), Motion.dynamic)
     w2.set_friction(box, 0)
     for _ in range(10):
         w2.step(DT)
-    w2.set_velocity(box, Vec2(9, 0))
+    w2.set_velocity(box, Vec2(9, 0), 0)
     var max_x: Real = 0
     var max_y: Real = 0
     for _ in range(90):
@@ -153,14 +158,14 @@ def case_slopes(mut s: Suite) raises:
 
 
 def case_one_way_body(mut s: Suite) raises:
-    var w = World2()
-    _ = w.add_box(Vec2(0, -0.5), 10, 0.5, Motion.static)
-    var plat = w.add_box(Vec2(0, 3), 1.5, 0.1, Motion.kinematic)
+    var w = World[2](Vec2(0, -10))
+    _ = w.add_body(Poly2.box(10, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    var plat = w.add_body(Poly2.box(1.5, 0.1), Vec2(0, 3), Rot2.identity(), Motion.kinematic)
     w.set_one_way(plat, True)
-    var ball = w.add_circle(Vec2(0, 0.4), 0.4, Motion.dynamic)
+    var ball = w.add_body(Poly2.circle(Vec2(0, 0), 0.4), Vec2(0, 0.4), Rot2.identity(), Motion.dynamic)
     for _ in range(10):
         w.step(DT)
-    w.set_velocity(ball, Vec2(0, 10))
+    w.set_velocity(ball, Vec2(0, 10), 0)
     for _ in range(150):
         w.step(DT)
     s.almost(Float64(w.position(ball)[1]), 3.5, "ball passes up through a one-way body and lands on it", tol=0.01)

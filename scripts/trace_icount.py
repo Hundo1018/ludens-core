@@ -25,7 +25,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from icount import ROOT, count, cpu_flags  # noqa: E402
+from icount import ROOT, count  # noqa: E402
+from target_flags import target_flags  # noqa: E402
 
 PROBE = "benchmarks/probes/trace_icount.mojo"
 VARIANTS = [
@@ -36,7 +37,7 @@ VARIANTS = [
 
 
 def build(out, trace, enabled, n, steps):
-    cmd = ["mojo", "build"] + cpu_flags() + ["-I", "build"]
+    cmd = ["mojo", "build"] + target_flags() + ["-I", "build"]
     if trace:
         cmd += ["-D", "LUDENS_TRACE"]
     cmd += ["-D", "TRACE_ENABLED=%d" % enabled, "-D", "N=%d" % n, "-D", "STEPS=%d" % steps, PROBE, "-o", out]

@@ -42,6 +42,7 @@ Checked against a real reader: `pixi run abc-check` imports the files
 topology. The encoder produces bytes; files are the host's business.
 """
 
+from diag.bytes import fnv1a, put
 from .vec import Real
 
 
@@ -77,35 +78,15 @@ comptime _DATA_BIT = UInt64(1) << 63
 
 
 def _put_u32(mut b: List[UInt8], v: Int):
-    for k in range(4):
-        b.append(UInt8((v >> (8 * k)) & 0xFF))
-
-
-def _put_u64(mut b: List[UInt8], v: UInt64):
-    for k in range(8):
-        b.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
+    put(b, UInt32(v & 0xFFFFFFFF))
 
 
 def _put_f32(mut b: List[UInt8], v: Real):
-    var x = Float32(v)
-    _put_u32(b, Int(Pointer(to=x).unsafe_bitcast[UInt32]()[]))
-
-
-def _put_f64(mut b: List[UInt8], v: Float64):
-    var x = v
-    _put_u64(b, Pointer(to=x).unsafe_bitcast[UInt64]()[])
+    put(b, Float32(v))
 
 
 def _put_str(mut b: List[UInt8], s: String):
-    for c in s.as_bytes():
-        b.append(c)
-
-
-def _fnv(b: List[UInt8], basis: UInt64) -> UInt64:
-    var h = basis
-    for c in b:
-        h = (h ^ UInt64(c)) * UInt64(0x100000001B3)
-    return h
+    b.extend(s.as_bytes())
 
 
 def _same(a: List[UInt8], b: List[UInt8]) -> Bool:
@@ -169,13 +150,13 @@ struct _Ogawa(Movable):
         self.b.append(0xFF)  # frozen
         self.b.append(0)
         self.b.append(1)  # version 1 (big-endian u16)
-        _put_u64(self.b, 0)  # root offset, patched by `finish`
+        put(self.b, 0)  # root offset, patched by `finish`
 
     def data(mut self, payload: List[UInt8]) -> UInt64:
         if len(payload) == 0:
             return _DATA_BIT
         var at = len(self.b)
-        _put_u64(self.b, UInt64(len(payload)))
+        put(self.b, UInt64(len(payload)))
         for c in payload:
             self.b.append(c)
         return UInt64(at) | _DATA_BIT
@@ -184,9 +165,9 @@ struct _Ogawa(Movable):
         if len(kids) == 0:
             return 0
         var at = len(self.b)
-        _put_u64(self.b, UInt64(len(kids)))
+        put(self.b, UInt64(len(kids)))
         for k in kids:
-            _put_u64(self.b, k)
+            put(self.b, k)
         return UInt64(at)
 
     def finish(mut self, root: UInt64) -> List[UInt8]:
@@ -197,8 +178,8 @@ struct _Ogawa(Movable):
 
 def _keyed(p: List[UInt8]) -> List[UInt8]:
     var out = List[UInt8](capacity=len(p) + 16)
-    _put_u64(out, _fnv(p, 0xCBF29CE484222325))
-    _put_u64(out, _fnv(p, 0x84222325CBF29CE4))
+    put(out, fnv1a(p))
+    put(out, fnv1a(p, 0x84222325CBF29CE4))
     for c in p:
         out.append(c)
     return out^
@@ -282,9 +263,9 @@ def _bounds(pos: List[Real]) -> List[UInt8]:
             hi[c] = max(hi[c], v)
     var b = List[UInt8]()
     for c in range(3):
-        _put_f64(b, lo[c])
+        put(b, lo[c])
     for c in range(3):
-        _put_f64(b, hi[c])
+        put(b, hi[c])
     return b^
 
 
@@ -379,7 +360,7 @@ struct AbcArchive(Movable):
         for i in ids:
             if i < 0:
                 raise Error("AbcArchive.points_frame: ids are >= 0")
-            _put_u64(b, UInt64(i))
+            put(b, UInt64(i))
         ref o = self.objs[obj]
         o.props[0].samples.append(_f32s(pos))
         o.props[1].samples.append(b^)
@@ -445,13 +426,13 @@ struct AbcArchive(Movable):
         _put_str(meta, "_ai_Application=ludens-engine;FramesPerTimeUnit=" + String(self.fps))
         var ts = List[UInt8]()
         _put_u32(ts, 1)  # identity sampling: 1 s per sample from 0
-        _put_f64(ts, 1)
+        put(ts, Float64(1))
         _put_u32(ts, 1)
-        _put_f64(ts, 0)
+        put(ts, Float64(0))
         _put_u32(ts, max_frames)  # uniform sampling, index 1
-        _put_f64(ts, 1 / self.fps)
+        put(ts, 1 / self.fps)
         _put_u32(ts, 1)
-        _put_f64(ts, self.start)
+        put(ts, self.start)
         var archive: List[UInt64] = [
             og.data(ver), og.data(lib), root_obj, og.data(meta), og.data(ts), _DATA_BIT
         ]
@@ -602,8 +583,7 @@ def _rsamples(d: List[UInt8], group: UInt64, p: _RProp) raises -> List[List[UInt
 
 
 def _rf32(b: List[UInt8], at: Int) raises -> Float32:
-    var u = UInt32(_ru(b, at, 4))
-    return Pointer(to=u).unsafe_bitcast[Float32]()[]
+    return Float32(from_bits=UInt32(_ru(b, at, 4)))
 
 
 def _ru32s(b: List[UInt8]) raises -> List[Int]:

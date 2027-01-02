@@ -16,21 +16,12 @@ touching the backends' generic contract:
 """
 
 from std.collections import Dict
+from diag.bytes import peek, put, put_at, take
 from .entity import Entity
 from .world import World
 from .storage import StorageBackend
 from .component import ComponentType
 from .schema import read_text
-
-
-def _f64_bits(v: Float64) -> UInt64:
-    var x = v
-    return Pointer(to=x).unsafe_bitcast[UInt64]()[]
-
-
-def _bits_f64(u: UInt64) -> Float64:
-    var x = u
-    return Pointer(to=x).unsafe_bitcast[Float64]()[]
 
 
 struct HostComponents(Movable):
@@ -118,10 +109,7 @@ struct HostComponents(Movable):
         if self._row(e, cid) < 0:
             self.set(e, cid, List[UInt8](length=self.sizes[cid], fill=0))
         var r = self._row(e, cid)
-        var u = _f64_bits(v)
-        var base = r * self.sizes[cid] + offset
-        for k in range(8):
-            self.data[cid][base + k] = UInt8((u >> UInt64(8 * k)) & 0xFF)
+        put_at(self.data[cid], r * self.sizes[cid] + offset, v)
 
     def get_f64(self, e: Entity, cid: Int, offset: Int) raises -> Float64:
         self._check(cid)
@@ -130,11 +118,7 @@ struct HostComponents(Movable):
         var r = self._row(e, cid)
         if r < 0:
             raise Error("HostComponents.get_f64: entity has no '" + self.names[cid] + "'")
-        var u = UInt64(0)
-        var base = r * self.sizes[cid] + offset
-        for k in range(8):
-            u |= UInt64(self.data[cid][base + k]) << UInt64(8 * k)
-        return _bits_f64(u)
+        return peek[DType.float64](self.data[cid], r * self.sizes[cid] + offset).value()
 
     def _remove_row(mut self, cid: Int, r: Int):
         var sz = self.sizes[cid]
@@ -193,17 +177,17 @@ struct HostComponents(Movable):
 
     def to_bytes(self) -> List[UInt8]:
         var out = List[UInt8]()
-        _put(out, len(self.names))
+        put(out, len(self.names))
         for c in range(len(self.names)):
             var nb = self.names[c].as_bytes()
-            _put(out, len(nb))
+            put(out, len(nb))
             for b in nb:
                 out.append(b)
-            _put(out, self.sizes[c])
-            _put(out, len(self.row_ent[c]))
+            put(out, self.sizes[c])
+            put(out, len(self.row_ent[c]))
             for e in self.row_ent[c]:
-                _put(out, e.id)
-                _put(out, e.gen)
+                put(out, e.id)
+                put(out, e.gen)
             for b in self.data[c]:
                 out.append(b)
         return out^
@@ -238,19 +222,9 @@ struct HostComponents(Movable):
         return hc^
 
 
-def _put(mut out: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        out.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(d: List[UInt8], at: Int) raises -> Int:
-    if at + 8 > len(d):
-        raise Error("HostComponents.from_bytes: truncated")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(d[at + k]) << UInt64(8 * k)
-    return Int(u)
+    var pos = at
+    return take[DType.int](d, pos, "HostComponents.from_bytes: truncated")
 
 
 def query_host[B: StorageBackend, A: ComponentType](

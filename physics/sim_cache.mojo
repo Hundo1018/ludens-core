@@ -32,12 +32,14 @@ a baked effect can stand in for a live solver in the same loop.
 """
 
 from std.math import isfinite
+from diag.bytes import fnv1a, peek, put, take
 from geometry.vec import Real, Vec3
 from .state_io import StateWriter, StateReader
 from .continuum import ContinuumSolver, ContinuumHealth
 
 comptime CACHE_MAGIC: UInt32 = 0x4350444C  # "LDPC"
 comptime CACHE_VERSION: UInt32 = 1
+comptime _CUT: StaticString = "PointCacheReader: truncated"
 comptime _KEY: UInt8 = 0
 comptime _DELTA: UInt8 = 1
 comptime _RAW: UInt8 = 2
@@ -45,29 +47,9 @@ comptime _PACKED: UInt8 = 3  # a delta frame at a fixed bit width (version 2)
 comptime CACHE_VERSION_PACKED: UInt32 = 2
 
 
-def _f32_bits(v: Float32) -> UInt32:
-    var x = v
-    return Pointer(to=x).unsafe_bitcast[UInt32]()[]
-
-
-def _bits_f32(u: UInt32) -> Float32:
-    var x = u
-    return Pointer(to=x).unsafe_bitcast[Float32]()[]
-
-
-def _f64_bits(v: Float64) -> UInt64:
-    var x = v
-    return Pointer(to=x).unsafe_bitcast[UInt64]()[]
-
-
-def _bits_f64(u: UInt64) -> Float64:
-    var x = u
-    return Pointer(to=x).unsafe_bitcast[Float64]()[]
-
-
 def _put_u(mut b: List[UInt8], v: UInt64, bytes: Int):
-    for k in range(bytes):
-        b.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
+    """The low `bytes` bytes of `v`."""
+    b.extend(Span(v.as_bytes[endian=.little]())[:bytes])
 
 
 def _put_varint(mut b: List[UInt8], v: Int):
@@ -76,21 +58,6 @@ def _put_varint(mut b: List[UInt8], v: Int):
         b.append(UInt8(z & 0x7F) | 0x80)
         z >>= 7
     b.append(UInt8(z))
-
-
-def _rd(d: List[UInt8], at: Int, bytes: Int) -> UInt64:
-    var v = UInt64(0)
-    for k in range(bytes):
-        v |= UInt64(d[at + k]) << UInt64(8 * k)
-    return v
-
-
-def fnv1a64(b: List[UInt8], n: Int) -> UInt64:
-    var h = UInt64(0xCBF29CE484222325)
-    for i in range(n):
-        h ^= UInt64(b[i])
-        h *= UInt64(0x100000001B3)
-    return h
 
 
 struct PointCacheWriter(Movable):
@@ -127,10 +94,10 @@ struct PointCacheWriter(Movable):
                 raw = True
         if raw:
             self.payload.append(_RAW)
-            _put_u(self.payload, UInt64(n), 4)
+            put(self.payload, UInt32(n))
             for p in pts:
                 for c in range(3):
-                    _put_u(self.payload, UInt64(_f32_bits(Float32(p[c]))), 4)
+                    put(self.payload, Float32(p[c]))
             self.prev_n = -1  # the next quantised frame must be a keyframe
             return
         var step = 2 * self.err
@@ -141,13 +108,13 @@ struct PointCacheWriter(Movable):
         var key = n != self.prev_n or self.since_key + 1 >= self.keyframe_every
         if key:
             self.payload.append(_KEY)
-            _put_u(self.payload, UInt64(n), 4)
+            put(self.payload, UInt32(n))
             for v in q:
                 _put_varint(self.payload, v)
             self.since_key = 0
         elif self.pack:
             self.payload.append(_PACKED)
-            _put_u(self.payload, UInt64(n), 4)
+            put(self.payload, UInt32(n))
             var zs = List[UInt64](capacity=len(q))
             var top = UInt64(0)
             for k in range(len(q)):
@@ -172,7 +139,7 @@ struct PointCacheWriter(Movable):
                     rem -= take
                     v = v >> UInt64(take) if take < 64 else UInt64(0)
                     if fill == 64:
-                        _put_u(self.payload, acc, 8)
+                        put(self.payload, acc)
                         acc = 0
                         fill = 0
             var tail = (fill + 7) // 8
@@ -181,7 +148,7 @@ struct PointCacheWriter(Movable):
             self.since_key += 1
         else:
             self.payload.append(_DELTA)
-            _put_u(self.payload, UInt64(n), 4)
+            put(self.payload, UInt32(n))
             for k in range(len(q)):
                 _put_varint(self.payload, q[k] - self.prev_q[k])
             self.since_key += 1
@@ -190,16 +157,15 @@ struct PointCacheWriter(Movable):
 
     def bytes(self) -> List[UInt8]:
         var out = List[UInt8]()
-        _put_u(out, UInt64(CACHE_MAGIC), 4)
-        _put_u(out, UInt64(CACHE_VERSION_PACKED if self.pack else CACHE_VERSION), 4)
-        _put_u(out, UInt64(len(self.offsets)), 4)
-        _put_u(out, UInt64(self.keyframe_every), 4)
-        _put_u(out, _f64_bits(self.err), 8)
+        put(out, CACHE_MAGIC)
+        put(out, CACHE_VERSION_PACKED if self.pack else CACHE_VERSION)
+        put(out, UInt32(len(self.offsets)))
+        put(out, UInt32(self.keyframe_every))
+        put(out, self.err)
         for o in self.offsets:
-            _put_u(out, UInt64(o), 8)
-        for b in self.payload:
-            out.append(b)
-        _put_u(out, fnv1a64(out, len(out)), 8)
+            put(out, o)
+        out.extend(Span(self.payload))
+        put(out, fnv1a(out))
         return out^
 
 
@@ -215,34 +181,32 @@ struct PointCacheReader(Movable):
     def __init__(out self, var data: List[UInt8]) raises:
         if len(data) < 32:
             raise Error("PointCacheReader: truncated header")
-        if UInt32(_rd(data, 0, 4)) != CACHE_MAGIC:
+        var at = 0
+        if take[DType.uint32](data, at, _CUT) != CACHE_MAGIC:
             raise Error("PointCacheReader: not a point cache (bad magic)")
-        var ver = UInt32(_rd(data, 4, 4))
+        var ver = take[DType.uint32](data, at, _CUT)
         if ver != CACHE_VERSION and ver != CACHE_VERSION_PACKED:
             raise Error("PointCacheReader: unknown version " + String(ver))
-        var nframes = Int(_rd(data, 8, 4))
+        var nframes = Int(take[DType.uint32](data, at, _CUT))
+        self.keyframe_every = Int(take[DType.uint32](data, at, _CUT))
+        self.err = take[DType.float64](data, at, _CUT)
         var base = 24 + 8 * nframes
         var end = len(data) - 8
         if base > end:
             raise Error("PointCacheReader: truncated frame index")
-        if fnv1a64(data, end) != _rd(data, end, 8):
+        if fnv1a(Span(data)[:end]) != peek[DType.uint64](data, end).value():
             raise Error("PointCacheReader: checksum mismatch")
         var offsets = List[Int](capacity=nframes)
-        for f in range(nframes):
-            var o = Int(_rd(data, 24 + 8 * f, 8))
+        for _ in range(nframes):
+            var o = take[DType.int](data, at, _CUT)
             if o < 0 or base + o >= end:
                 raise Error("PointCacheReader: frame offset out of range")
             offsets.append(o)
-        self.keyframe_every = Int(_rd(data, 12, 4))
-        self.err = _bits_f64(_rd(data, 16, 8))
         self.nframes = nframes
         self.base = base
         self.end = end
         self.offsets = offsets^
         self.data = data^
-
-    def _u(self, at: Int, bytes: Int) -> UInt64:
-        return _rd(self.data, at, bytes)
 
     def frames(self) -> Int:
         return self.nframes
@@ -270,7 +234,7 @@ struct PointCacheReader(Movable):
         var kind = self.data[at]
         if at + 5 > self.end:
             raise Error("PointCacheReader: truncated frame")
-        var n = Int(self._u(at + 1, 4))
+        var n = Int(peek[DType.uint32](self.data, at + 1).value())
         at += 5
         match kind:
             case == _KEY:
@@ -310,14 +274,14 @@ struct PointCacheReader(Movable):
         var out = List[Vec3]()
         if self._kind(f) == _RAW:
             var at = self.base + self.offsets[f]
-            var n = Int(self._u(at + 1, 4))
+            var n = Int(peek[DType.uint32](self.data, at + 1).value())
             at += 5
             if at + 12 * n > self.end:
                 raise Error("PointCacheReader: truncated raw frame")
             for k in range(n):
-                var x = _bits_f32(UInt32(self._u(at + 12 * k, 4)))
-                var y = _bits_f32(UInt32(self._u(at + 12 * k + 4, 4)))
-                var z = _bits_f32(UInt32(self._u(at + 12 * k + 8, 4)))
+                var x = peek[DType.float32](self.data, at + 12 * k).value()
+                var y = peek[DType.float32](self.data, at + 12 * k + 4).value()
+                var z = peek[DType.float32](self.data, at + 12 * k + 8).value()
                 out.append(Vec3(Real(x), Real(y), Real(z), 0))
             return out^
         var k0 = f

@@ -1,10 +1,13 @@
-"""Kinematic capsule character controller (ROADMAP 17.1).
+"""Kinematic capsule character controller (ROADMAP 17.1), one program over
+the dimension (17.107): `CharacterControllerOf[D]`, D = 2 or 3.
+`CharacterController` is D = 3.
 
 A character is not a rigid body: players expect it to stop dead against a
 wall, walk up gentle slopes and small steps without bouncing, stay glued to
 the ground over bumps, ride moving platforms, and never be launched by the
 solver. The controller therefore moves a capsule by SWEEPING it through the
-world (`collision.world_query` through `ContactScene6`'s wrappers) and never
+world (any `collision.walk_scene.WalkScene` of the same dimension:
+`ContactScene6` in 3D, `gameplay.world_walk.WorldWalk` in 2D) and never
 enters the contact solver itself (the Unity CharacterController / Jolt
 CharacterVirtual / Godot CharacterBody3D shape).
 
@@ -43,8 +46,8 @@ direction; the default -1 keeps the capsule.
 
 Sweep seam (ROADMAP 17.1): every sweep goes through a compile-time
 `CharacterSweep`. `ShapeSweep` (the default, `CharacterController`) is the
-exact shape sweep (`capsule_cast` / `shape_cast`); `RaySweep`
-(`CharacterControllerOf[RaySweep]`) approximates it the way raycast
+exact shape sweep (the scene's `walk_cast`); `RaySweep`
+(`CharacterControllerOf[3, RaySweep]`, 3D only) approximates it the way raycast
 controllers do (Unity's 2D raycast-controller pattern, Godot's ray-based
 kinematic bodies before its shape motion test): rays along the move from
 points sampled on the shape's leading surface. Each hit point is then timed
@@ -54,20 +57,39 @@ a step's corner between two rays still comes out right. What it cannot see
 is an obstacle smaller than the ray spacing (a 5 mm ball). It is 10-26x
 slower per update than the shape sweep (`bench_character_sweep`); the
 parity on the same scenes is `tests/test_character_sweep.mojo`.
+
+A floor that holds from above only (a one-way tile or body, 2D worlds) sets
+`ground_one_way`; `drop` ticks of it let the character fall through.
+`max_fall` caps the fall speed (0: no cap). The same courses walked in both
+dimensions are compared in `tests/test_character_dims.mojo`.
 """
 
-from collision.broadphase import BroadPhase
 from std.math import sqrt, acos
+from collision.walk_scene import WalkFilter, WalkHit, WalkPush, WalkScene, WalkShape, WalkV
 from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.quat import Quat
 from geometry.ray_capsule import closest_on_segment, ray_capsule
-from collision.world_query import QueryFilter, Hit, QueryShape, Penetration, pose3_of
-from physics.rigid6 import Body6
-from physics.solver6 import ContactScene6
 
-comptime _UP = Vec3(0, 1, 0, 0)
 comptime _EPS: Real = 1e-6
+
+
+@always_inline
+def _up[D: Int]() -> WalkV[D]:
+    var u = WalkV[D](0)
+    u[1] = 1
+    return u
+
+
+def _standing(up: Vec3) -> Quat:
+    """The rotation that takes +y to `up`; the identity for +y."""
+    var c = up[1]
+    if c > 1 - 1e-7:
+        return Quat.identity()
+    if c < -1 + 1e-7:
+        return Quat.from_axis_angle(Vec3(1, 0, 0, 0), Real(3.141592653589793))
+    var ax = cross(_up[3](), up)
+    return Quat.from_axis_angle(ax / length(ax), acos(c))
 
 
 # ------------------------------------------------------------- sweep seam
@@ -76,47 +98,34 @@ comptime _EPS: Real = 1e-6
 trait CharacterSweep(Copyable, Defaultable, Deinitable, ImplicitlyCopyable, Movable):
     """How a controller sweeps its shape through the scene (ROADMAP 17.1)."""
 
-    def capsule[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
-        """First hit of the capsule (segment `a`-`b`, radius `r`) moved
-        `dist` along unit `d`."""
-        ...
-
-    def box[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
-        """First hit of the rounded box (half extents `half`, rotated by
-        `orient`, centred at `at`) moved `dist` along unit `d`."""
+    def cast[W: WalkScene](
+        self, sc: W, s: WalkShape[W.Dim], at: WalkV[W.Dim], d: WalkV[W.Dim], dist: Real, f: WalkFilter
+    ) -> WalkHit[W.Dim]:
+        """First hit of `s`, centred at `at`, moved `dist` along unit `d`."""
         ...
 
 
 struct ShapeSweep(CharacterSweep):
-    """The exact sweep: `capsule_cast` / `shape_cast` (the default)."""
+    """The exact sweep of the scene (the default)."""
 
     def __init__(out self):
         pass
 
-    def capsule[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
-        return sc.capsule_cast(a, b, r, d, dist, f)
-
-    def box[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
-        return sc.shape_cast(QueryShape.rounded_box(half, rounding), pose3_of(at, orient), d, dist, f)
+    def cast[W: WalkScene](
+        self, sc: W, s: WalkShape[W.Dim], at: WalkV[W.Dim], d: WalkV[W.Dim], dist: Real, f: WalkFilter
+    ) -> WalkHit[W.Dim]:
+        return sc.walk_cast(s, at, d, dist, f)
 
 
-def _capsule_time(h: Hit, a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real) -> Hit:
+def _capsule_time(h: WalkHit[3], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real) -> WalkHit[3]:
     """When the capsule moving along `d` reaches the hit point, with the
     contact normal from that point toward the capsule's axis."""
     if not h.hit:
-        return Hit.miss()
+        return WalkHit[3]()
     guard case .some(t) = ray_capsule(h.point, -d, a, b, r) else:
-        return Hit.miss()
+        return WalkHit[3]()
     if t > dist:
-        return Hit.miss()
+        return WalkHit[3]()
     var out = h
     out.t = t
     var c = closest_on_segment(a + d * t, b + d * t, h.point)
@@ -133,11 +142,11 @@ def _capsule_time(h: Hit, a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real) -> Hit
     return out
 
 
-def _box_time(h: Hit, half: Vec3, orient: Quat, at: Vec3, d: Vec3, dist: Real) -> Hit:
+def _box_time(h: WalkHit[3], half: Vec3, orient: Quat, at: Vec3, d: Vec3, dist: Real) -> WalkHit[3]:
     """`_capsule_time` for a box: the ray from the hit point backwards
     along the move against the box (slab test in its frame)."""
     if not h.hit:
-        return Hit.miss()
+        return WalkHit[3]()
     var inv = orient.conjugate()
     var o = inv.rotate(h.point - at)
     var dl = inv.rotate(-d)
@@ -159,7 +168,7 @@ def _box_time(h: Hit, half: Vec3, orient: Quat, at: Vec3, d: Vec3, dist: Real) -
     for k in range(3):
         if abs(dl[k]) < 1e-12:
             if o[k] < -half[k] - tol or o[k] > half[k] + tol:
-                return Hit.miss()
+                return WalkHit[3]()
         else:
             var t1 = (-half[k] - o[k]) / dl[k]
             var t2 = (half[k] - o[k]) / dl[k]
@@ -175,9 +184,9 @@ def _box_time(h: Hit, half: Vec3, orient: Quat, at: Vec3, d: Vec3, dist: Real) -
                 sgn = s
             tmax = min(tmax, t2)
             if tmin > tmax:
-                return Hit.miss()
+                return WalkHit[3]()
     if axis < 0:
-        return Hit.miss()
+        return WalkHit[3]()
     var out = h
     out.t = tmin
     var nl = Vec3(0, 0, 0, 0)
@@ -229,18 +238,27 @@ struct RaySweep(CharacterSweep):
         kept, those facing the move)."""
         return 1 + self.sphere_dirs + self.ring_dirs * self.rings
 
-    def _rays[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], pts: List[Vec3], d: Vec3, dist: Real, f: QueryFilter
-    ) -> List[Hit]:
-        """One ray along `d` from each of `pts`, started `inset` behind it."""
-        var origins = List[Vec3](capacity=len(pts))
-        var dirs = List[Vec3](capacity=len(pts))
-        for p in pts:
-            origins.append(p - d * self.inset)
-            dirs.append(d)
-        return sc.ray_cast_batch(origins, dirs, dist + self.inset, f)
+    def cast[W: WalkScene](
+        self, sc: W, s: WalkShape[W.Dim], at: WalkV[W.Dim], d: WalkV[W.Dim], dist: Real, f: WalkFilter
+    ) -> WalkHit[W.Dim]:
+        comptime assert W.Dim == 3, "the ray sweep samples 3D shapes"
+        var s3 = rebind[WalkShape[3]](s)
+        var c = rebind[Vec3](at)
+        var way = rebind[Vec3](d)
+        if s3.is_box():
+            var half = Vec3(s3.radius, s3.half_height + s3.radius, s3.radius, 0)
+            return rebind[WalkHit[W.Dim]](self._box(sc, half, s3.orient, c, way, dist, f))
+        var h = s3.axis * s3.half_height
+        return rebind[WalkHit[W.Dim]](self._capsule(sc, c - h, c + h, s3.radius, way, dist, f))
 
-    def _finish(self, var best: Hit) -> Hit:
+    def _rays[W: WalkScene](self, sc: W, pts: List[Vec3], d: Vec3, dist: Real, f: WalkFilter) -> List[WalkHit[3]]:
+        """One ray along `d` from each of `pts`, started `inset` behind it."""
+        var origins = List[WalkV[W.Dim]](capacity=len(pts))
+        for p in pts:
+            origins.append(rebind[WalkV[W.Dim]](p - d * self.inset))
+        return rebind_var[List[WalkHit[3]]](sc.walk_rays(origins, rebind[WalkV[W.Dim]](d), dist + self.inset, f))
+
+    def _finish(self, var best: WalkHit[3]) -> WalkHit[3]:
         if best.hit:
             best.start_solid = best.t <= 0
         return best
@@ -262,9 +280,9 @@ struct RaySweep(CharacterSweep):
                 out.append(p0 + t0 * a + t1 * b)
         return out^
 
-    def capsule[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
+    def _capsule[W: WalkScene](
+        self, sc: W, a: Vec3, b: Vec3, r: Real, d: Vec3, dist: Real, f: WalkFilter
+    ) -> WalkHit[3]:
         var ax = b - a
         var al = length(ax)
         var axis = ax / al if al > _EPS else Vec3(0, 1, 0, 0)
@@ -304,7 +322,7 @@ struct RaySweep(CharacterSweep):
         # all hits is the answer, with the normal from q to the capsule's
         # axis, so an edge between two rays (a step's corner) still gives
         # the rounded normal the shape sweep would.
-        var best = Hit.miss()
+        var best = WalkHit[3]()
         var best_k = -1
         var hits = self._rays(sc, pts, d, dist, f)
         for k in range(len(hits)):
@@ -346,9 +364,9 @@ struct RaySweep(CharacterSweep):
             w = w * 2 / Real(max(2, self.refine_grid))
         return self._finish(best)
 
-    def box[B: Body6, BP: BroadPhase](
-        self, sc: ContactScene6[B, BP], half: Vec3, rounding: Real, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: QueryFilter
-    ) -> Hit:
+    def _box[W: WalkScene](
+        self, sc: W, half: Vec3, orient: Quat, at: Vec3, d: Vec3, dist: Real, f: WalkFilter
+    ) -> WalkHit[3]:
         var g = max(2, self.face_grid)
         var pts = List[Vec3]()
         var dl = orient.conjugate().rotate(d)  # move in the box frame
@@ -368,7 +386,7 @@ struct RaySweep(CharacterSweep):
         var world = List[Vec3](capacity=len(pts))
         for p in pts:
             world.append(at + orient.rotate(p))
-        var best = Hit.miss()
+        var best = WalkHit[3]()
         var best_k = -1
         var hits = self._rays(sc, world, d, dist, f)
         for k in range(len(hits)):
@@ -443,50 +461,59 @@ struct CharacterConfig(Copyable, ImplicitlyCopyable, Movable):
         return Self(0.3, 0.6, cos(Real(0.785398)), 0.3, 0.01, 0.25, 4, 1.0, 0xFFFFFFFF)
 
 
-comptime CharacterController = CharacterControllerOf[ShapeSweep]
+comptime CharacterController = CharacterControllerOf[3, ShapeSweep]
 """The controller with the exact shape sweep (every caller before 17.1's
-seam); `CharacterControllerOf[RaySweep]` is the raycast approximation."""
+seam); `CharacterControllerOf[3, RaySweep]` is the raycast approximation."""
 
 
-struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
+struct CharacterControllerOf[D: Int, S: CharacterSweep = ShapeSweep](Copyable, Movable):
+    comptime V = WalkV[Self.D]
     var cfg: CharacterConfig
-    var position: Vec3
-    var velocity: Vec3
+    var position: Self.V
+    var velocity: Self.V
     var on_ground: Bool
-    var ground_normal: Vec3
+    var ground_normal: Self.V
     var ground_body: Int
+    var ground_cell: Int  # the tile stood on; -1 = none
+    var ground_one_way: Bool
+    var drop: Int  # ticks left of falling through one-way floors
     var hit_ceiling: Bool
-    var wall_normal: Vec3  # last steep static surface the slide stopped against this update; zero = none (#185)
+    var wall_normal: Self.V  # last steep static surface the slide stopped against this update; zero = none (#185)
     var pushed: Int  # dynamic bodies pushed during the last update
     var box_rounding: Real  # < 0: capsule; >= 0: rounded box (17.53)
     var crushed: Bool  # squeezed between surfaces below and above this update (17.67)
-    var lie: Vec3  # unit horizontal capsule axis when lying (17.67); zero = upright
-    var up: Vec3  # unit up axis (17.67); gravity need not point along -y
+    var lie: Self.V  # unit horizontal capsule axis when lying (17.67); zero = upright
+    var up: Self.V  # unit up axis (17.67); gravity need not point along -y
     var _orient: Quat  # rotation taking +y to `up` (identity for +y)
     var sweep: Self.S  # the sweep backend (17.1 seam)
+    var max_fall: Real  # m/s; 0 = no limit
     var own: Int  # the slot of the body that stands for the character in the scene (17.97), which it does not run into; -1 = none
 
     def __init__(
-        out self, position: Vec3, cfg: CharacterConfig = CharacterConfig.default(), box_rounding: Real = -1, sweep: Self.S = Self.S()
+        out self, position: Self.V, cfg: CharacterConfig = CharacterConfig.default(), box_rounding: Real = -1, sweep: Self.S = Self.S()
     ):
         self.cfg = cfg
         self.sweep = sweep
+        self.max_fall = 0
         self.own = -1
         self.box_rounding = box_rounding
         self.crushed = False
-        self.lie = Vec3(0, 0, 0, 0)
+        self.lie = Self.V(0)
         self.position = position
-        self.velocity = Vec3(0, 0, 0, 0)
+        self.velocity = Self.V(0)
         self.on_ground = False
-        self.ground_normal = _UP
+        self.ground_normal = _up[Self.D]()
         self.ground_body = -1
+        self.ground_cell = -1
+        self.ground_one_way = False
+        self.drop = 0
         self.hit_ceiling = False
-        self.wall_normal = Vec3(0, 0, 0, 0)
+        self.wall_normal = Self.V(0)
         self.pushed = 0
-        self.up = _UP
+        self.up = _up[Self.D]()
         self._orient = Quat.identity()
 
-    def set_up(mut self, up: Vec3) raises:
+    def set_up(mut self, up: Self.V) raises:
         """Use `up` (normalised) as the character's vertical: the capsule or
         box stands along it, steps, slopes, snapping, jumps and gravity are
         measured along it (ROADMAP 17.67; planets, wall-walking). +y keeps
@@ -496,71 +523,65 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             raise Error("CharacterController.set_up: up must be non-zero")
         var u = up / l
         self.up = u
-        var c = u[1]
-        if c > 1 - 1e-7:
-            self._orient = Quat.identity()
-        elif c < -1 + 1e-7:
-            self._orient = Quat.from_axis_angle(Vec3(1, 0, 0, 0), Real(3.141592653589793))
-        else:
-            var ax = cross(_UP, u)
-            self._orient = Quat.from_axis_angle(ax / length(ax), acos(c))
+        comptime if Self.D == 3:
+            self._orient = _standing(rebind[Vec3](u))
         self.ground_normal = u
 
-    def _h(self, v: Vec3) -> Vec3:
+    def _h(self, v: Self.V) -> Self.V:
         """`v` without its component along `up`."""
         return v - self.up * dot(v, self.up)
 
-    def _v(self, v: Vec3) -> Real:
+    def _v(self, v: Self.V) -> Real:
         """Component of `v` along `up`."""
         return dot(v, self.up)
 
     # ---------------------------------------------------------------- shape
 
-    def _axis(self) -> Vec3:
+    def _axis(self) -> Self.V:
         """The capsule segment's direction: `up`, or the lying axis."""
-        return self.lie if self.lie[0] != 0 or self.lie[1] != 0 or self.lie[2] != 0 else self.up
+        return self.lie if self._lying() else self.up
 
-    def _seg(self, at: Vec3) -> Tuple[Vec3, Vec3]:
-        var h = self._axis() * self.cfg.half_height
-        return (at - h, at + h)
-
-    def _filter(self) -> QueryFilter:
-        return QueryFilter(self.cfg.mask, self.own, False)
+    def _filter(self) -> WalkFilter:
+        return WalkFilter(self.cfg.mask, self.own, self.drop > 0)
 
     def _lying(self) -> Bool:
-        return self.lie[0] != 0 or self.lie[1] != 0 or self.lie[2] != 0
+        return dot(self.lie, self.lie) > 0
 
-    def foot(self) -> Vec3:
+    def foot(self) -> Self.V:
         if self._lying():
             return self.position - self.up * self.cfg.radius
         return self.position - self.up * (self.cfg.half_height + self.cfg.radius)
 
-    def _walkable(self, n: Vec3) -> Bool:
+    def _walkable(self, n: Self.V) -> Bool:
         return self._v(n) >= self.cfg.max_slope_cos
 
     def is_box(self) -> Bool:
         return self.box_rounding >= 0
 
-    def _box(self, half_height: Real, shrink: Real) -> QueryShape:
-        var r = self.cfg.radius - shrink
-        return QueryShape.rounded_box(Vec3(r, half_height + r, r, 0), self.box_rounding)
+    def shape(self, half_height: Real, shrink: Real = 0) -> WalkShape[Self.D]:
+        """The character's shape with this half height, its radius `shrink`
+        less."""
+        return WalkShape[Self.D](self._axis(), half_height, self.cfg.radius - shrink, self.box_rounding, self._orient)
 
-    def _penetrations[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], at: Vec3, half_height: Real, shrink: Real) -> List[Penetration]:
-        if self.is_box():
-            return sc.shape_penetrations(self._box(half_height, shrink), pose3_of(at, self._orient), self._filter())
-        var s = self._axis() * half_height
-        return sc.capsule_penetrations(at - s, at + s, self.cfg.radius - shrink, self._filter())
+    def _penetrations[W: WalkScene](
+        self, sc: W, at: Self.V, half_height: Real, shrink: Real
+    ) -> List[WalkPush[Self.D]] where W.Dim == Self.D:
+        return rebind_var[List[WalkPush[Self.D]]](
+            sc.walk_overlaps(rebind[WalkShape[W.Dim]](self.shape(half_height, shrink)), rebind[WalkV[W.Dim]](at), self._filter())
+        )
 
-    def _cast[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], at: Vec3, d: Vec3, dist: Real) -> Hit:
-        if self.is_box():
-            var r = self.cfg.radius
-            return self.sweep.box(
-                sc, Vec3(r, self.cfg.half_height + r, r, 0), self.box_rounding, self._orient, at, d, dist, self._filter()
+    def _cast[W: WalkScene](self, sc: W, at: Self.V, d: Self.V, dist: Real) -> WalkHit[Self.D] where W.Dim == Self.D:
+        return rebind[WalkHit[Self.D]](
+            self.sweep.cast(
+                sc, rebind[WalkShape[W.Dim]](self.shape(self.cfg.half_height)), rebind[WalkV[W.Dim]](at),
+                rebind[WalkV[W.Dim]](d), dist, self._filter(),
             )
-        var s = self._seg(at)
-        return self.sweep.capsule(sc, s[0], s[1], self.cfg.radius, d, dist, self._filter())
+        )
 
-    def set_lying[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], axis: Vec3) raises -> Bool:
+    def _ray[W: WalkScene](self, sc: W, o: Self.V, d: Self.V, dist: Real) -> WalkHit[Self.D] where W.Dim == Self.D:
+        return rebind[WalkHit[Self.D]](sc.walk_ray(rebind[WalkV[W.Dim]](o), rebind[WalkV[W.Dim]](d), dist, self._filter()))
+
+    def set_lying[W: WalkScene](mut self, sc: W, axis: Self.V) raises -> Bool where W.Dim == Self.D:
         """Lie down along horizontal `axis` (crawling, a prone or four-legged
         body; ROADMAP 17.67), or stand back up with a zero axis, keeping the
         foot in place. Refused (False) when the new pose would overlap
@@ -569,7 +590,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             raise Error("CharacterController.set_lying: a box character cannot lie down")
         var foot = self.foot()
         var l = length(axis)
-        var new_lie = Vec3(0, 0, 0, 0)
+        var new_lie = Self.V(0)
         if l > 0:
             new_lie = self._h(axis) / l
             if abs(length(new_lie) - 1) > 1e-3:
@@ -585,7 +606,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         self.position = c
         return True
 
-    def set_half_height[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], h: Real) -> Bool:
+    def set_half_height[W: WalkScene](mut self, sc: W, h: Real) -> Bool where W.Dim == Self.D:
         """Crouch / stand: change the capsule height keeping the foot fixed.
         Growing is refused (returns False) when the taller capsule would
         overlap something -- standing up under a low ceiling."""
@@ -602,11 +623,8 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
 
     # ---------------------------------------------------------------- steps
 
-    def _push[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], h: Hit, blocked: Vec3, dt: Real):
-        if h.body < 0 or not sc.bset.is_dynamic(h.body):
-            return
-        var im = sc.bset.bodies[h.body].inv_mass()
-        if im <= 0:
+    def _push[W: WalkScene](mut self, mut sc: W, h: WalkHit[Self.D], blocked: Self.V, dt: Real) where W.Dim == Self.D:
+        if h.body < 0 or not sc.walk_dynamic(h.body):
             return
         # Velocity-level push: bring the body's speed along the push
         # direction up to the character's (times push_strength); an impulse
@@ -617,16 +635,12 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         if dl < _EPS:
             return
         d = d / dl
-        var rel = dot(self.velocity, d) - dot(sc.bset.bodies[h.body].velocity_at(h.point), d)
-        if rel <= 0:
-            return
-        try:
-            sc.apply_impulse(sc.bset.id_of(h.body), d * (rel * self.cfg.push_strength / im), h.point)
-        except:
-            pass
-        self.pushed += 1
+        if sc.walk_shove(
+            h.body, rebind[WalkV[W.Dim]](d), dot(self.velocity, d), self.cfg.push_strength, rebind[WalkV[W.Dim]](h.point)
+        ):
+            self.pushed += 1
 
-    def _slide[B: Body6, BP: BroadPhase](mut self, mut sc: ContactScene6[B, BP], disp: Vec3, dt: Real, allow_step: Bool):
+    def _slide[W: WalkScene](mut self, mut sc: W, disp: Self.V, dt: Real, allow_step: Bool) where W.Dim == Self.D:
         var remaining = disp
         for _ in range(self.cfg.max_slides):
             var dist = length(remaining)
@@ -654,7 +668,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 if self._try_step(sc, remaining):
                     return
             self._push(sc, h, remaining, dt)
-            if not self._walkable(n) and self._v(n) > -0.5 and (h.body < 0 or not sc.bset.is_dynamic(h.body)):
+            if not self._walkable(n) and self._v(n) > -0.5 and (h.body < 0 or not sc.walk_dynamic(h.body)):
                 self.wall_normal = n
             var rise = self._v(remaining)
             var into = dot(remaining, n)
@@ -671,7 +685,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 else:
                     remaining = self._h(remaining)
 
-    def _try_step[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], remaining: Vec3) -> Bool:
+    def _try_step[W: WalkScene](mut self, sc: W, remaining: Self.V) -> Bool where W.Dim == Self.D:
         var up = self._cast(sc, self.position, self.up, self.cfg.step_height)
         var rise = self.cfg.step_height if not up.hit else max(Real(0), up.t - self.cfg.skin)
         if rise < self.cfg.skin:
@@ -700,7 +714,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         self.position = landed
         return True
 
-    def _depenetrate[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP]):
+    def _depenetrate[W: WalkScene](mut self, sc: W) where W.Dim == Self.D:
         """Push out of overlaps. Squeezed between a surface below and one
         above (a lift rising into a ceiling, ROADMAP 17.67) there is no
         room: the vertical part of the push is dropped, so the character
@@ -716,7 +730,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             var pens = self._penetrations(sc, self.position, self.cfg.half_height, 0)
             if len(pens) == 0:
                 return
-            var push = Vec3(0, 0, 0, 0)
+            var push = Self.V(0)
             for k in range(len(pens)):
                 push += pens[k].normal * (pens[k].depth + self.cfg.skin * 0.5)
                 var nu = self._v(pens[k].normal)
@@ -729,7 +743,7 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 push = self._h(push)
             self.position += push
 
-    def _surface[B: Body6, BP: BroadPhase](self, sc: ContactScene6[B, BP], h: Hit) -> Tuple[Vec3, Real]:
+    def _surface[W: WalkScene](self, sc: W, h: WalkHit[Self.D]) -> Tuple[Self.V, Real] where W.Dim == Self.D:
         """Normal and height of the SURFACE under a hit, not of the contact.
         A rounded bottom resting on an edge reports the edge's diagonal
         normal and a contact point below the surface; a short ray down just
@@ -742,17 +756,22 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
         if tl < _EPS:
             return (h.normal, self._v(h.point))
         var o = h.point - toward * (0.02 / tl) + self.up * 0.05
-        var r = sc.ray_cast(o, -self.up, 0.1, self._filter())
+        var r = self._ray(sc, o, -self.up, 0.1)
         if r.hit and self._walkable(r.normal):
             return (r.normal, self._v(r.point))
         return (h.normal, self._v(h.point))
 
-    def _probe_ground[B: Body6, BP: BroadPhase](mut self, sc: ContactScene6[B, BP], snap: Bool):
+    def _leave_ground(mut self):
+        self.ground_body = -1
+        self.ground_cell = -1
+        self.ground_one_way = False
+
+    def _probe_ground[W: WalkScene](mut self, sc: W, snap: Bool) where W.Dim == Self.D:
         if self._v(self.velocity) > _EPS:
             # moving up (a jump): never grounded, or the jump is undone
             self.on_ground = False
             self.ground_normal = self.up
-            self.ground_body = -1
+            self._leave_ground()
             return
         var h = self._cast(sc, self.position, -self.up, self.cfg.snap_distance + self.cfg.skin * 2)
         var n = self._surface(sc, h)[0] if h.hit else self.up
@@ -760,27 +779,29 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             self.on_ground = True
             self.ground_normal = n
             self.ground_body = h.body
+            self.ground_cell = h.cell
+            self.ground_one_way = h.one_way
             if snap and h.t > self.cfg.skin:
                 self.position -= self.up * (h.t - self.cfg.skin)
         else:
             self.on_ground = False
             self.ground_normal = self.up
-            self.ground_body = -1
+            self._leave_ground()
 
     # ---------------------------------------------------------------- update
 
-    def update[B: Body6, BP: BroadPhase](
+    def update[W: WalkScene](
         mut self,
-        mut sc: ContactScene6[B, BP],
-        walk: Vec3,
+        mut sc: W,
+        walk: Self.V,
         jump_speed: Real,
         dt: Real,
-        gravity: Vec3,
-    ):
+        gravity: Self.V,
+    ) where W.Dim == Self.D:
         """Advance the character by one step. `walk` is the desired horizontal
         velocity; `jump_speed > 0` jumps if grounded."""
         self.hit_ceiling = False
-        self.wall_normal = Vec3(0, 0, 0, 0)
+        self.wall_normal = Self.V(0)
         self.pushed = 0
         self.crushed = False
         var was_grounded = self.on_ground
@@ -793,12 +814,14 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
                 jumped = True
         else:
             vy += self._v(gravity) * dt
+            if self.max_fall > 0:
+                vy = max(vy, -self.max_fall)
         self.velocity = self._h(walk) + self.up * vy
         var disp = self.velocity * dt
         # ride what we stand on
-        if was_grounded and self.ground_body >= 0 and self.ground_body < len(sc.bset.bodies):
-            if sc.bset.moves(self.ground_body):
-                disp += sc.bset.bodies[self.ground_body].velocity_at(self.foot()) * dt
+        if was_grounded and self.ground_body >= 0 and self.ground_body < sc.walk_bodies():
+            if sc.walk_moves(self.ground_body):
+                disp += rebind[Self.V](sc.walk_velocity(self.ground_body, rebind[WalkV[W.Dim]](self.foot()))) * dt
         # walking along the ground: follow its slope instead of pushing into it
         if was_grounded and not jumped:
             var into = dot(disp, self.ground_normal)
@@ -811,9 +834,11 @@ struct CharacterControllerOf[S: CharacterSweep](Copyable, Movable):
             self.velocity = self._h(self.velocity)
         if self.on_ground and self._v(self.velocity) < 0:
             self.velocity = self._h(self.velocity)
+        if self.drop > 0:
+            self.drop -= 1
 
-    def teleport(mut self, p: Vec3):
+    def teleport(mut self, p: Self.V):
         self.position = p
-        self.velocity = Vec3(0, 0, 0, 0)
+        self.velocity = Self.V(0)
         self.on_ground = False
-        self.ground_body = -1
+        self._leave_ground()

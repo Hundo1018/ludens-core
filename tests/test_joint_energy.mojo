@@ -163,8 +163,8 @@ def _energy_track(mut sc: ContactScene6[QuatBody6], steps: Int, g: Vec3, gm: Flo
 def main() raises:
     var s = Suite("joint_energy")
 
-    # scale per scene: m g L of the swing. Numbers are not printed (the last
-    # digits move with FMA); measured on x86-64 and skylake, relative to the
+    # scale per scene: m g L of the swing. Numbers are not printed;
+    # measured on x86-64 and skylake, relative to the
     # scale: max E - E0 = -4.5e-4 / -2.8e-4 / -3.8e-3 / -3.4e-4 / -5.5e-4
     # (hinge / slider / cone-twist / rope / limb); window peak rise 0 / 0 /
     # -4.0e-3 / -2.8e-4 / +6.1e-4 when each window was compared with the one

@@ -289,12 +289,6 @@ struct Surface(Copyable, Defaultable, Equatable, Movable):
         self.active_cos = 0
         self.material = List[UInt16]()
 
-    def __eq__(self, o: Self) -> Bool:
-        return (
-            self.active == o.active and self.default_active == o.default_active and self.active_cos == o.active_cos
-            and self.material == o.material
-        )
-
     def bytes(self) -> Int:
         return len(self.active) + 2 * len(self.material)
 

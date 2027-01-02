@@ -122,12 +122,6 @@ struct BodyId(Copyable, ImplicitlyCopyable, Movable, Equatable, Writable):
     def index(self) -> Int:
         return self.slot
 
-    def __eq__(self, other: Self) -> Bool:
-        return self.slot == other.slot and self.gen == other.gen
-
-    def __ne__(self, other: Self) -> Bool:
-        return not (self == other)
-
     def write_to[W: Writer](self, mut w: W):
         w.write("BodyId(", self.slot, ",", self.gen, ")")
 

@@ -35,11 +35,15 @@ centre in both.
      4 have the rim more than 5 cm behind the core's face (#455). So do they
      past a plate that moves in its plane, driven or free and heavy (#480),
      and past a free one about as heavy as they are (#481).
+  12. 1000 thin plates that slide along a floor while they are 1 to 2.6 cm in
+     it, among four others that fly and turn: none stands still for a tick
+     while it has a speed. The sweep against bodies that move put them back
+     to where the tick began when they touched the floor too.
 """
 
 from std.math import cos, isfinite, sin
 from harness.runner import Suite
-from geometry.vec import Real, Vec2, Vec3
+from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from scheduler.rng import Pcg32
 from physics2d.shape2d import Poly2, Rot2
@@ -417,6 +421,41 @@ def thrown_on_tiles(count: Int, seed: Int) raises -> Tuple[Int, Int]:
     return (deep, past)
 
 
+def stands_still(count: Int, seed: Int) raises -> Tuple[Int, Int]:
+    """Thin plates that are 1 to 2.6 cm deep in a floor and slide along it,
+    among four others that fly and turn: in how many of `count` runs one
+    stood still for a tick while it had a speed of more than 1 m/s, and the
+    ticks in which that was so."""
+    var rng = Pcg32.seeded(UInt64(seed))
+    var runs = 0
+    var ticks = 0
+    for _ in range(count):
+        var w = World[3](Vec3(0, 0, 0, 0))
+        _ = w.add_body(Shape3.box(5, 1, 5), Vec3(0, -1, 0, 0), Quat.identity(), Motion.static)
+        var p = w.add_body(Shape3.box(0.2, 0.03, 0.2), Vec3(0, between(rng, 0.004, 0.02), 0, 0), Quat.identity(), Motion.dynamic)
+        w.set_velocity(p, Vec3(between(rng, 1, 6), between(rng, 0, 2), between(rng, -2, 2), 0), Vec3(0, between(rng, -8, 8), 0, 0))
+        for _ in range(4):
+            var q = Quat.from_axis_angle(Vec3(0, 0, 1, 0), between(rng, -1.5, 1.5))
+            var at = Vec3(between(rng, 0.1, 0.5), between(rng, 0.1, 0.3), between(rng, -0.3, 0.3), 0)
+            var b = w.add_body(Shape3.box(0.15, 0.03, 0.1), at, q, Motion.dynamic)
+            w.set_velocity(
+                b,
+                Vec3(between(rng, -6, 2), between(rng, -6, 1), between(rng, -2, 2), 0),
+                Vec3(between(rng, -12, 12), between(rng, -12, 12), between(rng, -12, 12), 0),
+            )
+        var any = False
+        for _ in range(12):
+            var was = w.c.copy()
+            w.step(Real(1) / 60)
+            for i in range(1, len(was)):
+                var d = w.c[i] - was[i]
+                if dot(d, d) < 1e-10 and dot(w.v[i], w.v[i]) > 1:
+                    ticks += 1
+                    any = True
+        runs += Int(any)
+    return (runs, ticks)
+
+
 def caught_in_weight(nudge: Real) raises -> Real:
     """How far a thin plate gets under a row of tiles when a weight of 2000
     times its mass lands on it at 60 m/s and goes on with it inside (#491)."""
@@ -621,4 +660,8 @@ def main() raises:
     for k in range(-20, 21):
         under += Int(caught_in_weight(Real(k) * 1e-3) > 0.05)
     s.eqi(under, 0, "41 plates inside a weight that slides on a row of tiles: none gets a corner more than 5 cm under it")
+
+    # 12. plates in a floor that slide along it among others that move
+    var still = stands_still(1000, 1)
+    s.eqi(still[0], 0, "1000 thin plates deep in a floor among four others: none stands still for a tick while it is fast")
     s.finish()

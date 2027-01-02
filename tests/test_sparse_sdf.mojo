@@ -2,8 +2,7 @@
 """Sparse signed distance grid (ROADMAP 17.52 follow-up).
 
 - near the surface (true distance within band - 2 cells) the sparse grid and the dense grid give the same distance
-  and gradient at thousands of random points (distance within float rounding: bit for bit on x86-64, a few last-bit
-  differences where aarch64 contracts to FMA);
+  and gradient at thousands of random points, bit for bit;
 - far away the sign is right (unstored bricks read sign * band);
 - memory: a sphere on a 64^3 lattice stores a small fraction of the bricks; the ratio is checked, not just printed;
 - `from_field` (never builds the dense lattice) and `from_dense` store the same bricks and values;
@@ -78,10 +77,7 @@ def main() raises:
             if (vs < 0) != (dd < 0):
                 far_bad += 1
     s.check(near_n > 500, "enough random points fall in the exact zone (" + String(near_n) + ")")
-    # the two trilinear formulas are identical; where the compiler contracts to FMA (aarch64) it fuses them differently,
-    # so a few thousandths of the samples differ in the last bits (135 of 4k on ubuntu-24.04-arm). Exact zero is the
-    # x86-64 property; the portable claim is "within float rounding", far below the band-sized error a missing brick gives.
-    s.check(maxerr < 1e-5, "distance equals the dense grid's within float rounding in the exact zone (max error " + String(maxerr) + ", " + String(mismatch) + " samples differ in the last bits; 0 without FMA contraction)")
+    s.eqi(mismatch, 0, "distance equals the dense grid's, bit for bit, in the exact zone (max error " + String(maxerr) + ")")
     s.eqi(gmismatch, 0, "gradient equals the dense grid's, bit for bit, in the exact zone")
     s.check(far_n > 500 and far_bad == 0, "far away: right sign (" + String(far_n) + " points)")
 

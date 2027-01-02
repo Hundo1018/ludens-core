@@ -1931,7 +1931,7 @@ One side-view level (256 x 256 tiles of 1 m: an 8-row floor, side walls to
 row 40, a staircase of 6-tile platforms) and N dynamic bodies (half 0.8 m
 boxes, half 0.4 m circles) dropped into it. The first table is the 3D
 solver with the 2.5D locks of 17.48 (tiles merged per row into static
-boxes, broadphase on); the second is `physics2d.World2` with the tile grid
+boxes, broadphase on); the second is `physics2d.dim_world.World[2]` with the tile grid
 as is. Mean step time over ticks 0..299 (fall and pile) and 300..599.
 Decision and the wasm64 numbers: `docs/design/17.106-2d-physics.md`.
 
@@ -2800,10 +2800,10 @@ range. The three worlds take their ticks in turn; times are medians.
 
 ## 3-D water that carries bodies (17.97)
 
-One tick of an `EmbedWorld` whose water tank (32 x 16 x 32 cells, 65,536
-particles) is solved together with the bodies in it, on one thread. Compare the
-floats with the sloshing tank: level water starts from the last tick's pressure
-and needs few iterations.
+One tick of an `EmbedWorld` whose water tank is solved together with the bodies
+in it, on one thread. Compare the floats with the sloshing tank: level water
+starts from the last tick's pressure, which already solves its equation, so
+most of its ticks take no iteration at all.
 
 @bench benchmarks/bench_world_water.mojo
 

@@ -11,8 +11,7 @@ to the side.
      gaps of 1 mm to 50 cm, 16 phases of the tick: no speed to the side.
   2. Random ones, D = 2 and 3: past balls, boxes, capsules and tiles, that
      stand, move and turn, at 2 to 300 m/s. What the free way keeps 3 cm away
-     is not touched; what it brings 3 cm too near is. `World2` touches the
-     same ones.
+     is not touched; what it brings 3 cm too near is.
   3. What must keep its contact: a ball let go up to 20 cm above the floor
      (gravity brings it there within the tick), and balls that drift together
      when a fast one hits the row (one that does not arrive in this tick does
@@ -20,7 +19,7 @@ to the side.
   4. A long bar that turns into the ball's way.
   5. Tiles: a ball that passes a ledge and lands on the floor.
   6. Balls that come slanting down on a row of one-way tiles, or of one-way
-     bodies, stay on it, in `World[D]` and `World2`.
+     bodies, stay on it.
 """
 
 from std.math import cos, sin, sqrt, exp, log
@@ -32,7 +31,6 @@ from physics2d.shape2d import Poly2, Rot2, len2, dot2
 from physics2d.dim_world import Shape3, World, shape_place
 from physics2d.flyby import outside
 from physics2d.motion import Motion
-from physics2d.world2d import World2
 from physics2d.tile2d import Tile, TileGrid2
 
 comptime DT: Real = 1.0 / 60.0
@@ -75,10 +73,9 @@ def past_ball_2d(v: Real, gap: Real, phase: Real, box: Bool) raises -> Real:
     return abs(w.v[a][1])
 
 
-def random_2d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool, Bool]:
+def random_2d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool]:
     """A circle past a circle (0), a box (1), a capsule (2)
-    or 4 x 4 tiles (3): how far does the free way keep it away, was it touched,
-    and was it in `World2`?"""
+    or 4 x 4 tiles (3): how far does the free way keep it away, and was it touched?"""
     var r = dice.next(0.1, 0.6)
     var o = Vec2(0, 0)
     var other = Poly2.circle(o, 1) if kind == 0 else Poly2.box(1, 1)
@@ -94,38 +91,30 @@ def random_2d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool, Bool]:
     var at = Vec2(-way[1], way[0]) * dice.next(-2.6, 2.6)
     var v = way * fast
     var w = World[2](o)
-    var old = World2(o)
     var p0 = at - v * when
     if kind == 3:
         var g = TileGrid2(Vec2(-1, -1), 0.5, 4, 4)
         for k in range(16):
             g.kinds[k] = Tile.solid
-        w.set_tiles(g.copy())
-        old.set_tiles(g^)
+        w.set_tiles(g^)
     else:
         var b = w.add_body(other, u * -when, Rot2.from_angle(start_turn - turn * when), Motion.kinematic, 1).slot
         w.v[b] = u
         w.w[b] = turn
-        old.set_velocity(old.add_body(other, u * -when, Rot2.from_angle(start_turn - turn * when), Motion.kinematic, 1), u, turn)
     var i = w.add_body(Poly2.circle(o, r), p0, Rot2.identity(), Motion.dynamic, 1).slot
     w.v[i] = v
-    var io = old.add_body(Poly2.circle(o, r), p0, Rot2.identity(), Motion.dynamic, 1)
-    old.set_velocity(io, v)
     var ticks = Int(2 * when / DT) + 3
     var near: Real = 1e9
     for k in range(ticks * 64):
         var t = Real(k) * DT / 64
         near = min(near, outside(shape_place[2](other, u * (t - when), Rot2.from_angle(start_turn + turn * (t - when))), p0 + v * t))
         if k == 0 and near < r + 0.03:
-            return (Real(0), False, False)  # it starts in the other
+            return (Real(0), False)  # it starts in the other
     var touched = False
-    var also = False
     for _ in range(ticks):
         w.step(DT)
-        old.step(DT)
         touched = touched or len2(w.v[i] - v) > 0.01
-        also = also or len2(old.v[io.slot] - v) > 0.01
-    return (near - r, touched, also)
+    return (near - r, touched)
 
 
 def random_3d(mut dice: Dice, kind: Int) raises -> Tuple[Real, Bool]:
@@ -268,9 +257,9 @@ def past_ledge(v: Real, phase: Real) raises -> Tuple[Real, Real]:
     return (side, w.c[i][1] - 1.4)
 
 
-def one_way_row(mut dice: Dice, tiles: Bool, old: Bool) raises -> Bool:
+def one_way_row(mut dice: Dice, tiles: Bool) raises -> Bool:
     """A ball comes slanting down at up to 60 m/s on a row of one-way tiles or
-    one-way bodies: does it get through? `old`: in `World2`."""
+    one-way bodies: does it get through?"""
     var side = [Real(0.1), Real(0.25), Real(0.5), Real(1)][Int(dice.next(0, 3.999))]
     var r = dice.next(0.05, 0.4)
     var v = Vec2(dice.fast(2, 60), -dice.fast(2, 60))
@@ -281,19 +270,6 @@ def one_way_row(mut dice: Dice, tiles: Bool, old: Bool) raises -> Bool:
     for x in range(n):
         g.set(x, 0, Tile.one_way)
     g.friction = 0
-    if old:
-        var w = World2(Vec2(0, -10))
-        if tiles:
-            w.set_tiles(g^)
-        else:
-            for x in range(n):
-                var b = w.add_body(Poly2.box(side * 0.5, side * 0.5), Vec2(from_x + (Real(x) + 0.5) * side, -side * 0.5), Rot2.identity(), Motion.static, 1)
-                w.one_way[b.slot] = True
-        var e = w.add_body(Poly2.circle(Vec2(0, 0), r), at, Rot2.identity(), Motion.dynamic, 1).slot
-        w.v[e] = v
-        for _ in range(40 if tiles else 12):
-            w.step(DT)
-        return w.c[e][1] < 0 and w.c[e][0] < from_x + Real(n) * side
     var w = World[2](Vec2(0, -10))
     if tiles:
         w.set_tiles(g^)
@@ -332,15 +308,8 @@ def main() raises:
         var pushed = 0
         var met = 0
         var missed = 0
-        var other = 0
         for _ in range(3000):
-            var f: Tuple[Real, Bool]
-            if kind < 4:
-                var g = random_2d(dice, kind)
-                f = (g[0], g[1])
-                other += Int(g[1] != g[2])
-            else:
-                f = random_3d(dice, kind - 4)
+            var f = random_2d(dice, kind) if kind < 4 else random_3d(dice, kind - 4)
             if f[0] > 0.03:
                 free += 1
                 pushed += Int(f[1])
@@ -349,10 +318,6 @@ def main() raises:
                 missed += Int(not f[1])
         s.check(free > 500 and pushed == 0, names[kind] + ": of " + String(free) + " that stay 3 cm away pushed " + String(pushed))
         s.check(met > 500 and missed == 0, names[kind] + ": of " + String(met) + " that come 3 cm too near not touched " + String(missed))
-        if kind < 4:
-            # `World[2]` sweeps against bodies that move as if they did not turn: a corner that passes 2.9 cm away stops
-            # one circle; `World2` has no such sweep
-            s.check(other <= Int(kind == 1), names[kind] + ": of 3000 World2 touches others: " + String(other))
 
     # 3. what must keep its contact
     for d in [2, 3]:
@@ -391,18 +356,16 @@ def main() raises:
             off = max(off, abs(f[1]))
     s.check(side < 0.01 and off < 0.01, "48 balls past a ledge land on the floor under them: to the side " + String(side) + " m/s, off the floor by " + String(off))
     # 6. one-way rows
-    for old in [False, True]:
-        var name = String("World2") if old else String("World[2]")
-        for tiles in [True, False]:
-            var dice = Dice(367)
-            var fell = 0
-            for _ in range(1000 if tiles else 500):
-                fell += Int(one_way_row(dice, tiles, old))
-            if tiles:
-                s.eqi(fell, 0, name + ": 1000 balls that come slanting down on one-way tiles: get through")
-            else:
-                # 11 and 15 before balls passed bodies too; without the
-                # exception for one-way bodies 19 and 30
-                s.check(fell <= 17, name + ": 500 such balls on a row of one-way bodies: get through " + String(fell) + " (at most 17)")
+    for tiles in [True, False]:
+        var dice = Dice(367)
+        var fell = 0
+        for _ in range(1000 if tiles else 500):
+            fell += Int(one_way_row(dice, tiles))
+        if tiles:
+            s.eqi(fell, 0, "1000 balls that come slanting down on one-way tiles: get through")
+        else:
+            # 11 before balls passed bodies too; without the exception for
+            # one-way bodies 19
+            s.check(fell <= 17, "500 such balls on a row of one-way bodies: get through " + String(fell) + " (at most 17)")
 
     s.finish()

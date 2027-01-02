@@ -22,6 +22,7 @@ that blob, so two hosts that agree on `hash` agree on every body bit.
 """
 
 from std.math import isfinite
+from diag.bytes import fnv1a, put, take
 from diag.counters import GAMELOOP_DEBT_DROPPED
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
@@ -97,17 +98,12 @@ comptime _ORIGIN_MAGIC = 0x304F444C  # "LDO0": optional world origin (ROADMAP 17
 comptime _ENT_MAGIC = 0x3045444C  # "LDE0": optional entity trailer (ROADMAP 17.97)
 comptime _FRAC_MAGIC = 0x3046444C  # "LDF0": optional fractured-object trailer (ROADMAP 17.93)
 comptime _WATER_MAGIC = 0x3048444C  # "LDH0": the world had a 2-D water tank, which save does not carry (17.95)
-comptime _FNV_OFFSET = UInt64(0xCBF29CE484222325)
-comptime _FNV_PRIME = UInt64(0x100000001B3)
 
 
-@no_inline
 def teleport_rotation(rot: Quat) -> Quat:
     """The rotation `teleport` stores for `rot`: scaled by 1 / |rot| with exactly the arithmetic `teleport` and
     `teleport_many` use (they call this), so a host can predict what `state()` returns after a teleport.
-    `rot` must be non-zero (teleport raises otherwise). Not inlined: one compiled body for every caller, so the
-    compiler cannot contract the sum of squares into fused multiply-adds at one call site and not at another (inlined,
-    11 % of 10 000 random rotations came out different in the last bits)."""
+    `rot` must be non-zero (teleport raises otherwise)."""
     var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
     var s = 1 / n2 ** 0.5
     return Quat(rot.x * s, rot.y * s, rot.z * s, rot.w * s)
@@ -175,13 +171,6 @@ def asset_text(asset: UInt64) -> String:
     for k in range(16):
         out += chr(Int(digits[Int((asset >> UInt64(60 - 4 * k)) & 15)]))
     return out^
-
-
-def fnv1a(data: List[UInt8]) -> UInt64:
-    var h = _FNV_OFFSET
-    for b in data:
-        h = (h ^ UInt64(b)) * _FNV_PRIME
-    return h
 
 
 def _still(v: Vec3, w: Vec3) -> Bool:
@@ -2185,11 +2174,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def save(self) -> List[UInt8]:
         var out = List[UInt8]()
-        _put(out, UInt64(_SAVE_MAGIC))
-        _put(out, UInt64(self.tick))
-        _put(out, UInt64(self.acc.to_bits()))
+        put(out, UInt64(_SAVE_MAGIC))
+        put(out, UInt64(self.tick))
+        put(out, self.acc)
         var body = scene_to_bytes(self.scene)
-        _put(out, UInt64(len(body)))
+        put(out, UInt64(len(body)))
         out.extend(body^)
         # 17.78: host user data, only when some is set (so a world without
         # it saves -- and hashes -- exactly as before)
@@ -2198,45 +2187,45 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if self.user[i] != 0 and not self.scene.bset.is_removed(i) and self.scene.bset.id_of(i).gen == self.user_gen[i]:
                 live.append(i)
         if len(live) > 0:
-            _put(out, UInt64(_USER_MAGIC))
-            _put(out, UInt64(len(live)))
+            put(out, UInt64(_USER_MAGIC))
+            put(out, UInt64(len(live)))
             for i in live:
-                _put(out, UInt64(i))
-                _put(out, UInt64(self.user_gen[i]))
-                _put(out, self.user[i])
+                put(out, UInt64(i))
+                put(out, UInt64(self.user_gen[i]))
+                put(out, self.user[i])
         # 17.97: which asset each body was made from, only when some was
         live.clear()
         for i in range(len(self.asset)):
             if self.asset[i] != 0 and not self.scene.bset.is_removed(i) and self.asset_of(i) != 0:
                 live.append(i)
         if len(live) > 0:
-            _put(out, UInt64(_ASSET_MAGIC))
-            _put(out, UInt64(len(live)))
+            put(out, UInt64(_ASSET_MAGIC))
+            put(out, UInt64(len(live)))
             for i in live:
-                _put(out, UInt64(i))
-                _put(out, self.asset[i])
+                put(out, UInt64(i))
+                put(out, self.asset[i])
         # 17.97: entities, unless one per body in slot order is all there is
         if not self.ents.is_plain(self.scene.bset):
             var words = self.ents.to_words(self.scene.bset)
-            _put(out, UInt64(_ENT_MAGIC))
-            _put(out, UInt64(len(words)))
+            put(out, UInt64(_ENT_MAGIC))
+            put(out, UInt64(len(words)))
             for w in words:
-                _put(out, w)
+                put(out, w)
         if len(self.ropes) > 0:
             var w = BinWriter()
             for r in self.ropes:
                 r.write(w)
-            _put(out, UInt64(_ROPE_MAGIC))
-            _put(out, UInt64(len(self.ropes)))
-            _put(out, UInt64(len(w.b)))
+            put(out, UInt64(_ROPE_MAGIC))
+            put(out, UInt64(len(self.ropes)))
+            put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
         if len(self.cloths) > 0:
             var w = BinWriter()
             for c in self.cloths:
                 c.write(w)
-            _put(out, UInt64(_CLOTH_MAGIC))
-            _put(out, UInt64(len(self.cloths)))
-            _put(out, UInt64(len(w.b)))
+            put(out, UInt64(_CLOTH_MAGIC))
+            put(out, UInt64(len(self.cloths)))
+            put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
         if len(self.characters) > 0:
             var w = BinWriter()
@@ -2246,52 +2235,52 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     c.write(self.scene, w)
                     there += 1
             if there > 0:
-                _put(out, UInt64(_CHAR_MAGIC))
-                _put(out, UInt64(there))
-                _put(out, UInt64(len(w.b)))
+                put(out, UInt64(_CHAR_MAGIC))
+                put(out, UInt64(there))
+                put(out, UInt64(len(w.b)))
                 out.extend(w.b.copy())
         if self.origin.x != 0 or self.origin.y != 0 or self.origin.z != 0:
-            _put(out, UInt64(_ORIGIN_MAGIC))
+            put(out, UInt64(_ORIGIN_MAGIC))
             for c in [self.origin.x, self.origin.y, self.origin.z]:
-                _put(out, UInt64(c.to_bits()))
+                put(out, UInt64(c.to_bits()))
         if not self.stream.is_empty():
             var w = BinWriter()
             self.stream.write(w)
-            _put(out, UInt64(_STREAM_MAGIC))
-            _put(out, UInt64(len(w.b)))
+            put(out, UInt64(_STREAM_MAGIC))
+            put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
         if len(self.tanks) > 0:
             var w = BinWriter()
             for t in self.tanks:
                 t.write(w)
-            _put(out, UInt64(_TANK_MAGIC))
-            _put(out, UInt64(len(self.tanks)))
-            _put(out, UInt64(len(w.b)))
+            put(out, UInt64(_TANK_MAGIC))
+            put(out, UInt64(len(self.tanks)))
+            put(out, UInt64(len(w.b)))
             out.extend(w.b.copy())
         # 17.95: a 2-D water tank is not carried; the marker makes `load` refuse the blob instead of dropping the water
         if self.water_on:
-            _put(out, UInt64(_WATER_MAGIC))
+            put(out, UInt64(_WATER_MAGIC))
         # 17.93: the fractured object, when there is one: what rebuilds it (add_fracture_box's arguments) and what has
         # changed since (which welds are live, how many each fragment still has), plus the body and joint indices that tie
         # it to the scene above. A world without one saves -- and hashes -- exactly as before.
         if self.fracture_on:
             ref f = self.fracture
-            _put(out, UInt64(_FRAC_MAGIC))
+            put(out, UInt64(_FRAC_MAGIC))
             for v in self.frac_params:
-                _put(out, UInt64(v.to_bits()))
-            _put(out, UInt64(f.fragments()))
-            _put(out, UInt64(len(f.bond_live)))
+                put(out, UInt64(v.to_bits()))
+            put(out, UInt64(f.fragments()))
+            put(out, UInt64(len(f.bond_live)))
             for i in range(f.fragments()):
-                _put(out, UInt64(f.body[i]))
-                _put(out, UInt64(f.bid[i].slot))
-                _put(out, UInt64(f.bid[i].gen))
-                _put(out, UInt64(f.nbond[i] + 1))  # nbond can be set to 1 by the budget; +1 keeps it unsigned
-                _put(out, UInt64(1 if f.alive[i] else 0))
+                put(out, UInt64(f.body[i]))
+                put(out, UInt64(f.bid[i].slot))
+                put(out, UInt64(f.bid[i].gen))
+                put(out, UInt64(f.nbond[i] + 1))  # nbond can be set to 1 by the budget; +1 keeps it unsigned
+                put(out, UInt64(1 if f.alive[i] else 0))
             for b in range(len(f.bond_live)):
-                _put(out, UInt64(f.bond_body_a[b] + 1))
-                _put(out, UInt64(f.bond_body_b[b] + 1))
-                _put(out, UInt64(f.bond_joint[b]))
-                _put(out, UInt64(1 if f.bond_live[b] else 0))
+                put(out, UInt64(f.bond_body_a[b] + 1))
+                put(out, UInt64(f.bond_body_b[b] + 1))
+                put(out, UInt64(f.bond_joint[b]))
+                put(out, UInt64(1 if f.bond_live[b] else 0))
         return out^
 
     def load(mut self, data: List[UInt8]) raises WorldError:
@@ -2304,7 +2293,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             raise Error("load: not a ludens world blob")
         var tick = Int(_get(data, pos))
         var acc_bits = _get(data, pos)
-        var acc = Pointer(to=acc_bits).unsafe_bitcast[Float64]()[]
+        var acc = Float64(from_bits=acc_bits)
         var n = Int(_get(data, pos))
         if n < 0 or pos + n > len(data):
             raise Error("load: blob length mismatch")
@@ -2391,7 +2380,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 var at = List[Float64]()
                 for _ in range(3):
                     var bits = _get(data, pos)
-                    at.append(Pointer(to=bits).unsafe_bitcast[Float64]()[])
+                    at.append(Float64(from_bits=bits))
                     if not isfinite(at[len(at) - 1]):
                         raise Error("load: bad origin")
                 origin = WorldPos(at[0], at[1], at[2])
@@ -2471,7 +2460,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             var params = List[Float64]()
             for _ in range(10):
                 var bits = _get(data, fp)
-                params.append(Pointer(to=bits).unsafe_bitcast[Float64]()[])
+                params.append(Float64(from_bits=bits))
             var nfrag = Int(_get(data, fp))
             var nbonds = Int(_get(data, fp))
             if nfrag < 0 or nbonds < 0 or fp + 40 * nfrag + 32 * nbonds != len(data):
@@ -2533,17 +2522,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var b = self.save()
         if self.water_on:
             for v in self.water.px:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
             for v in self.water.py:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
             for v in self.water.pu:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
             for v in self.water.pv:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
             for v in self.diffuse.x:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
             for v in self.diffuse.y:
-                _put(b, UInt64(Float64(v).to_bits()))
+                put(b, Float64(v))
         return fnv1a(b)
 
 
@@ -2561,8 +2550,6 @@ def save_excludes() -> List[String]:
     A 2-D water tank (`add_water`) is not in the list: `save` marks it and `load` refuses the blob, and `hash` covers its particles."""
     var out: List[String] = ["gravity", "solver", "unit_scale", "host_material"]
     return out^
-
-
 
 
 def _build_fracture[BP: BroadPhase](
@@ -2583,16 +2570,5 @@ def _build_fracture[BP: BroadPhase](
     return first
 
 
-def _put(mut out: List[UInt8], v: UInt64):
-    for k in range(8):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(data: List[UInt8], mut pos: Int) raises WorldError -> UInt64:
-    if pos + 8 > len(data):
-        raise Error("load: blob truncated")
-    var v = UInt64(0)
-    for k in range(8):
-        v |= UInt64(data[pos + k]) << UInt64(8 * k)
-    pos += 8
-    return v
+    return take[DType.uint64](data, pos, "load: blob truncated")

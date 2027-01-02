@@ -25,6 +25,7 @@ stop reproducing diverges like one whose bodies do. Button 2 is a pickup:
 a 1-3 item roll from the flow RNG into inventory 0, one `EV_PICKUP` event.
 """
 
+from diag.bytes import FNV_OFFSET, fnv1a, fold
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
@@ -113,25 +114,24 @@ def sim_tick(mut st: SimState, inp: InputFrame, dt: Real, gravity: Vec3) raises:
 def checksum(st: SimState) -> UInt64:
     """FNV-1a over the bit patterns of every body position and velocity
     and the character's position."""
-    var h = UInt64(0xCBF29CE484222325)
+    var h = FNV_OFFSET
     for i in range(len(st.scene.bset.bodies)):
         var p = st.scene.bset.bodies[i].position()
         var v = st.scene.bset.bodies[i].linear_velocity()
         for k in range(3):
-            h = (h ^ UInt64(p[k].to_bits())) * 0x100000001B3
-            h = (h ^ UInt64(v[k].to_bits())) * 0x100000001B3
+            h = fold(h, UInt64(p[k].to_bits()))
+            h = fold(h, UInt64(v[k].to_bits()))
     for k in range(3):
-        h = (h ^ UInt64(st.ctl.position[k].to_bits())) * 0x100000001B3
+        h = fold(h, UInt64(st.ctl.position[k].to_bits()))
     for ref m in st.movers:
-        h = (h ^ UInt64(m.mode.code())) * 0x100000001B3
+        h = fold(h, UInt64(m.mode.code()))
         for k in range(3):
-            h = (h ^ UInt64(m.cc.position[k].to_bits())) * 0x100000001B3
-            h = (h ^ UInt64(m.cc.velocity[k].to_bits())) * 0x100000001B3
-        h = (h ^ UInt64(m.climb_t.to_bits())) * 0x100000001B3
+            h = fold(h, UInt64(m.cc.position[k].to_bits()))
+            h = fold(h, UInt64(m.cc.velocity[k].to_bits()))
+        h = fold(h, UInt64(m.climb_t.to_bits()))
     ref f = st.flow
     if len(f.inventories) > 0 or len(f.objectives.objs) > 0 or len(f.flags.names) > 0 or len(f.stack.stack) > 0:
-        for c in f.to_bytes():
-            h = (h ^ UInt64(c)) * 0x100000001B3
+        h = fnv1a(f.to_bytes(), h)
     return st.anims.hash_into(h)  # no animators, movers or flow: h unchanged
 
 

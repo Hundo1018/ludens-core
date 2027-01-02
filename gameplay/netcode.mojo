@@ -37,6 +37,7 @@ owns determinism-dependent logic and hands the host byte payloads.
 """
 
 from std.math import sqrt
+from diag.bytes import FNV_OFFSET, fold, put, take
 from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
@@ -60,23 +61,8 @@ enum InputFault(Equatable, ImplicitlyCopyable, Writable):
 # ------------------------------------------------------------------ bytes
 
 
-def put_u64(mut out: List[UInt8], v: UInt64):
-    for k in range(8):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
 def get_u64(data: List[UInt8], mut pos: Int) raises -> UInt64:
-    if pos + 8 > len(data):
-        raise Error("netcode: truncated message")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(data[pos + k]) << UInt64(8 * k)
-    pos += 8
-    return u
-
-
-def put_int(mut out: List[UInt8], v: Int):
-    put_u64(out, UInt64(v))
+    return take[DType.uint64](data, pos, "netcode: truncated message")
 
 
 def get_int(data: List[UInt8], mut pos: Int) raises -> Int:
@@ -105,18 +91,12 @@ struct PlayerInput(Copyable, ImplicitlyCopyable, Movable, Equatable):
     def neutral(tick: Int, player: Int) -> PlayerInput:
         return PlayerInput(tick, player, 0, 0, 0)
 
-    def __eq__(self, o: Self) -> Bool:
-        return self.tick == o.tick and self.player == o.player and self.mx == o.mx and self.mz == o.mz and self.buttons == o.buttons
-
-    def __ne__(self, o: Self) -> Bool:
-        return not self == o
-
     def same_action(self, o: PlayerInput) -> Bool:
         """Equal apart from the tick stamp (what prediction is judged by)."""
         return self.mx == o.mx and self.mz == o.mz and self.buttons == o.buttons
 
     def encode(self, mut out: List[UInt8]):
-        put_int(out, self.tick)
+        put(out, self.tick)
         out.append(UInt8(self.player))
         out.append(UInt8(Int(self.mx) & 0xFF))
         out.append(UInt8(Int(self.mz) & 0xFF))
@@ -203,14 +183,14 @@ def encode_inputs(
     var out = List[UInt8]()
     out.append(MSG_INPUTS)
     out.append(UInt8(from_node))
-    put_int(out, ack)
-    put_int(out, hash_tick)
-    put_u64(out, hash)
+    put(out, ack)
+    put(out, hash_tick)
+    put(out, hash)
     var n = 0
     for t in range(max(first, 0), last + 1):
         if log.has(player, t):
             n += 1
-    put_int(out, n)
+    put(out, n)
     for t in range(max(first, 0), last + 1):
         if log.has(player, t):
             log.get(player, t).encode(out)
@@ -243,14 +223,14 @@ trait NetSim(Movable, Deinitable):
 
 def fnv_bodies(sc: ContactScene6[QuatBody6], tick: Int) -> UInt64:
     """FNV-1a over every body's position and velocity bit patterns and the tick."""
-    var h = UInt64(0xCBF29CE484222325)
-    h = (h ^ UInt64(tick)) * 0x100000001B3
+    var h = FNV_OFFSET
+    h = fold(h, UInt64(tick))
     for i in range(len(sc.bset.bodies)):
         var p = sc.bset.bodies[i].position()
         var v = sc.bset.bodies[i].linear_velocity()
         for k in range(3):
-            h = (h ^ UInt64(p[k].to_bits())) * 0x100000001B3
-            h = (h ^ UInt64(v[k].to_bits())) * 0x100000001B3
+            h = fold(h, UInt64(p[k].to_bits()))
+            h = fold(h, UInt64(v[k].to_bits()))
     return h
 
 
@@ -309,7 +289,7 @@ struct ArenaSim(NetSim):
 
     def save(self) -> List[UInt8]:
         var out = List[UInt8]()
-        put_int(out, self.t)
+        put(out, self.t)
         var b = scene_to_bytes(self.scene)
         for x in b:
             out.append(x)
@@ -671,7 +651,7 @@ def delta_encode(cur: List[UInt8], base: List[UInt8]) -> List[UInt8]:
     """XOR against `base` (shorter base = zero-extended), then run-length:
     a zero run is (0x00, run length as 1..255); any other byte is itself."""
     var out = List[UInt8]()
-    put_int(out, len(cur))
+    put(out, len(cur))
     var i = 0
     while i < len(cur):
         var x = cur[i] ^ (base[i] if i < len(base) else UInt8(0))
@@ -765,23 +745,23 @@ struct SnapshotServer[S: NetSim](NetPeer):
     def outgoing(mut self, to_node: Int) -> List[UInt8]:
         var out = List[UInt8]()
         out.append(MSG_SNAPSHOT)
-        put_int(out, self.log.contiguous(to_node))  # input ack
+        put(out, self.log.contiguous(to_node))  # input ack
         var fresh = self.newest_snapshot > self.sent_to[to_node]
         var stale = self.newest_snapshot > self.client_ack[to_node] and self.clock - self.sent_at[to_node] >= self.resend_after
         if self.newest_snapshot < 0 or not (fresh or stale):
-            put_int(out, -1)  # inputs ack only
+            put(out, -1)  # inputs ack only
             self.bytes_out += len(out)
             return out^
         self.sent_to[to_node] = self.newest_snapshot
         self.sent_at[to_node] = self.clock
         var cur_slot = self._find(self.newest_snapshot).value()  # newest_snapshot >= 0 is always held
-        put_int(out, self.newest_snapshot)
+        put(out, self.newest_snapshot)
         var d: List[UInt8]
         if case .some(base_slot) = self._find(self.client_ack[to_node]):
-            put_int(out, self.sent_ticks[base_slot])
+            put(out, self.sent_ticks[base_slot])
             d = delta_encode(self.sent_bytes[cur_slot], self.sent_bytes[base_slot])
         else:
-            put_int(out, -1)
+            put(out, -1)
             d = delta_encode(self.sent_bytes[cur_slot], List[UInt8]())
         for x in d:
             out.append(x)

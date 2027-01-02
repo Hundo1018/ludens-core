@@ -5,7 +5,7 @@ One implementation covers every algebra the engine needs — 2D PGA Cl(2,0,1),
 square to +1, then `q` to -1, then `r` to 0 (degenerate). A basis blade is a
 bitmask over basis vectors (bit i = e_i present); the geometric product is
 generated at compile time (canonical-reorder swap sign × metric of contracted
-vectors), so every product is fully unrolled straight-line FMA code — no loops,
+vectors), so every product is fully unrolled straight-line multiply-add code — no loops,
 no calls, no tables at runtime (verified via --emit asm).
 
 `__mul__` is the geometric product (mirroring `Quat.__mul__`); `wedge` is the

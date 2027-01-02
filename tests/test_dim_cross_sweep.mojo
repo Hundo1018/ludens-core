@@ -1269,6 +1269,9 @@ def main() raises:
         held = max(held, max(six[1], three[1]))
     s.eqi(out, 0, "rooms of six plates, and of three plates and three walls: none of 6 x 60 bodies outside after 300 ticks")
     s.check(held <= 3, "and none stands still in the air for more than 3 ticks while it has a speed")
+    # a board that rolls off a 3D wall, and two in the corner of three plates: they stood still for 131, 15 and 14 ticks
+    held = max(room(993, 3)[1], max(room(263, 0)[1], room(773, 0)[1]))
+    s.check(held <= 3, "nor do the boards that roll off a wall or turn in a corner: " + String(held))
     var flat_out = 0
     for seed in range(1, 7):
         flat_out += flat_room(UInt64(seed))[0]

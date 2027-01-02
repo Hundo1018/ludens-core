@@ -263,8 +263,8 @@ def main() raises:
     var spin = Vec3(0.8, 2.0, -1.2, 0)
     var cfg = SolverConfig()
 
-    # Measured on x86-64 and skylake (largest of the two; not printed, FMA
-    # moves the last digits):
+    # Measured on x86-64 and skylake (largest of the two; not
+    # printed):
     #   A: CoM 2.2e-5 / 2.4e-5 m, L drift 2.7e-4 / 4.3e-4, L gap 4.6e-4,
     #      joint gap 0.055 rad (span 1.58), torso 0.0078 rad; 16 substeps 0.046
     #   B: CoM 1.8e-5 / 8.3e-4 m, L drift 6.1e-5 / 1.3e-4, L gap 1.1e-4,

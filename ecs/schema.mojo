@@ -29,6 +29,7 @@ would copy an address, not data, so such types must not be given a schema.
 
 from std.sys import size_of
 from std.memory import alloc, Layout
+from diag.bytes import put, take
 
 # The alloc-typed byte pointer (same idiom as geometry.field.TapePtr):
 #  rebuilds it from a type-erased address.
@@ -85,27 +86,14 @@ def schema_of[T: AnyType](version: Int = 1) -> TypeSchema:
 # ------------------------------------------------------------- byte stream
 
 
-def _put_int(mut out: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        out.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _put_str(mut out: List[UInt8], s: String):
     var b = s.as_bytes()
-    _put_int(out, len(b))
-    for k in range(len(b)):
-        out.append(b[k])
+    put(out, len(b))
+    out.extend(b)
 
 
 def _get_int(data: List[UInt8], mut pos: Int) raises -> Int:
-    if pos + 8 > len(data):
-        raise Error("schema: truncated blob (int)")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(data[pos + k]) << UInt64(8 * k)
-    pos += 8
-    return Int(u)
+    return take[DType.int](data, pos, "schema: truncated blob (int)")
 
 
 def read_text(data: List[UInt8], mut pos: Int, n: Int, who: String) raises -> String:
@@ -131,15 +119,15 @@ def write_value[T: AnyType](v: T, schema: TypeSchema, mut out: List[UInt8]):
     """Append `v` as a self-describing record. `schema` must be
     `schema_of[T]` (any version number)."""
     var src = Pointer(to=v).unsafe_bitcast[UInt8]()
-    _put_int(out, _MAGIC)
+    put(out, _MAGIC)
     _put_str(out, schema.name)
-    _put_int(out, schema.version)
-    _put_int(out, len(schema.fields))
+    put(out, schema.version)
+    put(out, len(schema.fields))
     for i in range(len(schema.fields)):
         ref f = schema.fields[i]
         _put_str(out, f.name)
         _put_str(out, f.type_name)
-        _put_int(out, f.size)
+        put(out, f.size)
         for k in range(f.size):
             out.append(src.unsafe_offset(f.offset + k)[])
 
@@ -200,16 +188,16 @@ def write_values[T: Copyable](vals: List[T], schema: TypeSchema, mut out: List[U
     """Batch form of `write_value`: the field descriptors once, then only
     each value's field bytes -- the per-record self-description is what the
     single-value form pays for (see `bench_schema`)."""
-    _put_int(out, _MAGIC + 1)
+    put(out, _MAGIC + 1)
     _put_str(out, schema.name)
-    _put_int(out, schema.version)
-    _put_int(out, len(schema.fields))
+    put(out, schema.version)
+    put(out, len(schema.fields))
     for i in range(len(schema.fields)):
         ref f = schema.fields[i]
         _put_str(out, f.name)
         _put_str(out, f.type_name)
-        _put_int(out, f.size)
-    _put_int(out, len(vals))
+        put(out, f.size)
+    put(out, len(vals))
     for v in range(len(vals)):
         var src = Pointer(to=vals[v]).unsafe_bitcast[UInt8]()
         for i in range(len(schema.fields)):

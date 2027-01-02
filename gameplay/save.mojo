@@ -24,6 +24,7 @@ rebuilt -- nothing about contacts, caches or islands, which a later build is
 free to change.
 """
 
+from diag.bytes import put, take
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.rigid6 import QuatBody6, Pose6
@@ -35,27 +36,14 @@ comptime _SAVE_MAGIC = 0x4C534156  # "LSAV"
 comptime SAVE_FORMAT = 1
 
 
-def _put(mut out: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        out.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(data: List[UInt8], mut pos: Int) raises -> Int:
-    if pos + 8 > len(data):
-        raise Error("save: truncated")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(data[pos + k]) << UInt64(8 * k)
-    pos += 8
-    return Int(u)
+    return take[DType.int](data, pos, "save: truncated")
 
 
 def _put_str(mut out: List[UInt8], s: String):
     var b = s.as_bytes()
-    _put(out, len(b))
-    for k in range(len(b)):
-        out.append(b[k])
+    put(out, len(b))
+    out.extend(b)
 
 
 def _get_str(data: List[UInt8], mut pos: Int) raises -> String:
@@ -93,12 +81,12 @@ struct SaveWriter(Movable):
 
     def bytes(self) -> List[UInt8]:
         var out = List[UInt8]()
-        _put(out, _SAVE_MAGIC)
-        _put(out, SAVE_FORMAT)
-        _put(out, len(self.names))
+        put(out, _SAVE_MAGIC)
+        put(out, SAVE_FORMAT)
+        put(out, len(self.names))
         for i in range(len(self.names)):
             _put_str(out, self.names[i])
-            _put(out, len(self.blobs[i]))
+            put(out, len(self.blobs[i]))
             for k in range(len(self.blobs[i])):
                 out.append(self.blobs[i][k])
         return out^

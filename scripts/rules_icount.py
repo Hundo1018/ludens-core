@@ -20,6 +20,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+from target_flags import target_flags
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,15 +31,8 @@ VARIANTS = {0: "rules (value struct)", 1: "oop (object)", 2: "ecs (archetype bac
 FIELDS = {"Ir": r"I\s+refs:\s+([\d,]+)", "D1mr": r"D1\s+misses:\s+([\d,]+)", "DLmr": r"LLd\s+misses:\s+([\d,]+)"}
 
 
-def cpu_flags():
-    cpu = os.environ.get("LUDENS_TARGET_CPU", "")
-    if not cpu and os.uname().machine == "x86_64":
-        cpu = "x86-64"
-    return ["--target-cpu", cpu] if cpu else []
-
-
 def build(out, variant, n, ticks):
-    cmd = ["mojo", "build"] + cpu_flags() + ["-I", "build",
+    cmd = ["mojo", "build"] + target_flags() + ["-I", "build",
            "-D", "VARIANT=%d" % variant, "-D", "N=%d" % n, "-D", "TICKS=%d" % ticks,
            PROBE, "-o", out]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)

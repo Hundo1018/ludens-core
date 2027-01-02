@@ -191,16 +191,9 @@ with `tests/golden/test_stdout.txt` file section by file section
 section unchanged; new test files add sections. `--update-golden` records an
 accepted run.
 
-Only linux x86-64 records and compares the golden bit for bit (2026-12-12). The
-arm64 platforms (linux-aarch64, darwin-arm64) compare the same file by
-tolerance (`scripts/golden_tol.py`: floats within abs 1e-3 or rel 1e-2;
-integers, hex hashes, inf and nan exact; text with numbers masked exact). The
-lines that differ beyond that because aarch64 contracts a*b+c into FMA
-(chaotic stacks, diverging solvers, state hashes) are listed in
-`tests/platform_lines.txt` and compared by text only. Measured on the last
-per-platform goldens: x86-64 and aarch64 differed in 703 of 1823 lines; with
-the tolerance and 71 listed lines, 0 fail. These platforms run nightly, not on
-every PR, so a PR that changes output re-records one file.
+Every platform (linux x86-64, linux-aarch64, darwin-arm64) compares the one
+golden bit for bit: `scripts/target_flags.py` keeps the compiler from fusing
+`a * b + c` on its own (§6). The arm64 platforms run nightly, not on every PR.
 
 One golden serves hosts with and without an accelerator. Checks and output
 that only exist under `has_accelerator()` go after `Suite.begin_device()`:
@@ -325,24 +318,24 @@ change simulation bits, and how that is enforced (`pixi run flag-policy`,
 - Dense solves offer mixed-precision refinement (`solve_dense_refined`): f32 elimination, f64 residual.
 
 **Determinism contract.**
-- Same toolchain + same target CPU + default optimisation ⇒ bit-identical results. The goldens and every bitwise parity test rely on this.
+- Same toolchain + the flags of `scripts/target_flags.py` ⇒ bit-identical results on x86-64, arm64 and wasm, at every optimisation level. The goldens and every bitwise parity test rely on this.
 - The toolchain is pinned exactly in `pixi.toml` (R1).
-- The pinned x86-64 target: `x86-64`. `scripts/run_tests.sh` passes it to every test (R2).
-  linux-aarch64 pins `neoverse-n1`, because the arm CI runners differ in CPU model and a host build changed
-  golden digits between them. osx-arm64 compiles for the host. They compare the x86-64 golden by tolerance (above).
+- The pinned x86-64 target: `x86-64`. the tests, the C-ABI library and the wheel take it from `scripts/target_flags.py` (R2, R4).
+  linux-aarch64 pins `neoverse-n1`, so that a build runs on every arm64 server; osx-arm64 compiles for the host.
 
-**Which flags change bits** (`pixi run fp-probe`, 17.76). These do not: `-O1`, `-O2`, haswell, skylake-avx512, the host CPU, and SIMD width.
-Two things do:
-- **FMA contraction.** The x86-64 baseline without FMA drifts 6.65e-3 / 1.07e-6 / 3.0e-7 (pile / ball / tower).
-- **`-O0`.**
+**Which flags change bits** (`pixi run fp-probe`, 17.76, 17.96). With `--fp-mode contract=off`: none. `-O0`, `-O1`, `-O2`, haswell,
+skylake, skylake-avx512 and the host CPU give the bits of the x86-64 baseline.
+Without it the compiler fuses `a * b + c` where the target has the instruction, one way in each inlined copy. The pile / ball / tower
+scenes then drift 4.6e-3 / 2.2e-5 / 1.3e-7 on skylake, and a library and a native program disagree about the same capsule (#135).
 
 So:
+- a fused multiply-add is written as `std.math.fma` where one is wanted, never left to the compiler;
 - no build path passes fast-math or an explicit -O level to mojo, except the probe that measures them (R3);
-- across targets, results are compared with the tolerance table in `scripts/fp_probe.py`, never bitwise.
+- `pixi run capi-fast` is the one build that leaves the contraction on. It is about 10 % faster per tick and not bit-identical.
 
 **AD.** Measured on contact rollouts (`test_hvp`, `test_rev_batch`):
 - Lane k of `RevBatch[W]` equals a `RevReal` run of world k bit for bit, primal and gradient.
 - `RevDual`'s gradient lane matches `RevReal`'s to 5e-8 over 30 frames.
-- The taped types' primal differs from `RealF` / `BatchReal` by 1 ulp: the plain types get FMA contractions the taped arithmetic does not.
+- The taped types' primal equals `RealF` / `BatchReal` bit for bit.
 
 Parity tests across AD types therefore use tolerances, except where a bitwise match was measured.

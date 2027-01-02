@@ -70,7 +70,7 @@ struct CounterSample(Copyable, Movable):
     var value: Int
 
 
-struct TraceBuffer(Movable):
+struct TraceBuffer(Copyable, Movable):
     """Fixed-capacity buffer of finished spans, plus an open-span stack for
     nesting. `tid` tags every event (for multi-thread Chrome-trace tracks);
     defaults to 0 for a single-threaded caller.

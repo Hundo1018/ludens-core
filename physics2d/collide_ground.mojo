@@ -21,7 +21,7 @@ from geometry.gjk_distance import support_distance
 from geometry.vec import Real, Vec3, dot
 from collision.collider_set import ShapeKind
 from collision.manifold import ContactManifold, spread4_core
-from .collide_hull import _EXACT, _FACE_SLACK, _Cast, _Ends, _Flat, _best_face, _clip, _flat_flat, _is_flat, _most, _round_face, _round_flat
+from .collide_hull import Cast3, _EXACT, _FACE_SLACK, _Cast, _Ends, _Flat, _best_face, _clip, _flat_flat, _is_flat, _most, _round_face, _round_flat
 from .distance2d import CAST_TOLERANCE
 from .ground3 import Ground3, Tri3
 from .shape3d import Shape3
@@ -418,8 +418,15 @@ def collide_ground(a: Shape3, b: Shape3, spec: Real) -> ContactManifold[3]:
 
 
 def cast_ground(s: Shape3, d: Vec3, ground: Shape3) -> Optional[Real]:
-    """First fraction of `d` at which `s` touches a triangle that its centre
-    comes nearer to."""
+    """First fraction of `d` at which `s` touches `ground`."""
+    var c = cast_onto[False](s, d, ground)
+    return Optional(c.value().fraction) if c else None
+
+
+def cast_onto[leaves: Bool](s: Shape3, d: Vec3, ground: Shape3) -> Optional[Cast3]:
+    """The first touch of `s`, moved by `d` without turning, with a triangle:
+    of a field one that its centre comes nearer to. `leaves` as in
+    `cast_solid`; without it the same rule is for a mesh."""
     ref g = ground.ground()
     var center = _into(ground, s.c - ground.c)
     var way = _into(ground, d)
@@ -432,24 +439,30 @@ def cast_ground(s: Shape3, d: Vec3, ground: Shape3) -> Optional[Real]:
     var near = List[Int]()
     g.near(center + min(b[0], b[0] + way), center + max(b[1], b[1] + way), near)
     var best: Real = 2
+    var at_best = Cast3(2, center, center)  # in the frame of the ground
     var f = _Flat()
     for i in near:
         var t = g.tri(i)
         var h = dot(t.n, center - t.a)
         var by = dot(t.n, way)
-        if t.flat() or (by >= 0 if g.is_field else h * by >= 0):
+        if t.flat() or (by >= 0 if g.is_field else not leaves and h * by >= 0):
             continue
         f.put(t.a - center, t.b - center, t.c - center, t.n, 2)
         var at: Real = 0
+        var point = center
+        var normal = t.n if by < 0 else -t.n  # where the two overlap from the start
         for it in range(_CAST_ITERS):
             var moving = _Cast(a, way * at)
             var q = support_distance(moving, moving.radius(), f, 0)
-            if q.overlap:
+            if q.dist <= -moving.radius() if leaves else q.overlap:
+                point = center + q.pa
                 break
             var closing = dot(way, q.normal)
             if q.dist <= CAST_TOLERANCE:
                 if closing <= 0 and it == 0:
                     at = 2
+                point = center + (q.pa + q.pb) * Real(0.5)
+                normal = -q.normal
                 break
             if closing <= 0:
                 at = 2
@@ -458,5 +471,36 @@ def cast_ground(s: Shape3, d: Vec3, ground: Shape3) -> Optional[Real]:
             if at >= best or at > 1:
                 at = 2
                 break
-        best = min(best, at)
-    return None if best > 1 else Optional(best)
+        if at < best:
+            best = at
+            at_best = Cast3(at, point, normal)
+    if best > 1:
+        return None
+    return Cast3(best, ground.c + ground.turned(at_best.point), ground.turned(at_best.normal))
+
+
+def over_ground(s: Shape3, ground: Shape3) -> Bool:
+    """Does `s` overlap a triangle, or lie in the ground below a field?"""
+    ref g = ground.ground()
+    var center = _into(ground, s.c - ground.c)
+    var a = s
+    a.c = Vec3(0, 0, 0, 0)
+    a.a0 = _into(ground, s.a0)
+    a.a1 = _into(ground, s.a1)
+    a.a2 = _into(ground, s.a2)
+    var b = a.bounds()
+    var near = List[Int]()
+    g.near(center + b[0], center + b[1], near)
+    var f = _Flat()
+    var it = _Cast(a, a.c)
+    for i in near:
+        var t = g.tri(i)
+        if t.flat():
+            continue
+        var t0 = Tri3(t.a - center, t.b - center, t.c - center, t.n)
+        if g.is_field and dot(t0.n, t0.a) > 0 and _under(t0):
+            return True
+        f.put(t0.a, t0.b, t0.c, t0.n, 2)
+        if support_distance(it, it.radius(), f, 0).dist <= 0:
+            return True
+    return False

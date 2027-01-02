@@ -124,10 +124,8 @@ struct EntityPose(Copyable, ImplicitlyCopyable, Movable):
     var pos: Vec3
     var rot: Quat
 
-    @no_inline
     def then(self, local: Self) -> Self:
-        """The world pose of something at `local` in this frame. Not inlined: with fused multiply-add (arm, macOS) each
-        inlined copy may round differently, and "has it moved" compares results of different callers bit for bit."""
+        """The world pose of something at `local` in this frame ("has it moved" compares these bit for bit)."""
         return Self(self.pos + self.rot.rotate(local.pos), self.rot * local.rot)
 
     def same(self, o: Self) -> Bool:
@@ -637,7 +635,7 @@ struct _Reader(Movable):
 
     def real(mut self) raises WorldError -> Real:
         var bits = self.word()
-        var v = Pointer(to=bits).unsafe_bitcast[Float64]()[]
+        var v = Float64(from_bits=bits)
         if not isfinite(v) or not isfinite(Real(v)):
             raise Error("load: an entity's pose is not finite")
         return Real(v)

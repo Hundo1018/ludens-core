@@ -16,6 +16,7 @@ Dynamics per step (semi-implicit Euler):
     x += v·dt
 """
 
+from diag.bytes import FNV_OFFSET, fold
 from geometry.vec import Real
 from geometry.field import Field
 
@@ -43,7 +44,7 @@ struct DiffState2[F: Field](Copyable, ImplicitlyCopyable, Movable):
         self.vx = vx
         self.vy = vy
         self.step = 0
-        self.schedule = 14695981039346656037
+        self.schedule = FNV_OFFSET
 
 
 def _step2[F: Field](
@@ -54,7 +55,7 @@ def _step2[F: Field](
     if s.y.value() < 0:
         # spring-damper penalty: fy = k·(−y) − c·vy
         s.vy = s.vy + kdt * (F.zero() - s.y) - cdt * s.vy
-        s.schedule = (s.schedule ^ UInt64(s.step)) * 1099511628211
+        s.schedule = fold(s.schedule, UInt64(s.step))
     s.step += 1
     s.x = s.x + s.vx * dtf
     s.y = s.y + s.vy * dtf

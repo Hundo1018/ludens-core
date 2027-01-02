@@ -1,8 +1,7 @@
 # tier: integration
 """Degenerate contacts and zero / near-zero mass (ROADMAP 17.19 extreme row,
 audit follow-up 2026-12-14). The third extreme case, one island of 1e4
-bodies, is not here: a 25 x 25 x 16 block of touching boxes creeps and
-collapses (core #256), so that row of 17.19 stays open.
+bodies, takes minutes and is in `test_stress_large_island`.
 
 Degenerate contacts, each on the floor under gravity with default settings:
 
@@ -120,7 +119,7 @@ def run(mut sc: ContactScene6[QuatBody6], steps: Int) raises:
 
 def main() raises:
     var s = Suite("solver_extreme")
-    # Measured on x86-64 (comments only; FMA moves the last digits).
+    # Measured on x86-64 (comments only).
 
     # 1. spheres at one centre: separated 0.5994 m (2 r = 0.6) after 2 s
     var a = coincident_spheres()

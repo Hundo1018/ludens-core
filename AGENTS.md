@@ -9,7 +9,7 @@ ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟�
 
 2D 與 3D 是同一份程式的編譯期維度參數 `D`,不是兩套程式;每個實體各自設維度,執行期可降一維(取投影的影子)或升回原維度
 (ROADMAP 17.107,`docs/design/17.107-dimension-param.md`)。新的剛體、形狀、接觸、關節、查詢、角色程式依 `D` 寫一份;
-不要新增只有 2D 或只有 3D 的平行實作,也不要在 `physics2d`、`gameplay/character2d` 上加功能(它們會被 `D = 2` 的特化取代)。
+不要新增只有 2D 或只有 3D 的平行實作;`World[D]` 的查詢是 `physics2d/dim_query`,角色走在 `World[D]` 上用 `gameplay/world_walk`。
 
 ## 找功能
 
@@ -40,16 +40,16 @@ pixi run arch-check        # 分層/循環/私有名稱穿透檢查 + 測試 tie
 pixi run lint              # 約 5 秒的靜態檢查:AGENTS.md 程式規則、過時的程式名稱引用、ruff、shellcheck(scripts/lint.py)
 pixi run arch -- <cmd>     # 架構索引查詢:def NAME / impl TRAIT / uses MOD / deps MOD / raises PKG / check / tiers
 pixi run gate              # 變更的總閘門:整套測試 + 摘要 + 與 tests/golden/test_stdout.txt 比對
-pixi run gate -- --update-golden   # 接受本次輸出為新 golden(只在 linux x86-64 錄;arm64 以容差比對同一份,scripts/golden_tol.py)
+pixi run gate -- --update-golden   # 接受本次輸出為新 golden(哪個平台錄都一樣：每個平台逐位元比對同一份)
 LUDENS_TEST_JOBS=4 pixi run gate   # 同時跑 4 個測試檔(輸出依原順序印出,與循序執行逐位元相同)
 pixi run gate -- --selftest        # 測試閘門工具本身(golden、archindex)
 pixi run benchmark         # 重跑所有 bench,重新產生 BENCHMARK_REPORT.md
 ONLY="bench_x.mojo" pixi run benchmark   # 只重跑列出的 bench,其餘取 build/bench_out/ 快取(需先有一次完整執行)
 pixi run repro-probe       # 同 commit 連建兩次,比對 build/*.mojoc 校驗和(17.81)
 pixi run icount            # cachegrind 指令數(固定工作量,散佈約 4e-4;--selftest 注入 +10 %;--check 對 benchmarks/probes/icount_baseline.txt,CI 執行;--update 改基準)
-pixi run fp-probe          # 哪些目標 / 優化因子改變模擬位元(只有 FMA 有無與 -O0;17.76)
-pixi run fma-parity        # C-ABI 共享庫對原生 Mojo,在有 FMA 的 CPU(skylake)上建同一個世界,比對雜湊(box / capsule / hull;17.96)
-pixi run flag-policy       # 浮點旗標政策:工具鏈精確鎖定、x86-64 目標釘死、無 fast-math / -O(ARCHITECTURE §6;17.84)
+pixi run fp-probe          # 用 scripts/target_flags.py 的旗標時，CPU 型號與 -O0 / -O1 都不改變模擬位元；有一個不同就失敗(17.76、17.96)
+pixi run fma-parity        # C-ABI 共享庫對原生 Mojo,以有 FMA 的 CPU(skylake)為目標建同一個世界,比對雜湊(box / capsule / hull;17.96)
+pixi run flag-policy       # 浮點旗標政策:工具鏈精確鎖定、目標 CPU 與 `contract=off` 只寫在 scripts/target_flags.py、無 fast-math / -O(ARCHITECTURE §6;17.84)
 pixi run capi              # 建 C-ABI 共享庫 build/libludens.so(embed/capi.mojo;凍結清單 embed/abi_v0.txt)
 pixi run build-f64         # 以 f64 世界純量建全部套件到 build64/(scripts/build_f64.sh,約 1 分鐘;17.8)
 pixi run wheel             # 建 Python wheel build/dist/ludens-*.whl(python/;ctypes 包 C-ABI,內含 Mojo runtime)
@@ -120,9 +120,11 @@ GPU 測試與 bench 在無加速器的主機上自動跳過(`has_accelerator`);�
   `# tier: unit  (override: ...)`。
 - 檔名 `test_stress_*` → stress tier(目前尚無此類檔案)。
 - 行為不變的重構必須讓 golden 各段完全不變;新增測試檔會新增段落,確認後用 `--update-golden` 記錄。
-- golden 只有一份(x86-64,`tests/golden/test_stdout.txt`),x86-64 逐位元比對。linux-aarch64 / darwin-arm64 每晚以容差比對同一份
-  (`scripts/golden_tol.py`;因 FMA 超出容差的行列在 `tests/platform_lines.txt`,只比文字);PR 上只在改 `pixi.toml` / `pixi.lock`
-  或加 `portability` label 時跑,且只跑 linux-aarch64;macOS 只在每晚與手動觸發時跑,分 4 片(GitHub 的 macOS 機器常排不到)。夜間紅燈時，確定是平台差異才把 compare 印出的那行加進 `tests/platform_lines.txt`。
+- golden 只有一份(`tests/golden/test_stdout.txt`),linux x86-64、linux-aarch64、darwin-arm64 都逐位元比對：`scripts/target_flags.py` 關掉編譯器自動把
+  `a * b + c` 合併成一次捨入(`--fp-mode contract=off`;17.96)。新的腳本要編譯會拿來比對的程式時，旗標從那裡取，不要自己寫 `--target-cpu`。
+  需要合併捨入的地方在程式裡明寫 `std.math.fma`。
+- arm64 每晚跑；PR 上只在改 `pixi.toml` / `pixi.lock`、改測試檔或加 `portability` label 時跑,且只跑 linux-aarch64;macOS 只在每晚與手動觸發時跑,分 4 片(GitHub 的 macOS 機器常排不到)。
+  只有 arm64 紅燈時，原因不再是合併捨入：先查 `std.math` 的函式(平台的 libm 不同)、`SIMD` 寬度與執行緒數。
 - 測試骨架:
 
 ```mojo

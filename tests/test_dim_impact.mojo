@@ -4,8 +4,7 @@
 
   1. Boxes, planks and columns that fall 0.1, 1 and 5 m, exactly level, stay
      level: on a 3D floor, on a plate and a tile map that lie flat, on a 2D
-     floor and a row of tiles seen from the side, in `World[2]` and in
-     `World2`. The contact points of a pair were solved once each per
+     floor and a row of tiles seen from the side, and in `World[2]`. The contact points of a pair were solved once each per
      substep, the first took most of the impact, and a column 1 m high that
      fell 1 m got 4.4 rad/s and lay on the floor in the end.
   2. Without gravity, on a slab of 1 to 1000 times the density that floats
@@ -24,7 +23,6 @@ from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
 from physics2d.dim_world import Material, Shape3, World
 from physics2d.dim_mixed import MixedWorld
-from physics2d.world2d import World2
 
 comptime DT: Real = Real(1) / 60
 comptime DEG: Real = 3.14159265 / 180
@@ -66,30 +64,19 @@ def drop_3d(floor: Int, h: Vec3, drop: Real) raises -> Real:
     return tilt_of(low)
 
 
-def drop_2d(old: Bool, tiles: Bool, h: Vec2, drop: Real) raises -> Real:
+def drop_2d(tiles: Bool, h: Vec2, drop: Real) raises -> Real:
     var low: Real = 1
     var floor = Poly2.box(5, 0.5)
     var box = Poly2.box(h[0], h[1])
-    if old:
-        var w = World2(Vec2(0, -10))
-        if tiles:
-            w.set_tiles(sheet(Vec2(-5, -1), 0.5, 20, 2))
-        else:
-            _ = w.add_body(floor, Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
-        var i = w.add_body(box, Vec2(0, h[1] + drop), Rot2.identity(), Motion.dynamic, 1).slot
-        for _ in range(180):
-            w.step(DT)
-            low = min(low, w.q[i].c)
+    var w = World[2](Vec2(0, -10))
+    if tiles:
+        w.set_tiles(sheet(Vec2(-5, -1), 0.5, 20, 2))
     else:
-        var w = World[2](Vec2(0, -10))
-        if tiles:
-            w.set_tiles(sheet(Vec2(-5, -1), 0.5, 20, 2))
-        else:
-            _ = w.add_body(floor, Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
-        var i = w.add_body(box, Vec2(0, h[1] + drop), Rot2.identity(), Motion.dynamic, 1).slot
-        for _ in range(180):
-            w.step(DT)
-            low = min(low, w.q[i].c)
+        _ = w.add_body(floor, Vec2(0, -0.5), Rot2.identity(), Motion.static, 1)
+    var i = w.add_body(box, Vec2(0, h[1] + drop), Rot2.identity(), Motion.dynamic, 1).slot
+    for _ in range(180):
+        w.step(DT)
+        low = min(low, w.q[i].c)
     return tilt_of(low)
 
 
@@ -133,12 +120,12 @@ def main() raises:
     var drops = [Real(0.1), Real(1), Real(5)]
 
     # 1. level drops
-    for floor in range(9):
-        var name = ["a 3D floor", "a plate", "tiles that lie flat", "a 2D floor from the side", "a row of tiles from the side", "the floor of World[2]", "the floor of World2", "tiles in World[2]", "tiles in World2"][floor]
+    for floor in range(7):
+        var name = ["a 3D floor", "a plate", "tiles that lie flat", "a 2D floor from the side", "a row of tiles from the side", "the floor of World[2]", "tiles in World[2]"][floor]
         var most: Real = 0
         for h in sizes:
             for d in drops:
-                most = max(most, drop_3d(floor, h, d) if floor < 5 else drop_2d(floor % 2 == 0, floor > 6, Vec2(h[0], h[2]), d))
+                most = max(most, drop_3d(floor, h, d) if floor < 5 else drop_2d(floor > 5, Vec2(h[0], h[2]), d))
         s.check(most < 1, String("15 level boxes that fall on ", name, ": lean at most ", most, " degrees"))
 
     # 2. on something that moves
