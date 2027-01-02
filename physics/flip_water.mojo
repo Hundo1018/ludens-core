@@ -46,6 +46,18 @@ One `step(dt)`:
     a thrown box lost up to 24 % of its momentum to nobody. On the level faces
     the covered part is scaled to the solid's true volume, for its buoyancy.
 
+  * A solid that fits between the grid's nodes (`_fits_between`) is covered by
+    volume: of each face, its part of the cell around that face. The parts add
+    up to its volume along every axis, wherever it is. Measured at the nodes it
+    was as good as not there, and the water had to throw it aside to make room:
+    a ball of 0.6 cells rose at up to 34 times what theory says.
+  * The grid has no water fine enough to flow round such a solid, and so lacks
+    the mass of that water. In theory a ball moves half of what it displaces
+    with it (a cylinder all of it; Lamb), 1 / (D - 1) of its volume. A ball
+    that fills the share s of its cells gives the grid's water s / (D - s) of
+    it, by the potential flow in and round a ball of the same share; `_shares`
+    adds the rest to the body for the solve and hands its momentum to the water.
+
 Not resolved: a solid thinner than a cell does not hold the water back.
 
 `test_flip3`: still water stays still and hydrostatic; a dam break in a
@@ -64,8 +76,10 @@ comptime _MOST_SOLVES = 500  # of a step's pressure: 48,000 steps of random tank
 comptime _AIR = 0
 comptime _WATER = 1
 comptime _SKIN: Real = 0.05  # cells
+comptime _MOST_POINTS = 8192  # in the box round a solid that is covered by volume
 comptime _THETA_MIN: Real = 0.1
 comptime _NEAR = 2  # cells: how far a face's owed momentum is spread
+comptime _FEW: Real = 2.5  # cells: of a ball this wide, the cover at the nodes and the one by volume are as far from theory
 comptime _CALM: Real = 0.98  # with solids `flip` is this much less: `_owed` ends a leak of momentum that also calmed still water
 comptime _REACH: Real = 0.33  # cells: how far past the nearest particle the water goes, seen from an air cell's centre
 
@@ -150,6 +164,10 @@ trait FluidSolids:
         """Its volume (area in 2-D), or 0 to go by the grid's estimate, which a static solid can."""
         ...
 
+    def widths(self, k: Int) -> Vec3:
+        """How wide it is along axes of its own. Not used where `volume` is 0."""
+        ...
+
 
 @fieldwise_init
 struct NoSolids(FluidSolids, ImplicitlyCopyable, Movable):
@@ -164,6 +182,9 @@ struct NoSolids(FluidSolids, ImplicitlyCopyable, Movable):
 
     def volume(self, k: Int) -> Real:
         return 0
+
+    def widths(self, k: Int) -> Vec3:
+        return Vec3(0)
 
 
 # -- covered fractions ------------------------------------------------------------------
@@ -281,6 +302,35 @@ struct _Cover(ImplicitlyCopyable, Movable):
     var face: Int
     var body: Int
     var s: Real
+    var at: Vec3  # where the push on that part acts
+    var by_volume: Bool
+
+
+@fieldwise_init
+struct _Grain(ImplicitlyCopyable, Movable):
+    """A point of solid `body` that is covered by volume, for `part` of a cell, `size` wide."""
+
+    var at: Vec3
+    var part: Real
+    var size: Real
+    var body: Int
+
+
+struct _Cut(Movable):
+    """What the solids leave of the grid."""
+
+    var open: List[List[Real]]  # fraction of every face that water can cross, by axis
+    var covers: List[_Cover]  # what covers the rest, in the order of the bodies
+    var solid: List[Real]  # solid part of every cell
+    var thick: List[Real]  # the same, of the solids that are covered at the nodes
+    var grains: List[_Grain]  # of the solids that are covered by volume, in the order of the bodies
+
+    def __init__(out self):
+        self.open = List[List[Real]]()
+        self.covers = List[_Cover]()
+        self.solid = List[Real]()
+        self.thick = List[Real]()
+        self.grains = List[_Grain]()
 
 
 struct FlipWater[D: Int](Copyable, Movable):
@@ -470,6 +520,9 @@ struct FlipWater[D: Int](Copyable, Movable):
         var z = Real(k) + (Real(0) if axis == 2 else Real(0.5))
         return Vec3(x * self.dx, y * self.dx, z * self.dx if Self.D == 3 else 0, 0)
 
+    def _cell_volume(self) -> Real:
+        return self.dx * self.dx * self.dx if Self.D == 3 else self.dx * self.dx
+
     def _face_cell(self, axis: Int, q: Int) -> Tuple[Int, Int, Int]:
         """(i, j, k) of the cell whose low face is `q`."""
         var w = self.nx + 1 if axis == 0 else self.nx
@@ -486,18 +539,19 @@ struct FlipWater[D: Int](Copyable, Movable):
         var b = Int(floor(min(hi / self.dx, Real(n + 2)))) + 2
         return (max(a, 0), min(b, n))
 
-    def _cover[S: FluidSolids](self, solids: S, bodies: List[FluidBody], mut open: List[List[Real]], mut covers: List[_Cover], mut solid: List[Real]):
+    def _cover[S: FluidSolids](self, solids: S, bodies: List[FluidBody]) -> _Cut:
         """The open fraction of every face, what covers the rest, and the solid part of every cell.
 
         The grid sees a solid with its edges cut and its curves flattened, 3 to 4 % small for one of 6 cells. `volume`
         corrects that: every covered fraction of the solid is scaled so that they add up to its volume, and so do the push
         it gets and the water it moves aside."""
-        open.clear()
+        var cut = _Cut()
         for a in range(Self.D):
-            open.append(List[Real](length=len(self.u) if a == 0 else (len(self.v) if a == 1 else len(self.w)), fill=1))
-        solid = List[Real](length=len(self.mark), fill=0)
+            cut.open.append(List[Real](length=len(self.u) if a == 0 else (len(self.v) if a == 1 else len(self.w)), fill=1))
+        cut.solid = List[Real](length=len(self.mark), fill=0)
+        cut.thick = List[Real](length=len(self.mark), fill=0)
         var skin = _SKIN * self.dx
-        var cell = self.dx * self.dx * self.dx if Self.D == 3 else self.dx * self.dx
+        var cell = self._cell_volume()
         var size = [self.nx, self.ny, self.nz]
         for b in range(len(bodies)):
             ref body = bodies[b]
@@ -512,6 +566,9 @@ struct FlipWater[D: Int](Copyable, Movable):
             for a in range(Self.D):
                 outside = outside or not (lo[a] - slack < Real(size[a]) * self.dx) or not (hi[a] + slack > 0)
             if outside:
+                continue
+            if vol > 0 and self._fits_between(solids.widths(b)):
+                self._cover_volume(solids, b, body, vol, lo - Vec3(slack), hi + Vec3(slack), cut)
                 continue
             var ri = self._range(lo[0] - slack, hi[0] + slack, self.nx, whole)
             var rj = self._range(lo[1] - slack, hi[1] + slack, self.ny, whole)
@@ -528,7 +585,7 @@ struct FlipWater[D: Int](Copyable, Movable):
                         dist.append(solids.probe(b, body.to_shape(at))[0])
             var sj = ni + 1
             var sk = (ni + 1) * (nj + 1)
-            var first = len(covers)
+            var first = len(cut.covers)
             var sum = Real(0)
             for a in range(Self.D):
                 var n1 = sj if a == 0 else 1
@@ -555,8 +612,8 @@ struct FlipWater[D: Int](Copyable, Movable):
                             ):
                                 continue
                             var q = self._face(a, fi, fj, fk)
-                            open[a][q] = max(open[a][q] - t, Real(0))
-                            covers.append(_Cover(a, q, b, t))
+                            cut.open[a][q] = max(cut.open[a][q] - t, Real(0))
+                            cut.covers.append(_Cover(a, q, b, t, self._face_point(a, fi, fj, fk), False))
             for k in range(nk):
                 for j in range(nj):
                     for i in range(ni):
@@ -567,14 +624,16 @@ struct FlipWater[D: Int](Copyable, Movable):
                             continue
                         var n = (k * (nj + 1) + j) * (ni + 1) + i
                         var c = (ck * self.ny + cj) * self.nx + ci
-                        solid[c] = min(solid[c] + self._part(dist, n, sj, sk), Real(1))
+                        var part = self._part(dist, n, sj, sk)
+                        cut.solid[c] = min(cut.solid[c] + part, Real(1))
+                        cut.thick[c] = min(cut.thick[c] + part, Real(1))
             if body.inv_mass > 0:
                 # Lying flat on the tank's floor or on another solid it would have no water under it and be held down by
                 # what is above. Water does get there, so the side faces of the lowest layer let the pressure through.
-                for e in range(first, len(covers)):
-                    var a = covers[e].axis
-                    var q = covers[e].face
-                    if a == 1 or open[a][q] > 0:
+                for e in range(first, len(cut.covers)):
+                    var a = cut.covers[e].axis
+                    var q = cut.covers[e].face
+                    if a == 1 or cut.open[a][q] > 0:
                         continue
                     var c = self._face_cell(a, q)
                     var on = c[0] if a == 0 else c[2]
@@ -582,13 +641,105 @@ struct FlipWater[D: Int](Copyable, Movable):
                         continue
                     var low = self._face(1, c[0], c[1], c[2])
                     var beside = low - (1 if a == 0 else self.nx * (self.ny + 1))
-                    if c[1] == 0 or covers[e].s < 1 or (open[1][low] > 0 and open[1][beside] > 0):
-                        open[a][q] = _SEEP
+                    if c[1] == 0 or cut.covers[e].s < 1 or (cut.open[1][low] > 0 and cut.open[1][beside] > 0):
+                        cut.open[a][q] = _SEEP
             if whole and sum > 0:
                 var fix = min(max(vol / (sum * cell), Real(0.5)), Real(2))
-                for e in range(first, len(covers)):
-                    if covers[e].axis == 1:
-                        covers[e].s *= fix
+                for e in range(first, len(cut.covers)):
+                    if cut.covers[e].axis == 1:
+                        cut.covers[e].s *= fix
+        return cut^
+
+    def _fits_between(self, widths: Vec3) -> Bool:
+        """Whether a solid is so small that the nodes of the grid can miss it: along its narrowest width there need not be
+        a node in it (drawn in by `_SKIN`), or it is a ball or a rod of less than `_FEW` cells."""
+        var a = widths[0]
+        var b = widths[1]
+        comptime if Self.D == 3:
+            # the two narrowest
+            var c = widths[2]
+            if c < max(a, b):
+                b = min(a, b)
+                a = c
+        return min(a, b) < (1 + 2 * _SKIN) * self.dx or a * b < _FEW * _FEW * self.dx * self.dx
+
+    def _cover_volume[S: FluidSolids](self, solids: S, b: Int, body: FluidBody, vol: Real, lo: Vec3, hi: Vec3, mut cut: _Cut):
+        """What solid `b`, between `lo` and `hi`, covers of a face is its part of the cell around that face, half a cell to
+        either side; the push on that part acts at the part's centre. The parts are counted on points, a quarter of the
+        narrowest width apart where that takes no more than `_MOST_POINTS`, and scaled to add up to `vol`."""
+        var w = solids.widths(b)
+        var narrow = min(w[0], w[1]) if Self.D == 2 else min(w[0], min(w[1], w[2]))
+        var n = 2  # points to a cell, even: half a cell holds whole ones
+        while n < 16 and 4 * self.dx > narrow * Real(n):
+            n += 2
+        var p0 = SIMD[DType.int32, 4](0)
+        var p1 = SIMD[DType.int32, 4](1)
+        while True:
+            var points = 1
+            for a in range(Self.D):
+                p0[a] = Int32(floor(lo[a] / self.dx * Real(n)))
+                p1[a] = Int32(floor(hi[a] / self.dx * Real(n))) + 1
+                points *= Int(p1[a] - p0[a])
+            if points <= _MOST_POINTS or n == 2:
+                break
+            n -= 2
+        # the cells it can reach: list D is the grid's own, list a the cells round the faces across axis a
+        var c0 = SIMD[DType.int32, 4](0)
+        var cn = SIMD[DType.int32, 4](1)
+        for a in range(Self.D):
+            c0[a] = Int32(floor(lo[a] / self.dx)) - 1
+            cn[a] = Int32(floor(hi[a] / self.dx)) + 3 - c0[a]
+        var cells = Int(cn[0] * cn[1] * cn[2])
+        var part = List[Real](length=cells * (Self.D + 1), fill=0)
+        var mid = List[Vec3](length=cells * Self.D, fill=Vec3(0))
+        var h = self.dx / Real(n)
+        var sum = Real(0)
+        var first = len(cut.grains)
+        for k in range(Int(p0[2]), Int(p1[2])):
+            for j in range(Int(p0[1]), Int(p1[1])):
+                for i in range(Int(p0[0]), Int(p1[0])):
+                    var x = Vec3((Real(i) + 0.5) * h, (Real(j) + 0.5) * h, (Real(k) + 0.5) * h if Self.D == 3 else 0, 0)
+                    var t = min(max(0.5 - solids.probe(b, body.to_shape(x))[0] / h, Real(0)), Real(1))
+                    if t <= 0:
+                        continue
+                    sum += t
+                    if x[0] < 0 or x[1] < 0 or x[2] < 0 or x[0] > Real(self.nx) * self.dx or x[1] > Real(self.ny) * self.dx or x[2] > Real(self.nz) * self.dx:
+                        continue
+                    cut.grains.append(_Grain(x, t, h, b))
+                    var p = SIMD[DType.int32, 4](Int32(i), Int32(j), Int32(k), 0)
+                    for a in range(Self.D + 1):
+                        var c = SIMD[DType.int32, 4](0)
+                        for e in range(Self.D):
+                            c[e] = Int32((Int(p[e]) + (n // 2 if e == a else 0)) // n) - c0[e]
+                        var q = a * cells + Int((c[2] * cn[1] + c[1]) * cn[0] + c[0])
+                        part[q] += t
+                        if a < Self.D:
+                            mid[q] += x * t
+        if not (sum > 0):
+            return
+        var unit = vol / (sum * self._cell_volume())
+        for g in range(first, len(cut.grains)):
+            cut.grains[g].part *= unit
+        for a in range(Self.D + 1):
+            for q in range(cells):
+                var t = part[a * cells + q]
+                if t <= 0:
+                    continue
+                var i = q % Int(cn[0]) + Int(c0[0])
+                var j = (q // Int(cn[0])) % Int(cn[1]) + Int(c0[1])
+                var k = q // Int(cn[0] * cn[1]) + Int(c0[2])
+                if (
+                    i < 0 or j < 0 or k < 0 or i >= self.nx + (1 if a == 0 else 0) or j >= self.ny + (1 if a == 1 else 0)
+                    or k >= self.nz + (1 if a == 2 and Self.D == 3 else 0)
+                ):
+                    continue
+                if a == Self.D:
+                    var c = (k * self.ny + j) * self.nx + i
+                    cut.solid[c] = min(cut.solid[c] + t * unit, Real(1))
+                    continue
+                var f = self._face(a, i, j, k)
+                cut.open[a][f] = max(cut.open[a][f] - t * unit, Real(0))
+                cut.covers.append(_Cover(a, f, b, t * unit, mid[a * cells + q] / t, True))
 
     def _part(self, dist: List[Real], n: Int, sj: Int, sk: Int) -> Real:
         """The solid part of the cell whose lowest node is `n`: 2^D parts, each cut by a plane at its centre's distance."""
@@ -894,8 +1045,10 @@ struct FlipWater[D: Int](Copyable, Movable):
                     op.x[q] = self.p[c]
                     self._weigh(op, q, i, j, k, open, phi)
                     free = free or op.grids[0].leak[q] > 0
+        var share = List[Real]()
         if solid:
-            self._couple(dt, covers, bodies, op)
+            share = self._shares(covers, bodies)
+            self._couple(dt, covers, bodies, share, op)
             if not free:
                 # no surface: the pressure is known up to a constant, and only a net inflow of 0 can be met
                 op.balance()
@@ -930,11 +1083,13 @@ struct FlipWater[D: Int](Copyable, Movable):
                             self.v[f] -= s * dp
                         else:
                             self.w[f] -= s * dp
-        # the bodies' share: dt rho dx^(D-1) J p
+        # the push on the bodies: dt rho dx^(D-1) J p
         var unit = dt * self.density * (self.dx * self.dx if Self.D == 3 else self.dx)
         for b in range(len(op.bodies)):
             var h = op.bodies[b].rows.gather(op.x)
-            bodies[b].push(h[0] * unit, h[1] * unit)
+            bodies[b].push(h[0] * unit * share[b], h[1] * unit * share[b])
+            if share[b] != 1:
+                self._give_back(b, h[0] * unit * (1 - share[b]), covers, open)
         return r
 
     @staticmethod
@@ -960,12 +1115,128 @@ struct FlipWater[D: Int](Copyable, Movable):
                 else:
                     op.grids[0].leak[q] += o / self._theta(phi[nb]) if len(phi) > 0 else o
 
-    def _couple(self, dt: Real, covers: List[_Cover], bodies: List[FluidBody], mut op: BoxPoisson[Self.D]):
+    def _at_surface(self, phi: List[Real], mut cut: _Cut):
+        """What a solid covered by volume covers of a face between water and air: with the surface the part th of the way from
+        the one centre to the other, its volume under the surface over th. The pressure falls to 0 over th, so in still
+        water that is a push of rho g times the volume under water. What sticks out of the water is not pushed."""
+        var first = 0  # the grains of the cover's body; both lists are in the order of the bodies
+        var end = 0
+        for e in range(len(cut.covers)):
+            if not cut.covers[e].by_volume:
+                continue
+            if end == 0 or cut.grains[first].body != cut.covers[e].body:
+                first = end
+                while cut.grains[first].body != cut.covers[e].body:
+                    first += 1
+                end = first
+                while end < len(cut.grains) and cut.grains[end].body == cut.covers[e].body:
+                    end += 1
+            var a = cut.covers[e].axis
+            var f = cut.covers[e].face
+            var at = self._face_cell(a, f)
+            var on = at[0] if a == 0 else (at[1] if a == 1 else at[2])
+            if on == 0 or on == (self.nx if a == 0 else (self.ny if a == 1 else self.nz)):
+                continue
+            var hi = (at[2] * self.ny + at[1]) * self.nx + at[0]
+            var lo = hi - self._cell_step(a)
+            if (self.mark[lo] == _WATER) == (self.mark[hi] == _WATER):
+                continue
+            var air = hi if self.mark[lo] == _WATER else lo
+            if cut.thick[air] >= 0.5:
+                continue
+            var th = self._theta(phi[air])
+            var corner = Vec3(Real(at[0]), Real(at[1]), Real(at[2]), 0)
+            var sum = Real(0)
+            var mid = Vec3(0)
+            for q in range(first, end):
+                ref g = cut.grains[q]
+                var near = True
+                for d in range(Self.D):
+                    var u = g.at[d] / self.dx - corner[d]
+                    near = near and (abs(u) <= 0.5 if d == a else (u >= 0 and u < 1))
+                if not near:
+                    continue
+                var far = g.at[a] / self.dx - Real(on)  # from the face, towards the air
+                far = 0.5 + (far if air == hi else -far)
+                var t = g.part * min(max((th - far) * self.dx / g.size + 0.5, Real(0)), Real(1))
+                sum += t
+                mid += g.at * t
+            var s = sum / th
+            cut.open[a][f] = min(max(cut.open[a][f] + cut.covers[e].s - s, Real(0)), Real(1))
+            cut.covers[e].s = s
+            if sum > 0:
+                cut.covers[e].at = mid / sum
+
+    def _off_solids(self, mut cut: _Cut):
+        """What a solid covered by volume covers of a face with a wall of the tank or another solid behind it counts on the
+        next face away from there. Left where it is, only the pressure on its open side would act on it, and a capsule of
+        0.73 times the water's density that stood on the floor stayed there."""
+        for e in range(len(cut.covers)):
+            if not cut.covers[e].by_volume:
+                continue
+            var a = cut.covers[e].axis
+            var at = self._face_cell(a, cut.covers[e].face)
+            var on = at[0] if a == 0 else (at[1] if a == 1 else at[2])
+            var n = self.nx if a == 0 else (self.ny if a == 1 else self.nz)
+            var hi = (at[2] * self.ny + at[1]) * self.nx + at[0]
+            var lo = hi - self._cell_step(a)
+            var shut_hi = on == n or self.mark[hi] != _WATER and cut.thick[hi] >= 0.5
+            var shut_lo = on == 0 or self.mark[lo] != _WATER and cut.thick[lo] >= 0.5
+            if shut_lo and not shut_hi and on < n:
+                cut.covers[e].face += self._face_step(a)
+            elif shut_hi and not shut_lo and on > 0:
+                cut.covers[e].face -= self._face_step(a)
+
+    def _wets(self, c: _Cover) -> Bool:
+        """Whether there is water on a side of the face."""
+        var at = self._face_cell(c.axis, c.face)
+        var on = at[0] if c.axis == 0 else (at[1] if c.axis == 1 else at[2])
+        var n = self.nx if c.axis == 0 else (self.ny if c.axis == 1 else self.nz)
+        var hi = (at[2] * self.ny + at[1]) * self.nx + at[0]
+        return (on < n and self.mark[hi] == _WATER) or (on > 0 and self.mark[hi - self._cell_step(c.axis)] == _WATER)
+
+    def _shares(self, covers: List[_Cover], bodies: List[FluidBody]) -> List[Real]:
+        """How much of the pressure's push P each body takes up: 1, but for one covered by volume the water that the grid
+        lacks moves with it (module note). That water, c times the displaced W = rho V, pushes back with c W (du - dv),
+        where du = P / W is what the same pressure gives the water there. So m dv = P + c W (du - dv), which is
+        m dv = P (1 + c) / (1 + c W / m): less than P for a light body, more for a heavy one."""
+        var wet = List[Real](length=len(bodies), fill=0)
+        var has = List[Real](length=len(bodies), fill=0)
+        for c in covers:
+            if c.by_volume and bodies[c.body].inv_mass > 0 and self._wets(c):
+                var s = min(c.s, Real(1))
+                wet[c.body] += s
+                has[c.body] += s * s / (Real(Self.D) - s)
+        var out = List[Real](length=len(bodies), fill=1)
+        for b in range(len(bodies)):
+            if wet[b] > 0:
+                var lacks = max(1 / Real(Self.D - 1) - has[b] / wet[b], Real(0))
+                out[b] = (1 + lacks) / (1 + lacks * wet[b] / Real(Self.D) * self.density * self._cell_volume() * bodies[b].inv_mass)
+        return out^
+
+    def _give_back(mut self, b: Int, push: Vec3, covers: List[_Cover], open: List[List[Real]]):
+        """The part `push` of the pressure's push that body `b` did not take up, to the water on the faces it covers."""
+        var room = Vec3(0)
+        for c in covers:
+            if c.body == b and open[c.axis][c.face] > _SEEP:
+                room[c.axis] += c.s * open[c.axis][c.face]
+        for c in covers:
+            if c.body != b or open[c.axis][c.face] <= _SEEP or not (room[c.axis] > 1e-3):
+                continue
+            var dv = push[c.axis] * c.s / (room[c.axis] * self.density * self._cell_volume())
+            if c.axis == 0:
+                self.u[c.face] += dv
+            elif c.axis == 1:
+                self.v[c.face] += dv
+            else:
+                self.w[c.face] += dv
+
+    def _couple(self, dt: Real, covers: List[_Cover], bodies: List[FluidBody], share: List[Real], mut op: BoxPoisson[Self.D]):
         """The bodies' terms: their velocity in the divergence, their mass in the matrix."""
-        var scale = self.density * (self.dx * self.dx * self.dx if Self.D == 3 else self.dx * self.dx)
         var line = List[Int](length=len(op.rhs), fill=-1)
         var e = 0
         for b in range(len(bodies)):
+            var scale = self.density * self._cell_volume() * share[b]
             var c = BodyTerm(bodies[b].inv_mass * scale, bodies[b].ix * scale, bodies[b].iy * scale, bodies[b].iz * scale)
             while e < len(covers) and covers[e].body == b:
                 var a = covers[e].axis
@@ -973,7 +1244,7 @@ struct FlipWater[D: Int](Copyable, Movable):
                 var on = at[0] if a == 0 else (at[1] if a == 1 else at[2])
                 var n = self.nx if a == 0 else (self.ny if a == 1 else self.nz)
                 var cell = (at[2] * self.ny + at[1]) * self.nx + at[0]
-                var fp = self._face_point(a, at[0], at[1], at[2])
+                var fp = covers[e].at
                 var axis = Vec3(Real(1) if a == 0 else Real(0), Real(1) if a == 1 else Real(0), Real(1) if a == 2 else Real(0), 0)
                 var arm = cross(fp - bodies[b].pos, axis)
                 var speed = dot(bodies[b].at(fp), axis)
@@ -1047,12 +1318,17 @@ struct FlipWater[D: Int](Copyable, Movable):
         A face's change of velocity acts on the open part of the face in the solve, but on the weight of the particles
         around it when they take it over. The difference, summed over the faces, is momentum from nowhere: 3 % of a thrown
         box of 12 cells, 19 % of one of 6 in 3-D, 80 % of a light slow one. It is handed to the water within `_NEAR` cells
-        in proportion to its weight, so the sum is exact. What gravity did is left out: still and falling water owe nothing."""
+        in proportion to its weight, so the sum is exact. What gravity did is left out: still and falling water owe nothing.
+
+        Where less water is near than the mass that was counted wrong, its velocity would change by more than the pressure
+        changed any near it, and the next step starts from there: a few particles squeezed between solids went from 10 to
+        5,000 m/s in half a second. There the sum is divided by that mass instead, and is no longer exact."""
         var n = len(now)
         if axis >= Self.D:
             return now.copy()
         var due = List[Real](length=n, fill=0)
         var takes = List[Real](length=n, fill=0)
+        var wrong = List[Real](length=n, fill=0)
         var w = self.nx + (1 if axis == 0 else 0)
         var h = self.ny + (1 if axis == 1 else 0)
         var last = self.nx if axis == 0 else (self.ny if axis == 1 else self.nz)
@@ -1083,10 +1359,12 @@ struct FlipWater[D: Int](Copyable, Movable):
                         elif self.mark[hi] != _WATER:
                             a *= got  # no pressure acts here: only the covered part owes
                     due[q] = (a - got) * d
+                    wrong[q] = abs(a - got)
         var near = takes.copy()
         self._blur(axis, near)
+        self._blur(axis, wrong)
         for q in range(n):
-            due[q] = due[q] / near[q] if near[q] > 1e-6 else Real(0)
+            due[q] = due[q] / max(near[q], wrong[q]) if near[q] > 1e-6 else Real(0)
         self._blur(axis, due)
         for q in range(n):
             due[q] = now[q] + (due[q] if takes[q] > 0 else Real(0))
@@ -1103,20 +1381,18 @@ struct FlipWater[D: Int](Copyable, Movable):
         the water's gravity, takes the pressure, and is moved along; its `impulse` and `spin` are the water's part."""
         if not (dt > 0):
             raise Error("FlipWater.step: dt must be > 0")
-        var open = List[List[Real]]()
-        var covers = List[_Cover]()
-        var solid = List[Real]()
+        var cut = _Cut()
         self._advect(dt)
         if len(bodies) > 0:
             for b in range(len(bodies)):
                 bodies[b].move(dt)
-            self._cover(solids, bodies, open, covers, solid)
-            self._push_out(solids, bodies, covers)
+            cut = self._cover(solids, bodies)
+            self._push_out(solids, bodies, cut.covers)
             self._mark()
             var gap = self._surface()
-            self._flood(open, solid, gap)
-            self._spread(open, solid, gap)
-            self._push_out(solids, bodies, covers)
+            self._flood(cut.open, cut.solid, gap)
+            self._spread(cut.open, cut.solid, gap)
+            self._push_out(solids, bodies, cut.covers)
         var weight = self._to_grid()
         var u0 = self.u.copy()
         var v0 = self.v.copy()
@@ -1132,17 +1408,19 @@ struct FlipWater[D: Int](Copyable, Movable):
         var phi = List[Real]()
         if len(bodies) > 0:
             phi = self._surface()
-            self._flood(open, solid, phi)
-        self.last = self._project(dt, open, covers, phi, bodies)
+            self._flood(cut.open, cut.solid, phi)
+            self._at_surface(phi, cut)
+            self._off_solids(cut)
+        self.last = self._project(dt, cut.open, cut.covers, phi, bodies)
         self._walls()
         if len(bodies) > 0:
-            self._solid_faces(open, covers, bodies)
+            self._solid_faces(cut.open, cut.covers, bodies)
         var told = List[List[Real]]()
         if len(bodies) > 0:
             told = [
-                self._owed(0, dt, open, phi, weight[0], u0, self.u),
-                self._owed(1, dt, open, phi, weight[1], v0, self.v),
-                self._owed(2, dt, open, phi, weight[2], w0, self.w),
+                self._owed(0, dt, cut.open, phi, weight[0], u0, self.u),
+                self._owed(1, dt, cut.open, phi, weight[1], v0, self.v),
+                self._owed(2, dt, cut.open, phi, weight[2], w0, self.w),
             ]
         var flip = self.flip * _CALM if len(bodies) > 0 else self.flip
         for k in range(len(self.px)):
