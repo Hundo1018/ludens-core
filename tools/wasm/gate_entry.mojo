@@ -32,7 +32,6 @@ from physics2d.tile2d import TileGrid2, Tile
 from physics2d.dim_joint import AxisDrive, JointDef
 from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
 from physics2d.dim_world import Shape3
-from physics2d.shape2d import Poly2, Rot2
 from geometry.quat import Quat
 from embed.capi import (
     Handle,
