@@ -1,4 +1,4 @@
-# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
+# tier: component
 """One collider as a row, and its shape's own data copied to another set (ROADMAP 17.43): what an undo step keeps.
 
   1. Every per-collider list of `ColliderSet` is a field of `ColliderRow`, or named below with the reason it is not. A
