@@ -22,11 +22,11 @@ Measured minima are printed for the golden file.
 """
 
 from harness.runner import Suite
-from geometry.vec import Real, Vec3
+from geometry.vec import Real, Vec2, Vec3
 from std.math import cos, sin, pi
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import NavMesh, bake_navmesh
-from nav.crowd import Crowd, CrowdParams, Avoidance, Orca, SampledRvo, SocialForce
+from nav.crowd import Avoider, Crowd, CrowdParams, Avoidance, Orca, SampledRvo, SocialForce
 
 
 def _v(x: Real, y: Real, z: Real) -> Vec3:
@@ -223,6 +223,24 @@ def main() raises:
         if cj.all_arrived():
             break
     s.check(crossed and cj.all_arrived(), "jump: agent crosses the gap and arrives")
+
+    # ---- the avoider alone, on the caller's lists ----
+    # Two agents head-on, a third far off, all of them outside the grid's rectangle: the far one keeps its way, and
+    # the pair is steered exactly as by a grid that covers everybody.
+    var at: List[Vec2] = [Vec2(20, 20), Vec2(21, 20.1), Vec2(40, 20)]
+    var going: List[Vec2] = [Vec2(1.4, 0), Vec2(-1.4, 0), Vec2(0, 1.4)]
+    var wide = List[Real](length=3, fill=R)
+    var fast = List[Real](length=3, fill=Real(1.4))
+    var small = Avoider[Orca](Orca(), CrowdParams.default())
+    small.solve(Vec2(0), Vec2(5, 5), at, going, wide, fast, going, DT)
+    var large = Avoider[Orca](Orca(), CrowdParams.default())
+    large.solve(Vec2(0), Vec2(50, 50), at, going, wide, fast, going, DT)
+    s.check(small.vel[2] == going[2], "avoider: an agent with nobody near keeps its preferred velocity")
+    s.check(small.vel[0] != going[0] and small.vel[1] != going[1], "avoider: a head-on pair is steered apart")
+    var equal = True
+    for i in range(3):
+        equal = equal and small.vel[i] == large.vel[i]
+    s.check(equal, "avoider: the grid's rectangle changes nothing but the cost")
 
     # ---- errors ----
     var c = Crowd[Orca](Orca(), CrowdParams.default())

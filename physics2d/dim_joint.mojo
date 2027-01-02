@@ -46,9 +46,10 @@ locked axes; here a mask of three choices takes its place, which keeps
 rotations exact for any angle.
 """
 
-from std.math import sqrt, isfinite, atan2, sin, cos
+from std.math import sqrt, isfinite, atan2
 from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross
 from geometry.quat import Quat
+from geometry.trig import cos, sin
 from .shape2d import Rot2, PI
 from .dim_math import (
     VT,

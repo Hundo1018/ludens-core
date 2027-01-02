@@ -22,10 +22,11 @@ Both bodies share `Inertia3` (mass + principal diagonal). Parity gates live in
 `tests/test_rigid6.mojo`.
 """
 
-from std.math import sqrt
+from std.math import atan2, sqrt
 from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3, dot, cross
 from geometry.quat import Quat
+from geometry.spin import free_turn, turns_fast
 from geometry.motor import Motor3
 from geometry.galie import Screw3, exp_screw3
 from .screw import screw_velocity
@@ -172,6 +173,15 @@ def _ax_fjd(r: _Rows3, jd: Vec3) -> Vec3:
     )
 
 
+def _turn_of(q: Quat) -> Vec3:
+    """The rotation vector of `q`, at most pi long."""
+    var v = Vec3(q.x, q.y, q.z, 0) * (Real(1) if q.w >= 0 else Real(-1))
+    var n = sqrt(dot(v, v))
+    if n < 1e-6:
+        return v * 2
+    return v * (2 * atan2(n, abs(q.w)) / n)
+
+
 def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Real) -> Tuple[Vec3, Vec3]:
     """One torque-free Moser-Veselov step (ROADMAP 4.1b, `LgvciSpin`):
     the relative rotation vector `f` over `h` and the new body rate. The body
@@ -179,7 +189,9 @@ def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Real) -> Tuple[Vec3, Vec3]:
     kept to roundoff and the energy stays bounded by |L|^2 / (2 I_min) even
     when the fixed point has not converged (|w| h near or past 1). The
     fixed point `f <- f + I^-1(h Pi - ax(F J_d - J_d F^T))` contracts at
-    rate O(h |w|) from `f = h w`.
+    rate O(h |w|) from `f = h w`. A body that turns too far in a step for five
+    passes (`spin.turns_fast`) is turned by `spin.free_turn`: a capsule 3 m
+    long that tumbled at 100 rad/s gained 250 times its energy in 10 s (#466).
 
     The bodies' ω update (ROADMAP 17.46): the explicit `w + h I^-1(-w x Iw)`
     they used gains energy every step and diverged once |w| h neared 1 on a
@@ -197,6 +209,10 @@ def lgvci_rate(wb: Vec3, inertia: Inertia3, h: Real) -> Tuple[Vec3, Vec3]:
         0,
     )
     var pi = inertia.apply(wb)
+    var moments = Vec3(inertia.ix, inertia.iy, inertia.iz, 0)
+    if turns_fast(pi, moments, h):
+        var turned = free_turn(Quat.identity(), pi, moments, h)
+        return (_turn_of(turned[0].normalized()), inertia.apply_inv(turned[1]))
     var g = pi * h  # h·Π
     var f = wb * h
     var r = _rodrigues(f)
