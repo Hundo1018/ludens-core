@@ -2372,7 +2372,7 @@ observer at x = 100: proxies 13
   Y-tree energy drift: 0.011869625054781965
 [PASS] tree - 5 / 5 checks
 --- tests/test_trig.mojo ---
-[PASS] trig - 13 / 13 checks
+[PASS] trig - 16 / 16 checks
 --- tests/test_trimesh.mojo ---
   flat mesh rest y 0.2497293  box-floor reference 0.24972883  speed 0.0
   ramp: y 0.17094503  above surface 0.2654311  speed 0.0

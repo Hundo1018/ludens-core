@@ -15,8 +15,8 @@
      per channel and samples it.
 """
 
-from std.math import asin, sqrt
-from geometry.trig import sin, cos
+from std.math import sqrt
+from geometry.trig import asin, cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

@@ -20,7 +20,8 @@
      fov outside (0, pi) raise; dt = 0 and a NaN target change nothing.
 """
 
-from std.math import sqrt, asin
+from std.math import sqrt
+from geometry.trig import asin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat

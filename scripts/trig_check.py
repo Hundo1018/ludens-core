@@ -1,10 +1,10 @@
-"""Everything takes sin / cos from geometry.trig, not std.math (ROADMAP 17.89, #75, 17.96).
+"""Everything takes sin / cos / acos / asin from geometry.trig, not std.math (ROADMAP 17.89, #75, 17.96).
 
     pixi run trig-check [-- --selftest]
 
-libm's sin / cos differ between glibc, musl and a browser, so one call to `std.math.sin` in the engine
+libm's results differ between glibc, musl and a browser, so one call to `std.math.sin` in the engine
 breaks bit-identity between a native build and the wasm module. In a test it makes macOS print other last digits than
-the golden, which Linux recorded. Only the test of the port itself may import them, to compare the two.
+the golden, which Linux recorded. Only the module itself and its test, which compares the two, may import them.
 """
 
 import re
@@ -17,16 +17,17 @@ ROOT = Path(__file__).resolve().parent.parent
 with open(ROOT / "scripts/arch_layers.toml", "rb") as _f:
     PACKAGES = sorted(tomllib.load(_f)["layers"])
 PROGRAMS = ["examples", "tests", "tools"]
-ALLOWED = {"tests/test_trig.mojo"}
+ALLOWED = {"geometry/trig.mojo", "tests/test_trig.mojo"}
 IMPORT = re.compile(r"^\s*from\s+std\.math\s+import\s+(.+)$", re.M)
-QUALIFIED = re.compile(r"\bstd\.math\.(sin|cos)\b")
+NAMES = {"sin", "cos", "sincos", "acos", "asin"}
+QUALIFIED = re.compile(r"\bstd\.math\.(sin|cos|acos|asin)\b")
 
 
 def violations(text: str) -> list[str]:
     bad = []
     for m in IMPORT.finditer(text):
         names = {n.strip().split(" as ")[0] for n in m.group(1).split(",")}
-        bad += sorted(names & {"sin", "cos", "sincos"})
+        bad += sorted(names & NAMES)
     bad += [m.group(1) for m in QUALIFIED.finditer(text)]
     return bad
 
@@ -37,6 +38,7 @@ def selftest() -> int:
         ("    from std.math import sin as s\n", ["sin"]),
         ("from std.math import sqrt, floor\nfrom geometry.trig import sin, cos\n", []),
         ("x = std.math.sin(1.0)\n", ["sin"]),
+        ("from std.math import atan2, acos\n", ["acos"]),
     ]
     missing = [d.name for d in ROOT.iterdir() if (d / "__init__.mojo").exists() and d.name not in {*PACKAGES, "harness"}]
     ok = all(violations(t) == want for t, want in cases) and not missing
@@ -59,7 +61,7 @@ def main() -> int:
     if bad:
         print("trig-check: use geometry.trig:\n  " + "\n  ".join(bad))
         return 1
-    print("trig-check: OK (no std.math sin / cos)")
+    print("trig-check: OK (no std.math sin / cos / acos / asin)")
     return 0
 
 

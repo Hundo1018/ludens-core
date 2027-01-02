@@ -7,9 +7,9 @@ This module is a line-by-line port of musl's `sinf` / `cosf` (`__sindf`, `__cosd
 Compiled from the same source for native and wasm64 (no FMA contraction, `scripts/target_flags.py`),
 all produce the same bits; `scripts/trig_parity.py` checks the port against musl's own object code.
 
-The engine packages, tests, examples and tools import `sin` / `cos` from here, not from
-`std.math` (`arch check` enforces it). The other functions of `std.math` are written in Mojo and need no copy,
-except `acos` / `asin` of a Float64, which call libm too.
+The engine packages, tests, examples and tools import `sin`, `cos`, `acos` and `asin` from here, not from
+`std.math` (`arch check` enforces it). `std.math` also calls libm for `acos` / `asin` of a Float64, so those two go
+through its `atan2`; its other functions are written in Mojo and need nothing here.
 
 Where musl switches to a multi-precision reduction (`__rem_pio2_large`) the port does not follow it:
 - f32, |x| >= ~2^28 * pi/2: a float that large has an ulp above 2 pi, so the angle carries no
@@ -18,7 +18,7 @@ Where musl switches to a multi-precision reduction (`__rem_pio2_large`) the port
 Past 1e15 both return sin 0 / cos 1: deterministic, finite, and not musl's value there.
 """
 
-from std.math import fma
+from std.math import acos as _std_acos, asin as _std_asin, atan2, fma, sqrt
 
 comptime _PIO2 = 1.5707963267948966  # 0x3FF921FB54442D18
 comptime _S1PIO2 = 1.0 * _PIO2
@@ -319,3 +319,18 @@ def cos[dtype: DType, width: SIMDLength, //](x: SIMD[dtype, width]) -> SIMD[dtyp
 
 def sincos[dtype: DType, width: SIMDLength, //](x: SIMD[dtype, width]) -> Tuple[SIMD[dtype, width], SIMD[dtype, width]] where dtype.is_floating_point():
     return (sin(x), cos(x))
+
+
+def acos[dtype: DType, width: SIMDLength, //](x: SIMD[dtype, width]) -> SIMD[dtype, width] where dtype.is_floating_point():
+    """Of a Float64 within 2 ulp of glibc's (200,236 arguments over [-1, 1])."""
+    comptime if dtype == DType.float64:
+        return atan2(sqrt((1 - x) * (1 + x)), x)
+    else:
+        return _std_acos(x)
+
+
+def asin[dtype: DType, width: SIMDLength, //](x: SIMD[dtype, width]) -> SIMD[dtype, width] where dtype.is_floating_point():
+    comptime if dtype == DType.float64:
+        return atan2(x, sqrt((1 - x) * (1 + x)))
+    else:
+        return _std_asin(x)

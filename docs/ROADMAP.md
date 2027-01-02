@@ -5069,7 +5069,7 @@
 > (17 個函式各編一支程式,用 `nm` 看),glibc 與 Apple 的捨入不同。`geometry/trig.mojo` 因此加上 f64(musl 的 `sin` / `cos`,`trig-parity` 1424 萬次比對 0 個不同;
 > 同一批輸入 glibc 有 3.2 % 與 musl 差末位),測試、範例、工具全部改從那裡拿,`trig-check` 一起檢查。
 > `test_python_binding` 的 wheel 只有 Linux 能建,它的 21 項移到 `begin_device()` 之後,共用一份 golden。
-> 還沒做:f64 的 `acos` / `asin`(`Real` 是 f32 時用不到)。
+> f64 的 `acos` / `asin` 引擎也有用到(`physics/tendon.mojo` 的肌腱繞球),改走 `std.math` 的 `atan2`(純 Mojo),和 glibc 最多差 2 ulp(200,236 個值);f32 不變。
 
 #### 17.105 數值策略:逐位相同與快速兩種建置
 
