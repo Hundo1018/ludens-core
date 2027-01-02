@@ -15,7 +15,8 @@ its snapshot fields are unchanged:
 - a MOTOR along q: velocity (drive dq/dt to `target`) or position (a soft
   spring toward `target` with its own hertz / zeta), its accumulated impulse
   capped at `max_force * h` per substep;
-- a SPRING toward `rest` (soft-constraint hertz / zeta, uncapped);
+- a SPRING toward `rest` (hertz / zeta, uncapped), see `_spring_coeffs`: a
+  spring without damping keeps its energy (core #251);
 - `collide`: False makes the two bodies skip contact with each other.
 
 Limits are solved like contacts (Box2D v3 soft step): a side that is not
@@ -318,10 +319,70 @@ def _soft_coeffs(hertz: Real, zeta: Real, h: Real) -> Tuple[Real, Real, Real]:
     return (omega / (2 * zeta + h * omega), cc / (1 + cc), 1 / (1 + cc))
 
 
+@fieldwise_init
+struct _SpringRow(Copyable, ImplicitlyCopyable, Movable):
+    """One solve of a spring row: impulse = -(ms * velocity + ms_bias * stretch) / k - isc * accumulated."""
+
+    var ms: Real
+    var ms_bias: Real
+    var isc: Real
+    var again: Bool  # solve it in the relax sweep as well
+
+
+def _spring_coeffs(hertz: Real, zeta: Real, h: Real, meet: Int) -> _SpringRow:
+    """A spring's row for a substep `h` when `meet` springs, itself included, act on its dynamic bodies.
+
+    `_soft_coeffs` takes the stiffness at the end of the substep, which damps, and its impulse a second time in the
+    relax sweep: at 2 Hz and zeta 0 a spring lost 48 % of its energy per period (core #251). Here the stiffness is
+    taken at the start of the substep, once, as gravity is (symplectic Euler: no loss), and only the damping at the
+    end. That is stable while the springs of a body together stay below (w h)^2 = 4; every one with
+    meet * (w h)^2 <= 1 keeps their sum <= 1. From 1 to 2 the stiffness moves over to the end of the substep and past
+    2 the row is the one of `_soft_coeffs`, solved in both sweeps: it damps, but no stiffness makes it blow up. One
+    spring at 4 substeps of 1/60 s is undamped up to 38 Hz, 16 on one body up to 9.5 Hz."""
+    var hw = h * Real(6.283185307179586) * hertz
+    var x = Real(meet) * hw * hw
+    var theta = min(max(x - 1, Real(0)), Real(1))
+    var d = 2 * zeta + theta * hw
+    var den = 1 / (1 + hw * d)
+    return _SpringRow(hw * d * den, hw * hw * den / h, den, x > 2)
+
+
+def _pulls(jt: Joint6, ex: JointExt) -> Bool:
+    return ex.s_hertz > 0 and jt.kind != JointKind.broken and jt.kind != JointKind.d6
+
+
+def count_springs[B: Body6](
+    bset: BodySet[B], joints: List[Joint6], ext: List[JointExt], mut at_body: List[Int], mut meet: List[Int]
+):
+    """`meet[c]` = springs on the dynamic bodies of joint `c`, itself counted once (0 = joint `c` has none).
+    `at_body` is scratch. Taken anew every step: a joint can break, a body change its type."""
+    at_body.resize(len(bset.bodies), 0)
+    meet.resize(len(ext), 0)
+    for c in range(len(ext)):
+        if _pulls(joints[c], ext[c]):
+            at_body[joints[c].a] = 0
+            at_body[joints[c].b] = 0
+    for c in range(len(ext)):
+        if _pulls(joints[c], ext[c]):
+            at_body[joints[c].a] += 1
+            at_body[joints[c].b] += 1
+    for c in range(len(ext)):
+        ref jt = joints[c]
+        meet[c] = 0
+        if _pulls(jt, ext[c]):
+            var n = 0
+            if bset.is_dynamic(jt.a):
+                n += at_body[jt.a] - 1
+            if bset.is_dynamic(jt.b):
+                n += at_body[jt.b] - 1
+            meet[c] = n + 1
+
+
 def ext_sweep[B: Body6](
     mut bset: BodySet[B],
     mut joints: List[Joint6],
     mut ext: List[JointExt],
+    meet: List[Int],
     h: Real,
     bias_rate: Real,
     ms: Real,
@@ -332,7 +393,7 @@ def ext_sweep[B: Body6](
 ):
     """Limits, cone, motors and springs of every joint with an active ext,
     and the slider's equality rows (`joint_sweep` skips sliders and ropes);
-    same island filter as `joint_sweep`."""
+    same island filter as `joint_sweep`. `meet`: `count_springs`."""
     for _ in range(iters):
         for c in range(len(ext)):
             var jt = joints[c]
@@ -373,10 +434,11 @@ def ext_sweep[B: Body6](
                     _row_apply(bset, jt.a, jt.b, r, na - ex.acc_motor)
                     ex.acc_motor = na
                 if ex.s_hertz > 0:
-                    var sc = _soft_coeffs(ex.s_hertz, ex.s_zeta, h)
-                    var dl = -sc[1] * (_row_vel(bset, jt.a, jt.b, r) + sc[0] * (q - ex.s_rest)) / k - sc[2] * ex.acc_spring
-                    ex.acc_spring += dl
-                    _row_apply(bset, jt.a, jt.b, r, dl)
+                    var sp = _spring_coeffs(ex.s_hertz, ex.s_zeta, h, meet[c])
+                    if use_bias or sp.again:
+                        var dl = -(sp.ms * _row_vel(bset, jt.a, jt.b, r) + sp.ms_bias * (q - ex.s_rest)) / k - sp.isc * ex.acc_spring
+                        ex.acc_spring += dl
+                        _row_apply(bset, jt.a, jt.b, r, dl)
                 if ex.lim_on:
                     _limit_side(bset, jt.a, jt.b, r, k, q - ex.lo, 1, ex.acc_lo, h, bias_rate, ms, isc, use_bias)
                     _limit_side(bset, jt.a, jt.b, r, k, ex.hi - q, -1, ex.acc_hi, h, bias_rate, ms, isc, use_bias)

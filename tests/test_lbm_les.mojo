@@ -40,8 +40,7 @@ def sheared(n: Int, nu: Real, cs: Real) -> Lbm:
 
 def blows_up(cs: Real) -> Bool:
     """Run a tunnel whose viscosity is too low for the grid, and say whether it
-    diverged. A free function because a nested `def` cannot infer the capture
-    convention of an enclosing `var` on this nightly."""
+    diverged."""
     var t = Lbm(48, 24, 24, Real(0.0008), Boundary.tunnel)
     t.smagorinsky = cs
     t.init_uniform(1.0, 0.16, 0, 0)

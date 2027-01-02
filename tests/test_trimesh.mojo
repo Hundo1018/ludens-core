@@ -19,9 +19,7 @@ EXTREME     an empty mesh, a zero-area triangle, a body far above the surface,
             a query entirely outside a heightfield's grid, and a valley where
             one crate rests on several triangles at once.
 
-Vertex lists are FLAT (x, y, z per vertex): a `List[Vec3]` loses its tail
-elements when passed between functions on this nightly, and `collision/hull.mojo`
-carries the reduced probe.
+Vertex lists are flat (x, y, z per vertex), as `TriMesh` takes them.
 """
 
 from harness.runner import Suite

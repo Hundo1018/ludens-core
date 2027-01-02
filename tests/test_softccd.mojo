@@ -96,24 +96,25 @@ def _plate_slam(ccd: Bool) raises -> Vec3:
     thickness (14 cm), so the discrete test can skip every particle plane —
     a 40-cm-thick box can't show this (its faces always get sampled; the
     sweep provably matches the discrete answer there). Returns (lowest plate
-    bottom over the run, final cube top)."""
+    bottom in the first half second, final cube top): the plate bounces 0.7 m
+    up and may slide off the cube's edge as it comes down (#507)."""
     var sc = _jelly(1e-5, 0.97)
     for _ in range(240):
         sc.step_soft(DT, G, ccd=ccd)
     var top = Float64(sc.softs[0].top_y())
     var plate = sc.add(
         QuatBody6.at_rest(
-            Vec3(0, Real(top) + 0.5, 0, 0), Inertia3.box(0.3, 0.25, 0.02, 0.25)
+            Vec3(0, Real(top) + 0.56, 0, 0), Inertia3.box(0.3, 0.25, 0.02, 0.25)
         ),
         Vec3(0.25, 0.02, 0.25, 0),
         False,
     ).index()
     sc.bset.bodies[plate].vel = Vec3(0, -40, 0, 0)
     var min_bot = Float64(1e30)
-    for _ in range(240):
+    for k in range(240):
         sc.step_soft(DT, G, ccd=ccd)
         var bb = Float64(sc.bset.bodies[plate].pos[1]) - 0.02
-        if bb < min_bot:
+        if k < 30 and bb < min_bot:
             min_bot = bb
     return Vec3(Real(min_bot), sc.softs[0].top_y(), 0, 0)
 

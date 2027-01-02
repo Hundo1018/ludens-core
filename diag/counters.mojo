@@ -7,9 +7,8 @@ string on the hot path that hit it. A flat `Array[Int64, N]` indexed by a
 `comptime` id is the cheapest possible "it happened, N times" record: one
 bounds-checked add, no `Dict`, no `String` key.
 
-Ids are plain `comptime Int` constants rather than an enum (Mojo has no `enum`
-in this toolchain) so they can be used directly as the `Array` index and as a
-bracket parameter. `_name(id)` mirrors the id order for `dump()`; if you add an
+Ids are plain `comptime Int` constants rather than an enum: they are the `Array`
+index, and the numbers a C host reads the bank by (`ld_world_get_counters`). `_name(id)` mirrors the id order for `dump()`; if you add an
 id, add its name to that function and bump `COUNT`.
 
 `LogRing`, `DrawQueue` and `TraceBuffer` each also keep their OWN `dropped: Int`
