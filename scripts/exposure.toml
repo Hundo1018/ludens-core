@@ -279,6 +279,7 @@
 "physics.serialize" = { status = "exposed" }
 "physics.sim_cache" = { status = "pending", issue = 159 }
 "physics.soft_couple" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
+"physics.soft_sleep" = { status = "internal", reason = "由 physics.solver6 每步呼叫：軟體的入睡與喚醒" }
 "physics.soft_water" = { status = "pending", issue = 159 }
 "physics.softbody" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "physics.solver6" = { status = "exposed" }

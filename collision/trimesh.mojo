@@ -398,8 +398,15 @@ struct TriMesh(Copyable, Movable, Deinitable):
         self.bvh.query_region(box, out)
 
     def ray_candidates(self, o: Vec3, d: Vec3, max_t: Real, mut out: List[Int]):
-        """Triangles whose BVH boxes the ray segment enters (ROADMAP 17.53)."""
-        self.bvh.ray_leaves(Ray[3](o, d, max_t), out)
+        """Triangles whose BVH boxes the ray segment enters (ROADMAP 17.53),
+        or passes nearer than rounding can move it (#505)."""
+        if self.bvh.root < 0:
+            return
+        var box = self.bvh.nodes[self.bvh.root].box
+        var big = Real(0)
+        for k in range(3):
+            big = max(big, max(abs(o[k]), max(abs(box.min[k]), abs(box.max[k]))))
+        self.bvh.ray_leaves(Ray[3](o, d, max_t), out, SLACK * big)
 
     def bounds(self) -> AABB[3]:
         var n = len(self.v) // 3
@@ -413,6 +420,19 @@ struct TriMesh(Copyable, Movable, Deinitable):
                 lo[k] = min(lo[k], p[k])
                 hi[k] = max(hi[k], p[k])
         return AABB[3](lo, hi)
+
+
+comptime SLACK: Real = 1e-6  # of the largest coordinate: some 8 roundings of a 32-bit position (#505)
+
+
+@always_inline
+def _within(o: Real, inv: Real, lo: Real, hi: Real, t0: Real, t1: Real) -> Tuple[Real, Real]:
+    """The part of [t0, t1] in which o + t / inv is in [lo, hi] (`inv` 0: o itself); its end before its start when there is none."""
+    if inv == 0:
+        return (t0, t1) if o >= lo and o <= hi else (Real(1), Real(0))
+    var a = (lo - o) * inv
+    var b = (hi - o) * inv
+    return (max(t0, min(a, b)), min(t1, max(a, b)))
 
 
 comptime BLOCK_SIDE = 16  # corners along one side of a heightfield's block (bounds summary, undo)
@@ -728,71 +748,135 @@ struct HeightField(Copyable, Movable, Deinitable):
         return f^
 
     def ray_candidates(self, o: Vec3, d: Vec3, max_t: Real, mut out: List[Int]):
-        """Triangles of the cells the ray's x/z projection crosses, in order
-        (ROADMAP 17.53: a grid DDA, Amanatides-Woo 1987). A cell is skipped
-        when the ray's height over it stays above the cell's highest corner
-        or below its lowest."""
+        """Triangles of the cells the ray's x/z projection touches, once each,
+        in the order the ray meets them (ROADMAP 17.53). A cell is skipped when
+        the ray's height over it stays above the cell's highest corner or below
+        its lowest.
+
+        A ray that passes a grid line or corner nearer than `slack`, more than
+        rounding can move either, gets the cells on every side of it (#505)."""
         if self.nx < 2 or self.nz < 2:
             return
         var x_hi = self.ox + Real(self.nx - 1) * self.cell
         var z_hi = self.oz + Real(self.nz - 1) * self.cell
+        var big = max(max(abs(self.ox), abs(x_hi)), max(abs(self.oz), abs(z_hi)))
+        var slack = SLACK * max(big, max(abs(o[0]), abs(o[2])))
         # clip the segment to the grid's x / z slab
-        var t0 = Real(0)
-        var t1 = max_t
-        for kk in range(2):
-            var k = 2 * kk  # x, then z
-            var lo = self.ox if k == 0 else self.oz
-            var hi = x_hi if k == 0 else z_hi
-            if abs(d[k]) < 1e-12:
-                if o[k] < lo or o[k] > hi:
-                    return
-                continue
-            var ta = (lo - o[k]) / d[k]
-            var tb = (hi - o[k]) / d[k]
-            if ta > tb:
-                var tmp = ta
-                ta = tb
-                tb = tmp
-            t0 = max(t0, ta)
-            t1 = min(t1, tb)
-        if t0 > t1:
+        var inv_x = 1 / d[0] if abs(d[0]) > 1e-12 else Real(0)
+        var inv_z = 1 / d[2] if abs(d[2]) > 1e-12 else Real(0)
+        var part = _within(o[0], inv_x, self.ox - slack, x_hi + slack, 0, max_t)
+        part = _within(o[2], inv_z, self.oz - slack, z_hi + slack, part[0], part[1])
+        if part[0] > part[1]:
             return
-        var px = o[0] + d[0] * t0
-        var pz = o[2] + d[2] * t0
-        var ix = min(max(Int(floor(Float64((px - self.ox) / self.cell))), 0), self.nx - 2)
-        var iz = min(max(Int(floor(Float64((pz - self.oz) / self.cell))), 0), self.nz - 2)
+        var room = Real(1e-4) + SLACK * max(abs(o[1]), abs(o[1] + d[1] * part[1]))
+        var before = len(out)
+        if not self._walk(o, d, inv_x, inv_z, part[0], part[1], slack, room, out):
+            out.resize(before, 0)
+            self._walk_wide(o, d, inv_x, inv_z, part[0], part[1], slack, room, out)
+
+    def _walk(
+        self, o: Vec3, d: Vec3, inv_x: Real, inv_z: Real, t0: Real, t1: Real, slack: Real, room: Real, mut out: List[Int],
+    ) -> Bool:
+        """Cell after cell (a grid DDA, Amanatides-Woo 1987). False, with `out` unfinished, as soon as the ray is
+        within `slack` of two lines or runs along one: the next cell would depend on rounding."""
+        var rx = o[0] - self.ox
+        var rz = o[2] - self.oz
+        var x = rx + d[0] * t0
+        var z = rz + d[2] * t0
+        var ix = min(max(Int(floor(Float64(x / self.cell))), 0), self.nx - 2)
+        var iz = min(max(Int(floor(Float64(z / self.cell))), 0), self.nz - 2)
+        # coming in over the rim there is nothing on its other side
+        var in_x = (ix == 0 and d[0] > 0 and x < slack) or (ix == self.nx - 2 and d[0] < 0 and x > Real(self.nx - 1) * self.cell - slack)
+        var in_z = (iz == 0 and d[2] > 0 and z < slack) or (iz == self.nz - 2 and d[2] < 0 and z > Real(self.nz - 1) * self.cell - slack)
+        if (not in_x and self._near(x, ix, slack)) or (not in_z and self._near(z, iz, slack)):
+            return False
         var sx = 1 if d[0] > 0 else -1
         var sz = 1 if d[2] > 0 else -1
-        var big = Real(1e30)
-        var tdx = self.cell / abs(d[0]) if abs(d[0]) > 1e-12 else big
-        var tdz = self.cell / abs(d[2]) if abs(d[2]) > 1e-12 else big
-        var nxb = self.ox + Real(ix + (1 if sx > 0 else 0)) * self.cell
-        var nzb = self.oz + Real(iz + (1 if sz > 0 else 0)) * self.cell
-        var tmx = (nxb - o[0]) / d[0] if abs(d[0]) > 1e-12 else big
-        var tmz = (nzb - o[2]) / d[2] if abs(d[2]) > 1e-12 else big
-        var per_row = (self.nx - 1) * 2
+        var ex = 1 if sx > 0 else 0  # the corner of a cell the ray leaves it by
+        var ez = 1 if sz > 0 else 0
+        var tmx = (Real(ix + ex) * self.cell - rx) * inv_x if inv_x != 0 else Real(1e30)
+        var tmz = (Real(iz + ez) * self.cell - rz) * inv_z if inv_z != 0 else Real(1e30)
         var t = t0
         while True:
-            var t_exit = min(min(tmx, tmz), t1)
-            var y_a = o[1] + d[1] * t
-            var y_b = o[1] + d[1] * t_exit
-            var c_lo = min(min(self.height_at(ix, iz), self.height_at(ix + 1, iz)), min(self.height_at(ix, iz + 1), self.height_at(ix + 1, iz + 1)))
-            var c_hi = max(max(self.height_at(ix, iz), self.height_at(ix + 1, iz)), max(self.height_at(ix, iz + 1), self.height_at(ix + 1, iz + 1)))
-            if not (min(y_a, y_b) > c_hi + 1e-4 or max(y_a, y_b) < c_lo - 1e-4):
-                out.append(iz * per_row + 2 * ix)
-                out.append(iz * per_row + 2 * ix + 1)
-            if t_exit >= t1:
-                return
+            if t1 < tmx and t1 < tmz:
+                if self._near(rx + d[0] * t1, ix, slack) or self._near(rz + d[2] * t1, iz, slack):
+                    return False
+                self._cell_if_high(o, d, ix, iz, t, t1, room, out)
+                return True
             if tmx < tmz:
-                ix += sx
+                if self._near(rz + d[2] * tmx, iz, slack):
+                    return False
+                self._cell_if_high(o, d, ix, iz, t, tmx, room, out)
                 t = tmx
-                tmx += tdx
+                ix += sx
+                if ix < 0 or ix > self.nx - 2:
+                    return True
+                tmx = (Real(ix + ex) * self.cell - rx) * inv_x
             else:
-                iz += sz
+                if self._near(rx + d[0] * tmz, ix, slack):
+                    return False
+                self._cell_if_high(o, d, ix, iz, t, tmz, room, out)
                 t = tmz
-                tmz += tdz
-            if ix < 0 or ix > self.nx - 2 or iz < 0 or iz > self.nz - 2:
-                return
+                iz += sz
+                if iz < 0 or iz > self.nz - 2:
+                    return True
+                tmz = (Real(iz + ez) * self.cell - rz) * inv_z
+
+    @always_inline
+    def _near(self, x: Real, i: Int, slack: Real) -> Bool:
+        """Whether `x`, from the first corner, is within `slack` of either side of cell `i`, or past it."""
+        var in_cell = x - Real(i) * self.cell
+        return in_cell < slack or in_cell > self.cell - slack
+
+    @always_inline
+    def _cell_if_high(self, o: Vec3, d: Vec3, ix: Int, iz: Int, t0: Real, t1: Real, room: Real, mut out: List[Int]):
+        var y_a = o[1] + d[1] * t0
+        var y_b = o[1] + d[1] * t1
+        var h00 = self.height_at(ix, iz)
+        var h10 = self.height_at(ix + 1, iz)
+        var h01 = self.height_at(ix, iz + 1)
+        var h11 = self.height_at(ix + 1, iz + 1)
+        var lo = min(min(h00, h10), min(h01, h11))
+        var hi = max(max(h00, h10), max(h01, h11))
+        if min(y_a, y_b) > hi + room or max(y_a, y_b) < lo - room:
+            return
+        var t = (iz * (self.nx - 1) + ix) * 2
+        out.append(t)
+        out.append(t + 1)
+
+    def _walk_wide(
+        self, o: Vec3, d: Vec3, inv_x: Real, inv_z: Real, t0: Real, t1: Real, slack: Real, room: Real, mut out: List[Int],
+    ):
+        """Every cell the ray comes within `slack` of. Row after row: the stretch of the ray inside the row gives the
+        cells of that row. About twice the time of `_walk`."""
+        var z_a = o[2] + d[2] * t0
+        var z_b = o[2] + d[2] * t1
+        var row = self._cells(min(z_a, z_b) - slack, max(z_a, z_b) + slack, self.oz, self.nz)
+        var sx = 1 if d[0] >= 0 else -1
+        var sz = 1 if d[2] >= 0 else -1
+        for r in range(row[1] - row[0] + 1):
+            var iz = row[0] + r if sz > 0 else row[1] - r
+            var z0 = self.oz + Real(iz) * self.cell
+            var in_row = _within(o[2], inv_z, z0 - slack, z0 + self.cell + slack, t0, t1)
+            if in_row[0] > in_row[1]:
+                continue
+            var x_a = o[0] + d[0] * in_row[0]
+            var x_b = o[0] + d[0] * in_row[1]
+            var col = self._cells(min(x_a, x_b) - slack, max(x_a, x_b) + slack, self.ox, self.nx)
+            for c in range(col[1] - col[0] + 1):
+                var ix = col[0] + c if sx > 0 else col[1] - c
+                var x0 = self.ox + Real(ix) * self.cell
+                var t = _within(o[0], inv_x, x0 - slack, x0 + self.cell + slack, in_row[0], in_row[1])
+                if t[0] > t[1]:
+                    continue
+                self._cell_if_high(o, d, ix, iz, t[0], t[1], room, out)
+
+    @always_inline
+    def _cells(self, lo: Real, hi: Real, start: Real, n: Int) -> Tuple[Int, Int]:
+        """First and last cell of an axis with `n` corners from `start` that reach into [lo, hi], within the grid."""
+        var a = Int(floor(Float64((lo - start) / self.cell)))
+        var b = Int(floor(Float64((hi - start) / self.cell)))
+        return (min(max(a, 0), n - 2), min(max(b, 0), n - 2))
 
     def candidates(self, box: AABB[3], mut out: List[Int]):
         """The same, added to a `List`."""
