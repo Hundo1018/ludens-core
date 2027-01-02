@@ -14,7 +14,10 @@
      last tick the platform is released: it leaves at the track's velocity
      (2 m/s along x) and falls under gravity (x and y after 0.5 s more vs
      the projectile formula).
-  3. Extreme: binding a missing track, `set_dynamic` on a body that is not
+  3. Without release, for lengths that are and are not whole ticks (one is
+     shorter than a tick): the body stops at the last key and the player lets
+     go of it (#518).
+  4. Extreme: binding a missing track, `set_dynamic` on a body that is not
      kinematic, a negative blend and keys out of order raise; `dt = 0`
      does nothing.
 """
@@ -107,6 +110,37 @@ def main() raises:
     print("  platform end x", x0, " box x", box_on, " released at vx", vx_release, ";  0.5 s later x", x1, "(free flight", x0 + vx_release * 0.5, ") y", y1, "(", yf, ")")
     s.check(abs(x0 - 4) < 0.05 and box_on > 3.7 and box_on < 4.1, "the platform follows the track and carries the box")
     s.check(abs(vx_release - 2) < 1e-3 and abs(x1 - (x0 + vx_release * 0.5)) < 0.02 and abs(y1 - yf) < 0.02, "released at the track's 2 m/s, then a projectile")
+
+    # ---- without release the body stops at the end (#518) ------------------------------------------------
+    for L in [Real(0.81), Real(0.004), Real(1), Real(2)]:
+        var g = ContactScene6[QuatBody6]()
+        var gate = g.add(QuatBody6.at_rest(Vec3(0, 2, 0, 0), Inertia3.box(5, 0.5, 0.5, 0.5)), Vec3(0.5, 0.5, 0.5, 0), False)
+        var gs = Sequence(L)
+        var up = gs.add_vec3_track()
+        gs.key_vec3(up, 0, Vec3(0, 2, 0, 0))
+        gs.key_vec3(up, L, Vec3(0, 2 + 3 * L, 0, 0))
+        var turn = gs.add_quat_track()
+        gs.key_quat(turn, 0, Quat(0, 0, 0, 1))
+        gs.key_quat(turn, L, Quat.from_axis_angle(Vec3(0, 1, 0, 0), L))
+        var gp = SequencePlayer(4, gs^)
+        gp.bind(g, gate, up, turn)
+        var gc = Channel[SeqEvent]()
+        while not gp.finished:
+            gp.tick(g, DT, gc)
+            g.step_soft(DT, G)
+        for _ in range(60):
+            gp.tick(g, DT, gc)
+            g.step_soft(DT, G)
+        ref o = g.bset.bodies[gate.index()]
+        var off = abs(o.pos[1] - (2 + 3 * L))
+        var want = Quat.from_axis_angle(Vec3(0, 1, 0, 0), L)
+        var dot = abs(o.q.x * want.x + o.q.y * want.y + o.q.z * want.z + o.q.w * want.w)
+        s.check(off < 1e-5 and dot > 1 - 1e-5, "length " + String(L) + " s: a second after the end the body is at the last key")
+        s.check(o.vel[1] == 0 and o.omega[1] == 0, "length " + String(L) + " s: and has no velocity")
+        # the stop comes once: a velocity the game gives afterwards stays
+        g.set_velocity(gate, Vec3(1, 0, 0, 0), Vec3(0, 0, 0, 0))
+        gp.tick(g, DT, gc)
+        s.check(g.bset.bodies[gate.index()].vel[0] == 1, "length " + String(L) + " s: the player no longer touches the body")
 
     # ---- extremes -------------------------------------------------------------------------------------
     var raised = 0

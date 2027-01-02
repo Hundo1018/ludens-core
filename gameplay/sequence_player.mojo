@@ -12,7 +12,9 @@
   * after the last tick, bodies bound with `release = True` become dynamic
     again (`ContactScene6.set_dynamic`) with the velocity the track ends
     with (its derivative over the last `dt`), so a scripted
-    throw or a platform dropping off its rail carries on physically.
+    throw or a platform dropping off its rail carries on physically;
+  * the others stop at their last key and stay kinematic. The player sets
+    that once, so the game can move them afterwards.
 
 Call `tick` before `ContactScene6.step` with the same `dt`.
 """
@@ -76,7 +78,7 @@ struct SequencePlayer(Copyable, Movable):
         mut self, mut sc: ContactScene6[B, BP], dt: Real, mut events: Channel[SeqEvent]
     ) raises:
         """Advance by `dt`: send crossed events, drive bound bodies; the tick
-        after the end releases bodies. `dt <= 0` does nothing."""
+        after the end releases or stops bodies, so keep calling it once more. `dt <= 0` does nothing."""
         if not (dt > 0):
             return
         if self.finished:
@@ -100,6 +102,10 @@ struct SequencePlayer(Copyable, Movable):
                                     qd = Quat(-qd.x, -qd.y, -qd.z, -qd.w)
                                 w = Vec3(qd.x, qd.y, qd.z, 0) * (2 / h)
                             sc.set_velocity(b.body, v, w)
+                    elif sc.bset.is_valid(b.body) and sc.bset.is_kinematic(b.body.index()):
+                        # `move_to` left the last tick's velocity, and nothing
+                        # else would ever stop a kinematic body (#518)
+                        sc.set_velocity(b.body, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
             return
         self._fired.clear()
         self.cursor.advance(self.seq, dt, self._fired)
