@@ -447,11 +447,14 @@ def main() raises:
     # a one-way cell below another one pushed these in the plane
     for seed in [3226, 3348, 3660, 3865, 4836]:
         seeds.append(seed)
+    # just off the tiles, without a contact in the tick, these stood still at a solid cell beside a one-way one (#419)
+    for seed in [6521, 7664]:
+        seeds.append(seed)
     for seed in seeds:
         var d = apart(lands_on(seed, False), lands_on(seed, True))
         thrown += Int(d > 0.05)
         far = max(far, d)
-    s.eqi(thrown, 0, "1205 3D bodies thrown at random maps from above: more than 5 cm from where they get on solid ones, at most " + String(far))
+    s.eqi(thrown, 0, "1207 3D bodies thrown at random maps from above: more than 5 cm from where they get on solid ones, at most " + String(far))
     var mixed = 0
     var all = 0
     for seed in range(250):

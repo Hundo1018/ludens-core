@@ -1242,7 +1242,6 @@ enum Meets(Equatable, ImplicitlyCopyable, Writable):
 # sides of a plane that a 3D body may lie on (`_Slice.sides`)
 comptime ABOVE = 1
 comptime BELOW = 2
-comptime ANY_CELL = -2  # of a tile map (`MixedWorld._lies`)
 comptime STOOD = -1  # with these, how a pair met in the last tick (`MixedWorld._met`): across, and it held
 
 comptime _STEEP: Real = 3.7320508  # tangent of 75 degrees (`STEEPEST`)
@@ -6394,7 +6393,9 @@ struct MixedWorld(Movable):
             for k in range(section.count):
                 out = max(out, len2(section.vert(k) - mid))
             var cells = _CellsNear(g, mid, by, out + section.radius)
-            var lies = self._lies(_cross_key(pk, m.a, -1), ANY_CELL) != 0 and self._pressed(pk)
+            # a body that gravity presses on the plane is above the one-way cells also in a tick without a contact: one that
+            # had just come off them was stopped at the side of the solid cell beside one
+            var under = ALL_AROUND if self._pressed(pk) else 0
             for y in range(cells.y0, cells.y1 + 1):
                 for x in range(cells.x0, cells.x1 + 1):
                     if not solid_for_cast(g, x, y, low, by[1]) or not cells.has(x, y):
@@ -6410,7 +6411,7 @@ struct MixedWorld(Movable):
                     if not h.hit or h.t >= best.t or (h.t <= 0 and dot2(by, h.normal) >= least_in):
                         continue
                     # not where the next cell goes on: a ball that rolled over the floor stopped there
-                    if holds(g, x, y, tile, h.normal, ALL_AROUND if lies else 0):
+                    if holds(g, x, y, tile, h.normal, under):
                         best = h
         return best
 
@@ -6457,11 +6458,11 @@ struct MixedWorld(Movable):
     def _lies(self, key: Int, cell: Int = -1) -> Int:
         """The side on which the pair with this `_cross_key` has a contact along
         the normal in this tick, or 0. Of a tile map, one with this
-        cell, or with `ANY_CELL`: a ball that flew over one cell and came down on another behind a
-        gap had one with the first."""
+        cell: a ball that flew over one cell and came down on another
+        behind a gap had one with the first."""
         var a = self._first_face(key)
         while 0 <= a < len(self.faces) and _cross_key(self.faces[a].plane, self.faces[a].a, self.faces[a].b) == key:
-            if self.faces[a].cell == cell or cell == ANY_CELL:
+            if self.faces[a].cell == cell:
                 return self.faces[a].side
             a += 1
         return 0
