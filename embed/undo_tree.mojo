@@ -15,6 +15,7 @@ from embed.undo_level import Level
 from embed.undo_rows import due_of, entity_row, EntityRow, Fields, NO_SPAN
 from embed.world import EmbedWorld, pack_body, unpack_body
 from physics.body_set import BodyId
+from embed.world_error import WorldError
 
 comptime NONE = Entity(-1, -1)
 
@@ -92,7 +93,7 @@ struct TreeEdit(Movable):
 
 def close_tree(
     level: Level, world: EmbedWorld, f: Fields, mut d: FieldDiffs, mut turned: Dict[Int64, Bool]
-) raises -> TreeEdit:
+) raises WorldError -> TreeEdit:
     """What changed about the entities since `level` was opened. `turned` gets the bodies that began or stopped to follow a
     parent. Raises when an entity went and took others with it that were not named."""
     var t = TreeEdit()
@@ -246,7 +247,7 @@ struct Family(Movable):
     var under: Dict[Int, Entity]  # child id -> the parent the step gives it
     var moved: List[Entity]  # the children that are there afterwards and have another parent
 
-    def __init__(out self, t: TreeEdit, removed: List[Int64], world: EmbedWorld, undo: Bool) raises:
+    def __init__(out self, t: TreeEdit, removed: List[Int64], world: EmbedWorld, undo: Bool) raises WorldError:
         """`removed`: the bodies the step removes. Their entities go with them, also those the step does not know
         (`_losing`)."""
         self.gone = Dict[Int, Bool]()
@@ -275,12 +276,12 @@ struct Family(Movable):
                 if l.owner.id not in self.under and l.owner.id not in self.gone:
                     self.moved.append(l.owner)
 
-    def has(self, world: EmbedWorld, e: Entity) raises -> Bool:
+    def has(self, world: EmbedWorld, e: Entity) raises WorldError -> Bool:
         if e.id in self.back:
             return self.back[e.id] == e
         return e.id not in self.gone and world.ents.ecs.is_alive(e)
 
-    def parent(self, world: EmbedWorld, e: Entity) raises -> Entity:
+    def parent(self, world: EmbedWorld, e: Entity) raises WorldError -> Entity:
         """Of `e`, which is there afterwards."""
         if e.id in self.under:
             return self.under[e.id]
@@ -313,7 +314,7 @@ def _next_gen(world: EmbedWorld, id: Int) -> Int:
     return next
 
 
-def check_tree(t: TreeEdit, d: FieldDiffs, removed: List[Int64], world: EmbedWorld, undo: Bool, f: Fields) raises:
+def check_tree(t: TreeEdit, d: FieldDiffs, removed: List[Int64], world: EmbedWorld, undo: Bool, f: Fields) raises WorldError:
     """Raise when something done to the entities outside the log is in the way."""
     ref ecs = world.ents.ecs
     var then = Family(t, removed, world, undo)
@@ -365,7 +366,7 @@ def _row_then(x: EntityEdit, d: FieldDiffs, world: EmbedWorld, undo: Bool, f: Fi
 # ------------------------------------------------------------------ applying
 
 
-def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, undo: Bool) raises -> List[ListEntry]:
+def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, undo: Bool) raises WorldError -> List[ListEntry]:
     """First part, before the bodies in `removed` go: the edges that the side to go to does not have, and the entities.
     Returns what `put_entities` needs. The step learns of the entity that the world made for a body of it since."""
     ref ents = world.ents
@@ -392,7 +393,7 @@ def take_entities(mut t: TreeEdit, removed: List[Int64], mut world: EmbedWorld, 
     return missing^
 
 
-def put_entities(t: TreeEdit, missing: List[ListEntry], mut world: EmbedWorld, undo: Bool) raises:
+def put_entities(t: TreeEdit, missing: List[ListEntry], mut world: EmbedWorld, undo: Bool) raises WorldError:
     """Second part, when the bodies that come back are there: their entities, the others that come back, and the edges."""
     for x in t.ents:
         if x.in_place() or x.side(undo) < 0:
@@ -410,7 +411,7 @@ def put_entities(t: TreeEdit, missing: List[ListEntry], mut world: EmbedWorld, u
     world.ents.ecs.rels.put(edges, missing)
 
 
-def put_fields(t: TreeEdit, d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields) raises:
+def put_fields(t: TreeEdit, d: FieldDiffs, mut world: EmbedWorld, undo: Bool, f: Fields) raises WorldError:
     """Third part, when the bodies have their fields: those of the entities that stay."""
     for x in t.ents:
         if x.in_place() and x.span.n > 0:
@@ -436,7 +437,7 @@ def _put_row(mut world: EmbedWorld, e: Entity, row: EntityRow):
         ents.ecs.remove[BodyLocal](e)
 
 
-def on_the_way(t: TreeEdit, world: EmbedWorld, undo: Bool) raises -> Dict[Int, Bool]:
+def on_the_way(t: TreeEdit, world: EmbedWorld, undo: Bool) raises WorldError -> Dict[Int, Bool]:
     """The ids of the entities whose body the next tick takes to the same place as on the side that the world is on now."""
     var out = Dict[Int, Bool]()
     for x in t.ents:

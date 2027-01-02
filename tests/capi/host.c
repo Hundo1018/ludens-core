@@ -448,6 +448,17 @@ int main(void) {
                (long long)ld_body_add_capsule(j8, 0.0f, 5.0f, 0.0f, -1.0f, 0.5f, 1.0f, 0),
                ld_joint_remove(j8, 99), ld_body_set_kinematic(j8, je), ld_material_set_friction(j8, 70000, 0.5f),
                ld_material_set_softness(j8, 0, -1.0f, 0.5f));
+        /* ld_world_set_poses says why it refused: the reason is typed, not read from the text (17.110) */
+        float flat[9] = {0};
+        ld_body field = ld_body_add_heightfield(j8, flat, 3, 3, 1.0f, 50.0f, 50.0f);
+        ld_body gone[2] = {ja, je}, live[2] = {ja, jb}, turned[1] = {field};
+        float up[14] = {0, 9, 0, 0, 0, 0, 1, 0, 12, 0, 0, 0, 0, 1};
+        float nan_pose[14] = {0, 9, 0, 0, 0, 0, 1, 0, NAN, 0, 0, 0, 0, 1};
+        float no_quat[14] = {0, 9, 0, 0, 0, 0, 1, 0, 12, 0, 0, 0, 0, 0};
+        float turn[7] = {50, 0, 50, 0, 0.70710678f, 0, 0.70710678f};
+        printf("poses_err %lld %lld %lld %lld %lld\n", (long long)ld_world_set_poses(j8, gone, up, 2),
+               (long long)ld_world_set_poses(j8, live, nan_pose, 2), (long long)ld_world_set_poses(j8, live, no_quat, 2),
+               (long long)ld_world_set_poses(j8, turned, turn, 1), (long long)ld_world_set_poses(j8, live, up, 2));
         ld_world_destroy(j8);
     }
 
