@@ -570,6 +570,11 @@ struct MoverOf[D: Int](Copyable, Movable):
                 var vy = self._vy(self.cc.velocity) * exp(-self.cfg.water_drag * dt) + self._vy(wish) * (1 - exp(-self.cfg.water_drag * dt))
                 self.cc.velocity = self._with_vy(self.cc.velocity, vy)
                 self.rising_jump = False
+                # the controller zeroes the vertical speed of a standing character:
+                # a stroke upward that beats the weight leaves the bottom (#543)
+                var lift = vy + self._vy(g) * dt
+                if grounded and self._vy(wish) > 0 and lift > 0:
+                    jump = lift
             case .glide:
                 # gravity integrated here and the sink speed clamped, so the
                 # controller (given no gravity) never exceeds it
