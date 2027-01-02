@@ -7,6 +7,9 @@
     (`physics2d.World2`, ROADMAP 17.106; the C-ABI has no 2D entry yet).
   * `gate_hurt`: three actors under 600 ticks of blows and burning, invulnerable for some ticks after a hit
     (`gameplay.rules`, #175; the C-ABI has no rules entry yet).
+  * `gate_mixed`: a `MixedWorld` (ROADMAP 17.107) whose 3D bodies cross and lie on a plane with 2D bodies:
+    spinning capsules, boxes and a hanging chain of joints with angle limits. Its angles come from
+    `sin`, `cos`, `acos` and `atan2` (#468).
 
 Each returns one hash. Native, `main` prints them; wasm64, `gate_*` are exports:
 
@@ -25,6 +28,11 @@ from geometry.vec import Vec2
 from physics2d.world2d import World2
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
+from physics2d.dim_joint import AxisDrive, JointDef
+from physics2d.dim_mixed import EntityId, MixedWorld, Plane3
+from physics2d.dim_world import Shape3
+from physics2d.shape2d import Poly2, Rot2
+from geometry.quat import Quat
 from embed.capi import (
     Handle,
     HandlePtr,
@@ -144,6 +152,48 @@ def gate_hurt() abi("C") -> UInt64:
         return 0
 
 
+def mixed_hash() raises -> UInt64:
+    var w = MixedWorld(Vec3(0, -10, 0, 0))
+    _ = w.add_plane(Plane3.xy())
+    _ = w.add_2d(Poly2.box(12, 0.5), Vec2(0, -0.5), Rot2.identity(), Motion.static)
+    for i in range(6):
+        _ = w.add_2d(Poly2.box(0.4, 0.3), Vec2(Real(i) * 2 - 5, 0.4), Rot2.identity(), Motion.dynamic)
+    for i in range(12):
+        var turn = Quat.from_axis_angle(Vec3(0.6, 0, 0.8, 0), 0.25 * Real(i))
+        var at = Vec3(Real(i) - 5.5, 1.5 + 0.7 * Real(i % 4), 0.05 * Real(i % 3), 0)
+        var e: EntityId
+        if i % 3 == 2:
+            e = w.add_3d(Shape3.box(0.3, 0.2, 0.5), at, turn, Motion.dynamic)
+        else:
+            e = w.add_3d(Shape3.capsule(0.15, 0.5), at, turn, Motion.dynamic)
+        w.w3.v[w.body(e).slot] = Vec3(0, -4, 0, 0)
+        w.w3.w[w.body(e).slot] = Vec3(3, 7 * Real(i % 4), 2, 0)
+    var last = w.add_3d(Shape3.box(0.1, 0.1, 0.1), Vec3(0, 6, 3, 0), Quat.identity(), Motion.static)
+    for i in range(6):
+        var x = 0.5 + Real(i)
+        var next = w.add_3d(Shape3.capsule(0.1, 0.3), Vec3(x, 6, 3, 0), Quat.identity(), Motion.dynamic)
+        var at = Vec3(x - 0.5, 6, 3, 0)
+        var d = JointDef[3].cone_twist(at, Vec3(1, 0, 0, 0), 0.6, twist=AxisDrive(-0.3, 0.3))
+        if i % 2 == 1:
+            d = JointDef[3].by_axis(at)
+            for k in range(3):
+                d.axes[k] = AxisDrive(0, 0)
+                d.axes[3 + k] = AxisDrive(-0.7, 0.4 + 0.1 * Real(k))
+        _ = w.add_joint(last, next, d)
+        last = next
+    for _ in range(240):
+        w.step(Real(1.0 / 60.0))
+    return w.hash()
+
+
+@export
+def gate_mixed() abi("C") -> UInt64:
+    try:
+        return mixed_hash()
+    except:
+        return 0
+
+
 @export
 def gate_world2d() abi("C") -> UInt64:
     try:
@@ -170,3 +220,4 @@ def main() raises:
     print("soft    ", hex(soft_hash()))
     print("world2d ", hex(world2d_hash()))
     print("hurt    ", hex(hurt_hash()))
+    print("mixed   ", hex(mixed_hash()))

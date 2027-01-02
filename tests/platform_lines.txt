@@ -111,6 +111,9 @@ tests/test_sim_cache.mojo	  cloth # points x # frames: cache # bytes vs raw # ( 
 tests/test_sim_cache_pack.mojo	  # mm plain # bytes (test_sim_cache records # on x## (no FMA) and # where the compiler contracts to FMA (aarch#)), version # ;  packed version #
 tests/test_skin_vectors.mojo	checksum DLB #  LBS #
 tests/test_soft_surface.mojo	  debris offset # corners inside # stored J # moved m #
+tests/test_soft_water.mojo	  soft cube # m, density #, after # s: top #  bottom #  extent #  (corner-up #) max speed #
+tests/test_softccd.mojo	   hull wall: max particle x without ccd #  with ccd #
+tests/test_softccd.mojo	  no-ccd max particle x: #
 tests/test_softcouple.mojo	  capsule drape: min gap # mean x #
 tests/test_softcouple.mojo	  sphere drape: min gap # cube top # mean x #
 tests/test_softfriction.mojo	  bump perch: off the axis, height mu=# # #  mu=# # #

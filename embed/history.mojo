@@ -28,6 +28,7 @@ from ecs.storage import StorageBackend
 from ecs.world import World
 from embed.undo import NO_LIMIT, Outcome, UndoLog
 from embed.world import EmbedWorld
+from embed.world_error import WorldError
 
 
 @fieldwise_init
@@ -105,7 +106,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         self.in_log += by * Int(p.level)
         self.in_ecs += by * Int(p.ecs)
 
-    def _in_step(self) raises:
+    def _in_step(self) raises WorldError:
         if self.log.depth != self.ecs.depth:
             raise Error("History: a transaction of one side was opened or closed without the other")
         if self.log.steps() != self.in_log or self.ecs.closed != self.in_ecs:
@@ -113,7 +114,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
 
     # ------------------------------------------------------------------ transactions
 
-    def begin(mut self, mut level: EmbedWorld, name: String, merge_key: Int = 0) raises:
+    def begin(mut self, mut level: EmbedWorld, name: String, merge_key: Int = 0) raises WorldError:
         """Open a transaction, inside the open one if there is one. A step has the name and the key of the outermost."""
         self._in_step()
         if self.log.depth == 0:
@@ -122,7 +123,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         self.log.begin(level, name, merge_key)
         self.ecs.begin()
 
-    def commit(mut self, mut level: EmbedWorld) raises:
+    def commit(mut self, mut level: EmbedWorld) raises WorldError:
         """Close the innermost transaction. The outermost one becomes a step, unless it changed nothing: that leaves no
         step and keeps the redo chain. When the level's part raises (`UndoLog.commit`), neither side keeps a step."""
         self._in_step()
@@ -152,7 +153,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
         while len(self.past) > 1 and (len(self.past) > self.max_steps or self.bytes() > self.max_bytes):
             self.drop_oldest()
 
-    def _join(mut self, came: Outcome, changed: Bool) raises:
+    def _join(mut self, came: Outcome, changed: Bool) raises WorldError:
         """The transaction becomes part of the latest step."""
         var p = self.past.pop()
         self._count(p, -1)
@@ -164,7 +165,7 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
             self._count(p, 1)
             self.past.append(p^)
 
-    def abort(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises:
+    def abort(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises WorldError:
         """Take back what was done on both sides since the innermost `begin` and close that transaction. Raises, with both
         and the transaction as they are, when something done outside the history is in the way on one of them."""
         self._in_step()
@@ -180,14 +181,14 @@ struct History[B: StorageBackend, *Cs: ComponentType](Movable):
 
     # ------------------------------------------------------------------ undo / redo
 
-    def undo(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises -> Bool:
+    def undo(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises WorldError -> Bool:
         """Undo the latest step on both sides. False when there is none."""
         return self._go(level, game, True)
 
-    def redo(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises -> Bool:
+    def redo(mut self, mut level: EmbedWorld, mut game: World[Self.B]) raises WorldError -> Bool:
         return self._go(level, game, False)
 
-    def _go(mut self, mut level: EmbedWorld, mut game: World[Self.B], undo: Bool) raises -> Bool:
+    def _go(mut self, mut level: EmbedWorld, mut game: World[Self.B], undo: Bool) raises WorldError -> Bool:
         self._in_step()
         if self.log.depth > 0:
             raise Error("History: a transaction is open")

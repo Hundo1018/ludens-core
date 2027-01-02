@@ -9,8 +9,7 @@ component storage, no archetypes — the deliberate contrast with the ECS backen
 The workload (`step`: integrate position by velocity; `collide_pairs`: brute-force
 AABB overlaps) mirrors the ECS movement system and the brute-force broadphase so
 the two paradigms can be benchmarked on identical scenes. Math reuses
-`geometry.vec` (never SIMD `reduce_*`, which is broken on width 3 in this
-nightly).
+`geometry.vec`.
 """
 
 from geometry.vec import WorldType, Real, Vec2

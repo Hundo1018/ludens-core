@@ -3,7 +3,6 @@
 # Format: `path:token  # reason` (one file) or `token  # reason` (any file). Every entry needs a reason.
 
 README.md:SkinVert  # history: the struct wrapper, stated as removed
-collision/hull.mojo:SkinVert  # history: the removed SkinVert mitigation
 geometry/skinning.mojo:SkinVert  # history: "used to live here"
 diag/arena.mojo:UnsafeUntrackedOrigin  # quoted from the mojo-syntax skill text
 docs/CATEGORY.md:FrameAllocator  # considered and rejected design, stated as such
@@ -36,3 +35,4 @@ scheduler/events.mojo:EventReader  # Bevy API named for comparison
 scheduler/timers.mojo:HashedWheelTimer  # Netty class named for comparison
 scripts/benchmark_report.md.in:InlineArray  # history: the name Mojo gave `Array` when that change was made
 AGENTS.md:CLAUDE.md  # the file Claude Code reads; it only imports AGENTS.md
+TestSuite  # std.testing.TestSuite, the standard library's test runner, named for comparison

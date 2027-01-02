@@ -82,6 +82,10 @@ Rules that follow from the table:
 4. **A recovered numerical failure must be visible in a test**: the test forces
    the failure (NaN injection, divergence) and asserts both that stepping
    continues and that the counter moved.
+5. **A caller never reads the text of an error to decide.** Where callers must
+   tell reasons apart, the error is a type with an enum (`embed.world_error.WorldError`:
+   the C layer picks `LD_ERR_STALE` or `LD_ERR_ARG` from its `kind`); an `Error`
+   from below converts to it implicitly.
 
 ### Where it is implemented (ROADMAP 17.0h)
 
@@ -130,7 +134,7 @@ touches and into `physics.solver6.ContactScene6`'s production step path
   reads them directly rather than `step`/`step_soft` taking new parameters
   (same ~100-call-site constraint as above). `step` wraps its phases
   (`collect_pairs` — broadphase + narrowphase together, `solve` — the whole
-  substep loop: warm start, joint/contact solve, integrate/ccd, soft pass,
+  substep loop: warm start, soft pass, joint/contact solve, integrate/ccd,
   and the bias-free relax sweep, `sleep`, `nan_scan`) in `self.trace.begin`/
   `.end` spans, one pair per phase per STEP rather than per substep (ROADMAP
   17.0i coarsened this from ~23 span pairs/step to 4, cutting traced-build

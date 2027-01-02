@@ -60,6 +60,7 @@ from .entities import (
     BodyLocal, EntityDim, EntityEvent, EntityLayer, EntityPersistent, EntityPose, EntityTags, EntityWalk, EV_SENT, LevelMap, NOWHERE,
     NO_ENTITY, check_dim, pack_entity,
 )
+from embed.world_error import WorldError
 
 comptime ABI_MAJOR = 0
 comptime ABI_MINOR = 16
@@ -308,7 +309,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     var ents: EntityLayer  # 17.97: entities, off until the host's first entity call
     var loads: Int  # 17.43: how often `load` or `clear_level` replaced the scene
 
-    def __init__(out self, dt: Float64, gravity: Vec3, max_steps: Int = 8) raises:
+    def __init__(out self, dt: Float64, gravity: Vec3, max_steps: Int = 8) raises WorldError:
         if not (dt > 0) or not isfinite(dt):
             raise Error("world: dt must be finite and > 0")
         if not _finite3(gravity):
@@ -356,13 +357,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ settings
 
-    def set_solver(mut self, iters: Int, substeps: Int) raises:
+    def set_solver(mut self, iters: Int, substeps: Int) raises WorldError:
         if iters < 1 or substeps < 1:
             raise Error("set_solver: iterations and substeps must be >= 1")
         self.cfg.iters = iters
         self.cfg.substeps = substeps
 
-    def set_unit_scale(mut self, per_meter: Real) raises:
+    def set_unit_scale(mut self, per_meter: Real) raises WorldError:
         """The host's length unit (ROADMAP 17.78 / 17.75): `per_meter` host
         units make one meter (100 for centimetres). Every position, size,
         velocity and the gravity the host passes is in its own unit; this
@@ -374,20 +375,20 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.cfg = UnitScale(per_meter / self.per_meter).apply(self.cfg)
         self.per_meter = per_meter
 
-    def set_gravity(mut self, g: Vec3) raises:
+    def set_gravity(mut self, g: Vec3) raises WorldError:
         if not _finite3(g):
             raise Error("set_gravity: gravity must be finite")
         self.gravity = g
 
     # -------------------------------------------------------------- bodies
 
-    def _check_new(self, pos: Vec3, mass: Real, is_static: Bool) raises:
+    def _check_new(self, pos: Vec3, mass: Real, is_static: Bool) raises WorldError:
         if not _finite3(pos):
             raise Error("add body: position must be finite")
         if not is_static and (not (mass > 0) or not isfinite(mass)):
             raise Error("add body: dynamic body mass must be finite and > 0")
 
-    def add_box(mut self, pos: Vec3, half: Vec3, mass: Real, is_static: Bool) raises -> Int64:
+    def add_box(mut self, pos: Vec3, half: Vec3, mass: Real, is_static: Bool) raises WorldError -> Int64:
         self._check_new(pos, mass, is_static)
         if not _finite3(half) or not (half[0] > 0 and half[1] > 0 and half[2] > 0):
             raise Error("add_box: half extents must be finite and > 0")
@@ -395,7 +396,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = self.scene.add(QuatBody6.at_rest(pos, Inertia3.box(m, half[0], half[1], half[2])), half, is_static)
         return pack_body(id)
 
-    def add_sphere(mut self, pos: Vec3, r: Real, mass: Real, is_static: Bool) raises -> Int64:
+    def add_sphere(mut self, pos: Vec3, r: Real, mass: Real, is_static: Bool) raises WorldError -> Int64:
         self._check_new(pos, mass, is_static)
         if not (r > 0) or not isfinite(r):
             raise Error("add_sphere: radius must be finite and > 0")
@@ -403,7 +404,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = self.scene.add_sphere(QuatBody6.at_rest(pos, Inertia3.sphere(m, r)), r, is_static)
         return pack_body(id)
 
-    def add_capsule(mut self, pos: Vec3, r: Real, half_len: Real, mass: Real, is_static: Bool) raises -> Int64:
+    def add_capsule(mut self, pos: Vec3, r: Real, half_len: Real, mass: Real, is_static: Bool) raises WorldError -> Int64:
         """A capsule whose axis is the body's local y; `half_len` is half the length of the cylinder part."""
         self._check_new(pos, mass, is_static)
         if not (r > 0) or not isfinite(r) or not (half_len > 0) or not isfinite(half_len):
@@ -412,7 +413,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = self.scene.add_capsule(QuatBody6.at_rest(pos, Inertia3.capsule(m, r, half_len)), r, half_len, is_static)
         return pack_body(id)
 
-    def add_hull(mut self, pos: Vec3, verts: List[Vec3], mass: Real, is_static: Bool) raises -> Int64:
+    def add_hull(mut self, pos: Vec3, verts: List[Vec3], mass: Real, is_static: Bool) raises WorldError -> Int64:
         """A convex body from the hull of `verts` (body frame, around `pos`). Its centre of mass and principal axes come
         from the hull at uniform density, so the body's origin moves to the centre of mass; `state(h).pos` is that
         centre (17.97). 4..4096 vertices."""
@@ -424,14 +425,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var id = self.scene.add_compound(QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1)), spec, density, is_static)
         return pack_body(id)
 
-    def add_trimesh(mut self, pos: Vec3, verts: List[Vec3], tris: List[Int]) raises -> Int64:
+    def add_trimesh(mut self, pos: Vec3, verts: List[Vec3], tris: List[Int]) raises WorldError -> Int64:
         """A static triangle mesh; `verts` in the body frame at `pos`, `tris` three vertex indices per triangle."""
         self._check_new(pos, 1, True)
         var a = mesh_asset("add_trimesh", verts, tris)
         var id = self.scene.add_trimesh(QuatBody6.at_rest(pos, Inertia3.box(Real(1), 1, 1, 1)), a.values, tris, List[UInt8](), True)
         return pack_body(id)
 
-    def add_heightfield(mut self, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises -> Int64:
+    def add_heightfield(mut self, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises WorldError -> Int64:
         """A static heightfield: nx x nz samples `cell` apart, row-major by z, sample (i, k) at (ox + i cell, h, oz + k cell)."""
         _ = field_asset("add_heightfield", heights, nx, nz, cell, ox, oz)
         var id = self.scene.add_heightfield(QuatBody6.at_rest(Vec3(0), Inertia3.box(Real(1), 1, 1, 1)), heights, nx, nz, cell, ox, oz)
@@ -439,20 +440,20 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # -- bodies made from assets (17.97 slice 6)
 
-    def define_hull(mut self, asset: UInt64, verts: List[Vec3]) raises:
+    def define_hull(mut self, asset: UInt64, verts: List[Vec3]) raises WorldError:
         """Say what asset id `asset` is: the convex hull of `verts` (4..4096), as for `add_hull`. The same contents again
         are fine; others are, too, while no body is made of it, and raise otherwise."""
         self._define(asset, hull_asset("define_hull", verts))
 
-    def define_trimesh(mut self, asset: UInt64, verts: List[Vec3], tris: List[Int]) raises:
+    def define_trimesh(mut self, asset: UInt64, verts: List[Vec3], tris: List[Int]) raises WorldError:
         """`define_hull` for a triangle mesh, as for `add_trimesh`."""
         self._define(asset, mesh_asset("define_trimesh", verts, tris))
 
-    def define_heightfield(mut self, asset: UInt64, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises:
+    def define_heightfield(mut self, asset: UInt64, heights: List[Real], nx: Int, nz: Int, cell: Real, ox: Real, oz: Real) raises WorldError:
         """`define_hull` for a height field, as for `add_heightfield`."""
         self._define(asset, field_asset("define_heightfield", heights, nx, nz, cell, ox, oz))
 
-    def _define(mut self, asset: UInt64, var a: ShapeAsset) raises:
+    def _define(mut self, asset: UInt64, var a: ShapeAsset) raises WorldError:
         if asset == 0:
             raise Error("define asset: id 0 means no asset")
         if asset in self.assets:
@@ -466,7 +467,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     raise Error("define asset: " + asset_text(asset) + " has other contents and a cloth is made of it")
         self.assets[asset] = a^
 
-    def add_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, mass: Real, is_static: Bool) raises -> Int64:
+    def add_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, mass: Real, is_static: Bool) raises WorldError -> Int64:
         """A body made of a defined asset, whose frame goes to `pos`, `rot` (unit). For a hull `state(h)` is its centre of
         mass and principal axes, not the frame, as with `add_hull`. A mesh or height field must be static, and a height
         field cannot be turned. A scene can hold such a body; one made with `add_hull` and the like it cannot."""
@@ -496,19 +497,19 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return self.asset[slot]
         return 0
 
-    def get_asset(self, h: Int64) raises -> UInt64:
+    def get_asset(self, h: Int64) raises WorldError -> UInt64:
         """The asset a body was made from (0 if none)."""
         return self.asset_of(self._id(h).index())
 
-    def set_asset(mut self, h: Int64, asset: UInt64) raises:
+    def set_asset(mut self, h: Int64, asset: UInt64) raises WorldError:
         """Say what a body was made from, for one that is put back as it was (`embed.undo`). 0 for nothing."""
         self._set_asset(self._id(h), asset)
 
-    def _make_kinematic(mut self, id: BodyId) raises:
+    def _make_kinematic(mut self, id: BodyId) raises WorldError:
         self._hold_asset(id.index())
         self.scene.set_kinematic(id)
 
-    def _hold_asset(mut self, i: Int) raises:
+    def _hold_asset(mut self, i: Int) raises WorldError:
         """Before body `i` moves for the first time: a mesh or height field made of an asset is the asset in its own frame,
         without a rounding, so a scene can still hold it (`hold_local`)."""
         var k = self.scene.colliders.shape[i]
@@ -523,11 +524,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         elif a.kind == AssetKind.heightfield:
             self.scene.hold_local(i, [a.ox, -self.scene.bset.bodies[i].position()[1], a.oz])
 
-    def set_kinematic(mut self, h: Int64) raises:
+    def set_kinematic(mut self, h: Int64) raises WorldError:
         """Make a live body kinematic (ROADMAP 17.24): moved by its velocity, unaffected by forces."""
         var id = unpack_body(h)
         if not self.scene.bset.is_valid(id):
-            raise Error("set_kinematic: the handle is not a live body")
+            raise WorldError(.stale, "set_kinematic: the handle is not a live body")
         var e = self._carried_slot(id)
         self._make_kinematic(id)
         if e.id >= 0:  # its own choice now, so it stays kinematic when let go
@@ -541,12 +542,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     self.ents.ecs.remove[BodyLocal](e)
                 self._hold(e)
 
-    def set_material_friction(mut self, material: Int, mu: Real) raises:
+    def set_material_friction(mut self, material: Int, mu: Real) raises WorldError:
         """Friction of surface material `material` (ids 0..65535), used for mesh / heightfield triangles and
         `surface_friction`. The table is part of the snapshot."""
         self.scene.set_material_friction(material, mu)
 
-    def set_material_softness(mut self, material: Int, hertz: Real, zeta: Real) raises:
+    def set_material_softness(mut self, material: Int, hertz: Real, zeta: Real) raises WorldError:
         """Contact stiffness of surface material `material` (hertz > 0, zeta >= 0)."""
         self.scene.set_material_softness(material, hertz, zeta)
 
@@ -554,7 +555,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Measure the load of every joint each step (see `joint_load`). Does not change the simulation."""
         self.scene.set_track_joint_loads(on)
 
-    def joint_load(self, j: Int) raises -> Tuple[Real, Real]:
+    def joint_load(self, j: Int) raises WorldError -> Tuple[Real, Real]:
         """(force N, torque N m): the peak constraint load of joint `j` in the last tick; (0, 0) when not tracking."""
         return self.scene.joint_load(j)
 
@@ -562,58 +563,58 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Joints whose break threshold was exceeded in the last tick (they are now inert)."""
         return self.scene.broken_joints.copy()
 
-    def _joint_bodies(self, a: Int64, b: Int64) raises -> Tuple[Int, Int]:
+    def _joint_bodies(self, a: Int64, b: Int64) raises WorldError -> Tuple[Int, Int]:
         var ia = self._id(a).index()
         var ib = self._id(b).index()
         if ia == ib:
             raise Error("joint: the two bodies must differ")
         return (ia, ib)
 
-    def add_ball_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3) raises -> Int:
+    def add_ball_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3) raises WorldError -> Int:
         """Anchors `la` (body a's frame) and `lb` (body b's frame) are held together. Returns the joint index."""
         var ab = self._joint_bodies(a, b)
         return self.scene.add_joint(Joint6.ball(ab[0], ab[1], la, lb))
 
-    def add_distance_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3, rest: Real) raises -> Int:
+    def add_distance_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3, rest: Real) raises WorldError -> Int:
         if not (rest >= 0) or not isfinite(rest):
             raise Error("add_distance_joint: rest length must be finite and >= 0")
         var ab = self._joint_bodies(a, b)
         return self.scene.add_joint(Joint6.distance(ab[0], ab[1], la, lb, rest))
 
-    def add_hinge_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3, axis: Vec3) raises -> Int:
+    def add_hinge_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3, axis: Vec3) raises WorldError -> Int:
         """Anchors held together and `axis` (a unit vector in each body's frame) kept aligned."""
         if not _finite3(axis) or not (length(axis) > 1e-6):
             raise Error("add_hinge_joint: the axis must be finite and non-zero")
         var ab = self._joint_bodies(a, b)
         return self.scene.add_joint(Joint6.hinge(ab[0], ab[1], la, lb, axis))
 
-    def add_weld_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3) raises -> Int:
+    def add_weld_joint(mut self, a: Int64, b: Int64, la: Vec3, lb: Vec3) raises WorldError -> Int:
         """A rigid bond: anchors together and the current relative rotation held."""
         var ab = self._joint_bodies(a, b)
         var rel = self.scene.bset.bodies[ab[0]].rotation().conjugate() * self.scene.bset.bodies[ab[1]].rotation()
         return self.scene.add_joint(Joint6.weld(ab[0], ab[1], la, lb, rel))
 
-    def remove_joint(mut self, j: Int) raises:
+    def remove_joint(mut self, j: Int) raises WorldError:
         self.scene.remove_joint(j)
 
-    def joint_record(self, j: Int) raises -> Joint6:
+    def joint_record(self, j: Int) raises WorldError -> Joint6:
         """The raw state of joint slot `j` (kind, bodies by slot, anchors, axes), for an undo log to keep."""
         if j < 0 or j >= len(self.scene.joints):
             raise Error("joint_record: joint index out of range")
         return self.scene.joints[j]
 
-    def restore_joint(mut self, j: Int, rec: Joint6) raises:
+    def restore_joint(mut self, j: Int, rec: Joint6) raises WorldError:
         """Put joint slot `j` back to `rec` (accumulated impulses start at zero, as for a new joint). A live record
         needs both of its bodies alive."""
         self.scene.restore_joint(j, rec)
 
     # 17.97: limits, motor, spring and break threshold of a joint (ContactScene6's joint ext; saved with the scene).
 
-    def _joint_ok(self, j: Int, what: String) raises:
+    def _joint_ok(self, j: Int, what: String) raises WorldError:
         if j < 0 or j >= len(self.scene.joints):
             raise Error(what + ": no joint with this index")
 
-    def _wake_joint(mut self, j: Int) raises:
+    def _wake_joint(mut self, j: Int) raises WorldError:
         """A changed limit, motor or spring must act now: wake both bodies' islands (static ones are a no-op)."""
         var a = self.scene.joints[j].a
         var b = self.scene.joints[j].b
@@ -622,7 +623,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if b >= 0:
             self.scene.wake(self.scene.bset.id_of(b))
 
-    def set_joint_limits(mut self, j: Int, lo: Real, hi: Real) raises:
+    def set_joint_limits(mut self, j: Int, lo: Real, hi: Real) raises WorldError:
         """Hinge angle (rad, 0 where the joint was made) kept in [lo, hi]."""
         self._joint_ok(j, "set_joint_limits")
         if not isfinite(lo) or not isfinite(hi):
@@ -630,7 +631,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene.set_joint_limits(j, lo, hi)
         self._wake_joint(j)
 
-    def set_joint_motor(mut self, j: Int, mode: MotorMode, target: Real, max_force: Real, hertz: Real = 5, zeta: Real = 1) raises:
+    def set_joint_motor(mut self, j: Int, mode: MotorMode, target: Real, max_force: Real, hertz: Real = 5, zeta: Real = 1) raises WorldError:
         """Mode 0 off, 1 velocity (target in rad/s), 2 position (target in rad, a spring of hertz / zeta);
         max_force caps the motor's force or torque."""
         self._joint_ok(j, "set_joint_motor")
@@ -639,14 +640,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene.set_joint_motor(j, mode, target, max_force, hertz, zeta)
         self._wake_joint(j)
 
-    def set_joint_spring(mut self, j: Int, hertz: Real, zeta: Real, rest: Real) raises:
+    def set_joint_spring(mut self, j: Int, hertz: Real, zeta: Real, rest: Real) raises WorldError:
         self._joint_ok(j, "set_joint_spring")
         if not (hertz > 0) or not (zeta >= 0) or not isfinite(rest) or not isfinite(hertz) or not isfinite(zeta):
             raise Error("set_joint_spring: need hertz > 0, zeta >= 0 and a finite rest")
         self.scene.set_joint_spring(j, hertz, zeta, rest)
         self._wake_joint(j)
 
-    def set_joint_break(mut self, j: Int, force: Real, torque: Real) raises:
+    def set_joint_break(mut self, j: Int, force: Real, torque: Real) raises WorldError:
         """Release the joint when its force exceeds `force` (N) or its torque `torque` (N m); see `released_joints`."""
         self._joint_ok(j, "set_joint_break")
         self.scene.set_joint_break(j, force, torque)
@@ -655,7 +656,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         """Joint slots ever added, removed ones included (indices never shift)."""
         return len(self.scene.joints)
 
-    def reserve_slot(mut self, h: Int64) raises:
+    def reserve_slot(mut self, h: Int64) raises WorldError:
         """One-shot: the next body added gets exactly the identity `h` had (its slot and generation). The slot must be
         free and `h` from an earlier life of it. Undo of a remove uses this; bodies added and removed in between
         (and undone before it) have moved the slot's generation on, which is why `BodySet.gen_hwm` keeps handing out
@@ -678,12 +679,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return False
         return self.scene.bset.is_valid(id)
 
-    def _id(self, h: Int64) raises -> BodyId:
+    def _id(self, h: Int64) raises WorldError -> BodyId:
         if not self.is_alive(h):
-            raise Error("stale or unknown body handle")
+            raise WorldError.stale("body")
         return unpack_body(h)
 
-    def remove(mut self, h: Int64) raises:
+    def remove(mut self, h: Int64) raises WorldError:
         """Remove a body, and its entity with everything below it (`despawn_entity`). Raises, with nothing changed, while
         a joint or a drive holds the body."""
         var id = self._id(h)
@@ -724,11 +725,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             if not self.scene.bset.is_removed(slot) and self.ents.slot_entity(slot).id < 0:
                 self.ents.adopt(self.scene.bset.id_of(slot))
 
-    def _despawn_tree(mut self, e: Entity) raises:
+    def _despawn_tree(mut self, e: Entity) raises WorldError:
         """`_despawn_trees` for one."""
         self._despawn_trees([e])
 
-    def _despawn_trees(mut self, tops: List[Entity], wake: Bool = True) raises:
+    def _despawn_trees(mut self, tops: List[Entity], wake: Bool = True) raises WorldError:
         """Remove `tops`, none below another, and their descendants with their bodies and every joint of those bodies.
         Raises before the first change when a drive or the fractured object holds one of the bodies. What touched the
         bodies wakes, unless `wake` is False (unloading: `ContactScene6.remove_body`)."""
@@ -765,9 +766,9 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.ents.ecs.despawn(e)
         self.ents.plan.ok = False
 
-    def _ent(self, h: Int64) raises -> Entity:
+    def _ent(self, h: Int64) raises WorldError -> Entity:
         if not self.entity_alive(h):
-            raise Error("stale or unknown entity handle")
+            raise WorldError.stale("entity")
         return self.ents.unpack(h)
 
     def entity_alive(self, h: Int64) -> Bool:
@@ -785,19 +786,19 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             debug_assert(False, "EmbedWorld: the relation indexes disagree")
         return True
 
-    def entity_of(mut self, h: Int64) raises -> Int64:
+    def entity_of(mut self, h: Int64) raises WorldError -> Int64:
         """The entity of body `h`. Every body is one; the first call makes them."""
         var id = self._id(h)
         if self.ents.entity_of(id).id < 0:
             self._sync_entities()
         return pack_entity(self.ents.entity_of(id))
 
-    def body_of(self, e: Int64) raises -> Int64:
+    def body_of(self, e: Int64) raises WorldError -> Int64:
         """The body of entity `e`, or -1 for one without a body."""
         var id = self.ents.body(self._ent(e))
         return pack_body(id) if id.slot >= 0 else Int64(-1)
 
-    def spawn_entity(mut self, parent: Int64, pos: Vec3, rot: Quat, dim: Int = 3, plane: Int = -1) raises -> Int64:
+    def spawn_entity(mut self, parent: Int64, pos: Vec3, rot: Quat, dim: Int = 3, plane: Int = -1) raises WorldError -> Int64:
         """An entity without a body (a group, a mount point, a level root) at `pos`, `rot` in `parent`'s frame, or in the
         world for `NO_ENTITY`. `dim` 2 raises until the 2D world is behind EmbedWorld (ROADMAP 17.107 step 5)."""
         check_dim(dim, plane, "spawn_entity")
@@ -812,17 +813,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.ents.ecs.set_parent(e, up)
         return pack_entity(e)
 
-    def _local(self, what: String, pos: Vec3, rot: Quat) raises -> EntityPose:
+    def _local(self, what: String, pos: Vec3, rot: Quat) raises WorldError -> EntityPose:
         if not _finite3(pos) or not isfinite(rot.x) or not isfinite(rot.y) or not isfinite(rot.z) or not isfinite(rot.w):
             raise Error(what + ": the pose must be finite")
         return EntityPose(Vec3(pos[0], pos[1], pos[2], 0), self._unit(rot, what))
 
-    def despawn_entity(mut self, e: Int64) raises:
+    def despawn_entity(mut self, e: Int64) raises WorldError:
         """Remove an entity and everything below it, with their bodies and the joints of those bodies. Raises, with
         nothing changed, when a drive or an unbroken weld of the fractured object holds one of the bodies."""
         self._despawn_tree(self._ent(e))
 
-    def set_entity_parent(mut self, child: Int64, parent: Int64) raises:
+    def set_entity_parent(mut self, child: Int64, parent: Int64) raises WorldError:
         """Attach `child` under `parent`, or make it a root (`NO_ENTITY`). An entity without a body keeps its local pose
         and so moves in the world; a body keeps its world pose. From then on a static or kinematic body follows its
         parent (`_follow`), and a dynamic one is moved by the solver only. Made a root, a body stands still where it is.
@@ -836,11 +837,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self._hold(c)
         self.ents.plan.ok = False
 
-    def entity_parent(self, e: Int64) raises -> Int64:
+    def entity_parent(self, e: Int64) raises WorldError -> Int64:
         var p = self.ents.ecs.parent_of(self._ent(e))
         return pack_entity(p) if p.id >= 0 else NO_ENTITY
 
-    def entity_children(self, e: Int64) raises -> List[Int64]:
+    def entity_children(self, e: Int64) raises WorldError -> List[Int64]:
         """In the order they were attached."""
         var out = List[Int64]()
         for c in self.ents.ecs.children(self._ent(e)):
@@ -872,7 +873,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return True
         return len(self.ents.ecs.query1[Transform]()) > 0
 
-    def entity_linked(self, h: Int64) raises -> Bool:
+    def entity_linked(self, h: Int64) raises WorldError -> Bool:
         """Has the entity of body `h` a parent, children, a group, a tag or a persistent mark?"""
         var e = self.ents.entity_of(self._id(h))
         return e.id >= 0 and (
@@ -881,7 +882,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ levels
 
-    def set_persistent(mut self, e: Int64, on: Bool) raises:
+    def set_persistent(mut self, e: Int64, on: Bool) raises WorldError:
         """Mark `e` to stay, with everything below it, when the level is cleared or replaced."""
         var x = self._ent(e)
         if on:
@@ -889,7 +890,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         elif self.ents.ecs.has[EntityPersistent](x):
             self.ents.ecs.remove[EntityPersistent](x)
 
-    def is_persistent(self, e: Int64) raises -> Bool:
+    def is_persistent(self, e: Int64) raises WorldError -> Bool:
         """Is `e` or something above it marked?"""
         var x = self._ent(e)
         while x.id >= 0:
@@ -898,7 +899,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             x = self.ents.ecs.parent_of(x)
         return False
 
-    def part(self, keep: List[Entity], ropes: List[Int], cloths: List[Int], loose: Bool, mut out: LevelMap) raises -> Self:
+    def part(self, keep: List[Entity], ropes: List[Int], cloths: List[Int], loose: Bool, mut out: LevelMap) raises WorldError -> Self:
         """A world of only the entities `keep` (parents before their children) with their bodies, what ties those to each
         other, and what of `ropes` and `cloths` hangs on nothing else; with `loose`, a rope end or a cloth may be free or
         at a point of the world. `keep[k]` is entity k there, bodies are numbered in the same order, everything is awake
@@ -955,7 +956,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 w._put_character(kept.take())
         return w^
 
-    def clear_level(mut self) raises -> LevelMap:
+    def clear_level(mut self) raises WorldError -> LevelMap:
         """Remove everything that is not persistent: entities, bodies, joints, relations, soft bodies, the fractured
         object, water. What stays is renumbered from 0 in a fixed order (marked entities in id order, each followed by
         what is below it), wakes up and has no contacts, so the world is the one a new world gets from `load` of this
@@ -1033,14 +1034,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ tags and groups
 
-    def entity_tags(self, e: Int64) raises -> UInt64:
+    def entity_tags(self, e: Int64) raises WorldError -> UInt64:
         return self.ents.tags(self._ent(e))
 
-    def set_entity_tags(mut self, e: Int64, bits: UInt64) raises:
+    def set_entity_tags(mut self, e: Int64, bits: UInt64) raises WorldError:
         """Replace the 64 tag bits of `e`. What each bit means is the host's."""
         self.ents.set_tags(self._ent(e), bits)
 
-    def entities_tagged(self, all_of: UInt64) raises -> List[Int64]:
+    def entities_tagged(self, all_of: UInt64) raises WorldError -> List[Int64]:
         """The entities that have every tag in `all_of`, in id order."""
         if all_of == 0:
             raise Error("entities_tagged: name at least one tag")
@@ -1054,7 +1055,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             out.append(pack_entity(Entity(id, self.ents.ecs.backend.gens[id])))
         return out^
 
-    def add_to_group(mut self, e: Int64, group: Int64) raises:
+    def add_to_group(mut self, e: Int64, group: Int64) raises WorldError:
         """Make `e` a member of `group`, any entity. Membership is not ownership: removing the group leaves its members,
         and a member keeps its parent. Being in it already changes nothing."""
         var m = self._ent(e)
@@ -1063,15 +1064,15 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             raise Error("add_to_group: an entity cannot be a member of itself")
         self.ents.ecs.relate(MEMBER_OF, m, g)
 
-    def remove_from_group(mut self, e: Int64, group: Int64) raises:
+    def remove_from_group(mut self, e: Int64, group: Int64) raises WorldError:
         """Not being in it changes nothing."""
         self.ents.ecs.unrelate(MEMBER_OF, self._ent(e), self._ent(group))
 
-    def group_members(self, group: Int64) raises -> List[Int64]:
+    def group_members(self, group: Int64) raises WorldError -> List[Int64]:
         """In the order they joined."""
         return self._alive(self.ents.ecs.rels.sources(MEMBER_OF, self._ent(group)))
 
-    def entity_groups(self, e: Int64) raises -> List[Int64]:
+    def entity_groups(self, e: Int64) raises WorldError -> List[Int64]:
         """The groups `e` is in, in the order it joined them."""
         return self._alive(self.ents.ecs.rels.targets(MEMBER_OF, self._ent(e)))
 
@@ -1085,7 +1086,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ events of entities
 
-    def send_event(mut self, target: Int64, code: Int64, value: Int64) raises:
+    def send_event(mut self, target: Int64, code: Int64, value: Int64) raises WorldError:
         """Send `target` an event of the host's own. The next `entity_events` hands it out, so an event sent while events
         are being delivered waits for the next tick, and a tick always ends."""
         _ = self._ent(target)
@@ -1146,7 +1147,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 debug_assert(False, "EmbedWorld: the relation indexes disagree")
             walk.path.append(NO_ENTITY)
 
-    def _pose(self, e: Entity) raises -> EntityPose:
+    def _pose(self, e: Entity) raises WorldError -> EntityPose:
         """World pose: from the nearest ancestor with a body, or the root, down to `e`."""
         var chain = List[EntityPose]()
         var at = e
@@ -1164,11 +1165,11 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             p = p.then(chain[i])
         return p
 
-    def entity_pose(self, e: Int64) raises -> EntityPose:
+    def entity_pose(self, e: Int64) raises WorldError -> EntityPose:
         """The pose in the world. A body's is the solver's."""
         return self._pose(self._ent(e))
 
-    def entity_local_pose(self, e: Int64) raises -> EntityPose:
+    def entity_local_pose(self, e: Int64) raises WorldError -> EntityPose:
         """The pose in the parent's frame: as set for an entity without a body and for a body that follows its parent,
         derived for a dynamic body."""
         var x = self._ent(e)
@@ -1180,7 +1181,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var p = self.ents.ecs.parent_of(x)
         return self._pose(p).local_of(self._pose(x)) if p.id >= 0 else self._pose(x)
 
-    def set_entity_local_pose(mut self, e: Int64, pos: Vec3, rot: Quat) raises:
+    def set_entity_local_pose(mut self, e: Int64, pos: Vec3, rot: Quat) raises WorldError:
         """Place an entity without a body, or a body that follows its parent, in the parent's frame. Bodies get there in
         the next tick, moving, so they push what is in the way; `teleport_entity` puts them there at once. A dynamic
         body, or one without a parent, is placed with `teleport`."""
@@ -1194,7 +1195,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return
         self.ents.set_local(x, self._local("set_entity_local_pose", pos, rot))
 
-    def teleport_entity(mut self, e: Int64, pos: Vec3, rot: Quat) raises:
+    def teleport_entity(mut self, e: Int64, pos: Vec3, rot: Quat) raises WorldError:
         """Put an entity at a pose in the world, with the static and kinematic bodies below it, at once: nothing is
         pushed on the way. Dynamic bodies below it, and what is below those, stay. For an entity with a body it is
         `teleport`."""
@@ -1215,7 +1216,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var e = self.ents.entity_of(id)
         return e if e.id >= 0 and self.ents.follows(e, self.scene.bset) else Entity(-1, -1)
 
-    def _hold(mut self, e: Entity) raises:
+    def _hold(mut self, e: Entity) raises WorldError:
         """Remember where the body of `e` is in its parent's frame, if it has a parent and is not dynamic."""
         var id = self.ents.body(e)
         var up = self.ents.ecs.parent_of(e)
@@ -1229,7 +1230,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         b.at = self.ents.world_pose(e, self.scene.bset)
         self.ents.set_carried(e, b)
 
-    def _let_go(mut self, e: Entity) raises:
+    def _let_go(mut self, e: Entity) raises WorldError:
         """The body of `e` follows nothing any more: it stands where it is, static if it was static before."""
         if not self.ents.ecs.has[BodyLocal](e):
             return
@@ -1243,7 +1244,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             else:
                 self.scene.set_velocity(id, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
 
-    def _can_move(mut self, slot: Int, rot: Quat) raises -> Bool:
+    def _can_move(mut self, slot: Int, rot: Quat) raises WorldError -> Bool:
         """Distance fields are in world coordinates and cannot follow anything, and a heightfield not to where it would be
         turned (`rot`); the world's error says so. A triangle mesh and a heightfield can once they are kinematic."""
         var k = self.scene.colliders.shape[slot]
@@ -1255,7 +1256,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self._make_kinematic(self.scene.bset.id_of(slot))
         return True
 
-    def _carry_below(mut self, e: Entity) raises:
+    def _carry_below(mut self, e: Entity) raises WorldError:
         """Teleport the static and kinematic bodies below `e` to their places, down to the first dynamic body."""
         var todo = List[Entity]()
         var pose = List[EntityPose]()
@@ -1295,7 +1296,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if mesh:
             self.scene._refresh_kinematic_meshes()
 
-    def _teleported(mut self, id: BodyId) raises:
+    def _teleported(mut self, id: BodyId) raises WorldError:
         """After the host put body `id` somewhere: that is its new place in its parent's frame, and what follows it goes
         along."""
         if not self.ents.on:
@@ -1320,13 +1321,13 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             else:
                 p.pose[k] = p.pose[p.up[k]].then(p.local[k]) if p.up[k] >= 0 else p.local[k]
 
-    def _make_plan(mut self) raises:
+    def _make_plan(mut self) raises WorldError:
         for e in self.ents.ecs.query1[BodyLocal]():
             if self.scene.bset.is_dynamic(self.ents.body(e).index()):
                 self.ents.ecs.remove[BodyLocal](e)  # made dynamic through the scene: the solver's from now on
         self.ents.make_plan()
 
-    def _put_carried(mut self, moved: List[Int], stay: Dict[Int, Bool]) raises:
+    def _put_carried(mut self, moved: List[Int], stay: Dict[Int, Bool]) raises WorldError:
         """Put the carried bodies that are, or are below, the entities with the ids `moved` where they belong, at once
         (undo). Those in `stay` are left where they are."""
         if len(moved) == 0 or len(self.ents.ecs.query1[BodyLocal]()) == 0:
@@ -1363,7 +1364,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.scene.teleport_many(ids, to)
             self.scene._refresh_kinematic_meshes()
 
-    def _follow(mut self) raises:
+    def _follow(mut self) raises WorldError:
         """Before the solver step: give every carried body the velocity that takes it, within this tick, to where its
         parent is going (a kinematic target: contacts see the motion). A static one becomes kinematic when it first has
         to move, so a level that stands still stays static; one whose parents all stand still costs a look at its
@@ -1410,7 +1411,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     self.scene.set_velocity(id, Vec3(0, 0, 0, 0), Vec3(0, 0, 0, 0))
         self.scene.colliders.set_carriers(carriers^)
 
-    def _settle(mut self) raises:
+    def _settle(mut self) raises WorldError:
         """After the solver step: put every carried body exactly where its parent ended up. The difference from where
         `_follow` sent it is what the tick did to the parent's velocity."""
         if self.ents.plan.quiet or not self.ents.plan.ok:
@@ -1443,10 +1444,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         if mesh:
             self.scene._refresh_kinematic_meshes()
 
-    def entity_dim(self, e: Int64) raises -> Int:
+    def entity_dim(self, e: Int64) raises WorldError -> Int:
         return self.ents.ecs.get[EntityDim](self._ent(e)).dim
 
-    def entity_plane(self, e: Int64) raises -> Int:
+    def entity_plane(self, e: Int64) raises WorldError -> Int:
         """The plane a 2D entity is on, -1 for a 3D one."""
         return self.ents.ecs.get[EntityDim](self._ent(e)).plane
 
@@ -1461,7 +1462,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------- host mapping (17.78)
 
-    def set_layer(mut self, h: Int64, category: UInt32, mask: UInt32) raises:
+    def set_layer(mut self, h: Int64, category: UInt32, mask: UInt32) raises WorldError:
         """Collision layer of a body (host layer -> category bits, and the
         categories it collides with)."""
         self.scene.set_filter(self._id(h).index(), category, mask)
@@ -1473,7 +1474,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def add_water(
         mut self, nx: Int, ny: Int, cell: Real, x0: Real, y0: Real, x1: Real, y1: Real, seed: Int
-    ) raises -> Int:
+    ) raises WorldError -> Int:
         """A 2D FLIP tank of nx x ny cells (xy plane, walls all round) filled in
         [x0, x1] x [y0, y1], with foam / spray / bubble particles on top. Bubble
         spawns come back as events. One tank per world; gravity is the world's
@@ -1493,27 +1494,27 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ ropes (17.97)
 
-    def rope_end(self, h: Int64, local: Vec3) raises -> RopeEnd:
+    def rope_end(self, h: Int64, local: Vec3) raises WorldError -> RopeEnd:
         """The end of a rope at a point of a body, in the body's frame. `RopeEnd.point` and `RopeEnd.free` make the others."""
         return RopeEnd.on(self._id(h), local)
 
-    def add_rope(mut self, a: RopeEnd, b: RopeEnd, spec: RopeSpec) raises -> Int:
+    def add_rope(mut self, a: RopeEnd, b: RopeEnd, spec: RopeSpec) raises WorldError -> Int:
         """A rope laid from `a` to `b`, slack hanging down (`embed.ropes`). Returns its number. Between two bodies it keeps their two
         points at most its length apart, and parts when that takes more than its break tension."""
         self.ropes.append(WorldRope(self.scene, a, b, spec, self.gravity))
         return len(self.ropes) - 1
 
-    def _rope(self, r: Int) raises -> Int:
+    def _rope(self, r: Int) raises WorldError -> Int:
         if r < 0 or r >= len(self.ropes) or not self.ropes[r].alive:
             raise Error("rope: no such rope")
         return r
 
-    def remove_rope(mut self, r: Int) raises:
+    def remove_rope(mut self, r: Int) raises WorldError:
         """Its number is not used again."""
         self.ropes[self._rope(r)].unload(self.scene)
         self.ropes[r] = WorldRope(gone=True)
 
-    def cut_rope(mut self, r: Int, segment: Int) raises:
+    def cut_rope(mut self, r: Int, segment: Int) raises WorldError:
         """Part a rope in one of its segments (0 is the one at end a). It stops carrying."""
         self.ropes[self._rope(r)].cut(self.scene, segment)
 
@@ -1523,10 +1524,10 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             n += Int(r.alive)
         return n
 
-    def rope_is_cut(self, r: Int) raises -> Bool:
+    def rope_is_cut(self, r: Int) raises WorldError -> Bool:
         return self.ropes[self._rope(r)].is_cut()
 
-    def rope_points(self, r: Int) raises -> List[Vec3]:
+    def rope_points(self, r: Int) raises WorldError -> List[Vec3]:
         """Where its particles are, one more than its segments."""
         return self.ropes[self._rope(r)].rope.x.copy()
 
@@ -1549,7 +1550,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------- characters (17.97)
 
-    def add_character(mut self, pos: Vec3, spec: CharacterSpec = CharacterSpec()) raises -> Int64:
+    def add_character(mut self, pos: Vec3, spec: CharacterSpec = CharacterSpec()) raises WorldError -> Int64:
         """A character whose capsule has its centre at `pos` (`embed.characters`). Returns the handle of that capsule, which
         names the character too."""
         spec.check()
@@ -1586,29 +1587,29 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var k = self._place_of(id.slot)
         return k if k < len(self.characters) and self.characters[k].id == id else -1
 
-    def _character(self, h: Int64) raises -> Int:
+    def _character(self, h: Int64) raises WorldError -> Int:
         _ = self._id(h)
         var k = self.find_character(h)
         if k < 0:
             raise Error("character: this body is not one")
         return k
 
-    def set_character_input(mut self, h: Int64, wish: Vec3, jump: Bool) raises:
+    def set_character_input(mut self, h: Int64, wish: Vec3, jump: Bool) raises WorldError:
         """The velocity the character is to walk with and whether jump is down, until the next call."""
         self.characters[self._character(h)].set_input(wish, jump)
 
-    def character_mode(self, h: Int64) raises -> MoveMode:
+    def character_mode(self, h: Int64) raises WorldError -> MoveMode:
         return self.characters[self._character(h)].mover.mode
 
-    def character_ground(self, h: Int64) raises -> Int64:
+    def character_ground(self, h: Int64) raises WorldError -> Int64:
         """The body it stands on, -1 for none."""
         ref c = self.characters[self._character(h)]
         return pack_body(c.ground) if self.scene.bset.is_valid(c.ground) else Int64(-1)
 
-    def character_on_ground(self, h: Int64) raises -> Bool:
+    def character_on_ground(self, h: Int64) raises WorldError -> Bool:
         return self.characters[self._character(h)].mover.cc.on_ground
 
-    def crouch(mut self, h: Int64, half_height: Real) raises -> Bool:
+    def crouch(mut self, h: Int64, half_height: Real) raises WorldError -> Bool:
         """Give the character another height, its feet where they are. False when there is no room to stand up."""
         var k = self._character(h)
         if not self.characters[k].crouch(self.scene, half_height):
@@ -1616,19 +1617,19 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self._teleported(self._id(h))
         return True
 
-    def ride(mut self, h: Int64, body: Int64, seat: Vec3) raises:
+    def ride(mut self, h: Int64, body: Int64, seat: Vec3) raises WorldError:
         """Put the character on a seat, in the body's frame. It goes where the body goes until `get_off`."""
         var k = self._character(h)
         self.characters[k].ride(self.scene, self._id(body), seat)
         self._teleported(self._id(h))
 
-    def get_off(mut self, h: Int64, at: Vec3) raises:
+    def get_off(mut self, h: Int64, at: Vec3) raises WorldError:
         """Leave the seat for `at`, in the frame of the body it was on."""
         var k = self._character(h)
         self.characters[k].get_off(self.scene, at)
         self._teleported(self._id(h))
 
-    def _unseat(mut self, id: BodyId) raises:
+    def _unseat(mut self, id: BodyId) raises WorldError:
         """Body `id` is about to go: who rides it is on their own from here, with its speed."""
         for k in range(len(self.characters)):
             ref c = self.characters[k]
@@ -1677,17 +1678,17 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ----------------------------------------------------------- cloths (17.97)
 
-    def cloth_pin(self, vertex: Int, h: Int64) raises -> ClothPin:
+    def cloth_pin(self, vertex: Int, h: Int64) raises WorldError -> ClothPin:
         """Vertex `vertex` held by a body, at the place the vertex is made at. `ClothPin.point` holds it in the world."""
         return ClothPin.on(vertex, self._id(h))
 
-    def add_cloth(mut self, verts: List[Vec3], tris: List[Int], pins: List[ClothPin], spec: ClothSpec) raises -> Int:
+    def add_cloth(mut self, verts: List[Vec3], tris: List[Int], pins: List[ClothPin], spec: ClothSpec) raises WorldError -> Int:
         """A cloth with its vertices at `verts` in the world, three indices per triangle (`embed.cloths`). Returns its
         number. That shape is the one it has when nothing pulls. A scene cannot hold it; one of `add_cloth_asset` it can."""
         self.cloths.append(WorldCloth(self.scene, verts, tris, pins, spec))
         return len(self.cloths) - 1
 
-    def add_cloth_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, pins: List[ClothPin], spec: ClothSpec) raises -> Int:
+    def add_cloth_asset(mut self, asset: UInt64, pos: Vec3, rot: Quat, pins: List[ClothPin], spec: ClothSpec) raises WorldError -> Int:
         """`add_cloth` of a defined triangle mesh, whose frame goes to `pos`, `rot` (unit)."""
         var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
         if not isfinite(n2) or n2 < Real(0.99) or n2 > Real(1.01):
@@ -1706,20 +1707,20 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.cloths.append(c^)
         return len(self.cloths) - 1
 
-    def _cloth(self, c: Int) raises -> Int:
+    def _cloth(self, c: Int) raises WorldError -> Int:
         if c < 0 or c >= len(self.cloths) or not self.cloths[c].alive:
             raise Error("cloth: no such cloth")
         return c
 
-    def remove_cloth(mut self, c: Int) raises:
+    def remove_cloth(mut self, c: Int) raises WorldError:
         """Its number is not used again."""
         self.cloths[self._cloth(c)] = WorldCloth.gone()
 
-    def release_cloth(mut self, c: Int, vertex: Int) raises:
+    def release_cloth(mut self, c: Int, vertex: Int) raises WorldError:
         """Let go of a pinned vertex."""
         self.cloths[self._cloth(c)].release(vertex)
 
-    def set_cloth_wind(mut self, c: Int, wind: Vec3) raises:
+    def set_cloth_wind(mut self, c: Int, wind: Vec3) raises WorldError:
         self.cloths[self._cloth(c)].set_wind(wind)
 
     def cloth_count(self) -> Int:
@@ -1728,31 +1729,31 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             n += Int(c.alive)
         return n
 
-    def cloth_torn(self, c: Int) raises -> Int:
+    def cloth_torn(self, c: Int) raises WorldError -> Int:
         """How many of its edges are torn."""
         return self.cloths[self._cloth(c)].cloth.torn_count()
 
-    def cloth_points(self, c: Int) raises -> List[Vec3]:
+    def cloth_points(self, c: Int) raises WorldError -> List[Vec3]:
         """Where its vertices are, in the order they were given."""
         return self.cloths[self._cloth(c)].cloth.x.copy()
 
     # ------------------------------------------------------- 3-D water (17.97)
 
-    def add_water_tank(mut self, var spec: TankSpec) raises -> Int:
+    def add_water_tank(mut self, var spec: TankSpec) raises WorldError -> Int:
         """A tank of water that the bodies in it push and are pushed by (`embed.water_tanks`). Returns its number."""
         self.tanks.append(WorldTank(spec^))
         return len(self.tanks) - 1
 
-    def _tank(self, t: Int) raises -> Int:
+    def _tank(self, t: Int) raises WorldError -> Int:
         if t < 0 or t >= len(self.tanks) or not self.tanks[t].alive:
             raise Error("water tank: no such tank")
         return t
 
-    def remove_water_tank(mut self, t: Int) raises:
+    def remove_water_tank(mut self, t: Int) raises WorldError:
         """What slept in its water wakes. Its number is not used again."""
         self._put_tank(self._tank(t), WorldTank.gone())
 
-    def _put_tank(mut self, t: Int, var tank: WorldTank) raises:
+    def _put_tank(mut self, t: Int, var tank: WorldTank) raises WorldError:
         for r in self.tanks[t].rest:
             if self.scene.bset.is_valid(r.id):
                 self.scene.wake(r.id)
@@ -1764,7 +1765,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             n += 1 if t.alive else 0
         return n
 
-    def water_points(self, t: Int) raises -> List[Vec3]:
+    def water_points(self, t: Int) raises WorldError -> List[Vec3]:
         """Where the particles of tank `t` are."""
         return self.tanks[self._tank(t)].points()
 
@@ -1776,7 +1777,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 except e:
                     self.error = String(e)
 
-    def _step_water(mut self) raises:
+    def _step_water(mut self) raises WorldError:
         var left = Real(self.dt)
         var substeps = 0
         while left > 0 and substeps < 64:
@@ -1788,7 +1789,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     def add_fracture_box(
         mut self, pos: Vec3, half: Vec3, pieces: Int, seed: Int, stress: Real, density: Real
-    ) raises -> Int64:
+    ) raises WorldError -> Int64:
         """A box of Voronoi fragments welded along their shared faces (17.90).
         Each weld breaks at `stress` (Pa) times its seam area and reports a
         fracture event. Returns the handle of the first fragment; the others
@@ -1811,7 +1812,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
     def fragment_handle(self, i: Int) -> Int64:
         return self._frag_handle(i)
 
-    def set_material(mut self, h: Int64, m: UInt32) raises:
+    def set_material(mut self, h: Int64, m: UInt32) raises WorldError:
         """Host material id of a body (17.90; 0 = none), reported on its contact events."""
         var id = self._id(h)
         var i = id.index()
@@ -1821,7 +1822,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.material[i] = m
         self.material_gen[i] = id.gen
 
-    def get_material(self, h: Int64) raises -> UInt32:
+    def get_material(self, h: Int64) raises WorldError -> UInt32:
         var id = self._id(h)
         return self._material_of(id.index()) if self._material_gen_ok(id) else UInt32(0)
 
@@ -1835,7 +1836,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return self.material[slot]
         return 0
 
-    def set_user(mut self, h: Int64, u: UInt64) raises:
+    def set_user(mut self, h: Int64, u: UInt64) raises WorldError:
         """Attach a host value (node id, pointer) to a body; 0 clears."""
         var id = self._id(h)
         var i = id.index()
@@ -1845,7 +1846,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.user[i] = u
         self.user_gen[i] = id.gen
 
-    def get_user(self, h: Int64) raises -> UInt64:
+    def get_user(self, h: Int64) raises WorldError -> UInt64:
         var id = self._id(h)
         var i = id.index()
         if i < len(self.user) and self.user_gen[i] == id.gen:
@@ -1865,14 +1866,14 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 return pack_body(id)
         return -1
 
-    def set_velocity(mut self, h: Int64, v: Vec3, w: Vec3) raises:
+    def set_velocity(mut self, h: Int64, v: Vec3, w: Vec3) raises WorldError:
         if not _finite3(v) or not _finite3(w):
             raise Error("set_velocity: velocities must be finite")
         var id = self._id(h)
         self.scene.set_velocity(id, v, w)
         self.scene.wake(id)
 
-    def apply_impulse(mut self, h: Int64, j: Vec3) raises:
+    def apply_impulse(mut self, h: Int64, j: Vec3) raises WorldError:
         """Linear impulse through the centre of mass (kg m/s); wakes the island."""
         if not _finite3(j):
             raise Error("apply_impulse: impulse must be finite")
@@ -1882,7 +1883,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             raise Error("apply_impulse: body is not dynamic")
         self.scene.apply_impulse(id, j, self.scene.pose(id).pos)
 
-    def teleport(mut self, h: Int64, pos: Vec3, rot: Quat) raises:
+    def teleport(mut self, h: Int64, pos: Vec3, rot: Quat) raises WorldError:
         if not _finite3(pos) or not (isfinite(rot.x) and isfinite(rot.y) and isfinite(rot.z) and isfinite(rot.w)):
             raise Error("teleport: pose must be finite")
         var n2 = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w
@@ -1896,7 +1897,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         self.scene.teleport(id, to)
         self._teleported(id)
 
-    def teleport_many(mut self, hs: List[Int64], pos: List[Vec3], rot: List[Quat]) raises:
+    def teleport_many(mut self, hs: List[Int64], pos: List[Vec3], rot: List[Quat]) raises WorldError:
         """`teleport` for many bodies at once (ROADMAP 17.78): every input
         is validated first, then one `ContactScene6.teleport_many`. Bodies
         that follow a parent end where the list puts them, in its order."""
@@ -1925,12 +1926,12 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 self.scene.teleport(ids[k], poses[k].copy())  # an earlier one may have carried it along
                 self._teleported(ids[k])
 
-    def state(self, h: Int64) raises -> BodyState:
+    def state(self, h: Int64) raises WorldError -> BodyState:
         var i = self._id(h).index()
         ref b = self.scene.bset.bodies[i]
         return BodyState(b.position(), b.rotation(), b.linear_velocity(), b.omega_world())
 
-    def is_sleeping(self, h: Int64) raises -> Bool:
+    def is_sleeping(self, h: Int64) raises WorldError -> Bool:
         return self.scene.is_sleeping(self._id(h))
 
     def bodies(self) -> List[Int64]:
@@ -1943,7 +1944,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------- queries
 
-    def raycast(self, origin: Vec3, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises -> RayResult:
+    def raycast(self, origin: Vec3, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises WorldError -> RayResult:
         if not _finite3(origin) or not _finite3(dir) or not (max_t >= 0):
             raise Error("raycast: origin, direction and max_t must be finite, max_t >= 0")
         var l2 = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]
@@ -1958,7 +1959,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # 17.97: overlap and sweep queries (stateless; the scene's world_query). `mask` filters by collision category.
 
-    def _unit(self, rot: Quat, what: String) raises -> Quat:
+    def _unit(self, rot: Quat, what: String) raises WorldError -> Quat:
         if rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w < 1e-12:
             raise Error(what + ": quaternion must be non-zero")
         return teleport_rotation(rot)
@@ -1969,7 +1970,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             out.append(pack_body(self.scene.bset.id_of(i)))
         return out^
 
-    def overlap_sphere(self, c: Vec3, r: Real, mask: UInt32 = 0xFFFFFFFF) raises -> List[Int64]:
+    def overlap_sphere(self, c: Vec3, r: Real, mask: UInt32 = 0xFFFFFFFF) raises WorldError -> List[Int64]:
         """Bodies whose collider overlaps the sphere, in slot order."""
         if not _finite3(c) or not (r > 0) or not isfinite(r):
             raise Error("overlap_sphere: centre must be finite and radius > 0")
@@ -1977,7 +1978,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         f.mask = mask
         return self._handles(self.scene.overlap_sphere(c, r, f))
 
-    def overlap_box(self, c: Vec3, half: Vec3, rot: Quat, mask: UInt32 = 0xFFFFFFFF) raises -> List[Int64]:
+    def overlap_box(self, c: Vec3, half: Vec3, rot: Quat, mask: UInt32 = 0xFFFFFFFF) raises WorldError -> List[Int64]:
         """Bodies whose collider overlaps the oriented box, in slot order."""
         if not _finite3(c) or not _finite3(half) or not (half[0] > 0 and half[1] > 0 and half[2] > 0):
             raise Error("overlap_box: centre must be finite and half extents > 0")
@@ -1985,7 +1986,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         f.mask = mask
         return self._handles(self.scene.overlap_shape(QueryShape.box(half), pose3_of(c, self._unit(rot, "overlap_box")), f))
 
-    def _sweep(self, shape: QueryShape, pos: Vec3, rot: Quat, dir: Vec3, max_t: Real, mask: UInt32) raises -> SweepResult:
+    def _sweep(self, shape: QueryShape, pos: Vec3, rot: Quat, dir: Vec3, max_t: Real, mask: UInt32) raises WorldError -> SweepResult:
         if not _finite3(pos) or not _finite3(dir) or not (max_t >= 0) or not isfinite(max_t):
             raise Error("sweep: start, direction and max_t must be finite, max_t >= 0")
         var l2 = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]
@@ -1998,19 +1999,19 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             return SweepResult(-1, 0, Vec3(0), Vec3(0), False)
         return SweepResult(pack_body(self.scene.bset.id_of(hit.body)), hit.t, hit.point, hit.normal, hit.start_solid)
 
-    def sweep_sphere(self, pos: Vec3, r: Real, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises -> SweepResult:
+    def sweep_sphere(self, pos: Vec3, r: Real, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises WorldError -> SweepResult:
         if not (r > 0) or not isfinite(r):
             raise Error("sweep_sphere: radius must be > 0")
         return self._sweep(QueryShape.sphere(r), pos, Quat.identity(), dir, max_t, mask)
 
-    def sweep_box(self, pos: Vec3, half: Vec3, rot: Quat, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises -> SweepResult:
+    def sweep_box(self, pos: Vec3, half: Vec3, rot: Quat, dir: Vec3, max_t: Real, mask: UInt32 = 0xFFFFFFFF) raises WorldError -> SweepResult:
         if not _finite3(half) or not (half[0] > 0 and half[1] > 0 and half[2] > 0):
             raise Error("sweep_box: half extents must be finite and > 0")
         return self._sweep(QueryShape.box(half), pos, rot, dir, max_t, mask)
 
     # ------------------------------------------------------------ stepping
 
-    def ticks_due(mut self, frame_dt: Float64) raises -> Int:
+    def ticks_due(mut self, frame_dt: Float64) raises WorldError -> Int:
         """Accumulate `frame_dt` and return how many fixed ticks to run now;
         also starts a new frame's event list."""
         if not (frame_dt >= 0) or not isfinite(frame_dt):
@@ -2126,7 +2127,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
             self.capture.record(self.scene)
         self.tick += 1
 
-    def capture_begin(mut self, key_every: Int) raises:
+    def capture_begin(mut self, key_every: Int) raises WorldError:
         """Start a new capture (17.80); the previous one is discarded."""
         self.capture = Capture(key_every)
         self.capturing = True
@@ -2137,7 +2138,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
 
     # ------------------------------------------------------------ origin (17.97)
 
-    def shift_origin(mut self, d: Vec3) raises:
+    def shift_origin(mut self, d: Vec3) raises WorldError:
         """Move the origin by `d`: every place becomes `p - d` and nothing else changes. Exact where the places and `d` are
         multiples of a common power of two (`ContactScene6.shift_origin`), so take `d` from a grid
         (`gameplay.large_world.RebasedF32`). Raises, with nothing changed, for a `d` that is not finite and while the
@@ -2172,7 +2173,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         var e = self.ents.entity_of(self.scene.bset.id_of(i)) if self.ents.on else Entity(-1, -1)
         return e.id < 0 or not self.ents.ecs.has[BodyLocal](e)
 
-    def world_position(self, h: Int64) raises -> WorldPos:
+    def world_position(self, h: Int64) raises WorldError -> WorldPos:
         """Where the body is in the world."""
         return WorldPos.from_local(self.scene.bset.bodies[self._id(h).index()].position(), self.origin)
 
@@ -2293,7 +2294,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 _put(out, UInt64(1 if f.bond_live[b] else 0))
         return out^
 
-    def load(mut self, data: List[UInt8]) raises:
+    def load(mut self, data: List[UInt8]) raises WorldError:
         """Replace the simulation state with a `save` blob. Settings (dt,
         gravity, solver, systems) are the host's and stay as they are."""
         if self.water_on:
@@ -2311,8 +2312,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         for i in range(n):
             body.append(data[pos + i])
         pos += n
-        var user = List[UInt64]()
-        var user_gen = List[UInt32]()
+        var user_rows = List[Tuple[Int, UInt32, UInt64]]()
         var frac_at = -1
         # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths,
         # characters, origin, unloaded parts, 3-D water, 2-D water marker, fracture
@@ -2340,13 +2340,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     var i = Int(_get(data, pos))
                     var g = UInt32(_get(data, pos))
                     var u = _get(data, pos)
-                    if i < 0 or i > (1 << 31):
-                        raise Error("load: bad user-data slot")
-                    while len(user) <= i:
-                        user.append(0)
-                        user_gen.append(0)
-                    user[i] = u
-                    user_gen[i] = g
+                    user_rows.append((i, g, u))
             elif magic == UInt64(_ASSET_MAGIC) and stage < 2:
                 stage = 2
                 var m = _get(data, pos)
@@ -2425,6 +2419,16 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 raise Error("load: unknown trailer")
         var sc = scene_from_bytes[Self.BP](body^)
         sc.events_on = True
+        var user = List[UInt64]()
+        var user_gen = List[UInt32]()
+        for row in user_rows:
+            if row[0] < 0 or row[0] >= len(sc.bset):
+                raise Error("load: user data names a body that is not there")
+            while len(user) <= row[0]:
+                user.append(0)
+                user_gen.append(0)
+            user[row[0]] = row[2]
+            user_gen[row[0]] = row[1]
         for a in assets:
             if a[0] >= len(sc.bset) or sc.bset.is_removed(a[0]):
                 raise Error("load: an asset row names a body that is not there")
@@ -2564,7 +2568,7 @@ def save_excludes() -> List[String]:
 def _build_fracture[BP: BroadPhase](
     mut sc: ContactScene6[QuatBody6, BP], mut f: FractureSet, pos: Vec3, half: Vec3, pieces: Int, seed: Int, stress: Real,
     density: Real,
-) raises -> Int:
+) raises WorldError -> Int:
     """add_fracture_box's construction into `f`: Voronoi fragments of the box, welded along shared faces. Returns the
     first fragment's index. Deterministic in its arguments, so load rebuilds the same fragments and welds."""
     var src = Polytope.box(0, 0, 0, Float64(half[0]), Float64(half[1]), Float64(half[2]))
@@ -2584,7 +2588,7 @@ def _put(mut out: List[UInt8], v: UInt64):
         out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
 
 
-def _get(data: List[UInt8], mut pos: Int) raises -> UInt64:
+def _get(data: List[UInt8], mut pos: Int) raises WorldError -> UInt64:
     if pos + 8 > len(data):
         raise Error("load: blob truncated")
     var v = UInt64(0)

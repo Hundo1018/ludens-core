@@ -68,11 +68,6 @@ def _finite(v: Vec3) -> Bool:
 
 
 @always_inline
-def _clamp(x: Real, lo: Real, hi: Real) -> Real:
-    return lo if x < lo else (hi if x > hi else x)
-
-
-@always_inline
 def _decay(x: Real, d: Real) -> Real:
     """Move `x` toward zero by at most `d` (a brake can stop a wheel, never
     spin it the other way)."""
@@ -410,8 +405,8 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
         """(engine throttle >= 0, brake in [0, 1]) after gear logic: throttle
         back while rolling forward brakes, from a standstill it selects reverse,
         and throttle forward while rolling backward brakes."""
-        var thr = _clamp(inp.throttle, -1, 1)
-        var brk = _clamp(inp.brake, 0, 1)
+        var thr = inp.throttle.clamp(-1, 1)
+        var brk = inp.brake.clamp(0, 1)
         var eng = Real(0)
         if thr < 0:
             if speed_f > _REVERSE_SPEED:
@@ -582,12 +577,12 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
         if self.cfg.steer_fade > 0:
             var r = speed_f / self.cfg.steer_fade
             fade = 1 / (1 + r * r)
-        var target = _clamp(inp.steer, -1, 1) * self.cfg.max_steer * fade
+        var target = inp.steer.clamp(-1, 1) * self.cfg.max_steer * fade
         if self.cfg.steer_rate <= 0:
             self.steer_angle = target
         else:
             var dmax = self.cfg.steer_rate * dt
-            self.steer_angle += _clamp(target - self.steer_angle, -dmax, dmax)
+            self.steer_angle += (target - self.steer_angle).clamp(-dmax, dmax)
 
         # ---- driver intent and drivetrain
         var it = self._intent(inp, speed_f)
@@ -701,7 +696,7 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
         for w in range(n):
             var tbw = brk * self.cfg.brake_torque * self.cfg.wheels[w].brake_share
             if self.cfg.wheels[w].handbrake:
-                tbw += _clamp(inp.handbrake, 0, 1) * self.cfg.handbrake_torque
+                tbw += inp.handbrake.clamp(0, 1) * self.cfg.handbrake_torque
             if self.wheels[w].grounded and (abs(self.wheels[w].drive_torque) > 1 or tbw > 1):
                 n_long += 1
         if n_long < 1:
@@ -749,11 +744,11 @@ struct Vehicle[W: WheelCast = RayWheel](Movable):
             var t_drive = ws.drive_torque
             var t_brake = brk * self.cfg.brake_torque * wc.brake_share
             if wc.handbrake:
-                t_brake += _clamp(inp.handbrake, 0, 1) * self.cfg.handbrake_torque
+                t_brake += inp.handbrake.clamp(0, 1) * self.cfg.handbrake_torque
             if ws.grounded:
                 var t_grip = mu_eff * ws.fz * wc.radius
                 if self.cfg.traction_control:
-                    t_drive = _clamp(t_drive, -Real(0.9) * t_grip, Real(0.9) * t_grip)
+                    t_drive = t_drive.clamp(-Real(0.9) * t_grip, Real(0.9) * t_grip)
                 if self.cfg.abs_on and brk > 0.05 and vx > 1.0 and t_brake > Real(0.95) * t_grip:
                     t_brake = Real(0.95) * t_grip
             var tb = t_brake + self.cfg.rolling_resistance * ws.fz * wc.radius

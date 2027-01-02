@@ -46,6 +46,7 @@ from physics.contact6 import ContactRule
 from physics.joint_ext import JointRow
 from physics.joints6 import JointKind
 from physics.rigid6 import Inertia3, QuatBody6
+from embed.world_error import WorldError
 
 
 struct Group(Copyable, Movable):
@@ -94,7 +95,7 @@ struct Group(Copyable, Movable):
         return .wide if self.still or box.width(spec.vertical) > spec.gap() else .small
 
 
-def set_streaming(mut world: EmbedWorld, spec: StreamSpec) raises:
+def set_streaming(mut world: EmbedWorld, spec: StreamSpec) raises WorldError:
     """Let `stream` decide what is loaded, by `spec`. Can be called again to change it."""
     spec.check()
     if world.water_on:
@@ -104,7 +105,7 @@ def set_streaming(mut world: EmbedWorld, spec: StreamSpec) raises:
     world.stream.on = True
 
 
-def stop_streaming(mut world: EmbedWorld) raises:
+def stop_streaming(mut world: EmbedWorld) raises WorldError:
     """Load everything, and leave it loaded."""
     world.stream.events.clear()
     var ids = List[Int]()
@@ -114,7 +115,7 @@ def stop_streaming(mut world: EmbedWorld) raises:
     world.stream.on = False
 
 
-def groups_of(mut world: EmbedWorld) raises -> List[Group]:
+def groups_of(mut world: EmbedWorld) raises WorldError -> List[Group]:
     """The groups that are loaded, in the order of their first entity; ropes and cloths that hang on no body come last."""
     world._sync_entities()
     ref ecs = world.ents.ecs
@@ -252,7 +253,7 @@ def _near(box: WorldBox, observers: List[WorldPos], vertical: Bool) -> Float64:
     return d
 
 
-def stream(mut world: EmbedWorld, observers: List[WorldPos]) raises:
+def stream(mut world: EmbedWorld, observers: List[WorldPos]) raises WorldError:
     """Unload what every observer has left and load what one has come near, by the world's `StreamSpec`. Between ticks.
     `world.stream.events` has what came and went. Without an observer nothing does."""
     if not world.stream.on:
@@ -330,7 +331,7 @@ def _over_any(box: WorldBox, wide: List[WorldBox]) -> Bool:
     return False
 
 
-def store_scene(mut world: EmbedWorld, doc: SceneDoc, at: WorldPos, rot: Quat = Quat.identity()) raises -> List[Int]:
+def store_scene(mut world: EmbedWorld, doc: SceneDoc, at: WorldPos, rot: Quat = Quat.identity()) raises WorldError -> List[Int]:
     """Add the scene `doc` with its frame at `at`, `rot` in the world without loading it: `stream` will, group by group.
     Returns the parcels. Groups with a persistent entity are loaded at once. The scene's material rows are applied, its
     settings are not. Raises, with nothing changed, for a bad document or place."""
@@ -376,7 +377,7 @@ def store_scene(mut world: EmbedWorld, doc: SceneDoc, at: WorldPos, rot: Quat = 
     return out^
 
 
-def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKind], boxes: List[WorldBox], which: List[Int]) raises:
+def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKind], boxes: List[WorldBox], which: List[Int]) raises WorldError:
     """Take `groups[k]` for every k of `which` out of the world, each into a new parcel."""
     if len(which) == 0:
         return
@@ -392,7 +393,7 @@ def _detach_all(mut world: EmbedWorld, groups: List[Group], kinds: List[GroupKin
     world.stream.settle(went, Dict[Int, Int]())
 
 
-def _detach(mut world: EmbedWorld, g: Group, kind: GroupKind, box: WorldBox, mut went: Dict[Int64, Tuple[Int, Int]]) raises:
+def _detach(mut world: EmbedWorld, g: Group, kind: GroupKind, box: WorldBox, mut went: Dict[Int64, Tuple[Int, Int]]) raises WorldError:
     """Put a copy of `g` into a new parcel and take its ropes and cloths; its entities are left for the caller."""
     var keep = List[Entity]()
     for t in g.tops():
@@ -430,7 +431,7 @@ def _detach(mut world: EmbedWorld, g: Group, kind: GroupKind, box: WorldBox, mut
     world.stream.events.append(StreamEvent(world.tick, id, False, handles^, joints^, g.ropes.copy(), g.cloths.copy()))
 
 
-def _links_of(world: EmbedWorld, e: Entity, went: Dict[Int64, Tuple[Int, Int]], mut p: Parcel) raises:
+def _links_of(world: EmbedWorld, e: Entity, went: Dict[Int64, Tuple[Int, Int]], mut p: Parcel) raises WorldError:
     """The edges between `e` and what is not in the parcel. One to a parcel made before this is in that one's links."""
     ref rels = world.ents.ecs.rels
     var k = went[pack_entity(e)][1]
@@ -443,7 +444,7 @@ def _links_of(world: EmbedWorld, e: Entity, went: Dict[Int64, Tuple[Int, Int]], 
                 p.has[].links.append(ParcelLink(rel, k, False, -1, pack_entity(o)))
 
 
-def _attach_all(mut world: EmbedWorld, ids: List[Int]) raises:
+def _attach_all(mut world: EmbedWorld, ids: List[Int]) raises WorldError:
     if len(ids) == 0:
         return
     world._sync_entities()
@@ -461,7 +462,7 @@ def _attach_all(mut world: EmbedWorld, ids: List[Int]) raises:
         raise Error("stream: part " + String(ids[len(came)]) + " cannot be loaded: " + why)
 
 
-def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises:
+def _attach(mut world: EmbedWorld, id: Int, came: Dict[Int, Int]) raises WorldError:
     """Put parcel `id` into the world. `came`: the parcels that this call has put in before, and their events. Raises
     before the first change."""
     var at_ = world.stream.find(id)
@@ -578,7 +579,7 @@ def _shape_data(mut world: EmbedWorld, part: EmbedWorld, row: ColliderRow, last:
     return world.scene.colliders.copy_geometry(part.scene.colliders, row, was)
 
 
-def _attach_entities(mut world: EmbedWorld, part: EmbedWorld, ids: List[BodyId]) raises -> List[Int64]:
+def _attach_entities(mut world: EmbedWorld, part: EmbedWorld, ids: List[BodyId]) raises WorldError -> List[Int64]:
     """One new entity for each of `part`, in the order of their ids. Returns the handles."""
     var out = List[Int64]()
     var es = List[Entity]()
@@ -620,7 +621,7 @@ def _attach_entities(mut world: EmbedWorld, part: EmbedWorld, ids: List[BodyId])
     return out^
 
 
-def _tie(mut world: EmbedWorld, p: Parcel, now: List[Int64], came: Dict[Int, Int]) raises:
+def _tie(mut world: EmbedWorld, p: Parcel, now: List[Int64], came: Dict[Int, Int]) raises WorldError:
     """Put back the edges between parcel `p`, whose entities are `now`, and the rest: what is loaded at once, what is not
     when it comes."""
     for l in p.has[].links:

@@ -259,6 +259,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
     var cone: ConeModel
     var block: Bool  # ROADMAP 17.50: `ContactSolve.block`
     var struck: List[Bool]  # took a blow in this step (`contact6._strike`)
+    var blow_iters: Int  # `SolverConfig.blow_iters`
     var block_hit_speed: Real  # `SolverConfig.block_hit_speed`, 0 = never
     # ROADMAP 17.19: contact mass ratio limit of the current step (0 = off)
     # and each body's contact / joint inverse-mass scale (<= 1), set by `step`
@@ -321,6 +322,7 @@ struct BodySet[B: Body6](Movable, Deinitable, Sized):
         self.adhesion = List[Real]()
         self.cone = .pyramidal
         self.block = False
+        self.blow_iters = 0
         self.block_hit_speed = 0
         self.struck = List[Bool]()
         self.mass_ratio = 0
