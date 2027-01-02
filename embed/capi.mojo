@@ -30,6 +30,7 @@ from scheduler.build_opts import SERIAL_ONLY
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from nav.heightfield import NavBakeConfig
+from embed.world_error import WorldError
 from embed.entities import EntityWalk, LevelMap, NO_ENTITY
 from embed.levels import LevelChange, change_level, instantiate
 from embed.cloths import ClothPin, ClothSpec
@@ -206,6 +207,11 @@ def _fail(p: WPtr, code: Int, msg: String) -> Int:
     return code
 
 
+def _refused(p: WPtr, e: WorldError, code: Int = LD_ERR_ARG) -> Int:
+    """Status of a call the world refused, and its text kept: LD_ERR_STALE for a stale handle, else `code`."""
+    return _fail(p, LD_ERR_STALE if e.kind == .stale else code, e.text)
+
+
 def _live_count(p: WPtr) -> Int:
     var n = 0
     for i in range(len(p[].w.scene.bset.bodies)):
@@ -284,7 +290,7 @@ def ld_world_set_solver(h: Optional[Handle], iterations: Int32, substeps: Int32)
         p[].w.set_solver(Int(iterations), Int(substeps))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -297,7 +303,7 @@ def ld_world_set_gravity(h: Optional[Handle], gx: Float32, gy: Float32, gz: Floa
         p[].w.set_gravity(_v(gx, gy, gz))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -311,7 +317,7 @@ def ld_world_set_unit_scale(h: Optional[Handle], per_meter: Float32) abi("C") ->
         p[].w.set_unit_scale(Real(per_meter))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -337,7 +343,7 @@ def ld_body_add_box(
     try:
         return p[].w.add_box(_v(px, py, pz), _v(hx, hy, hz), Real(mass), is_static != 0)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -351,13 +357,7 @@ def ld_body_add_sphere(
     try:
         return p[].w.add_sphere(_v(px, py, pz), Real(r), Real(mass), is_static != 0)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
-
-
-def _body_err(p: WPtr, b: Int64, e: Error) -> Int:
-    if not p[].w.is_alive(b):
-        return _fail(p, LD_ERR_STALE, String(e))
-    return _fail(p, LD_ERR_ARG, String(e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -370,7 +370,7 @@ def ld_body_remove(h: Optional[Handle], b: Int64) abi("C") -> Int32:
         p[].w.remove(b)
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -394,7 +394,7 @@ def ld_body_set_velocity(
         p[].w.set_velocity(b, _v(vx, vy, vz), _v(wx, wy, wz))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -407,7 +407,7 @@ def ld_body_apply_impulse(h: Optional[Handle], b: Int64, jx: Float32, jy: Float3
         p[].w.apply_impulse(b, _v(jx, jy, jz))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -422,7 +422,7 @@ def ld_body_teleport(
         p[].w.teleport(b, _v(px, py, pz), Quat(Real(qx), Real(qy), Real(qz), Real(qw)))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -446,7 +446,7 @@ def ld_body_get_state(h: Optional[Handle], b: Int64, out13: Optional[F32Ptr]) ab
         out13.value().unsafe_offset(6)[] = Float32(s.rot.w)
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -596,7 +596,7 @@ def ld_world_raycast(
                 oh.unsafe_offset(4 + k)[] = Float32(r.normal[k])
         return Int32(1)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 # ------------------------------------------------------- systems and events
@@ -750,7 +750,7 @@ def ld_world_step(h: Optional[Handle], frame_dt: Float64) abi("C") -> Int32:
         var n = p[].w.ticks_due(frame_dt)
         return Int32(_run_ticks(h, p, n))
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -855,7 +855,7 @@ def ld_body_set_material(h: Optional[Handle], b: Int64, material: UInt32) abi("C
         p[].w.set_material(b, material)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -870,7 +870,7 @@ def ld_body_get_material(h: Optional[Handle], b: Int64, dst: Optional[Pointer[UI
         dst.value()[] = p[].w.get_material(b)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 # 0.6 (ROADMAP 17.90): a destructible box. Fracture events are 5 int64 words:
@@ -915,7 +915,7 @@ def ld_world_add_fracture_box(
             first.value()[] = f
         return Int64(p[].w.fracture.fragments())
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -990,7 +990,7 @@ def ld_world_add_water(
     try:
         return Int64(p[].w.add_water(Int(nx), Int(ny), Real(cell), Real(x0), Real(y0), Real(x1), Real(y1), Int(seed)))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1078,7 +1078,7 @@ def ld_world_load(h: Optional[Handle], data: Optional[U8Ptr], n: Int64) abi("C")
         p[].kept = LevelMap()
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_FORMAT, String(e)))
+        return Int32(_refused(p, e, LD_ERR_FORMAT))
 
 
 def _text(bytes: List[UInt8]) raises -> String:
@@ -1117,7 +1117,7 @@ def ld_world_transfer_size(h: Optional[Handle], registered: Optional[U8Ptr]) abi
     try:
         return Int64(len(transfer_save(p[].w, _names(registered))))
     except e:
-        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+        return Int64(_refused(p, e, LD_ERR_STATE))
 
 
 @export
@@ -1136,7 +1136,7 @@ def ld_world_transfer_save(h: Optional[Handle], registered: Optional[U8Ptr], buf
             d.unsafe_offset(i)[] = src.unsafe_offset(i)[]
         return Int64(len(blob))
     except e:
-        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+        return Int64(_refused(p, e, LD_ERR_STATE))
 
 
 @export
@@ -1169,7 +1169,7 @@ def ld_world_transfer_load(h: Optional[Handle], registered: Optional[U8Ptr], dat
         transfer_load(p[].w, blob, names)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_FORMAT, String(e)))
+        return Int32(_refused(p, e, LD_ERR_FORMAT))
 
 
 @export
@@ -1197,7 +1197,7 @@ def ld_world_capture_begin(h: Optional[Handle], key_every: Int32) abi("C") -> In
     try:
         p[].w.capture_begin(Int(key_every))
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
     return Int32(LD_OK)
 
 
@@ -1349,7 +1349,7 @@ def ld_world_set_poses(h: Optional[Handle], handles: Optional[I64Ptr], poses7: O
     try:
         p[].w.teleport_many(hs, ps, rs)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG if "finite" in String(e) or "quaternion" in String(e) else LD_ERR_STALE, String(e)))
+        return Int64(_refused(p, e))
     return n
 
 
@@ -1414,7 +1414,7 @@ def ld_body_set_layer(h: Optional[Handle], b: Int64, category: UInt32, mask: UIn
         p[].w.set_layer(b, category, mask)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1445,7 +1445,7 @@ def ld_world_raycast_mask(
                 oh.unsafe_offset(4 + k)[] = Float32(r.normal[k])
         return Int32(1)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1460,7 +1460,7 @@ def ld_body_set_user(h: Optional[Handle], b: Int64, user: UInt64) abi("C") -> In
         p[].w.set_user(b, user)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1475,7 +1475,7 @@ def ld_body_get_user(h: Optional[Handle], b: Int64, dst: Optional[U64Ptr]) abi("
         dst.value()[] = p[].w.get_user(b)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1510,7 +1510,7 @@ def ld_body_add_capsule(
     try:
         return p[].w.add_capsule(_v(px, py, pz), Real(r), Real(half_len), Real(mass), is_static != 0)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1523,7 +1523,7 @@ def ld_body_set_kinematic(h: Optional[Handle], b: Int64) abi("C") -> Int32:
         p[].w.set_kinematic(b)
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1536,7 +1536,7 @@ def ld_material_set_friction(h: Optional[Handle], material: Int32, mu: Float32) 
         p[].w.set_material_friction(Int(material), Real(mu))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1549,13 +1549,7 @@ def ld_material_set_softness(h: Optional[Handle], material: Int32, hertz: Float3
         p[].w.set_material_softness(Int(material), Real(hertz), Real(zeta))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
-
-
-def _joint_err(p: WPtr, a: Int64, b: Int64, e: Error) -> Int:
-    if not p[].w.is_alive(a) or not p[].w.is_alive(b):
-        return _fail(p, LD_ERR_STALE, String(e))
-    return _fail(p, LD_ERR_ARG, String(e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1570,7 +1564,7 @@ def ld_joint_add_ball(
     try:
         return Int64(p[].w.add_ball_joint(a, b, _v(lax, lay, laz), _v(lbx, lby, lbz)))
     except e:
-        return Int64(_joint_err(p, a, b, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1585,7 +1579,7 @@ def ld_joint_add_distance(
     try:
         return Int64(p[].w.add_distance_joint(a, b, _v(lax, lay, laz), _v(lbx, lby, lbz), Real(rest)))
     except e:
-        return Int64(_joint_err(p, a, b, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1600,7 +1594,7 @@ def ld_joint_add_hinge(
     try:
         return Int64(p[].w.add_hinge_joint(a, b, _v(lax, lay, laz), _v(lbx, lby, lbz), _v(ax, ay, az)))
     except e:
-        return Int64(_joint_err(p, a, b, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1615,7 +1609,7 @@ def ld_joint_add_weld(
     try:
         return Int64(p[].w.add_weld_joint(a, b, _v(lax, lay, laz), _v(lbx, lby, lbz)))
     except e:
-        return Int64(_joint_err(p, a, b, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1630,7 +1624,7 @@ def ld_joint_remove(h: Optional[Handle], j: Int64) abi("C") -> Int32:
         p[].w.remove_joint(Int(j))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1671,7 +1665,7 @@ def ld_world_overlap_sphere(
     try:
         return _write_handles(p, p[].w.overlap_sphere(_v(cx, cy, cz), Real(r), mask), dst, cap, "ld_world_overlap_sphere")
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1687,7 +1681,7 @@ def ld_world_overlap_box(
         var hs = p[].w.overlap_box(_v(cx, cy, cz), _v(hx, hy, hz), _q(qx, qy, qz, qw), mask)
         return _write_handles(p, hs, dst, cap, "ld_world_overlap_box")
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 def _write_sweep(r: SweepResult, out_body: Optional[I64Ptr], out_hit8: Optional[F32Ptr]) -> Int32:
@@ -1716,7 +1710,7 @@ def ld_world_sweep_sphere(
     try:
         return _write_sweep(p[].w.sweep_sphere(_v(px, py, pz), Real(r), _v(dx, dy, dz), Real(max_t), mask), out_body, out_hit8)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1733,7 +1727,7 @@ def ld_world_sweep_box(
         var r = p[].w.sweep_box(_v(px, py, pz), _v(hx, hy, hz), _q(qx, qy, qz, qw), _v(dx, dy, dz), Real(max_t), mask)
         return _write_sweep(r, out_body, out_hit8)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 def _vec_list(xyz: Optional[F32Ptr], n: Int64) -> List[Vec3]:
@@ -1758,7 +1752,7 @@ def ld_body_add_hull(
     try:
         return p[].w.add_hull(_v(px, py, pz), _vec_list(verts_xyz, nverts), Real(mass), is_static != 0)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1778,7 +1772,7 @@ def ld_body_add_trimesh(
     try:
         return p[].w.add_trimesh(_v(px, py, pz), _vec_list(verts_xyz, nverts), ts)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1797,7 +1791,7 @@ def ld_body_add_heightfield(
     try:
         return p[].w.add_heightfield(hs, Int(nx), Int(nz), Real(cell), Real(ox), Real(oz))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1810,7 +1804,7 @@ def ld_joint_set_limits(h: Optional[Handle], j: Int64, lo: Float32, hi: Float32)
         p[].w.set_joint_limits(Int(j), Real(lo), Real(hi))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1827,7 +1821,7 @@ def ld_joint_set_motor(
         p[].w.set_joint_motor(Int(j), m, Real(target), Real(max_force), Real(hertz), Real(zeta))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1840,7 +1834,7 @@ def ld_joint_set_spring(h: Optional[Handle], j: Int64, hertz: Float32, zeta: Flo
         p[].w.set_joint_spring(Int(j), Real(hertz), Real(zeta), Real(rest))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1853,7 +1847,7 @@ def ld_joint_set_break(h: Optional[Handle], j: Int64, force: Float32, torque: Fl
         p[].w.set_joint_break(Int(j), Real(force), Real(torque))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 # ------------------------------------------- 0.11: shape assets (17.97, slice 6)
 
@@ -1878,7 +1872,7 @@ def ld_asset_define_hull(h: Optional[Handle], asset: UInt64, verts_xyz: Optional
         p[].w.define_hull(asset, _vec_list(verts_xyz, nverts))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1895,7 +1889,7 @@ def ld_asset_define_trimesh(
         p[].w.define_trimesh(asset, _vec_list(verts_xyz, nverts), _int_list(tris, nidx))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1915,7 +1909,7 @@ def ld_asset_define_heightfield(
         p[].w.define_heightfield(asset, hs, Int(nx), Int(nz), Real(cell), Real(ox), Real(oz))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -1930,7 +1924,7 @@ def ld_body_add_asset(
     try:
         return p[].w.add_asset(asset, _v(px, py, pz), Quat(Real(qx), Real(qy), Real(qz), Real(qw)), Real(mass), is_static != 0)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1945,14 +1939,10 @@ def ld_body_get_asset(h: Optional[Handle], b: Int64, dst: Optional[U64Ptr]) abi(
         dst.value()[] = p[].w.get_asset(b)
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STALE, String(e)))
+        return Int32(_refused(p, e))
 
 
 # ------------------------------------------- 0.10: entities (17.97, step 2)
-
-
-def _ent_err(p: WPtr, e: Int64, err: Error) -> Int:
-    return _fail(p, LD_ERR_ARG if p[].w.entity_alive(e) else LD_ERR_STALE, String(err))
 
 
 @export
@@ -1964,7 +1954,7 @@ def ld_body_entity(h: Optional[Handle], b: Int64) abi("C") -> Int64:
     try:
         return p[].w.entity_of(b)
     except e:
-        return Int64(_body_err(p, b, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1979,9 +1969,7 @@ def ld_entity_spawn(
     try:
         return p[].w.spawn_entity(parent, _v(px, py, pz), _q(qx, qy, qz, qw), Int(dim), Int(plane))
     except e:
-        if parent == NO_ENTITY:
-            return Int64(_fail(p, LD_ERR_ARG, String(e)))
-        return Int64(_ent_err(p, parent, e))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -1994,7 +1982,7 @@ def ld_entity_despawn(h: Optional[Handle], e: Int64) abi("C") -> Int32:
         p[].w.despawn_entity(e)
         return Int32(LD_OK)
     except err:
-        return Int32(_fail(p, LD_ERR_STATE if p[].w.entity_alive(e) else LD_ERR_STALE, String(err)))
+        return Int32(_refused(p, err, LD_ERR_STATE))
 
 
 @export
@@ -2015,8 +2003,7 @@ def ld_entity_set_parent(h: Optional[Handle], e: Int64, parent: Int64) abi("C") 
         p[].w.set_entity_parent(e, parent)
         return Int32(LD_OK)
     except err:
-        var stale_parent = parent != NO_ENTITY and not p[].w.entity_alive(parent)
-        return Int32(_ent_err(p, parent if stale_parent else e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2031,7 +2018,7 @@ def ld_entity_get_parent(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr]) a
         dst.value()[] = p[].w.entity_parent(e)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2043,7 +2030,7 @@ def ld_entity_children(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr], cap
     try:
         return _write_handles(p, p[].w.entity_children(e), dst, cap, "ld_entity_children")
     except err:
-        return Int64(_ent_err(p, e, err))
+        return Int64(_refused(p, err))
 
 
 @export
@@ -2058,7 +2045,7 @@ def ld_entity_get_body(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr]) abi
         dst.value()[] = p[].w.body_of(e)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2080,7 +2067,7 @@ def ld_entity_get_pose(h: Optional[Handle], e: Int64, space: Int32, dst: Optiona
         d.unsafe_offset(6)[] = Float32(t.rot.w)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2095,7 +2082,7 @@ def ld_entity_set_local_pose(
         p[].w.set_entity_local_pose(e, _v(px, py, pz), _q(qx, qy, qz, qw))
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2110,7 +2097,7 @@ def ld_entity_teleport(
         p[].w.teleport_entity(e, _v(px, py, pz), _q(qx, qy, qz, qw))
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2129,7 +2116,7 @@ def ld_entity_get_dim(h: Optional[Handle], e: Int64, out_dim: Optional[I32Ptr], 
             d[] = Int32(plane)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2220,7 +2207,7 @@ def ld_entity_send_event(h: Optional[Handle], e: Int64, code: Int64, value: Int6
         p[].w.send_event(e, code, value)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2233,7 +2220,7 @@ def ld_entity_set_tags(h: Optional[Handle], e: Int64, bits: UInt64) abi("C") -> 
         p[].w.set_entity_tags(e, bits)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2248,7 +2235,7 @@ def ld_entity_get_tags(h: Optional[Handle], e: Int64, dst: Optional[U64Ptr]) abi
         dst.value()[] = p[].w.entity_tags(e)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2260,11 +2247,7 @@ def ld_world_entities_tagged(h: Optional[Handle], all_of: UInt64, dst: Optional[
     try:
         return _write_handles(p, p[].w.entities_tagged(all_of), dst, cap, "ld_world_entities_tagged")
     except err:
-        return Int64(_fail(p, LD_ERR_ARG, String(err)))
-
-
-def _member_err(p: WPtr, e: Int64, group: Int64, err: Error) -> Int:
-    return _ent_err(p, group if p[].w.entity_alive(e) else e, err)
+        return Int64(_refused(p, err))
 
 
 @export
@@ -2277,7 +2260,7 @@ def ld_entity_join(h: Optional[Handle], e: Int64, group: Int64) abi("C") -> Int3
         p[].w.add_to_group(e, group)
         return Int32(LD_OK)
     except err:
-        return Int32(_member_err(p, e, group, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2290,7 +2273,7 @@ def ld_entity_leave(h: Optional[Handle], e: Int64, group: Int64) abi("C") -> Int
         p[].w.remove_from_group(e, group)
         return Int32(LD_OK)
     except err:
-        return Int32(_member_err(p, e, group, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2302,7 +2285,7 @@ def ld_entity_members(h: Optional[Handle], group: Int64, dst: Optional[I64Ptr], 
     try:
         return _write_handles(p, p[].w.group_members(group), dst, cap, "ld_entity_members")
     except err:
-        return Int64(_ent_err(p, group, err))
+        return Int64(_refused(p, err))
 
 
 @export
@@ -2314,7 +2297,7 @@ def ld_entity_groups(h: Optional[Handle], e: Int64, dst: Optional[I64Ptr], cap: 
     try:
         return _write_handles(p, p[].w.entity_groups(e), dst, cap, "ld_entity_groups")
     except err:
-        return Int64(_ent_err(p, e, err))
+        return Int64(_refused(p, err))
 
 
 # ------------------------------------------- 0.10: levels (17.97, step 5)
@@ -2330,7 +2313,7 @@ def ld_entity_set_persistent(h: Optional[Handle], e: Int64, on: Int32) abi("C") 
         p[].w.set_persistent(e, on != 0)
         return Int32(LD_OK)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 @export
@@ -2342,7 +2325,7 @@ def ld_entity_get_persistent(h: Optional[Handle], e: Int64) abi("C") -> Int32:
     try:
         return Int32(1 if p[].w.is_persistent(e) else 0)
     except err:
-        return Int32(_ent_err(p, e, err))
+        return Int32(_refused(p, err))
 
 
 def _scene_bytes(p: WPtr) raises -> List[UInt8]:
@@ -2415,7 +2398,7 @@ def ld_world_scene_size(h: Optional[Handle]) abi("C") -> Int64:
     try:
         return Int64(len(_scene_bytes(p)))
     except e:
-        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+        return Int64(_refused(p, e, LD_ERR_STATE))
 
 
 @export
@@ -2432,7 +2415,7 @@ def ld_world_export_scene(h: Optional[Handle], buf: Optional[U8Ptr], cap: Int64)
             buf.value().unsafe_offset(i)[] = b[i]
         return Int64(len(b))
     except e:
-        return Int64(_fail(p, LD_ERR_STATE, String(e)))
+        return Int64(_refused(p, e, LD_ERR_STATE))
 
 
 @export
@@ -2451,7 +2434,7 @@ def ld_world_instantiate(
             return Int64(_fail(p, LD_ERR_BUFFER, "ld_world_instantiate: capacity below the number of entities in the scene"))
         return _put_spawned(instantiate(p[].w, doc, parent), dst)
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -2478,7 +2461,7 @@ def ld_world_change_level(
         _take_kept(p, got.kept.copy())
         return count
     except e:
-        return Int64(_fail(p, code, String(e)))
+        return Int64(_refused(p, e, code))
 
 
 @export
@@ -2493,7 +2476,7 @@ def ld_world_clear_level(h: Optional[Handle]) abi("C") -> Int32:
         _take_kept(p, p[].w.clear_level())
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_STATE, String(e)))
+        return Int32(_refused(p, e, LD_ERR_STATE))
 
 
 @export
@@ -2556,7 +2539,7 @@ def ld_rope_add(
         var spec = RopeSpec(Real(length), Int(segments), Real(mass), Real(radius), Real(compliance), Real(break_tension))
         return Int64(p[].w.add_rope(_rope_end(p, hold_a, a, _v(ax, ay, az)), _rope_end(p, hold_b, b, _v(bx, by, bz)), spec))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -2572,7 +2555,7 @@ def ld_rope_remove(h: Optional[Handle], rope: Int64) abi("C") -> Int32:
         p[].w.remove_rope(Int(rope))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2588,7 +2571,7 @@ def ld_rope_cut(h: Optional[Handle], rope: Int64, segment: Int32) abi("C") -> In
         p[].w.cut_rope(Int(rope), Int(segment))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2696,7 +2679,7 @@ def ld_cloth_add(
             return Int64(ok)
         return Int64(p[].w.add_cloth(_vec_list(verts_xyz, nverts), _int_list(tris, nidx), pins, _cloth_spec(spec.value())))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -2718,7 +2701,7 @@ def ld_cloth_add_asset(
         var rot = Quat(Real(qx), Real(qy), Real(qz), Real(qw))
         return Int64(p[].w.add_cloth_asset(asset, _v(px, py, pz), rot, pins, _cloth_spec(spec.value())))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -2734,7 +2717,7 @@ def ld_cloth_remove(h: Optional[Handle], cloth: Int64) abi("C") -> Int32:
         p[].w.remove_cloth(Int(cloth))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2750,7 +2733,7 @@ def ld_cloth_release(h: Optional[Handle], cloth: Int64, vertex: Int32) abi("C") 
         p[].w.release_cloth(Int(cloth), Int(vertex))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2766,7 +2749,7 @@ def ld_cloth_set_wind(h: Optional[Handle], cloth: Int64, x: Float32, y: Float32,
         p[].w.set_cloth_wind(Int(cloth), _v(x, y, z))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2862,7 +2845,7 @@ def ld_character_add(h: Optional[Handle], px: Float32, py: Float32, pz: Float32,
     try:
         return p[].w.add_character(_v(px, py, pz), _character_spec(spec.value()) if spec else CharacterSpec())
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -2875,7 +2858,7 @@ def ld_character_set_input(h: Optional[Handle], c: Int64, vx: Float32, vy: Float
         p[].w.set_character_input(c, _v(vx, vy, vz), jump != 0)
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, c, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2887,7 +2870,7 @@ def ld_character_crouch(h: Optional[Handle], c: Int64, half_height: Float32) abi
     try:
         return Int32(1 if p[].w.crouch(c, Real(half_height)) else 0)
     except e:
-        return Int32(_body_err(p, c, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2902,7 +2885,7 @@ def ld_character_ride(h: Optional[Handle], c: Int64, vehicle: Int64, sx: Float32
         p[].w.ride(c, vehicle, _v(sx, sy, sz))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, c, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2915,7 +2898,7 @@ def ld_character_get_off(h: Optional[Handle], c: Int64, x: Float32, y: Float32, 
         p[].w.get_off(c, _v(x, y, z))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, c, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2936,7 +2919,7 @@ def ld_character_get_state(
             out_ground.value()[] = p[].w.character_ground(c)
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, c, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2971,7 +2954,7 @@ def ld_world_shift_origin(h: Optional[Handle], dx: Float32, dy: Float32, dz: Flo
         p[].w.shift_origin(_v(dx, dy, dz))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -2998,7 +2981,7 @@ def ld_body_get_world_position(h: Optional[Handle], b: Int64, dst: Optional[F64P
         _put_place(dst.value(), p[].w.world_position(b))
         return Int32(LD_OK)
     except e:
-        return Int32(_body_err(p, b, e))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -3020,7 +3003,7 @@ def ld_world_set_streaming(h: Optional[Handle], spec: Optional[F64Ptr]) abi("C")
         set_streaming(p[].w, StreamSpec(at.unsafe_offset(0)[], at.unsafe_offset(1)[], budget, flags[] != 0))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
@@ -3040,7 +3023,7 @@ def ld_world_stream(h: Optional[Handle], at: Optional[F64Ptr], n: Int64) abi("C"
         stream(p[].w, eyes)
         return Int64(len(p[].w.stream.events))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -3062,7 +3045,7 @@ def ld_world_store_scene(
             turn = _q(q.unsafe_offset(0)[], q.unsafe_offset(1)[], q.unsafe_offset(2)[], q.unsafe_offset(3)[])
         return Int64(len(store_scene(p[].w, _scene_doc(rows, n), _place(at.value()), turn)))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -3137,7 +3120,7 @@ def ld_water_tank_add(h: Optional[Handle], spec: Optional[F32Ptr], fills: Option
             Real(f.unsafe_offset(3)[]), boxes^, Real(f.unsafe_offset(4)[]),
         )))
     except e:
-        return Int64(_fail(p, LD_ERR_ARG, String(e)))
+        return Int64(_refused(p, e))
 
 
 @export
@@ -3153,7 +3136,7 @@ def ld_water_tank_remove(h: Optional[Handle], tank: Int64) abi("C") -> Int32:
         p[].w.remove_water_tank(Int(tank))
         return Int32(LD_OK)
     except e:
-        return Int32(_fail(p, LD_ERR_ARG, String(e)))
+        return Int32(_refused(p, e))
 
 
 @export
