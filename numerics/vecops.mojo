@@ -1,9 +1,7 @@
 """Flat-vector primitives shared by the solvers.
 
-Vectors are `List[Real]`, not `List[Vec3]`: a width-3 SIMD list loses its tail
-elements when passed between functions on this nightly, and a Krylov solver
-passes vectors across function boundaries thousands of times per solve.
-`collision/hull.mojo` carries the reduced probe.
+Vectors are `List[Real]`, not `List[Vec3]`: a solver sees unknowns, not points,
+and `Vec3` would add an unused fourth lane to every one.
 """
 
 from geometry.vec import Real

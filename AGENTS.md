@@ -22,12 +22,12 @@ ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟�
 
 - Linux x86-64 + pixi。版本以 `pixi.toml` 為準(目前精確鎖定 `mojo ==1.3.0`、`modular ==26.8.0`);
   ROADMAP 中的 1.0.0 / 1.1.0 / 26.5.0 / 26.6.0 是舊紀錄。升版是刻意變更,需重跑整套 test + benchmark。
-- 跨檔 import 只透過 `build/*.mojoc` 預編譯套件解析(原始碼目錄不會被搜尋),
-  所以任何 run/test 之前都要先 `pixi run build`。
+- 測試與工具以 `-I build` 用預編譯套件 `build/*.mojoc`,所以 run/test 之前要先 `pixi run build`。
+  直接從原始碼目錄編譯(`-I .`)也可以。
 - GPU host API 在 `max.*`(`max.gpu.host`、`max.algorithm.parallelize`),不在 `std.*`。
   找不到符號時兩個 import root 都要查。
-- 沒有 `mojo test` 與 `testing` 模組:每個測試是一般程式,用 `harness.runner.Suite`,
-  結尾 `s.finish()` 失敗時回傳非零。
+- 每個測試是一般程式,用 `harness.runner.Suite`,結尾 `s.finish()` 失敗時回傳非零。
+  不用 `std.testing`:golden 逐行比對每個檢查的輸出,`TestSuite` 只印每個函式一行。
 
 ## 指令
 

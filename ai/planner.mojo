@@ -17,6 +17,7 @@ subtask list), tried in order; primitive tasks are GOAP-style operators.
 `max_depth` decompositions.
 """
 
+from std.bit import pop_count
 from geometry.vec import Real
 
 
@@ -33,15 +34,6 @@ struct Op(Copyable, ImplicitlyCopyable, Movable):
 
     def apply(self, s: UInt64) -> UInt64:
         return (s & ~self.set_mask) | (self.set_value & self.set_mask)
-
-
-def _popcount(x: UInt64) -> Int:
-    var n = 0
-    var v = x
-    while v != 0:
-        v &= v - 1
-        n += 1
-    return n
 
 
 struct Goap(Movable):
@@ -80,7 +72,7 @@ struct Goap(Movable):
         var closed = List[Bool]()
         st.append(start)
         g.append(0)
-        f.append(Real(_popcount((start & goal_mask) ^ goal_value)) * hscale)
+        f.append(Real(pop_count((start & goal_mask) ^ goal_value)) * hscale)
         parent.append(-1)
         via.append(-1)
         closed.append(False)
@@ -117,13 +109,13 @@ struct Goap(Movable):
                     if closed[found] or ng >= g[found]:
                         continue
                     g[found] = ng
-                    f[found] = ng + Real(_popcount((ns & goal_mask) ^ goal_value)) * hscale
+                    f[found] = ng + Real(pop_count((ns & goal_mask) ^ goal_value)) * hscale
                     parent[found] = best
                     via[found] = a
                 else:
                     st.append(ns)
                     g.append(ng)
-                    f.append(ng + Real(_popcount((ns & goal_mask) ^ goal_value)) * hscale)
+                    f.append(ng + Real(pop_count((ns & goal_mask) ^ goal_value)) * hscale)
                     parent.append(best)
                     via.append(a)
                     closed.append(False)

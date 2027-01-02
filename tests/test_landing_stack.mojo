@@ -45,25 +45,22 @@ def _aside(n: Int, v: Real, off: Real, seed: Int, cfg: SolverConfig) raises -> R
 def main() raises:
     var s = Suite("landing_stack")
     for n in [5, 10]:
-        for v in [Real(0), 2, 4, 8, 16]:
+        for v in [Real(0), 2, 4, 8, 16, 20]:
             var straight = _aside(n, v, 0, 0, SolverConfig())
             var mean = Real(0)
             var worst = Real(0)
-            var fell = 0
-            for seed in range(8):
+            for seed in range(16):
                 var d = _aside(n, v, 1e-4, seed, SolverConfig())
-                mean += d / 8
+                mean += d / 16
                 worst = max(worst, d)
-                fell += 1 if d > 0.1 else 0
             var hits = sqrt(v * v + 2 * 9.8)
             print("  ", n, "boxes landing at", hits, "m/s: aside by", straight * 1000, "mm; 0.1 mm off: mean", mean * 1000, "worst", worst * 1000)
             var tag = String(n) + " boxes, " + String(v) + " m/s more"
-            if n == 10 and v == 16:
-                # at the edge: 2.4 cm on average with every contact solved so
-                s.check(straight < 0.1 and fell <= 2, tag + ": at least 6 of 8 stand, " + String(fell) + " fell")
-            else:
-                # (one column alone is a throw of the dice: 10 boxes at 6 m/s stood 1.01 cm aside)
-                s.check(straight < 0.015 and mean < 0.01, tag + ": within 1 cm of where they were, on average")
+            s.check(straight < 0.01 and worst < 0.01, tag + ": within 1 cm of where they were, every time")
+    # the coloured sweep has the same rule in its own loop
+    var coloured = SolverConfig()
+    coloured.colored = True
+    s.check(_aside(10, 16, 1e-4, 1, coloured) < 0.01, "10 boxes, coloured: within 1 cm")
     # the control: without the rule the same column falls
     var off = SolverConfig()
     off.block_hit_speed = 0

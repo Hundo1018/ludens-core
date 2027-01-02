@@ -523,7 +523,12 @@ def _ray_box(o: Vec3, d: Vec3, h: Vec3) -> Tuple[Real, Int, Real]:
 
 def _ray_triangle_uv(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Tuple[Real, Real, Real]:
     """Moller-Trumbore: (t, u, v) with the hit at a + u (b - a) + v (c - a);
-    t = -1 for a miss."""
+    t = -1 for a miss.
+
+    A ray through the side two triangles share must hit one of them, but the
+    rounding of u and v can put it just outside both (#505). So where they are
+    no farther from a side than that rounding (`edge`, a bound), `_inside`
+    decides, whose answers for the two triangles agree."""
     var e1 = b - a
     var e2 = c - a
     var pv = cross(d, e2)
@@ -532,36 +537,50 @@ def _ray_triangle_uv(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Tuple[Real,
         return (Real(-1), Real(0), Real(0))
     var inv = 1 / det
     var tv = o - a
+    var edge = _ROUND * _size(tv) * _size(d) * max(_size(e1), _size(e2)) * abs(inv)
     var u = dot(tv, pv) * inv
-    if u < 0 or u > 1:
+    if u < -edge or u > 1 + edge:
         return (Real(-1), Real(0), Real(0))
     var qv = cross(tv, e1)
     var v = dot(d, qv) * inv
-    if v < 0 or u + v > 1:
+    var w = 1 - (u + v)
+    if v < -edge or w < -2 * edge:
         return (Real(-1), Real(0), Real(0))
+    if min(min(u, v), w) <= 2 * edge:
+        if not _inside(d, a - o, b - o, c - o):
+            return (Real(-1), Real(0), Real(0))
+        u = min(max(u, 0), 1)
+        v = min(max(v, 0), 1 - u)
     var t = dot(e2, qv) * inv
     return (t if t >= 0 else Real(-1), u, v)
 
 
-def _ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Real:
-    """Moller-Trumbore; returns t >= 0 or -1."""
-    var e1 = b - a
-    var e2 = c - a
-    var pv = cross(d, e2)
-    var det = dot(e1, pv)
-    if abs(det) < 1e-12:
-        return -1
-    var inv = 1 / det
-    var tv = o - a
-    var u = dot(tv, pv) * inv
-    if u < 0 or u > 1:
-        return -1
-    var qv = cross(tv, e1)
-    var v = dot(d, qv) * inv
-    if v < 0 or u + v > 1:
-        return -1
-    var t = dot(e2, qv) * inv
-    return t if t >= 0 else Real(-1)
+comptime _ROUND: Real = 4e-7  # some 6 roundings of a 32-bit number
+
+
+@always_inline
+def _size(a: Vec3) -> Real:
+    return abs(a[0]) + abs(a[1]) + abs(a[2])
+
+
+def _inside(d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Bool:
+    """Whether the line through 0 along `d` goes through the triangle, its sides included (Woop, Benthin, Wald 2013).
+    """
+    var p = _side(d, a, b)
+    var q = _side(d, b, c)
+    var r = _side(d, c, a)
+    return (p >= 0 and q >= 0 and r >= 0) or (p <= 0 and q <= 0 and r <= 0)
+
+
+def _side(d: Vec3, a: Vec3, b: Vec3) -> Real:
+    """On which side of a -> b the line passes: exactly minus the answer for b -> a, fused products or not, because
+    both compute the same order of the ends."""
+    var turn = False
+    for k in range(3):
+        if a[k] != b[k]:
+            turn = a[k] > b[k]
+            break
+    return -dot(d, cross(b, a)) if turn else dot(d, cross(a, b))
 
 
 def _ray_mesh(

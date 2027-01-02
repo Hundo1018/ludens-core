@@ -188,9 +188,11 @@ def main() raises:
         s.check(r[1] < 1e-3 * scales[k], names[k] + ": no 1 s window peaks above every earlier window (0.1 % of the scale)")
 
     # spring 2 Hz, zeta 0, no gravity: E includes 1/2 k x^2, k = m (2 pi f)^2.
-    # Measured: E halves every period (19.7 J -> 10.1 after 0.5 s -> 4e-5
-    # after 10 s) -- the soft spring is far from undamped at zeta 0 (core #251);
-    # what this file checks is only that it never gains energy.
+    # The stiffness is taken explicitly (core #251), so E wobbles within each
+    # period by w h / 2 = 2.6 % around a mean that stays: over 60 s the mean of
+    # 5 s windows went 1.00069 -> 1.00070 of the start and the peak stayed at
+    # 1.0268 .. 1.0269. (Before, E halved every period.) So: the peak within
+    # the wobble, and neither it nor the mean moves from the first 5 s to the next.
     var ss = ContactScene6[QuatBody6]()
     var p = _pivot(ss, ZERO)
     var bob = ss.add(QuatBody6.at_rest(Vec3(0.5, 0, 0, 0), Inertia3.box(1, 0.1, 0.1, 0.1)), Vec3(0.1, 0.1, 0.1, 0), False)
@@ -201,12 +203,16 @@ def main() raises:
     var k_spring = Float64(1) * (2 * pi * 2) ** 2
     var x0 = Float64(ss.joint_coordinate(sj))
     var es0 = 0.5 * k_spring * x0 * x0
-    var es_max = es0
-    for _ in range(600):
+    var es_max = [Float64(0), 0]
+    var es_mean = [Float64(0), 0]
+    for i in range(600):
         ss.step_soft(DT, ZERO)
         var x = Float64(ss.joint_coordinate(sj))
-        es_max = max(es_max, energy(ss, 0) + 0.5 * k_spring * x * x)
-    s.check(es_max < es0 * 1.002, "zeta-0 spring on a slider: energy never above its start by 0.2 %")
+        var e = (energy(ss, 0) + 0.5 * k_spring * x * x) / es0
+        es_max[i // 300] = max(es_max[i // 300], e)
+        es_mean[i // 300] += e / 300
+    s.check(es_max[0] < 1.03 and es_max[1] < es_max[0] * 1.001, "zeta-0 spring on a slider: the energy peak stays within the wobble of 3 % and does not grow")
+    s.check(abs(es_mean[1] / es_mean[0] - 1) < 1e-3, "and the mean energy of 5 s stays to 0.1 %")
 
     # motor switched off: a wheel spun to 3 rad/s, then MotorMode.off, no gravity
     var sm = ContactScene6[QuatBody6]()

@@ -1008,7 +1008,7 @@ Dimension-generic loose region tree: the shared core of the quadtree (dim=2, 4 c
 - struct `LooseTree` — 4 methods
 - aliases: `CHILDREN`
 
-## collision (layer 3) — 26 modules, 230 public declarations
+## collision (layer 3) — 26 modules, 231 public declarations
 
 ### `collision/bp_bvh.mojo`
 BVH broadphase (dimension-generic): rebuilds a `BVH[dim]` from the frame's boxes and produces candidate pairs by region-querying each item's box.
@@ -1220,7 +1220,7 @@ Static level geometry: triangle meshes and heightfields.
 - struct `HeightField` — 20 methods
 - struct `TriMesh` — 12 methods
 - `def closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3`
-- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`, `Triangles`
+- aliases: `BLOCK_CORNERS`, `BLOCK_SIDE`, `SLACK`, `Triangles`
 
 ### `collision/world_query.mojo`
 World queries against the REAL collider geometry (ROADMAP 17.13).
@@ -1529,7 +1529,7 @@ Utility AI (ROADMAP 17.15).
 - struct `Curve` : EnumLike, __Union — 1 methods
 - struct `UtilityAI` — 4 methods
 
-## physics (layer 4) — 94 modules, 558 public declarations
+## physics (layer 4) — 95 modules, 564 public declarations
 
 ### `physics/actuator.mojo`
 Actuators: transmission, force generation, internal dynamics.
@@ -1936,10 +1936,11 @@ Joint limits, motors and springs; the slider, cone-twist and rope kinds (ROADMAP
 - struct `JointExt` — 4 methods
 - struct `JointRow` — 0 methods
 - struct `MotorMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 2 methods
+- `def count_springs[B: Body6](bset: BodySet[B], joints: List[Joint6], ext: List[JointExt], mut at_body: List[Int], mut meet: List[Int])`
 - `def d6_coords[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
 - `def d6_solve[B: Body6](mut bset: BodySet[B], jt: Joint6, mut ex: JointExt, h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool)`
 - `def ext_impulse[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Tuple[SIMD[.float32, 4], SIMD[.float32, 4]]`
-- `def ext_sweep[B: Body6](mut bset: BodySet[B], mut joints: List[Joint6], mut ext: List[JointExt], h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool, iters: Int, island_filter: Int)`
+- `def ext_sweep[B: Body6](mut bset: BodySet[B], mut joints: List[Joint6], mut ext: List[JointExt], meet: List[Int], h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool, iters: Int, island_filter: Int)`
 - `def joint_coordinate[B: Body6](bset: BodySet[B], jt: Joint6, ex: JointExt) -> Real`
 - `def sample_ext_loads[B: Body6](bset: BodySet[B], joints: List[Joint6], ext: List[JointExt], h: Float32, mut peak_force: List[Float32], mut peak_torque: List[Float32])`
 - `def slider_lock[B: Body6](mut bset: BodySet[B], mut jt: Joint6, ex: JointExt, h: Float32, bias_rate: Float32, ms: Float32, isc: Float32, use_bias: Bool)`
@@ -2141,8 +2142,15 @@ Point caches: lossy, seekable per-frame point arrays (ROADMAP 17.63).
 ### `physics/soft_couple.mojo`
 Soft-body substep and its two-way coupling with rigid bodies (audit F11, cluster 12): XPBD lattice predict / edge solve / velocity finalize, and the particle-vs-collider pushout with sweep, Coulomb friction and the eq...
 - `def soft_fric[B: Body6](bset: BodySet[B], b: Int, x0: Vec3, pv: Vec3, nw: Vec3, nrm: Vec3, h: Float32, mu: Float32) -> Vec3`
-- `def softbody_pass[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, h_step: Float32, gravity: Vec3, iters: Int, ccd: Bool, step: Int = Int(0), mesh_lead: Float32 = Float32("0"), kin_mesh: List[Int] = List(), kin_at: List[Pose6] = List())`
-- `def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Float32], h: Float32)`
+- `def softbody_pass[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, h_step: Float32, gravity: Vec3, iters: Int, ccd: Bool, back: Bool, held: List[Float32], step: Int = Int(0), mesh_lead: Float32 = Float32("0"), kin_mesh: List[Int] = List(), kin_at: List[Pose6] = List(), first: Bool = True)`
+- `def surface_pass[B: Body6](mut soft: SoftBody, mut bset: BodySet[B], colliders: ColliderSet, prev: List[Float32], h: Float32, back: Bool, held: List[Float32])`
+- aliases: `SOFT_LOAD_MASS`, `SOFT_LOAD_TURN`
+
+### `physics/soft_sleep.mojo`
+Soft bodies asleep (#231): the rule that puts a soft body, the rigid bodies it touches and those in contact with them to sleep together, and the one that wakes them.
+- `def rest_soft_bodies[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, dt: Float32, cfg: SolverConfig, mut scratch: FrameArena)`
+- `def wake_soft_bodies[B: Body6](mut softs: List[SoftBody], mut bset: BodySet[B], colliders: ColliderSet, dt: Float32)`
+- `def wake_soft_body[B: Body6](mut soft: SoftBody, mut bset: BodySet[B])`
 
 ### `physics/soft_water.mojo`
 Soft bodies and cloth in still water (ROADMAP 17.59): the analytic `WaterVolume` of `physics.fields` (a horizontal surface, a footprint, a density), applied to particles instead of rigid shapes.
@@ -2154,12 +2162,12 @@ Volumetric XPBD soft bodies for the 6-DOF scene (SOTA capability #9).
 - struct `SEdge` — 0 methods
 - struct `SFace` — 0 methods
 - struct `SP` — 0 methods
-- struct `SoftBody` : ContinuumSolver — 14 methods
+- struct `SoftBody` : ContinuumSolver — 17 methods
 
 ### `physics/solver6.mojo`
 6-DOF contact solving: `ContactManifold` points -> sequential impulses.
 - struct `ContactReport` — 0 methods
-- struct `ContactScene6` — 122 methods
+- struct `ContactScene6` — 123 methods
 - struct `ForceMode` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `StatePick` — 0 methods
 - `def read_state[R: StateReader, BP: BroadPhase](mut sc: ContactScene6[QuatBody6, BP], mut r: R)`
