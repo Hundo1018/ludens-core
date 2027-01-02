@@ -13,6 +13,7 @@ therefore every result, is unchanged (the golden test output is the identity
 gate for the move).
 """
 
+from std.bit import pop_count
 from std.math import sqrt
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 from geometry.vec import Real, Vec3, dot, cross, tangent_basis
@@ -918,7 +919,8 @@ def soft_sweep_prepared[B: Body6](
     max_push: Real = 4,
 ):
     """`soft_sweep` with a `SweepCache` the caller prepared at the current
-    poses (ROADMAP 17.99), covering at least `lo ..< hi`."""
+    poses (ROADMAP 17.99), covering at least `lo ..< hi`. Contacts that take a
+    blow get `BodySet.blow_iters` more sweeps, backwards and forwards in turn."""
     var f = contact_features(bset)
     comptime for F in range(8):
         if f == F:
@@ -928,6 +930,19 @@ def soft_sweep_prepared[B: Body6](
                         pairs, cache, c, h, bias_rate, mass_scale, impulse_scale,
                         use_bias, mu, max_push,
                     )
+            # a blow has to go through a whole stack in this step (#398)
+            for k in range(bset.blow_iters if use_bias else 0):
+                var struck = False
+                for j in range(lo, hi):
+                    var c = lo + hi - 1 - j if k % 2 == 0 else j
+                    if pairs[c].hit:
+                        struck = True
+                        solve_contact[F=F](bset,
+                            pairs, cache, c, h, bias_rate, mass_scale, impulse_scale,
+                            use_bias, mu, max_push,
+                        )
+                if not struck:
+                    break
 
 
 def sweep_colored[B: Body6](
@@ -971,6 +986,19 @@ def sweep_colored[B: Body6](
                                 pairs, cache, c, h, bias_rate, mass_scale,
                                 impulse_scale, use_bias, mu, max_push,
                             )
+            for k in range(bset.blow_iters if use_bias else 0):
+                var struck = False
+                for j in range(len(clo)):
+                    var col = len(clo) - 1 - j if k % 2 == 0 else j
+                    for c in range(clo[col], chi[col]):
+                        if pairs[c].hit:
+                            struck = True
+                            solve_contact[F=F](bset,
+                                pairs, cache, c, h, bias_rate, mass_scale,
+                                impulse_scale, use_bias, mu, max_push,
+                            )
+                if not struck:
+                    break
 
 
 @always_inline
@@ -1262,10 +1290,15 @@ def _block_points[B: Body6, //, cnt: Int](
     place of A_kk. False (nothing applied) when the block is singular or no
     active set fits; the caller then runs the per-point sweep. Anchors and
     `r × n` with its angular velocity change are those of `cache` (slot `co`),
-    which carry the mass scale of each side (`_cs`, 17.19)."""
+    which carry the mass scale of each side (`_cs`, 17.19).
+
+    The points share one softness, the soft one where any of them touches: at
+    a depth of zero, rounding made two corners of a face soft and two rigid,
+    and in a blow that share of the impulse turned the box (#398)."""
     var b = Array[Real, 4](fill=0)
     var ms = Array[Real, 4](fill=1)
     var A = Array[Real, 16](fill=0)
+    var touches = False
     var im = cache.la[co] + cache.lb[co]
     var dyn_a = bset.is_dynamic(pr.a)
     var dyn_b = bset.is_dynamic(pr.b)
@@ -1277,7 +1310,7 @@ def _block_points[B: Body6, //, cnt: Int](
             bias = -d / h
         elif use_bias:
             bias = max(-p_bias * d, -max_push)
-            ms[k] = p_ms
+            touches = True
         b[k] = _vrel(bset, pr.a, pr.b, n, cache.xan[ck], cache.xbn[ck]) + bias
         for j in range(k, cnt):
             var cj = 4 * co + j
@@ -1288,6 +1321,8 @@ def _block_points[B: Body6, //, cnt: Int](
                 v += dot(cache.xbn[ck], cache.wbn[cj])
             A[k * 4 + j] = v
             A[j * 4 + k] = v
+    if touches:
+        ms = Array[Real, 4](fill=p_ms)
     # b uses the unregularised A; then eps·I: four coplanar points give a
     # rank-3 A (three velocity DOFs), and the regularised solve picks the
     # least-norm split of the load (equal impulses under a uniform load)
@@ -1313,15 +1348,6 @@ def _block_points[B: Body6, //, cnt: Int](
     return True
 
 
-def _popcount(m: Int) -> Int:
-    var c = 0
-    var v = m
-    while v > 0:
-        c += v & 1
-        v >>= 1
-    return c
-
-
 def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Real, 4]) -> Bool:
     """The first active set that fits, largest first (the full set is mask
     2^cnt - 1). The sets are fixed when compiling: the loops unroll and need
@@ -1329,7 +1355,7 @@ def _active_set[cnt: Int](A: Array[Real, 16], b: Array[Real, 4], mut x: Array[Re
     comptime for less in range(cnt + 1):
         comptime for i in range(1 << cnt):
             comptime mask = (1 << cnt) - 1 - i
-            comptime if _popcount(mask) == cnt - less:
+            comptime if pop_count(mask) == cnt - less:
                 if _block_try[cnt, cnt - less, mask](A, b, x):
                     return True
     return False

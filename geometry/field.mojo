@@ -499,7 +499,7 @@ struct Tape(Movable, Deinitable):
                         adj[Int(nd.r)] += nd.dr * a
 
 
-# Pointer is non-nullable in this nightly, and a stack address carries
+# `Pointer` is non-nullable, and a stack address carries
 # its own origin — the alloc-derived alias (the ecs backends' Slot idiom) plus
 # Optional models "constant, no tape".
 comptime TapePtr = type_of(alloc[Tape](Layout[Tape](length=1)).unsafe_leak())

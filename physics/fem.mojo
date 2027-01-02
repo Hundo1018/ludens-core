@@ -851,17 +851,15 @@ struct FemImplicitOp(LinearOperator, Movable, Deinitable):
                 out[3 * i + k] = d
 
 
-def _lat_idx(i: Int, j: Int, k: Int, ny: Int, nz: Int) -> Int:
-    """Lattice node index. Module level: a nested def cannot infer the capture
-    convention of an outer `var` on this nightly."""
-    return (i * (ny + 1) + j) * (nz + 1) + k
-
-
 def make_beam(
     mut b: FemBody, nx: Int, ny: Int, nz: Int, h: Real, mass_per_node: Real
 ):
     """A box lattice split into 5 tetrahedra per cell, the standard
     decomposition that tiles without leaving gaps."""
+
+    def node(i: Int, j: Int, k: Int) {imm} -> Int:
+        return (i * (ny + 1) + j) * (nz + 1) + k
+
     for i in range(nx + 1):
         for j in range(ny + 1):
             for k in range(nz + 1):
@@ -871,14 +869,14 @@ def make_beam(
     for i in range(nx):
         for j in range(ny):
             for k in range(nz):
-                var v000 = _lat_idx(i, j, k, ny, nz)
-                var v100 = _lat_idx(i + 1, j, k, ny, nz)
-                var v010 = _lat_idx(i, j + 1, k, ny, nz)
-                var v001 = _lat_idx(i, j, k + 1, ny, nz)
-                var v110 = _lat_idx(i + 1, j + 1, k, ny, nz)
-                var v101 = _lat_idx(i + 1, j, k + 1, ny, nz)
-                var v011 = _lat_idx(i, j + 1, k + 1, ny, nz)
-                var v111 = _lat_idx(i + 1, j + 1, k + 1, ny, nz)
+                var v000 = node(i, j, k)
+                var v100 = node(i + 1, j, k)
+                var v010 = node(i, j + 1, k)
+                var v001 = node(i, j, k + 1)
+                var v110 = node(i + 1, j + 1, k)
+                var v101 = node(i + 1, j, k + 1)
+                var v011 = node(i, j + 1, k + 1)
+                var v111 = node(i + 1, j + 1, k + 1)
                 # alternate the split so neighbouring cells share faces
                 if (i + j + k) % 2 == 0:
                     b.add_tet(v000, v100, v010, v001)

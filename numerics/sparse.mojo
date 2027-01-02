@@ -23,10 +23,8 @@ over elements and accumulating each one's contribution directly into the output,
 which is the standard matrix-free formulation.
 
 Row and column indices are `Int`; values are `Real` (float32), matching the rest
-of the engine. Vectors are flat `List[Real]` — a `List[Vec3]` loses its tail
-elements when passed between functions on this nightly, and a solver that hands
-vectors to an operator does nothing else all day (`collision/hull.mojo` carries
-the reduced probe).
+of the engine. Vectors are flat `List[Real]`: a solver sees unknowns, not points,
+and a `List[Vec3]` would add an unused fourth lane to every one.
 """
 
 from max.algorithm import parallelize

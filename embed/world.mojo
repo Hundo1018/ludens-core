@@ -2311,8 +2311,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
         for i in range(n):
             body.append(data[pos + i])
         pos += n
-        var user = List[UInt64]()
-        var user_gen = List[UInt32]()
+        var user_rows = List[Tuple[Int, UInt32, UInt64]]()
         var frac_at = -1
         # trailers, each optional, in the order save writes them: user data, assets, entities, ropes, cloths,
         # characters, origin, unloaded parts, 3-D water, 2-D water marker, fracture
@@ -2340,13 +2339,7 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                     var i = Int(_get(data, pos))
                     var g = UInt32(_get(data, pos))
                     var u = _get(data, pos)
-                    if i < 0 or i > (1 << 31):
-                        raise Error("load: bad user-data slot")
-                    while len(user) <= i:
-                        user.append(0)
-                        user_gen.append(0)
-                    user[i] = u
-                    user_gen[i] = g
+                    user_rows.append((i, g, u))
             elif magic == UInt64(_ASSET_MAGIC) and stage < 2:
                 stage = 2
                 var m = _get(data, pos)
@@ -2425,6 +2418,16 @@ struct EmbedWorldOf[BP: BroadPhase = DbvhBroadPhase[3]](Movable):
                 raise Error("load: unknown trailer")
         var sc = scene_from_bytes[Self.BP](body^)
         sc.events_on = True
+        var user = List[UInt64]()
+        var user_gen = List[UInt32]()
+        for row in user_rows:
+            if row[0] < 0 or row[0] >= len(sc.bset):
+                raise Error("load: user data names a body that is not there")
+            while len(user) <= row[0]:
+                user.append(0)
+                user_gen.append(0)
+            user[row[0]] = row[2]
+            user_gen[row[0]] = row[1]
         for a in assets:
             if a[0] >= len(sc.bset) or sc.bset.is_removed(a[0]):
                 raise Error("load: an asset row names a body that is not there")
