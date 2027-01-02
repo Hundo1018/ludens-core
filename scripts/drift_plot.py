@@ -7,8 +7,8 @@ integrators on one log-log chart (solid: the first file, dashed: the second,
 e.g. the default f32 build and `pixi run build-f64`). No plotting library is
 needed; the SVG is written by hand.
 
-    pixi run mojo run --target-cpu x86-64 -I build benchmarks/bench_rigid6.mojo > f32.md
-    pixi run mojo run --target-cpu x86-64 -I build64 benchmarks/bench_rigid6.mojo > f64.md
+    pixi run mojo run $(python3 scripts/target_flags.py) -I build benchmarks/bench_rigid6.mojo > f32.md
+    pixi run mojo run $(python3 scripts/target_flags.py) -I build64 benchmarks/bench_rigid6.mojo > f64.md
     python3 scripts/drift_plot.py f32.md f64.md -o docs/figures/dzhanibekov-drift.svg
 """
 

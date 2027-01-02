@@ -2002,7 +2002,7 @@ cloud of 400 grains, 0.3 s: sank one-way 0.0016791672  two-way 0.0034571327
 [PASS] sim_cache - 10 / 10 checks
 --- tests/test_sim_cache_pack.mojo ---
   bytes / point / frame (varint -> packed): err 0.01: 3.052246 -> 1.0996583 err 0.001: 3.2142904 -> 2.244515 err 0.0001: 3.800537 -> 3.4400554
-  1 mm plain 197486 bytes (test_sim_cache records 197486 on x86-64 (no FMA) and 197494 where the compiler contracts to FMA (aarch64)), version 1 ;  packed version 2
+  1 mm plain 197486 bytes (as test_sim_cache records), version 1 ;  packed version 2
   still frame packed: cache 1467 bytes for 256 points x 2 frames
 [PASS] sim_cache_pack - 4 / 4 checks
 --- tests/test_simd_generic.mojo ---
@@ -2540,7 +2540,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_broad.mojo ---
 [PASS] dim_broad - 14 / 14 checks
 --- tests/test_dim_body_calls.mojo ---
-[PASS] dim_body_calls - 197 / 197 checks
+[PASS] dim_body_calls - 194 / 194 checks
 --- tests/test_dim_bounce_mixed.mojo ---
 [PASS] dim_bounce_mixed - 34 / 34 checks
 --- tests/test_dim_capsule.mojo ---
@@ -2634,7 +2634,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
   box over the step: max x 9.35552 max y 2.764137
 [PASS] query2d - 26 / 26 checks
 --- tests/test_world_f64.mojo ---
-  settling stack, top box |f32 - f64|: 26852 nm
+  settling stack, top box |f32 - f64|: 26993 nm
 [PASS] world_f64 - 9 / 9 checks
 --- tests/test_world_query.mojo ---
 [PASS] world_query - 30 / 30 checks

@@ -15,8 +15,8 @@ ticks, snapshots (`scene_to_bytes`) compared:
 The other two rows of the matrix have nothing to compare on this engine:
 there is no automatic GPU -> CPU switch (GPU solvers are explicit types a
 host picks, and `has_accelerator()` hosts skip them), and SIMD width is not
-a knob (`PadW` is fixed per dimension; the 17.76 fp probe found SIMD width
-does not change results across x86-64 targets, only FMA contraction does).
+a knob (`PadW` is fixed per dimension, and `pixi run fp-probe` checks that no
+CPU target changes a result).
 """
 
 from harness.runner import Suite

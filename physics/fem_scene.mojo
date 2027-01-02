@@ -197,8 +197,8 @@ struct FemContactPort(CouplingPort):
                     x = nw
                     v = v + dv
                 else:
-                    # unchanged expression order (FMA contraction): the
-                    # non-ccd path stays bit-identical
+                    # this expression order is the recorded one: another order
+                    # rounds otherwise
                     if self.mu > 0:
                         nw = soft_fric(scene.bset, b, x, x - v * dt, nw, res[2], dt, self.mu)
                     dx = nw - x

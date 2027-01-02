@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from target_flags import target_flags
+
 ROOT = Path(__file__).resolve().parent.parent
 RT = Path(os.environ.get("LUDENS_WASM_RT", ROOT.parent / "ludens-wasm-rt"))
 
@@ -50,7 +52,7 @@ def main() -> int:
         if r.returncode != 0:
             print(r.stdout[-800:], r.stderr[-800:])
             return 1
-        r = subprocess.run(["mojo", "build", "--target-cpu", "x86-64", "-I", "build", "-Xlinker", str(a), "-o", str(exe),
+        r = subprocess.run(["mojo", "build", *target_flags(), "-I", "build", "-Xlinker", str(a), "-o", str(exe),
                             "tools/wasm/trig_parity.mojo"], cwd=ROOT, capture_output=True, text=True, check=False)
         if r.returncode != 0:
             print(r.stderr[-1500:])

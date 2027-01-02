@@ -21,33 +21,11 @@
 # bug behind a `debug_assert` fails loudly here instead of silently passing
 # in a build that never checks it.
 #
-# Every test compiles for one fixed CPU, `x86-64` (the baseline: no FMA; 17.89 / #75),
-# unless LUDENS_TARGET_CPU says otherwise. The golden holds floats whose last
-# digits depend on what the compiler targets: compiled for the host, an
-# AVX-512 Xeon prints `Y-tree energy drift: 0.011868272829287659` where the
-# machine that recorded the golden prints 0.011869547291799025. The CPU model
-# matters, not just the ISA level: `x86-64-v3` and `haswell` still change
-# test_mpm's last digits, `skylake` and `alderlake` reproduce every section.
-# `skylake` runs on any AVX2 host (ROADMAP 17.81 cross-machine probe).
+# Every test compiles with the flags of scripts/target_flags.py: one fixed CPU per platform and no implicit fused
+# multiply-add, so that x86-64 and arm64 print the same digits (ROADMAP 17.96).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# x86-64 pins x86-64 (above). linux-aarch64 pins neoverse-n1 (ARMv8.2): the
-# GitHub arm runners are not all the same CPU model, and compiling for the
-# host gave one runner 560 where the golden says 558 (test_predicates) and a
-# different fft_ocean velocity. neoverse-n1 runs on N1 and N2 hosts alike.
-# osx-arm64 still compiles for the host. Each platform keeps its own golden
-# file (scripts/agent_gate.sh picks it per platform).
-if [ -n "${LUDENS_TARGET_CPU:-}" ]; then
-    TARGET_CPU="$LUDENS_TARGET_CPU"
-elif [ "$(uname -m)" = "x86_64" ]; then
-    TARGET_CPU=x86-64
-elif [ "$(uname -s)-$(uname -m)" = "Linux-aarch64" ]; then
-    TARGET_CPU=neoverse-n1
-else
-    TARGET_CPU=""
-fi
-TARGET_FLAGS=()
-[ -n "$TARGET_CPU" ] && TARGET_FLAGS=(--target-cpu "$TARGET_CPU")
+read -ra TARGET_FLAGS <<< "$(python3 scripts/target_flags.py)"
 
 VALID_TIERS="unit component integration system stress"
 
@@ -118,7 +96,7 @@ CACHED=()
 if [ -n "${LUDENS_TEST_CACHE:-}${LUDENS_TEST_CACHE_NEW:-}${LUDENS_TEST_KEYS:-}" ]; then
     while read -r t k; do
         KEY["$t"]="$k"
-    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/test_cache.py keys --flags "${TARGET_FLAGS[*]:-}")
+    done < <(printf '%s\n' "${FILES[@]}" | python3 scripts/test_cache.py keys --flags "${TARGET_FLAGS[*]}")
     # LUDENS_TEST_KEYS=1 prints `<file> <key>` for the whole list and runs nothing
     if [ -n "${LUDENS_TEST_KEYS:-}" ]; then
         for t in "${FILES[@]}"; do
@@ -180,7 +158,7 @@ else
     OUT=build/test_out
     rm -rf "$OUT"
     mkdir -p "$OUT"
-    export TARGET_FLAGS_STR="${TARGET_FLAGS[*]:-}"
+    export TARGET_FLAGS_STR="${TARGET_FLAGS[*]}"
     PAR=()
     ALONE=()
     reused=0
