@@ -40,7 +40,8 @@ one. dt = 1/60, gravity 10 m/s^2.
      tick looks at 60 bodies at most.
 """
 
-from std.math import isfinite, sin
+from std.math import isfinite
+from geometry.trig import sin
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from harness.runner import Suite

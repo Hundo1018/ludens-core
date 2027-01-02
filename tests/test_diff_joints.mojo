@@ -6,7 +6,8 @@ numbers have 64 bits). Then the derivatives: of a
 swing by its length against the formula of small swings, and of every scene's number against differences, in every mode
 (exactly in `test_world_f64`, where the numbers have 64 bits); and eight worlds at once against each alone."""
 
-from std.math import cos, isfinite, nan, pi, sin, sqrt
+from std.math import isfinite, nan, pi, sqrt
+from geometry.trig import cos, sin
 from std.sys import size_of
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, normalize

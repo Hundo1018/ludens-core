@@ -22,7 +22,8 @@ wide, stands on seams and over holes, and the sides of cells are nearer than the
      and of boxes that a block pushes at a wall: each goes wrong when one rule is left out.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

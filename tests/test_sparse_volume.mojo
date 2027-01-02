@@ -1,4 +1,4 @@
-# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
+# tier: component
 """Sparse volumes and their byte format (ROADMAP 17.63,
 `geometry.sparse_volume`).
 

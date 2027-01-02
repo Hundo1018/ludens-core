@@ -39,7 +39,8 @@ at nu 0.05 (continuum 0.68009). The spread is 2.6e-4 at nu 0.02 and
 |du| 1.05e-5 between omega3 = 0.5 and 1.
 """
 
-from std.math import sin, exp, pi
+from std.math import exp, pi
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from fluid.lbm_cumulant import Lbm27

@@ -17,7 +17,8 @@
      direction returns a surface point, not NaN.
 """
 
-from std.math import sqrt, cos, sin, pi
+from std.math import sqrt, pi
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from geometry.gjk import ConvexPoly

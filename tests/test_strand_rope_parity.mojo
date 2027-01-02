@@ -18,7 +18,8 @@ T1 = 2 pi / (1.2025 sqrt(g / L)) = 0.944 s (Bessel J0's first zero / 2).
      the vertical within 4 s.
 """
 
-from std.math import sqrt, sin, cos, pi
+from std.math import sqrt, pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat

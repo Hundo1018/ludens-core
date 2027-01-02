@@ -64,9 +64,9 @@ A floor that holds from above only (a one-way tile or body, 2D worlds) sets
 dimensions are compared in `tests/test_character_dims.mojo`.
 """
 
-from std.math import sqrt, acos
+from std.math import sqrt
 from collision.walk_scene import WalkFilter, WalkHit, WalkPush, WalkScene, WalkShape, WalkV
-from geometry.trig import cos, sin
+from geometry.trig import acos, cos, sin
 from geometry.vec import Real, Vec3, dot, length, cross
 from geometry.quat import Quat
 from geometry.ray_capsule import closest_on_segment, ray_capsule

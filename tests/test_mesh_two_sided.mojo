@@ -26,7 +26,7 @@ must agree.
      on bit for bit (the edges' flags are computed again).
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from collision.collider_set import CompoundSpec

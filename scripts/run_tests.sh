@@ -26,6 +26,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 read -ra TARGET_FLAGS <<< "$(python3 scripts/target_flags.py)"
+# LUDENS_TEST_FLAGS adds compiler flags. The weekly run on Mojo's development version (.github/workflows/mojo-dev.yml)
+# turns warnings off with it: a new compiler's new warnings are in its build step, and here they would hide the output.
+read -ra MORE_FLAGS <<< "${LUDENS_TEST_FLAGS:-}"
+TARGET_FLAGS+=("${MORE_FLAGS[@]+"${MORE_FLAGS[@]}"}")
 
 VALID_TIERS="unit component integration system stress"
 
@@ -144,6 +148,8 @@ fi
 # goes to its own buffer and the buffers are printed in the order above, so
 # stdout is byte-identical to the sequential run; the first failing file in
 # that order stops the printout with its exit code, as `set -e` does below.
+# With LUDENS_TEST_KEEP_GOING=1 the others are printed too, and the exit code
+# is still the first failing file's.
 # Most of a file's wall time is the `mojo run` compile, which is single-
 # threaded, so N up to the core count cuts the suite time (17.81 CI budget).
 # A file whose second line is `# run: alone` measures wall time (17.83):
@@ -202,11 +208,14 @@ else
     fi
     # not on stdout: the log is compared section by section
     echo "test cache: ${#FILES[@]} files, $reused reused, $stored stored" > "$OUT/cache.txt"
+    first_bad=0
     for t in "${FILES[@]}"; do
         o="$OUT/$(basename "$t").out"
         cat "$o"
         rc=$(cat "$o.rc")
-        [ "$rc" -ne 0 ] && exit "$rc"
+        [ "$rc" -ne 0 ] && [ "$first_bad" -eq 0 ] && first_bad="$rc"
+        [ "$first_bad" -ne 0 ] && [ -z "${LUDENS_TEST_KEEP_GOING:-}" ] && break
     done
+    [ "$first_bad" -ne 0 ] && exit "$first_bad"
 fi
 echo "all tests passed"

@@ -23,7 +23,7 @@
      MINRES); n = 1 works (MINRES on the negative 1 x 1 system -2 x = 4).
 """
 
-from std.math import sin
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from numerics.sparse import CsrMatrix

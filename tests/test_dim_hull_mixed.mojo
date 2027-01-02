@@ -30,7 +30,8 @@ general position, its normal against gravity.
  10. 60 hulls, boxes and balls on plates and tiles: two runs, one hash.
 """
 
-from std.math import isfinite, sin, cos, sqrt
+from std.math import isfinite, sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

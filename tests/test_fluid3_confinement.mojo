@@ -32,7 +32,7 @@ Energy growth of 3.2x is recorded as a result of this setup, not as a check
 of the method's accuracy.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid3 import MacFluid3

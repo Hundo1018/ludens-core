@@ -13,7 +13,8 @@ tail rotor 1.5 m behind, main-rotor reaction 0.1 N m per newton of thrust.
      direction 0.1 rad about body x.
 """
 
-from std.math import atan2, acos
+from std.math import atan2
+from geometry.trig import acos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import QuatBody6, Inertia3

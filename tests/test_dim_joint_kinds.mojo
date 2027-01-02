@@ -5,7 +5,8 @@ those of `test_joint_kinds`, `test_joints_ext` and `test_joint_d6`; what
 exists in 2D runs in both dimensions.
 """
 
-from std.math import sqrt, sin, cos, isfinite
+from std.math import sqrt, isfinite
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot, cross
 from geometry.quat import Quat

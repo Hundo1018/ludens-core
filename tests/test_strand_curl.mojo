@@ -16,7 +16,8 @@ A 12-particle strand (2 cm segments) hanging from a bone along -y, curling
      shape (< 2 mm), i.e. it curls in the turned plane.
 """
 
-from std.math import sqrt, acos, pi
+from std.math import sqrt, pi
+from geometry.trig import acos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
 from geometry.quat import Quat

@@ -12,7 +12,8 @@ FLOOR     a floor made as a hull holds and rolls a ball and a capsule as the sam
 ROLLOFF   the normal turns without a jump while a ball goes round an edge and round a corner.
 LYING     a capsule that lies on a face has two contacts: at its ends, or where the face ends below it.
 """
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from std.random import seed, random_float64
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, cross, dot, length, normalize

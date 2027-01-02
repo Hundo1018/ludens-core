@@ -1,4 +1,4 @@
-# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
+# tier: component
 """Compile-time adjoint generation (architecture law v3).
 
 `physics/adjoint.mojo` describes one integration step as a small program and

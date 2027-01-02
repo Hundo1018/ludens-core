@@ -18,7 +18,7 @@
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot
-from std.math import sin
+from geometry.trig import sin
 from geometry.quat import Quat
 from physics.chain import Chain, ChainLink
 from physics.floating import FloatingChain

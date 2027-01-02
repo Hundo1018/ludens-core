@@ -7,7 +7,8 @@ from geometry.sat import sat_collide
 from geometry.obb import OBB, obb_collide
 from geometry.gjk import ConvexPoly
 from geometry.epa import gjk_collide, epa_witness3
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from std.random import seed, random_float64
 from geometry.quat import Quat
 from collision.narrowphase import AABBNarrowPhase

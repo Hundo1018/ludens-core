@@ -26,7 +26,7 @@ Predictions, written before the run:
 Measured: recorded in the roadmap progress note after the run.
 """
 
-from std.math import cos, sin
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

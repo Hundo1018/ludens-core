@@ -14,7 +14,8 @@ plane and sphere tests. If the same expression did not cover all three there
 would be no claim to make.
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from scheduler.rng import SplitMix64, Rng
 from geometry.vec import Real, Vec3, dot, normalize, length

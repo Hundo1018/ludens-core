@@ -20,7 +20,7 @@ load scale s = 1.
      difference on its one parameter (1e-3).
 """
 
-from std.math import sin
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from numerics.sparse import CsrMatrix

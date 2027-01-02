@@ -17,7 +17,8 @@ teleport mid-drive; non-finite chassis state (counted, nothing applied); bad
 configs raise."""
 
 from harness.runner import Suite
-from std.math import tan, cos, sin, sqrt, atan2
+from std.math import tan, sqrt, atan2
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat
 from physics.rigid6 import Inertia3, QuatBody6, Pose6

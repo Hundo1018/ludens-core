@@ -23,7 +23,8 @@ Measured minima are printed for the golden file.
 
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
-from std.math import cos, sin, pi
+from std.math import pi
+from geometry.trig import cos, sin
 from nav.heightfield import NavBakeConfig
 from nav.navmesh import NavMesh, bake_navmesh
 from nav.crowd import Avoider, Crowd, CrowdParams, Avoidance, Orca, SampledRvo, SocialForce

@@ -189,8 +189,8 @@ struct JumpMap[D: Int](Movable):
                                 other = other or v != one
                     if other:
                         return 0
-                    out[unsafe_offset=w * next] |= bits << 1
-                    out[unsafe_offset=(w + 1) * next] |= bits >> 63
+                    out.unsafe_offset(w * next)[] |= bits << 1
+                    out.unsafe_offset((w + 1) * next)[] |= bits >> 63
                 row += nx
         if one != 0:
             comptime for a in range(1, Self.D):
@@ -234,10 +234,10 @@ struct JumpMap[D: Int](Movable):
                 for w in range(Int(self.words[a])):
                     var n = min(64, Int(self.size[a]) - w * 64)
                     for r in range(64):
-                        rows[r] = from0[unsafe_offset=src + (w * 64 + r) * self.step[a] + wx * Int(self.next[0])] if r < n else 0
+                        rows[r] = from0.unsafe_offset(src + (w * 64 + r) * self.step[a] + wx * Int(self.next[0]))[] if r < n else 0
                     _transpose(rows)
                     for x in range(nx):
-                        to[unsafe_offset=dst + (wx * 64 + x) * self.step[a * 3] + w * Int(self.next[a])] = rows[x]
+                        to.unsafe_offset(dst + (wx * 64 + x) * self.step[a * 3] + w * Int(self.next[a]))[] = rows[x]
 
     @always_inline
     def _line(self, c: _Cell, a: Int) -> Int:
@@ -311,7 +311,7 @@ struct JumpMap[D: Int](Movable):
             var l = line + (k % 3 - 1) * self.step[1]
             comptime if Self.D == 3:
                 l += (k // 3 - 1) * self.step[2]
-            var bits = (o[unsafe_offset=l] >> s) | ((o[unsafe_offset=l + next] << 1) << (63 - s))
+            var bits = (o.unsafe_offset(l)[] >> s) | ((o.unsafe_offset(l + next)[] << 1) << (63 - s))
             m |= UInt32(bits & 7) << UInt32(3 * k)
         return m
 
@@ -380,17 +380,17 @@ struct JumpMap[D: Int](Movable):
         var hit: Int
         if up:
             var w = (p + 1) >> 6
-            var m = (s[unsafe_offset=w * next] | ~o[unsafe_offset=w * next]) & (~UInt64(0) << UInt64((p + 1) & 63))
+            var m = (s.unsafe_offset(w * next)[] | ~o.unsafe_offset(w * next)[]) & (~UInt64(0) << UInt64((p + 1) & 63))
             while m == 0:  # the border is not open
                 w += 1
-                m = s[unsafe_offset=w * next] | ~o[unsafe_offset=w * next]
+                m = s.unsafe_offset(w * next)[] | ~o.unsafe_offset(w * next)[]
             hit = w * 64 + Int(count_trailing_zeros(m))
         else:
             var w = (p - 1) >> 6
-            var m = (s[unsafe_offset=w * next] | ~o[unsafe_offset=w * next]) & (~UInt64(0) >> UInt64(63 - ((p - 1) & 63)))
+            var m = (s.unsafe_offset(w * next)[] | ~o.unsafe_offset(w * next)[]) & (~UInt64(0) >> UInt64(63 - ((p - 1) & 63)))
             while m == 0:
                 w -= 1
-                m = s[unsafe_offset=w * next] | ~o[unsafe_offset=w * next]
+                m = s.unsafe_offset(w * next)[] | ~o.unsafe_offset(w * next)[]
             hit = w * 64 + 63 - Int(count_leading_zeros(m))
         var on_line = True
         comptime for b in range(Self.D):
@@ -399,7 +399,7 @@ struct JumpMap[D: Int](Movable):
             var g = Int(goal[a])
             if (p < g <= hit) if up else (hit <= g < p):
                 return abs(g - p)
-        if (o[unsafe_offset=(hit >> 6) * next] >> UInt64(hit & 63)) & 1 == 0:
+        if (o.unsafe_offset((hit >> 6) * next)[] >> UInt64(hit & 63)) & 1 == 0:
             return NOTHING
         return abs(hit - p)
 

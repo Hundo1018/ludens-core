@@ -35,7 +35,8 @@ Every section runs in both dimensions unless it says otherwise.
      drives holds it at an end of the travel or of the angle, not past it.
 """
 
-from std.math import sqrt, sin, cos, isfinite
+from std.math import sqrt, isfinite
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3
 from geometry.quat import Quat

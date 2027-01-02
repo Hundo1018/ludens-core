@@ -17,7 +17,8 @@ Scenes are built by functions so the same checks can run on `World[3]`
 (17.107).
 """
 
-from std.math import sqrt, pi, sin, cos
+from std.math import sqrt, pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.rigid6 import QuatBody6, Inertia3

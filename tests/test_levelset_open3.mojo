@@ -38,7 +38,7 @@ claim a resolution-independent value.
 
 from harness.runner import Suite
 from geometry.vec import Real
-from std.math import sin
+from geometry.trig import sin
 from physics.mac_levelset import LevelSetWater2
 from physics.mac_levelset3 import LevelSetWater3
 

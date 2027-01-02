@@ -19,7 +19,7 @@
      wrong object kind, fps 0).
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from std.os import makedirs
 from harness.runner import Suite
 from geometry.vec import Real

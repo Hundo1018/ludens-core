@@ -16,7 +16,7 @@ subspace) once per instance. Checks:
    size to the CPU path's (semi-implicit Euler drift, not a model error).
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.chain import Chain, ChainLink

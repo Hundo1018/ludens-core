@@ -18,7 +18,8 @@
      gives no tets; density <= 0 raises.
 """
 
-from std.math import sin, cos, pi
+from std.math import pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot, cross
 from geometry.quat import Quat

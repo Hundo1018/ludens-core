@@ -24,7 +24,8 @@ under halving dt so that "small" means "integration error" rather than
 "tolerance chosen to pass".
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

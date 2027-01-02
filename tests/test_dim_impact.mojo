@@ -14,7 +14,8 @@
      points that were over the plate when the tick began, and turned. The same
      for a sheet of tiles, and for a 3D slab.
 """
-from std.math import acos, sqrt
+from std.math import sqrt
+from geometry.trig import acos
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat
 from harness.runner import Suite

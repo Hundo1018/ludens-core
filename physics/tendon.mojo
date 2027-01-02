@@ -31,7 +31,8 @@ link would add a term through the obstacle's own motion; that is a further
 step, not a hidden assumption in what is written.
 """
 
-from std.math import sqrt, acos
+from std.math import sqrt
+from geometry.trig import acos
 from geometry.vec import Real, Vec3, dot, length, normalize
 from physics.chain import Chain
 

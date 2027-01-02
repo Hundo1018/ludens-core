@@ -33,7 +33,7 @@ from physics.joints6 import Joint6, JointKind
 from scheduler.events import Channel
 from procedural.anim_graph import Pose, to_world
 from gameplay.ragdoll import Ragdoll
-from std.math import sin, cos
+from geometry.trig import sin, cos
 
 comptime DT: Real = 1.0 / 60.0
 comptime G = Vec3(0, -9.8, 0, 0)

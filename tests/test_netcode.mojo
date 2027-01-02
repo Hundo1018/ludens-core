@@ -17,7 +17,7 @@ compensation hits where the shooter saw the target 7 ticks ago.
 """
 
 from harness.runner import Suite
-from std.math import sin
+from geometry.trig import sin
 from geometry.vec import Real, Vec3
 from physics.rigid6 import Inertia3, QuatBody6
 from collision.world_query import QueryFilter

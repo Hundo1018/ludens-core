@@ -14,7 +14,8 @@ with the RNEA sweep, so it catches the `w x v` term being dropped — a mistake
 whose signature is that a purely rotating single link still reads correctly.
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, normalize, dot
 from geometry.quat import Quat
