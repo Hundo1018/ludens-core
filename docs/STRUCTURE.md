@@ -63,7 +63,7 @@ Scoped profiling spans + Chrome Trace / Perfetto JSON export (Phase 17.10).
 - struct `SpanStat` — 0 methods
 - struct `TraceBuffer` — 10 methods
 
-## geometry (layer 1) — 48 modules, 308 public declarations
+## geometry (layer 1) — 49 modules, 315 public declarations
 
 ### `geometry/aabb.mojo`
 Dimension-parametric axis-aligned bounding box.
@@ -421,6 +421,14 @@ Sparse volumes, VDB-style, and their byte format (ROADMAP 17.63).
 - `def from_dense(values: List[Float32], nx: Int, ny: Int, nz: Int, background: Float32) -> SparseVolume`
 - `def to_dense(vol: SparseVolume, nx: Int, ny: Int, nz: Int) -> List[Float32]`
 - aliases: `LEAF`
+
+### `geometry/spin.mojo`
+A rigid body that turns freely: its orientation and momentum after a step, by exact turns.
+- `def free_turn(q: Quat, momentum: Vec3, inertia: Vec3, h: Float32) -> Tuple[Quat, SIMD[.float32, 4]]`
+- `def over(l: Vec3, inertia: Vec3) -> Vec3`
+- `def turn_by(f: Vec3) -> Quat`
+- `def turns_fast(l: Vec3, inertia: Vec3, h: Float32) -> Bool`
+- aliases: `FAST`, `FINEST`, `MOST_PARTS`
 
 ### `geometry/spline.mojo`
 Parametric curves: piecewise cubic Bezier and Catmull-Rom (uniform / centripetal / chordal, selected by a comptime `alpha`), dimension-generic like `geometry.vec` (`SIMD[WorldType, PadW[dim]]`).
@@ -1260,11 +1268,12 @@ World queries against the REAL collider geometry (ROADMAP 17.13).
 - `def sphere_cast(cs: ColliderSet, poses: List[Pose3], c: Vec3, r: Float32, dir: Vec3, max_t: Float32, f: QueryFilter) -> Hit`
 - aliases: `QueryIndex`
 
-## nav (layer 3) — 9 modules, 64 public declarations
+## nav (layer 3) — 9 modules, 65 public declarations
 
 ### `nav/crowd.mojo`
 Crowd simulation on a navmesh with an avoidance seam (ROADMAP 17.14).
 - trait `Avoidance` — 0 methods
+- struct `Avoider` — 1 methods
 - struct `Crowd` : Sized — 5 methods
 - struct `CrowdParams` — 1 methods
 - struct `Line` — 0 methods
@@ -1332,10 +1341,10 @@ Pathfinding over a `NavMesh` (ROADMAP 17.14).
 - struct `FlowField` — 3 methods
 - struct `FlowFieldPath` : PathFinder — 1 methods
 - struct `GridAStar` : PathFinder — 1 methods
-- struct `MinHeap` : Sized — 3 methods
 - struct `NavPath` — 2 methods
 - struct `PathLink` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
 - struct `PolyFunnel` : PathFinder — 2 methods
+- struct `SearchNode` : Comparable, Equatable — 0 methods
 - `def smooth_path(mesh: NavMesh, path: NavPath) -> NavPath`
 - `def string_pull(lefts: List[SIMD[.float32, 4]], rights: List[SIMD[.float32, 4]], mut out: NavPath, flag_last: PathLink)`
 - aliases: `offmesh`, `walk`
@@ -2272,7 +2281,7 @@ Water surfaces and floating bodies on them (ROADMAP 17.60).
 - `def apply_buoyancy_surface[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], waters: List[WaterVolume], water: W, t: Float32, gravity: Vec3, dt: Float32, samples: Int = Int(8))`
 - `def float_body[W: WaterSurface, B: Body6](mut sc: ContactScene6[B], id: BodyId, half: Vec3, water: W, t: Float32, density: Float32, gravity: Vec3, drag: Float32 = 1, samples: Int = Int(4)) -> Real`
 
-## physics2d (layer 4) — 26 modules, 319 public declarations
+## physics2d (layer 4) — 26 modules, 316 public declarations
 
 ### `physics2d/capsule3.mojo`
 A 3D capsule seen from a plane (ROADMAP 17.107): its shadow, its cross-section, and the part of a line that is inside it.
@@ -2543,10 +2552,9 @@ The 3D shapes of `World[3]` (`dim_world`): sphere, box, capsule, convex polyhedr
 
 ### `physics2d/spin3.mojo`
 A 3D body that turns freely, for one step.
-- `def over(l: Vec3, inertia: Vec3) -> Vec3`
 - `def rate_at(q: Quat, q0: Quat, w: Vec3, inertia: Vec3) -> Vec3`
 - `def spin_on(q: Quat, q0: Quat, w: Vec3, inertia: Vec3, h: Float32) -> Quat`
-- aliases: `FINEST`, `MOST_PARTS`, `SLACK`, `STILL`
+- aliases: `SLACK`, `STILL`
 
 ### `physics2d/tile2d.mojo`
 Tile grid collision for `physics2d` (ROADMAP 17.106).
@@ -3017,7 +3025,7 @@ Exact hull buoyancy by convex cutting (ROADMAP 17.74).
 - struct `HullBuoyancy` : ForceElement — 2 methods
 - struct `Rudder` : ForceElement — 2 methods
 
-## embed (layer 6) — 22 modules, 450 public declarations
+## embed (layer 6) — 23 modules, 454 public declarations
 
 ### `embed/assets.mojo`
 Shape assets: the hulls, triangle meshes and height fields a world makes bodies from by id (ROADMAP 17.12, 17.97).
@@ -3448,6 +3456,12 @@ The embedding world (ROADMAP 12.1): the value-semantics API that `embed/capi.moj
 - `def teleport_rotation(rot: Quat) -> Quat`
 - `def unpack_body(h: Int64) -> BodyId`
 - aliases: `ABI_MAJOR`, `ABI_MINOR`, `EVENT_BEGAN`, `EVENT_ENDED`, `EVENT_STAY`, `EmbedWorld`, `LD_ERR_ARG`, `LD_ERR_BUFFER`, `LD_ERR_CALLBACK`, `LD_ERR_FORMAT`, `LD_ERR_HANDLE`, `LD_ERR_STALE`, `LD_ERR_STATE`, `LD_ERR_THREAD`, `LD_OK`, `PHASE_POST`, `PHASE_PRE`
+
+### `embed/world_error.mojo`
+The error of the embedding boundary (ROADMAP 12.1): what a call was refused for, and the text for the host.
+- struct `WorldError` : Writable — 2 methods
+- struct `WorldErrorKind` : EnumLike, Equatable, Hashable, RegisterPassable, TrivialRegisterPassable, Writable, __Enum — 0 methods
+- aliases: `refused`, `stale`
 
 ## oop (layer 6) — 2 modules, 8 public declarations
 
