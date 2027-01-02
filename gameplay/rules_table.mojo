@@ -111,7 +111,7 @@ def load_effects(text: String, mut rules: Rules, mut reg: TagRegistry, attrs: Li
         var count = False  # stacking
         var max_stacks = 1
         for k in range(1, len(w)):
-            var kv = w[k].split("=")
+            var kv = List(w[k].split("="))
             if len(kv) != 2:
                 raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
             var key = String(kv[0])
@@ -152,7 +152,7 @@ def load_damage_types(text: String, mut rules: Rules, mut reg: TagRegistry, dtyp
         var immune = UInt64(0)
         var after = -1
         for k in range(1, len(w)):
-            var kv = w[k].split("=")
+            var kv = List(w[k].split("="))
             if len(kv) != 2:
                 raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
             var key = String(kv[0])
@@ -190,7 +190,7 @@ def load_abilities(
         var channel = -1
         var target_effects = List[Int]()
         for k in range(1, len(w)):
-            var kv = w[k].split("=")
+            var kv = List(w[k].split("="))
             if len(kv) != 2:
                 raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
             var key = String(kv[0])
@@ -256,7 +256,7 @@ def load_records[T: Copyable & Deinitable](
         var rec = template.copy()
         var dst = Pointer(to=rec).unsafe_bitcast[UInt8]()
         for k in range(1, len(w)):
-            var kv = w[k].split("=")
+            var kv = List(w[k].split("="))
             if len(kv) != 2:
                 raise Error("rules_table: line " + String(line) + ": expected key=value, got '" + w[k] + "'")
             var key = String(kv[0])

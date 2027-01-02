@@ -397,7 +397,7 @@ def main() raises:
     out = out + _sh(sp, Python.list(host_rs))
     var kv = Python.dict()
     for line in out.split("\n"):
-        var parts = line.split(" ")
+        var parts = List(line.split(" "))
         if len(parts) >= 2:
             kv[String(parts[0])] = Python.list()
             for p in parts[1:]:
@@ -738,7 +738,7 @@ def main() raises:
     var syms = _sh(sp, Python.list("nm", "-g", "-U", lib) if darwin else Python.list("nm", "-D", "--defined-only", lib))
     var exported = bi.set()
     for line in syms.split("\n"):
-        var parts = String(line).split(" ")
+        var parts = List(String(line).split(" "))
         if len(parts) == 3 and String(parts[1]) == "T":
             var raw = String(parts[2])
             var name = String(raw[byte=1:]) if darwin and raw.startswith("_") else raw

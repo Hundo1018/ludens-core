@@ -332,7 +332,7 @@ def main() raises:
             failed += 1
             print("  client:", l)
         else:
-            var parts = l.split(" ")
+            var parts = List(l.split(" "))
             if len(parts) >= 2:
                 var vals = Python.list()
                 for p in parts[1:]:

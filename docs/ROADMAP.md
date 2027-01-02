@@ -5247,7 +5247,7 @@
 | 16.3 | [Vec3 重構(width-3 SIMD 被禁)](ROADMAP_HISTORY.md#163-vec3-重構width-3-simd-被禁--完成2026-08-12分支-mojo-stable) | ✅ |  | `Vec3` 改為 lane 3 恆為 0 的 `SIMD[WorldType, 4]`,維度泛型容器用 `PadW`,同時完成 API 搬遷、`InlineArray` 複製、棄用清理,並拆掉 `SkinVert`、`_Pt`、`_LV`、`_Half` 包裝;`AABB.symmetric()` 會把 pad lane 設為 0。 |
 | 17.0 | [架構前置(Wave A 之前必做;2026-09-27 架構審計)](ROADMAP_HISTORY.md#170-架構前置wave-a-之前必做2026-09-27-架構審計) | ✅ | A | 架構閘門(archindex check)、測試 tier、分層修正(diag 在第 0 層,bvh / gpu_lbvh 在 spatial)、collider_set / contact_gen 移到 collision、BodySet、錯誤政策、gameplay/runtime.mojo 都已落地;solver6 拆成 contact6 / joints6 / islands / ccd6 / soft_couple;舊 2D 物理路徑已刪除。 |
 | 17.22 | [範例覆蓋補完](ROADMAP_HISTORY.md#1722-範例覆蓋補完--wave-a文件) | ✅ | A | examples/ 新增 17_spin_integrators、18_cloth_xpbd_vbd、19_reactive_commands、21_runtime_character,讓 README / CATEGORY §2 列出的 seam swap 都有可跑的範例,且每支都印出兩條路徑的對照數字。 |
-| 17.81 | [CI / 授權 / 發行](#1781-ci--授權--發行--wave-a工程先於其他各項) | ✅ | A | CI 工作流、golden 跨機決定論探針、授權、發行管線、衛生、工具鏈升版金絲雀 |
+| 17.81 | [CI / 授權 / 發行](#1781-ci--授權--發行--wave-a工程先於其他各項) | ✅ | A | CI 工作流、golden 跨機決定論探針、授權、發行管線、衛生、每週用 Mojo 開發版檢查 |
 | 17.82 | [品質工具](#1782-品質工具--wave-a工程) | ✅ | A | 格式 / 靜態檢查決策、孤島 / 接線報告、路線圖 / 文件引用 linter、執行緒 / 記憶體檢查、種子掃描 fuzz、穩定性 / 決定論重跑 |
 | 17.83 | [效能治理](#1783-效能治理--wave-a工程) | 不排 | A | 基準結果的機器可讀輸出、比較工具、確定性閘門、牆鐘閘門、漸近斜率閘門、影格預算表 |
 | 17.87 | [Hook 與文件生成](#1787-hook-與文件生成--wave-a工程) | ✅ | A | git hook(commit-msg / pre-commit / pre-push)、Claude Code hook(PreToolUse / PostToolUse)、`docs/STRUCTURE.md` 由架構索引產生、分層表與 ROADMAP 子系統表的同步檢查 |
@@ -5294,7 +5294,7 @@
 > - 改寫(`physics2d` 的 3D 形狀,2026-12-26):`SHAPE3_*` 改成 `ShapeKind`,600 個方塊與 600 顆球的雜湊不變。`embed` 的 `PHASE_*`、`EVENT_*` 是 C-ABI 數字,維持整數。
 
 #### 17.81 CI / 授權 / 發行 — Wave A(工程,先於其他各項)
-> **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;選配的工具鏈升版金絲雀未做)。
+> **狀態**:✅ 完成(2026-10-13:CI / 發行工作流、授權、衛生、跨機 golden 探針、首次 CI 實績、可重現性探針;2027-01-02:每週用 Mojo 開發版跑同一組閘門)。
 > **現況**:
 > - **沒有 CI**:`.github/` 目錄不存在(`ls .github` 失敗);`git ls-files` 中 `\.github|\.ya?ml$` 零命中。`origin` 是 GitHub(`git@github.com:Hundo1018/ludens-core.git`),
 >   且已有 PR 合併(`git log --merges` 見 `Merge pull request #10 / #11`),但沒有任何自動檢查掛在 PR 上。
@@ -5324,7 +5324,9 @@
 >   版本 / 相容性政策(平台方向 C 的 12.1 邊界凍結後,C header 與共享庫、Python wheel〔17.21〕加入同一條管線);
 >   可重現性探針(同一 commit 建兩次,`.mojoc` 校驗和是否相同 —— 未知,先量)。
 > - **衛生**:CHANGELOG(自 Conventional Commits 產生)、CONTRIBUTING / 提交規範、安全回報管道、移除殘留 `glfw`、README 的測試數量改由腳本產生而非手寫。
-> - **工具鏈升版金絲雀**(選配):排程工作在下一個 Mojo 版本上跑同一組閘門,紅燈不擋 PR,只回報 —— 對應 CLAUDE.md「升版是刻意變更」。
+> - **每週用 Mojo 開發版檢查**(`.github/workflows/mojo-dev.yml`,每週日):在 Mojo 開發版上跑 `pixi run gate`,不擋 PR;編譯錯誤、即將移除的寫法與
+>   golden 差異寫進標籤 `mojo-dev` 的 issue,全過就關閉。流程與腳本只有一份,在 ludens-engine(`mojo-dev-run.yml`)。
+>   升版本身仍是刻意變更:這個工作不改 `pixi.toml`。
 > **對照組**:Jolt Physics(GitHub Actions 矩陣 + 跨平台 determinism 雜湊比對)、Box2D v3(CMake 矩陣 + 單元測試)、Bevy(fmt / clippy / 測試矩陣 + 範例編譯)、
 > 以及使用 conda / pixi 的 C++ 函式庫的發行流程。
 > **優勢區**:不適用(工程)。小差異化點:CI 能直接跑**位元決定論的 golden 比對**與**架構分層閘門**,比一般引擎 CI 的「測試綠燈」訊號更強。
@@ -5373,7 +5375,6 @@
 >   push 到 main 只跑 `structure`(PR 已在合併結果上跑過 gate),main 改由夜間在新 commit 上跑同一組 job。分片起初是每 6 個取 1 個,實測各片 12.8–19.2 分(gate 共 20.3 分);改為依上次每檔耗時分配(`scripts/shard_plan.py`,最長的先放進目前最輕的片;`run_tests.sh` 記下每檔毫秒數,gate job 存入 CI 快取)。PR 上再沿用輸入未變的測試檔輸出(`scripts/test_cache.py`:鍵為 `pixi.lock`、runner、編譯旗標、測試檔與它可達的每個套件的全部檔案;開檔、開子行程、讀環境變數或寫出套件外路徑的 12 個檔一律重跑);沿用的輸出照樣進合併 log 與 golden 比對,夜間不沿用、全部重跑。依 main 最近 59 個 commit 推估平均只需重跑 57 % 的檔。本機 `pixi run gate` 不變。以 CI 的完整 gate log 切成 6 份驗 `--merge`:通過;刪掉一段:失敗並列出缺的檔。
 > - **macOS 分 4 片(2026-12-27,issue #436)**:每晚的 macOS 原本一個 job 跑整套，568–585 個檔花 116–158 分，12-26 超過當時的 140 分上限(#417)。
 >   改成 `macos-shard` × 4 與 `macos-gate`(在 Linux 上合併，`LUDENS_GATE_PLATFORM=darwin-arm64` 選容差比對)；同樣先核對每個檔恰好跑一次。
-> - 選配未做:工具鏈升版金絲雀。
 
 #### 17.82 品質工具 — Wave A(工程)
 > **狀態**:✅ 完成(2026-10-13;格式化與執行緒 / 記憶體檢查的探針結論為「目前不可閘門」,理由見進度)。
