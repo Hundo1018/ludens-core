@@ -5,6 +5,8 @@
   buoyancy   a sphere, a box, a turned box, a capsule, a hull and a plus sign of two boxes under water get rho g V.
   floats     boxes of 0.1 to 0.9 times the water's density float as deep as they should; one of 2 lies on the bottom, sleeps, and
              wakes when its water goes.
+  corks      floats smaller than a cell or thin as one come up from the bottom and float as deep as Archimedes says.
+  squeezed   bodies from 1/1000 of the water's density up, in a heap in small tanks with posts: none is shot out.
   raft       a flat hull: the water in the thin gap under it does not shoot up at it.
   save       saved and loaded at ticks 0, 50 and 300, every later tick hashes like the world that was not.
   extremes   20 m/s into the water, bodies larger than the tank, a tank without water, one full of solids, a tilted gravity, and
@@ -15,10 +17,11 @@
   level      `clear_level` takes the tanks along and what stays wakes; streaming leaves them.
   refused    bad tanks and cut-off blobs change nothing.
 
-`PART=0..7` runs one part.
+`PART=0..8` runs one part.
 """
 from std.math import isfinite, nan
 from std.os import getenv
+from std.random import random_float64, seed
 from harness.runner import Suite
 from geometry.quat import Quat
 from geometry.vec import Real, Vec3, length
@@ -216,6 +219,128 @@ def floats(mut s: Suite) raises:
     for _ in range(200):
         w.physics_tick()
     s.check(w.state(hs[0]).pos[1] < 0.5, "and what floated has fallen")
+
+
+def ball_depth(ratio: Real) -> Real:
+    """How deep a ball of radius 1 floats at `ratio` times the water's density: d^2 (3 - d) = 4 ratio."""
+    var lo = Real(0)
+    var hi = Real(2)
+    for _ in range(30):
+        var d = (lo + hi) / 2
+        if d * d * (3 - d) < 4 * ratio:
+            lo = d
+        else:
+            hi = d
+    return lo
+
+
+def corks(mut s: Suite) raises:
+    """In cells: balls 0.6 and 1 wide, a brick of 1 x 0.6 x 1, a board of 6 x 0.8 x 6, a stick of 8 x 1 x 1."""
+    var worst = Real(0)
+    var off = String()
+    for rho in [Real(5), Real(800)]:
+        for kind in range(5):
+            var w = EmbedWorld(DT, v(0, -G, 0))
+            basin(w, 16, 14, 16, 8, 0.1)
+            var at = v(0.83, 0.3, 0.77)
+            var h: Int64
+            var volume: Real
+            var bottom: Real  # below the centre, when it floats
+            var deep: Real
+            if kind < 2:
+                var r = [Real(0.03), Real(0.05)][kind]
+                volume = 4.18879 * r * r * r
+                h = w.add_sphere(at, r, rho * volume, False)
+                bottom = r
+                deep = ball_depth(rho / 1000) * r
+            else:
+                var half = [v(0.05, 0.03, 0.05), v(0.3, 0.04, 0.3), v(0.4, 0.05, 0.05)][kind - 2]
+                volume = 8 * half[0] * half[1] * half[2]
+                h = w.add_box(at, half, rho * volume, False)
+                bottom = half[1]
+                deep = 2 * half[1] * rho / 1000
+            var sum = Real(0)
+            for t in range(600):
+                w.physics_tick()
+                if t >= 480:
+                    sum += w.state(h).pos[1] / 120
+            var surface = 0.8 + rho / 1000 * volume / (1.6 * 1.6)
+            var d = (sum - (surface - deep + bottom)) / 0.1
+            worst = max(worst, abs(d))
+            off += " " + String(round(d, 2))
+    print("  height of the corks less what it should be, in cells:" + off)
+    s.check(worst < 0.5, "corks, boards and sticks of a cell or less rise from the bottom and float within half a cell of their place")
+
+
+def heap(number: Int, ticks: Int) raises -> Tuple[Real, Real]:
+    """Up to 10 balls, boxes and capsules of 0.001 to 8 times the water's density dropped into a small tank with up to 3
+    posts, all at random; the fastest body and the fastest particle."""
+    seed(number)
+    var nx = 9 + Int(some(0, 14))
+    var ny = 7 + Int(some(0, 9))
+    var nz = 9 + Int(some(0, 14))
+    var x = 0.1 * Real(nx)
+    var y = 0.1 * Real(ny)
+    var z = 0.1 * Real(nz)
+    var w = EmbedWorld(DT, v(0, -G, 0))
+    basin(w, nx, ny, nz, 0, 0.1)
+    w.remove_water_tank(0)
+    for _ in range(Int(some(0, 4))):
+        var at = v(some(0, x), some(0, 0.7 * y), some(0, z))
+        _ = w.add_box(at, v(some(0.03, 0.3), some(0.03, 0.3), some(0.03, 0.3)), 0, True)
+    var dam = number % 3 == 0
+    var t = w.add_water_tank(TankSpec(v(0, 0, 0), nx, ny, nz, 0.1, [WaterFill(0, 0, 0, nx // 2 if dam else nx, ny if dam else ny // 2 + 1, nz)]))
+    var ids = List[Int64]()
+    for _ in range(1 + Int(some(0, 10))):
+        var at = v(some(0.2, x - 0.2), some(0.2, y + 0.6), some(0.2, z - 0.2))
+        var rho = 1000 * Real(10) ** some(-3, 0.9)
+        var a = some(0.05, 0.25)
+        var b = some(0.05, 0.25)
+        var c = some(0.05, 0.25)
+        var kind = Int(some(0, 3))
+        if kind == 0:
+            ids.append(w.add_sphere(at, a, rho * 4.19 * a * a * a, False))
+        elif kind == 1:
+            ids.append(w.add_box(at, v(a, b, c), rho * 8 * a * b * c, False))
+        else:
+            ids.append(w.add_capsule(at, a, b, rho * 3.14 * a * a * (2 * b + 1.33 * a), False))
+    var body = Real(0)
+    var drop = Real(0)
+    for _ in range(ticks):
+        w.physics_tick()
+        for h in ids:
+            body = max(body, length(w.state(h).vel))
+        ref f = w.tanks[t].water
+        for q in range(f.count()):
+            drop = max(drop, length(v(f.pu[q], f.pv[q], f.pw[q])))
+    return (body, drop)
+
+
+def some(lo: Real, hi: Real) -> Real:
+    return Real(random_float64(Float64(lo), Float64(hi)))
+
+
+def squeezed(mut s: Suite) raises:
+    """These eight went wrong before small solids were covered by volume and `FlipWater._owed` had a bound: a body at up to
+    120 m/s, a particle at up to 1,290. What falls 2 m goes 6 m/s."""
+    var body = Real(0)
+    var drop = Real(0)
+    for number in [76, 77, 78, 118, 127, 204, 237, 242]:
+        var r = heap(number, 120)
+        body = max(body, r[0])
+        drop = max(drop, r[1])
+    print("  heaps: fastest body", round(body, 2), "m/s, fastest particle", round(drop, 2), "m/s")
+    s.check(body < 10 and drop < 20, "nothing is shot out of a heap of light and heavy bodies in the water")
+
+    var w = EmbedWorld(DT, v(0, -G, 0))
+    basin(w, 20, 14, 20, 7, 0.1)
+    var h = w.add_box(v(1, 0.86, 1), v(0.5, 0.15, 0.5), 3, False)
+    _ = w.add_box(v(1, 1.17, 1), v(0.2, 0.15, 0.2), 60, False)
+    var top = Real(0)
+    for _ in range(600):
+        w.physics_tick()
+        top = max(top, w.state(h).pos[1])
+    s.check(top < 1.2, "a raft of 3 kg with a crate of 60 kg on it does not take off (it went 4 km up)")
 
 
 def raft(mut s: Suite) raises:
@@ -587,4 +712,7 @@ def main() raises:
         edits[new_log](s, "UndoLog")
         edits[new_snapshots](s, "SnapshotUndo")
         level(s)
+    if only < 0 or only == 8:
+        corks(s)
+        squeezed(s)
     s.finish()

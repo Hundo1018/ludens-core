@@ -10,7 +10,7 @@ from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from numerics.box_poisson import BoxPoisson
-from physics.flip_water import FlipWater, FluidBody, FluidSolids, _Cover
+from physics.flip_water import FlipWater, FluidBody, FluidSolids
 
 comptime G: Real = 9.8
 
@@ -78,6 +78,10 @@ struct Shapes(FluidSolids, Movable):
         if h[1] == 0:
             return Real(3.14159265) * h[0] * h[0] * (4 * h[0] / 3 if self.solid else 1)
         return 4 * h[0] * h[1] * (2 * h[2] if self.solid else 1)
+
+    def widths(self, k: Int) -> Vec3:
+        var h = self.half[k]
+        return Vec3(h[0], h[0], h[0], 0) * 2 if h[1] == 0 else h * 2
 
 
 def tank[D: Int](nx: Int, ny: Int, nz: Int, dx: Real, level: Real) raises -> FlipWater[D]:
@@ -291,17 +295,14 @@ def even_exchange[D: Int](mut s: Suite) raises:
                 var w = tank[D](16, 16, 16, dx, 0.7)
                 var bodies = List[FluidBody]()
                 bodies.append(FluidBody(c))
-                var open = List[List[Real]]()
-                var covers = List[_Cover]()
-                var solid = List[Real]()
-                w._cover(shapes, bodies, open, covers, solid)
-                for e in covers:
+                var cut = w._cover(shapes, bodies)
+                for e in cut.covers:
                     if e.axis != 1:
-                        open[e.axis][e.face] += e.s
+                        cut.open[e.axis][e.face] += e.s
                         seen += 1
                 for a in range(D):
                     if a != 1:
-                        for v in open[a]:
+                        for v in cut.open[a]:
                             worst = max(worst, abs(v - 1))
     print(name, "covered side faces", seen, " open + covered off by", worst)
     s.check(seen > 1000 and worst < 1e-5, name + "a side face is as closed to the water as it is covered by the solid")
@@ -337,15 +338,15 @@ def thrown[D: Int](mut s: Suite, fine: Int, limit: Real) raises:
     s.check(worst < limit, name + "momentum of box + water - walls changes < " + String(Int(limit * 100 + 0.5)) + " %")
 
 
-def toss[D: Int](off: Real, turn: Real, speed: Real, ratio: Real, dt: Real, ball: Bool) raises -> Real:
+def toss[D: Int](off: Real, turn: Real, speed: Real, ratio: Real, dt: Real, ball: Bool, half: Real = 0.15) raises -> Real:
     """The worst momentum error of a body thrown under water, over 0.4 s or until it reaches the wall."""
     var dx = Real(0.05)
     var shapes = Shapes(D == 3)
-    shapes.add(Vec3(0.41 + off, 0.37 - off, Real(0.41) + off if D == 3 else Real(0), 0), Vec3(0.15, 0, 0, 0) if ball else Vec3(0.15, 0.15, 0.15, 0), turn)
+    shapes.add(Vec3(0.41 + off, 0.37 - off, Real(0.41) + off if D == 3 else Real(0), 0), Vec3(half, 0, 0, 0) if ball else Vec3(half, half, half, 0), turn)
     var w = tank[D](32, 20, 16, dx, 0.7)
     clear_inside(w, shapes)
     var body = List[FluidBody]()
-    body.append(box_body[D](shapes.c[0], Vec3(0.15, 0.15, 0.15, 0), 1000 * ratio))
+    body.append(box_body[D](shapes.c[0], Vec3(half, half, half, 0), 1000 * ratio))
     body[0].vel = Vec3(speed, 0, 0, 0)
     var mass = 1 / body[0].inv_mass
     var m = Real(1000) * (dx / 2) ** D
@@ -377,6 +378,59 @@ def throws(mut s: Suite) raises:
     worst = max(worst, toss[3](0.01, 0.4, 0.5, 0.3, 1.0 / 60, False))
     worst = max(worst, toss[3](0.01, 0.4, 2, 1, 1.0 / 60, True))
     s.check(worst < 0.01, "26 throws from 0.5 to 8 m/s, 0.3 to 3 times the water's density: momentum kept within 1 %")
+
+
+def small_throws(mut s: Suite) raises:
+    """The same with boxes and balls of 0.8 and 2 cells, which are covered by volume."""
+    var worst = Real(0)
+    var all = String()
+    for half in [Real(0.02), Real(0.05)]:
+        for ball in range(2):
+            for k in range(2):
+                var off = 0.0083 * Real(k)
+                for e in [
+                    toss[2](off, 0.35 * Real(k), 0.5, 0.3, 1.0 / 60, ball == 1, half),
+                    toss[2](off, 0.35 * Real(k), 2, 3, 1.0 / 60, ball == 1, half),
+                    toss[3](off, 0.35 * Real(k), 2, 0.3, 1.0 / 60, ball == 1, half),
+                ]:
+                    worst = max(worst, e)
+                    all += " " + String(round(e, 3))
+    print("momentum error of small throws:" + all)
+    s.check(worst < 0.03, "24 throws of bodies of 0.8 and 2 cells: momentum kept within 3 %")
+
+
+def let_go[D: Int](mut s: Suite) raises:
+    """A light ball held in still water and let go: in theory (Lamb, the water round it moves with 1 / (D - 1) of what it
+    displaces) it starts up with g (1 - r) / (r + 1 / (D - 1)), r its density over the water's. At 8 places in a cell."""
+    var name = String(D) + "-D "
+    var low = Real(1e9)
+    var high = Real(0)
+    var dx = Real(0.1)
+    for cells in [Real(0.6), Real(1), Real(1.5), Real(2)]:
+        for ratio in [Real(0.001), Real(0.3)]:
+            var theory = G * (1 - ratio) / (ratio + 1 / Real(D - 1))
+            for k in range(8):
+                var c = Vec3(0.8 + 0.1 * Real(k) / 8, 0.7 + 0.1 * Real(k * 3 % 8) / 8, 0.8 + 0.1 * Real(k * 5 % 8) / 8 if D == 3 else Real(0), 0)
+                var shapes = Shapes(D == 3)
+                shapes.add(c, Vec3(cells * dx / 2, 0, 0, 0))
+                var w = tank[D](16, 16, 16, dx, 1.4)
+                clear_inside(w, shapes)
+                var held = List[FluidBody]()
+                held.append(FluidBody(c))
+                for _ in range(3):
+                    w.step_with(shapes, held, 1.0 / 60)
+                var m = 1000 * ratio * shapes.volume(0)
+                var inertia = m * (cells * dx / 2) ** 2 * Real(0.4 if D == 3 else 0.5)
+                var turn = 1 / inertia
+                var flat = turn if D == 3 else Real(0)
+                var body = List[FluidBody]()
+                body.append(FluidBody(c, inv_mass=1 / m, ix=Vec3(flat, 0, 0, 0), iy=Vec3(0, flat, 0, 0), iz=Vec3(0, 0, turn, 0)))
+                w.step_with(shapes, body, 1.0 / 60)
+                var got = body[0].vel[1] * 60 / theory
+                low = min(low, got)
+                high = max(high, got)
+    print(name, "small ball let go under water: its first acceleration over the theory's, from", round(low, 2), "to", round(high, 2))
+    s.check(low > 0.5 and high < 1.3, name + "a ball of 0.6 to 2 cells starts up as fast as in theory, within 50 %")
 
 
 def dam_break[D: Int](mut s: Suite) raises:
@@ -506,6 +560,9 @@ def main() raises:
         thrown[2](s, 2, 0.01)
         thrown[3](s, 1, 0.01)
         throws(s)
+        small_throws(s)
+        let_go[2](s)
+        let_go[3](s)
         dam_break[2](s)
         dam_break[3](s)
         paddle[2](s)

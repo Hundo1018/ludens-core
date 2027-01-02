@@ -149,6 +149,16 @@ struct _SceneSolids[BP: BroadPhase, origin: Origin[mut=False]](FluidSolids):
     def volume(self, k: Int) -> Real:
         return self.vol[k]
 
+    def widths(self, k: Int) -> Vec3:
+        ref cs = self.scene[].colliders
+        var i = self.body[k]
+        var h = cs.half[i]
+        if cs.shape[i] == ShapeKind.sphere:
+            return Vec3(2 * h[0], 2 * h[0], 2 * h[0], 0)
+        if cs.shape[i] == ShapeKind.capsule:
+            return Vec3(2 * h[0], 2 * h[0], 2 * (h[0] + h[1]), 0)
+        return h * 2
+
 
 def _shape_volume(kind: ShapeKind, h: Vec3, verts: List[Real]) -> Real:
     """0 for a shape that is not solid all through."""

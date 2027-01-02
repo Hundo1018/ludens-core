@@ -3157,11 +3157,13 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] tall_stacks - 24 / 24 checks
 --- tests/test_world_water.mojo ---
   push over rho g V (sphere, box, turned box, capsule, hull, plus sign): 1.0 1.0 1.0 1.0 1.0 1.0
-  height of the floats less what it should be, in cells: -0.12 -0.04 0.12 0.37
+  height of the floats less what it should be, in cells: -0.12 -0.01 0.11 0.18
   raft: fastest particle 0.44 m/s, the raft 0.026 m/s, lowest cosine of its tilt 0.9979
   asleep for 3 ticks, then hit: fastest 0.01 m/s
-  50 floaters after 30 s: lowest 0.655 m, fastest 0.152 m/s, deepest particle 0.22 cells
-[PASS] world_water - 52 / 52 checks
+  50 floaters after 30 s: lowest 0.664 m, fastest 0.064 m/s, deepest particle 0.1 cells
+  height of the corks less what it should be, in cells: 0.08 0.16 0.11 0.15 0.24 -0.08 -0.12 -0.04 -0.09 -0.03
+  heaps: fastest body 5.7 m/s, fastest particle 8.44 m/s
+[PASS] world_water - 55 / 55 checks
 --- tests/test_flip_solids.mojo ---
 2-D  solid 0  push / (rho g V) 1.005165  sideways -0.00020975806 0.0
 2-D  solid 1  push / (rho g V) 1.004845  sideways -0.00017487143 0.0
@@ -3171,40 +3173,43 @@ hierarchy script archetype cycles refused 471 entities removed 405
 3-D  solid 1  push / (rho g V) 1.0049177  sideways 1.4990313e-05 3.9724233e-05
 3-D  solid 2  push / (rho g V) 1.0050348  sideways 5.7572375e-05 3.673568e-05
 3-D  still water with solids after 2 s: top speed 0.014360157
-2-D  extreme 0  body -0.0910363 -0.47686166  water top speed 3.8046298
+2-D  extreme 0  body -0.24875978 -0.22439583  water top speed 4.215098
 2-D  extreme 1  body 1.814566 -1.3530546  water top speed 0.4770719
 2-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3519852
 2-D  extreme 3  body 0.0 -2.3519993  water top speed 0.0
 2-D  extreme 4  body -0.03141443 1.0319593  water top speed 1.6881145
-3-D  extreme 0  body -0.43734467 -3.0706506  water top speed 3.743221
+3-D  extreme 0  body -0.50589865 -2.8466418  water top speed 4.102288
 3-D  extreme 1  body 1.8460016 -1.4129329  water top speed 0.426984
 3-D  extreme 2  body 0.0 -2.3519993  water top speed 2.3520885
 3-D  extreme 3  body 0.0 -2.3519993  water top speed 0.0
-3-D  extreme 4  body 0.05483578 1.7143335  water top speed 2.1237547
+3-D  extreme 4  body 0.05510882 1.7145687  water top speed 2.123666
 2-D  density 0.01  draught -0.007779002  expected 0.003  off by -0.21558005 cells
 2-D  density 0.1  draught 0.021507561  expected 0.030000001  off by -0.1698488 cells
 2-D  density 0.3  draught 0.07485837  expected 0.09  off by -0.30283272 cells
 2-D  density 0.5  draught 0.14296743  expected 0.15  off by -0.14065146 cells
-2-D  density 0.9  draught 0.25335023  expected 0.27  off by -0.33299565 cells
+2-D  density 0.9  draught 0.25602022  expected 0.27  off by -0.27959585 cells
 2-D  fastest float 0.8223356
-3-D  density 0.01  draught -0.023285866  expected 0.003  off by -0.5257173 cells
+3-D  density 0.01  draught -0.02314198  expected 0.003  off by -0.5228396 cells
 3-D  density 0.1  draught 0.029640734  expected 0.030000001  off by -0.00718534 cells
 3-D  density 0.3  draught 0.088252485  expected 0.09  off by -0.034950376 cells
 3-D  density 0.5  draught 0.14279833  expected 0.15  off by -0.14403343 cells
-3-D  density 0.9  draught 0.25975946  expected 0.27  off by -0.2048111 cells
+3-D  density 0.9  draught 0.25996438  expected 0.27  off by -0.20071268 cells
 3-D  fastest float 1.2053733
-2-D  level 0.6  after 4 s + 0.14900708  after 31 s + 0.14921826  V / A 0.14999999
-3-D  level 0.6  after 4 s + 0.07468265  after 31 s + 0.07483882  V / A 0.075
+2-D  level 0.6  after 4 s + 0.15189332  after 31 s + 0.153445  V / A 0.14999999
+3-D  level 0.6  after 4 s + 0.0746457  after 31 s + 0.07420695  V / A 0.075
 2-D  covered side faces 1474  open + covered off by 0.0
 3-D  covered side faces 16892  open + covered off by 0.0
 2-D  box of 6 cells thrown: speed 2 -> 0.3715095
 2-D  box of 12 cells thrown: speed 2 -> 0.42285547
 3-D  box of 6 cells thrown: speed 2 -> 0.6266702
-2-D  dam break: crate moved 1.0381224 m, now 0.00795494 m/s
-3-D  dam break: crate moved 1.0354748 m, now -0.06071537 m/s
+momentum error of small throws: 0.0 0.0 0.002 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.021 0.003 0.011 0.022 0.004 0.0 0.004 0.002 0.0 0.005 0.002 0.0
+2-D  small ball let go under water: its first acceleration over the theory's, from 0.58 to 1.04
+3-D  small ball let go under water: its first acceleration over the theory's, from 0.77 to 1.04
+2-D  dam break: crate moved 1.0393069 m, now -0.065691635 m/s
+3-D  dam break: crate moved 1.034441 m, now -0.022669576 m/s
 2-D  paddle: water in front 0.8330688  behind 0.16806053  far ahead 0.54120004
 3-D  paddle: water in front 0.8328062  behind 0.1751519  far ahead 0.54170567
-[PASS] flip_solids - 33 / 33 checks
+[PASS] flip_solids - 36 / 36 checks
 --- tests/test_snapshot_switches.mojo ---
 [PASS] snapshot_switches - 48 / 48 checks
 --- tests/test_wake_lost_support.mojo ---
