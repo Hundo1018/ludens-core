@@ -25,6 +25,7 @@ from physics.mass_props import hull_mass
 from physics.rigid6 import InvInertiaW, QuatBody6
 from physics.serialize import BinReader, BinWriter
 from physics.solver6 import ContactScene6
+from embed.world_error import WorldError
 
 comptime MAX_TANK_CELLS = 1 << 21
 comptime TANK_WAKE: Real = 0.5  # m/s^2: a change of the push on a sleeping body, over its mass, that wakes it
@@ -81,7 +82,7 @@ struct TankSpec(Copyable, Movable):
         self.density = density
         self.fills = fills^
 
-    def check(self) raises:
+    def check(self) raises WorldError:
         for v in [self.lo[0], self.lo[1], self.lo[2]]:
             if not isfinite(v):
                 raise Error("water tank: its corner must be finite")
@@ -187,7 +188,7 @@ struct WorldTank(Copyable, Movable):
     var _vol: Dict[Int, Real]
     var _epoch: Int
 
-    def __init__(out self, var spec: TankSpec) raises:
+    def __init__(out self, var spec: TankSpec) raises WorldError:
         spec.check()
         self.water = FlipWater[3](spec.nx, spec.ny, spec.nz, spec.cell, density=spec.density)
         self.rest = List[_Rest]()
@@ -203,7 +204,7 @@ struct WorldTank(Copyable, Movable):
         self.spec = spec^
 
     @staticmethod
-    def gone() raises -> Self:
+    def gone() raises WorldError -> Self:
         """The place of a tank that was removed: numbers of tanks are not used again."""
         var out = Self(TankSpec(Vec3(0, 0, 0, 0), 2, 2, 2, 1, List[WaterFill]()))
         out.alive = False
@@ -229,7 +230,7 @@ struct WorldTank(Copyable, Movable):
             out.append(self.spec.lo + Vec3(self.water.px[q], self.water.py[q], self.water.pz[q], 0))
         return out^
 
-    def _volume[BP: BroadPhase](mut self, sc: ContactScene6[QuatBody6, BP], i: Int) raises -> Real:
+    def _volume[BP: BroadPhase](mut self, sc: ContactScene6[QuatBody6, BP], i: Int) raises WorldError -> Real:
         ref cs = sc.colliders
         var kind = cs.shape[i]
         var compound = kind == ShapeKind.compound
@@ -256,7 +257,7 @@ struct WorldTank(Copyable, Movable):
         self._vol[row] = out
         return out
 
-    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], dt: Real, gravity: Vec3) raises:
+    def step[BP: BroadPhase](mut self, mut sc: ContactScene6[QuatBody6, BP], dt: Real, gravity: Vec3) raises WorldError:
         """One tick, before the scene's."""
         if self.water.count() == 0:
             return
@@ -365,7 +366,7 @@ struct WorldTank(Copyable, Movable):
             w.wf(v)
 
     @staticmethod
-    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises -> Self:
+    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises WorldError -> Self:
         var live = r.ri()
         if live == 0:
             return Self.gone()
@@ -428,7 +429,7 @@ struct WorldTank(Copyable, Movable):
         return out^
 
 
-def _inside(x: Real, n: Int, cell: Real) raises -> Real:
+def _inside(x: Real, n: Int, cell: Real) raises WorldError -> Real:
     if not (x >= 0 and x <= Real(n) * cell):
         raise Error("load: a water particle is not in its tank")
     return x

@@ -8,6 +8,7 @@ symmetry. Fixed cases: no corner cutting, a line through a wall corner, multi-go
 goals, placement that cuts the only corridor. Extremes: start = goal, blocked start, unreachable goal, a 256 x 256 open
 grid and a 64^3 open volume corner to corner (closed form), invalid sizes, costs and ids."""
 
+from std.collections import BinaryHeap
 from std.math import sqrt
 from harness.runner import Suite
 from geometry.vec import Real
@@ -15,7 +16,7 @@ from nav.grid import (
     BucketQueue, Cell, GridMap, GridAStar, GridFlow, GridPath, Moves, field_of_view, field_of_view_walk, find_many,
     flow_many, line_clear, reachable,
 )
-from nav.path import MinHeap
+from nav.path import SearchNode
 
 
 struct Rng:
@@ -350,7 +351,7 @@ def bucket_vs_heap(mut s: Suite) raises:
     anywhere in the window [last popped, last popped + 511], many ties, the queue emptied and refilled."""
     var r = Rng(1745)
     var bq = BucketQueue()
-    var hp = MinHeap()
+    var hp = BinaryHeap[SearchNode]()
     var bad = 0
     var pops = 0
     for round in range(4):
@@ -363,17 +364,17 @@ def bucket_vs_heap(mut s: Suite) raises:
                 var k = cur if op == 0 else cur + (511 if op % 97 == 0 else r.below(8 if round == 1 else 512))
                 var v = r.below(50)
                 bq.push(k, v)
-                hp.push(Real(k), v)
+                hp.push(SearchNode(Real(k), v))
             else:
-                var kh = Int(hp.key[0])
-                var vh = hp.pop()
+                var kh = Int(hp.peek().key)
+                var vh = hp.pop().id
                 var vb = bq.pop()
                 pops += 1
                 if vh != vb:
                     bad += 1
                 cur = kh
         while len(hp) > 0:
-            var vh = hp.pop()
+            var vh = hp.pop().id
             if bq.pop() != vh:
                 bad += 1
             pops += 1

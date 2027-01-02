@@ -17,6 +17,8 @@
    cell and slides along blocked cell edges), so an agent never leaves the
    walkable spans; y follows `NavMesh.height_at`.
 
+`Avoider[A]` is steps 1 and 3 alone, on lists the caller owns.
+
 Avoidance variants (seam `Avoidance`, all in the XZ plane):
 
 - `Orca`: optimal reciprocal collision avoidance (van den Berg, Guy, Lin,
@@ -383,9 +385,87 @@ struct SocialForce(Avoidance):
         return v
 
 
-struct Crowd[A: Avoidance](Movable, Sized):
+struct Avoider[A: Avoidance](Movable):
+    """Neighbours and avoidance (steps 1 and 3 of a crowd tick) over the caller's own lists, for a crowd that keeps its
+    agents and its routes itself: an ECS world, a flow field, lanes. `Crowd` runs on it too."""
+
     var params: CrowdParams
     var avoid: Self.A
+    var vel: List[Vec2]  # the new velocity of each agent, after `solve`
+    var _cells: CellSort  # agents by cell (spatial.cell_sort)
+    var _cid: List[Int]
+    var _gx: Int
+    var _gz: Int
+    var _neigh: List[Int]
+    var _nd: List[Real]
+
+    def __init__(out self, var avoid: Self.A, params: CrowdParams):
+        self.params = params
+        self.avoid = avoid^
+        self.vel = List[Vec2]()
+        self._cells = CellSort()
+        self._cid = List[Int]()
+        self._gx = 1
+        self._gz = 1
+        self._neigh = List[Int]()
+        self._nd = List[Real]()
+
+    def solve(
+        mut self, lo: Vec2, size: Vec2, pos: List[Vec2], vel: List[Vec2], radius: List[Real], max_speed: List[Real],
+        pref: List[Vec2], dt: Real,
+    ):
+        """Turn the preferred velocities into new ones, in `self.vel`. Every agent reads the others' positions and
+        velocities from before the tick. `lo` and `size` say where the grid lies: agents outside it are looked up in
+        its edge cells, so they change the cost and not the result."""
+        var n = len(pos)
+        var cs = self.params.neighbor_dist
+        self._gx = max(1, Int(size[0] / cs) + 1)
+        self._gz = max(1, Int(size[1] / cs) + 1)
+        self._cid.resize(n, 0)
+        for i in range(n):
+            var x = min(max(Int(floor((pos[i][0] - lo[0]) / cs)), 0), self._gx - 1)
+            var z = min(max(Int(floor((pos[i][1] - lo[1]) / cs)), 0), self._gz - 1)
+            self._cid[i] = x + z * self._gx
+        self._cells.build(self._cid, self._gx * self._gz)
+        self.vel.resize(n, Vec2(0))
+        for i in range(n):
+            self._neighbours(pos, i)
+            self.vel[i] = self.avoid.velocity(i, pos, vel, radius, self._neigh, pref[i], max_speed[i], self.params, dt)
+
+    def _neighbours(mut self, pos: List[Vec2], i: Int):
+        """Up to max_neighbors nearest agents within neighbor_dist, nearest
+        first (insertion into a short sorted list)."""
+        self._neigh.clear()
+        self._nd.clear()
+        var cx = self._cid[i] % self._gx
+        var cz = self._cid[i] // self._gx
+        var r2 = self.params.neighbor_dist * self.params.neighbor_dist
+        for z in range(max(cz - 1, 0), min(cz + 1, self._gz - 1) + 1):
+            for x in range(max(cx - 1, 0), min(cx + 1, self._gx - 1) + 1):
+                var cell = x + z * self._gx
+                for k in range(self._cells.start[cell], self._cells.start[cell + 1]):
+                    var j = self._cells.items[k]
+                    if j == i:
+                        continue
+                    var d = pos[j] - pos[i]
+                    var d2 = _dot2(d, d)
+                    if d2 > r2:
+                        continue
+                    # sorted insert, keep max_neighbors
+                    var at = len(self._nd)
+                    while at > 0 and (self._nd[at - 1] > d2 or (self._nd[at - 1] == d2 and self._neigh[at - 1] > j)):
+                        at -= 1
+                    if at >= self.params.max_neighbors:
+                        continue
+                    self._nd.insert(at, d2)
+                    self._neigh.insert(at, j)
+                    if len(self._nd) > self.params.max_neighbors:
+                        _ = self._nd.pop()
+                        _ = self._neigh.pop()
+
+
+struct Crowd[A: Avoidance](Movable, Sized):
+    var avoider: Avoider[Self.A]
     var pos: List[Vec3]
     var vel: List[Vec2]
     var radius: List[Real]
@@ -400,16 +480,12 @@ struct Crowd[A: Avoidance](Movable, Sized):
     var finder: PolyFunnel
     # scratch
     var _p2: List[Vec2]
-    var _new_vel: List[Vec2]
-    var _cells: CellSort  # agents by cell (spatial.cell_sort)
-    var _neigh: List[Int]
-    var _nd: List[Real]
+    var _prefs: List[Vec2]
     var blocked_moves: Int  # moves shortened by the mesh constraint (diagnostic)
     var replans: Int  # paths re-planned because the next corner went out of sight
 
     def __init__(out self, var avoid: Self.A, params: CrowdParams):
-        self.params = params
-        self.avoid = avoid^
+        self.avoider = Avoider[Self.A](avoid^, params)
         self.pos = List[Vec3]()
         self.vel = List[Vec2]()
         self.radius = List[Real]()
@@ -423,10 +499,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
         self.replan_wait = List[Int]()
         self.finder = PolyFunnel()
         self._p2 = List[Vec2]()
-        self._new_vel = List[Vec2]()
-        self._cells = CellSort()
-        self._neigh = List[Int]()
-        self._nd = List[Real]()
+        self._prefs = List[Vec2]()
         self.blocked_moves = 0
         self.replans = 0
 
@@ -469,58 +542,6 @@ struct Crowd[A: Avoidance](Movable, Sized):
         self.corner[i] = 1 if len(p.points) > 1 else 0
         return True
 
-    def _build_grid(mut self, mesh: NavMesh):
-        var cs = self.params.neighbor_dist
-        var w = mesh.field.width
-        var gx = max(1, Int(Real(w) * mesh.field.cs / cs) + 1)
-        var gz = max(1, Int(Real(mesh.field.depth) * mesh.field.cs / cs) + 1)
-        var n = len(self.pos)
-        var cid = List[Int](length=n, fill=0)
-        for i in range(n):
-            cid[i] = self._cell(mesh, i, gx, gz)
-        self._cells.build(cid, gx * gz)
-
-    def _cell(self, mesh: NavMesh, i: Int, gx: Int, gz: Int) -> Int:
-        var cs = self.params.neighbor_dist
-        var x = min(max(Int(floor((self.pos[i][0] - mesh.field.bmin[0]) / cs)), 0), gx - 1)
-        var z = min(max(Int(floor((self.pos[i][2] - mesh.field.bmin[2]) / cs)), 0), gz - 1)
-        return x + z * gx
-
-    def _neighbours(mut self, mesh: NavMesh, i: Int):
-        """Up to max_neighbors nearest agents within neighbor_dist, nearest
-        first (insertion into a short sorted list)."""
-        self._neigh.clear()
-        self._nd.clear()
-        var cs = self.params.neighbor_dist
-        var gx = max(1, Int(Real(mesh.field.width) * mesh.field.cs / cs) + 1)
-        var gz = max(1, Int(Real(mesh.field.depth) * mesh.field.cs / cs) + 1)
-        var c = self._cell(mesh, i, gx, gz)
-        var cx = c % gx
-        var cz = c // gx
-        var r2 = cs * cs
-        for z in range(max(cz - 1, 0), min(cz + 1, gz - 1) + 1):
-            for x in range(max(cx - 1, 0), min(cx + 1, gx - 1) + 1):
-                var cell = x + z * gx
-                for k in range(self._cells.start[cell], self._cells.start[cell + 1]):
-                    var j = self._cells.items[k]
-                    if j == i:
-                        continue
-                    var d = self._p2[j] - self._p2[i]
-                    var d2 = _dot2(d, d)
-                    if d2 > r2:
-                        continue
-                    # sorted insert, keep max_neighbors
-                    var at = len(self._nd)
-                    while at > 0 and (self._nd[at - 1] > d2 or (self._nd[at - 1] == d2 and self._neigh[at - 1] > j)):
-                        at -= 1
-                    if at >= self.params.max_neighbors:
-                        continue
-                    self._nd.insert(at, d2)
-                    self._neigh.insert(at, j)
-                    if len(self._nd) > self.params.max_neighbors:
-                        _ = self._nd.pop()
-                        _ = self._neigh.pop()
-
     def _pref(self, i: Int) -> Vec2:
         if not self.has_target[i] or self.arrived[i]:
             return Vec2(0)
@@ -531,31 +552,27 @@ struct Crowd[A: Avoidance](Movable, Sized):
             return Vec2(0)
         var sp = self.max_speed[i]
         var last = self.corner[i] == len(self.path[i]) - 1
-        if last and l < self.params.slow_radius:
-            sp *= l / self.params.slow_radius
+        if last and l < self.avoider.params.slow_radius:
+            sp *= l / self.avoider.params.slow_radius
         # Right-hand rule: every agent leans `right_bias` to its right. It
         # breaks perfectly symmetric standoffs (RVO2's examples perturb v_pref
         # for the same reason) and, being the same for everyone, turns a
         # head-on jam into a vortex that drains; deterministic.
         var dir = d / l
-        var side = Vec2(dir[1], -dir[0]) * self.params.right_bias
+        var side = Vec2(dir[1], -dir[0]) * self.avoider.params.right_bias
         return (dir + side) * sp
 
     def step(mut self, mesh: NavMesh, dt: Real):
         var n = len(self.pos)
-        self._p2 = List[Vec2](capacity=n)
+        self._p2.clear()
+        self._prefs.clear()
         for i in range(n):
             self._p2.append(_xz(self.pos[i]))
-        self._build_grid(mesh)
-        self._new_vel = List[Vec2](length=n, fill=Vec2(0))
+            self._prefs.append(self._pref(i))
+        var size = Vec2(Real(mesh.field.width), Real(mesh.field.depth)) * mesh.field.cs
+        self.avoider.solve(_xz(mesh.field.bmin), size, self._p2, self.vel, self.radius, self.max_speed, self._prefs, dt)
         for i in range(n):
-            self._neighbours(mesh, i)
-            var pref = self._pref(i)
-            self._new_vel[i] = self.avoid.velocity(
-                i, self._p2, self.vel, self.radius, self._neigh, pref, self.max_speed[i], self.params, dt
-            )
-        for i in range(n):
-            var v = self._new_vel[i]
+            var v = self.avoider.vel[i]
             var p0 = self.pos[i]
             var offmesh = (
                 self.has_target[i]
@@ -602,16 +619,16 @@ struct Crowd[A: Avoidance](Movable, Sized):
                         self.corner[i] += 1
                     var c = self.corner[i]
                     var d = _len2(_xz(self.path[i][c]) - _xz(self.pos[i]))
-                    if c == last_i and d <= self.params.arrive_radius:
+                    if c == last_i and d <= self.avoider.params.arrive_radius:
                         self.arrived[i] = True
-                    elif self.path_flags[i][c] == PathLink.offmesh and d <= self.params.arrive_radius:
+                    elif self.path_flags[i][c] == PathLink.offmesh and d <= self.avoider.params.arrive_radius:
                         self.corner[i] = c + 1  # start the traversal
                     elif self.replan_wait[i] > 0:
                         self.replan_wait[i] -= 1
                     elif not mesh.raycast(self.pos[i], self.path[i][c]):
                         # pushed off the corridor, or the corridor was carved
                         self.replans += 1
-                        self.replan_wait[i] = self.params.replan_cooldown
+                        self.replan_wait[i] = self.avoider.params.replan_cooldown
                         _ = self.set_target(mesh, i, self.target[i])
             elif not self.arrived[i]:
                 # waiting: the target was unreachable; retry on the cooldown
@@ -619,7 +636,7 @@ struct Crowd[A: Avoidance](Movable, Sized):
                     self.replan_wait[i] -= 1
                 else:
                     self.replans += 1
-                    self.replan_wait[i] = self.params.replan_cooldown
+                    self.replan_wait[i] = self.avoider.params.replan_cooldown
                     _ = self.set_target(mesh, i, self.target[i])
 
     def all_arrived(self) -> Bool:

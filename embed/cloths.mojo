@@ -20,6 +20,7 @@ from physics.cloth import MeshCloth
 from physics.rigid6 import QuatBody6
 from physics.serialize import BinReader, BinWriter
 from physics.solver6 import ContactScene6
+from embed.world_error import WorldError
 
 comptime MAX_CLOTH_VERTICES = 65536
 comptime CLOTH_WAKE_SPEED: Real = 0.05  # m/s that a cloth has to give a sleeping body in one tick to wake it
@@ -68,7 +69,7 @@ struct ClothSpec(ImplicitlyCopyable, Movable):
         """From what `numbers` gives."""
         return Self(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], wind, pushes)
 
-    def check(self) raises:
+    def check(self) raises WorldError:
         if not (self.density > 0) or not isfinite(self.density):
             raise Error("cloth: the density must be finite and > 0")
         if not (self.thickness > 0):
@@ -138,7 +139,7 @@ def cloth_mesh_error(values: List[Real], tris: List[Int]) -> String:
     return ""
 
 
-def _mesh(verts: List[Vec3], tris: List[Int], spec: ClothSpec) raises -> MeshCloth:
+def _mesh(verts: List[Vec3], tris: List[Int], spec: ClothSpec) raises WorldError -> MeshCloth:
     """Nothing held yet. Every vertex must have mass: one without would hang in the air for ever."""
     spec.check()
     if len(verts) < 3 or len(verts) > MAX_CLOTH_VERTICES:
@@ -180,7 +181,7 @@ struct WorldCloth(Copyable, Movable):
 
     def __init__[BP: BroadPhase](
         out self, sc: ContactScene6[QuatBody6, BP], verts: List[Vec3], tris: List[Int], pins: List[ClothPin], spec: ClothSpec
-    ) raises:
+    ) raises WorldError:
         """Raises for a bad mesh, spec or pin."""
         self = Self(_mesh(verts, tris, spec), verts, spec)
         for p in pins:
@@ -190,7 +191,7 @@ struct WorldCloth(Copyable, Movable):
                 if o.vertex == p.vertex:
                     raise Error("cloth: a vertex is pinned twice")
             if p.on_body() and not sc.bset.is_valid(p.id):
-                raise Error("cloth: stale or unknown body handle")
+                raise WorldError(.stale, "cloth: stale or unknown body handle")
             if not _finite(p.at):
                 raise Error("cloth: a pin must be at a finite place")
             var pin = p
@@ -225,7 +226,7 @@ struct WorldCloth(Copyable, Movable):
         self.cloth = cloth^
 
     @staticmethod
-    def gone() raises -> Self:
+    def gone() raises WorldError -> Self:
         """The place of a cloth that was removed: numbers of cloths are not used again."""
         var v: List[Vec3] = [Vec3(0, 0, 0, 0), Vec3(1, 0, 0, 0), Vec3(0, 0, 1, 0)]
         var spec = ClothSpec(1)
@@ -281,7 +282,7 @@ struct WorldCloth(Copyable, Movable):
         self.last = last^
         self._hold()
 
-    def release(mut self, vertex: Int) raises:
+    def release(mut self, vertex: Int) raises WorldError:
         for k in range(len(self.pins)):
             if self.pins[k].vertex == vertex:
                 _ = self.pins.pop(k)
@@ -291,7 +292,7 @@ struct WorldCloth(Copyable, Movable):
                 return
         raise Error("release_cloth: nothing holds that vertex")
 
-    def set_wind(mut self, wind: Vec3) raises:
+    def set_wind(mut self, wind: Vec3) raises WorldError:
         if not _finite(wind):
             raise Error("cloth: the wind must be finite")
         self.spec.wind = Vec3(wind[0], wind[1], wind[2], 0)
@@ -447,7 +448,7 @@ struct WorldCloth(Copyable, Movable):
         self.cloth.write_state(w)
 
     @staticmethod
-    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises -> Self:
+    def read[BP: BroadPhase](sc: ContactScene6[QuatBody6, BP], mut r: BinReader) raises WorldError -> Self:
         var live = r.ri()
         if live == 0:
             return Self.gone()
@@ -505,7 +506,7 @@ def _put_frame(mut w: BinWriter, f: ClothFrame):
     w.wf(f.rot.w)
 
 
-def _get_frame(mut r: BinReader) raises -> ClothFrame:
+def _get_frame(mut r: BinReader) raises WorldError -> ClothFrame:
     var pos = r.rv()
     var x = r.rf()
     var y = r.rf()
