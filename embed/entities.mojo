@@ -28,6 +28,7 @@ from geometry.vec import Real, Vec3
 from physics.body_ref import RigidBodyRef
 from physics.body_set import BodyId, BodySet
 from physics.rigid6 import QuatBody6
+from embed.world_error import WorldError
 
 comptime NO_ENTITY: Int64 = -1  # no parent (a root), or no entity
 comptime EV_SENT = 3  # `EntityEvent.kind` of an event the host sent; 0 .. 2 are the contact kinds (`EVENT_BEGAN` ..)
@@ -272,7 +273,7 @@ struct EntityLayer(Movable):
         before the world takes note of that (`EmbedWorld._make_plan`)."""
         return self.ecs.has[BodyLocal](e) and not bset.is_dynamic(self.body(e).index())
 
-    def make_plan(mut self) raises:
+    def make_plan(mut self) raises WorldError:
         var out = FollowPlan()
         var n = len(self.ecs.backend.gens)
         var where = List[Int](length=n, fill=-1)
@@ -341,7 +342,7 @@ struct EntityLayer(Movable):
             p = p.then(chain[i])
         return p
 
-    def shift(mut self, d: Vec3, bset: BodySet[QuatBody6]) raises:
+    def shift(mut self, d: Vec3, bset: BodySet[QuatBody6]) raises WorldError:
         """The world's origin moved by `d`, the bodies already have. A carried body that was where its parent has it is
         there still: what `local` gives now is its place, although the last bits of the body may be others."""
         for e in self.ecs.query1[Transform]():
@@ -389,7 +390,7 @@ struct EntityLayer(Movable):
             k += 1
         return k >= n
 
-    def kept(self, keep: List[Entity], ids: List[BodyId]) raises -> Self:
+    def kept(self, keep: List[Entity], ids: List[BodyId]) raises WorldError -> Self:
         """A new layer with only the live entities `keep`, entity `keep[k]` with id k and, unless `ids[k].slot` is -1, the
         body `ids[k]`; parents come before their children. Relations and events not taken yet stay when both ends do, in
         the same order. Every id, those not used yet included, gets a generation this layer never gave out."""
@@ -501,7 +502,7 @@ struct EntityLayer(Movable):
         return out^
 
     @staticmethod
-    def from_words(w: List[UInt64], bset: BodySet[QuatBody6]) raises -> Self:
+    def from_words(w: List[UInt64], bset: BodySet[QuatBody6]) raises WorldError -> Self:
         """The layer `to_words` wrote, for the bodies loaded with it. Raises on anything `to_words` cannot write."""
         var out = Self()
         out.on = True
@@ -591,7 +592,7 @@ struct EntityLayer(Movable):
         return out^
 
 
-def check_dim(dim: Int, plane: Int, what: String) raises:
+def check_dim(dim: Int, plane: Int, what: String) raises WorldError:
     if dim == 2:
         raise Error(what + ": dimension 2 needs the 2D world behind EmbedWorld (ROADMAP 17.107 step 5)")
     if dim != 3:
@@ -608,24 +609,24 @@ struct _Reader(Movable):
         self.w = w.copy()
         self.at = 0
 
-    def word(mut self) raises -> UInt64:
+    def word(mut self) raises WorldError -> UInt64:
         if self.at >= len(self.w):
             raise Error("load: entity part truncated")
         self.at += 1
         return self.w[self.at - 1]
 
-    def below(mut self, end: Int) raises -> Int:
+    def below(mut self, end: Int) raises WorldError -> Int:
         var v = self.word()
         if v >= UInt64(end):
             raise Error("load: entity part has a value out of range")
         return Int(v)
 
-    def count(mut self, words_each: Int) raises -> Int:
+    def count(mut self, words_each: Int) raises WorldError -> Int:
         """A number of records; what is left must be able to hold them (so a damaged count allocates nothing)."""
         var left = len(self.w) - self.at
         return self.below(left // max(words_each, 1) + 1)
 
-    def pose(mut self) raises -> EntityPose:
+    def pose(mut self) raises WorldError -> EntityPose:
         var v = List[Real]()
         for _ in range(7):
             v.append(self.real())
@@ -634,7 +635,7 @@ struct _Reader(Movable):
             raise Error("load: an entity's rotation is not a unit quaternion")
         return EntityPose(Vec3(v[0], v[1], v[2], 0), q)
 
-    def real(mut self) raises -> Real:
+    def real(mut self) raises WorldError -> Real:
         var bits = self.word()
         var v = Float64(from_bits=bits)
         if not isfinite(v) or not isfinite(Real(v)):

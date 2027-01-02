@@ -49,6 +49,7 @@ from physics.joint_ext import MotorMode
 from physics.joints6 import JointKind, Joint6
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6
+from embed.world_error import WorldError
 
 comptime SCENE_FORMAT_VERSION = 1
 enum BodyKind(Equatable, ImplicitlyCopyable, Writable):
@@ -218,13 +219,13 @@ struct SceneMember(Copyable, ImplicitlyCopyable, Movable):
     var group: Int
 
 
-def _combine_of(code: Int, p: String) raises -> Combine:
+def _combine_of(code: Int, p: String) raises WorldError -> Combine:
     guard case .some(mode) = Combine.from_code(code) else:
         raise Error("scene_from_fields: `" + p + "friction_combine` and `restitution_combine` must be -1 .. 3, got " + String(code))
     return mode
 
 
-def _ccd_of(code: Int, at: String) raises -> CcdMode:
+def _ccd_of(code: Int, at: String) raises WorldError -> CcdMode:
     guard case .some(mode) = CcdMode.from_code(code) else:
         raise Error(at + "ccd must be 0, 1 or 2")
     return mode
@@ -354,7 +355,7 @@ def _kind_of(k: AssetKind) -> BodyKind:
             return BodyKind.heightfield
 
 
-def _check_as_asset(world: EmbedWorld, i: Int, asset: UInt64) raises:
+def _check_as_asset(world: EmbedWorld, i: Int, asset: UInt64) raises WorldError:
     """Is the body in slot `i` what its record will give: the asset, at its pose and with its mass? Raises when it is not:
     dug terrain, edited edge flags or triangle materials, a mesh put elsewhere without its vertices, another inertia."""
     var what = "export_scene: body " + String(i) + " "
@@ -383,7 +384,7 @@ def _check_as_asset(world: EmbedWorld, i: Int, asset: UInt64) raises:
         raise Error(what + "has other vertices in its own frame than " + asset_text(asset) + " (not representable in scene v1)")
 
 
-def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
+def export_body(world: EmbedWorld, i: Int) raises WorldError -> SceneBody:
     """The scene record of live slot `i`. Raises, naming the feature, if the body is something scene v1 cannot represent."""
     var kin = world.scene.bset.is_kinematic(i)
     var shape = world.scene.colliders.shape[i]
@@ -436,7 +437,7 @@ def export_body(world: EmbedWorld, i: Int) raises -> SceneBody:
     )
 
 
-def export_scene(world: EmbedWorld) raises -> SceneDoc:
+def export_scene(world: EmbedWorld) raises WorldError -> SceneDoc:
     """The authored content of `world`. Raises, naming the feature, if the world holds anything slice 1 cannot
     represent. Removed slots are skipped, so a world that removed bodies exports compacted."""
     if world.fracture_on:
@@ -513,7 +514,7 @@ def export_scene(world: EmbedWorld) raises -> SceneDoc:
     return doc^
 
 
-def _export_ropes(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises -> Dict[Int, Bool]:
+def _export_ropes(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises WorldError -> Dict[Int, Bool]:
     """Returns the joints that belong to ropes."""
     var joints = Dict[Int, Bool]()
     for k in range(len(world.ropes)):
@@ -545,7 +546,7 @@ def _export_ropes(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) ra
     return joints^
 
 
-def _export_characters(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+def _export_characters(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises WorldError:
     for c in world.characters:
         if not world.scene.bset.is_valid(c.id):
             continue
@@ -560,7 +561,7 @@ def _export_characters(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDo
         doc.characters.append(SceneCharacter(doc_index[c.id.index()], c.spec()))
 
 
-def _export_cloths(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+def _export_cloths(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises WorldError:
     for k in range(len(world.cloths)):
         ref c = world.cloths[k]
         if not c.alive:
@@ -579,7 +580,7 @@ def _export_cloths(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) r
         doc.cloths.append(SceneCloth(c.asset, mesh.pos, mesh.rot, pins^, c.spec))
 
 
-def _export_entities(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises:
+def _export_entities(world: EmbedWorld, doc_index: List[Int], mut doc: SceneDoc) raises WorldError:
     ref ecs = world.ents.ecs
     var at = Dict[Int, Int]()  # entity id -> position in doc.entities
     var order = List[Entity]()
@@ -672,7 +673,7 @@ def _finite3(v: Vec3) -> Bool:
     return isfinite(v[0]) and isfinite(v[1]) and isfinite(v[2])
 
 
-def _validate_props(p: BodyProps, at: String) raises:
+def _validate_props(p: BodyProps, at: String) raises WorldError:
     var d = BodyProps.defaults()
     if not isfinite(p.friction) or (p.friction < 0 and p.friction != d.friction):
         raise Error(at + "friction must be >= 0 (or -1 for unset)")
@@ -698,7 +699,7 @@ def _validate_props(p: BodyProps, at: String) raises:
         raise Error(at + "locks must be a 6-bit mask")
 
 
-def _validate_entities(doc: SceneDoc) raises:
+def _validate_entities(doc: SceneDoc) raises WorldError:
     var used = List[Bool](length=len(doc.bodies), fill=False)
     for k in range(len(doc.entities)):
         ref e = doc.entities[k]
@@ -732,13 +733,13 @@ def _validate_entities(doc: SceneDoc) raises:
         seen[key] = True
 
 
-def validate_scene(doc: SceneDoc) raises:
+def validate_scene(doc: SceneDoc) raises WorldError:
     """Every check import needs, before it touches the world, so a bad document changes nothing."""
     _validate_entities(doc)
     _validate(doc)
 
 
-def _validate(doc: SceneDoc) raises:
+def _validate(doc: SceneDoc) raises WorldError:
     if doc.version != SCENE_FORMAT_VERSION:
         raise Error("import_scene: scene version " + String(doc.version) + " (this build reads " + String(SCENE_FORMAT_VERSION) + ")")
     if not (doc.dt > 0) or not isfinite(doc.dt):
@@ -871,7 +872,7 @@ def _validate(doc: SceneDoc) raises:
         _validate_props(b.props, at)
 
 
-def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) raises:
+def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) raises WorldError:
     """What `validate_scene` cannot know: that `world` has every asset `doc` names, as the kind the body says, and that no
     height field or water tank is to be turned by `at`, the rotation the scene is added with. Asked before the world changes."""
     for i in range(len(doc.bodies)):
@@ -904,7 +905,7 @@ def check_assets(world: EmbedWorld, doc: SceneDoc, at: Quat = Quat.identity()) r
                 raise Error(what + "a pin names a vertex that is not there")
 
 
-def _apply_props(mut world: EmbedWorld, slot: Int, p: BodyProps) raises:
+def _apply_props(mut world: EmbedWorld, slot: Int, p: BodyProps) raises WorldError:
     """Only what differs from the defaults is set, through the scene's own setters, so the `any_*` flags the
     solver gates on are raised exactly when a property is in use."""
     var d = BodyProps.defaults()
@@ -948,7 +949,7 @@ def _apply_props(mut world: EmbedWorld, slot: Int, p: BodyProps) raises:
         )
 
 
-def add_body_record(mut world: EmbedWorld, s: SceneBody) raises -> Int64:
+def add_body_record(mut world: EmbedWorld, s: SceneBody) raises WorldError -> Int64:
     """Add the body `s` describes and return its handle. The record must be valid (`import_scene` checks a whole
     document first; `restore_body` checks one record)."""
     var h: Int64
@@ -976,7 +977,7 @@ def add_body_record(mut world: EmbedWorld, s: SceneBody) raises -> Int64:
     return h
 
 
-def import_scene(mut world: EmbedWorld, doc: SceneDoc) raises:
+def import_scene(mut world: EmbedWorld, doc: SceneDoc) raises WorldError:
     """Fill an empty world with `doc`. The rotation is stored as it is, not renormalized, so a document made by
     `export_scene` gives back the exact state it came from."""
     validate_scene(doc)
@@ -992,7 +993,7 @@ def import_scene(mut world: EmbedWorld, doc: SceneDoc) raises:
     _ = fill_scene(world, doc, NO_ENTITY, at, len(doc.entities) > 0)
 
 
-def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPose, entities: Bool) raises -> List[Int64]:
+def fill_scene(mut world: EmbedWorld, doc: SceneDoc, parent: Int64, at: EntityPose, entities: Bool) raises WorldError -> List[Int64]:
     """Add everything in a valid `doc` but its settings, seen from `at`, the world pose of `parent`. With `entities`, the
     roots go under `parent` and the result is the entity of each `doc.entities`, or of each body when it lists none."""
     var out = List[Int64]()
@@ -1177,7 +1178,7 @@ def _push_rope_end(mut out: List[SceneField], p: String, e: SceneRopeEnd):
     _push_vec(out, p + "at", e.at)
 
 
-def _rope_end(mut rows: _Rows, p: String) raises -> SceneRopeEnd:
+def _rope_end(mut rows: _Rows, p: String) raises WorldError -> SceneRopeEnd:
     var t = rows.text(p + "hold")
     if t == "body":
         return SceneRopeEnd(.body, rows.int(p + "body"), rows.vec(p + "at"))
@@ -1349,18 +1350,18 @@ struct _Rows:
     def has(self, path: String) -> Bool:
         return path in self.d
 
-    def text(self, path: String) raises -> String:
+    def text(self, path: String) raises WorldError -> String:
         if path not in self.d:
             raise Error("scene_from_fields: missing field `" + path + "`")
         return self.d[path]
 
-    def real(self, path: String) raises -> Real:
+    def real(self, path: String) raises WorldError -> Real:
         return Real(Float64(self.text(path)))
 
-    def int(self, path: String) raises -> Int:
+    def int(self, path: String) raises WorldError -> Int:
         return Int(self.text(path))
 
-    def uint(self, path: String) raises -> UInt64:
+    def uint(self, path: String) raises WorldError -> UInt64:
         """A non-negative integer up to 2^64 - 1, parsed digit by digit (`Int` stops at 2^63 - 1)."""
         var text = self.text(path)
         var bytes = text.as_bytes()
@@ -1376,7 +1377,7 @@ struct _Rows:
             v = v * 10 + UInt64(d)
         return v
 
-    def asset(self, path: String) raises -> UInt64:
+    def asset(self, path: String) raises WorldError -> UInt64:
         """`@` and exactly 16 hexadecimal digits in lower case, so an id has one text."""
         var text = self.text(path)
         var bytes = text.as_bytes()
@@ -1394,10 +1395,10 @@ struct _Rows:
             raise Error("scene_from_fields: `" + path + "` must be @ and 16 hexadecimal digits, got `" + text + "`")
         return v
 
-    def vec(self, path: String) raises -> Vec3:
+    def vec(self, path: String) raises WorldError -> Vec3:
         return Vec3(self.real(path + ".x"), self.real(path + ".y"), self.real(path + ".z"), 0)
 
-    def flag(self, path: String) raises -> Bool:
+    def flag(self, path: String) raises WorldError -> Bool:
         var t = self.text(path)
         if t == "true":
             return True
@@ -1406,7 +1407,7 @@ struct _Rows:
         raise Error("scene_from_fields: `" + path + "` must be true or false, got `" + t + "`")
 
 
-def scene_from_fields(fields: List[SceneField]) raises -> SceneDoc:
+def scene_from_fields(fields: List[SceneField]) raises WorldError -> SceneDoc:
     """Rebuild a document from rows. Strict: a missing or malformed row raises with its path. Rows that this
     build does not know are ignored, so a newer file still opens (the version row says what it needs)."""
     var rows = _Rows(fields)
@@ -1627,7 +1628,7 @@ def scene_diff(a: List[SceneField], b: List[SceneField]) -> List[SceneChange]:
     return out^
 
 
-def scene_apply(base: List[SceneField], changes: List[SceneChange]) raises -> List[SceneField]:
+def scene_apply(base: List[SceneField], changes: List[SceneChange]) raises WorldError -> List[SceneField]:
     """`base` with `changes` applied: a prefab instance is its prefab's rows plus the instance's changes. A change
     whose `before` does not match the row it touches raises, so an override never lands on the wrong base."""
     var removed = Dict[String, Bool]()
@@ -1692,13 +1693,13 @@ def same_shape(a: SceneBody, b: SceneBody) -> Bool:
     )
 
 
-def body_record(world: EmbedWorld, h: Int64) raises -> SceneBody:
+def body_record(world: EmbedWorld, h: Int64) raises WorldError -> SceneBody:
     if not world.is_alive(h):
-        raise Error("body_record: the handle is not a live body")
+        raise WorldError(.stale, "body_record: the handle is not a live body")
     return export_body(world, unpack_body(h).index())
 
 
-def _check_record(s: SceneBody) raises:
+def _check_record(s: SceneBody) raises WorldError:
     var doc = SceneDoc()
     doc.bodies.append(s.copy())
     _validate(doc)
@@ -1747,7 +1748,7 @@ def _write_props(mut world: EmbedWorld, slot: Int, p: BodyProps, refresh: Bool =
         refresh_flags(world)
 
 
-def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True) raises:
+def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bool = True, wake: Bool = True) raises WorldError:
     """Overwrite the live body `h` with the record `s`, in place: pose, velocities, properties, collision layer, host
     material and user data. The shape and mass must be the body's own (`same_shape`); otherwise remove the body and
     `restore_body` it. Wakes the body, as the engine's own setters do. `refresh=False` leaves `any_report` / `any_bullet`
@@ -1755,7 +1756,7 @@ def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bo
     writes (each refresh and each wake walks every body)."""
     _check_record(s)
     if not world.is_alive(h):
-        raise Error("write_body_record: the handle is not a live body")
+        raise WorldError(.stale, "write_body_record: the handle is not a live body")
     var slot = unpack_body(h).index()
     if not same_shape(export_body(world, slot), s):
         raise Error("write_body_record: the record has a different shape or mass than the body")
@@ -1771,7 +1772,7 @@ def write_body_record(mut world: EmbedWorld, h: Int64, s: SceneBody, refresh: Bo
         world.scene.wake(world.scene.bset.id_of(slot))
 
 
-def restore_body(mut world: EmbedWorld, h: Int64, s: SceneBody) raises:
+def restore_body(mut world: EmbedWorld, h: Int64, s: SceneBody) raises WorldError:
     """Add the body `s` describes back with the identity (slot and generation) `h` had before it was removed, so
     handles held by an editor (selection, references) are valid again."""
     _check_record(s)

@@ -30,6 +30,7 @@ from std.sys import size_of
 from diag.bytes import FNV_OFFSET, fnv1a, fold, peek, put
 from embed.world import EmbedWorld
 from geometry.vec import Real
+from embed.world_error import WorldError
 
 comptime TRANSFER_MAGIC = 0x3158444C  # "LDX1" little-endian
 comptime TRANSFER_VERSION = 1
@@ -137,7 +138,7 @@ struct TransferInfo(Copyable, Movable):
     var payload_bytes: Int
 
 
-def transfer_save(world: EmbedWorld, registered: List[String]) raises -> List[UInt8]:
+def transfer_save(world: EmbedWorld, registered: List[String]) raises WorldError -> List[UInt8]:
     """The transfer blob of `world`. `registered` names what the host has registered (systems, subscriptions)."""
     if world.fracture_on or world.water_on:
         raise Error("transfer_save: refused while the world has a fractured object or a water tank")
@@ -209,7 +210,7 @@ def transfer_check(world: EmbedWorld, blob: List[UInt8], registered: List[String
     return XFER_OK
 
 
-def transfer_load(mut world: EmbedWorld, blob: List[UInt8], registered: List[String]) raises:
+def transfer_load(mut world: EmbedWorld, blob: List[UInt8], registered: List[String]) raises WorldError:
     """Replace `world`'s simulation state with the blob's. On any failure the world is unchanged and the error
     starts with the status number and name, e.g. `transfer_load(-3): format version differs (blob 2, here 1)`."""
     var status = transfer_check(world, blob, registered)
