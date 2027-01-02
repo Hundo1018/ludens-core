@@ -1,0 +1,19 @@
+name: mojo-dev
+
+# Weekly: the gate on Mojo's development version (ROADMAP 17.81). Blocks nothing; the result is the issue labelled mojo-dev.
+# A golden difference counts as a failure on purpose: a new compiler that changes simulation bits is news.
+on:
+  schedule:
+    - cron: "23 21 * * 6"  # Sunday 05:23 Asia/Taipei
+  workflow_dispatch:
+
+jobs:
+  mojo-dev:
+    permissions:
+      contents: read
+      issues: write
+    uses: Hundo1018/ludens-engine/.github/workflows/mojo-dev-run.yml@main
+    with:
+      commands: |
+        pixi run build
+        LUDENS_TEST_JOBS=3 GATE_TIMEOUT=17000 pixi run gate
