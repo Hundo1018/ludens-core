@@ -33,7 +33,8 @@ error, and it stays well-defined (no NaN) even across a zero-length segment
 than divided-by-raw-distance.
 """
 
-from std.math import sqrt, acos, isfinite, pow
+from std.math import sqrt, isfinite, pow
+from geometry.trig import acos
 from .vec import Real, WorldType, PadW, Vec3, dot, length, length_sq, normalize, cross
 from .quat import Quat
 from .motor import Motor3

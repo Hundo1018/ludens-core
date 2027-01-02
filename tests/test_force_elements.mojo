@@ -17,7 +17,8 @@
      flat (coplanar) hull raises.
 """
 
-from std.math import pi, sin, cos, isfinite
+from std.math import pi, isfinite
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from geometry.quat import Quat

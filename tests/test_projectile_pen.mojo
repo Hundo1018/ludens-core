@@ -18,7 +18,8 @@
      a 1 m wall is not penetrated; ricochet off (0 degrees) stops a graze.
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, length
 from physics.rigid6 import QuatBody6, Inertia3

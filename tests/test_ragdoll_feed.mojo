@@ -1,6 +1,7 @@
 # tier: integration
 # ROADMAP 17.2: a ragdoll's drives alone against the same drives helped by inverse dynamics, on the same animation.
-from std.math import sin, cos, acos, sqrt, isfinite
+from std.math import sqrt, isfinite
+from geometry.trig import acos, cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot, cross, length
 from geometry.quat import Quat

@@ -48,7 +48,8 @@ cause and the removal); the per-case functions stay because they keep each
 case's lists out of the others' scope.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from std.random import seed, random_float64
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length, dot, normalize, cross

@@ -23,7 +23,7 @@ Predictions, written before the run:
 Measured: recorded in the run output and the ROADMAP 17.61 progress note.
 """
 
-from std.math import sin
+from geometry.trig import sin
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid import MacFluid2

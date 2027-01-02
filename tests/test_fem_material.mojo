@@ -17,7 +17,8 @@
      peak (its energy flattens toward collapse) while Neo-Hookean's grows.
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from geometry.mat import Mat3

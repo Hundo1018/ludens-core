@@ -15,7 +15,8 @@ Extreme: nothing within reach, ground exactly beyond reach, mount below the
 surface (starts solid), a ray grazing a vertical face."""
 
 from harness.runner import Suite
-from std.math import tan, cos, sin
+from std.math import tan
+from geometry.trig import cos, sin
 from geometry.vec import Real, Vec3, dot
 from physics.rigid6 import Inertia3, QuatBody6
 from physics.solver6 import ContactScene6

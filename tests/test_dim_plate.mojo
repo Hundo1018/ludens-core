@@ -99,7 +99,8 @@ them on a plane of any orientation, on either side of it.
      leaves the plane.
 """
 
-from std.math import atan2, sqrt, sin, cos, tan
+from std.math import atan2, sqrt, tan
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

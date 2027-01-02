@@ -18,7 +18,8 @@
      hit-stop freezes for exactly the given ticks.
 """
 
-from std.math import exp, sqrt, cos, sin, isfinite
+from std.math import exp, sqrt, isfinite
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

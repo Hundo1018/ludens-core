@@ -19,7 +19,8 @@ per-element `StableNeoHookean`).
      two variants are equal at rest (no load, no motion).
 """
 
-from std.math import cos, sin, sqrt, pi
+from std.math import sqrt, pi
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3
 from physics.fem import FemBody, make_beam

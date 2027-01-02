@@ -17,7 +17,8 @@
      snapshot whose round part is damaged is refused.
 """
 
-from std.math import sin, cos, pi
+from std.math import pi
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat

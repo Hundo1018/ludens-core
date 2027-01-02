@@ -26,7 +26,8 @@ Extreme:
 Every wall is 100 m wide, so a body can only reach x > 0.05 through it (but see `_train`).
 """
 
-from std.math import sqrt, sin, cos
+from std.math import sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from geometry.quat import Quat

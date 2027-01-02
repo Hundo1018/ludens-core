@@ -16,7 +16,7 @@ hair (`fem_scene.point_contact`).
   8. An FEM block rests on both windings.
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, length
 from physics.rigid6 import QuatBody6, Inertia3

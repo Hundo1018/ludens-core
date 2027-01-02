@@ -54,7 +54,8 @@ volume conservation.
 
 from harness.runner import Suite
 from geometry.vec import Real
-from std.math import sin, cos, sqrt
+from std.math import sqrt
+from geometry.trig import sin, cos
 from physics.mac_levelset import LevelSetWater2
 from physics.mac_levelset_particles import LevelSetParticles
 from physics.mac_levelset3 import LevelSetWater3

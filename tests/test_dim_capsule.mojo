@@ -19,7 +19,8 @@
      of 60 mixed shapes give one hash.
 """
 
-from std.math import isfinite, sin, cos, sqrt
+from std.math import isfinite, sqrt
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from geometry.quat import Quat

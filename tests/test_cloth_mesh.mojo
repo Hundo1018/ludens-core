@@ -15,7 +15,8 @@
      triangles).
 """
 
-from std.math import sqrt, cos, sin
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec3, dot
 from diag.counters import Counters

@@ -39,7 +39,8 @@ step of free fall plus that lag.
 
 from harness.runner import Suite
 from geometry.vec import Real
-from std.math import sin, sqrt
+from std.math import sqrt
+from geometry.trig import sin
 from physics.mac_levelset import LevelSetWater2
 
 comptime PI: Real = 3.141592653589793

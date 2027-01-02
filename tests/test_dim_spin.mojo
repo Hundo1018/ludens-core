@@ -14,7 +14,8 @@
   5. Those landings and those of boards add no energy: at most 3 % in a tick.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, dot
 from geometry.quat import Quat

@@ -20,7 +20,8 @@
      section can be faster than anything moves, and takes no body in.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2, Vec3, cross
 from geometry.aabb import AABB

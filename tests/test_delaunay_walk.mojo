@@ -12,7 +12,7 @@ location by walk, parity with `delaunay`).
      expected to win by a widening margin as n grows).
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from std.time import perf_counter_ns
 from harness.runner import Suite
 from geometry.vec import Real, Vec2

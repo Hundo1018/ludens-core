@@ -16,7 +16,8 @@ farthest.
      and 0.5 mm apart.
 """
 
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from harness.runner import Suite
 from geometry.vec import Real, Vec2
 from physics2d.distance2d import distance

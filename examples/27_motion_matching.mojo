@@ -9,7 +9,7 @@ Run:
     pixi run mojo run -I build examples/27_motion_matching.mojo
 """
 
-from std.math import sin
+from geometry.trig import sin
 from geometry.vec import Real, Vec2, Vec3
 from procedural.motion_match import MotionTrack, MotionMatchDB, MotionMatcher
 

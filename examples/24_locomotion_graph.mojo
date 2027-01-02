@@ -13,7 +13,7 @@ Run:
     pixi run mojo run -I build examples/24_locomotion_graph.mojo
 """
 
-from std.math import sin, cos
+from geometry.trig import sin, cos
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from geometry.motor import Motor3

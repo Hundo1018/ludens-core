@@ -1,4 +1,4 @@
-# tier: component  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
+# tier: component
 """Byte differences of single fields (ROADMAP 17.43): what an undo step keeps of an edited row.
 
   1. One changed field is one record, named by its path; writing it back leaves the other fields as they are now.

@@ -22,7 +22,8 @@ The numbers of the free runs are not printed: they differ between CPUs.
 """
 from harness.runner import Suite
 from geometry.vec import Real
-from std.math import cos, sin, sqrt
+from std.math import sqrt
+from geometry.trig import cos, sin
 from physics.mac_levelset import LevelSetWater2
 from physics.mac_levelset3 import LevelSetWater3
 from physics.mac_levelset_particles import LevelSetParticles

@@ -18,7 +18,8 @@ exact Navier-Stokes solution whose amplitude decays as exp(-2 nu k^2 t)
      nu dt / dx^2 = 1/4 raise; a fluid at rest stays at rest.
 """
 
-from std.math import pi, sin, cos, log
+from std.math import pi, log
+from geometry.trig import sin, cos
 from harness.runner import Suite
 from geometry.vec import Real
 from physics.mac_fluid import MacFluid2
