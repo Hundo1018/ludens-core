@@ -16,6 +16,7 @@ tests/test_active_edges.mojo	  speed #  n #  vx without flags #  with #  max|vy|
 tests/test_active_edges.mojo	  wall at x = #: final x #  vx #
 tests/test_anim_compress.mojo	  tolerance #: keys #  max error at frames #
 tests/test_bike.mojo	balanced at # m/s #  at # m/s #
+tests/test_box_poisson.mojo	#-D bodies #  most iters #  worst residual in Float# #
 tests/test_capi.mojo	  gen_bindings: up to date (# functions);  rust host hash #  c host hash #
 tests/test_ccd_gate.mojo	  #-body train at # m/s: crossed # | # bodies, CCD off: crossed # | largest speed # off #
 tests/test_ccd_gate.mojo	  debris of six cubes: at least # fragments each; crossed the wall with CCD # , without #
