@@ -2554,7 +2554,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_energy.mojo ---
 [PASS] dim_energy - 84 / 84 checks
 --- tests/test_dim_events.mojo ---
-[PASS] dim_events - 91 / 91 checks
+[PASS] dim_events - 95 / 95 checks
 --- tests/test_dim_extreme.mojo ---
 [PASS] dim_extreme - 63 / 63 checks
 --- tests/test_dim_face.mojo ---
@@ -2598,7 +2598,7 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 --- tests/test_dim_rest.mojo ---
 [PASS] dim_rest - 148 / 148 checks
 --- tests/test_dim_rim.mojo ---
-[PASS] dim_rim - 32 / 32 checks
+[PASS] dim_rim - 33 / 33 checks
 --- tests/test_dim_roll_rest.mojo ---
 [PASS] dim_roll_rest - 9 / 9 checks
 --- tests/test_dim_round.mojo ---
