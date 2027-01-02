@@ -128,6 +128,10 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
     # ten boxes that landed at 4 to 9 m/s stood up to 2 cm aside, with 0.1 less
     # than 1 cm; a pile at rest costs the same.
     var block_hit_speed: Real
+    # #398: how many more sweeps the contacts that take such a blow get. The
+    # blow at the foot of a stack goes up it within one step, and `iters`
+    # sweeps leave the rest of it to the next step.
+    var blow_iters: Int
     # ROADMAP 17.19: in contact and core joint rows every dynamic body acts
     # with at least (heaviest body of its contact / joint group) / R -- a
     # heavy box on a light one no longer crushes it into the floor and a
@@ -176,6 +180,7 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
         self.max_contacts = 0
         self.contact_solver = .per_point
         self.block_hit_speed = 0.1
+        self.blow_iters = 4
         self.max_mass_ratio = MASS_RATIO_DEFAULT
         self.stiffen_loaded = True
         # ROADMAP 17.19 / 17.100 item 7: on by default (bench_trimesh 4 x 2:
@@ -216,6 +221,8 @@ struct SolverConfig(Copyable, ImplicitlyCopyable, Movable):
             raise Error("SolverConfig.validated: zeta must be >= 0")
         if not (self.block_hit_speed >= 0):
             raise Error("SolverConfig.validated: block_hit_speed must be >= 0")
+        if self.blow_iters < 0:
+            raise Error("SolverConfig.validated: blow_iters must be >= 0")
         if self.max_mass_ratio != 0 and not (self.max_mass_ratio >= 1):
             raise Error("SolverConfig.validated: max_mass_ratio must be 0 (off) or >= 1")
         return self

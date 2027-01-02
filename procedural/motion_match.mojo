@@ -82,14 +82,6 @@ def feature_dim(feet_count: Int, horizons: Int) -> Int:
     return 5 * feet_count + 2 + 4 * horizons
 
 
-def _clamp(i: Int, frames: Int) -> Int:
-    if i < 0:
-        return 0
-    if i > frames - 1:
-        return frames - 1
-    return i
-
-
 def _to_facing(t: MotionTrack, f: Int, dx: Real, dz: Real) -> Tuple[Real, Real]:
     """A ground vector in frame f's facing frame: u along the facing, v to its left."""
     var fx = t.facing[2 * f]
@@ -109,8 +101,8 @@ def raw_feature(t: MotionTrack, f: Int, horizons: List[Real]) -> List[Real]:
         out.append(rel[0])
         out.append(t.feet[base + 1] - t.hip[3 * f + 1])
         out.append(rel[1])
-        var a = _clamp(f - 1, t.frames)
-        var b = _clamp(f + 1, t.frames)
+        var a = (f - 1).clamp(0, t.frames - 1)
+        var b = (f + 1).clamp(0, t.frames - 1)
         var dt = Real(b - a) / fps
         if b == a:
             dt = Real(1)
@@ -119,8 +111,8 @@ def raw_feature(t: MotionTrack, f: Int, horizons: List[Real]) -> List[Real]:
         var vel = _to_facing(t, f, (t.feet[vb] - t.feet[va]) / dt, (t.feet[vb + 2] - t.feet[va + 2]) / dt)
         out.append(vel[0])
         out.append(vel[1])
-    var a = _clamp(f - 1, t.frames)
-    var b = _clamp(f + 1, t.frames)
+    var a = (f - 1).clamp(0, t.frames - 1)
+    var b = (f + 1).clamp(0, t.frames - 1)
     var dt = Real(b - a) / fps
     if b == a:
         dt = Real(1)
@@ -132,7 +124,7 @@ def raw_feature(t: MotionTrack, f: Int, horizons: List[Real]) -> List[Real]:
     out.append(hv[0])
     out.append(hv[1])
     for s in horizons:
-        var i = _clamp(f + Int(s * fps + Real(0.5)), t.frames)
+        var i = (f + Int(s * fps + Real(0.5))).clamp(0, t.frames - 1)
         var pos = _to_facing(t, f, t.hip[3 * i] - hx, t.hip[3 * i + 2] - hz)
         var dir = _to_facing(t, f, t.facing[2 * i], t.facing[2 * i + 1])
         out.append(pos[0])
