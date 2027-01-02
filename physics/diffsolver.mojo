@@ -61,6 +61,7 @@ with those of the last frame.
 from std.math import sqrt
 from scheduler.dispatch import Dispatch, Task, dispatch_for
 from geometry.vec import Real, Vec3, dot
+from geometry.spin import FINEST, MOST_PARTS, turns_fast
 from geometry.field import SolverField, RealF, BatchReal
 from geometry.field3 import V3, QF, relu, relu_k, clamp_sym, clamp_sym_k, length, tangent_basis_f
 from collision.collider_set import SPEC_BASE, ColliderSet, Pose3, ShapeDesc, ShapeKind
@@ -162,7 +163,8 @@ struct DiffBody[F: SolverField](Copyable, Movable):
 
     def gyrate(mut self, moment: V3[Self.F], inv_moment: V3[Self.F], h: Self.F):
         """The rate after `h` without a torque: `rigid6.lgvci_rate`, whose fixed
-        point runs in each lane until that lane has converged."""
+        point runs in each lane until that lane has converged; a lane that
+        turns too far for it gets `_split_turns`."""
         comptime V = V3[Self.F]
         if self.is_sphere():
             return
@@ -176,6 +178,11 @@ struct DiffBody[F: SolverField](Copyable, Movable):
         var g = pi * h
         var f = wb * h
         var open = List[Int](length=Self.F.LANES, fill=1)
+        var fast = List[Int](length=Self.F.LANES, fill=0)
+        for k in range(Self.F.LANES):
+            if turns_fast(pi.lane(k), moment.lane(k), h.lane(k)):
+                fast[k] = 1
+                open[k] = 0
         for _ in range(5):
             var ab = _rotation_series(f)
             # the axial vector of F Jd - Jd Ft, F = 1 + a [f] + b [f]^2
@@ -205,7 +212,10 @@ struct DiffBody[F: SolverField](Copyable, Movable):
         # the momentum in the turned frame: Ft pi
         var ab = _rotation_series(f)
         var c = f.cross(pi)
-        pi = pi - c * ab[0] + f.cross(c) * ab[1]
+        var turned = pi - c * ab[0] + f.cross(c) * ab[1]
+        if 1 in fast:
+            turned = V.pick([turned, _split_turns(pi, moment, inv_moment, h)], fast)
+        pi = turned
         self.omega = self.q.rotate(V(pi.x * inv_moment.x, pi.y * inv_moment.y, pi.z * inv_moment.z))
 
     def act(self, local: V3[Self.F]) -> V3[Self.F]:
@@ -213,6 +223,58 @@ struct DiffBody[F: SolverField](Copyable, Movable):
 
     def to_local(self, p: V3[Self.F]) -> V3[Self.F]:
         return self.q.conjugate().rotate(p - self.pos)
+
+
+def _split_turns[F: SolverField](momentum: V3[F], moment: V3[F], inv_moment: V3[F], h: F) -> V3[F]:
+    """The momentum in body axes after `h`: `spin.free_turn` without the pose.
+    The turns about the momentum leave it as it is. A part is also short enough
+    for `_rotation_series`. What is chosen from the numbers (the middle axis,
+    how many parts) has no derivative."""
+    comptime V = V3[F]
+    var middle = List[Int]()
+    var first = List[Vec3]()
+    var parts = List[Int]()
+    var share = List[Real]()
+    var most = 1
+    for k in range(F.LANES):
+        var free = inv_moment.lane(k)
+        var l = momentum.lane(k)
+        var per = max(min(free[0], free[1]), min(max(free[0], free[1]), free[2]))
+        var top = max(free[0], max(free[1], free[2]))
+        middle.append(0 if free[0] == per else (1 if free[1] == per else 2))
+        var rest = abs(free - Vec3(per, per, per, 0))
+        var one = Vec3(0, 0, 1, 0)
+        if rest[0] >= rest[1] and rest[0] >= rest[2]:
+            one = Vec3(1, 0, 0, 0)
+        elif rest[1] >= rest[2]:
+            one = Vec3(0, 1, 0, 0)
+        first.append(one)
+        # the fastest that this energy lets the body turn is sqrt(2 E / I_min)
+        var step = h.lane(k)
+        var turn = max(sqrt(dot(l, l)) * per / FINEST, sqrt(dot(l, l * free) * top)) * step
+        var n = Int(min(turn, Real(MOST_PARTS - 1))) + 1 if turn == turn else 1
+        parts.append(n)
+        share.append(Real(1) / Real(n))
+        most = max(most, n)
+    var per = F.pick([inv_moment.x, inv_moment.y, inv_moment.z], middle)
+    var dt = h * F.lanes(share)
+    var rest = V((inv_moment.x - per) * dt, (inv_moment.y - per) * dt, (inv_moment.z - per) * dt)
+    var one = V.lanes(first)
+    var whole = V(rest.x * one.x, rest.y * one.y, rest.z * one.z)
+    var half = (rest - whole) * F.const(0.5)
+    var l = momentum
+    for part in range(most):
+        var now = l
+        for by in [half, whole, half]:
+            var f = V(by.x * now.x, by.y * now.y, by.z * now.z)
+            var ab = _rotation_series(f)
+            var c = f.cross(now)
+            now = now - c * ab[0] + f.cross(c) * ab[1]
+        var on = List[Int]()
+        for k in range(F.LANES):
+            on.append(Int(part < parts[k]))
+        l = V.pick([l, now], on)
+    return l
 
 
 def _rotation_series[F: SolverField](f: V3[F]) -> Tuple[F, F]:
