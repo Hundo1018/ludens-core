@@ -17,6 +17,7 @@ animator by dt and, per entity:
     root's horizontal translation from the pose.
 """
 
+from diag.bytes import fold
 from geometry.vec import Real, Vec3
 from ecs.storage import StorageBackend
 from ecs.component import ComponentType
@@ -98,12 +99,12 @@ struct Animators(Copyable, Movable):
         """FNV-1a over every animator's state index, clock and pose bits."""
         var x = h
         for k in range(len(self.graphs)):
-            x = (x ^ UInt64(self.graphs[k].current)) * 0x100000001B3
-            x = (x ^ UInt64(self.graphs[k].time.to_bits())) * 0x100000001B3
+            x = fold(x, UInt64(self.graphs[k].current))
+            x = fold(x, UInt64(self.graphs[k].time.to_bits()))
             for v in self.pos[k]:
-                x = (x ^ UInt64(v.to_bits())) * 0x100000001B3
+                x = fold(x, UInt64(v.to_bits()))
             for v in self.rot[k]:
-                x = (x ^ UInt64(v.to_bits())) * 0x100000001B3
+                x = fold(x, UInt64(v.to_bits()))
         return x
 
 

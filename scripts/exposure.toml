@@ -40,6 +40,7 @@
 "collision.trimesh" = { status = "exposed" }
 "collision.world_query" = { status = "exposed" }
 "diag.arena" = { status = "pending", issue = 159 }
+"diag.bytes" = { status = "exposed" }
 "diag.counters" = { status = "exposed" }
 "diag.draw" = { status = "internal", reason = "只經由已開放的模組使用（自動分類，待確認）" }
 "diag.invariant" = { status = "pending", issue = 159 }

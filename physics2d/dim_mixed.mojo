@@ -174,6 +174,7 @@ limit of `World._restitution` holds for a group across the worlds
 """
 
 from std.math import atan, round, sqrt, isfinite
+from diag.bytes import fold
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize, tangent_basis
 from geometry.quat import Quat, slerp
 from geometry.aabb import AABB
@@ -1198,7 +1199,6 @@ enum Meets(Equatable, ImplicitlyCopyable, Writable):
     case apart
     case across  # beside it in the plane, with its cross-section (`_Cross`)
     case face  # it lies on it, or is above it (`_Face`)
-
 
 
 # sides of a plane that a 3D body may lie on (`_Slice.sides`)
@@ -6494,17 +6494,17 @@ struct MixedWorld(Movable):
         """Every world and what is stored for the lowered entities."""
         var h = self.w3.hash()
         for pk in range(len(self.planes)):
-            h = (h ^ self.w2s[pk].hash()) * 0x100000001B3
+            h = fold(h, self.w2s[pk].hash())
         for k in range(len(self.entities)):
             var e = self.entities[k]
             if e.dim == 2:
-                h = (h ^ UInt64(e.plane)) * 0x100000001B3
+                h = fold(h, UInt64(e.plane))
             if e.dim == 2 and e.native == 3:
                 for x in [e.z, e.q.x, e.q.y, e.q.z, e.q.w, e.vz, e.wx, e.wy]:
                     h = _mix(h, x)
         for k in range(len(self.pending)):
             var r = self.pending[k]
-            h = (h ^ UInt64(r.index * 4 + r.dim + r.plane * 1048576)) * 0x100000001B3
+            h = fold(h, UInt64(r.index * 4 + r.dim + r.plane * 1048576))
         return h
 
 

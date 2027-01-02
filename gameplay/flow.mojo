@@ -13,6 +13,7 @@ the caller, e.g. objectives listening for flag events). `to_bytes` /
 raises (a save from a build where the flag meant something else).
 """
 
+from diag.bytes import put, take
 from ecs.schema import read_text
 
 comptime TICK_SIM = 1
@@ -127,14 +128,14 @@ struct Flags(Copyable, Movable):
 
     def to_bytes(self) -> List[UInt8]:
         var b = List[UInt8]()
-        _put(b, len(self.names))
+        put(b, len(self.names))
         for i in range(len(self.names)):
             var nb = self.names[i].as_bytes()
-            _put(b, len(nb))
+            put(b, len(nb))
             for c in nb:
                 b.append(c)
-            _put(b, self.kinds[i].code())
-            _put(b, self.values[i])
+            put(b, self.kinds[i].code())
+            put(b, self.values[i])
         return b^
 
     def load(mut self, b: List[UInt8]) raises:
@@ -153,17 +154,5 @@ struct Flags(Copyable, Movable):
             self.values[i] = v
 
 
-def _put(mut b: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(b: List[UInt8], mut at: Int) raises -> Int:
-    if at + 8 > len(b):
-        raise Error("flow: truncated state")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[at + k]) << UInt64(8 * k)
-    at += 8
-    return Int(u)
+    return take[DType.int](b, at, "flow: truncated state")

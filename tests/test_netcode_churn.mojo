@@ -10,6 +10,7 @@ included.
 
 from std.math import sin, isfinite
 from harness.runner import Suite
+from diag.bytes import put
 from geometry.vec import Real, Vec3, length
 from physics.body_set import BodyId
 from physics.body_set import CcdMode
@@ -20,7 +21,7 @@ from collision.contact_events import ContactPhase
 from scheduler.rng import SplitMix64, range_f
 from gameplay.netcode import (
     ClockSync, PlayerInput, InputLog, NetSim, NetPeer, LockstepPeer, RollbackPeer, SnapshotServer, SnapshotClient, SimLink,
-    run_offline, fnv_bodies, put_int, get_int,
+    run_offline, fnv_bodies, get_int,
 )
 
 comptime NP = 3
@@ -151,19 +152,19 @@ struct RangeSim(NetSim):
 
     def save(self) -> List[UInt8]:
         var out = List[UInt8]()
-        put_int(out, self.t)
-        put_int(out, Int(self.rng.state >> 1))  # put_int is signed: the state goes in two parts
-        put_int(out, Int(self.rng.state & 1))
-        put_int(out, self.broken)
-        put_int(out, self.fired)
-        put_int(out, self.through)
+        put(out, self.t)
+        put(out, Int(self.rng.state >> 1))  # an Int is signed: the state goes in two parts
+        put(out, Int(self.rng.state & 1))
+        put(out, self.broken)
+        put(out, self.fired)
+        put(out, self.through)
         for l in [self.men.copy(), self.crates.copy(), self.shots.copy()]:
-            put_int(out, len(l))
+            put(out, len(l))
             for id in l:
-                put_int(out, id.slot)
-                put_int(out, Int(id.gen))
+                put(out, id.slot)
+                put(out, Int(id.gen))
         for b in self.born:
-            put_int(out, b)
+            put(out, b)
         out.extend(scene_to_bytes(self.scene))
         return out^
 

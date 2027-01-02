@@ -26,6 +26,7 @@ are `origin + local`, with `origin` held in f64 (a `WorldPos`, `Rebaser.origin`)
 """
 
 from std.math import floor, sqrt, isfinite
+from diag.bytes import put, take
 from geometry.vec import Real, Vec3
 from geometry.quat import Quat
 from physics.body_set import BodyId
@@ -331,28 +332,12 @@ def _insert_sorted(mut l: List[Int], k: Int):
 
 # ---------------------------------------------------------- save / restore
 
-def _put64(mut out: List[UInt8], v: UInt64):
-    for k in range(8):
-        out.append(UInt8((v >> UInt64(8 * k)) & 0xFF))
-
-
 def _get64(data: List[UInt8], mut pos: Int) raises -> UInt64:
-    if pos + 8 > len(data):
-        raise Error("large world blob truncated")
-    var v = UInt64(0)
-    for k in range(8):
-        v |= UInt64(data[pos + k]) << UInt64(8 * k)
-    pos += 8
-    return v
-
-
-def _putf(mut out: List[UInt8], f: Float64):
-    _put64(out, UInt64(f.to_bits()))
+    return take[DType.uint64](data, pos, "large world blob truncated")
 
 
 def _getf(data: List[UInt8], mut pos: Int) raises -> Float64:
-    var u = _get64(data, pos)
-    return Pointer(to=u).unsafe_bitcast[Float64]()[]
+    return Float64(from_bits=_get64(data, pos))
 
 
 comptime _MAGIC = UInt64(0x31444C524F574C4C)  # "LLWORLD1"
@@ -362,17 +347,17 @@ def save_large_world[S: CoordStrategy](scene: ContactScene6[QuatBody6], rb: Reba
     """Origin, rebase log and the exact scene snapshot (17.16's
     `scene_to_bytes`): enough to continue bit-for-bit."""
     var out = List[UInt8]()
-    _put64(out, _MAGIC)
-    _putf(out, rb.origin.x)
-    _putf(out, rb.origin.y)
-    _putf(out, rb.origin.z)
-    _put64(out, UInt64(len(rb.log)))
+    put(out, _MAGIC)
+    put(out, Float64(rb.origin.x))
+    put(out, Float64(rb.origin.y))
+    put(out, Float64(rb.origin.z))
+    put(out, UInt64(len(rb.log)))
     for e in rb.log:
-        _put64(out, UInt64(e.tick))
+        put(out, UInt64(e.tick))
         for c in range(3):
-            _putf(out, Float64(e.d[c]))
+            put(out, Float64(e.d[c]))
     var body = scene_to_bytes(scene)
-    _put64(out, UInt64(len(body)))
+    put(out, UInt64(len(body)))
     out.extend(body^)
     return out^
 

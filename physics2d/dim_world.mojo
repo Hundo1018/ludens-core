@@ -41,7 +41,8 @@ position (`match_points`).
 """
 
 from std.math import sqrt, isfinite
-from std.memory import ArcPointer, bitcast
+from std.memory import ArcPointer
+from diag.bytes import FNV_OFFSET, fnv1a
 from geometry.vec import WorldType, Real, Vec2, Vec3, PadW, dot, cross, tangent_basis
 from geometry.quat import Quat
 from geometry.aabb import AABB
@@ -527,12 +528,7 @@ def man_id[D: Int](m: ManT[D], k: Int) -> UInt32:
 
 @always_inline
 def _mix(h: UInt64, x: Real) -> UInt64:
-    var r = h
-    var bits = UInt64(bitcast[DType.uint32, 1](Float32(x)))
-    for _ in range(4):
-        r = (r ^ (bits & 0xFF)) * 0x100000001B3
-        bits >>= 8
-    return r
+    return fnv1a(Float32(x).as_bytes[endian=.little](), h)
 
 
 # ----------------------------------------------------------------------
@@ -799,8 +795,6 @@ enum Place(Equatable, ImplicitlyCopyable, Writable):
     case static  # in the tree of the static bodies
     case sleep  # in the tree of the sleeping bodies
     case move  # in the sweep
-
-
 
 
 @always_inline
@@ -4327,7 +4321,7 @@ struct World[D: Int](Movable):
         """FNV-1a over every live body's centre, rotation and velocities
         (float32 bits); for D = 2 the same bytes in the same order as
         `World2.hash`."""
-        var h: UInt64 = 0xCBF29CE484222325
+        var h = FNV_OFFSET
         for i in range(len(self.alive)):
             if not self.alive[i]:
                 continue

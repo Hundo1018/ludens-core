@@ -1,4 +1,4 @@
-# tier: unit
+# tier: unit  (override: diag.bytes only writes the module's save bytes, it is not a second package under test)
 """Gameplay rules: attributes, tags, effects, damage (ROADMAP 17.70).
 
   1. Ordinary: a +20 % speed buff for 300 ticks raises 5.000 to 6.000 and

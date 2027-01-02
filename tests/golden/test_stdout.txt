@@ -3152,5 +3152,7 @@ hierarchy script archetype cycles refused 471 entities removed 405
 [PASS] rays on a heightfield's grid lines - 37 / 37 checks
 --- tests/test_soft_load.mojo ---
 [PASS] loads on soft bodies - 22 / 22 checks
+--- tests/test_bytes.mojo ---
+[PASS] bytes - 10 / 10 checks
 --- tests/test_soft_on_board.mojo ---
 [PASS] soft_on_board - 26 / 26 checks

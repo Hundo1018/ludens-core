@@ -50,5 +50,4 @@ def f64_bits(x: Float64) -> Int:
 
 
 def f64_from_bits(i: Int) -> Float64:
-    var u = UInt64(i)
-    return Pointer(to=u).unsafe_bitcast[Float64]()[]
+    return Float64(from_bits=UInt64(i))

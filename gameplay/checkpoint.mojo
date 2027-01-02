@@ -30,6 +30,7 @@ build with another flag order loads; the `changed` list stays empty (a
 restore is not a gameplay change).
 """
 
+from diag.bytes import fnv1a, put, take
 from physics.rigid6 import QuatBody6
 from physics.solver6 import ContactScene6
 from physics.serialize import scene_to_bytes, scene_from_bytes
@@ -80,38 +81,38 @@ struct GameFlow(Copyable, Movable):
 
     def to_bytes(self) -> List[UInt8]:
         var b = List[UInt8]()
-        _put(b, self.tick)
-        _put(b, Int(self.rng.state))
-        _put(b, Int(self.rng.inc))
-        _put(b, len(self.stack.stack))
+        put(b, self.tick)
+        put(b, Int(self.rng.state))
+        put(b, Int(self.rng.inc))
+        put(b, len(self.stack.stack))
         for st in self.stack.stack:
-            _put(b, st.id)
-            _put(b, st.ticks)
+            put(b, st.id)
+            put(b, st.ticks)
         _put_blob(b, self.flags.to_bytes())
         ref o = self.objectives
-        _put(b, o.mode.code())
-        _put(b, len(o.objs))
+        put(b, o.mode.code())
+        put(b, len(o.objs))
         for i in range(len(o.objs)):
-            _put(b, o.objs[i].event_type)
-            _put(b, o.objs[i].target)
-            _put(b, o.objs[i].progress)
-            _put(b, Int(o.objs[i].optional))
-            _put(b, Int(o.objs[i].done))
-            _put(b, len(o.prereq[i]))
+            put(b, o.objs[i].event_type)
+            put(b, o.objs[i].target)
+            put(b, o.objs[i].progress)
+            put(b, Int(o.objs[i].optional))
+            put(b, Int(o.objs[i].done))
+            put(b, len(o.prereq[i]))
             for p in o.prereq[i]:
-                _put(b, p)
-        _put(b, len(o.completed))
+                put(b, p)
+        put(b, len(o.completed))
         for c in o.completed:
-            _put(b, c)
-        _put(b, len(self.inventories))
+            put(b, c)
+        put(b, len(self.inventories))
         for ref inv in self.inventories:
-            _put(b, len(inv.item))
+            put(b, len(inv.item))
             for s in range(len(inv.item)):
-                _put(b, inv.item[s])
-                _put(b, inv.count[s])
-            _put(b, len(inv.stack_limit))
+                put(b, inv.item[s])
+                put(b, inv.count[s])
+            put(b, len(inv.stack_limit))
             for l in inv.stack_limit:
-                _put(b, l)
+                put(b, l)
         return b^
 
     @staticmethod
@@ -169,11 +170,11 @@ struct GameFlow(Copyable, Movable):
 
 def take_checkpoint(flow: GameFlow, scene: ContactScene6[QuatBody6]) -> List[UInt8]:
     var b = List[UInt8]()
-    _put(b, _CKP_MAGIC)
-    _put(b, CHECKPOINT_FORMAT)
+    put(b, _CKP_MAGIC)
+    put(b, CHECKPOINT_FORMAT)
     _put_blob(b, flow.to_bytes())
     _put_blob(b, scene_to_bytes(scene))
-    _put(b, Int(_fnv(b, len(b))))
+    put(b, fnv1a(b))
     return b^
 
 
@@ -191,7 +192,7 @@ def restore_checkpoint(blob: List[UInt8]) raises -> Restored:
         raise Error("checkpoint: truncated")
     var end = len(blob) - 8
     var at_sum = end
-    if UInt64(_get(blob, at_sum)) != _fnv(blob, end):
+    if UInt64(_get(blob, at_sum)) != fnv1a(Span(blob)[:end]):
         raise Error("checkpoint: checksum mismatch")
     var at = 0
     if _get(blob, at) != _CKP_MAGIC:
@@ -219,27 +220,8 @@ def respawn(blob: List[UInt8], current: GameFlow, keep: Int) raises -> Restored:
     return r^
 
 
-def _fnv(b: List[UInt8], n: Int) -> UInt64:
-    var h = UInt64(0xCBF29CE484222325)
-    for k in range(n):
-        h = (h ^ UInt64(b[k])) * 0x100000001B3
-    return h
-
-
-def _put(mut b: List[UInt8], v: Int):
-    var u = UInt64(v)
-    for k in range(8):
-        b.append(UInt8((u >> UInt64(8 * k)) & 0xFF))
-
-
 def _get(b: List[UInt8], mut at: Int) raises -> Int:
-    if at + 8 > len(b):
-        raise Error("checkpoint: truncated")
-    var u = UInt64(0)
-    for k in range(8):
-        u |= UInt64(b[at + k]) << UInt64(8 * k)
-    at += 8
-    return Int(u)
+    return take[DType.int](b, at, "checkpoint: truncated")
 
 
 def _count(b: List[UInt8], mut at: Int) raises -> Int:
@@ -251,20 +233,16 @@ def _count(b: List[UInt8], mut at: Int) raises -> Int:
 
 
 def _put_blob(mut b: List[UInt8], data: List[UInt8]):
-    _put(b, len(data))
-    for c in data:
-        b.append(c)
+    put(b, len(data))
+    b.extend(Span(data))
 
 
 def _get_blob(b: List[UInt8], mut at: Int) raises -> List[UInt8]:
     var n = _get(b, at)
     if n < 0 or at + n > len(b):
         raise Error("checkpoint: truncated section")
-    var out = List[UInt8](capacity=n)
-    for k in range(n):
-        out.append(b[at + k])
     at += n
-    return out^
+    return List(Span(b)[at - n : at])
 
 
 def save_checkpoint(flow: GameFlow, scene: ContactScene6[QuatBody6]) -> List[UInt8]:
