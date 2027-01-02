@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """Cumulant collision on D3Q27, periodic (ROADMAP 17.60,
 `fluid.lbm_cumulant`).
 
