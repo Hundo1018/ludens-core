@@ -1,6 +1,6 @@
 # tier: integration
 """2D distance, casts and world queries (ROADMAP 17.106): `physics2d.distance2d`,
-`physics2d.query2d`, slope tiles and one-way bodies.
+`physics2d.dim_query`, slope tiles and one-way bodies.
 
   1. Distance: two circles 3 m apart (radii 0.5 + 1) = 1.5; box to box gap
      0.25; overlapping cores report `overlap` with core distance 0.
@@ -27,7 +27,7 @@ from physics2d.distance2d import distance, cast, CAST_TOLERANCE
 from physics2d.dim_world import World
 from physics2d.motion import Motion
 from physics2d.tile2d import TileGrid2, Tile
-from physics2d.query2d import raycast, cast_shape, overlap_aabb, overlap_shape, overlap_tiles
+from physics2d.dim_query import raycast, cast_shape, overlap_aabb, overlap_shape, overlap_tiles
 
 comptime DT: Real = 1.0 / 60.0
 

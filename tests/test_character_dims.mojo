@@ -6,6 +6,7 @@ The same course is built twice from one list of boxes: as static bodies of a
 get the same inputs, and every tick their feet, modes and grounding are
 compared. Nothing in the course depends on z, so they must agree up to how
 near each scene's sweep stops (`distance2d.CAST_TOLERANCE`, 1 mm, in 2D).
+The same 3D course in a `World[3]` is compared with the `ContactScene6` one.
 
   1. Courses: flat ground, a 0.2 m step up and off it, a 20-degree ramp up
      and down, a 60-degree ramp that stops it, a wall, jumps (held, tapped,
@@ -32,6 +33,7 @@ from physics.solver6 import ContactScene6
 from physics2d.dim_world import World
 from physics2d.motion import Motion
 from physics2d.shape2d import Poly2, Rot2
+from physics2d.shape3d import Shape3
 from physics2d.tile2d import Tile, TileGrid2
 
 comptime DT: Real = 1.0 / 60.0
@@ -156,6 +158,13 @@ def deep(c: Course) raises -> ContactScene6[QuatBody6]:
     return sc^
 
 
+def deep_world(c: Course) raises -> World[3]:
+    var w = World[3](Vec3(0, G, 0, 0))
+    for b in c.blocks:
+        _ = w.add_body(Shape3.box(b.hx, b.hy, 4), Vec3(b.x, b.y, 0, 0), Quat.from_axis_angle(Vec3(0, 0, 1, 0), b.turn), Motion.static)
+    return w^
+
+
 def ground() -> Block:
     return Block(0, -1, 30, 1, 0)
 
@@ -199,21 +208,32 @@ def main() raises:
         var a = drive[2](ws, c)
         var b = drive[3](sc, c)
         var far = Real(0)
-        var when = -1
         var modes = 0
         for k in range(c.ticks):
             var d = max(abs(a.x[k] - b.x[k]), abs(a.y[k] - b.y[k]))
             if d > far:
                 far = d
-                when = k
             if a.mode[k] != b.mode[k] or a.ground[k] != b.ground[k]:
                 modes += 1
         var e = c.ticks - 1
-        print(" ", c.name, "| 2D", a.x[e], a.y[e], "| 3D", b.x[e], b.y[e], "| apart", far, "at tick", when, "| modes differ", modes, "| z", b.off)
+        print(" ", c.name, "| 2D", a.x[e], a.y[e], "| 3D", b.x[e], b.y[e], "| apart", far, "| modes differ", modes, "| z", b.off)
         s.check(far <= c.near, c.name + ": the feet stay together")
         s.check(modes <= 2, c.name + ": the same modes and grounding, but for 2 ticks")
         s.check(a.climbs == b.climbs and a.vaults == b.vaults, c.name + ": as many climbs and vaults")
         s.check(b.off < 1e-6, c.name + ": 3D stays at z = 0")
+        # the same 3D course in a `World[3]`
+        var w3 = deep_world(c)
+        var ws3 = WorldWalk(w3)
+        var d3 = drive[3](ws3, c)
+        far = 0
+        modes = 0
+        for k in range(c.ticks):
+            far = max(far, max(abs(d3.x[k] - b.x[k]), abs(d3.y[k] - b.y[k])))
+            modes += Int(d3.mode[k] != b.mode[k] or d3.ground[k] != b.ground[k])
+        print("    World[3]", d3.x[e], d3.y[e], "| apart", far, "| modes differ", modes, "| z", d3.off)
+        s.check(far <= c.near, c.name + ": the same in a World[3]")
+        s.check(modes <= 2 and d3.climbs == b.climbs and d3.vaults == b.vaults, c.name + ": with the same modes, climbs and vaults")
+        s.check(d3.off < 1e-3, c.name + ": and stays at z = 0")
     extreme(s)
     s.finish()
 

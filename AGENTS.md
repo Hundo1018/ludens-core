@@ -9,7 +9,7 @@ ludens-core:以 Mojo 寫的遊戲引擎核心(ECS、碰撞、6-DOF 剛體、軟�
 
 2D 與 3D 是同一份程式的編譯期維度參數 `D`,不是兩套程式;每個實體各自設維度,執行期可降一維(取投影的影子)或升回原維度
 (ROADMAP 17.107,`docs/design/17.107-dimension-param.md`)。新的剛體、形狀、接觸、關節、查詢、角色程式依 `D` 寫一份;
-不要新增只有 2D 或只有 3D 的平行實作,`physics2d/query2d` 仍只有 2D,不要在上面加功能(它會被 `D = 2` 的特化取代)。
+不要新增只有 2D 或只有 3D 的平行實作;`World[D]` 的查詢是 `physics2d/dim_query`,角色走在 `World[D]` 上用 `gameplay/world_walk`。
 
 ## 找功能
 

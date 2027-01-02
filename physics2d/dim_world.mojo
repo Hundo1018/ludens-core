@@ -1239,6 +1239,8 @@ struct World[D: Int](Movable):
         comptime if Self.D == 3:
             if not self._has(rebind[Shape3](shape)):
                 raise Error("World.add_body: a hull, mesh or height field of another world (World.hull, mesh, field)")
+            if rebind[Shape3](shape).kind == ShapeKind.box and rebind[Shape3](shape).r != 0:
+                raise Error("World.add_body: a rounded box is for queries; a body can be a hull")
         if motion == Motion.dynamic and shape_is_ground[Self.D](shape):
             raise Error("World.add_body: a mesh or height field is static or kinematic")
         var md = shape_mass[Self.D](shape, density)

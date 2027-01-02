@@ -5,10 +5,10 @@ dimension (ROADMAP 17.107 step 4).
 They see the world through `WalkScene`: the first thing a capsule or a box
 meets along a way, what it overlaps, a ray, and how the bodies it touches
 move. `physics.solver6.ContactScene6` is one (`Dim = 3`);
-`gameplay.world_walk.WorldWalk` makes one of `physics2d.dim_world.World[2]`.
+`gameplay.world_walk.WorldWalk` makes one of `physics2d.dim_world.World[D]`.
 
-What a dimension does not have is empty there: a 3D scene has no tile cells
-and no one-way floors, so `cell` is -1 and `one_way` False.
+What a scene does not have is empty there: no 3D scene has tile cells, so
+`cell` is -1, and `ContactScene6` has no one-way floors, so `one_way` is False.
 """
 
 from geometry.quat import Quat

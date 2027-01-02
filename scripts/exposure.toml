@@ -320,7 +320,7 @@
 "physics2d.hull3" = { status = "pending", issue = 194 }
 "physics2d.shape3d" = { status = "pending", issue = 194 }
 "physics2d.distance2d" = { status = "pending", issue = 173 }
-"physics2d.query2d" = { status = "pending", issue = 173 }
+"physics2d.dim_query" = { status = "pending", issue = 173 }
 "physics2d.shape2d" = { status = "pending", issue = 173 }
 "physics2d.tile2d" = { status = "pending", issue = 173 }
 "procedural.anim" = { status = "pending", issue = 159 }
