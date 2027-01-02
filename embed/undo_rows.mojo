@@ -256,9 +256,6 @@ struct SleepState(Copyable, Equatable, ImplicitlyCopyable, Movable):
     var timer: Real
     var island: Int
 
-    def __eq__(self, o: Self) -> Bool:
-        return self.sleeping == o.sleeping and self.timer == o.timer and self.island == o.island
-
 
 def sleep_of(world: EmbedWorld, i: Int) -> SleepState:
     ref b = world.scene.bset
@@ -339,9 +336,6 @@ struct MaterialRow(Copyable, Equatable, ImplicitlyCopyable, Movable):
     @staticmethod
     def free() -> Self:
         return Self(-1, -1, 0)
-
-    def __eq__(self, o: Self) -> Bool:
-        return self.mu == o.mu and self.hz == o.hz and self.zeta == o.zeta
 
 
 struct Tables(Movable):

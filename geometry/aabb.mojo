@@ -1,12 +1,18 @@
 """Dimension-parametric axis-aligned bounding box.
 
 `AABB[2]` (alias `AABB2`) is used by the quadtree and 2D collision; `AABB[3]`
-(`AABB3`) by the octree and 3D collision. All overlap/containment tests are
-elementwise `comptime for` loops over `dim` lanes (SIMD `<=` collapses to a
-scalar `Bool` in this nightly, so it can't be used as a lane mask).
+(`AABB3`) by the octree and 3D collision. The overlap / containment tests
+compare all lanes at once (`gt` / `lt` give a lane mask) and leave the pad lane out.
 """
 
 from .vec import WorldType, Real, lane_min, lane_max, PadW
+
+
+def _any[dim: Int](var lanes: SIMD[DType.bool, PadW[dim]]) -> Bool:
+    """Whether one of the `dim` real lanes is set. A splat like `Vec3(2)` fills the pad lane, so it must not decide."""
+    comptime for i in range(dim, PadW[dim]):
+        lanes[i] = False
+    return lanes.reduce_or()
 
 
 @fieldwise_init
@@ -21,23 +27,14 @@ struct AABB[dim: Int](Copyable, ImplicitlyCopyable, Movable, Deinitable):
         return Self(center - half, center + half)
 
     def overlaps(self, o: Self) -> Bool:
-        comptime for i in range(Self.dim):
-            if self.min[i] > o.max[i] or o.min[i] > self.max[i]:
-                return False
-        return True
+        return not _any[Self.dim](self.min.gt(o.max) | o.min.gt(self.max))
 
     def contains_point(self, p: SIMD[WorldType, PadW[Self.dim]]) -> Bool:
-        comptime for i in range(Self.dim):
-            if p[i] < self.min[i] or p[i] > self.max[i]:
-                return False
-        return True
+        return not _any[Self.dim](p.lt(self.min) | p.gt(self.max))
 
     def contains(self, o: Self) -> Bool:
         """True if `o` is fully inside `self`."""
-        comptime for i in range(Self.dim):
-            if o.min[i] < self.min[i] or o.max[i] > self.max[i]:
-                return False
-        return True
+        return not _any[Self.dim](o.min.lt(self.min) | o.max.gt(self.max))
 
     def merge(self, o: Self) -> Self:
         return Self(lane_min(self.min, o.min), lane_max(self.max, o.max))

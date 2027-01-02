@@ -58,7 +58,7 @@ from std.collections import BinaryHeap
 
 
 @fieldwise_init
-struct TimerHandle(Copyable, ImplicitlyCopyable, Movable, Writable):
+struct TimerHandle(Copyable, Equatable, ImplicitlyCopyable, Movable, Writable):
     """Opaque timer identity -- the schedule sequence number. Sequence
     numbers are assigned once, monotonically, and never reused, so (unlike
     `ecs.entity.Entity`) no generation counter is needed to detect a stale
@@ -66,12 +66,6 @@ struct TimerHandle(Copyable, ImplicitlyCopyable, Movable, Writable):
     a live timer again."""
 
     var seq: Int
-
-    def __eq__(self, other: Self) -> Bool:
-        return self.seq == other.seq
-
-    def __ne__(self, other: Self) -> Bool:
-        return not (self == other)
 
     def write_to[W: Writer](self, mut w: W):
         w.write("TimerHandle(", self.seq, ")")

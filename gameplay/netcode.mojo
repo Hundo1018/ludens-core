@@ -105,12 +105,6 @@ struct PlayerInput(Copyable, ImplicitlyCopyable, Movable, Equatable):
     def neutral(tick: Int, player: Int) -> PlayerInput:
         return PlayerInput(tick, player, 0, 0, 0)
 
-    def __eq__(self, o: Self) -> Bool:
-        return self.tick == o.tick and self.player == o.player and self.mx == o.mx and self.mz == o.mz and self.buttons == o.buttons
-
-    def __ne__(self, o: Self) -> Bool:
-        return not self == o
-
     def same_action(self, o: PlayerInput) -> Bool:
         """Equal apart from the tick stamp (what prediction is judged by)."""
         return self.mx == o.mx and self.mz == o.mz and self.buttons == o.buttons

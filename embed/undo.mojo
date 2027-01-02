@@ -494,9 +494,6 @@ struct Snapshot(Copyable, Equatable, Movable):
         self.material = world.material.copy()
         self.material_gen = world.material_gen.copy()
 
-    def __eq__(self, o: Self) -> Bool:
-        return self.data == o.data and self.material == o.material and self.material_gen == o.material_gen
-
     def put_back(self, mut world: EmbedWorld) raises WorldError:
         world.load(self.data)
         world.material = self.material.copy()

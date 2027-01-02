@@ -549,12 +549,6 @@ struct _Locks(Copyable, Equatable, ImplicitlyCopyable, Movable):
         self.lin[1] = w.free_lin[i][1]
         self.ang[2] = w.free_ang[i]
 
-    def __eq__(self, o: Self) -> Bool:
-        for k in range(3):
-            if self.lin[k] != o.lin[k] or self.ang[k] != o.ang[k]:
-                return False
-        return True
-
     def any(self) -> Bool:
         return not (self == Self())
 
