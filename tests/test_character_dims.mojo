@@ -199,17 +199,15 @@ def main() raises:
         var a = drive[2](ws, c)
         var b = drive[3](sc, c)
         var far = Real(0)
-        var when = -1
         var modes = 0
         for k in range(c.ticks):
             var d = max(abs(a.x[k] - b.x[k]), abs(a.y[k] - b.y[k]))
             if d > far:
                 far = d
-                when = k
             if a.mode[k] != b.mode[k] or a.ground[k] != b.ground[k]:
                 modes += 1
         var e = c.ticks - 1
-        print(" ", c.name, "| 2D", a.x[e], a.y[e], "| 3D", b.x[e], b.y[e], "| apart", far, "at tick", when, "| modes differ", modes, "| z", b.off)
+        print(" ", c.name, "| 2D", a.x[e], a.y[e], "| 3D", b.x[e], b.y[e], "| apart", far, "| modes differ", modes, "| z", b.off)
         s.check(far <= c.near, c.name + ": the feet stay together")
         s.check(modes <= 2, c.name + ": the same modes and grounding, but for 2 ticks")
         s.check(a.climbs == b.climbs and a.vaults == b.vaults, c.name + ": as many climbs and vaults")
