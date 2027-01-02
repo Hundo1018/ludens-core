@@ -46,7 +46,7 @@ from geometry.mat3 import Mat3x3
 from diag.counters import Counters, NAN_QUARANTINED
 from collision.manifold import ContactManifold, LastCorners
 from collision.collider_set import ShapeKind
-from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
+from collision.contact_events import ContactEvent, Touch, TouchLog, take_out, touches_of, net_push
 from spatial.dyn_tree import DynTree
 from collision.material import combine, Combine
 from collision.trimesh import HeightField, TriMesh
@@ -743,6 +743,10 @@ struct SolverPoint[D: Int](Anchored, Copyable, ImplicitlyCopyable, Movable):
         return as_vec3[Self.D](self.on_a)
 
 
+comptime BRACE: Real = 0.17
+"""A body braces another when the cosine between their pushes on it is below minus this (10 degrees from square on)."""
+
+
 struct Contact[D: Int](Copyable, ImplicitlyCopyable, Movable):
     """A touching (or speculative) pair. `a` / `b` are body slots, -1 for
     the tile grid. The normal points from A to B."""
@@ -917,8 +921,8 @@ struct World[D: Int](Movable):
     var restitution_threshold: Real
     # In contact rows every dynamic body acts with at least (heaviest body
     # of its group of resting contacts) / max_mass_ratio, as `physics`'s
-    # `SolverConfig.max_mass_ratio` (17.19). 0 = off: bit-identical to a
-    # world without the option; else >= 1.
+    # `SolverConfig.max_mass_ratio` (17.19) and with the same default, 10.
+    # 0 = off; else >= 1.
     var max_mass_ratio: Real
     var continuous: Bool  # stop fast bodies at static geometry at the end of a tick (`_sweep`), and find the contacts of fast turning ones in every substep (`_turns_through`)
     var _impact: Bool  # a contact of this tick will rebound (`_restitution`)
@@ -930,6 +934,7 @@ struct World[D: Int](Movable):
     var sweep_hits: Int  # bodies `_sweep` has stopped since the world was made
     var cscale: List[Real]
     var ext_held: List[Bool]  # per body: it touches a body outside this world (`MixedWorld`), which may hold it
+    var over: List[Self.V]  # per body: the force up that its scaled mass adds to what holds it (`take_out`), kept while it sleeps; only with `events_on`
     var ext_mass: List[Real]  # per body: mass of a heavier body outside this world that rests on it (`MixedWorld`), 0 = none
     var lin_sleep_tol: Real
     var ang_sleep_tol: Real
@@ -1061,7 +1066,7 @@ struct World[D: Int](Movable):
         self.contact_zeta = 10
         self.max_push = 3
         self.restitution_threshold = 1
-        self.max_mass_ratio = 0
+        self.max_mass_ratio = 10
         self.continuous = True
         self._impact = False
         self._lost = List[Float64]()
@@ -1072,6 +1077,7 @@ struct World[D: Int](Movable):
         self.sweep_hits = 0
         self.cscale = List[Real]()
         self.ext_held = List[Bool]()
+        self.over = List[Self.V]()
         self.ext_mass = List[Real]()
         self.lin_sleep_tol = 0.05
         self.ang_sleep_tol = Real(2) * PI / Real(180)
@@ -1274,6 +1280,7 @@ struct World[D: Int](Movable):
             self.category.append(0)
             self.mask.append(0)
             self.force.append(zero)
+            self.over.append(zero)
             self.torque.append(Self.B(0))
             self.awake.append(True)
             self.can_sleep.append(True)
@@ -1325,6 +1332,7 @@ struct World[D: Int](Movable):
         self.category[slot] = 1
         self.mask[slot] = 0xFFFFFFFF
         self.force[slot] = zero
+        self.over[slot] = zero
         self.torque[slot] = Self.B(0)
         self.awake[slot] = motion != Motion.static
         self.can_sleep[slot] = True
@@ -2123,7 +2131,15 @@ struct World[D: Int](Movable):
         self._finish_joints(dt)
         self._finalize(dt)
         if self.events_on:
-            self._last = self._log.advance(self._touches(dt), dt, self.events)
+            var touches = self._touches(dt)
+            var n = len(self.alive)
+            var over = List[Vec3](length=n, fill=Vec3(0, 0, 0, 0))
+            var gives = List[Bool](length=n, fill=False)
+            for i in range(n):
+                gives[i] = self.motion[i] == Motion.dynamic
+                over[i] = as_vec3[Self.D](self.over[i] * dt)
+            take_out(touches, over, gives, as_vec3[Self.D](self.gravity))
+            self._last = self._log.advance(touches, dt, self.events)
             self._last_dt = dt
         else:
             self.events.clear()
@@ -2157,7 +2173,8 @@ struct World[D: Int](Movable):
         pushed or the shapes met; one that is only near counts for a pair that
         touched before, so a body that rocks on its corners does not end and
         begin all the time. A pair at rest has no rows: it goes on touching
-        with the force it had when it came to rest."""
+        with the force it had when it came to rest. As the solver had them:
+        the caller takes the scaled masses out (`take_out`)."""
         var out = self._sensed.copy()
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]
@@ -2198,6 +2215,7 @@ struct World[D: Int](Movable):
             var t = self._last[k]
             if t.sensor or not self._rest_together(t) or self._was_solved(t):
                 continue
+            t.put_back()
             t.impulse *= longer
             t.push = t.push * longer
             t.approach = 0
@@ -3087,6 +3105,79 @@ struct World[D: Int](Movable):
                 continue
             join(parent, at + a, at + b)
 
+    def _alike(self) -> Bool:
+        """No awake body is `max_mass_ratio` times as heavy as another, nor
+        is one of another world: no mass is scaled."""
+        var least = Real.max
+        var most: Real = 0
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            if self.motion[i] == Motion.dynamic:
+                least = min(least, self.mass[i])
+                most = max(most, self.mass[i])
+                if i < len(self.ext_mass):
+                    most = max(most, self.ext_mass[i])
+        return most <= least * self.max_mass_ratio
+
+    def _braced(self, fixed: List[Bool]) -> List[UInt8]:
+        """Per contact: bit 0 = body a does not give way to b's push in it,
+        bit 1 = b does not to a's. A body gives no way when it is not dynamic
+        or `fixed` (a joint or another world holds it), or when such a body
+        pushes it the other way: within `BRACE` of square on it does not
+        count, so the floor braces nothing that is pushed along it."""
+        var nc = len(self.contacts)
+        var n = len(self.alive)
+        var out = List[UInt8](length=nc, fill=0)
+        # the contacts of each body, in one list
+        var start = List[Int](length=n + 1, fill=0)
+        for k in range(nc):
+            if self.contacts[k].count == 0:
+                continue
+            if self.contacts[k].a >= 0:
+                start[self.contacts[k].a + 1] += 1
+            if self.contacts[k].b >= 0:
+                start[self.contacts[k].b + 1] += 1
+        for i in range(n):
+            start[i + 1] += start[i]
+        var size = List[Int](length=n, fill=0)
+        var of = List[Int](length=start[n], fill=0)
+        var queue = List[Int]()  # 2 x contact + (1 if b is the one that holds)
+        for k in range(nc):
+            if self.contacts[k].count == 0:
+                continue
+            for side in range(2):
+                var i = self.contacts[k].a if side == 0 else self.contacts[k].b
+                if i < 0 or self.motion[i] != Motion.dynamic or fixed[i]:
+                    out[k] |= UInt8(1 << side)
+                    queue.append(2 * k + side)
+                if i >= 0:
+                    of[start[i] + size[i]] = k
+                    size[i] += 1
+        var at = 0
+        while at < len(queue):
+            var k = queue[at] >> 1
+            var side = queue[at] & 1
+            at += 1
+            var i = self.contacts[k].b if side == 0 else self.contacts[k].a
+            if i < 0 or self.motion[i] != Motion.dynamic or fixed[i]:
+                continue
+            var push = self.contacts[k].normal if side == 0 else -self.contacts[k].normal
+            var e = start[i]
+            while e < start[i] + size[i]:
+                var j = of[e]
+                var mine = 0 if self.contacts[j].a == i else 1
+                var other = -self.contacts[j].normal if mine == 0 else self.contacts[j].normal
+                if j == k or vdot[Self.D](push, other) > -BRACE:
+                    e += 1
+                    continue
+                if (out[j] & UInt8(1 << mine)) == 0:
+                    out[j] |= UInt8(1 << mine)
+                    queue.append(2 * j + mine)
+                # found: it need not be looked at again
+                size[i] -= 1
+                of[e] = of[start[i] + size[i]]
+        return out^
+
     def _mass_scales(mut self) -> List[Real]:
         """Sets `cscale` for this step and returns last step's. Bodies are
         grouped through contacts between two dynamic bodies that touch; a body
@@ -3112,11 +3203,16 @@ struct World[D: Int](Movable):
         landing), and a scaled body at rest brings no momentum. A light
         bullet in flight that hits a heavy stack is not grouped: scaled, it
         would hit as a heavy body (`physics` measured that case:
-        `ContactScene6._contact_mass_scale`)."""
+        `ContactScene6._contact_mass_scale`).
+
+        A body that is only pushed along carries nothing: a contact groups its
+        bodies only when something braces the lighter one against the push
+        (`_braced`). Grouped by every contact, a box of 1 kg that one of
+        100 kg pushed over the floor took part as 10 kg."""
         var n = len(self.alive)
         var prev = self.cscale.copy()
         self.cscale = List[Real](length=n, fill=1)
-        if not (self.max_mass_ratio > 0):
+        if not (self.max_mass_ratio > 0) or self._alike():
             return prev^
         var flies = List[Bool](length=n, fill=False)
         var held = List[Bool](length=n, fill=False)
@@ -3128,6 +3224,7 @@ struct World[D: Int](Movable):
                     held[self.joints[k].a] = True
                 if self.joints[k].b >= 0:
                     held[self.joints[k].b] = True
+        var braced = self._braced(held)
         var parent = List[Int](length=n, fill=0)
         for k in range(len(self._active)):
             parent[self._active[k]] = self._active[k]
@@ -3164,7 +3261,8 @@ struct World[D: Int](Movable):
                     if -vdot[Self.D](ct.normal, pb) > self.restitution_threshold and not b_carried:
                         flies[b] = True
                 touching = True
-            if touching and not thrown:
+            var carries = self.mass[a] == self.mass[b] or (braced[k] & (UInt8(1) if light_is_a else UInt8(2))) != 0
+            if touching and not thrown and carries:
                 var ra = root(parent, a)
                 var rb = root(parent, b)
                 if ra != rb:
@@ -3188,6 +3286,18 @@ struct World[D: Int](Movable):
                 self.cscale[i] = self.mass[i] / mc
         return prev^
 
+    def _weigh_over(mut self):
+        """Sets `over` of the awake bodies: (scaled mass - mass) times the
+        acceleration that gravity and the forces of the tick give, upward."""
+        for k in range(len(self._active)):
+            var i = self._active[k]
+            var s = self._cs(i)
+            if s < 1 and self.motion[i] == Motion.dynamic:
+                var pull = self.gravity * (self.gravity_scale[i] * self.mass[i]) + self.force[i]
+                self.over[i] = pull * (Real(1) - Real(1) / s)
+            else:
+                self.over[i] = Self.V(0)
+
     @always_inline
     def _ii(self, i: Int) -> Self.II:
         if i >= 0:
@@ -3204,6 +3314,8 @@ struct World[D: Int](Movable):
                 self.c0[i] = self.c[i]
                 self.q0[i] = self.q[i]
         var prev_scale = self._mass_scales()
+        if self._tally:
+            self._weigh_over()
         self._impact = False
         for k in range(len(self.contacts)):
             var ct = self.contacts[k]

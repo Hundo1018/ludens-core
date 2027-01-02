@@ -177,7 +177,7 @@ from std.math import atan, round, sqrt, isfinite
 from geometry.vec import Real, Vec2, Vec3, dot, cross, normalize, tangent_basis
 from geometry.quat import Quat, slerp
 from geometry.aabb import AABB
-from collision.contact_events import ContactEvent, Touch, TouchLog, touches_of, net_push
+from collision.contact_events import ContactEvent, Touch, TouchLog, take_out, touches_of, net_push
 from diag.counters import DIM_REQUEST_REFUSED
 from collision.collider_set import ShapeKind
 from collision.trimesh import HeightField, TriMesh
@@ -6455,11 +6455,26 @@ struct MixedWorld(Movable):
                 continue
             if t.a >= 0 and (not self._rests(t.a) or self._slept_now(t.a)):
                 continue
+            t.put_back()
             t.impulse *= longer
             t.push = t.push * longer
             t.approach = 0
             t.tvel = Vec3(0, 0, 0, 0)
             out.append(t)
+        var n = len(self.entities)
+        var over = List[Vec3](length=n, fill=Vec3(0, 0, 0, 0))
+        var gives = List[Bool](length=n, fill=False)
+        for i in range(len(of3)):
+            if of3[i] >= 0:
+                gives[of3[i]] = self.w3.motion[i] == Motion.dynamic
+                over[of3[i]] = self.w3.over[i] * dt
+        for pk in range(len(of2)):
+            for i in range(len(of2[pk])):
+                if of2[pk][i] >= 0:
+                    var o = self.w2s[pk].over[i] * dt
+                    gives[of2[pk][i]] = self.w2s[pk].motion[i] == Motion.dynamic
+                    over[of2[pk][i]] = self.planes[pk].dir_from_plane(o[0], o[1], 0)
+        take_out(out, over, gives, self.gravity)
         return out^
 
     def _rests(self, entity: Int) -> Bool:

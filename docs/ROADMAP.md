@@ -1105,7 +1105,7 @@
 >    影子重疊拒絕降維、位置被占拒絕升維、3D 實體跨過平面才與 2D 實體互動)是第 2–5 項的驗收清單。
 > 3. `solver6` 的功能搬到新程式(關節、CCD、睡眠、材質、接觸事件);3D golden 會改,照 17.100 的規則逐項附前後數字後重錄。
 > 4. `physics2d`、`character2d` 改為 `D = 2` 的別名後刪除;`character` / `Mover` 依 `D` 寫一份。
->    (2027-01-02:`World2`、`character2d`、`jump_feel` 已刪除,角色是 `MoverOf[D]`,`test_character_dims` 比對兩個維度;剩 `World[3]` 的查詢與 `max_mass_ratio` 預設值)
+>    (2027-01-02:`World2`、`character2d`、`jump_feel` 已刪除,角色是 `MoverOf[D]`,`test_character_dims` 比對兩個維度;`max_mass_ratio` 預設 10;剩 `World[3]` 的查詢)
 > 5. `embed`(C-ABI、`EmbedWorld`)與 wasm 閘門場景。
 > **進度(2026-12-12,第 1 項探針)** ✅:`physics2d/dim_world.mojo` 的 `World[D]`(`World2` 的步進依 `D` 寫一份,維度差異收在 30 個
 > `comptime if` 葉函式)。`D = 2` 跑 17.106 的場景:600 tick 後雜湊與 `World2` 相同(100 / 500 / 2000 體),指令數是 `World2` 的 0.9623(500 體)、

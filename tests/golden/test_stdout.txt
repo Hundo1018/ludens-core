@@ -2625,6 +2625,8 @@ plate 90 deg: CL -0.1860167  CD 4.130782
 [PASS] dim_joint_group - 270 / 270 checks
 --- tests/test_dim_joint_kinds.mojo ---
 [PASS] dim_joint_kinds - 94 / 94 checks
+--- tests/test_dim_mass_ratio.mojo ---
+[PASS] dim_mass_ratio - 64 / 64 checks
 --- tests/test_dim_material.mojo ---
 [PASS] dim_material - 103 / 103 checks
 --- tests/test_dim_one_way.mojo ---
