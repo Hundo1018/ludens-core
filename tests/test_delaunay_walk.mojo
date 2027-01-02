@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """Walking Delaunay against the linear-search one (ROADMAP 17.69: point
 location by walk, parity with `delaunay`).
 

@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """Collision-mesh baking (ROADMAP 17.45): `geometry.mesh_bake`.
 
   1. Ordinary: a 4x4-quad grid exported with split vertices (every triangle

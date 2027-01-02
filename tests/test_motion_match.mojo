@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """Motion matching on tracks (ROADMAP 17.92: procedural/motion_match.mojo).
 
 Tracks are synthetic walks: the hip moves along the facing at a speed, two feet swing about it.

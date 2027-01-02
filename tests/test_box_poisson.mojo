@@ -1,4 +1,4 @@
-# tier: unit
+# tier: component
 """The pressure equation of a box of water (`numerics/box_poisson.mojo`), in 2-D and 3-D.
 
 ORDINARY    a product of cosines is an eigenvector of the closed box's equation, with a known eigenvalue, and one of half
