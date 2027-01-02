@@ -3,7 +3,7 @@
 `std.math`'s `sin` / `cos` call the platform's libm, and glibc, musl, Apple's and a browser's
 `Math.sin` round differently, so a wasm module, a Linux build and a macOS build would drift apart.
 This module is a line-by-line port of musl's `sinf` / `cosf` (`__sindf`, `__cosdf`, medium-size
-`__rem_pio2f`) and `sin` / `cos` (`__sin`, `__cos`, medium-size `__rem_pio2`), with no libm call.
+`__rem_pio2f`) and, for a Float64, `sin` / `cos` with their helpers, with no libm call.
 Compiled from the same source for native and wasm64 (no FMA contraction, `scripts/target_flags.py`),
 all produce the same bits; `scripts/trig_parity.py` checks the port against musl's own object code.
 
