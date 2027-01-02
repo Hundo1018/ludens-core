@@ -6,7 +6,7 @@ Callers time their own workloads with `perf_counter_ns` (and `keep()` from
 table — readable in a terminal and writable to a report file with `save()`.
 
 This pairs with `harness.runner.Suite`: tests assert correctness, benchmarks
-record timings. There is no `mojo test`/bench CLI in this nightly, so bench files
+record timings. Bench files
 are plain programs run with `mojo run -I build`.
 """
 

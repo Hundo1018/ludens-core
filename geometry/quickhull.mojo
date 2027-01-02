@@ -5,9 +5,6 @@ Given a cloud of 2D points, `convex_hull_2d` returns the convex hull as a
 quickhull divide-and-conquer: split the cloud by the line through the leftmost
 and rightmost points, then recursively keep the farthest outside point and
 subdivide. Collinear interior points are dropped (strict `> 0` side tests).
-
-2D `List[Vec2]` is realloc-safe in this nightly (only width-3 SIMD lists
-corrupt), so the hull is built directly as `List[Vec2]`.
 """
 
 from .vec import WorldType, Real, Vec2

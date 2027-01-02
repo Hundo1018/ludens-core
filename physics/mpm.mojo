@@ -587,8 +587,7 @@ struct MpmSolver(Movable):
                 if jd > self.j_max or jd < self.j_min:
                     var target = self.j_max if jd > self.j_max else self.j_min
                     if abs(jd) > 1e-9:
-                        # cube root through Float64: Real ** Float64
-                        # is not a supported type combination on this nightly
+                        # Float64 power, then one rounding to Real (`cbrt` of a Float32 rounds otherwise)
                         var sc = Real(Float64(target / jd) ** (1.0 / 3.0))
                         for a in range(3):
                             for b in range(3):
@@ -818,8 +817,7 @@ struct MpmSolver(Movable):
                 if jd > self.j_max or jd < self.j_min:
                     var target = self.j_max if jd > self.j_max else self.j_min
                     if abs(jd) > 1e-9:
-                        # cube root through Float64: Real ** Float64
-                        # is not a supported type combination on this nightly
+                        # Float64 power, then one rounding to Real (`cbrt` of a Float32 rounds otherwise)
                         var sc = Real(Float64(target / jd) ** (1.0 / 3.0))
                         for a in range(3):
                             for b in range(3):

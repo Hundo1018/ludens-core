@@ -26,9 +26,8 @@ All three agree exactly at the endpoints, which is what makes the choice safe
 to change: a blend that did not reduce to its inputs at t=0 and t=1 would make
 every transition pop.
 
-Bone tracks are stored as flat `List[Real]` — a `List[Vec3]` loses its tail
-elements when passed between functions on this nightly (`collision/hull.mojo`
-carries the reduced probe), and a clip is nothing but arrays handed around.
+Bone tracks are stored as flat `List[Real]`: 12 bytes per position, where a
+`List[Vec3]` takes 16.
 """
 
 from std.math import sqrt
